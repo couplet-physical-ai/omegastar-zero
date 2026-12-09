@@ -8,10 +8,36 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-utoipa.workspace = true
 axum.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+omz-chat.workspace = true
 omz-core.workspace = true
+omz-identity.workspace = true
+omz-vault.workspace = true
+percent-encoding.workspace = true
+rcgen.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+rustls-acme.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process"] }
+toml.workspace = true
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+tower.workspace = true
 
 [lints]
 workspace = true
