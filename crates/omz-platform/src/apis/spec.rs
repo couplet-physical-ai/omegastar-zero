@@ -488,7 +488,7 @@ fn default_issue(field: &Field, default: &Value) -> Option<String> {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{ApiSpec, Issue, is_field_name, is_slug};
+    use super::{ApiSpec, Class, Issue, is_field_name, is_slug};
 
     fn spec(value: Value) -> ApiSpec {
         serde_json::from_value(value).unwrap()
@@ -707,5 +707,46 @@ mod tests {
             paths(json!({"title": title, "fields": {"a": {"type": "boolean"}}})),
             ["title"]
         );
+    }
+
+    #[test]
+    fn limits_are_inclusive() {
+        let fields: serde_json::Map<String, Value> = (0..100)
+            .map(|i| (format!("f{i}"), json!({"type": "boolean"})))
+            .collect();
+        let edge = json!({"title": "t".repeat(200), "fields": fields});
+        assert_eq!(paths(edge), Vec::<String>::new());
+        let kinds = json!({"title": "T", "fields": {
+            "a": {"type": "integer", "min": 3, "max": 3},
+            "b": {"type": "number", "min": 1.5, "max": 1.5},
+            "c": {"type": "number", "min": 1, "max": 2},
+            "d": {"type": "enum", "values": ["x".repeat(200)]}
+        }, "rules": {"unique": [{"name": "u", "fields": ["a", "b", "c", "d"]}]}});
+        assert_eq!(paths(kinds), Vec::<String>::new());
+        let over = json!({"title": "T", "fields": {
+            "a": {"type": "number", "min": 2, "max": 1},
+            "d": {"type": "enum", "values": ["x".repeat(201)]}
+        }});
+        assert_eq!(paths(over), ["fields.a", "fields.d"]);
+    }
+
+    #[test]
+    fn meta_columns_have_classes_and_empty_rules_are_left_out() {
+        let classes = [
+            "id",
+            "created_by",
+            "updated_by",
+            "created_at",
+            "updated_at",
+            "name",
+        ]
+        .map(Class::of_meta);
+        let uuid = Some(Class::Uuid);
+        let time = Some(Class::Time);
+        assert_eq!(classes, [uuid, uuid, uuid, time, time, None]);
+        let spec: ApiSpec =
+            serde_json::from_value(json!({"title": "T", "fields": {"a": {"type": "boolean"}}}))
+                .unwrap();
+        assert!(serde_json::to_value(&spec).unwrap().get("rules").is_none());
     }
 }

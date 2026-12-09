@@ -794,6 +794,18 @@ mod tests {
                 "{text}"
             );
         }
+        let kinds = ["tab_1", "a-b", "z9", &"k".repeat(32)].map(|k| format!("page:tasks/{k}:x"));
+        for text in kinds {
+            assert_eq!(
+                parse_address(&text).map(|a| a.path[1].kind.clone()),
+                text.split(['/', ':']).nth(2).map(str::to_owned)
+            );
+        }
+        let bad_kinds =
+            ["1a", "aB", "a.b", "_a", &"k".repeat(33)].map(|k| format!("page:tasks/{k}:x"));
+        for text in bad_kinds {
+            assert_eq!(parse_address(&text), None, "{text}");
+        }
         let escaped = parse_address("page:plugin%3aacme.board%2Fmain").unwrap();
         assert_eq!(escaped.path[0].id, "plugin:acme.board/main");
         let bad = [
@@ -869,7 +881,7 @@ mod tests {
                 {"op": "add", "parent": "space:ops", "node": {"id": "pre", "page": "home"}, "before": "board"},
                 {"op": "add", "parent": "space:ops", "node": {"id": "last", "page": "home"}, "index": 99},
                 {"op": "add", "parent": "space:ops", "node": {"id": "lost", "page": "home"}, "before": "nope"},
-                {"op": "add", "parent": "space:ops", "node": {"id": "tasks", "label": "Todo"}},
+                {"op": "add", "parent": "space:ops", "node": {"id": "tasks", "label": "Todo", "props": {"badge": 2}}},
                 {"op": "add", "parent": "space:ops", "node": {"id": "board"}, "index": 0},
                 {"op": "add", "parent": "page", "node": {"id": "new", "title": "New", "sections": [{"id": "s"}]}},
                 {"op": "add", "parent": "page", "node": {"id": "home", "title": "Start"}},
@@ -883,7 +895,10 @@ mod tests {
             ids(ops),
             ["board", "first", "tasks", "mid", "pre", "last", "lost"]
         );
-        assert_eq!(ops[2]["label"], json!("Todo"));
+        assert_eq!(
+            (&ops[2]["label"], &ops[2]["props"]),
+            (&json!("Todo"), &json!({"badge": 2}))
+        );
         assert_eq!(warned(&out), [(4, "anchor_missing")]);
         assert_eq!(out["pages"]["new"]["sections"][0]["id"], json!("s"));
         assert_eq!(out["pages"]["home"]["title"], json!("Start"));

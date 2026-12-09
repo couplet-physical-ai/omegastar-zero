@@ -89,7 +89,8 @@ fn is_false(value: &bool) -> bool {
 /// A layout: the base, or the base with overlays applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Layout {
-    #[serde(default = "schema")]
+    /// `omegastar-layout/1`.
+    #[serde(default)]
     pub schema: String,
     #[serde(default)]
     pub revision: String,
@@ -104,10 +105,6 @@ pub struct Layout {
     pub pages: BTreeMap<String, LayoutNode>,
     #[serde(default)]
     pub warnings: Vec<LayoutWarning>,
-}
-
-fn schema() -> String {
-    LAYOUT_SCHEMA.to_owned()
 }
 
 impl Layout {
