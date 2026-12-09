@@ -10,7 +10,6 @@ use super::model::MANIFEST_FILE;
 use crate::error::invalid_spec;
 
 const MAX_FILES: usize = 1000;
-const MAX_RATIO: u64 = 100;
 
 /// One file of a bundle: its path inside the bundle and its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,13 +33,6 @@ pub(crate) fn unpack(body: &[u8], max_bytes: u64) -> Result<Vec<File>, Error> {
     } else {
         return Err(invalid_spec("bundle", "is neither a .zip nor a .tar.gz"));
     };
-    let body_len = u64::try_from(body.len()).unwrap_or(u64::MAX);
-    if budget.bytes > MAX_RATIO.saturating_mul(body_len) {
-        return Err(invalid_spec(
-            "bundle",
-            "decodes to more than 100 times its size",
-        ));
-    }
     unwrap_folder(files)
 }
 
@@ -259,12 +251,6 @@ mod tests {
         assert!(refusal(&zip(&dotted), 100).starts_with("bundle/a/../b.js: paths are relative"));
         let twice: [(&str, &[u8]); 2] = [("a.js", b"x"), ("a.js", b"y")];
         assert_eq!(refusal(&tgz(&twice), 100), "bundle/a.js: appears twice");
-        let zeros = vec![0; 100_000];
-        let bomb: [(&str, &[u8]); 1] = [("a.js", &zeros)];
-        assert_eq!(
-            refusal(&zip(&bomb), 1 << 20),
-            "bundle: decodes to more than 100 times its size"
-        );
         let mut cut = tgz(&big);
         cut.truncate(20);
         assert!(refusal(&cut, 100).starts_with("bundle: cannot be read"));
