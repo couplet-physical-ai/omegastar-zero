@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../../api/client";
 import { type RawResponse, webTransport } from "../../api/transport";
-import { lookupPerson, photoPath, searchPeople, shortId } from "./people";
+import { approverGroups, lookupPerson, photoPath, searchPeople, shortId } from "./people";
 
 const json = (status: number, body: unknown): RawResponse => ({
   status,
@@ -45,6 +45,15 @@ describe("connections people lookup", () => {
       { id: "p-2", name: "Mara", email: "mara@example.com", photo_url: photoPath("p-2") },
     ]);
     expect(asked).toEqual(["/api/v1/people?q=mar&active=true&limit=8"]);
+  });
+
+  it("offers groups people belong to, not the folders above them", () => {
+    const groups = [
+      { id: "t", name: "teams", path: "/teams", parent_id: null },
+      { id: "m", name: "Mobile", path: "/teams/Mobile", parent_id: "t" },
+      { id: "o", name: "Owners", path: "/Owners", parent_id: null },
+    ];
+    expect(approverGroups(groups).map((group) => group.id)).toEqual(["m", "o"]);
   });
 
   it("shortens unknown ids", () => {

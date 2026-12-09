@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
-import { Avatar, IconButton, SearchField } from "../../ui";
+import { Avatar, Checkbox, IconButton, SearchField } from "../../ui";
 
 export interface PersonRef {
   id: string;
@@ -14,6 +14,7 @@ export interface GroupRef {
   id: string;
   name: string;
   path: string;
+  parent_id?: string | null;
 }
 
 const PEOPLE = "/api/v1/people";
@@ -141,21 +142,24 @@ export function GroupPicker({
   value: string[];
   onChange: (ids: string[]) => void;
 }) {
-  if (!groups.length) return <p className="connections-muted">No groups yet.</p>;
+  const choices = approverGroups(groups);
+  if (!choices.length) return <p className="connections-muted">No groups yet.</p>;
   return (
     <div className="connections-group-options">
-      {groups.map((group) => (
-        <label className="connections-choice" key={group.id}>
-          <input
-            type="checkbox"
-            checked={value.includes(group.id)}
-            onChange={(event) =>
-              onChange(event.target.checked ? [...value, group.id] : value.filter((item) => item !== group.id))
-            }
-          />
-          <span>{group.path || group.name}</span>
-        </label>
+      {choices.map((group) => (
+        <Checkbox
+          key={group.id}
+          label={group.path || group.name}
+          checked={value.includes(group.id)}
+          onChange={(checked) => onChange(checked ? [...value, group.id] : value.filter((item) => item !== group.id))}
+        />
       ))}
     </div>
   );
+}
+
+/** Groups people can belong to: folders that only hold other groups, such as `/teams`, are left out. */
+export function approverGroups(groups: GroupRef[]): GroupRef[] {
+  const parents = new Set(groups.map((group) => group.parent_id).filter(Boolean));
+  return groups.filter((group) => !parents.has(group.id));
 }
