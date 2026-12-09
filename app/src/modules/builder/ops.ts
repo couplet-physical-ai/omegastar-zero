@@ -66,7 +66,7 @@ export function prettyAddress(text: string): string {
 
 /** A short line describing an op for the changes list. */
 export function describeOp(op: LayoutOp): string {
-  const at = (t: string) => prettyAddress(t);
+  const at = prettyAddress;
   switch (op.op) {
     case "hide":
       return `Hide ${at(op.target)}`;
