@@ -1,18 +1,17 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { ApiError } from "../../api/client";
-import { Button, Drawer, EmptyState, Input, SearchField, Select, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
+import { Button, Drawer, EmptyState, IconButton, Input, SearchField, Select, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
 import { batch, createRecord, deleteRecord, listRecords, updateRecord } from "../api";
 import { fieldLabel, formatCell } from "../fields";
-import { type Filter, type Sort, DEFAULT_LIMIT, filterFields, nextSort, sortRows } from "../query";
-import type { ApiRecord, Collection, FieldSchema } from "../types";
+import { type Filter, type Sort, DEFAULT_LIMIT, META_FIELDS, OP_LABELS, filterFields, nextSort, opsFor, searchable } from "../query";
+import type { ApiRecord, ApiSpec, FieldType, QueryOp } from "../types";
 import { useAsync } from "../useAsync";
 import { RecordForm } from "./RecordForm";
 
 export interface RecordTableProps {
   slug: string;
-  name: string;
-  collection: Collection;
+  spec: ApiSpec;
   /** Columns, in order; default the first six fields. */
   columns?: readonly string[];
   /** Fields the create/edit form shows; default all. */
@@ -27,26 +26,46 @@ export interface RecordTableProps {
 
 const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(" — ") : String(e));
 
-function FilterControl({ name, f, value, onChange }: { name: string; f: FieldSchema; value: Filter | undefined; onChange: (next: Filter | null) => void }) {
-  const label = fieldLabel(name, f);
-  const current = value?.op === "is_null" ? "\u0000" : (value?.value ?? "");
-  const pick = (v: string) => onChange(v === "" ? null : v === "\u0000" ? { field: name, op: "is_null" } : { field: name, op: "eq", value: v });
-  if (f.type === "enum" || f.type === "boolean") {
-    const values = f.type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : (f.values ?? []).map((v) => ({ value: v, label: v }));
-    return (
+function FilterRow({ spec, filter, onChange, onRemove }: { spec: ApiSpec; filter: Filter; onChange: (f: Filter) => void; onRemove: () => void }) {
+  const fields = filterFields(spec);
+  const type: FieldType = spec.fields[filter.field]?.type ?? META_FIELDS[filter.field] ?? "string";
+  const ops = opsFor(type);
+  const f = spec.fields[filter.field];
+  const needsValue = filter.op !== "is_null" && filter.op !== "not_null";
+  const choices = type === "boolean" ? ["true", "false"] : type === "enum" && filter.op !== "in" ? (f?.values ?? []) : null;
+  return (
+    <div className="pf-filter" role="group" aria-label="Filter">
       <Select
-        aria-label={label}
-        value={current}
-        onChange={pick}
-        options={[{ value: "", label: `${label}: any` }, ...values.map((v) => ({ value: v.value, label: `${label}: ${v.label}` })), { value: "\u0000", label: `${label}: empty` }]}
+        aria-label="Field"
+        value={filter.field}
+        onChange={(field) => {
+          const t = spec.fields[field]?.type ?? META_FIELDS[field] ?? "string";
+          onChange({ field, op: opsFor(t).includes(filter.op) ? filter.op : "eq", value: "" });
+        }}
+        options={fields.map((x) => ({ value: x, label: fieldLabel(x, spec.fields[x]) }))}
       />
-    );
-  }
-  return <Input aria-label={label} placeholder={label} value={value?.op === "eq" ? (value.value ?? "") : ""} onChange={(e) => pick(e.target.value)} className="pf-filter-input" />;
+      <Select aria-label="Operator" value={filter.op} onChange={(op) => onChange({ ...filter, op: op as QueryOp })} options={ops.map((o) => ({ value: o, label: OP_LABELS[o] }))} />
+      {needsValue ? (
+        choices ? (
+          <Select aria-label="Value" value={filter.value ?? ""} onChange={(value) => onChange({ ...filter, value })} options={[{ value: "", label: "—" }, ...choices.map((c) => ({ value: c, label: type === "boolean" ? (c === "true" ? "Yes" : "No") : c }))]} />
+        ) : (
+          <Input
+            aria-label="Value"
+            className="pf-filter-input"
+            type={type === "integer" || type === "number" ? "number" : type === "date" ? "date" : "text"}
+            placeholder={filter.op === "in" ? "a, b, c" : "value"}
+            value={filter.value ?? ""}
+            onChange={(e) => onChange({ ...filter, value: e.target.value })}
+          />
+        )
+      ) : null}
+      <IconButton icon="close" size="sm" label="Remove filter" onClick={onRemove} />
+    </div>
+  );
 }
 
 /** A records browser for one collection: filters, search, sort, paging, create/edit in a drawer, batch delete. */
-export function RecordTable({ slug, name, collection, columns, formFields, pageSize = DEFAULT_LIMIT, create = true, edit = true, remove = true, onChange }: RecordTableProps) {
+export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAULT_LIMIT, create = true, edit = true, remove = true, onChange }: RecordTableProps) {
   const toast = useToast();
   const [filters, setFilters] = useState<Filter[]>([]);
   const [q, setQ] = useState("");
@@ -57,14 +76,14 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
   const [busy, setBusy] = useState(false);
   const cursor = cursors[cursors.length - 1] ?? null;
   const state = useMemo(() => ({ filters, q, sort, limit: pageSize, cursor }), [filters, q, sort, pageSize, cursor]);
-  const key = JSON.stringify([slug, name, state]);
-  const load = useCallback(() => listRecords(slug, name, collection, state), [slug, name, collection, state]);
+  const key = JSON.stringify([slug, spec, state]);
+  const load = useCallback(() => listRecords(slug, spec, state), [slug, spec, state]);
   const page = useAsync(key, load);
-  const rows = useMemo(() => sortRows(page.data?.items ?? [], sort), [page.data, sort]);
-  const noDelete = collection.rules?.no_delete === true || collection.rules?.append_only === true;
+  const rows = page.data?.items ?? [];
+  const noDelete = spec.rules?.no_delete === true || spec.rules?.append_only === true;
   const canDelete = remove && !noDelete;
-  const canEdit = edit && collection.rules?.append_only !== true;
-  const cols = (columns && columns.length > 0 ? columns : Object.keys(collection.fields).slice(0, 6)).filter((c) => c in collection.fields);
+  const canEdit = edit && spec.rules?.append_only !== true;
+  const cols = (columns && columns.length > 0 ? columns : Object.keys(spec.fields).slice(0, 6)).filter((c) => c in spec.fields);
   const restart = <T,>(apply: (v: T) => void) => (v: T) => {
     apply(v);
     setCursors([null]);
@@ -74,9 +93,13 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
     page.refresh();
     onChange?.();
   };
-  const setFilter = restart((next: { field: string; filter: Filter | null }) =>
-    setFilters((all) => [...all.filter((f) => f.field !== next.field), ...(next.filter ? [next.filter] : [])]),
+  const setFilter = restart((next: { at: number; filter: Filter | null }) =>
+    setFilters((all) => (next.filter ? all.map((f, i) => (i === next.at && next.filter ? next.filter : f)) : all.filter((_, i) => i !== next.at))),
   );
+  const addFilter = restart(() => {
+    const first = filterFields(spec)[0];
+    if (first) setFilters((all) => [...all, { field: first, op: "eq", value: "" }]);
+  });
   const toggle = (id: string) => {
     const next = new Set(selected);
     if (next.has(id)) next.delete(id);
@@ -87,8 +110,8 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
     const ids = [...selected];
     setBusy(true);
     try {
-      if (ids.length === 1 && ids[0]) await deleteRecord(slug, name, ids[0]);
-      else await batch(slug, ids.map((id) => ({ op: "delete" as const, collection: name, id })));
+      if (ids.length === 1 && ids[0]) await deleteRecord(slug, ids[0]);
+      else await batch(slug, ids.map((id) => ({ op: "delete" as const, id })));
       toast({ message: `Deleted ${ids.length} ${ids.length === 1 ? "record" : "records"}`, tone: "ok" });
       setSelected(new Set());
       changed();
@@ -102,7 +125,7 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
     const dir = sort?.field === field ? sort.dir : null;
     return (
       <button type="button" className="pf-sort" onClick={() => restart(setSort)(nextSort(sort, field))} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}>
-        {fieldLabel(field, collection.fields[field])}
+        {fieldLabel(field, spec.fields[field])}
         <span className="pf-sort__glyph" aria-hidden="true">
           {dir === "asc" ? "↑" : dir === "desc" ? "↓" : ""}
         </span>
@@ -132,21 +155,17 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
     ...cols.map((c) => ({
       key: c,
       header: header(c),
-      align: collection.fields[c]?.type === "integer" || collection.fields[c]?.type === "number" ? ("right" as const) : undefined,
-      render: (r: ApiRecord) => <span className="pf-cell">{formatCell(collection.fields[c], r[c])}</span>,
+      align: spec.fields[c]?.type === "integer" || spec.fields[c]?.type === "number" ? ("right" as const) : undefined,
+      render: (r: ApiRecord) => <span className="pf-cell">{formatCell(spec.fields[c], r[c])}</span>,
     })),
   ];
-  const fieldsForFilter = filterFields(collection);
   return (
     <div className="pf-records">
       <Toolbar>
-        {(collection.search ?? []).length > 0 ? <SearchField value={q} onChange={restart(setQ)} placeholder={`Search ${collection.title || name}`} /> : null}
-        {fieldsForFilter.map((f) => {
-          const schema = collection.fields[f];
-          return schema ? (
-            <FilterControl key={f} name={f} f={schema} value={filters.find((x) => x.field === f)} onChange={(filter) => setFilter({ field: f, filter })} />
-          ) : null;
-        })}
+        {searchable(spec) ? <SearchField value={q} onChange={restart(setQ)} placeholder={`Search ${spec.title || slug}`} /> : null}
+        <Button size="sm" variant="ghost" icon="plus" onClick={() => addFilter(undefined)}>
+          Filter
+        </Button>
         <Toolbar.Spacer />
         {canDelete && selected.size > 0 ? (
           <Button variant="danger" icon="trash" busy={busy} onClick={deleteSelected}>
@@ -159,6 +178,13 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
           </Button>
         ) : null}
       </Toolbar>
+      {filters.length > 0 ? (
+        <div className="pf-filters">
+          {filters.map((f, i) => (
+            <FilterRow key={i} spec={spec} filter={f} onChange={(filter) => setFilter({ at: i, filter })} onRemove={() => setFilter({ at: i, filter: null })} />
+          ))}
+        </div>
+      ) : null}
       {page.error ? (
         <EmptyState title="Could not load records" body={errorText(page.error)} action={<Button onClick={page.refresh}>Try again</Button>} />
       ) : page.loading && !page.data ? (
@@ -167,7 +193,7 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
         </div>
       ) : (
         <Table
-          label={collection.title || name}
+          label={spec.title || slug}
           columns={tableColumns}
           rows={rows}
           rowKey={(r) => r.id}
@@ -193,18 +219,18 @@ export function RecordTable({ slug, name, collection, columns, formFields, pageS
           Next
         </Button>
       </div>
-      <Drawer open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? `New ${collection.title || name}` : "Edit record"}>
+      <Drawer open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? `New ${spec.title || slug} record` : "Edit record"}>
         {editing !== null ? (
           <>
             <RecordForm
               key={editing === "new" ? "new" : editing.id}
-              collection={collection}
+              collection={spec}
               record={editing === "new" ? null : editing}
               fields={formFields}
               onCancel={() => setEditing(null)}
               onSubmit={async (values, mode) => {
-                if (mode === "create") await createRecord(slug, name, values);
-                else if (editing !== "new") await updateRecord(slug, name, editing.id, values);
+                if (mode === "create") await createRecord(slug, values);
+                else if (editing !== "new") await updateRecord(slug, editing.id, values);
                 toast({ message: mode === "create" ? "Created" : "Saved", tone: "ok" });
                 setEditing(null);
                 changed();

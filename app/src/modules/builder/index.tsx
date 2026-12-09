@@ -22,7 +22,7 @@ export default function Builder() {
   let body;
   if (route.tab === "layout") body = <LayoutTab />;
   else if (route.tab === "plugins") body = <PluginsTab />;
-  else if ("records" in route) body = <RecordsView slug={route.api} name={route.records} />;
+  else if ("records" in route) body = <RecordsView slug={route.api} />;
   else if ("api" in route) body = <ApiEditor slug={route.api} />;
   else body = <ApisTab />;
   return (

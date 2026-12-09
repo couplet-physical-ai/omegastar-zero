@@ -43,12 +43,11 @@ function CommitInput({ value, onCommit, label, placeholder }: { value: string; o
   );
 }
 
-/** The API and collection a view reads, and which of its fields it shows. */
-export function Binding({ api, collection, fields, onChange }: { api: string; collection: string; fields: string[]; onChange: (p: { api?: string; collection?: string; fields?: string[] }) => void }) {
+/** The API a view reads, and which of its fields it shows. */
+export function Binding({ api, fields, onChange }: { api: string; fields: string[]; onChange: (p: { api?: string; fields?: string[] }) => void }) {
   const apis = useApis();
   const spec = useApiSpec(api || undefined);
-  const collections = spec.data ? Object.keys(spec.data.collections) : [];
-  const c = spec.data?.collections[collection];
+  const c = spec.data;
   return (
     <div className="bd-stack">
       <div className="bd-row">
@@ -57,19 +56,8 @@ export function Binding({ api, collection, fields, onChange }: { api: string; co
             <Select
               id={id}
               value={api}
-              onChange={(v) => onChange({ api: v, collection: "", fields: [] })}
-              options={[{ value: "", label: "Pick an API" }, ...apis.map((a) => ({ value: a.slug, label: a.title }))]}
-            />
-          )}
-        </Field>
-        <Field label="Collection">
-          {(id) => (
-            <Select
-              id={id}
-              value={collection}
-              disabled={!api}
-              onChange={(v) => onChange({ collection: v, fields: [] })}
-              options={[{ value: "", label: "Pick a collection" }, ...collections.map((n) => ({ value: n, label: spec.data?.collections[n]?.title || n }))]}
+              onChange={(v) => onChange({ api: v, fields: [] })}
+              options={[{ value: "", label: "Pick an API" }, ...apis.filter((a) => a.status === "live").map((a) => ({ value: a.slug, label: a.spec.title }))]}
             />
           )}
         </Field>
@@ -112,7 +100,7 @@ function SectionEditor({ page, node, index, count, push }: { page: string; node:
         <Textarea aria-label="Text" rows={3} defaultValue={str(p.text)} onBlur={(e) => e.target.value !== str(p.text) && setProps({ text: e.target.value })} />
       ) : view ? (
         <>
-          <Binding api={str(p.api)} collection={str(p.collection)} fields={names(p.fields)} onChange={setProps} />
+          <Binding api={str(p.api)} fields={names(p.fields)} onChange={setProps} />
           {view === "os.table" ? (
             <div className="bd-row bd-row--checks">
               <Checkbox label="Create" checked={p.create !== false} onChange={(on) => setProps({ create: on })} />
@@ -200,11 +188,11 @@ export function NewPageDialog({ spaces, taken, onCreate, onClose }: { spaces: La
   const [title, setTitle] = useState("");
   const [space, setSpace] = useState(spaces[0]?.id ?? "");
   const [view, setView] = useState<NoCodeView>("os.table");
-  const [binding, setBinding] = useState<{ api: string; collection: string; fields: string[] }>({ api: "", collection: "", fields: [] });
+  const [binding, setBinding] = useState<{ api: string; fields: string[] }>({ api: "", fields: [] });
   const id = slugify(title);
   const problem = title && taken.includes(id) ? "A page with that address exists." : null;
   const create = () => {
-    const props: Record<string, unknown> = view === "os.text" ? { text: "" } : { api: binding.api, collection: binding.collection, ...(binding.fields.length > 0 ? { fields: binding.fields } : {}) };
+    const props: Record<string, unknown> = view === "os.text" ? { text: "" } : { api: binding.api, ...(binding.fields.length > 0 ? { fields: binding.fields } : {}) };
     const ops: LayoutOp[] = [{ op: "add", parent: "page", node: { id, title: title.trim(), source: "config", sections: [{ id: "main", kind: "section", component: view, props }] } }];
     if (space) ops.push({ op: "add", parent: spaceAddress(space), node: { id, label: title.trim(), page: id } });
     onCreate(ops, id);
@@ -219,7 +207,7 @@ export function NewPageDialog({ spaces, taken, onCreate, onClose }: { spaces: La
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!title.trim() || problem !== null || (view !== "os.text" && (!binding.api || !binding.collection))} onClick={create}>
+          <Button variant="primary" disabled={!title.trim() || problem !== null || (view !== "os.text" && !binding.api)} onClick={create}>
             Create page
           </Button>
         </>
@@ -235,7 +223,7 @@ export function NewPageDialog({ spaces, taken, onCreate, onClose }: { spaces: La
           </Field>
           <Field label="View">{(fid) => <Select id={fid} value={view} onChange={(v) => setView(v as NoCodeView)} options={NOCODE_VIEWS.map((v) => ({ value: v, label: VIEW_TITLES[v] }))} />}</Field>
         </div>
-        {view !== "os.text" ? <Binding api={binding.api} collection={binding.collection} fields={binding.fields} onChange={(p) => setBinding((b) => ({ ...b, ...p }))} /> : null}
+        {view !== "os.text" ? <Binding api={binding.api} fields={binding.fields} onChange={(p) => setBinding((b) => ({ ...b, ...p }))} /> : null}
       </div>
     </Dialog>
   );

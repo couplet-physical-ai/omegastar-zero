@@ -15,7 +15,6 @@ export interface FormField {
   min?: number;
   max?: number;
   maxLength?: number;
-  pattern?: string;
   /** `ref`/`person`: what the id points at. */
   refTo?: string;
   help?: string;
@@ -33,7 +32,10 @@ export const humanize = (name: string): string => {
 
 export const fieldLabel = (name: string, f?: FieldSchema): string => f?.title ?? humanize(name);
 
-const isJsonish = (f: FieldSchema) => f.type === "json" || f.type === "array" || f.type === "object";
+const isJsonish = (f: FieldSchema) => f.type === "json" || f.type === "array";
+
+/** Sequence fields are assigned by the server: never in a form. */
+export const isAssigned = (f: FieldSchema): boolean => f.type === "string" && f.sequence !== undefined;
 
 function inputOf(f: FieldSchema): InputKind {
   switch (f.type) {
@@ -52,7 +54,6 @@ function inputOf(f: FieldSchema): InputKind {
       return "select";
     case "json":
     case "array":
-    case "object":
       return "json";
     default:
       return "text";
@@ -71,18 +72,17 @@ export function formField(name: string, f: FieldSchema): FormField {
     if (f.max !== undefined) out.max = f.max;
   }
   if ((f.type === "string" || f.type === "text") && f.max !== undefined) out.maxLength = f.max;
-  if (f.type === "string" && f.pattern) out.pattern = f.pattern;
   if (f.type === "ref") out.refTo = f.to ?? "";
   if (f.type === "person") out.refTo = "person";
   return out;
 }
 
-/** The form for a collection, in field order, limited to `only` (in that order) when given. */
+/** The form for a spec, in field order, limited to `only` (in that order) when given; sequence fields never show. */
 export function formFields(collection: Collection, only?: readonly string[]): FormField[] {
   const names = only && only.length > 0 ? only.filter((n) => n in collection.fields) : Object.keys(collection.fields);
   return names.flatMap((name) => {
     const f = collection.fields[name];
-    return f ? [formField(name, f)] : [];
+    return f && !isAssigned(f) ? [formField(name, f)] : [];
   });
 }
 
@@ -120,7 +120,7 @@ export function initialValues(
 ): RawValues {
   const out: RawValues = {};
   for (const [name, f] of Object.entries(collection.fields)) {
-    out[name] = record ? toRaw(f, record[name]) : initialRaw(f, now, actorId);
+    if (!isAssigned(f)) out[name] = record ? toRaw(f, record[name]) : initialRaw(f, now, actorId);
   }
   return out;
 }
@@ -138,15 +138,6 @@ function parseNumber(f: FieldSchema, raw: string): Parsed {
 
 function parseText(f: FieldSchema, raw: string): Parsed {
   if (f.max !== undefined && raw.length > f.max) return { error: `At most ${f.max} characters` };
-  if (f.type === "string" && f.pattern) {
-    let re: RegExp | null = null;
-    try {
-      re = new RegExp(`^(?:${f.pattern})$`);
-    } catch {
-      re = null;
-    }
-    if (re && !re.test(raw)) return { error: "Does not match the expected format" };
-  }
   return { value: raw };
 }
 
@@ -160,9 +151,6 @@ function parseJson(f: FieldSchema, raw: string): Parsed {
     return { error: "Enter valid JSON" };
   }
   if (f.type === "array" && !Array.isArray(v)) return { error: "Enter a JSON array" };
-  if (f.type === "object" && (typeof v !== "object" || v === null || Array.isArray(v))) {
-    return { error: "Enter a JSON object" };
-  }
   return { value: v };
 }
 
@@ -188,7 +176,6 @@ export function parseRaw(f: FieldSchema, raw: string): Parsed {
       return UUID.test(raw.trim()) ? { value: raw.trim() } : { error: "Enter an id" };
     case "json":
     case "array":
-    case "object":
       return parseJson(f, raw);
     default:
       return { value: raw };

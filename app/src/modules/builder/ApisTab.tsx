@@ -3,13 +3,13 @@ import { useCallback, useState } from "react";
 import { ApiError } from "../../api/client";
 import { navigate } from "../../platform/PlatformRoutes";
 import { listApis } from "../../platform/api";
-import type { ApiStatus, ApiSummary } from "../../platform/types";
+import type { ApiDetail, ApiStatus } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import { Button, Dialog, EmptyState, Field, Input, Spinner, StatusDot, Table, Toolbar, type Tone } from "../../ui";
 import { routePath } from "./route";
 import { SLUG, slugify } from "./specEdit";
 
-const STATUS_TONE: Record<ApiStatus, Tone> = { draft: "neutral", live: "ok", archived: "warn" };
+const STATUS_TONE: Record<ApiStatus, Tone> = { live: "ok", archived: "neutral" };
 
 export function StatusWord({ status }: { status: ApiStatus }) {
   return <StatusDot tone={STATUS_TONE[status]} label={status[0]?.toUpperCase() + status.slice(1)} />;
@@ -24,7 +24,7 @@ function NewApiDialog({ open, onClose, taken }: { open: boolean; onClose: () => 
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const shown = slug || slugify(title);
-  const problem = !title.trim() ? null : !SLUG.test(shown) ? "Use 2-41 lowercase letters, digits or dashes, starting with a letter." : taken.includes(shown) ? "That slug is taken." : null;
+  const problem = !title.trim() ? null : !SLUG.test(shown) ? "Use 1-30 lowercase letters, digits or dashes, starting with a letter." : taken.includes(shown) ? "That slug is taken." : null;
   const create = () => {
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.trim(), slug: shown }));
     onClose();
@@ -73,7 +73,7 @@ export function ApisTab() {
       ) : !apis.data ? (
         <Spinner />
       ) : (
-        <Table<ApiSummary>
+        <Table<ApiDetail>
           label="APIs"
           rows={rows}
           rowKey={(r) => r.slug}
@@ -82,7 +82,7 @@ export function ApisTab() {
             <EmptyState
               icon="database"
               title="No APIs yet"
-              body="An API is a set of collections: typed records with REST endpoints, MCP tools and forms generated for you."
+              body="An API is a record type with typed fields. You get its table, REST endpoints, agent tools and forms without writing code."
               action={
                 <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
                   New API
@@ -91,9 +91,9 @@ export function ApisTab() {
             />
           }
           columns={[
-            { key: "title", header: "Title", render: (r) => <span className="bd-strong">{r.title}</span> },
+            { key: "title", header: "Title", render: (r) => <span className="bd-strong">{r.spec.title}</span> },
             { key: "slug", header: "Endpoint", render: (r) => <code className="bd-code">/api/v1/x/{r.slug}</code> },
-            { key: "collections", header: "Collections", render: (r) => r.collections.join(", ") },
+            { key: "fields", header: "Fields", render: (r) => <span className="pf-muted">{Object.keys(r.spec.fields).join(", ")}</span> },
             { key: "status", header: "Status", width: 110, render: (r) => <StatusWord status={r.status} /> },
             { key: "revision", header: "Rev", width: 60, align: "right", render: (r) => r.revision },
           ]}

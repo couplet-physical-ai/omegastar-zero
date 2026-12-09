@@ -1,8 +1,10 @@
-// Pure edits of a draft API spec for the API editor: every helper returns a new spec and keeps key order.
-import { API_SCHEMA, emptyAudience, type ApiSpec, type Collection, type FieldSchema, type FieldType, type Rules } from "../../platform/types";
+// Pure edits of a draft API spec for the API editor: every helper returns a new spec and keeps field order.
+import type { ApiSpec, FieldSchema, FieldType, Rules } from "../../platform/types";
 
-export const SLUG = /^[a-z][a-z0-9-]{1,40}$/;
-export const NAME = /^[a-z][a-z0-9_-]{0,40}$/;
+export const SLUG = /^[a-z][a-z0-9-]{0,29}$/;
+export const NAME = /^[a-z][a-z0-9_]{0,39}$/;
+const RULE_NAME_MAX = 24;
+const TEXT: ReadonlySet<FieldType> = new Set(["string", "text", "enum"]);
 
 /** `Purchase requests` → `purchase-requests`. */
 export function slugify(text: string): string {
@@ -11,20 +13,13 @@ export function slugify(text: string): string {
     .normalize("NFKD")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 41);
-  return /^[a-z]/.test(s) ? s : `x-${s}`.replace(/-+$/, "");
+    .slice(0, 30)
+    .replace(/-+$/, "");
+  return /^[a-z]/.test(s) ? s : `x-${s}`.slice(0, 30).replace(/-+$/, "");
 }
 
-export function newSpec(title: string, slug = slugify(title)): ApiSpec {
-  return {
-    schema: API_SCHEMA,
-    slug,
-    title,
-    description: "",
-    status: "draft",
-    access: { read: { ...emptyAudience(), everyone: true }, write: { ...emptyAudience(), everyone: true } },
-    collections: { items: { title: "Items", fields: { name: { type: "string", required: true } }, filters: [], search: ["name"], title_field: "name" } },
-  };
+export function newSpec(title: string): ApiSpec {
+  return { title, description: "", fields: { name: { type: "string", required: true } }, search: ["name"], title_field: "name" };
 }
 
 /** `obj` with key `from` renamed to `to`, in place in the key order; unchanged when `to` is taken. */
@@ -42,73 +37,64 @@ export function freshName(taken: Record<string, unknown>, base: string): string 
 const rename = (list: string[] | undefined, from: string, to: string) => list?.map((x) => (x === from ? to : x));
 const drop = (list: string[] | undefined, name: string) => list?.filter((x) => x !== name);
 
-function renameInRules(rules: Rules | undefined, from: string, to: string): Rules | undefined {
+function mapRules(rules: Rules | undefined, edit: { rename?: [string, string]; drop?: string }): Rules | undefined {
   if (!rules) return rules;
-  return {
-    ...rules,
-    ...(rules.unique ? { unique: rules.unique.map((u) => ({ ...u, fields: u.fields.map((f) => (f === from ? to : f)) })) } : {}),
-    ...(rules.immutable ? { immutable: rename(rules.immutable, from, to) } : {}),
-  };
+  const fix = (f: string) => (edit.rename && f === edit.rename[0] ? edit.rename[1] : f);
+  const out: Rules = { ...rules };
+  if (rules.unique) {
+    out.unique = rules.unique.filter((u) => !edit.drop || !u.fields.includes(edit.drop)).map((u) => ({ ...u, fields: u.fields.map(fix) }));
+  }
+  if (rules.immutable) out.immutable = rules.immutable.filter((f) => f !== edit.drop).map(fix);
+  if (rules.transitions) {
+    out.transitions = Object.fromEntries(Object.entries(rules.transitions).filter(([f]) => f !== edit.drop).map(([f, t]) => [fix(f), t]));
+  }
+  return out;
 }
 
-function dropFromRules(rules: Rules | undefined, name: string): Rules | undefined {
-  if (!rules) return rules;
-  return {
-    ...rules,
-    ...(rules.unique ? { unique: rules.unique.filter((u) => !u.fields.includes(name)) } : {}),
-    ...(rules.immutable ? { immutable: drop(rules.immutable, name) } : {}),
-  };
+export function addField(spec: ApiSpec): { spec: ApiSpec; name: string } {
+  const name = freshName(spec.fields, "field");
+  return { spec: { ...spec, fields: { ...spec.fields, [name]: { type: "string" } } }, name };
 }
 
-export function updateCollection(spec: ApiSpec, name: string, edit: (c: Collection) => Collection): ApiSpec {
-  const c = spec.collections[name];
-  if (!c) return spec;
-  return { ...spec, collections: { ...spec.collections, [name]: edit(c) } };
-}
-
-export function addCollection(spec: ApiSpec): { spec: ApiSpec; name: string } {
-  const name = freshName(spec.collections, "items");
-  const c: Collection = { title: "Items", fields: { name: { type: "string", required: true } }, filters: [], search: ["name"], title_field: "name" };
-  return { spec: { ...spec, collections: { ...spec.collections, [name]: c } }, name };
-}
-
-export function renameCollection(spec: ApiSpec, from: string, to: string): ApiSpec {
-  return { ...spec, collections: renameKey(spec.collections, from, to) };
-}
-
-export function removeCollection(spec: ApiSpec, name: string): ApiSpec {
-  const collections = { ...spec.collections };
-  delete collections[name];
-  return { ...spec, collections };
-}
-
-export function addField(c: Collection): { collection: Collection; name: string } {
-  const name = freshName(c.fields, "field");
-  return { collection: { ...c, fields: { ...c.fields, [name]: { type: "string" } } }, name };
-}
-
-/** Renames a field everywhere the collection names it: filters, search, title field and rules. */
-export function renameField(c: Collection, from: string, to: string): Collection {
-  if (from === to || !(from in c.fields) || to in c.fields) return c;
-  const out: Collection = { ...c, fields: renameKey(c.fields, from, to) };
-  if (c.filters) out.filters = rename(c.filters, from, to);
-  if (c.search) out.search = rename(c.search, from, to);
-  if (c.title_field === from) out.title_field = to;
-  const rules = renameInRules(c.rules, from, to);
+/**
+ * Renames a field everywhere the spec names it. A field the server already stores carries `from` (its stored name),
+ * so saving renames its column instead of dropping it and adding a new one.
+ */
+export function renameField(spec: ApiSpec, from: string, to: string, stored: ReadonlySet<string>): ApiSpec {
+  const f = spec.fields[from];
+  if (!f || from === to || to in spec.fields) return spec;
+  const origin = f.from ?? (stored.has(from) ? from : undefined);
+  const field: FieldSchema = { ...f };
+  if (origin !== undefined && origin !== to) field.from = origin;
+  else delete field.from;
+  const out: ApiSpec = { ...spec, fields: renameKey({ ...spec.fields, [from]: field }, from, to) };
+  if (spec.search) out.search = rename(spec.search, from, to);
+  if (spec.title_field === from) out.title_field = to;
+  const rules = mapRules(spec.rules, { rename: [from, to] });
   if (rules) out.rules = rules;
   return out;
 }
 
-export function removeField(c: Collection, name: string): Collection {
-  const fields = { ...c.fields };
+export function removeField(spec: ApiSpec, name: string): ApiSpec {
+  const fields = { ...spec.fields };
   delete fields[name];
-  const out: Collection = { ...c, fields };
-  if (c.filters) out.filters = drop(c.filters, name);
-  if (c.search) out.search = drop(c.search, name);
-  if (c.title_field === name) delete out.title_field;
-  const rules = dropFromRules(c.rules, name);
+  const out: ApiSpec = { ...spec, fields };
+  if (spec.search) out.search = drop(spec.search, name);
+  if (spec.title_field === name) delete out.title_field;
+  const rules = mapRules(spec.rules, { drop: name });
   if (rules) out.rules = rules;
   return out;
+}
+
+/** Stored fields the spec no longer has, renames aside: saving must name them in `drop` to delete their data. */
+export function dropsFor(spec: ApiSpec, stored: ReadonlySet<string>): string[] {
+  const renamed = new Set(Object.values(spec.fields).flatMap((f) => (f.from ? [f.from] : [])));
+  return [...stored].filter((name) => !(name in spec.fields) && !renamed.has(name));
+}
+
+/** The spec without `from` markers: they belong to the save that renames, not to the stored spec. */
+export function stripFrom(spec: ApiSpec): ApiSpec {
+  return { ...spec, fields: Object.fromEntries(Object.entries(spec.fields).map(([k, f]) => { const g = { ...f }; delete g.from; return [k, g]; })) };
 }
 
 /** Changes a field's type, keeping only the keys that type takes. */
@@ -117,19 +103,19 @@ export function setFieldType(f: FieldSchema, type: FieldType): FieldSchema {
   if (f.title) out.title = f.title;
   if (f.description) out.description = f.description;
   if (f.required) out.required = true;
+  if (f.from) out.from = f.from;
   if (type === "enum") out.values = f.values ?? [];
   if (type === "ref") out.to = f.to ?? "";
   if (type === "array") out.items = f.items ?? { type: "string" };
-  if (type === "object") out.fields = f.fields ?? {};
-  if (f.default !== undefined && typeof f.default === "string" && f.default.startsWith("$")) {
+  if (typeof f.default === "string" && f.default.startsWith("$")) {
     const keeps = (f.default === "$actor" && type === "person") || (f.default === "$now" && type === "datetime") || (f.default === "$today" && type === "date");
     if (keeps) out.default = f.default;
   }
   return out;
 }
 
-export function setField(c: Collection, name: string, f: FieldSchema): Collection {
-  return { ...c, fields: { ...c.fields, [name]: f } };
+export function setField(spec: ApiSpec, name: string, f: FieldSchema): ApiSpec {
+  return { ...spec, fields: { ...spec.fields, [name]: f } };
 }
 
 const toggleIn = (list: string[] | undefined, name: string, on: boolean): string[] => {
@@ -137,23 +123,22 @@ const toggleIn = (list: string[] | undefined, name: string, on: boolean): string
   return on ? [...rest, name] : rest;
 };
 
-export const setFilter = (c: Collection, name: string, on: boolean): Collection => ({ ...c, filters: toggleIn(c.filters, name, on) });
-export const setSearch = (c: Collection, name: string, on: boolean): Collection => ({ ...c, search: toggleIn(c.search, name, on) });
+export const canSearch = (f: FieldSchema | undefined): boolean => f !== undefined && TEXT.has(f.type);
 
-export function setImmutable(c: Collection, name: string, on: boolean): Collection {
-  return { ...c, rules: { ...c.rules, immutable: toggleIn(c.rules?.immutable, name, on) } };
+export const setSearch = (spec: ApiSpec, name: string, on: boolean): ApiSpec => ({ ...spec, search: toggleIn(spec.search, name, on) });
+
+export function setImmutable(spec: ApiSpec, name: string, on: boolean): ApiSpec {
+  return { ...spec, rules: { ...spec.rules, immutable: toggleIn(spec.rules?.immutable, name, on) } };
 }
 
-/** Is `name` alone a unique key of the collection? */
-export const isUnique = (c: Collection, name: string): boolean =>
-  (c.rules?.unique ?? []).some((u) => u.fields.length === 1 && u.fields[0] === name);
+/** Is `name` alone a unique key? */
+export const isUnique = (spec: ApiSpec, name: string): boolean => (spec.rules?.unique ?? []).some((u) => u.fields.length === 1 && u.fields[0] === name);
 
 /** Turns the single-field unique key on `name` (named after it) on or off. */
-export function setUnique(c: Collection, name: string, on: boolean): Collection {
-  const rest = (c.rules?.unique ?? []).filter((u) => !(u.fields.length === 1 && u.fields[0] === name));
-  const key = name.replace(/_/g, "-");
-  const unique = on ? [...rest, { name: key, fields: [name] }] : rest;
-  return { ...c, rules: { ...c.rules, unique } };
+export function setUnique(spec: ApiSpec, name: string, on: boolean): ApiSpec {
+  const rest = (spec.rules?.unique ?? []).filter((u) => !(u.fields.length === 1 && u.fields[0] === name));
+  const unique = on ? [...rest, { name: name.slice(0, RULE_NAME_MAX), fields: [name] }] : rest;
+  return { ...spec, rules: { ...spec.rules, unique } };
 }
 
 /** The default as the editor shows it: a literal as JSON text unless it is a plain string. */
@@ -173,7 +158,7 @@ export function parseDefault(f: FieldSchema, text: string): FieldSchema {
   if (t.startsWith("$")) out.default = t;
   else if (f.type === "integer" || f.type === "number") out.default = Number.isFinite(Number(t)) ? Number(t) : t;
   else if (f.type === "boolean") out.default = t === "true";
-  else if (f.type === "json" || f.type === "array" || f.type === "object") {
+  else if (f.type === "json" || f.type === "array") {
     try {
       out.default = JSON.parse(t);
     } catch {
@@ -194,22 +179,16 @@ export function parseList(text: string): string[] {
 }
 
 /** Problems the editor can see before asking the server. */
-export function localIssues(spec: ApiSpec): string[] {
+export function localIssues(slug: string, spec: ApiSpec): string[] {
   const out: string[] = [];
-  if (!SLUG.test(spec.slug)) out.push("The slug needs 2-41 lowercase letters, digits or dashes, starting with a letter.");
+  if (!SLUG.test(slug)) out.push("The slug needs 1-30 lowercase letters, digits or dashes, starting with a letter.");
   if (!spec.title.trim()) out.push("The API needs a title.");
-  if (Object.keys(spec.collections).length === 0) out.push("Add at least one collection.");
-  for (const [name, c] of Object.entries(spec.collections)) {
-    if (!NAME.test(name)) out.push(`Collection name "${name}" must start with a letter and use lowercase letters, digits, - or _.`);
-    if (Object.keys(c.fields).length === 0) out.push(`${name} has no fields.`);
-    for (const [field, f] of Object.entries(c.fields)) {
-      if (!NAME.test(field)) out.push(`${name}.${field}: field names start with a letter and use lowercase letters, digits, - or _.`);
-      if (f.type === "enum" && (f.values ?? []).length === 0) out.push(`${name}.${field}: an enum needs at least one value.`);
-      if (f.type === "ref" && !f.to) out.push(`${name}.${field}: pick what the reference points at.`);
-      if (f.type === "enum" && typeof f.default === "string" && !(f.values ?? []).includes(f.default)) {
-        out.push(`${name}.${field}: the default must be one of the values.`);
-      }
-    }
+  if (Object.keys(spec.fields).length === 0) out.push("Add at least one field.");
+  for (const [name, f] of Object.entries(spec.fields)) {
+    if (!NAME.test(name)) out.push(`${name}: field names start with a letter and use lowercase letters, digits or _.`);
+    if (f.type === "enum" && (f.values ?? []).length === 0) out.push(`${name}: an enum needs at least one value.`);
+    if (f.type === "ref" && !f.to) out.push(`${name}: pick the API the reference points at.`);
+    if (f.type === "enum" && typeof f.default === "string" && !(f.values ?? []).includes(f.default)) out.push(`${name}: the default must be one of the values.`);
   }
   return out;
 }

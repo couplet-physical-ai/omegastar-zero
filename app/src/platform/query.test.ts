@@ -1,118 +1,117 @@
 import { describe, expect, it } from "vitest";
 
-import { buildListQuery, filterFields, nextSort, queryString, sortRows } from "./query";
-import type { Collection } from "./types";
+import { buildQuery, filterFields, nextSort, opsFor, searchable, typedValue } from "./query";
+import type { ApiSpec } from "./types";
 
-const c: Collection = {
+const spec: ApiSpec = {
   title: "Tasks",
-  fields: { state: { type: "enum", values: ["a", "b"] }, owner: { type: "person" }, title: { type: "string" }, n: { type: "integer" } },
-  filters: ["state", "owner", "gone"],
-  search: ["title"],
+  fields: {
+    title: { type: "string" },
+    state: { type: "enum", values: ["open", "done"] },
+    points: { type: "integer" },
+    ratio: { type: "number" },
+    done: { type: "boolean" },
+    owner: { type: "person" },
+    meta: { type: "json" },
+    tags: { type: "array", items: { type: "string" } },
+  },
 };
 
-describe("buildListQuery", () => {
-  it("defaults to the first page of 25", () => {
-    expect(buildListQuery(c, { filters: [] })).toEqual({ limit: "25" });
+describe("buildQuery", () => {
+  it("defaults to the first page of 25 with no conditions", () => {
+    expect(buildQuery(spec, { filters: [] })).toEqual({ where: [], limit: 25 });
   });
 
-  it("keeps declared filters only and trims values", () => {
-    const q = buildListQuery(c, {
+  it("types each value by its field", () => {
+    const body = buildQuery(spec, {
       filters: [
-        { field: "state", op: "eq", value: " a " },
-        { field: "title", op: "eq", value: "x" },
-        { field: "owner", op: "eq", value: "  " },
-        { field: "gone", op: "eq", value: "x" },
+        { field: "title", op: "contains", value: " plan " },
+        { field: "points", op: "gte", value: "3" },
+        { field: "ratio", op: "lt", value: "0.5" },
+        { field: "done", op: "eq", value: "false" },
+        { field: "state", op: "in", value: "open, done" },
+        { field: "owner", op: "is_null", value: "ignored" },
+        { field: "created_at", op: "gt", value: "2026-01-01" },
       ],
     });
-    expect(q).toEqual({ state: "a", limit: "25" });
+    expect(body.where).toEqual([
+      { field: "title", op: "contains", value: "plan" },
+      { field: "points", op: "gte", value: 3 },
+      { field: "ratio", op: "lt", value: 0.5 },
+      { field: "done", op: "eq", value: false },
+      { field: "state", op: "in", value: ["open", "done"] },
+      { field: "owner", op: "is_null" },
+      { field: "created_at", op: "gt", value: "2026-01-01" },
+    ]);
   });
 
-  it("joins is_null fields and lets the last filter on a field win", () => {
-    expect(
-      buildListQuery(c, {
-        filters: [
-          { field: "state", op: "eq", value: "a" },
-          { field: "state", op: "is_null" },
-          { field: "owner", op: "is_null" },
-          { field: "owner", op: "is_null" },
-        ],
-      }),
-    ).toEqual({ is_null: "state,owner", limit: "25" });
-    expect(
-      buildListQuery(c, {
-        filters: [
-          { field: "state", op: "is_null" },
-          { field: "state", op: "eq", value: "b" },
-        ],
-      }),
-    ).toEqual({ state: "b", limit: "25" });
+  it("drops filters the server would refuse", () => {
+    const body = buildQuery(spec, {
+      filters: [
+        { field: "nope", op: "eq", value: "x" },
+        { field: "meta", op: "eq", value: "x" },
+        { field: "points", op: "eq", value: "2.5" },
+        { field: "points", op: "contains", value: "2" },
+        { field: "done", op: "eq", value: "maybe" },
+        { field: "title", op: "eq", value: "  " },
+        { field: "points", op: "in", value: "1, x" },
+        { field: "state", op: "in", value: " , " },
+        { field: "owner", op: "lt", value: "a" },
+      ],
+    });
+    expect(body.where).toEqual([]);
   });
 
   it("adds search, sort, limit and cursor", () => {
-    const q = buildListQuery(c, { filters: [], q: " hi ", sort: { field: "n", dir: "desc" }, limit: 50, cursor: "abc" });
-    expect(q).toEqual({ q: "hi", sort: "-n", limit: "50", cursor: "abc" });
-    expect(buildListQuery(c, { filters: [], sort: { field: "n", dir: "asc" } }).sort).toBe("n");
-    expect(buildListQuery(c, { filters: [], sort: { field: "nope", dir: "asc" } }).sort).toBeUndefined();
-    expect(buildListQuery(c, { filters: [], q: "   " }).q).toBeUndefined();
-    expect(buildListQuery({ ...c, search: [] }, { filters: [], q: "hi" }).q).toBeUndefined();
-    expect(buildListQuery(c, { filters: [], cursor: null }).cursor).toBeUndefined();
+    expect(buildQuery(spec, { filters: [], q: " hi ", sort: { field: "points", dir: "desc" }, limit: 50, cursor: "abc" })).toEqual({
+      where: [],
+      q: "hi",
+      sort: "-points",
+      limit: 50,
+      cursor: "abc",
+    });
+    expect(buildQuery(spec, { filters: [], sort: { field: "created_at", dir: "asc" } }).sort).toBe("created_at");
+    expect(buildQuery(spec, { filters: [], sort: { field: "meta", dir: "asc" } }).sort).toBeUndefined();
+    expect(buildQuery(spec, { filters: [], q: "   " }).q).toBeUndefined();
+    expect(buildQuery({ title: "n", fields: { n: { type: "integer" } } }, { filters: [], q: "hi" }).q).toBeUndefined();
+    expect(buildQuery(spec, { filters: [], cursor: null }).cursor).toBeUndefined();
   });
 
   it("clamps the limit", () => {
-    expect(buildListQuery(c, { filters: [], limit: 0 }).limit).toBe("1");
-    expect(buildListQuery(c, { filters: [], limit: 999 }).limit).toBe("200");
-    expect(buildListQuery(c, { filters: [], limit: 7.9 }).limit).toBe("7");
-    expect(buildListQuery(c, { filters: [], limit: 200 }).limit).toBe("200");
-    expect(buildListQuery(c, { filters: [], limit: 1 }).limit).toBe("1");
-  });
-
-  it("never lets a filter shadow a reserved name", () => {
-    const r: Collection = { title: "x", fields: { limit: { type: "string" } }, filters: ["limit"] };
-    expect(buildListQuery(r, { filters: [{ field: "limit", op: "eq", value: "9" }] })).toEqual({ limit: "25" });
+    expect(buildQuery(spec, { filters: [], limit: 0 }).limit).toBe(1);
+    expect(buildQuery(spec, { filters: [], limit: 999 }).limit).toBe(200);
+    expect(buildQuery(spec, { filters: [], limit: 7.9 }).limit).toBe(7);
+    expect(buildQuery(spec, { filters: [], limit: 200 }).limit).toBe(200);
+    expect(buildQuery(spec, { filters: [], limit: 1 }).limit).toBe(1);
   });
 });
 
-describe("filterFields", () => {
-  it("lists declared filters that exist", () => {
-    expect(filterFields(c)).toEqual(["state", "owner"]);
-    expect(filterFields({ title: "x", fields: {} })).toEqual([]);
-  });
-});
-
-describe("queryString", () => {
-  it("encodes params", () => {
-    expect(queryString({ a: "1 2", b: "x&y" })).toBe("?a=1+2&b=x%26y");
-    expect(queryString({})).toBe("");
-  });
-});
-
-describe("sortRows", () => {
-  const rows = [
-    { id: "1", n: 10, t: "b2" },
-    { id: "2", n: 2, t: "b10" },
-    { id: "3", n: null, t: "" },
-    { id: "4", n: 5, t: "a" },
-  ];
-
-  it("sorts numbers, text naturally, and puts empty values last both ways", () => {
-    expect(sortRows(rows, { field: "n", dir: "asc" }).map((r) => r.id)).toEqual(["2", "4", "1", "3"]);
-    expect(sortRows(rows, { field: "n", dir: "desc" }).map((r) => r.id)).toEqual(["1", "4", "2", "3"]);
-    expect(sortRows(rows, { field: "t", dir: "asc" }).map((r) => r.id)).toEqual(["4", "1", "2", "3"]);
-    expect(sortRows(rows, null).map((r) => r.id)).toEqual(["1", "2", "3", "4"]);
+describe("fields and operators", () => {
+  it("filters on every field but json and array, plus the record dates", () => {
+    expect(filterFields(spec)).toEqual(["title", "state", "points", "ratio", "done", "owner", "created_at", "updated_at"]);
   });
 
-  it("sorts booleans false first", () => {
-    const b = [
-      { id: "1", d: true },
-      { id: "2", d: false },
-    ];
-    expect(sortRows(b, { field: "d", dir: "asc" }).map((r) => r.id)).toEqual(["2", "1"]);
+  it("offers operators by type", () => {
+    expect(opsFor("string")).toContain("contains");
+    expect(opsFor("integer")).toContain("gte");
+    expect(opsFor("integer")).not.toContain("contains");
+    expect(opsFor("boolean")).toEqual(["eq", "ne", "is_null", "not_null"]);
+    expect(opsFor("person")).not.toContain("lt");
   });
 
-  it("does not change its input", () => {
-    const copy = [...rows];
-    sortRows(rows, { field: "n", dir: "asc" });
-    expect(rows).toEqual(copy);
+  it("reads typed values", () => {
+    expect(typedValue("integer", "4")).toBe(4);
+    expect(typedValue("integer", "4.5")).toBeUndefined();
+    expect(typedValue("number", "4.5")).toBe(4.5);
+    expect(typedValue("number", "x")).toBeUndefined();
+    expect(typedValue("boolean", "true")).toBe(true);
+    expect(typedValue("string", " a ")).toBe("a");
+    expect(typedValue("string", " ")).toBeUndefined();
+  });
+
+  it("knows whether q has anything to search", () => {
+    expect(searchable(spec)).toBe(true);
+    expect(searchable({ title: "x", fields: { n: { type: "integer" } } })).toBe(false);
   });
 });
 

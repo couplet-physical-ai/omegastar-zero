@@ -1,24 +1,24 @@
 // Typed calls for `/api/v1/platform/*` and the generated `/api/v1/x/<slug>` routes, all through the app's API client.
 import { api } from "../api/client";
-import { buildListQuery, type ListState } from "./query";
+import { buildQuery, type ListState } from "./query";
 import type {
   ApiDetail,
   ApiRecord,
   ApiSpec,
-  ApiSummary,
   ApiValidation,
   BatchOp,
-  Collection,
   Layout,
   LayoutInputs,
   Overlay,
   OverlayPut,
   Page,
-  PlatformSettings,
   PluginIngest,
   PluginPatch,
   PluginPut,
   PluginSummary,
+  QueryBody,
+  Saved,
+  Setting,
 } from "./types";
 
 const BASE = "/api/v1/platform";
@@ -26,29 +26,39 @@ const enc = encodeURIComponent;
 
 // ---------- config APIs ----------
 
-export const listApis = () => api.get<ApiSummary[]>(`${BASE}/apis`);
+export const listApis = async (): Promise<ApiDetail[]> => {
+  const out: ApiDetail[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<ApiDetail> = await api.get<Page<ApiDetail>>(`${BASE}/apis`, { limit: 200, cursor });
+    out.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return out;
+};
 export const getApi = (slug: string) => api.get<ApiDetail>(`${BASE}/apis/${enc(slug)}`);
-export const saveApi = (spec: ApiSpec, note?: string) => api.put<ApiDetail>(`${BASE}/apis/${enc(spec.slug)}`, { spec, note });
-export const validateApi = (spec: ApiSpec) => api.post<ApiValidation>(`${BASE}/apis/validate`, { spec });
+export const createApi = (slug: string, spec: ApiSpec, note = "") => api.post<Saved>(`${BASE}/apis`, { slug, spec, note });
+export const updateApi = (slug: string, spec: ApiSpec, revision: number, drop: string[] = [], note = "") =>
+  api.put<Saved>(`${BASE}/apis/${enc(slug)}`, { spec, note, revision, drop });
+export const validateApi = (slug: string, spec: ApiSpec, drop: string[] = []) =>
+  api.post<ApiValidation>(`${BASE}/apis/_validate`, { slug, spec, drop });
 export const archiveApi = (slug: string) => api.del<void>(`${BASE}/apis/${enc(slug)}`);
+export const purgeApi = (slug: string) => api.del<void>(`${BASE}/apis/${enc(slug)}?mode=purge`);
 export const apiOpenapi = (slug: string) => api.get<Record<string, unknown>>(`${BASE}/apis/${enc(slug)}/openapi.json`);
 export const apiTypes = (slug: string) => api.get<string>(`${BASE}/apis/${enc(slug)}/types.ts`);
 
 // ---------- records ----------
 
-const xPath = (slug: string, collection: string) => `/api/v1/x/${enc(slug)}/${enc(collection)}`;
+const xPath = (slug: string) => `/api/v1/x/${enc(slug)}`;
 
-export const listRecords = (slug: string, collection: string, c: Collection, state: ListState) =>
-  api.get<Page<ApiRecord>>(xPath(slug, collection), buildListQuery(c, state));
-export const getRecord = (slug: string, collection: string, id: string) =>
-  api.get<ApiRecord>(`${xPath(slug, collection)}/${enc(id)}`);
-export const createRecord = (slug: string, collection: string, body: Record<string, unknown>) =>
-  api.post<ApiRecord>(xPath(slug, collection), body);
-export const updateRecord = (slug: string, collection: string, id: string, patch: Record<string, unknown>) =>
-  api.patch<ApiRecord>(`${xPath(slug, collection)}/${enc(id)}`, patch);
-export const deleteRecord = (slug: string, collection: string, id: string) =>
-  api.del<void>(`${xPath(slug, collection)}/${enc(id)}`);
-export const batch = (slug: string, ops: BatchOp[]) => api.post<{ results: unknown[] }>(`/api/v1/x/${enc(slug)}/_batch`, { ops });
+export const queryRecords = (slug: string, body: QueryBody) => api.post<Page<ApiRecord>>(`${xPath(slug)}/_query`, body);
+export const listRecords = (slug: string, spec: ApiSpec, state: ListState) => queryRecords(slug, buildQuery(spec, state));
+export const getRecord = (slug: string, id: string) => api.get<ApiRecord>(`${xPath(slug)}/${enc(id)}`);
+export const createRecord = (slug: string, body: Record<string, unknown>) => api.post<ApiRecord>(xPath(slug), body);
+export const updateRecord = (slug: string, id: string, patch: Record<string, unknown>) => api.patch<ApiRecord>(`${xPath(slug)}/${enc(id)}`, patch);
+export const deleteRecord = (slug: string, id: string) => api.del<void>(`${xPath(slug)}/${enc(id)}`);
+export const batch = (slug: string, ops: BatchOp[], note?: string) =>
+  api.post<{ results: { op: string; item: ApiRecord | null }[] }>(`${xPath(slug)}/_batch`, note ? { ops, note } : { ops });
 
 // ---------- layout ----------
 
@@ -74,5 +84,5 @@ export const uploadPluginBundle = (id: string, file: Blob) =>
 
 // ---------- settings ----------
 
-export const getSettings = () => api.get<PlatformSettings>(`${BASE}/settings`);
-export const patchSettings = (patch: Partial<PlatformSettings>) => api.patch<PlatformSettings>(`${BASE}/settings`, patch);
+export const listSettings = () => api.get<Page<Setting>>(`${BASE}/settings`);
+export const putSetting = (key: string, value: unknown) => api.put<Setting>(`${BASE}/settings/${enc(key)}`, { value });

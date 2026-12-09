@@ -2,50 +2,80 @@ import { describe, expect, it } from "vitest";
 
 import { resolve, emptyLayout } from "../../platform/layout";
 import { openapiFor, singular, typesFor } from "../../platform/typegen";
-import type { Collection, Overlay } from "../../platform/types";
+import type { ApiSpec, Overlay } from "../../platform/types";
 import { ordered, previewOverlays } from "./LayoutTab";
 import { addedAddress, appendOp, describeOp } from "./ops";
 import { parseRoute, routePath } from "./route";
-import { localIssues, newSpec, parseDefault, parseList, removeField, renameField, setFieldType, setUnique, slugify } from "./specEdit";
+import {
+  dropsFor,
+  localIssues,
+  newSpec,
+  parseDefault,
+  parseList,
+  removeField,
+  renameField,
+  setFieldType,
+  setUnique,
+  slugify,
+  stripFrom,
+} from "./specEdit";
 
-const tasks: Collection = {
+const tasks: ApiSpec = {
   title: "Tasks",
   fields: { title: { type: "string", required: true }, state: { type: "enum", values: ["open", "done"] }, owner: { type: "person" } },
-  filters: ["state", "owner"],
   search: ["title"],
   title_field: "title",
-  rules: { unique: [{ name: "title", fields: ["title"] }], immutable: ["owner"] },
+  rules: { unique: [{ name: "title", fields: ["title"] }], immutable: ["owner"], transitions: { state: { allowed: { open: ["done"] } } } },
 };
+const none: ReadonlySet<string> = new Set();
+const stored: ReadonlySet<string> = new Set(["title", "state", "owner"]);
 
 describe("spec edits", () => {
   it("renames a field everywhere, keeping its place", () => {
-    const c = renameField(tasks, "owner", "assignee");
+    const c = renameField(tasks, "owner", "assignee", none);
     expect(Object.keys(c.fields)).toEqual(["title", "state", "assignee"]);
-    expect(c.filters).toEqual(["state", "assignee"]);
     expect(c.rules?.immutable).toEqual(["assignee"]);
-    const t = renameField(tasks, "title", "name");
+    expect(c.fields.assignee?.from).toBeUndefined();
+    const t = renameField(tasks, "title", "name", none);
     expect(t.title_field).toBe("name");
     expect(t.search).toEqual(["name"]);
     expect(t.rules?.unique).toEqual([{ name: "title", fields: ["name"] }]);
-    expect(renameField(tasks, "title", "state")).toBe(tasks);
+    expect(renameField(tasks, "state", "status", none).rules?.transitions).toEqual({ status: { allowed: { open: ["done"] } } });
+    expect(renameField(tasks, "title", "state", none)).toBe(tasks);
   });
 
-  it("removes a field and every mention of it", () => {
+  it("marks a stored field's rename with its stored name, and clears it when renamed back", () => {
+    const once = renameField(tasks, "owner", "assignee", stored);
+    expect(once.fields.assignee?.from).toBe("owner");
+    const twice = renameField(once, "assignee", "lead", stored);
+    expect(twice.fields.lead?.from).toBe("owner");
+    expect(renameField(twice, "lead", "owner", stored).fields.owner?.from).toBeUndefined();
+    expect(dropsFor(twice, stored)).toEqual([]);
+    expect(stripFrom(twice).fields.lead).toEqual({ type: "person" });
+  });
+
+  it("removes a field and every mention of it, and lists stored ones to drop", () => {
     const c = removeField(tasks, "title");
     expect(Object.keys(c.fields)).toEqual(["state", "owner"]);
     expect(c.title_field).toBeUndefined();
     expect(c.search).toEqual([]);
     expect(c.rules?.unique).toEqual([]);
+    expect(removeField(tasks, "state").rules?.transitions).toEqual({});
+    expect(dropsFor(c, stored)).toEqual(["title"]);
+    expect(dropsFor(c, none)).toEqual([]);
   });
 
   it("toggles a single-field unique key", () => {
     expect(setUnique(tasks, "state", true).rules?.unique?.map((u) => u.name)).toEqual(["title", "state"]);
     expect(setUnique(tasks, "title", false).rules?.unique).toEqual([]);
+    expect(setUnique(tasks, "a_very_long_field_name_indeed", true).rules?.unique?.[1]?.name).toBe("a_very_long_field_name_i");
   });
 
   it("keeps only the keys a new type takes", () => {
     expect(setFieldType({ type: "enum", values: ["a"], required: true, title: "S" }, "string")).toEqual({ type: "string", required: true, title: "S" });
     expect(setFieldType({ type: "string" }, "enum")).toEqual({ type: "enum", values: [] });
+    expect(setFieldType({ type: "string" }, "array")).toEqual({ type: "array", items: { type: "string" } });
+    expect(setFieldType({ type: "string", from: "old" }, "ref")).toEqual({ type: "ref", to: "", from: "old" });
     expect(setFieldType({ type: "person", default: "$actor" }, "person")).toEqual({ type: "person", default: "$actor" });
     expect(setFieldType({ type: "person", default: "$actor" }, "string")).toEqual({ type: "string" });
   });
@@ -62,16 +92,20 @@ describe("spec edits", () => {
     expect(parseList(" a, b,,a ,c ")).toEqual(["a", "b", "c"]);
     expect(slugify("Purchase Requests!")).toBe("purchase-requests");
     expect(slugify("2026 plan")).toBe("x-2026-plan");
+    expect(slugify("a".repeat(40)).length).toBe(30);
   });
 
   it("finds problems before the server does", () => {
-    expect(localIssues(newSpec("Tasks"))).toEqual([]);
-    const bad = { ...newSpec("Tasks", "T"), collections: { items: { title: "x", fields: { s: { type: "enum" as const, values: [] }, r: { type: "ref" as const } } } } };
-    expect(localIssues(bad)).toEqual([
-      "The slug needs 2-41 lowercase letters, digits or dashes, starting with a letter.",
-      "items.s: an enum needs at least one value.",
-      "items.r: pick what the reference points at.",
+    expect(localIssues("tasks", newSpec("Tasks"))).toEqual([]);
+    const bad: ApiSpec = { title: " ", fields: { s: { type: "enum", values: [] }, r: { type: "ref" }, Bad: { type: "string" } } };
+    expect(localIssues("T", bad)).toEqual([
+      "The slug needs 1-30 lowercase letters, digits or dashes, starting with a letter.",
+      "The API needs a title.",
+      "s: an enum needs at least one value.",
+      "r: pick the API the reference points at.",
+      "Bad: field names start with a letter and use lowercase letters, digits or _.",
     ]);
+    expect(localIssues("t", { title: "x", fields: {} })).toEqual(["Add at least one field."]);
   });
 });
 
@@ -83,22 +117,24 @@ describe("typegen", () => {
     expect(singular("address")).toBe("Address");
   });
 
-  it("writes item, new and patch interfaces and the Api map", () => {
-    const ts = typesFor({ ...newSpec("Work", "work"), collections: { tasks } });
+  it("writes item, new and patch interfaces", () => {
+    const ts = typesFor("tasks", { ...tasks, fields: { ...tasks.fields, code: { type: "string", sequence: { format: "T-{n}" } } } });
     expect(ts).toContain("export interface Task {\n  id: string;");
     expect(ts).toContain('  state?: "open" | "done";');
     expect(ts).toContain("export interface NewTask {\n  title: string;");
-    expect(ts).toContain("  title?: string;\n  state?: \"open\" | \"done\" | null;");
-    expect(ts).toContain('tasks: { kind: "collection"; item: Task; new: NewTask; patch: TaskPatch };');
+    expect(ts).toContain('  title?: string;\n  state?: "open" | "done" | null;');
+    expect(ts).toContain("  /** Assigned by the server. */\n  code?: string;");
+    expect(ts.split("code?:").length).toBe(2);
   });
 
   it("describes the generated routes in OpenAPI", () => {
-    const doc = openapiFor({ ...newSpec("Work", "work"), collections: { tasks } }) as { paths: Record<string, Record<string, { operationId: string }>>; components: { schemas: Record<string, { required?: string[] }> } };
-    expect(Object.keys(doc.paths)).toEqual(["/api/v1/x/work/tasks", "/api/v1/x/work/tasks/{id}"]);
-    expect(doc.paths["/api/v1/x/work/tasks/{id}"]?.delete?.operationId).toBe("work.tasks.delete");
-    expect(doc.components.schemas.NewTask?.required).toEqual(["title"]);
-    const locked = openapiFor({ ...newSpec("Work", "work"), collections: { tasks: { ...tasks, rules: { no_delete: true } } } }) as typeof doc;
-    expect(locked.paths["/api/v1/x/work/tasks/{id}"]?.delete).toBeUndefined();
+    const doc = openapiFor("work", tasks) as { paths: Record<string, Record<string, { operationId: string }>>; components: { schemas: Record<string, { required?: string[] }> } };
+    expect(Object.keys(doc.paths)).toEqual(["/api/v1/x/work", "/api/v1/x/work/_query", "/api/v1/x/work/_batch", "/api/v1/x/work/{id}"]);
+    expect(doc.paths["/api/v1/x/work/{id}"]?.delete?.operationId).toBe("x.work.delete");
+    expect(doc.components.schemas.NewWork?.required).toEqual(["title"]);
+    const locked = openapiFor("work", { ...tasks, rules: { append_only: true } }) as typeof doc;
+    expect(locked.paths["/api/v1/x/work/{id}"]?.delete).toBeUndefined();
+    expect(locked.paths["/api/v1/x/work/{id}"]?.patch).toBeUndefined();
   });
 });
 
@@ -151,7 +187,7 @@ describe("builder routes", () => {
   it.each([
     ["/builder", { tab: "apis" }],
     ["/builder/apis/tasks", { tab: "apis", api: "tasks" }],
-    ["/builder/apis/tasks/records/items", { tab: "apis", api: "tasks", records: "items" }],
+    ["/builder/apis/tasks/records", { tab: "apis", api: "tasks", records: true }],
     ["/builder/layout", { tab: "layout" }],
     ["/builder/plugins", { tab: "plugins" }],
   ])("%s", (path, route) => {

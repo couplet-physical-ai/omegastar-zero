@@ -4,8 +4,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api/client";
-import { getApi } from "./api";
-import type { ApiSpec, Page } from "./types";
+import type { BatchOp, Page, QueryBody } from "./types";
 import { useAsync } from "./useAsync";
 
 export const SDK_VERSION = "1.0.0";
@@ -75,14 +74,15 @@ export interface RecordState<T> {
   refresh(): void;
 }
 
-/** One config API (`/api/v1/x/<slug>/…`). */
+/** One config API (`/api/v1/x/<slug>`): its records, a query, and batched writes. */
 export interface ApiClient {
-  list<T = Record<string, unknown>>(collection: string, query?: Record<string, string | number>): Promise<Page<T>>;
-  get<T = Record<string, unknown>>(collection: string, id: string): Promise<T>;
-  create<T = Record<string, unknown>>(collection: string, body: Record<string, unknown>): Promise<T>;
-  update<T = Record<string, unknown>>(collection: string, id: string, patch: Record<string, unknown>): Promise<T>;
-  remove(collection: string, id: string): Promise<void>;
-  call<T = unknown>(name: string, args?: Record<string, unknown>): Promise<T>;
+  list<T = Record<string, unknown>>(query?: Record<string, string | number>): Promise<Page<T>>;
+  query<T = Record<string, unknown>>(body: QueryBody): Promise<Page<T>>;
+  get<T = Record<string, unknown>>(id: string): Promise<T>;
+  create<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T>;
+  update<T = Record<string, unknown>>(id: string, patch: Record<string, unknown>): Promise<T>;
+  remove(id: string): Promise<void>;
+  batch(ops: BatchOp[], note?: string): Promise<{ results: { op: string; item: unknown }[] }>;
 }
 
 /** What a host implements (version 1). The `use*` members are React hooks and follow the hook rules. */
@@ -91,12 +91,10 @@ export interface HostV1 {
   appVersion: string;
   sdkVersion: string;
   useActor(): Actor | null;
-  /** One config-API call: `path` is relative to `/api/v1/x/<slug>/` (e.g. `tasks/<id>`). */
+  /** One config-API call: `path` is relative to `/api/v1/x/<slug>/` (`""` for the list, `<id>`, `_query`, `_batch`). */
   apiRequest<T>(slug: string, method: HttpMethod, path: string, body?: unknown): Promise<T>;
-  /** Calls endpoint or collection `name` with the method its spec declares. */
-  apiCall<T>(slug: string, name: string, args?: Record<string, unknown>): Promise<T>;
-  useCollection<T>(slug: string, collection: string, query?: Record<string, string | number>): CollectionState<T>;
-  useRecord<T>(slug: string, collection: string, id: string | null): RecordState<T>;
+  useCollection<T>(slug: string, query?: Record<string, string | number>): CollectionState<T>;
+  useRecord<T>(slug: string, id: string | null): RecordState<T>;
   useCoreQuery<T>(path: string, query?: Record<string, string | number | boolean>): DataState<T>;
   /** A core call: `path` is relative to `/api/v1` (e.g. `/people?limit=5`). */
   coreRequest<T>(method: HttpMethod, path: string, body?: unknown): Promise<T>;
@@ -147,14 +145,6 @@ function send<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
   }
 }
 
-/** `GET` for collections and query endpoints; the endpoint's own method (default `POST`) otherwise. */
-export function methodIn(spec: ApiSpec, name: string): HttpMethod {
-  if (spec.collections[name]) return "GET";
-  const ep = spec.endpoints?.[name] as { kind?: string; method?: HttpMethod } | undefined;
-  if (!ep) throw new ApiError(404, "not_found", `No endpoint "${name}" in API "${spec.slug}"`);
-  return ep.kind === "query" ? "GET" : (ep.method ?? "POST");
-}
-
 const enc = encodeURIComponent;
 
 export function queryOf(q?: Record<string, unknown>): string {
@@ -170,14 +160,16 @@ export interface PluginScopeValue {
 
 export const PluginScopeContext = createContext<PluginScopeValue | null>(null);
 
-const apiRequest = <T>(slug: string, method: HttpMethod, path: string, body?: unknown) =>
-  send<T>(method, `/api/v1/x/${enc(slug)}/${checkRelative(path)}`, body);
+const apiRequest = <T>(slug: string, method: HttpMethod, path: string, body?: unknown) => {
+  const rest = checkRelative(path);
+  const sep = rest === "" || rest.startsWith("?") ? "" : "/";
+  return send<T>(method, `/api/v1/x/${enc(slug)}${sep}${rest}`, body);
+};
 
 export interface HostDeps {
   me: () => Promise<Actor>;
   navigate: (path: string) => void;
   toast: (text: string, opts?: ToastOptions) => void;
-  spec?: (slug: string) => Promise<ApiSpec>;
 }
 
 /** The app path of a page: `/p/<page id>?params`. */
@@ -212,22 +204,8 @@ export function pluginStorage(id: string): PluginStorage {
 }
 
 export function createHost(deps: HostDeps): HostV1 {
-  const specs = new Map<string, Promise<ApiSpec>>();
-  const spec = (slug: string) => {
-    let p = specs.get(slug);
-    if (!p) {
-      p = deps.spec ? deps.spec(slug) : getApi(slug).then((d) => d.spec);
-      p.catch(() => specs.delete(slug));
-      specs.set(slug, p);
-    }
-    return p;
-  };
   let actor: Promise<Actor | null> | null = null;
   const loadActor = () => (actor ??= deps.me().catch(() => null));
-  const apiCall = async <T>(slug: string, name: string, args?: Record<string, unknown>) => {
-    const method = methodIn(await spec(slug), name);
-    return method === "GET" ? apiRequest<T>(slug, method, `${enc(name)}${queryOf(args)}`) : apiRequest<T>(slug, method, enc(name), args ?? {});
-  };
   return {
     v: 1,
     appVersion: APP_VERSION,
@@ -244,11 +222,10 @@ export function createHost(deps: HostDeps): HostV1 {
       return a;
     },
     apiRequest,
-    apiCall,
-    useCollection<T>(slug: string, collection: string, query?: Record<string, string | number>) {
-      const key = `${slug}\u0000${collection}\u0000${JSON.stringify(query ?? {})}`;
+    useCollection<T>(slug: string, query?: Record<string, string | number>) {
+      const key = `${slug}\u0000${JSON.stringify(query ?? {})}`;
       const [extra, setExtra] = useState<{ key: string; items: T[]; cursor: string | null }>({ key: "", items: [], cursor: null });
-      const first = useLoad<Page<T>>(key, () => apiRequest<Page<T>>(slug, "GET", `${enc(collection)}${queryOf(query)}`));
+      const first = useLoad<Page<T>>(key, () => apiRequest<Page<T>>(slug, "GET", queryOf(query)));
       const more = extra.key === key ? extra : { key, items: [], cursor: first.data?.next_cursor ?? null };
       const cursor = more.items.length > 0 ? more.cursor : (first.data?.next_cursor ?? null);
       return {
@@ -258,7 +235,7 @@ export function createHost(deps: HostDeps): HostV1 {
         more: cursor !== null,
         next() {
           if (!cursor) return;
-          void apiRequest<Page<T>>(slug, "GET", `${enc(collection)}${queryOf({ ...query, cursor })}`).then((p) =>
+          void apiRequest<Page<T>>(slug, "GET", queryOf({ ...query, cursor })).then((p) =>
             setExtra({ key, items: [...more.items, ...p.items], cursor: p.next_cursor }),
           );
         },
@@ -268,10 +245,8 @@ export function createHost(deps: HostDeps): HostV1 {
         },
       };
     },
-    useRecord<T>(slug: string, collection: string, id: string | null) {
-      const s = useLoad<T>(id === null ? null : `${slug}\u0000${collection}\u0000${id}`, () =>
-        apiRequest<T>(slug, "GET", `${enc(collection)}/${enc(id ?? "")}`),
-      );
+    useRecord<T>(slug: string, id: string | null) {
+      const s = useLoad<T>(id === null ? null : `${slug}\u0000${id}`, () => apiRequest<T>(slug, "GET", enc(id ?? "")));
       return { record: s.data, loading: s.loading, error: s.error, refresh: s.refresh };
     },
     useCoreQuery<T>(path: string, query?: Record<string, string | number | boolean>) {
@@ -328,20 +303,20 @@ const h = () => getHost();
 
 export function apiClient(slug: string): ApiClient {
   return {
-    list: (collection, query) => h().apiRequest(slug, "GET", `${enc(collection)}${queryOf(query)}`),
-    get: (collection, id) => h().apiRequest(slug, "GET", `${enc(collection)}/${enc(id)}`),
-    create: (collection, body) => h().apiRequest(slug, "POST", enc(collection), body),
-    update: (collection, id, patch) => h().apiRequest(slug, "PATCH", `${enc(collection)}/${enc(id)}`, patch),
-    remove: (collection, id) => h().apiRequest(slug, "DELETE", `${enc(collection)}/${enc(id)}`),
-    call: (name, args) => h().apiCall(slug, name, args),
+    list: (query) => h().apiRequest(slug, "GET", queryOf(query)),
+    query: (body) => h().apiRequest(slug, "POST", "_query", body),
+    get: (id) => h().apiRequest(slug, "GET", enc(id)),
+    create: (body) => h().apiRequest(slug, "POST", "", body),
+    update: (id, patch) => h().apiRequest(slug, "PATCH", enc(id), patch),
+    remove: (id) => h().apiRequest(slug, "DELETE", enc(id)),
+    batch: (ops, note) => h().apiRequest(slug, "POST", "_batch", note ? { ops, note } : { ops }),
   };
 }
 
 export const useApi = (slug: string): ApiClient => useMemo(() => apiClient(slug), [slug]);
 export const useActor = (): Actor | null => getHost().useActor();
-export const useCollection = <T>(slug: string, collection: string, query?: Record<string, string | number>) =>
-  getHost().useCollection<T>(slug, collection, query);
-export const useRecord = <T>(slug: string, collection: string, id: string | null) => getHost().useRecord<T>(slug, collection, id);
+export const useCollection = <T>(slug: string, query?: Record<string, string | number>) => getHost().useCollection<T>(slug, query);
+export const useRecord = <T>(slug: string, id: string | null) => getHost().useRecord<T>(slug, id);
 export const useCoreQuery = <T>(path: string, query?: Record<string, string | number | boolean>) => getHost().useCoreQuery<T>(path, query);
 export const coreRequest = <T>(method: HttpMethod, path: string, body?: unknown) => getHost().coreRequest<T>(method, path, body);
 export const useNavigate = (): Navigator => getHost().useNavigate();

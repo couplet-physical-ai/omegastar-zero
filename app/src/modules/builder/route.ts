@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 export type BuilderRoute =
   | { tab: "apis" }
   | { tab: "apis"; api: string }
-  | { tab: "apis"; api: string; records: string }
+  | { tab: "apis"; api: string; records: true }
   | { tab: "layout" }
   | { tab: "plugins" };
 
@@ -22,11 +22,11 @@ export function parseRoute(path: string): BuilderRoute {
         return p;
       }
     });
-  const [tab, api, sub, collection] = parts;
+  const [tab, api, sub] = parts;
   if (tab === "layout") return { tab: "layout" };
   if (tab === "plugins") return { tab: "plugins" };
   if (tab === "apis" && api) {
-    if (sub === "records" && collection) return { tab: "apis", api, records: collection };
+    if (sub === "records") return { tab: "apis", api, records: true };
     return { tab: "apis", api };
   }
   return { tab: "apis" };
@@ -36,7 +36,7 @@ export function routePath(r: BuilderRoute): string {
   if (r.tab !== "apis") return `${BASE}/${r.tab}`;
   if (!("api" in r)) return `${BASE}/apis`;
   const api = `${BASE}/apis/${encodeURIComponent(r.api)}`;
-  return "records" in r ? `${api}/records/${encodeURIComponent(r.records)}` : api;
+  return "records" in r ? `${api}/records` : api;
 }
 
 const subscribe = (f: () => void) => {

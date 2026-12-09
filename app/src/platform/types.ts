@@ -12,8 +12,6 @@ export const emptyAudience = (): Audience => ({ everyone: false, people: [], rol
 
 // ---------- config APIs ----------
 
-export const API_SCHEMA = "omegastar-api/1";
-
 export type FieldType =
   | "string"
   | "text"
@@ -26,8 +24,7 @@ export type FieldType =
   | "ref"
   | "person"
   | "json"
-  | "array"
-  | "object";
+  | "array";
 
 export const FIELD_TYPES: readonly FieldType[] = [
   "string",
@@ -42,25 +39,38 @@ export const FIELD_TYPES: readonly FieldType[] = [
   "person",
   "json",
   "array",
-  "object",
 ];
 
-export interface FieldSchema {
+/** A server-assigned number rendered into `format` at `{n}`, zero-padded to `pad` digits. */
+export interface Sequence {
+  format: string;
+  pad?: number;
+  start?: number;
+}
+
+/** A field's type and that type's own keys. */
+export interface FieldKind {
   type: FieldType;
+  max?: number;
+  min?: number;
+  /** `enum` values. */
+  values?: string[];
+  /** `ref`: the slug of the config API whose record id this holds. */
+  to?: string;
+  /** `array`: the items' type. */
+  items?: FieldKind;
+  /** `string`: assigned by the server on create. */
+  sequence?: Sequence;
+}
+
+export interface FieldSchema extends FieldKind {
   title?: string;
   description?: string;
   required?: boolean;
   /** A literal, or `$actor`, `$now`, `$today`. */
   default?: unknown;
-  max?: number;
-  min?: number;
-  pattern?: string;
-  /** `enum` values. */
-  values?: string[];
-  /** `ref` target: `collection:<name>` in the same API, or an entity kind. */
-  to?: string;
-  items?: FieldSchema;
-  fields?: Record<string, FieldSchema>;
+  /** Renames the stored field of this name instead of adding a new one. */
+  from?: string;
 }
 
 export interface UniqueRule {
@@ -68,67 +78,67 @@ export interface UniqueRule {
   fields: string[];
 }
 
+export interface Transition {
+  initial?: string[];
+  allowed: Record<string, string[]>;
+}
+
 export interface Rules {
   unique?: UniqueRule[];
   immutable?: string[];
+  transitions?: Record<string, Transition>;
   append_only?: boolean;
   no_delete?: boolean;
 }
 
-export interface Collection {
+/** A config API: one record type with typed fields, served at `/api/v1/x/<slug>`. */
+export interface ApiSpec {
   title: string;
   description?: string;
   fields: Record<string, FieldSchema>;
-  filters?: string[];
+  /** The string, text or enum fields `q` searches; all of them when empty. */
   search?: string[];
   title_field?: string;
   rules?: Rules;
 }
 
-export type ApiStatus = "draft" | "live" | "archived";
+/** The record type the no-code views and forms work from: an API's spec. */
+export type Collection = ApiSpec;
 
-export interface ApiAccess {
-  read: Audience;
-  write: Audience;
-}
-
-export interface ApiSpec {
-  schema: string;
-  slug: string;
-  title: string;
-  description?: string;
-  status: ApiStatus;
-  access?: ApiAccess;
-  collections: Record<string, Collection>;
-  endpoints?: Record<string, unknown>;
-}
-
-export interface ApiSummary {
-  slug: string;
-  title: string;
-  description?: string;
-  status: ApiStatus;
-  revision: number;
-  collections: string[];
-  endpoints?: string[];
-}
+export type ApiStatus = "live" | "archived";
 
 export interface ApiDetail {
-  spec: ApiSpec;
+  slug: string;
+  status: ApiStatus;
   revision: number;
+  spec: ApiSpec;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One step of the table change a save makes. */
+export type TableChange =
+  | { op: "create_table" }
+  | { op: "add_column"; field: string; column_type: string }
+  | { op: "rename_column"; from: string; to: string }
+  | { op: "drop_column"; field: string }
+  | { op: "create_unique"; name: string; fields: string[] }
+  | { op: "drop_unique"; name: string };
+
+export interface Saved {
+  api: ApiDetail;
+  changes: TableChange[];
 }
 
 export interface SpecIssue {
   path: string;
-  code: string;
-  message: string;
-  hint?: string;
+  reason: string;
 }
 
 export interface ApiValidation {
   ok: boolean;
-  errors: SpecIssue[];
-  warnings: SpecIssue[];
+  issues: SpecIssue[];
+  changes: TableChange[];
 }
 
 /** Fields every stored record carries. */
@@ -136,6 +146,8 @@ export interface RecordMeta {
   id: string;
   created_at?: string;
   updated_at?: string;
+  created_by?: string | null;
+  updated_by?: string | null;
 }
 
 export type ApiRecord = RecordMeta & Record<string, unknown>;
@@ -145,10 +157,27 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
+export type QueryOp = "eq" | "ne" | "lt" | "lte" | "gt" | "gte" | "in" | "contains" | "starts_with" | "is_null" | "not_null";
+
+export interface Condition {
+  field: string;
+  op: QueryOp;
+  value?: unknown;
+}
+
+/** `POST /api/v1/x/<slug>/_query`. */
+export interface QueryBody {
+  where: Condition[];
+  q?: string;
+  sort?: string;
+  limit?: number;
+  cursor?: string;
+}
+
 export type BatchOp =
-  | { op: "create"; collection: string; ref?: string; data: Record<string, unknown> }
-  | { op: "update"; collection: string; id: string; patch: Record<string, unknown> }
-  | { op: "delete"; collection: string; id: string };
+  | { op: "create"; data: Record<string, unknown>; ref?: string }
+  | { op: "update"; id: string; patch: Record<string, unknown>; expect?: Record<string, unknown> }
+  | { op: "delete"; id: string; expect?: Record<string, unknown> };
 
 // ---------- layout ----------
 
@@ -337,7 +366,7 @@ export interface PluginIngest {
   warnings?: string[];
 }
 
-export interface PlatformSettings {
-  plugins?: { url_hosts?: string[] };
-  [section: string]: unknown;
+export interface Setting {
+  key: string;
+  value: unknown;
 }
