@@ -99,7 +99,7 @@ async fn ensure_realm(
     let name = storage::realm_name(state)
         .await?
         .unwrap_or_else(|| DEFAULT_REALM_NAME.to_owned());
-    create_root_realm(email, &name, password).await?;
+    create_root_realm(email, &name, password, "podman").await?;
     Ok(name)
 }
 
@@ -135,11 +135,12 @@ pub async fn set_avatar(
     set_current_avatar(state, &account, bytes, content_type).await
 }
 
-async fn create_root_realm(email: &str, name: &str, password: &str) -> Result<()> {
+async fn create_root_realm(email: &str, name: &str, password: &str, podman: &str) -> Result<()> {
     let write_command = format!(
         "umask 077; cat > {PASSWORD_FILE}; chown zulip {PASSWORD_FILE}; chmod 600 {PASSWORD_FILE}"
     );
     let write_password = podman_exec(
+        podman,
         &["exec", "-i", "omz-zulip", "sh", "-c", &write_command],
         Some(password.as_bytes()),
     )
@@ -152,13 +153,19 @@ async fn create_root_realm(email: &str, name: &str, password: &str) -> Result<()
         shell_quote(email),
     );
     let creation = podman_exec(
+        podman,
         &["exec", "omz-zulip", "su", "zulip", "-c", &create_command],
         None,
     )
     .await;
-    let cleanup = podman_exec(&["exec", "omz-zulip", "rm", "-f", PASSWORD_FILE], None).await;
+    let cleanup = podman_exec(
+        podman,
+        &["exec", "omz-zulip", "rm", "-f", PASSWORD_FILE],
+        None,
+    )
+    .await;
     match (creation, cleanup) {
-        (Ok(()), Ok(())) => set_owner_creation_role(email).await,
+        (Ok(()), Ok(())) => set_owner_creation_role(email, podman).await,
         (Err(creation_error), Err(cleanup_error)) => {
             tracing::error!(error = ?cleanup_error, "failed to remove the temporary chat owner password");
             Err(creation_error)
@@ -168,16 +175,21 @@ async fn create_root_realm(email: &str, name: &str, password: &str) -> Result<()
     Ok(())
 }
 
-async fn set_owner_creation_role(email: &str) -> Result<()> {
+async fn set_owner_creation_role(email: &str, podman: &str) -> Result<()> {
     let command = format!(
         "cd /home/zulip/deployments/current && ./manage.py change_user_role -r '' {} can_create_users",
         shell_quote(email),
     );
-    podman_exec(&["exec", "omz-zulip", "su", "zulip", "-c", &command], None).await
+    podman_exec(
+        podman,
+        &["exec", "omz-zulip", "su", "zulip", "-c", &command],
+        None,
+    )
+    .await
 }
 
-async fn podman_exec(arguments: &[&str], input: Option<&[u8]>) -> Result<()> {
-    let mut command = Command::new("podman");
+async fn podman_exec(podman: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<()> {
+    let mut command = Command::new(podman);
     command
         .args(arguments)
         .stdin(if input.is_some() {
@@ -238,7 +250,12 @@ fn bootstrap_credentials_error() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChatRole, shell_quote};
+    use std::env::temp_dir;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::{ChatRole, create_root_realm, shell_quote};
+    use uuid::Uuid;
 
     #[test]
     fn zulip_roles_use_the_documented_numeric_values() {
@@ -257,5 +274,48 @@ mod tests {
     fn owner_email_is_shell_quoted_before_podman_exec() {
         assert_eq!(shell_quote("admin@example.test"), "'admin@example.test'");
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+    }
+
+    #[tokio::test]
+    async fn realm_creation_executes_all_commands_and_pipes_the_password() {
+        let directory = temp_dir().join(format!("chat-podman-{}", Uuid::now_v7()));
+        fs::create_dir(&directory).unwrap();
+        let executable = directory.join("podman");
+        let log = directory.join("commands.log");
+        let password_file = directory.join("password.txt");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\nif [ \"$2\" = \"-i\" ]; then cat > {}; fi\n",
+            shell_quote(log.to_str().unwrap()),
+            shell_quote(password_file.to_str().unwrap()),
+        );
+        fs::write(&executable, script).unwrap();
+        let mut permissions = fs::metadata(&executable).unwrap().permissions();
+        permissions.set_mode(0o700);
+        fs::set_permissions(&executable, permissions).unwrap();
+
+        create_root_realm(
+            "owner@example.test",
+            "Mock Realm",
+            "owner-password",
+            executable.to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let commands = fs::read_to_string(&log).unwrap();
+        let commands: Vec<_> = commands.lines().collect();
+        assert_eq!(commands.len(), 4);
+        assert!(commands[0].contains("exec -i omz-zulip sh -c"));
+        assert!(commands[1].contains("create_realm --string-id '' --password-file"));
+        assert!(commands[1].contains("'Mock Realm' 'owner@example.test' 'Chat service'"));
+        assert!(commands[2].contains("rm -f /tmp/omz-chat-owner-password"));
+        assert!(
+            commands[3].contains("change_user_role -r '' 'owner@example.test' can_create_users")
+        );
+        assert_eq!(
+            fs::read_to_string(&password_file).unwrap(),
+            "owner-password"
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 }

@@ -33,7 +33,7 @@ pub(super) async fn read_owner_key(state: &AppState, encoded: &str) -> Result<St
     String::from_utf8(key).map_err(crypto_error_from)
 }
 
-async fn server_key(state: &AppState) -> Result<[u8; 32]> {
+pub(super) async fn server_key(state: &AppState) -> Result<[u8; 32]> {
     let pool = state.db()?.pool();
     if let Some(encoded) = settings::get::<String>(pool, ENCRYPTION_KEY_SETTING).await? {
         return decode_key(&encoded);
@@ -80,7 +80,7 @@ fn decrypt_with_key(key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>> {
         .map_err(crypto_error_from)
 }
 
-fn decode_key(encoded: &str) -> Result<[u8; 32]> {
+pub(super) fn decode_key(encoded: &str) -> Result<[u8; 32]> {
     STANDARD
         .decode(encoded)
         .map_err(crypto_error_from)?
@@ -128,6 +128,8 @@ mod tests {
     fn encrypted_credentials_round_trip_and_reject_tampering() {
         let key = [12_u8; 32];
         let encrypted = encrypt_with_key(&key, b"personal Zulip key").unwrap();
+        let separately_encrypted = encrypt_with_key(&key, b"personal Zulip key").unwrap();
+        assert_ne!(encrypted, separately_encrypted);
         assert_ne!(encrypted, b"personal Zulip key");
         assert_eq!(
             decrypt_with_key(&key, &encrypted).unwrap(),
@@ -139,7 +141,9 @@ mod tests {
     }
 
     #[test]
-    fn random_key_has_the_requested_length() {
-        assert_eq!(random_bytes::<32>().unwrap().len(), 32);
+    fn random_bytes_are_independently_generated() {
+        let first = random_bytes::<32>().unwrap();
+        let second = random_bytes::<32>().unwrap();
+        assert_ne!(first, second);
     }
 }

@@ -108,15 +108,8 @@ pub(super) async fn set_current_avatar(
     bytes: Vec<u8>,
     content_type: &str,
 ) -> Result<()> {
-    let file_name = match content_type {
-        "image/png" => "avatar.png",
-        "image/jpeg" => "avatar.jpg",
-        "image/gif" => "avatar.gif",
-        "image/webp" => "avatar.webp",
-        _ => "avatar",
-    };
     let part = Part::bytes(bytes)
-        .file_name(file_name)
+        .file_name(avatar_file_name(content_type))
         .mime_str(content_type)
         .map_err(upstream)?;
     let form = Form::new().part("file", part);
@@ -131,6 +124,16 @@ pub(super) async fn set_current_avatar(
     json_response(request.multipart(form).send().await.map_err(upstream)?)
         .await
         .map(|_| ())
+}
+
+fn avatar_file_name(content_type: &str) -> &'static str {
+    match content_type {
+        "image/png" => "avatar.png",
+        "image/jpeg" => "avatar.jpg",
+        "image/gif" => "avatar.gif",
+        "image/webp" => "avatar.webp",
+        _ => "avatar",
+    }
 }
 
 pub(super) async fn send_json(
@@ -207,5 +210,24 @@ fn upstream(source: reqwest::Error) -> Error {
     Error::Upstream {
         service: "chat",
         source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::avatar_file_name;
+
+    #[test]
+    fn avatar_filenames_match_supported_image_types() {
+        let cases = [
+            ("image/png", "avatar.png"),
+            ("image/jpeg", "avatar.jpg"),
+            ("image/gif", "avatar.gif"),
+            ("image/webp", "avatar.webp"),
+            ("image/avif", "avatar"),
+        ];
+        for (content_type, expected) in cases {
+            assert_eq!(avatar_file_name(content_type), expected);
+        }
     }
 }

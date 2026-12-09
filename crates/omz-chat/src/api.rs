@@ -65,7 +65,7 @@ pub(super) fn proxy_headers(
 ) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     for (name, value) in incoming {
-        if is_hop_header(name.as_str()) || name == HOST || name == AUTHORIZATION || name == COOKIE {
+        if is_hop_header(name.as_str()) || name == AUTHORIZATION || name == COOKIE {
             continue;
         }
         headers.append(name.clone(), value.clone());
@@ -114,13 +114,17 @@ fn request(
 ) -> Result<RequestBuilder> {
     let base = zulip_url(state)?;
     let url = endpoint_url(&base, path, query)?;
-    let long_poll = method == Method::GET && path.ends_with("/events");
+    let long_poll = is_long_poll(&method, path);
     let request = state.http().request(method, url).headers(headers);
     if long_poll {
         Ok(request.timeout(LONG_POLL_TIMEOUT))
     } else {
         Ok(request)
     }
+}
+
+fn is_long_poll(method: &Method, path: &str) -> bool {
+    *method == Method::GET && path.ends_with("/events")
 }
 
 fn header_value(value: &str) -> Result<HeaderValue> {
@@ -172,10 +176,10 @@ fn missing_host_error() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST};
-    use axum::http::{HeaderMap, HeaderValue};
+    use axum::http::header::{AUTHORIZATION, CONNECTION, CONTENT_TYPE, COOKIE, HOST, TE};
+    use axum::http::{HeaderMap, HeaderValue, Method};
 
-    use super::proxy_headers;
+    use super::{is_long_poll, proxy_headers};
     use crate::storage::Account;
 
     #[test]
@@ -184,6 +188,8 @@ mod tests {
         incoming.insert(HOST, HeaderValue::from_static("browser.invalid"));
         incoming.insert(AUTHORIZATION, HeaderValue::from_static("Bearer caller"));
         incoming.insert(COOKIE, HeaderValue::from_static("session=caller"));
+        incoming.insert(CONNECTION, HeaderValue::from_static("keep-alive"));
+        incoming.insert(TE, HeaderValue::from_static("trailers"));
         incoming.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         let account = Account {
             zulip_user_id: 27,
@@ -200,6 +206,8 @@ mod tests {
         );
         assert_eq!(headers[CONTENT_TYPE], "application/json");
         assert!(!headers.contains_key(COOKIE));
+        assert!(!headers.contains_key(CONNECTION));
+        assert!(!headers.contains_key(TE));
     }
 
     #[test]
@@ -207,5 +215,13 @@ mod tests {
         let headers = proxy_headers(&HeaderMap::new(), "chat.example.test", None).unwrap();
         assert_eq!(headers[HOST], "chat.example.test");
         assert!(!headers.contains_key(AUTHORIZATION));
+    }
+
+    #[test]
+    fn only_get_events_requests_use_the_long_poll_timeout() {
+        assert!(is_long_poll(&Method::GET, "/api/v1/events"));
+        assert!(is_long_poll(&Method::GET, "/events"));
+        assert!(!is_long_poll(&Method::POST, "/api/v1/events"));
+        assert!(!is_long_poll(&Method::GET, "/api/v1/messages"));
     }
 }

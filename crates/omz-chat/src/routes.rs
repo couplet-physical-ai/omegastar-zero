@@ -526,14 +526,16 @@ fn upstream(source: reqwest::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::Method;
-    use axum::http::header::HeaderValue;
+    use axum::body::{Body, to_bytes};
+    use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderValue};
+    use axum::http::{HeaderMap, Method};
 
     use serde_json::json;
 
     use super::{
-        api_path, json_object_to_form, permission_for, proxied_media_path, proxied_path,
-        rewrite_media_location,
+        ChatSend, ChatTarget, ProxyBody, api_path, is_hop_header, is_json_content_type,
+        json_object_to_form, message_fields, openapi, permission_for, prepare_proxy_body,
+        proxied_media_path, proxied_path, rewrite_media_location,
     };
 
     #[test]
@@ -576,6 +578,125 @@ mod tests {
     fn non_object_json_is_not_converted_to_form_fields() {
         assert!(json_object_to_form(&json!([1, 2])).unwrap().is_none());
         assert!(json_object_to_form(&json!("hello")).unwrap().is_none());
+    }
+
+    #[test]
+    fn direct_and_channel_messages_map_to_zulip_fields() {
+        let direct = message_fields(ChatSend {
+            to: ChatTarget::User { user_id: 27 },
+            topic: None,
+            content: "direct body".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(direct.get("type").map(String::as_str), Some("direct"));
+        assert_eq!(direct.get("to").map(String::as_str), Some("[27]"));
+        assert_eq!(
+            direct.get("content").map(String::as_str),
+            Some("direct body")
+        );
+        assert!(!direct.contains_key("topic"));
+
+        let channel = message_fields(ChatSend {
+            to: ChatTarget::Channel {
+                name: "general".to_owned(),
+            },
+            topic: Some("Updates".to_owned()),
+            content: "channel body".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(channel.get("type").map(String::as_str), Some("stream"));
+        assert_eq!(channel.get("to").map(String::as_str), Some("general"));
+        assert_eq!(channel.get("topic").map(String::as_str), Some("Updates"));
+        assert_eq!(
+            channel.get("content").map(String::as_str),
+            Some("channel body")
+        );
+    }
+
+    #[test]
+    fn hop_by_hop_headers_are_identified() {
+        let cases = [
+            ("connection", true),
+            ("keep-alive", true),
+            ("proxy-authenticate", true),
+            ("proxy-authorization", true),
+            ("te", true),
+            ("trailer", true),
+            ("transfer-encoding", true),
+            ("upgrade", true),
+            ("content-type", false),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(is_hop_header(name), expected);
+        }
+    }
+
+    #[test]
+    fn chat_openapi_exposes_all_supported_operations() {
+        let document = serde_json::to_string(&openapi()).unwrap();
+        for operation in [
+            "chat.info",
+            "chat.request",
+            "chat.send",
+            "chat.messages",
+            "chat.channels",
+        ] {
+            assert!(document.contains(operation));
+        }
+    }
+
+    #[test]
+    fn json_content_type_accepts_parameters_but_not_other_media_types() {
+        for value in ["application/json", "application/json; charset=utf-8"] {
+            assert!(is_json_content_type(Some(
+                &HeaderValue::from_str(value).unwrap()
+            )));
+        }
+        for value in ["application/jsonp", "text/json", "text/plain"] {
+            assert!(!is_json_content_type(Some(
+                &HeaderValue::from_str(value).unwrap()
+            )));
+        }
+        assert!(!is_json_content_type(None));
+    }
+
+    #[tokio::test]
+    async fn json_proxy_body_replaces_content_headers_with_form_fields() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_static("27"));
+        let body = Body::from(r#"{"to":[1,2],"anchor":"newest"}"#);
+        let prepared = prepare_proxy_body(&mut headers, body).await.unwrap();
+        let ProxyBody::Form(fields) = prepared else {
+            panic!("JSON object was not converted to a form");
+        };
+        assert_eq!(fields.get("to").map(String::as_str), Some("[1,2]"));
+        assert_eq!(fields.get("anchor").map(String::as_str), Some("newest"));
+        assert!(!headers.contains_key(CONTENT_TYPE));
+        assert!(!headers.contains_key(CONTENT_LENGTH));
+    }
+
+    #[tokio::test]
+    async fn form_and_multipart_bodies_are_passed_through_unchanged() {
+        let content_types = [
+            "application/x-www-form-urlencoded",
+            "multipart/form-data; boundary=chat-test",
+        ];
+        for content_type in content_types {
+            let mut headers = HeaderMap::new();
+            headers.insert(CONTENT_TYPE, HeaderValue::from_str(content_type).unwrap());
+            headers.insert(CONTENT_LENGTH, HeaderValue::from_static("12"));
+            let prepared = prepare_proxy_body(&mut headers, Body::from("raw payload"))
+                .await
+                .unwrap();
+            let ProxyBody::Stream(body) = prepared else {
+                panic!("non-JSON body was not streamed");
+            };
+            let bytes = to_bytes(body, 1024).await.unwrap();
+            assert_eq!(&bytes[..], b"raw payload");
+            assert_eq!(headers.get(CONTENT_TYPE).unwrap(), content_type);
+            assert_eq!(headers.get(CONTENT_LENGTH).unwrap(), "12");
+        }
     }
 
     #[test]
