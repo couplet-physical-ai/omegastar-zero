@@ -133,6 +133,14 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    async fn search_count(router: &axum::Router, actor: &omz_core::Actor, query: &str) -> usize {
+        body(send(router, actor, "GET", query, Value::Null).await)
+            .await
+            .as_array()
+            .unwrap()
+            .len()
+    }
+
     async fn create_space(
         router: &axum::Router,
         actor: &omz_core::Actor,
@@ -164,6 +172,44 @@ mod tests {
             .await,
         )
         .await
+    }
+
+    async fn assert_cycle_moves_are_rejected(
+        router: &axum::Router,
+        owner: &omz_core::Actor,
+        root_id: Uuid,
+        child_id: Uuid,
+    ) {
+        let cyclic_move = send(
+            router,
+            owner,
+            "POST",
+            &format!("/api/v1/docs/pages/{root_id}/move"),
+            json!({"parent_id":child_id,"position":10}),
+        )
+        .await;
+        assert_eq!(cyclic_move.status(), StatusCode::BAD_REQUEST);
+        let cyclic_save = send(
+            router,
+            owner,
+            "PUT",
+            &format!("/api/v1/docs/pages/{root_id}"),
+            json!({"title":"Root","parent_id":child_id,"version":1,"format":"markdown","content":"root text"}),
+        )
+        .await;
+        assert_eq!(cyclic_save.status(), StatusCode::BAD_REQUEST);
+    }
+
+    async fn invalid_parent_status(router: &axum::Router, owner: &omz_core::Actor) -> StatusCode {
+        send(
+            router,
+            owner,
+            "POST",
+            "/api/v1/docs/spaces/notes/pages",
+            json!({"title":"Orphan","parent_id":Uuid::now_v7(),"content":"orphan"}),
+        )
+        .await
+        .status()
     }
 
     fn id(value: &Value) -> Uuid {
@@ -203,6 +249,42 @@ mod tests {
         .await;
         assert_eq!(access.status(), StatusCode::OK);
         assert_eq!(body(access).await["visibility"], "members");
+        let spaces =
+            body(send(router, &admin, "GET", "/api/v1/docs/spaces", Value::Null).await).await;
+        assert_eq!(spaces.as_array().unwrap().len(), 1);
+        assert_eq!(spaces[0]["key"], "notes");
+
+        verify_group_key_limits(router, &admin).await;
+    }
+
+    async fn verify_group_key_limits(router: &axum::Router, admin: &omz_core::Actor) {
+        let empty_group = send(
+            router,
+            admin,
+            "PUT",
+            "/api/v1/docs/spaces/notes/access",
+            json!({"visibility":"members","members":[],"groups":[""]}),
+        )
+        .await;
+        assert_eq!(empty_group.status(), StatusCode::BAD_REQUEST);
+        let maximum_group = send(
+            router,
+            admin,
+            "PUT",
+            "/api/v1/docs/spaces/notes/access",
+            json!({"visibility":"members","members":[],"groups":["x".repeat(200)]}),
+        )
+        .await;
+        assert_eq!(maximum_group.status(), StatusCode::OK);
+        let oversized_group = send(
+            router,
+            admin,
+            "PUT",
+            "/api/v1/docs/spaces/notes/access",
+            json!({"visibility":"members","members":[],"groups":["x".repeat(201)]}),
+        )
+        .await;
+        assert_eq!(oversized_group.status(), StatusCode::BAD_REQUEST);
     }
 
     async fn verify_page_read_recent(
@@ -217,6 +299,19 @@ mod tests {
             body(send(router, owner, "GET", "/api/v1/docs/me/recent", Value::Null).await).await;
         assert_eq!(recent.as_array().unwrap().len(), 1);
         assert_eq!(recent[0]["id"], page_id.to_string());
+        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        send(
+            router,
+            &admin,
+            "GET",
+            &format!("/api/v1/docs/pages/{page_id}?format=json"),
+            Value::Null,
+        )
+        .await;
+        let admin_recent =
+            body(send(router, &admin, "GET", "/api/v1/docs/me/recent", Value::Null).await).await;
+        assert_eq!(admin_recent.as_array().unwrap().len(), 1);
+        assert_eq!(admin_recent[0]["id"], page_id.to_string());
     }
 
     async fn verify_comment(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
@@ -264,6 +359,21 @@ mod tests {
         assert_eq!(favorites.as_array().unwrap().len(), 1);
         let removed = send(router, owner, "DELETE", &path, Value::Null).await;
         assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        let admin_favorite = send(router, &admin, "PUT", &path, Value::Null).await;
+        assert_eq!(admin_favorite.status(), StatusCode::NO_CONTENT);
+        let admin_favorites = body(
+            send(
+                router,
+                &admin,
+                "GET",
+                "/api/v1/docs/me/favorites",
+                Value::Null,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(admin_favorites.as_array().unwrap().len(), 1);
     }
 
     async fn verify_template(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
@@ -278,6 +388,19 @@ mod tests {
             .await,
         )
         .await;
+        let templates = body(
+            send(
+                router,
+                owner,
+                "GET",
+                "/api/v1/docs/spaces/notes/templates",
+                Value::Null,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(templates.as_array().unwrap().len(), 1);
+        assert_eq!(templates[0]["id"], template["id"]);
         let created = body(
             send(
                 router,
@@ -352,6 +475,15 @@ mod tests {
         .await;
         assert_eq!(trashed.status(), StatusCode::NO_CONTENT);
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        let trashed =
+            body(send(router, &admin, "GET", "/api/v1/docs/trash", Value::Null).await).await;
+        assert!(
+            trashed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|page| page["id"] == page_id.to_string())
+        );
         let purged = send(
             router,
             &admin,
@@ -440,6 +572,13 @@ mod tests {
         verify_attachment(&router, &owner, page_id).await;
         verify_trash_restore(&router, &owner, page_id).await;
         verify_trash_purge(&router, &owner, page_id).await;
+        let audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM omz.audit_log WHERE action LIKE 'docs.%'",
+        )
+        .fetch_one(test_db.db.pool())
+        .await
+        .unwrap();
+        assert!(audit_count > 0);
         drop(router);
         test_db.close().await;
     }
@@ -483,24 +622,11 @@ mod tests {
             },
         )
         .await;
-        let cyclic_move = send(
-            &router,
-            &owner,
-            "POST",
-            &format!("/api/v1/docs/pages/{}/move", id(&root)),
-            json!({"parent_id":id(&child),"position":10}),
-        )
-        .await;
-        assert_eq!(cyclic_move.status(), StatusCode::BAD_REQUEST);
-        let cyclic_save = send(
-            &router,
-            &owner,
-            "PUT",
-            &format!("/api/v1/docs/pages/{}", id(&root)),
-            json!({"title":"Root","parent_id":id(&child),"version":1,"format":"markdown","content":"root text"}),
-        )
-        .await;
-        assert_eq!(cyclic_save.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid_parent_status(&router, &owner).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_cycle_moves_are_rejected(&router, &owner, id(&root), id(&child)).await;
         let response = send(
             &router,
             &owner,
@@ -624,44 +750,14 @@ mod tests {
             },
         )
         .await;
-        let hidden = body(
-            send(
-                &router,
-                &outsider,
-                "GET",
-                "/api/v1/docs/search?q=Secret",
-                Value::Null,
-            )
-            .await,
-        )
-        .await;
-        assert_eq!(hidden.as_array().unwrap().len(), 0);
+        let search_uri = "/api/v1/docs/search?q=Secret";
+        assert_eq!(search_count(&router, &outsider, search_uri).await, 0);
         let member = actor(member_id, &["docs:read"]);
-        let visible = body(
-            send(
-                &router,
-                &member,
-                "GET",
-                "/api/v1/docs/search?q=Secret",
-                Value::Null,
-            )
-            .await,
-        )
-        .await;
-        assert_eq!(visible.as_array().unwrap().len(), 1);
+        assert_eq!(search_count(&router, &member, search_uri).await, 1);
         let group = actor(Uuid::now_v7(), &["docs:read", "writers"]);
-        let visible_group = body(
-            send(
-                &router,
-                &group,
-                "GET",
-                "/api/v1/docs/search?q=Secret",
-                Value::Null,
-            )
-            .await,
-        )
-        .await;
-        assert_eq!(visible_group.as_array().unwrap().len(), 1);
+        assert_eq!(search_count(&router, &group, search_uri).await, 1);
+        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        assert_eq!(search_count(&router, &admin, search_uri).await, 1);
         drop(router);
         test_db.close().await;
     }

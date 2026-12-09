@@ -4,8 +4,7 @@ pub(crate) fn from_markdown(markdown: &str) -> Value {
     let lines: Vec<&str> = markdown.lines().collect();
     let mut blocks = Vec::new();
     let mut cursor = 0;
-    while cursor < lines.len() {
-        let line = lines.get(cursor).copied().unwrap_or_default();
+    while let Some(line) = lines.get(cursor).copied() {
         if line.trim().is_empty() {
             cursor += 1;
         } else if is_fence(line) {
@@ -576,5 +575,12 @@ mod tests {
         let content = document.get("content").and_then(Value::as_array).unwrap();
         assert_eq!(content.first().unwrap()["type"], json!("heading"));
         assert_eq!(content[1]["content"][1]["marks"][0]["type"], json!("bold"));
+    }
+
+    #[test]
+    fn table_separator_needs_a_pipe_in_its_header() {
+        let document = from_markdown("plain\n---");
+        assert_eq!(document["content"][0]["type"], json!("paragraph"));
+        assert_eq!(to_markdown(&document), "plain ---");
     }
 }
