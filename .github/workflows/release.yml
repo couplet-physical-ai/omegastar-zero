@@ -1,0 +1,194 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp on the installer package (X.Y.Z). A manual run builds every asset but publishes nothing.
+        required: true
+        default: 0.0.0-dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  REF_VERSION: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  linux:
+    name: omzero ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the crate version
+        if: github.event_name == 'push'
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)
+          [ "v$crate" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match omzero $crate"; exit 1; }
+      - run: rustup show active-toolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ matrix.target }}-
+      - run: cargo build --release --locked -p omzero
+      - run: target/release/omzero --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/release/omzero
+          if-no-files-found: error
+
+  macos:
+    name: omzero ${{ matrix.target }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ matrix.target }}-
+      - run: cargo build --release --locked -p omzero --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/omzero
+          if-no-files-found: error
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.target == 'aarch64-apple-darwin'
+        with:
+          bun-version: 1.4.3
+      - name: Desktop app
+        if: matrix.target == 'aarch64-apple-darwin'
+        working-directory: app
+        run: |
+          bun install --frozen-lockfile
+          bun run tauri build --target aarch64-apple-darwin --bundles dmg --ci
+          version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -n1)
+          mkdir -p ../out
+          cp ../target/aarch64-apple-darwin/release/bundle/dmg/*.dmg "../out/Omegastar-Zero_${version}_aarch64.dmg"
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'aarch64-apple-darwin'
+        with:
+          name: dmg
+          path: out/*.dmg
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: scripts/web-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/omegastar-zero-web.tar.gz
+          if-no-files-found: error
+
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/installer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - run: npm test
+      - run: |
+          npm version "${REF_VERSION#v}" --no-git-tag-version --allow-same-version
+          npm pack
+          mv "omegastar-zero-${REF_VERSION#v}.tgz" omegastar-zero.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: packages/installer/omegastar-zero.tgz
+          if-no-files-found: error
+
+  release:
+    needs: [linux, macos, web, installer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Assemble assets
+        run: |
+          mkdir -p release web-stage
+          tar -xzf artifacts/web/omegastar-zero-web.tar.gz -C web-stage
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+            stage="stage/$target"
+            mkdir -p "$stage"
+            install -m 0755 "artifacts/bin-$target/omzero" "$stage/omzero"
+            entries=(omzero)
+            case "$target" in *linux*) cp -R web-stage/web "$stage/web"; entries+=(web) ;; esac
+            tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
+          done
+          cp artifacts/dmg/*.dmg artifacts/installer/omegastar-zero.tgz artifacts/web/omegastar-zero-web.tar.gz release/
+          (cd release && sha256sum -- * > SHA256SUMS)
+          ls -l release
+          cat release/SHA256SUMS
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Installer runs the release binary
+        env:
+          OMZ_RELEASE_BASE: file://${{ github.workspace }}/release
+          XDG_CACHE_HOME: ${{ runner.temp }}/cache
+        run: |
+          got=$(npx -y ./release/omegastar-zero.tgz --version)
+          echo "$got"
+          [ "$got" = "omzero $(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)" ]
+          ls "$XDG_CACHE_HOME"/omegastar-zero/bin/*/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+      - name: Publish the GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "Omegastar Zero $GITHUB_REF_NAME" --generate-notes
