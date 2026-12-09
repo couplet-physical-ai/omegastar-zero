@@ -1,4 +1,5 @@
 import type { ComponentType, LazyExoticComponent } from "react";
+import { lazy } from "react";
 
 export interface ModuleEntry {
   /** Server module id, also the prefix of its permissions. */
@@ -18,6 +19,7 @@ export const modules: readonly ModuleEntry[] = [
   { id: "passwords", name: "Passwords", path: "/passwords" },
   { id: "chat", name: "Chat", path: "/chat" },
   { id: "docs", name: "Docs", path: "/docs" },
+  { id: "builder", name: "Builder", path: "/builder", page: lazy(() => import("./builder")) },
 ];
 
 /** The module whose route prefix owns `path`, matching whole path segments only. */

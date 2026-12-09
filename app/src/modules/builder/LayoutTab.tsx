@@ -1,0 +1,456 @@
+import { type DragEvent, useCallback, useMemo, useState } from "react";
+
+import { ApiError } from "../../api/client";
+import { describeAudience, emptyLayout, navAddress, pageAddress, resolve, spaceAddress, type ResolveOverlay } from "../../platform/layout";
+import { refreshPlatform } from "../../platform/nav";
+import { layoutBase, listOverlays, putOverlay } from "../../platform/api";
+import { emptyAudience, type Audience, type Layout, type LayoutNode, type LayoutOp, type Overlay } from "../../platform/types";
+import { useAsync } from "../../platform/useAsync";
+import { Button, Checkbox, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Spinner, Toolbar, useToast, type MenuEntry } from "../../ui";
+import { AudiencePicker } from "./AudiencePicker";
+import { appendOp, describeOp } from "./ops";
+import { NewPageDialog, PageEditor } from "./PageEditor";
+import { slugify } from "./specEdit";
+
+const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(" — ") : String(e));
+
+export const ORG = "org";
+
+const orgOverlay = (): Overlay => ({ slug: ORG, name: "Everyone", scope: "org", audience: { ...emptyAudience(), everyone: true }, priority: 0, enabled: true, locked: false, ops: [], revision: 0 });
+
+/** Org first, then audience overlays by priority: the order the server resolves them in. */
+export function ordered(overlays: readonly Overlay[]): Overlay[] {
+  const org = overlays.find((o) => o.slug === ORG) ?? orgOverlay();
+  const rest = overlays.filter((o) => o.slug !== ORG && o.scope !== "person").toSorted((a, b) => a.priority - b.priority || a.slug.localeCompare(b.slug));
+  return [org, ...rest];
+}
+
+/** What a person in `selected`'s audience sees: the base, the org overlay, then the selected one. */
+export function previewOverlays(all: readonly Overlay[], selected: string): ResolveOverlay[] {
+  return ordered(all)
+    .filter((o) => o.enabled && (o.slug === ORG || o.slug === selected))
+    .map((o) => ({ overlay: o.slug, ops: o.ops, locked: o.locked }));
+}
+
+interface Drag {
+  kind: "space" | "nav";
+  space: string;
+  id: string;
+}
+
+const DRAG_TYPE = "application/x-omz-layout";
+
+function readDrag(e: DragEvent): Drag | null {
+  try {
+    return JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as Drag;
+  } catch {
+    return null;
+  }
+}
+
+const start = (d: Drag) => (e: DragEvent) => {
+  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(d));
+  e.dataTransfer.effectAllowed = "move";
+};
+
+function PromptDialog({ title, label, initial, onSubmit, onClose }: { title: string; label: string; initial: string; onSubmit: (v: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(initial);
+  const submit = () => {
+    if (text.trim()) onSubmit(text.trim());
+    onClose();
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!text.trim()} onClick={submit}>
+            OK
+          </Button>
+        </>
+      }
+    >
+      <Field label={label}>
+        {(id) => (
+          <Input
+            id={id}
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submit();
+            }}
+          />
+        )}
+      </Field>
+    </Dialog>
+  );
+}
+
+function AudienceDialog({ onCreate, onClose, taken }: { onCreate: (o: Overlay) => void; onClose: () => void; taken: string[] }) {
+  const [name, setName] = useState("");
+  const [audience, setAudience] = useState<Audience>({ ...emptyAudience(), roles: ["member"] });
+  const slug = slugify(name);
+  const problem = name && taken.includes(slug) ? "A layer with that name exists." : null;
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="New audience layer"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            disabled={!name.trim() || problem !== null}
+            onClick={() => {
+              onCreate({ slug, name: name.trim(), scope: "audience", audience, priority: 10, enabled: true, locked: false, ops: [], revision: 0 });
+              onClose();
+            }}
+          >
+            Create
+          </Button>
+        </>
+      }
+    >
+      <div className="bd-stack">
+        <Field label="Name" error={problem}>
+          {(id) => <Input id={id} autoFocus value={name} placeholder="Design team" onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <span className="bd-label">Who it applies to</span>
+        <AudiencePicker value={audience} onChange={setAudience} />
+      </div>
+    </Dialog>
+  );
+}
+
+type Prompt = { title: string; label: string; initial: string; run: (v: string) => void };
+
+function NodeMenu({ entries, label }: { entries: MenuEntry[]; label: string }) {
+  const trigger = useCallback((props: TriggerProps) => <IconButton icon="more" label={label} size="sm" {...props} />, [label]);
+  return <Menu items={entries} renderTrigger={trigger} />;
+}
+
+type TriggerProps = { "aria-haspopup": "menu"; "aria-expanded": boolean; "aria-controls": string; onClick: () => void };
+
+interface TreeProps {
+  layout: Layout;
+  push: (op: LayoutOp) => void;
+  prompt: (p: Prompt) => void;
+  selectedPage: string | null;
+  onPage: (id: string) => void;
+}
+
+function SpacesTree({ layout, push, prompt, selectedPage, onPage }: TreeProps) {
+  const [over, setOver] = useState<string | null>(null);
+  const pages = Object.values(layout.pages);
+  const allow = (key: string) => (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+    e.preventDefault();
+    setOver(key);
+  };
+  const dropOnSpace = (space: LayoutNode) => (e: DragEvent) => {
+    e.preventDefault();
+    setOver(null);
+    const d = readDrag(e);
+    if (!d) return;
+    if (d.kind === "space" && d.id !== space.id) push({ op: "move", target: spaceAddress(d.id), before: space.id });
+    if (d.kind === "nav") push({ op: "move", target: navAddress(d.space, d.id), ...(d.space === space.id ? { index: 0 } : { parent: spaceAddress(space.id) }) });
+  };
+  const dropOnNav = (space: LayoutNode, nav: LayoutNode) => (e: DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setOver(null);
+    const d = readDrag(e);
+    if (!d || d.kind !== "nav" || (d.space === space.id && d.id === nav.id)) return;
+    push({ op: "move", target: navAddress(d.space, d.id), before: nav.id, ...(d.space === space.id ? {} : { parent: spaceAddress(space.id) }) });
+  };
+  const moveBy = (list: LayoutNode[], at: number, by: number, target: string) => {
+    const to = at + by;
+    if (to < 0 || to >= list.length) return;
+    push({ op: "move", target, index: to });
+  };
+  return (
+    <div className="bd-tree" onDragLeave={() => setOver(null)}>
+      {layout.spaces.length === 0 ? <EmptyState icon="grid" title="No spaces yet" body="A space is a group of pages in the sidebar." /> : null}
+      {layout.spaces.map((space, si) => {
+        const addr = spaceAddress(space.id);
+        return (
+          <div key={space.id} className="bd-space" data-hidden={space.hidden || undefined}>
+            <div
+              className="bd-node bd-node--space"
+              draggable
+              data-over={over === `s:${space.id}` || undefined}
+              onDragStart={start({ kind: "space", space: space.id, id: space.id })}
+              onDragOver={allow(`s:${space.id}`)}
+              onDrop={dropOnSpace(space)}
+            >
+              <span className="bd-grip" aria-hidden="true">
+                ⋮⋮
+              </span>
+              <span className="bd-node__title">{space.title ?? space.id}</span>
+              {space.hidden ? <span className="bd-tag">hidden</span> : null}
+              {space.plugin ? <span className="bd-tag">plugin</span> : null}
+              <span className="bd-spacer" />
+              <NodeMenu
+                label={`${space.title ?? space.id} actions`}
+                entries={[
+                  { label: "Rename", onSelect: () => prompt({ title: "Rename space", label: "Title", initial: space.title ?? "", run: (title) => push({ op: "set", target: addr, values: { title } }) }) },
+                  { label: space.hidden ? "Show" : "Hide", onSelect: () => push({ op: space.hidden ? "show" : "hide", target: addr }) },
+                  { label: "Move up", onSelect: () => moveBy(layout.spaces, si, -1, addr) },
+                  { label: "Move down", onSelect: () => moveBy(layout.spaces, si, 1, addr) },
+                  { kind: "separator" },
+                  { label: "Remove", danger: true, onSelect: () => push({ op: "remove", target: addr }) },
+                ]}
+              />
+            </div>
+            <ul className="bd-nav">
+              {(space.nav ?? []).map((nav, ni) => {
+                const naddr = navAddress(space.id, nav.id);
+                const page = nav.page ? layout.pages[nav.page] : undefined;
+                return (
+                  <li
+                    key={nav.id}
+                    className="bd-node bd-node--nav"
+                    draggable
+                    data-hidden={nav.hidden || undefined}
+                    data-over={over === `n:${space.id}/${nav.id}` || undefined}
+                    data-selected={(nav.page !== undefined && nav.page === selectedPage) || undefined}
+                    onDragStart={start({ kind: "nav", space: space.id, id: nav.id })}
+                    onDragOver={allow(`n:${space.id}/${nav.id}`)}
+                    onDrop={dropOnNav(space, nav)}
+                  >
+                    <span className="bd-grip" aria-hidden="true">
+                      ⋮⋮
+                    </span>
+                    <button type="button" className="bd-node__link" onClick={() => nav.page && onPage(nav.page)}>
+                      {nav.label ?? nav.title ?? nav.id}
+                    </button>
+                    {!page ? <span className="bd-tag">no page</span> : null}
+                    {nav.hidden ? <span className="bd-tag">hidden</span> : null}
+                    <span className="bd-spacer" />
+                    <NodeMenu
+                      label={`${nav.label ?? nav.id} actions`}
+                      entries={[
+                        { label: "Rename", onSelect: () => prompt({ title: "Rename entry", label: "Label", initial: nav.label ?? "", run: (label) => push({ op: "set", target: naddr, values: { label } }) }) },
+                        { label: nav.hidden ? "Show" : "Hide", onSelect: () => push({ op: nav.hidden ? "show" : "hide", target: naddr }) },
+                        { label: "Move up", onSelect: () => moveBy(space.nav ?? [], ni, -1, naddr) },
+                        { label: "Move down", onSelect: () => moveBy(space.nav ?? [], ni, 1, naddr) },
+                        { kind: "separator" },
+                        { label: "Remove", danger: true, onSelect: () => push({ op: "remove", target: naddr }) },
+                      ]}
+                    />
+                  </li>
+                );
+              })}
+              <li className="bd-nav__add">
+                <Select
+                  aria-label={`Add a page to ${space.title ?? space.id}`}
+                  value=""
+                  onChange={(pageId) => {
+                    const page = layout.pages[pageId];
+                    if (!page) return;
+                    const id = pageId.replace(/[^a-z0-9._~-]+/g, "-").replace(/^-+/, "") || "entry";
+                    push({ op: "add", parent: addr, node: { id, label: page.title ?? pageId, page: pageId } });
+                  }}
+                  options={[{ value: "", label: "+ Add a page here…" }, ...pages.map((p) => ({ value: p.id, label: p.title ?? p.id }))]}
+                />
+              </li>
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Pages({ layout, selected, onSelect, onNew }: { layout: Layout; selected: string | null; onSelect: (id: string) => void; onNew: () => void }) {
+  const pages = Object.values(layout.pages);
+  return (
+    <div className="bd-pages">
+      <div className="bd-section__head">
+        <h2>Pages</h2>
+        <span className="bd-spacer" />
+        <Button size="sm" icon="plus" onClick={onNew}>
+          New page
+        </Button>
+      </div>
+      <ul className="bd-page-list">
+        {pages.map((p) => (
+          <li key={p.id}>
+            <button type="button" className="bd-page-item" aria-current={p.id === selected || undefined} onClick={() => onSelect(p.id)}>
+              <span>{p.title ?? p.id}</span>
+              <span className="pf-muted pf-small">{p.source ?? "page"}</span>
+              {p.hidden ? <span className="bd-tag">hidden</span> : null}
+            </button>
+          </li>
+        ))}
+        {pages.length === 0 ? <li className="pf-muted pf-small">No pages yet.</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+function Editor({ base, saved, reload }: { base: Layout; saved: Overlay[]; reload: () => void }) {
+  const toast = useToast();
+  const [overlays, setOverlays] = useState<Overlay[]>(() => ordered(saved));
+  const [selected, setSelected] = useState(ORG);
+  const [dirty, setDirty] = useState<ReadonlySet<string>>(new Set());
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [newLayer, setNewLayer] = useState(false);
+  const [newPage, setNewPage] = useState(false);
+  const [page, setPage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const current = overlays.find((o) => o.slug === selected) ?? overlays[0] ?? orgOverlay();
+  const layout = useMemo(() => resolve(base, previewOverlays(overlays, current.slug)), [base, overlays, current.slug]);
+  const warnings = layout.warnings.filter((w) => w.overlay === current.slug);
+  const update = (slug: string, edit: (o: Overlay) => Overlay) => {
+    setOverlays((all) => all.map((o) => (o.slug === slug ? edit(o) : o)));
+    setDirty((d) => new Set([...d, slug]));
+  };
+  const push = (op: LayoutOp) => update(current.slug, (o) => ({ ...o, ops: appendOp(o.ops, op) }));
+  const save = async () => {
+    setBusy(true);
+    try {
+      for (const o of overlays.filter((x) => dirty.has(x.slug))) {
+        await putOverlay(o.slug, { name: o.name, scope: o.scope, audience: o.audience, priority: o.priority, enabled: o.enabled, locked: o.locked, ops: o.ops });
+      }
+      setDirty(new Set());
+      toast({ message: "Layout saved", tone: "ok" });
+      void refreshPlatform();
+      reload();
+    } catch (e) {
+      toast({ message: "Could not save the layout", hint: errorText(e), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="bd-layout">
+      <Toolbar>
+        <Select
+          aria-label="Layer"
+          value={current.slug}
+          onChange={setSelected}
+          options={overlays.map((o) => ({ value: o.slug, label: o.slug === ORG ? "Everyone (organization)" : `${o.name} · ${describeAudience(o.audience)}` }))}
+        />
+        <Button size="sm" variant="ghost" icon="plus" onClick={() => setNewLayer(true)}>
+          Audience layer
+        </Button>
+        <Toolbar.Spacer />
+        <span className="pf-muted pf-small">{dirty.size > 0 ? "Unsaved changes" : "All changes saved"}</span>
+        <Button
+          disabled={dirty.size === 0 || busy}
+          onClick={() => {
+            setOverlays(ordered(saved));
+            setDirty(new Set());
+          }}
+        >
+          Discard
+        </Button>
+        <Button variant="primary" busy={busy} disabled={dirty.size === 0} onClick={save}>
+          Save layout
+        </Button>
+      </Toolbar>
+      <div className="bd-layout__grid">
+        <section className="bd-col">
+          <div className="bd-section__head">
+            <h2>Spaces</h2>
+            <span className="bd-spacer" />
+            <Button
+              size="sm"
+              icon="plus"
+              onClick={() =>
+                setPrompt({
+                  title: "New space",
+                  label: "Title",
+                  initial: "",
+                  run: (title) => push({ op: "add", parent: "space", node: { id: slugify(title), title, nav: [] } }),
+                })
+              }
+            >
+              Space
+            </Button>
+          </div>
+          <SpacesTree layout={layout} push={push} prompt={setPrompt} selectedPage={page} onPage={setPage} />
+          <Pages layout={layout} selected={page} onSelect={setPage} onNew={() => setNewPage(true)} />
+        </section>
+        <section className="bd-col bd-col--wide">
+          {page && layout.pages[page] ? (
+            <PageEditor key={page} page={layout.pages[page]} push={push} onRemoved={() => setPage(null)} address={pageAddress(page)} />
+          ) : (
+            <EmptyState icon="doc" title="Pick a page" body="Select a page to edit its views, or create a new one." />
+          )}
+        </section>
+        <aside className="bd-col bd-changes" aria-label="Changes in this layer">
+          <div className="bd-section__head">
+            <h2>Changes in this layer</h2>
+          </div>
+          {current.slug !== ORG ? (
+            <div className="bd-stack">
+              <span className="bd-label">Applies to</span>
+              <AudiencePicker value={current.audience} onChange={(audience) => update(current.slug, (o) => ({ ...o, audience }))} />
+            </div>
+          ) : null}
+          <Checkbox
+            label="Lock hides (people cannot show what this layer hides)"
+            checked={current.locked}
+            onChange={(locked) => update(current.slug, (o) => ({ ...o, locked }))}
+          />
+          {current.ops.length === 0 ? <p className="pf-muted pf-small">No changes yet. Edit the spaces and pages to add some.</p> : null}
+          <ol className="bd-ops">
+            {current.ops.map((op, i) => {
+              const warn = warnings.find((w) => w.op === i);
+              return (
+                <li key={`${i}-${JSON.stringify(op)}`}>
+                  <span className="bd-ops__text">
+                    {describeOp(op)}
+                    {warn ? <span className="bd-warn"> · skipped: {warn.code.replace(/_/g, " ")}</span> : null}
+                  </span>
+                  <IconButton icon="close" size="sm" label="Undo this change" onClick={() => update(current.slug, (o) => ({ ...o, ops: o.ops.filter((_, j) => j !== i) }))} />
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      </div>
+      {prompt ? <PromptDialog title={prompt.title} label={prompt.label} initial={prompt.initial} onSubmit={prompt.run} onClose={() => setPrompt(null)} /> : null}
+      {newLayer ? (
+        <AudienceDialog
+          taken={overlays.map((o) => o.slug)}
+          onClose={() => setNewLayer(false)}
+          onCreate={(o) => {
+            setOverlays((all) => [...all, o]);
+            setDirty((d) => new Set([...d, o.slug]));
+            setSelected(o.slug);
+          }}
+        />
+      ) : null}
+      {newPage ? (
+        <NewPageDialog
+          spaces={layout.spaces}
+          taken={Object.keys(layout.pages)}
+          onClose={() => setNewPage(false)}
+          onCreate={(ops, id) => {
+            for (const op of ops) push(op);
+            setPage(id);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function LayoutTab() {
+  const load = useCallback(async () => {
+    const [base, overlays] = await Promise.all([layoutBase().catch(() => emptyLayout()), listOverlays()]);
+    return { base, overlays };
+  }, []);
+  const data = useAsync("layout-editor", load);
+  if (data.error) return <EmptyState title="Could not load the layout" body={errorText(data.error)} action={<Button onClick={data.refresh}>Try again</Button>} />;
+  if (!data.data) return <Spinner />;
+  return <Editor key={data.data.overlays.map((o) => `${o.slug}@${o.revision}`).join(",")} base={data.data.base} saved={data.data.overlays} reload={data.refresh} />;
+}

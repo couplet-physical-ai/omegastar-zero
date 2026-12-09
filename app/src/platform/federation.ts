@@ -1,31 +1,34 @@
 // Module Federation host: registers each plugin's remote entry at runtime and loads its exposes, sharing React,
 // React DOM and the SDK as singletons so plugins render inside the app's own React tree.
+import * as React from "react";
 import type { ComponentType } from "react";
-import { version as REACT_VERSION } from "react";
+import * as ReactDom from "react-dom";
+import * as ReactDomClient from "react-dom/client";
+import * as JsxRuntime from "react/jsx-runtime";
 import { getInstance, init, loadRemote, registerRemotes } from "@module-federation/runtime";
 
-import { SDK_VERSION } from "./sdk";
+import * as Sdk from "./sdk";
 import type { PluginInput } from "./types";
 
 export const HOST_NAME = "omegastar_zero_host";
 
 type Shared = NonNullable<Parameters<typeof init>[0]["shared"]>;
 
-const share = (version: string, get: () => Promise<unknown>) => ({
+const share = (version: string, module: unknown) => ({
   version,
   scope: "default",
-  get: () => get().then((m) => () => m),
+  get: () => Promise.resolve(() => module),
   shareConfig: { singleton: true, requiredVersion: `^${version}` },
 });
 
 /** The singletons every remote gets from the host instead of bundling its own. */
 export function sharedModules(): Shared {
   return {
-    react: share(REACT_VERSION, () => import("react")),
-    "react/jsx-runtime": share(REACT_VERSION, () => import("react/jsx-runtime")),
-    "react-dom": share(REACT_VERSION, () => import("react-dom")),
-    "react-dom/client": share(REACT_VERSION, () => import("react-dom/client")),
-    "@omegastar-zero/sdk": share(SDK_VERSION, () => import("./sdk")),
+    react: share(React.version, React),
+    "react/jsx-runtime": share(React.version, JsxRuntime),
+    "react-dom": share(React.version, ReactDom),
+    "react-dom/client": share(React.version, ReactDomClient),
+    "@omegastar-zero/sdk": share(Sdk.SDK_VERSION, Sdk),
   } as Shared;
 }
 
