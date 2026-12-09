@@ -71,23 +71,6 @@ impl Client {
         Self::new(resolve()?.profile)
     }
 
-    fn authorization(&self, auth: Auth) -> Option<String> {
-        let p = &self.profile;
-        let setup = p
-            .setup_token
-            .as_ref()
-            .map(|t| format!("Setup {}", t.expose()));
-        let bearer = p
-            .api_key
-            .as_ref()
-            .or(p.session.as_ref())
-            .map(|t| format!("Bearer {}", t.expose()));
-        match auth {
-            Auth::Best => bearer.or(setup),
-            Auth::Setup => setup.or(bearer),
-        }
-    }
-
     /// Sends `request` and returns the JSON answer; `null` for an empty one.
     pub(crate) async fn send(&self, request: &ApiRequest, auth: Auth) -> Result<Value> {
         let method = Method::from_bytes(request.method.as_bytes())
@@ -97,7 +80,7 @@ impl Client {
             .http
             .request(method, &url)
             .header(ACCEPT, "application/json");
-        if let Some(value) = self.authorization(auth) {
+        if let Some(value) = authorization(&self.profile, auth) {
             builder = builder.header(AUTHORIZATION, value);
         }
         if let Some(body) = &request.body {
@@ -120,6 +103,23 @@ impl Client {
         } else {
             Err(api_error(status.as_u16(), &value).into())
         }
+    }
+}
+
+/// The `Authorization` header value for `profile`.
+pub(crate) fn authorization(profile: &Profile, auth: Auth) -> Option<String> {
+    let setup = profile
+        .setup_token
+        .as_ref()
+        .map(|t| format!("Setup {}", t.expose()));
+    let bearer = profile
+        .api_key
+        .as_ref()
+        .or(profile.session.as_ref())
+        .map(|t| format!("Bearer {}", t.expose()));
+    match auth {
+        Auth::Best => bearer.or(setup),
+        Auth::Setup => setup.or(bearer),
     }
 }
 

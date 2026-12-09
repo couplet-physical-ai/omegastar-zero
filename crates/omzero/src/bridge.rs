@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, stdin, stdout};
 
 use crate::account::host_of;
-use crate::client::resolve;
+use crate::client::{Auth, authorization, resolve};
 
 const SESSION: &str = "mcp-session-id";
 const PROTOCOL: &str = "mcp-protocol-version";
@@ -24,11 +24,7 @@ struct Bridge {
 
 impl Bridge {
     fn new(profile: &Profile) -> Result<Self> {
-        let authorization = profile
-            .api_key
-            .as_ref()
-            .or(profile.session.as_ref())
-            .map(|key| format!("Bearer {}", key.expose()));
+        let authorization = authorization(profile, Auth::Best);
         Ok(Self {
             url: format!("{}/mcp", profile.url.trim_end_matches('/')),
             http: omz_profile::pinned_client(profile.fingerprint.as_deref())?,

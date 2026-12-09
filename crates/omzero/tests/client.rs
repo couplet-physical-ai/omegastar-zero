@@ -903,4 +903,20 @@ mod tests {
         let stale = f.run(&["test", "cached", "1"], Env::Key, None).await;
         assert_eq!(stale.status.code(), Some(2));
     }
+
+    #[tokio::test]
+    async fn mcp_uses_the_setup_token_before_setup_completes() {
+        let f = fixture().await;
+        f.setup_profile("tok");
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "api_request", "arguments": {"method": "GET", "path": "/api/setup/state"}
+        }});
+        let output = f.run(&["mcp"], Env::File, Some(&format!("{call}\n"))).await;
+        let reply: Value = serde_json::from_str(out(&output).trim()).unwrap();
+        assert_eq!(
+            reply["result"]["structuredContent"]["needs"],
+            json!("database"),
+            "{reply}"
+        );
+    }
 }
