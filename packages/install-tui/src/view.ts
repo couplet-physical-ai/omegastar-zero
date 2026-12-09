@@ -1,7 +1,7 @@
 import type { Canvas } from "./canvas";
 import { BOLD, hline, wrap, write, writeRight } from "./canvas";
 import type { Facts } from "./facts";
-import { imageName, isRunning, type LogKind, needText, NEED_STEP, overall, type Pull, stalledOn, type Tracker } from "./model";
+import { imageName, isRunning, type LogKind, needHint, needText, NEED_STEP, overall, type Pull, stalledOn, type Tracker } from "./model";
 import type { Tweens } from "./motion";
 import { balancedChunk, chunk, installUrl, type Pairing, serverUrl } from "./pairing";
 import { qrRows } from "./qr";
@@ -181,7 +181,7 @@ function stepLines(v: Ctx, x: number, w: number): Line[] {
         .forEach((text, index) => lines.push({ prio: index === 0 ? 0 : 2, draw: (y) => write(v.cv, indent, y, text, theme.fg) }));
     } else if (waiting && state.needs) {
       const need = state.needs;
-      lines.push({ prio: 2, draw: (y) => write(v.cv, indent, y, `enter ${needText(need)} in the app`, theme.dim, { max: w - 6 }) });
+      lines.push({ prio: 2, draw: (y) => write(v.cv, indent, y, needHint(need), theme.dim, { max: w - 6 }) });
     }
   }
   return lines;
@@ -213,7 +213,8 @@ function activityLines(v: Ctx, x: number, w: number, rows: number): Line[] {
 
 function factRows(v: Ctx): [string, string][] {
   const f = v.facts;
-  const ips = [...new Set([...(v.pairing?.hosts ?? []), ...(f.ips ?? [])])];
+  const loopback = (host: string) => host.startsWith("127.") || host === "::1" || host === "localhost";
+  const ips = [...new Set([...(v.pairing?.hosts ?? []), ...(f.ips ?? [])])].filter((host) => !loopback(host));
   const rows: [string, string | undefined][] = [
     ["host", f.host],
     ["address", ips.join("  ") || undefined],
@@ -328,10 +329,6 @@ function pairingBand(v: Ctx, x: number, w: number, level: 0 | 1 | 2): Band | nul
   return band(v, x, w, rows, "Pair the app", copied ? { text: "✓ copied", color: theme.ok } : { text: "c  copy", color: theme.faint }, pad);
 }
 
-function installedIn(tracker: Tracker): number | null {
-  return tracker.startedAt !== null && tracker.doneAt !== null ? tracker.doneAt - tracker.startedAt : null;
-}
-
 /** The success or failure screen, when setup has finished or stopped. */
 function finalBand(v: Ctx, x: number, w: number): Band | null {
   const { theme, tracker } = v;
@@ -343,7 +340,7 @@ function finalBand(v: Ctx, x: number, w: number): Band | null {
     const domain = state.steps.find((step) => step.id === "domain" && step.status === "done");
     const fromDomain = domain?.detail.match(/^https:\/\/[^\s;]+/)?.[0];
     const url = fromDomain ?? (v.pairing ? serverUrl(v.pairing.hosts[0] ?? "127.0.0.1", v.pairing.port) : "");
-    const took = installedIn(tracker);
+    const took = tracker.installTime();
     const steps: BandRow[] = [{ text: "Open the Omegastar Zero app and sign in with the admin account you created.", color: theme.fg }];
     if (url) steps.push({ text: "Or sign in from a browser at ", color: theme.fg, tail: [{ text: url, color: theme.accent }] });
     steps.push({ text: "Invite people, connect services and turn on modules from the app.", color: theme.fg });
@@ -379,7 +376,7 @@ function overallText(v: Ctx): { text: string; color: Rgb } {
   const state = tracker.state;
   if (!state) return { text: "", color: theme.dim };
   if (state.done) {
-    const took = installedIn(tracker);
+    const took = tracker.installTime();
     return { text: took !== null ? `done in ${duration(took)}` : "done", color: theme.ok };
   }
   if (stalledOn(state)) return { text: "stopped", color: theme.err };

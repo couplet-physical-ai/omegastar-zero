@@ -2,7 +2,7 @@
  * Runs a command in a real pseudo-terminal wired to a headless xterm (which also answers the terminal queries a real
  * one would), takes screenshots at given times and counts the bytes written each second, to prove stillness.
  *   bun dev/record.ts --size 100x30 --env .fake/fake.env --shots 5:start,60:pulls --keys 70:q --seconds 75
- *                     --out DIR [--png] [--light] [--prefix name] -- <command…>
+ *                     --out DIR [--png] [--light] [--prefix name] [--raw FILE] -- <command…>
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +25,7 @@ const { values, positionals } = parseArgs({
     prefix: { type: "string", default: "" },
     png: { type: "boolean", default: false },
     light: { type: "boolean", default: false },
+    raw: { type: "string" },
   },
 });
 
@@ -54,6 +55,7 @@ const term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 0 })
 const serializer = new SerializeAddon();
 term.loadAddon(serializer);
 const bytesPerSecond = new Map<number, number>();
+const raw: Uint8Array[] = [];
 const started = performance.now();
 const since = () => (performance.now() - started) / 1000;
 
@@ -64,6 +66,7 @@ const pty = new Bun.Terminal({
   data(_terminal, data) {
     const second = Math.floor(since());
     bytesPerSecond.set(second, (bytesPerSecond.get(second) ?? 0) + data.byteLength);
+    if (values.raw) raw.push(new Uint8Array(data));
     term.write(data);
   },
 });
@@ -102,6 +105,7 @@ const after = screenText();
 writeFileSync(join(out, `${name("after-exit")}.txt`), `${after}\n`);
 const counts = [...bytesPerSecond.entries()].sort((a, b) => a[0] - b[0]);
 writeFileSync(join(out, `${name("bytes-per-second")}.tsv`), counts.map(([s, n]) => `${s}\t${n}`).join("\n") + "\n");
+if (values.raw) writeFileSync(values.raw, Buffer.concat(raw));
 console.log(`exit ${exited === null ? "killed after timeout" : code}`);
 pty.close();
 if (pngs.length > 0) await renderPngs(pngs);

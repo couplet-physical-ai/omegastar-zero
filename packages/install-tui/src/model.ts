@@ -43,6 +43,16 @@ const NEED_TEXT: Record<Need, string> = {
 
 export const needText = (need: Need): string => NEED_TEXT[need];
 
+const NEED_HINT: Record<Need, string> = {
+  database: "enter the PostgreSQL connection string in the app",
+  domain: "choose a domain in the app, or skip it",
+  sso: "set up single sign-on in the app, or skip it",
+  admin: "create the first admin account in the app",
+};
+
+/** What the person does next, for the step that waits on them. */
+export const needHint = (need: Need): string => NEED_HINT[need];
+
 /** Which step each input belongs to. */
 export const NEED_STEP: Record<Need, string> = { database: "database", domain: "domain", sso: "sso", admin: "admin" };
 
@@ -89,6 +99,8 @@ export class Tracker {
   log: LogLine[] = [];
   /** When the first state arrived, and when setup finished. */
   startedAt: number | null = null;
+  /** Whether the first state showed a fresh setup, so `doneAt - startedAt` is the whole install. */
+  fromStart = false;
   doneAt: number | null = null;
   /** Seconds during which at least one step was running. */
   busySeconds = 0;
@@ -98,7 +110,10 @@ export class Tracker {
   /** Takes a new state at time `now` (seconds). */
   ingest(next: SetupState, now: number): void {
     const prev = this.state;
-    this.startedAt ??= now;
+    if (this.startedAt === null) {
+      this.startedAt = now;
+      this.fromStart = next.steps.every((step) => step.status !== "done");
+    }
     this.trackBusy(isRunning(next), now);
     this.trackPulls(prev, next, now);
     this.logChanges(prev, next, now);
@@ -125,6 +140,11 @@ export class Tracker {
   /** Busy seconds up to `now`, counting a running stretch that is still open. */
   busyAt(now: number): number {
     return this.busySeconds + (this.busySince === null ? 0 : now - this.busySince);
+  }
+
+  /** How long the whole install took, when this screen saw it from the start. */
+  installTime(): number | null {
+    return this.fromStart && this.startedAt !== null && this.doneAt !== null ? this.doneAt - this.startedAt : null;
   }
 
   /** Seconds until the running work ends at the recent pace; null while setup waits or the pace is unknown. */

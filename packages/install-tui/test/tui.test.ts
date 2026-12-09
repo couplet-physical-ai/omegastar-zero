@@ -112,6 +112,15 @@ describe("tracker", () => {
     expect(busy.eta()).toBeGreaterThan(0);
     expect(replay(line.chat[1] + 2).eta()).toBeNull();
   });
+  test("knows the install time only when it watched from the start", () => {
+    expect(replay(end("success") + 1).installTime()).toBeCloseTo(end("success"), 0);
+    const late = new Tracker();
+    late.ingest(stateAt(120, "success", DEMO_CODE), T0 + 120);
+    late.ingest(stateAt(end("success") + 1, "success", DEMO_CODE), T0 + 200);
+    expect(late.state?.done).toBe(true);
+    expect(late.installTime()).toBeNull();
+  });
+
   test("a failed service with nothing running stops setup", () => {
     const failing = replay(end("failure") - 1, "failure");
     expect(failing.state && stalledOn(failing.state)?.id).toBe("zulip");
@@ -160,6 +169,17 @@ describe("screen", () => {
     expect(text).toContain("ACTIVITY");
     expect(text).toContain(installUrl(decodePairing(DEMO_CODE)!));
   });
+  test("system facts leave out loopback addresses", () => {
+    const tracker = replay(10);
+    const canvas = new GridCanvas(140, 45);
+    const pairing = { hosts: ["203.0.113.7", "127.0.0.1"], port: 7443, token: "t", fingerprint: "f" };
+    draw(canvas, { tracker, facts: { ...DEMO_FACTS, ips: ["10.0.0.5", "::1"] }, pairing, code: DEMO_CODE, theme: DARK, tweens: new Tweens(), ui: { copiedAt: null, codeAt: null }, now: T0 + 10, server: "" });
+    const address = canvas.toText().split("\n").find((line) => line.includes("address")) ?? "";
+    expect(address).toContain("203.0.113.7  10.0.0.5");
+    expect(address).not.toContain("127.0.0.1");
+    expect(address).not.toContain("::1");
+  });
+
   test("the final screens say what next", () => {
     const done = screen(end("success") + 1, 100, 30).toText();
     expect(done).toContain("Omegastar Zero is ready");

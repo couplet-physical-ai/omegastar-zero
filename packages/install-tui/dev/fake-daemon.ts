@@ -86,10 +86,18 @@ function sse(request: Request): Response {
   let keepAlive: ReturnType<typeof setInterval> | null = null;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      const enqueue = (text: string) => {
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          if (client) clients.delete(client);
+        }
+      };
       client = {
         withCode,
-        send: (text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)),
+        send: (text) => enqueue(`data: ${text}\n\n`),
         close: () => {
+          if (keepAlive) clearInterval(keepAlive);
           try {
             controller.close();
           } catch {
@@ -99,7 +107,7 @@ function sse(request: Request): Response {
       };
       clients.add(client);
       client.send(JSON.stringify(current(withCode)));
-      keepAlive = setInterval(() => controller.enqueue(encoder.encode(":\n\n")), 15_000);
+      keepAlive = setInterval(() => enqueue(":\n\n"), 15_000);
     },
     cancel() {
       if (client) clients.delete(client);
