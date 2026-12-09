@@ -14,7 +14,7 @@ export interface ModuleEntry {
 /** Built-in module pages in nav order. Add a module with one line here. */
 export const modules: readonly ModuleEntry[] = [
   { id: "people", name: "People", path: "/people" },
-  { id: "connections", name: "Connections", path: "/connections" },
+  { id: "connections", name: "Connections", path: "/connections", page: lazy(() => import("./connections")) },
   { id: "access", name: "Access", path: "/access" },
   { id: "passwords", name: "Passwords", path: "/passwords", page: lazy(() => import("./passwords")) },
   { id: "chat", name: "Chat", path: "/chat", page: lazy(() => import("./chat")) },
