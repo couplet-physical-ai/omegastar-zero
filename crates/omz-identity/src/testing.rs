@@ -13,6 +13,7 @@ use omz_core::{AppState, Config, Db};
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 use utoipa::openapi::OpenApi;
 use uuid::Uuid;
@@ -94,6 +95,14 @@ async fn authenticate(State(state): State<AppState>, mut request: Request, next:
         }
         Err(error) => error.into_response(),
     }
+}
+
+/// Serves `router` on a free local port and returns its `http://` origin.
+pub(crate) async fn serve(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{addr}")
 }
 
 /// Puts a user in the one-minute cache, as if Keycloak had just been asked.

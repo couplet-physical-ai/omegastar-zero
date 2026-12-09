@@ -64,6 +64,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
 
     bootstrap(&state).await.unwrap();
     let secret: String = settings::get(pool, SECRET_SETTING).await.unwrap().unwrap();
+    set_public_url(&state, &format!("{PUBLIC}/")).await.unwrap();
     bootstrap(&state).await.unwrap();
     let again: Option<String> = settings::get(pool, SECRET_SETTING).await.unwrap();
     assert_eq!(
@@ -86,16 +87,17 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     check_client_and_profile(&kc).await;
     let ada = users(&kc).await;
     update_user(&kc, ada).await;
-    user_login(&app, ada).await;
+    let cookie = user_login(&app, ada).await;
     password_and_enabled(&kc, &app, ada).await;
     let admin = admin_session(&kc, &app).await;
     roles(&app, &admin).await;
-    user_role_changes(&kc, &app, &admin, ada).await;
+    user_role_changes(&kc, &app, &admin, (ada, &cookie)).await;
     delete_custom_role(&kc, &app, &admin, ada).await;
     key_on_access_api(&app, &admin, ada).await;
     let group = groups(&kc, &app, &admin).await;
     members(&kc, &app, &admin, ada, group).await;
     google(&state, &kc, &app).await;
+    audited(&state).await;
 
     drop_realm(&state).await;
     db.drop().await;
@@ -233,9 +235,11 @@ async fn update_user(kc: &Keycloak, ada: Uuid) {
     assert!(!user.attributes.contains_key("phone"));
     let found = kc.list_users(Some("ada@example"), 0, 10).await.unwrap();
     assert_eq!(found.iter().map(|u| u.id).collect::<Vec<_>>(), [ada]);
+    assert_eq!(kc.list_users(Some("nobody@"), 0, 10).await.unwrap(), []);
+    assert_eq!(kc.list_users(None, 1, 10).await.unwrap(), []);
 }
 
-async fn user_login(app: &Router, ada: Uuid) {
+async fn user_login(app: &Router, ada: Uuid) -> String {
     let (status, cookie, answer) = login(app, "ada@example.com", PASSWORD).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(
@@ -252,6 +256,7 @@ async fn user_login(app: &Router, ada: Uuid) {
     let (status, _, me) = call(app, Method::GET, "/api/me", &[("cookie", &cookie)], None).await;
     assert_eq!((status, &me["id"]), (StatusCode::OK, &json!(ada)));
     assert_eq!(me["permissions"], json!(["access:read", "people:read"]));
+    cookie
 }
 
 async fn password_and_enabled(kc: &Keycloak, app: &Router, ada: Uuid) {
@@ -331,7 +336,7 @@ async fn roles(app: &Router, admin: &str) {
     );
 }
 
-async fn user_role_changes(kc: &Keycloak, app: &Router, admin: &str, ada: Uuid) {
+async fn user_role_changes(kc: &Keycloak, app: &Router, admin: &str, (ada, cookie): (Uuid, &str)) {
     let auth = [("authorization", admin)];
     let path = format!("/api/v1/access/users/{ada}/roles");
     let body = json!({"roles": ["auditor", "guest"]});
@@ -347,6 +352,18 @@ async fn user_role_changes(kc: &Keycloak, app: &Router, admin: &str, ada: Uuid) 
     let mut direct = kc.user_roles(ada).await.unwrap();
     direct.sort_unstable();
     assert_eq!(direct, ["auditor", "guest"]);
+    let (_, _, me) = call(app, Method::GET, "/api/me", &[("cookie", cookie)], None).await;
+    assert_eq!(
+        me["roles"],
+        json!([
+            "access:admin",
+            "access:read",
+            "access:write",
+            "auditor",
+            "guest",
+            "people:read"
+        ])
+    );
 }
 
 async fn delete_custom_role(kc: &Keycloak, app: &Router, admin: &str, ada: Uuid) {
@@ -361,6 +378,8 @@ async fn delete_custom_role(kc: &Keycloak, app: &Router, admin: &str, ada: Uuid)
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     kc.revoke_roles(ada, &["auditor".to_owned()]).await.unwrap();
+    let (_, _, again) = login(app, "ada@example.com", "another long password").await;
+    assert_eq!(again["user"]["roles"], json!(["guest", "people:read"]));
     let (status, _, _) = call(
         app,
         Method::DELETE,
@@ -425,15 +444,6 @@ async fn groups(kc: &Keycloak, app: &Router, admin: &str) -> (Uuid, String) {
         (Some("/teams/platform"), &json!(teams.id))
     );
     let id = group["id"].as_str().unwrap();
-    let (status, _, _) = call(
-        app,
-        Method::POST,
-        "/api/v1/access/groups",
-        &auth,
-        Some(json!({"name": "a/b"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, _, listed) = call(app, Method::GET, "/api/v1/access/groups", &auth, None).await;
     let paths: Vec<&str> = listed["items"]
         .as_array()
@@ -536,5 +546,25 @@ async fn proxy(app: &Router) {
         broker.contains(&format!("/kc/realms/{REALM}/broker/google/login"))
             || broker.contains("login-actions"),
         "{broker}"
+    );
+}
+
+async fn audited(state: &AppState) {
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM omz.audit_log ORDER BY at, id")
+            .fetch_all(state.db().unwrap().pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "access.role.create",
+            "access.user_roles.set",
+            "access.role.delete",
+            "access.group.create",
+            "access.group.member_add",
+            "access.group.member_remove",
+            "access.group.delete",
+        ]
     );
 }

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::bootstrap::GOOGLE_SETTING;
 use crate::kc::Enabled;
 use crate::testing::{TempDb, app, call, remember, state};
-use crate::{PUBLIC_URL_SETTING, authenticator, create_api_key, create_session};
+use crate::{PUBLIC_URL_SETTING, authenticator, create_api_key, create_session, set_public_url};
 
 fn header(name: HeaderName, value: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -583,5 +583,113 @@ async fn access_api_checks_permissions_before_keycloak() {
         let (status, _, _) = call(&app, Method::GET, &uri, &[], None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
     }
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn public_urls_are_http_and_stored_without_a_trailing_slash() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let pool = state.db().unwrap().pool();
+    for bad in ["ftp://work.example.com", "work.example.com"] {
+        assert!(matches!(
+            set_public_url(&state, bad).await,
+            Err(Error::BadRequest {
+                code: "invalid_url",
+                ..
+            })
+        ));
+    }
+    for (url, stored) in [
+        ("http://work.example.com/", "http://work.example.com"),
+        (
+            "https://work.example.com:7443",
+            "https://work.example.com:7443",
+        ),
+    ] {
+        set_public_url(&state, url).await.unwrap();
+        let got: Option<String> = settings::get(pool, PUBLIC_URL_SETTING).await.unwrap();
+        assert_eq!(got.as_deref(), Some(stored));
+    }
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn admin_requests_are_validated_before_keycloak() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    let admin = Uuid::now_v7();
+    remember(admin, &["admin"], Enabled::Yes);
+    let session = format!("Bearer {}", create_session(&state, admin).await.unwrap());
+    let auth = [("authorization", session.as_str())];
+    let user = Uuid::now_v7();
+    let cases = [
+        (
+            Method::PUT,
+            format!("/api/v1/access/users/{user}/roles"),
+            Some(json!({"roles": ["member", "offline_access"]})),
+            "invalid_role",
+        ),
+        (
+            Method::POST,
+            "/api/v1/access/roles".to_owned(),
+            Some(json!({"name": "Admin!", "permissions": []})),
+            "invalid_role_name",
+        ),
+        (
+            Method::POST,
+            "/api/v1/access/roles".to_owned(),
+            Some(json!({"name": "ok", "permissions": ["x:read"]})),
+            "unknown_permission",
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/access/roles/admin".to_owned(),
+            None,
+            "builtin_role",
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/access/roles/people:read".to_owned(),
+            None,
+            "builtin_role",
+        ),
+        (
+            Method::POST,
+            "/api/v1/access/groups".to_owned(),
+            Some(json!({"name": "a/b"})),
+            "invalid_group_name",
+        ),
+        (
+            Method::POST,
+            "/api/v1/access/groups".to_owned(),
+            Some(json!({"name": " "})),
+            "invalid_group_name",
+        ),
+    ];
+    for (method, uri, body, code) in cases {
+        let (status, _, answer) = call(&app, method, &uri, &auth, body).await;
+        assert_eq!(
+            (status, answer["error"]["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some(code)),
+            "{uri}"
+        );
+    }
+    let name = "k".repeat(100);
+    let (status, _, created) = call(
+        &app,
+        Method::POST,
+        "/api/keys",
+        &auth,
+        Some(json!({"name": name})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["scopes"], json!(["admin"]));
     db.drop().await;
 }

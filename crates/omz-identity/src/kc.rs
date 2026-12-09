@@ -692,14 +692,123 @@ fn apply_patch(rep: &mut Map<String, Value>, patch: &UserPatch) {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use axum::extract::Path;
     use axum::http::StatusCode;
-    use omz_core::Error;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use omz_core::config::Service;
+    use omz_core::{AppState, Config, Error};
     use reqwest::Url;
     use serde_json::{Map, Value, json};
     use uuid::Uuid;
 
-    use super::{KcUser, UserPatch, apply_patch, id_from_location, join, status_error};
+    use super::{
+        KcGroup, KcUser, Keycloak, UserPatch, apply_patch, id_from_location, join, status_error,
+    };
+    use crate::authenticator;
+    use crate::testing::serve;
+
+    const TEAMS: Uuid = Uuid::from_u128(1);
+    const DEPARTMENTS: Uuid = Uuid::from_u128(2);
+    const PLATFORM: Uuid = Uuid::from_u128(3);
+
+    /// A Keycloak that issues `token` valid for `lifetime` seconds, counting token requests.
+    async fn fake_keycloak(lifetime: u64, tokens: Arc<AtomicUsize>) -> AppState {
+        let router = Router::new()
+            .route(
+                "/kc/realms/r/protocol/openid-connect/token",
+                post(move || async move {
+                    tokens.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"access_token": "tok-secret-123", "expires_in": lifetime}))
+                }),
+            )
+            .route("/kc/admin/realms/r/users/{id}", get(|| async { StatusCode::UNAUTHORIZED }))
+            .route(
+                "/kc/admin/realms/r/groups",
+                get(|| async {
+                    Json(json!([
+                        {"id": TEAMS, "name": "teams", "path": "/teams", "subGroupCount": 1},
+                        {"id": DEPARTMENTS, "name": "departments", "path": "/departments", "subGroupCount": 0},
+                    ]))
+                }),
+            )
+            .route(
+                "/kc/admin/realms/r/groups/{id}/children",
+                get(|Path(id): Path<Uuid>| async move {
+                    if id == TEAMS {
+                        Ok(Json(json!([
+                            {"id": PLATFORM, "name": "platform", "path": "/teams/platform", "subGroupCount": 0},
+                        ])))
+                    } else {
+                        Err(StatusCode::INTERNAL_SERVER_ERROR)
+                    }
+                }),
+            );
+        let config = Config {
+            keycloak: Service {
+                url: Some(format!("{}/kc", serve(router).await)),
+                ..Service::default()
+            },
+            ..Config::default()
+        };
+        AppState::new(config, Vec::new(), authenticator()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn admin_tokens_are_reused_until_keycloak_refuses_them() {
+        let tokens = Arc::new(AtomicUsize::new(0));
+        let state = fake_keycloak(300, Arc::clone(&tokens)).await;
+        let kc = Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        assert_eq!(tokens.load(Ordering::SeqCst), 1);
+        assert!(!format!("{kc:?}").contains("tok-secret"), "{kc:?}");
+        assert!(format!("{kc:?}").contains("realm: \"r\""), "{kc:?}");
+        assert!(matches!(
+            kc.get_user(Uuid::nil()).await,
+            Err(Error::Domain {
+                status: StatusCode::BAD_GATEWAY,
+                ..
+            })
+        ));
+        Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        assert_eq!(
+            tokens.load(Ordering::SeqCst),
+            2,
+            "a refused token is fetched again"
+        );
+    }
+
+    #[tokio::test]
+    async fn tokens_close_to_expiry_are_not_reused() {
+        let tokens = Arc::new(AtomicUsize::new(0));
+        let state = fake_keycloak(30, Arc::clone(&tokens)).await;
+        Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        assert_eq!(tokens.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn groups_are_listed_with_children_and_leaves_are_not_asked() {
+        let state = fake_keycloak(300, Arc::new(AtomicUsize::new(0))).await;
+        let kc = Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        let group = |id, name: &str, path: &str, parent_id| KcGroup {
+            id,
+            name: name.to_owned(),
+            path: path.to_owned(),
+            parent_id,
+        };
+        assert_eq!(
+            kc.list_groups().await.unwrap(),
+            [
+                group(DEPARTMENTS, "departments", "/departments", None),
+                group(TEAMS, "teams", "/teams", None),
+                group(PLATFORM, "platform", "/teams/platform", Some(TEAMS)),
+            ]
+        );
+    }
 
     #[test]
     fn location_gives_the_created_id() {

@@ -134,9 +134,77 @@ pub(crate) fn forward_headers(
 mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
-    use axum::http::{HeaderMap, HeaderValue};
+    use axum::Router;
+    use axum::extract::RawQuery;
+    use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+    use axum::routing::{any, post};
+    use omz_core::config::Service;
+    use omz_core::{AppState, Config};
+    use serde_json::json;
 
-    use super::forward_headers;
+    use super::{forward_headers, proxy};
+    use crate::authenticator;
+    use crate::testing::{call, serve};
+
+    #[tokio::test]
+    async fn requests_pass_through_and_redirects_come_back_unfollowed() {
+        let upstream = Router::new().route(
+            "/kc/realms/r/echo",
+            post(
+                |headers: HeaderMap, RawQuery(query): RawQuery, body: String| async move {
+                    let seen =
+                        |name: &str| headers.get(name).map(|v| v.to_str().unwrap().to_owned());
+                    let echo = json!({
+                        "host": seen("x-forwarded-host"),
+                        "proto": seen("x-forwarded-proto"),
+                        "query": query,
+                        "body": body,
+                    });
+                    (
+                        StatusCode::FOUND,
+                        [
+                            ("location", "/kc/next"),
+                            ("content-type", "application/json"),
+                        ],
+                        echo.to_string(),
+                    )
+                },
+            ),
+        );
+        let config = Config {
+            keycloak: Service {
+                url: Some(format!("{}/kc", serve(upstream).await)),
+                ..Service::default()
+            },
+            ..Config::default()
+        };
+        let state = AppState::new(config, Vec::new(), authenticator()).unwrap();
+        let app = Router::new()
+            .route("/kc/{*rest}", any(proxy))
+            .with_state(state);
+        let (status, headers, body) = call(
+            &app,
+            Method::POST,
+            "/kc/realms/r/echo?a=1&b=2",
+            &[("host", "work.example.com:7443")],
+            Some(json!({"k": "v"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FOUND);
+        assert_eq!(headers["location"], "/kc/next");
+        assert_eq!(headers["content-type"], "application/json");
+        assert_eq!(
+            body,
+            json!({
+                "host": "work.example.com:7443",
+                "proto": "https",
+                "query": "a=1&b=2",
+                "body": "{\"k\":\"v\"}",
+            })
+        );
+        let (status, _, _) = call(&app, Method::GET, "/kc/realms/r/missing", &[], None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         pairs
