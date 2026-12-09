@@ -8,10 +8,22 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-utoipa.workspace = true
+aes-gcm = "0.10.3"
 axum.workspace = true
+base64.workspace = true
 omz-core.workspace = true
+rand = { version = "0.10.5", features = ["sys_rng"] }
+reqwest = { workspace = true, features = ["form", "multipart", "query", "stream"] }
+serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
+tokio = { workspace = true, features = ["process"] }
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
 
 [lints]
 workspace = true
