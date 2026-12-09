@@ -367,8 +367,9 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, Request, StatusCode};
     use futures_util::StreamExt;
-    use omz_core::{Actor, Mode};
+    use omz_core::{Actor, Config, Mode};
     use serde_json::{Value, json};
+    use tokio::time::{Duration, Instant, sleep};
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -376,7 +377,7 @@ mod tests {
     use crate::SetupError;
     use crate::machine::Setup;
     use crate::state::{Need, Status, StepId};
-    use crate::testing::{CODE, fixture};
+    use crate::testing::{CODE, database, fixture};
 
     const READY_FOR_DOMAIN: [StepId; 8] = [
         StepId::Images,
@@ -535,6 +536,70 @@ mod tests {
         assert_eq!(state.needs, Some(Need::Database));
         let saved = fs::read_to_string(fx.dir.path().join("setup.json")).unwrap();
         assert!(saved.contains("\"failed\""), "{saved}");
+    }
+
+    #[tokio::test]
+    async fn turn_order_is_checked_before_the_input() {
+        let done = fixture(&READY_FOR_DOMAIN);
+        let (status, answer) =
+            post(&done.setup, "/api/setup/database", json!({"url": "nope"})).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "setup_step_not_expected")
+        );
+        let early = fixture(&[]);
+        let (status, answer) =
+            post(&early.setup, "/api/setup/domain", json!({"domain": "-"})).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "setup_step_not_expected")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_input_step_runs_once_at_a_time() {
+        let fx = fixture(&[]);
+        let setup = fx.setup.clone();
+        // TEST-NET-1 drops the connection attempt, so the first request waits for its time limit.
+        let slow = json!({"url": "postgres://u:p@192.0.2.1:5432/omz"});
+        let first = tokio::spawn(async move { post(&setup, "/api/setup/database", slow).await });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fx.setup.state().status(StepId::Database) != Status::Running {
+            assert!(Instant::now() < deadline, "the database step never started");
+            sleep(Duration::from_millis(10)).await;
+        }
+        let (status, answer) = post(
+            &fx.setup,
+            "/api/setup/database",
+            json!({"url": "postgres://u:p@h/db"}),
+        )
+        .await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "setup_step_not_expected")
+        );
+        first.abort();
+    }
+
+    #[tokio::test]
+    async fn a_good_database_is_attached_and_saved() {
+        let Some(dsn) = database().await else {
+            return;
+        };
+        let fx = fixture(&[StepId::Images]);
+        let (status, state) = post(&fx.setup, "/api/setup/database", json!({"url": dsn.url})).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        assert_eq!(state["steps"][1]["status"], json!("done"));
+        assert!(
+            state["steps"][1]["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("PostgreSQL ")
+        );
+        assert!(fx.setup.app().db().is_ok());
+        assert_eq!(fx.setup.service_env().unwrap().dsn.url, dsn.url);
+        let saved = Config::load(&fx.dir.path().join("server.toml")).unwrap();
+        assert_eq!(saved.database_url.unwrap().expose(), dsn.url);
     }
 
     #[tokio::test]

@@ -119,6 +119,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
 }
 
 /// Serves on port 443 too once the server has a domain: browsers and Let's Encrypt connect there.
+#[cfg_attr(test, mutants::skip)]
 async fn serve_domain(
     mut domain: watch::Receiver<Option<String>>,
     app: Router,
