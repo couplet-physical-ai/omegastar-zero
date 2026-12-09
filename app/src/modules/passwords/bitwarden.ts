@@ -147,8 +147,7 @@ export class VaultApi {
     let response = await this.http(method, path, headers, encoded);
     if (response.status === 401 && auth && this.refreshToken) {
       await this.refresh();
-      headers[this.authHeader] = `Bearer ${this.token}`;
-      response = await this.http(method, path, headers, encoded);
+      response = await this.http(method, path, { ...headers, [this.authHeader]: `Bearer ${this.token}` }, encoded);
     }
     if (response.status < 200 || response.status >= 300) throw new VaultError(response.status, describe(response.status, response.text));
     return response.text;
