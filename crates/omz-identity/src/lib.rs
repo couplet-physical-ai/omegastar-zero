@@ -112,3 +112,122 @@ fn routes(state: AppState) -> Router {
         .route("/kc/{*rest}", any(proxy::proxy))
         .with_state(state)
 }
+
+#[cfg(test)]
+mod tests {
+    use utoipa::openapi::path::{Operation, Parameter};
+    use utoipa::openapi::{OpenApi, RefOr};
+
+    use super::spec;
+
+    fn operations(doc: &OpenApi) -> Vec<(String, &Operation)> {
+        doc.paths
+            .paths
+            .iter()
+            .flat_map(|(path, item)| {
+                [
+                    ("GET", &item.get),
+                    ("POST", &item.post),
+                    ("PUT", &item.put),
+                    ("DELETE", &item.delete),
+                ]
+                .into_iter()
+                .filter_map(move |(method, op)| Some((format!("{method} {path}"), op.as_ref()?)))
+            })
+            .collect()
+    }
+
+    fn query_names(op: &Operation) -> Vec<String> {
+        op.parameters
+            .iter()
+            .flatten()
+            .filter_map(|p| match p {
+                RefOr::T(Parameter { name, .. }) => Some(name.clone()),
+                RefOr::Ref(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_route_has_a_named_documented_operation() {
+        let doc = (spec().openapi)();
+        let mut found: Vec<(String, String)> = operations(&doc)
+            .into_iter()
+            .map(|(route, op)| {
+                assert!(
+                    op.summary.as_deref().is_some_and(|s| !s.is_empty()),
+                    "{route}"
+                );
+                let id = op.operation_id.clone().unwrap();
+                let tag = op.tags.as_ref().unwrap()[0].clone();
+                assert!(id.starts_with(&format!("{tag}.")), "{id} is tagged {tag}");
+                (id, route)
+            })
+            .collect();
+        found.sort();
+        let expected = [
+            (
+                "access.group_member_add",
+                "PUT /api/v1/access/groups/{id}/members/{user_id}",
+            ),
+            (
+                "access.group_member_remove",
+                "DELETE /api/v1/access/groups/{id}/members/{user_id}",
+            ),
+            (
+                "access.group_members",
+                "GET /api/v1/access/groups/{id}/members",
+            ),
+            ("access.groups_create", "POST /api/v1/access/groups"),
+            ("access.groups_delete", "DELETE /api/v1/access/groups/{id}"),
+            ("access.groups_list", "GET /api/v1/access/groups"),
+            ("access.permissions", "GET /api/v1/access/permissions"),
+            ("access.roles_create", "POST /api/v1/access/roles"),
+            ("access.roles_delete", "DELETE /api/v1/access/roles/{name}"),
+            ("access.roles_list", "GET /api/v1/access/roles"),
+            ("access.user_roles", "GET /api/v1/access/users/{id}/roles"),
+            (
+                "access.user_roles_set",
+                "PUT /api/v1/access/users/{id}/roles",
+            ),
+            ("access.users", "GET /api/v1/access/users"),
+            ("auth.callback", "GET /api/auth/callback"),
+            ("auth.google_start", "GET /api/auth/google/start"),
+            ("auth.login", "POST /api/auth/login"),
+            ("auth.logout", "POST /api/auth/logout"),
+            ("auth.me", "GET /api/me"),
+            ("auth.providers", "GET /api/auth/providers"),
+            ("keys.create", "POST /api/keys"),
+            ("keys.delete", "DELETE /api/keys/{id}"),
+            ("keys.list", "GET /api/keys"),
+        ];
+        let expected: Vec<(String, String)> = expected
+            .iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn query_and_path_parameters_are_documented() {
+        let doc = (spec().openapi)();
+        let ops = operations(&doc);
+        let names = |route: &str| {
+            let (_, op) = ops.iter().find(|(r, _)| r == route).unwrap();
+            query_names(op)
+        };
+        assert_eq!(
+            names("GET /api/v1/access/users"),
+            ["search", "first", "max"]
+        );
+        assert_eq!(names("GET /api/auth/callback"), ["code", "state", "error"]);
+        assert_eq!(
+            names("DELETE /api/v1/access/groups/{id}/members/{user_id}"),
+            ["id", "user_id"]
+        );
+        let schemas = &doc.components.as_ref().unwrap().schemas;
+        for schema in ["Me", "KeyView", "RoleView", "KcGroup", "UserView", "Login"] {
+            assert!(schemas.contains_key(schema), "{schema}");
+        }
+    }
+}

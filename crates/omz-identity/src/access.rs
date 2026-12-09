@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query as QueryParams, State};
 use axum::http::StatusCode;
 use omz_core::{Actor, AppState, Error, Result, audit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth::{LEVELS, actor_roles, catalog, forget_user, is_internal, permissions};
@@ -94,7 +94,7 @@ impl From<KcUser> for UserView {
     }
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct UserQuery {
     /// Matches email, name or username.
     search: Option<String>,
@@ -421,12 +421,17 @@ pub(crate) fn role_changes(
 #[utoipa::path(
     get, path = "/api/v1/access/users", operation_id = "access.users", tag = "access",
     summary = "List users for pickers",
+    params(
+        ("search" = Option<String>, Query, description = "Matches email, name or username"),
+        ("first" = Option<u32>, Query, description = "Offset of the first user"),
+        ("max" = Option<u32>, Query, description = "Page size, 50 by default and 200 at most"),
+    ),
     responses((status = 200, body = Items<UserView>))
 )]
 pub(crate) async fn list_users(
     State(state): State<AppState>,
     actor: Actor,
-    Query(query): Query<UserQuery>,
+    QueryParams(query): QueryParams<UserQuery>,
 ) -> Result<Json<Items<UserView>>> {
     actor.require(READ)?;
     let kc = Keycloak::new(&state).await?;

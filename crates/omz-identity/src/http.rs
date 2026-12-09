@@ -1,12 +1,12 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query as QueryParams, State};
 use axum::http::header::{HOST, SET_COOKIE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use omz_core::{Actor, AppState, Error, Result, settings};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::auth::{Me, catalog, forget_user, me, user_info};
@@ -42,7 +42,7 @@ pub(crate) struct Providers {
     google: bool,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct CallbackQuery {
     code: Option<String>,
     state: Option<String>,
@@ -227,11 +227,16 @@ fn request_origin(headers: &HeaderMap) -> Option<String> {
 #[utoipa::path(
     get, path = "/api/auth/callback", operation_id = "auth.callback", tag = "auth",
     summary = "Finish a browser sign-in (Keycloak redirects here)",
+    params(
+        ("code" = Option<String>, Query, description = "Authorization code"),
+        ("state" = Option<String>, Query, description = "The state sent by auth.google_start"),
+        ("error" = Option<String>, Query, description = "OAuth error code when sign-in failed"),
+    ),
     responses((status = 303, description = "Signed in, redirect to the app"))
 )]
 pub(crate) async fn callback(
     State(state): State<AppState>,
-    Query(query): Query<CallbackQuery>,
+    QueryParams(query): QueryParams<CallbackQuery>,
 ) -> Result<Response> {
     let (Some(code), Some(login_state)) = (query.code, query.state) else {
         return Ok(Redirect::to(&login_error_target(query.error.as_deref())).into_response());
