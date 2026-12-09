@@ -17,6 +17,9 @@ pub mod services;
 pub mod state;
 pub mod tls;
 
+#[cfg(test)]
+mod testing;
+
 use std::env;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};

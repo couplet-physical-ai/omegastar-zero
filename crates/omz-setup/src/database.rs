@@ -149,12 +149,7 @@ pub(crate) async fn prepare(dsn: &Dsn) -> Result<String, SetupError> {
         .next()
         .unwrap_or_default()
         .to_owned();
-    if version_num < MIN_VERSION {
-        return Err(SetupError::DatabaseCheck {
-            code: "database_too_old",
-            message: format!("PostgreSQL {version} is too old; 14 or newer is needed"),
-        });
-    }
+    check_version(version_num, &version)?;
     if !can_create {
         return Err(SetupError::DatabaseCheck {
             code: "database_no_create",
@@ -169,13 +164,29 @@ pub(crate) async fn prepare(dsn: &Dsn) -> Result<String, SetupError> {
     .await
     .map_err(SetupError::DatabaseConnect)?;
     conn.close().await.map_err(SetupError::DatabaseConnect)?;
-    let mut detail = format!("PostgreSQL {version}, database {database} as {user}");
-    if max_connections < WANTED_CONNECTIONS {
-        detail = format!(
-            "{detail}; warning: max_connections is {max_connections}, the services need about {WANTED_CONNECTIONS}"
-        );
+    let detail = format!("PostgreSQL {version}, database {database} as {user}");
+    Ok(match connections_warning(max_connections) {
+        Some(warning) => format!("{detail}; {warning}"),
+        None => detail,
+    })
+}
+
+fn check_version(version_num: i32, version: &str) -> Result<(), SetupError> {
+    if version_num < MIN_VERSION {
+        return Err(SetupError::DatabaseCheck {
+            code: "database_too_old",
+            message: format!("PostgreSQL {version} is too old; 14 or newer is needed"),
+        });
     }
-    Ok(detail)
+    Ok(())
+}
+
+fn connections_warning(max_connections: i32) -> Option<String> {
+    (max_connections < WANTED_CONNECTIONS).then(|| {
+        format!(
+            "warning: max_connections is {max_connections}, the services need about {WANTED_CONNECTIONS}"
+        )
+    })
 }
 
 #[cfg(test)]
@@ -187,7 +198,7 @@ mod tests {
     use sqlx::{AssertSqlSafe, ConnectOptions};
     use uuid::Uuid;
 
-    use super::{Dsn, prepare};
+    use super::{Dsn, check_version, connections_warning, prepare};
     use crate::SetupError;
 
     #[test]
@@ -218,6 +229,23 @@ mod tests {
         assert_eq!(
             plain.vaultwarden_url(),
             "postgresql://u:pw@10.0.0.9:5432/omz?options=-c%20search_path%3Dvault"
+        );
+    }
+
+    #[test]
+    fn old_servers_and_few_connections_are_reported() {
+        assert!(check_version(140_000, "14.0").is_ok());
+        assert!(matches!(
+            check_version(139_999, "13.9"),
+            Err(SetupError::DatabaseCheck {
+                code: "database_too_old",
+                ..
+            })
+        ));
+        assert_eq!(connections_warning(60), None);
+        assert_eq!(
+            connections_warning(59).as_deref(),
+            Some("warning: max_connections is 59, the services need about 60")
         );
     }
 
@@ -281,6 +309,7 @@ mod tests {
         let detail = prepare(&owner).await.unwrap();
         assert!(detail.starts_with("PostgreSQL "), "{detail}");
         assert!(detail.contains(&format!("database {database}")), "{detail}");
+        assert!(!detail.contains("warning"), "{detail}");
         let schemas: Vec<String> = sqlx::query_scalar(
             "SELECT nspname::text FROM pg_namespace WHERE nspname IN ('omz','keycloak','vault','zulip') ORDER BY 1",
         )

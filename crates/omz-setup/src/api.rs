@@ -359,3 +359,359 @@ async fn retry(
     setup.wake();
     Ok(Json(setup.state_with_code()))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, Request, StatusCode};
+    use futures_util::StreamExt;
+    use omz_core::{Actor, Mode};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    use super::{router, valid_domain};
+    use crate::SetupError;
+    use crate::machine::Setup;
+    use crate::state::{Need, Status, StepId};
+    use crate::testing::{CODE, fixture};
+
+    const READY_FOR_DOMAIN: [StepId; 8] = [
+        StepId::Images,
+        StepId::Database,
+        StepId::Keycloak,
+        StepId::Vaultwarden,
+        StepId::Zulip,
+        StepId::Identity,
+        StepId::Passwords,
+        StepId::Chat,
+    ];
+
+    fn user() -> Actor {
+        Actor::User {
+            id: Uuid::nil(),
+            email: "a@example.com".into(),
+            roles: vec!["admin".into()],
+        }
+    }
+
+    async fn call(
+        setup: &Setup,
+        method: Method,
+        path: &str,
+        actor: Actor,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        request.extensions_mut().insert(actor);
+        let response = router(setup.clone()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn post(setup: &Setup, path: &str, body: Value) -> (StatusCode, Value) {
+        call(setup, Method::POST, path, Actor::Setup, body).await
+    }
+
+    fn code(body: &Value) -> &str {
+        body["error"]["code"].as_str().unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn only_the_token_holder_sees_the_pairing_code() {
+        let fx = fixture(&[]);
+        let (status, anonymous) = call(
+            &fx.setup,
+            Method::GET,
+            "/api/setup/state",
+            Actor::Anonymous,
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(anonymous.get("pairing_code"), None);
+        assert_eq!(anonymous["needs"], json!("database"));
+        let (_, holder) = call(
+            &fx.setup,
+            Method::GET,
+            "/api/setup/state",
+            Actor::Setup,
+            Value::Null,
+        )
+        .await;
+        assert_eq!(holder["pairing_code"], json!(CODE));
+    }
+
+    #[tokio::test]
+    async fn inputs_need_the_token_and_setup_mode() {
+        let fx = fixture(&[]);
+        let body = json!({"url": "postgres://u:p@h/db"});
+        let (status, _) = call(
+            &fx.setup,
+            Method::POST,
+            "/api/setup/database",
+            Actor::Anonymous,
+            body.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = call(
+            &fx.setup,
+            Method::POST,
+            "/api/setup/database",
+            user(),
+            body.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        fx.setup.app().set_mode(Mode::Ready);
+        let (status, answer) = post(&fx.setup, "/api/setup/database", body).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "setup_complete")
+        );
+    }
+
+    #[tokio::test]
+    async fn inputs_out_of_turn_are_refused() {
+        let fx = fixture(&[]);
+        for (path, body) in [
+            ("/api/setup/domain", json!({"domain": null})),
+            ("/api/setup/sso", json!({"google": null})),
+            (
+                "/api/setup/admin",
+                json!({"name": "A", "email": "a@example.com", "password": "12345678"}),
+            ),
+        ] {
+            let (status, answer) = post(&fx.setup, path, body).await;
+            assert_eq!(
+                (status, code(&answer)),
+                (StatusCode::CONFLICT, "setup_step_not_expected"),
+                "{path}"
+            );
+        }
+        let done = fixture(&READY_FOR_DOMAIN);
+        let (status, answer) = post(
+            &done.setup,
+            "/api/setup/database",
+            json!({"url": "postgres://u:p@h/db"}),
+        )
+        .await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "setup_step_not_expected")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_bad_database_is_reported_and_asked_again() {
+        let fx = fixture(&[]);
+        let (status, answer) = post(&fx.setup, "/api/setup/database", json!({"url": "nope"})).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "invalid_database_url")
+        );
+        assert_eq!(fx.setup.state().status(StepId::Database), Status::Pending);
+
+        let unreachable = json!({"url": "postgres://u:p@127.0.0.1:1/omz"});
+        let (status, answer) = post(&fx.setup, "/api/setup/database", unreachable).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "database_unreachable")
+        );
+        let state = fx.setup.state();
+        assert_eq!(state.status(StepId::Database), Status::Failed);
+        assert_eq!(state.needs, Some(Need::Database));
+        let saved = fs::read_to_string(fx.dir.path().join("setup.json")).unwrap();
+        assert!(saved.contains("\"failed\""), "{saved}");
+    }
+
+    #[tokio::test]
+    async fn the_domain_is_checked_skipped_or_chosen() {
+        let fx = fixture(&READY_FOR_DOMAIN);
+        let (status, answer) = post(
+            &fx.setup,
+            "/api/setup/domain",
+            json!({"domain": "not a domain"}),
+        )
+        .await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "invalid_domain")
+        );
+        let (status, state) = post(&fx.setup, "/api/setup/domain", json!({"domain": null})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(state["needs"], json!("sso"));
+        assert_eq!(state["pairing_code"], json!(CODE));
+        assert_eq!(
+            fx.setup.state().step(StepId::Domain).unwrap().detail,
+            "skipped"
+        );
+        assert_eq!(fx.setup.chosen_domain(), None);
+
+        let chosen = fixture(&READY_FOR_DOMAIN);
+        let (status, _) = post(
+            &chosen.setup,
+            "/api/setup/domain",
+            json!({"domain": "Work.Example.com."}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            chosen.setup.chosen_domain().as_deref(),
+            Some("work.example.com")
+        );
+        assert_eq!(chosen.setup.state().status(StepId::Domain), Status::Pending);
+    }
+
+    #[tokio::test]
+    async fn google_needs_a_domain_and_can_be_skipped() {
+        let fx = fixture(&[&READY_FOR_DOMAIN[..], &[StepId::Domain]].concat());
+        let google = json!({"google": {"client_id": "id", "client_secret": "secret"}});
+        let (status, answer) = post(&fx.setup, "/api/setup/sso", google).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "domain_required")
+        );
+        let (status, state) = post(&fx.setup, "/api/setup/sso", json!({"google": null})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(state["needs"], json!("admin"));
+        assert_eq!(
+            fx.setup.state().step(StepId::Sso).unwrap().detail,
+            "skipped"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_admin_is_checked_before_it_is_created() {
+        let fx = fixture(&[&READY_FOR_DOMAIN[..], &[StepId::Domain, StepId::Sso]].concat());
+        for (body, expected) in [
+            (
+                json!({"name": " ", "email": "a@example.com", "password": "12345678"}),
+                "invalid_name",
+            ),
+            (
+                json!({"name": "A", "email": "a.example.com", "password": "12345678"}),
+                "invalid_email",
+            ),
+            (
+                json!({"name": "A", "email": "@example.com", "password": "12345678"}),
+                "invalid_email",
+            ),
+            (
+                json!({"name": "A", "email": "a@localhost", "password": "12345678"}),
+                "invalid_email",
+            ),
+            (
+                json!({"name": "A", "email": "a@example.com", "password": "1234567"}),
+                "weak_password",
+            ),
+        ] {
+            let (status, answer) = post(&fx.setup, "/api/setup/admin", body).await;
+            assert_eq!((status, code(&answer)), (StatusCode::BAD_REQUEST, expected));
+        }
+        assert_eq!(fx.setup.state().status(StepId::Admin), Status::Pending);
+        let valid = json!({"name": "A", "email": "a@example.com", "password": "12345678"});
+        let (status, answer) = post(&fx.setup, "/api/setup/admin", valid).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::SERVICE_UNAVAILABLE, "not_ready")
+        );
+        assert_eq!(fx.setup.state().status(StepId::Admin), Status::Failed);
+        assert_eq!(fx.setup.state().needs, Some(Need::Admin));
+    }
+
+    #[tokio::test]
+    async fn only_failed_steps_are_retried() {
+        let fx = fixture(&[]);
+        let (status, answer) = post(&fx.setup, "/api/setup/retry", json!({"step": "images"})).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "step_not_failed")
+        );
+        let (status, _) = call(
+            &fx.setup,
+            Method::POST,
+            "/api/setup/retry",
+            Actor::Anonymous,
+            json!({"step": "images"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        fx.setup
+            .settle(StepId::Images, Err(&SetupError::NotRoot))
+            .await;
+        assert_eq!(fx.setup.state().status(StepId::Images), Status::Failed);
+        let (status, state) = post(&fx.setup, "/api/setup/retry", json!({"step": "images"})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(state["steps"][0]["status"], json!("pending"));
+    }
+
+    #[tokio::test]
+    async fn events_send_the_state_then_every_change() {
+        let fx = fixture(&[]);
+        let mut request = Request::get("/api/setup/events")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(Actor::Setup);
+        let response = router(fx.setup.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        let mut body = response.into_body().into_data_stream();
+        let first = String::from_utf8(body.next().await.unwrap().unwrap().to_vec()).unwrap();
+        assert!(first.starts_with("data: {"), "{first}");
+        assert!(first.contains(CODE), "{first}");
+        fx.setup.progress(StepId::Images, 42, "redis 1 of 2 MB");
+        let second = String::from_utf8(body.next().await.unwrap().unwrap().to_vec()).unwrap();
+        assert!(second.contains("\"progress\":42"), "{second}");
+        assert!(second.contains("redis 1 of 2 MB"), "{second}");
+
+        let mut anonymous = Request::get("/api/setup/events")
+            .body(Body::empty())
+            .unwrap();
+        anonymous.extensions_mut().insert(Actor::Anonymous);
+        let response = router(fx.setup.clone()).oneshot(anonymous).await.unwrap();
+        let mut body = response.into_body().into_data_stream();
+        let first = String::from_utf8(body.next().await.unwrap().unwrap().to_vec()).unwrap();
+        assert!(!first.contains("pairing_code"), "{first}");
+    }
+
+    #[test]
+    fn domains_are_dns_names() {
+        for (text, expected) in [
+            ("work.example.com", Some("work.example.com")),
+            (" Work.Example.COM. ", Some("work.example.com")),
+            ("xn--bcher-kva.example", Some("xn--bcher-kva.example")),
+            ("a-b.example.io", Some("a-b.example.io")),
+        ] {
+            assert_eq!(valid_domain(text).ok().as_deref(), expected, "{text}");
+        }
+        let long_label = format!("{}.example.com", "a".repeat(64));
+        let long_name = format!("{}.com", ["abcdefghij"; 25].join("."));
+        for text in [
+            "localhost",
+            "203.0.113.7",
+            "-a.example.com",
+            "a-.example.com",
+            "a..example.com",
+            "a_b.example.com",
+            "work example.com",
+            long_label.as_str(),
+            long_name.as_str(),
+        ] {
+            assert!(valid_domain(text).is_err(), "{text}");
+        }
+        let max_label = format!("{}.example.com", "a".repeat(63));
+        assert!(valid_domain(&max_label).is_ok());
+    }
+}
