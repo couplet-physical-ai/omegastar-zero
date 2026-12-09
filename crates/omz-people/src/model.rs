@@ -231,6 +231,7 @@ pub struct TeamMembers {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct OrgNode {
     pub person: Person,
+    #[schema(no_recursion)]
     pub reports: Vec<OrgNode>,
 }
 
@@ -239,4 +240,14 @@ pub struct PhotoMetadata {
     pub id: Uuid,
     pub content_type: String,
     pub version: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn openapi_schema_serializes_recursive_org_nodes() {
+        let openapi = (crate::spec().openapi)();
+        let serialized = serde_json::to_string(&openapi).expect("OpenAPI serializes");
+        assert!(serialized.contains("OrgNode"));
+    }
 }
