@@ -86,6 +86,7 @@ The steps below add a module with the id `tasks`. Replace the id and the name wi
    use axum::Router;
    use omz_core::ModuleSpec;
    use sqlx::migrate::Migrator;
+   use utoipa::openapi::OpenApi;
 
    static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
@@ -96,11 +97,12 @@ The steps below add a module with the id `tasks`. Replace the id and the name wi
            default_enabled: true,
            migrator: Some(&MIGRATOR),
            routes: |state| Router::new().with_state(state),
+           openapi: OpenApi::default,
        }
    }
    ```
 
-   Serve routes under `/api/v1/tasks`. Name permissions `tasks:read`, `tasks:write` and `tasks:admin`.
+   Serve routes under `/api/v1/tasks` and give every handler a `#[utoipa::path]` with `operation_id = "tasks.<verb>"`; return the module's `OpenApi` from `openapi` and its operations become MCP tools and `omzero tasks …` commands automatically. The full guide is `docs/build/rust.md`, and `packages/create-module` scaffolds all of this. Name permissions `tasks:read`, `tasks:write` and `tasks:admin`.
 3. Register the crate with one line in each shared file. Add `omz-tasks = { path = "crates/omz-tasks" }` to `[workspace.dependencies]` in `Cargo.toml`, `omz-tasks.workspace = true` to `crates/omz-server/Cargo.toml` and `omz_tasks::spec(),` to the list in `crates/omz-server/src/modules.rs`.
 4. Claim a migration block in the table above, for example 10000 to 10999. Put migrations in `crates/omz-tasks/migrations/10000_tasks.sql` and onward, with tables named `omz.tasks_…`.
 5. Add the page in `app/src/modules/tasks/index.tsx` with a default export, then add one line to `app/src/modules/registry.ts`:
