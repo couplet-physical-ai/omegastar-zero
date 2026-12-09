@@ -583,4 +583,10 @@ mod tests {
         assert_eq!(document["content"][0]["type"], json!("paragraph"));
         assert_eq!(to_markdown(&document), "plain ---");
     }
+
+    #[test]
+    fn markdown_export_keeps_hard_breaks() {
+        let document = json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"line"},{"type":"hardBreak"},{"type":"text","text":"next"}]}]});
+        assert_eq!(to_markdown(&document), "line  \nnext");
+    }
 }

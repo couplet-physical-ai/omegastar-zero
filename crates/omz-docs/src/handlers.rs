@@ -67,7 +67,9 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route("/api/v1/docs/trash/{id}/restore", post(trash_restore))
         .route("/api/v1/docs/trash/{id}/purge", post(trash_purge))
         .route("/api/v1/docs/templates/{id}/pages", post(template_use))
-        .layer(DefaultBodyLimit::max(attachment_body_limit()))
+        .layer(DefaultBodyLimit::max(
+            store::MAX_ATTACHMENT_BYTES.saturating_add(1024),
+        ))
         .with_state(state)
 }
 
@@ -1108,10 +1110,6 @@ fn safe_file_name(file_name: &str) -> Result<String> {
     }
 }
 
-fn attachment_body_limit() -> usize {
-    store::MAX_ATTACHMENT_BYTES + 1024
-}
-
 fn validate_attachment_size(size: usize) -> Result<()> {
     if size > store::MAX_ATTACHMENT_BYTES {
         return Err(Error::Domain {
@@ -1126,132 +1124,20 @@ fn validate_attachment_size(size: usize) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        attachment_body_limit, safe_file_name, validate_attachment_size, validate_comment,
-        validate_space, validate_space_details,
-    };
-    use crate::model::{CommentWrite, SpaceDetailsWrite, SpaceWrite, Visibility};
-    use crate::store;
+    use super::validate_attachment_size;
     use axum::http::StatusCode;
     use omz_core::Error;
 
     #[test]
-    fn attachment_size_and_request_body_limits_match_the_contract() {
-        assert_eq!(attachment_body_limit(), store::MAX_ATTACHMENT_BYTES + 1024);
-        assert!(validate_attachment_size(store::MAX_ATTACHMENT_BYTES).is_ok());
+    fn attachment_size_rejects_oversize_inputs() {
+        assert!(validate_attachment_size(20_971_520).is_ok());
         assert!(matches!(
-            validate_attachment_size(store::MAX_ATTACHMENT_BYTES + 1),
+            validate_attachment_size(20_971_521),
             Err(Error::Domain {
                 status: StatusCode::PAYLOAD_TOO_LARGE,
                 code: "attachment_too_large",
                 ..
             })
         ));
-    }
-
-    #[test]
-    fn space_details_validation_enforces_each_boundary() {
-        let maximum = SpaceDetailsWrite {
-            name: "n".repeat(200),
-            description: "d".repeat(4000),
-            icon: Some("i".repeat(100)),
-        };
-        assert!(validate_space_details(&maximum).is_ok());
-        let invalid = [
-            SpaceDetailsWrite {
-                name: " ".to_owned(),
-                description: String::new(),
-                icon: None,
-            },
-            SpaceDetailsWrite {
-                name: "n".repeat(201),
-                description: String::new(),
-                icon: None,
-            },
-            SpaceDetailsWrite {
-                name: "n".to_owned(),
-                description: "d".repeat(4001),
-                icon: None,
-            },
-            SpaceDetailsWrite {
-                name: "n".to_owned(),
-                description: String::new(),
-                icon: Some("i".repeat(101)),
-            },
-        ];
-        for input in invalid {
-            assert!(validate_space_details(&input).is_err());
-        }
-    }
-
-    #[test]
-    fn space_validation_enforces_key_and_text_limits() {
-        let maximum = SpaceWrite {
-            key: "a".repeat(80),
-            name: "n".repeat(200),
-            description: "d".repeat(4000),
-            icon: None,
-            visibility: Visibility::Everyone,
-            members: Vec::new(),
-            groups: Vec::new(),
-        };
-        assert!(validate_space(&maximum).is_ok());
-        let invalid = [
-            (String::new(), "name".to_owned(), String::new()),
-            ("UPPER".to_owned(), "name".to_owned(), String::new()),
-            ("a".repeat(81), "name".to_owned(), String::new()),
-            ("valid".to_owned(), " ".to_owned(), String::new()),
-            ("valid".to_owned(), "n".repeat(201), String::new()),
-            ("valid".to_owned(), "name".to_owned(), "d".repeat(4001)),
-        ];
-        for (key, name, description) in invalid {
-            let input = SpaceWrite {
-                key,
-                name,
-                description,
-                icon: None,
-                visibility: Visibility::Everyone,
-                members: Vec::new(),
-                groups: Vec::new(),
-            };
-            assert!(validate_space(&input).is_err());
-        }
-    }
-
-    #[test]
-    fn comment_validation_enforces_body_and_anchor_limits() {
-        assert!(
-            validate_comment(&CommentWrite {
-                body: "b".repeat(20_000),
-                anchor_text: Some("a".repeat(2000)),
-            })
-            .is_ok()
-        );
-        let invalid = [
-            CommentWrite {
-                body: " ".to_owned(),
-                anchor_text: None,
-            },
-            CommentWrite {
-                body: "b".repeat(20_001),
-                anchor_text: None,
-            },
-            CommentWrite {
-                body: "comment".to_owned(),
-                anchor_text: Some("a".repeat(2001)),
-            },
-        ];
-        for input in invalid {
-            assert!(validate_comment(&input).is_err());
-        }
-    }
-
-    #[test]
-    fn attachment_filenames_allow_safe_names_and_reject_other_characters() {
-        assert_eq!(safe_file_name(" readme.txt ").unwrap(), "readme.txt");
-        assert!(safe_file_name(&"a".repeat(200)).is_ok());
-        assert!(safe_file_name("").is_err());
-        assert!(safe_file_name("../private.txt").is_err());
-        assert!(safe_file_name(&"a".repeat(201)).is_err());
     }
 }

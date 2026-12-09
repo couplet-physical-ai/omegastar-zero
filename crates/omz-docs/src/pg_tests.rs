@@ -122,7 +122,18 @@ mod tests {
     }
 
     async fn send_multipart(router: &axum::Router, actor: &omz_core::Actor, uri: &str) -> Response {
-        let multipart = b"--omzdocs-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"readme.txt\"\r\nContent-Type: text/plain\r\n\r\ndocs attachment\r\n--omzdocs-boundary--\r\n";
+        send_multipart_named(router, actor, uri, "readme.txt").await
+    }
+
+    async fn send_multipart_named(
+        router: &axum::Router,
+        actor: &omz_core::Actor,
+        uri: &str,
+        file_name: &str,
+    ) -> Response {
+        let multipart = format!(
+            "--omzdocs-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: text/plain\r\n\r\ndocs attachment\r\n--omzdocs-boundary--\r\n"
+        );
         let mut request = Request::builder()
             .method("POST")
             .uri(uri)
@@ -130,7 +141,7 @@ mod tests {
                 CONTENT_TYPE,
                 HeaderValue::from_static("multipart/form-data; boundary=omzdocs-boundary"),
             )
-            .body(Body::from(&multipart[..]))
+            .body(Body::from(multipart))
             .unwrap();
         request.extensions_mut().insert(actor.clone());
         router.clone().oneshot(request).await.unwrap()
@@ -248,6 +259,7 @@ mod tests {
         assert_eq!(updated.status(), StatusCode::OK);
         let updated = body(updated).await;
         assert_eq!(updated["name"], "Updated notes");
+        verify_space_detail_limits(router, owner).await;
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         let access = send(
             router,
@@ -265,6 +277,30 @@ mod tests {
         assert_eq!(spaces[0]["key"], "notes");
 
         verify_group_key_limits(router, &admin).await;
+    }
+
+    async fn verify_space_detail_limits(router: &axum::Router, owner: &omz_core::Actor) {
+        let maximum = send(
+            router,
+            owner,
+            "PATCH",
+            "/api/v1/docs/spaces/notes",
+            json!({"name":"n".repeat(200),"description":"d".repeat(4000),"icon":"i".repeat(100)}),
+        )
+        .await;
+        assert_eq!(maximum.status(), StatusCode::OK);
+        let invalid = [
+            json!({"name":" ","description":"","icon":null}),
+            json!({"name":"n".repeat(201),"description":"","icon":null}),
+            json!({"name":"name","description":"d".repeat(4001),"icon":null}),
+            json!({"name":"name","description":"","icon":"i".repeat(101)}),
+        ];
+        for input in invalid {
+            assert_eq!(
+                request_status(router, owner, "PATCH", "/api/v1/docs/spaces/notes", input,).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
     }
 
     async fn verify_group_key_limits(router: &axum::Router, admin: &omz_core::Actor) {
@@ -326,6 +362,26 @@ mod tests {
 
     async fn verify_comment(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
         let path = format!("/api/v1/docs/pages/{page_id}/comments");
+        let invalid = [
+            json!({"anchor_text":null,"body":" "}),
+            json!({"anchor_text":null,"body":"b".repeat(20_001)}),
+            json!({"anchor_text":"a".repeat(2001),"body":"comment"}),
+        ];
+        for input in invalid {
+            assert_eq!(
+                request_status(router, owner, "POST", &path, input).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let maximum = send(
+            router,
+            owner,
+            "POST",
+            &path,
+            json!({"anchor_text":"a".repeat(2000),"body":"b".repeat(20_000)}),
+        )
+        .await;
+        assert_eq!(maximum.status(), StatusCode::CREATED);
         let comment = body(
             send(
                 router,
@@ -348,7 +404,9 @@ mod tests {
         .await;
         assert_eq!(resolved.status(), StatusCode::NO_CONTENT);
         let comments = body(send(router, owner, "GET", &path, Value::Null).await).await;
-        assert_eq!(comments[0]["resolved"], true);
+        assert!(comments.as_array().unwrap().iter().any(|item| {
+            item["id"] == comment_id.to_string() && item["resolved"].as_bool().unwrap_or_default()
+        }));
     }
 
     async fn verify_favorite(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
@@ -453,6 +511,8 @@ mod tests {
             to_bytes(download.into_body(), 1024).await.unwrap().as_ref(),
             b"docs attachment"
         );
+        let invalid_name = send_multipart_named(router, owner, &path, "../private.txt").await;
+        assert_eq!(invalid_name.status(), StatusCode::BAD_REQUEST);
     }
 
     async fn verify_trash_restore(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
@@ -494,6 +554,15 @@ mod tests {
         )
         .await;
         assert_eq!(trashed.status(), StatusCode::NO_CONTENT);
+        let denied = send(
+            router,
+            owner,
+            "POST",
+            &format!("/api/v1/docs/trash/{page_id}/purge"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         let trashed =
             body(send(router, &admin, "GET", "/api/v1/docs/trash", Value::Null).await).await;
@@ -555,11 +624,123 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn space_create_validates_input_and_visibility() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let writer = actor(Uuid::now_v7(), &["docs:write"]);
+        let invalid = [
+            json!({"key":"","name":"Space","visibility":"everyone"}),
+            json!({"key":"Upper","name":"Space","visibility":"everyone"}),
+            json!({"key":"a".repeat(81),"name":"Space","visibility":"everyone"}),
+            json!({"key":"invalid?","name":"Space","visibility":"everyone"}),
+            json!({"key":"valid","name":" ","visibility":"everyone"}),
+            json!({"key":"valid","name":"n".repeat(201),"visibility":"everyone"}),
+            json!({"key":"valid","name":"Space","description":"d".repeat(4001),"visibility":"everyone"}),
+        ];
+        for input in invalid {
+            assert_eq!(
+                request_status(&router, &writer, "POST", "/api/v1/docs/spaces", input,).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let maximum = send(
+            &router,
+            &writer,
+            "POST",
+            "/api/v1/docs/spaces",
+            json!({"key":"a".repeat(80),"name":"n".repeat(200),"description":"d".repeat(4000),"icon":"i".repeat(100),"visibility":"everyone"}),
+        )
+        .await;
+        assert_eq!(maximum.status(), StatusCode::CREATED);
+        let maximum = body(maximum).await;
+        assert_eq!(maximum["visibility"], "everyone");
+        assert_eq!(maximum["name"].as_str().unwrap().chars().count(), 200);
+        let reader = actor(Uuid::now_v7(), &["docs:read"]);
+        assert_eq!(
+            request_status(
+                &router,
+                &reader,
+                "POST",
+                "/api/v1/docs/spaces",
+                json!({"key":"denied","name":"Denied","visibility":"everyone"}),
+            )
+            .await,
+            StatusCode::FORBIDDEN
+        );
+        drop(router);
+        test_db.close().await;
+    }
+
+    #[tokio::test]
+    async fn page_create_accepts_markdown_and_prosemirror_content() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let writer = actor(Uuid::now_v7(), &["docs:read", "docs:write"]);
+        create_space(
+            &router,
+            &writer,
+            SpaceSeed {
+                key: "notes",
+                visibility: "everyone",
+                members: Vec::new(),
+                groups: Vec::new(),
+            },
+        )
+        .await;
+        let markdown = send(
+            &router,
+            &writer,
+            "POST",
+            "/api/v1/docs/spaces/notes/pages",
+            json!({"title":"Markdown","parent_id":null,"content":"**markdown**"}),
+        )
+        .await;
+        assert_eq!(markdown.status(), StatusCode::CREATED);
+        assert_eq!(body(markdown).await["plain_text"], "markdown");
+        let document = json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"json body"}]}]});
+        let json_page = send(
+            &router,
+            &writer,
+            "POST",
+            "/api/v1/docs/spaces/notes/pages",
+            json!({"title":"x".repeat(500),"parent_id":null,"content":document}),
+        )
+        .await;
+        assert_eq!(json_page.status(), StatusCode::CREATED);
+        let json_page = body(json_page).await;
+        assert_eq!(json_page["plain_text"], "json body");
+        assert_eq!(json_page["content"]["type"], "doc");
+        let invalid = [
+            json!({"title":" ","parent_id":null,"content":"text"}),
+            json!({"title":"x".repeat(501),"parent_id":null,"content":"text"}),
+            json!({"title":"Bad JSON","parent_id":null,"content":{"type":"paragraph","content":[]}}),
+        ];
+        for input in invalid {
+            assert_eq!(
+                request_status(
+                    &router,
+                    &writer,
+                    "POST",
+                    "/api/v1/docs/spaces/notes/pages",
+                    input,
+                )
+                .await,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        drop(router);
+        test_db.close().await;
+    }
+
+    #[tokio::test]
     async fn comments_favorites_templates_attachments_space_and_trash_apis_work() {
         let Some((test_db, router)) = docs_db().await else {
             return;
         };
-        let owner = actor(Uuid::now_v7(), &["docs:read", "docs:write"]);
+        let owner_id = Uuid::now_v7();
+        let owner = actor(owner_id, &["docs:read", "docs:write"]);
         let member_id = Uuid::now_v7();
         create_space(
             &router,
@@ -583,6 +764,7 @@ mod tests {
             },
         )
         .await;
+        assert_eq!(page["created_by"], owner_id.to_string());
         let page_id = id(&page);
         verify_space_update_and_access(&router, &owner, member_id).await;
         verify_page_read_recent(&router, &owner, page_id).await;

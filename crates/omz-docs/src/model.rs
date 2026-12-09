@@ -253,31 +253,3 @@ pub struct AttachmentUploadForm {
     #[schema(value_type = String, format = Binary)]
     pub file: String,
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::{ContentInput, Format, Visibility};
-
-    #[test]
-    fn visibility_values_are_stored_as_their_names() {
-        assert_eq!(Visibility::Everyone.as_str(), "everyone");
-        assert_eq!(Visibility::Members.as_str(), "members");
-    }
-
-    #[test]
-    fn content_input_infers_format_and_honors_an_explicit_override() {
-        let (format, markdown) = ContentInput::Markdown("text".to_owned()).into_parts(None);
-        assert_eq!(format, Format::Markdown);
-        assert_eq!(markdown, Value::String("text".to_owned()));
-        let (format, document) =
-            ContentInput::Json(json!({"type":"doc","content":[]})).into_parts(None);
-        assert_eq!(format, Format::Json);
-        assert_eq!(document["type"], "doc");
-        let (format, content) =
-            ContentInput::Markdown("text".to_owned()).into_parts(Some(Format::Json));
-        assert_eq!(format, Format::Json);
-        assert_eq!(content, Value::String("text".to_owned()));
-    }
-}

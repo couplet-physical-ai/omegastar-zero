@@ -164,10 +164,7 @@ mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    use super::{
-        MAX_ATTACHMENT_BYTES, MAX_CONTENT_BYTES, format_content, person_id, require_admin,
-        require_read, require_write, role_keys, validate_title,
-    };
+    use super::{format_content, require_admin, require_read, require_write};
     use crate::model::Format;
 
     fn actor(roles: &[&str]) -> Actor {
@@ -183,12 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn documented_size_limits_are_exact() {
-        assert_eq!(MAX_CONTENT_BYTES, 2_097_152);
-        assert_eq!(MAX_ATTACHMENT_BYTES, 20_971_520);
-    }
-
-    #[test]
     fn permission_checks_accept_each_granted_level_and_reject_others() {
         assert!(require_read(&actor(&["docs:read"])).is_ok());
         assert!(require_read(&actor(&["docs:write"])).is_ok());
@@ -200,37 +191,6 @@ mod tests {
         assert!(require_write(&actor(&["docs:read"])).is_err());
         assert!(require_admin(&actor(&["docs:admin"])).is_ok());
         assert!(require_admin(&actor(&["docs:write"])).is_err());
-    }
-
-    #[test]
-    fn person_and_roles_are_taken_from_users_and_keys() {
-        let person = Uuid::now_v7();
-        let user = Actor::User {
-            id: person,
-            email: "reader@example.org".to_owned(),
-            roles: vec!["writers".to_owned()],
-        };
-        assert_eq!(person_id(&user).unwrap(), person);
-        assert_eq!(role_keys(&user), ["writers"]);
-        let owner = Uuid::now_v7();
-        let key = Actor::ApiKey {
-            key_id: Uuid::now_v7(),
-            owner,
-            scopes: vec!["docs:read".to_owned()],
-        };
-        assert_eq!(person_id(&key).unwrap(), owner);
-        assert_eq!(role_keys(&key), ["docs:read"]);
-        assert!(person_id(&Actor::Anonymous).is_err());
-        assert!(person_id(&Actor::Setup).is_err());
-        assert_eq!(role_keys(&Actor::Anonymous), Vec::<String>::new());
-    }
-
-    #[test]
-    fn title_validation_accepts_the_limit_and_rejects_empty_or_long_titles() {
-        assert!(validate_title(&"x".repeat(500)).is_ok());
-        assert!(validate_title(" title ").is_ok());
-        assert!(validate_title(" \t ").is_err());
-        assert!(validate_title(&"x".repeat(501)).is_err());
     }
 
     #[test]
@@ -249,10 +209,11 @@ mod tests {
 
         let empty = text_document("");
         let overhead = serde_json::to_vec(&empty).unwrap().len();
-        let exact = text_document(&"x".repeat(MAX_CONTENT_BYTES - overhead));
-        assert_eq!(serde_json::to_vec(&exact).unwrap().len(), MAX_CONTENT_BYTES);
+        let maximum_bytes = 2_097_152;
+        let exact = text_document(&"x".repeat(maximum_bytes - overhead));
+        assert_eq!(serde_json::to_vec(&exact).unwrap().len(), maximum_bytes);
         assert!(format_content(Format::Json, exact).is_ok());
-        let over = text_document(&"x".repeat(MAX_CONTENT_BYTES - overhead + 1));
+        let over = text_document(&"x".repeat(maximum_bytes - overhead + 1));
         assert!(matches!(
             format_content(Format::Json, over),
             Err(Error::Domain {
