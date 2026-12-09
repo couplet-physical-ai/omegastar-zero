@@ -22,7 +22,6 @@ tracing.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
-tower.workspace = true
 uuid.workspace = true
 
 [lints]

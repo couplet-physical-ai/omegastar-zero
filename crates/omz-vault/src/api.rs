@@ -87,7 +87,15 @@ fn user_email(actor: &Actor, permission: &str) -> Result<String> {
 )]
 async fn status(State(state): State<AppState>, actor: Actor) -> Result<Json<Status>> {
     let email = user_email(&actor, "passwords:read")?;
-    let users = VaultAdmin::new(&state)?.users().await?;
+    account_status(&VaultAdmin::new(&state)?, &actor, email).await
+}
+
+async fn account_status(
+    admin: &VaultAdmin<'_>,
+    actor: &Actor,
+    email: String,
+) -> Result<Json<Status>> {
+    let users = admin.users().await?;
     let shared = shared_org_id(&users);
     let own = users.iter().find(|user| user.is(&email));
     Ok(Json(Status {
@@ -112,8 +120,9 @@ async fn status(State(state): State<AppState>, actor: Actor) -> Result<Json<Stat
 )]
 async fn enroll(State(state): State<AppState>, actor: Actor) -> Result<Json<Status>> {
     let email = user_email(&actor, "passwords:write")?;
-    VaultAdmin::new(&state)?.ensure_account(&email).await?;
-    status(State(state), actor).await
+    let admin = VaultAdmin::new(&state)?;
+    admin.ensure_account(&email).await?;
+    account_status(&admin, &actor, email).await
 }
 
 #[utoipa::path(

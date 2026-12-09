@@ -125,11 +125,11 @@ impl<'a> VaultAdmin<'a> {
             .filter_map(|value| value.to_str().ok())
             .find_map(session_cookie);
         match cookie {
-            Some(cookie) if response.status().is_success() => {
+            Some(cookie) => {
                 lock().insert(self.base.to_owned(), cookie.clone());
                 Ok(cookie)
             }
-            Some(_) | None => Err(vault_error(response).await),
+            None => Err(vault_error(response).await),
         }
     }
 

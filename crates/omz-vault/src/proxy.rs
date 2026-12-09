@@ -251,7 +251,7 @@ fn upstream_headers(
     let mut headers = HeaderMap::new();
     for (name, value) in incoming {
         let hop = HOP_BY_HOP.contains(&name.as_str());
-        let keep = !hop || (upgrade && (name == CONNECTION || name == UPGRADE));
+        let keep = !hop || (upgrade && name == UPGRADE);
         if keep && !is_server_credential(name, value) && !name.as_str().starts_with("x-forwarded-")
         {
             headers.append(name, value.clone());
