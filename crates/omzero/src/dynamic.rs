@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
 use anyhow::{Context, Result};
-use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, operations};
+use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Required, operations};
 use serde_json::{Map, Value};
 
 use crate::client::{Auth, Client, request, usage};
@@ -22,6 +22,7 @@ pub(crate) struct Parsed {
     pub(crate) data: Option<String>,
     pub(crate) output: Option<Output>,
     pub(crate) refresh: Refresh,
+    pub(crate) help: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +36,10 @@ pub(crate) fn parse(args: &[String]) -> Result<Parsed> {
     let mut parsed = Parsed::default();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
+        if arg == "-h" {
+            parsed.help = true;
+            continue;
+        }
         let Some(flag) = arg.strip_prefix("--") else {
             parsed.words.push(arg.clone());
             continue;
@@ -42,6 +47,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Parsed> {
         match flag {
             "json" => parsed.output = Some(Output::Json),
             "refresh" => parsed.refresh = Refresh::Now,
+            "help" => parsed.help = true,
             _ => {
                 let (name, value) = if let Some((name, value)) = flag.split_once('=') {
                     (name.to_owned(), value.to_owned())
@@ -201,6 +207,53 @@ fn listing(ops: &[Operation], prefix: &str) -> String {
     }
 }
 
+/// How to call one operation: its words, path parameters in order, options and body.
+pub(crate) fn usage_of(op: &Operation) -> String {
+    let words = op.id.replace(['.', '_'], " ");
+    let path_params: Vec<String> = op
+        .params
+        .iter()
+        .filter(|p| p.location == Location::Path)
+        .map(|p| format!("<{}>", p.name))
+        .collect();
+    let mut lines = vec![
+        format!("{} {}", words, path_params.join(" "))
+            .trim_end()
+            .to_owned(),
+        format!("  {}", op.summary),
+        format!("  {} {}", op.method, op.path),
+    ];
+    for param in op.params.iter().filter(|p| p.location == Location::Query) {
+        let kind = param
+            .schema
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("string");
+        let required = if param.required == Required::Yes {
+            " (required)"
+        } else {
+            ""
+        };
+        let about = param.description.as_deref().unwrap_or_default();
+        lines.push(
+            format!("  --{} <{kind}>{required}  {about}", param.name)
+                .trim_end()
+                .to_owned(),
+        );
+    }
+    if let Some(body) = &op.body {
+        let required = if body.required == Required::Yes {
+            " (required)"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "  --data <json or @file>{required}  the request body"
+        ));
+    }
+    lines.join("\n")
+}
+
 /// Runs a generated command.
 pub(crate) async fn run(args: &[String], default_output: Output) -> Result<()> {
     let parsed = parse(args)?;
@@ -208,6 +261,13 @@ pub(crate) async fn run(args: &[String], default_output: Output) -> Result<()> {
     let mut ops = operations(&spec(&client, parsed.refresh).await?);
     if find(&ops, &parsed.words).is_none() && parsed.refresh == Refresh::WhenStale {
         ops = operations(&spec(&client, Refresh::Now).await?);
+    }
+    if parsed.help {
+        match find(&ops, &parsed.words) {
+            Some((op, _)) => println!("{}", usage_of(op)),
+            None => println!("{}", listing(&ops, &parsed.words.join("."))),
+        }
+        return Ok(());
     }
     let Some((op, used)) = find(&ops, &parsed.words) else {
         let first = parsed.words.first().map_or("", String::as_str);
@@ -241,7 +301,7 @@ mod tests {
     use omz_mcp::ops::{ApiRequest, operations};
     use serde_json::{Value, json};
 
-    use super::{Parsed, Refresh, build, cache_file, find, parse};
+    use super::{Parsed, Refresh, build, cache_file, find, parse, usage_of};
     use crate::client::UsageError;
     use crate::render::Output;
 
@@ -282,9 +342,39 @@ mod tests {
                 data: Some("@f.json".into()),
                 output: Some(Output::Json),
                 refresh: Refresh::Now,
+                help: false,
             }
         );
         assert!(parse(&args("people list --search")).is_err());
+        assert!(parse(&args("people list --help")).unwrap().help);
+        let short = parse(&args("people -h")).unwrap();
+        assert!(short.help);
+        assert_eq!(short.words, args("people"));
+    }
+
+    #[test]
+    fn usage_names_path_parameters_options_and_the_body() {
+        let ops = operations(&json!({"paths": {
+            "/api/v1/x/rooms/{id}/moves": {"post": {"operationId": "x.rooms.move", "summary": "Move a room",
+                "parameters": [
+                    {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+                    {"name": "floor", "in": "query", "required": true, "description": "Target floor", "schema": {"type": "integer"}},
+                    {"name": "note", "in": "query", "schema": {}}
+                ],
+                "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}}}},
+            "/api/v1/x/rooms": {"get": {"operationId": "x.rooms.list", "summary": "List rooms",
+                "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}}}}
+        }}));
+        assert_eq!(
+            usage_of(&ops[1]),
+            "x rooms move <id>\n  Move a room\n  POST /api/v1/x/rooms/{id}/moves\n  \
+             --floor <integer> (required)  Target floor\n  --note <string>\n  \
+             --data <json or @file> (required)  the request body"
+        );
+        assert_eq!(
+            usage_of(&ops[0]),
+            "x rooms list\n  List rooms\n  GET /api/v1/x/rooms\n  --data <json or @file>  the request body"
+        );
     }
 
     #[test]

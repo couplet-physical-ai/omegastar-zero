@@ -435,6 +435,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn generated_commands_explain_themselves() {
+        let f = fixture().await;
+        let group = f.run(&["test", "--help"], Env::Key, None).await;
+        assert!(group.status.success(), "{}", err(&group));
+        assert!(out(&group).contains("  test get"), "{}", out(&group));
+        assert!(out(&group).contains("  test create"), "{}", out(&group));
+        let one = f.run(&["test", "get", "-h"], Env::Key, None).await;
+        assert!(one.status.success(), "{}", err(&one));
+        assert_eq!(
+            out(&one),
+            "test get <id>\n  Read one item\n  GET /api/v1/test/items/{id}\n  --verbose <boolean>\n"
+        );
+        let create = f.run(&["test", "create", "--help"], Env::Key, None).await;
+        assert!(
+            out(&create).contains("--data <json or @file> (required)  the request body"),
+            "{}",
+            out(&create)
+        );
+    }
+
+    #[tokio::test]
     async fn api_sends_any_request() {
         let f = fixture().await;
         let modules = f
