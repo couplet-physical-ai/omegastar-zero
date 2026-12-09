@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Checkbox, Field, Input, Select } from "../../ui";
+import { useSession } from "../../shell/session";
+import { canWritePeople } from "./access";
 import { ErrorState, Loading, PageHeader, PeopleLink } from "./components";
 import { peopleFromOrgChart } from "./org-chart";
 import { peopleApi, type NewPerson } from "./people-api";
@@ -27,6 +29,8 @@ const EMPTY_FORM: AddPersonForm = {
 };
 
 export function AdminPage() {
+  const { me } = useSession();
+  const canWrite = canWritePeople(me.permissions);
   const [form, setForm] = useState<AddPersonForm>(EMPTY_FORM);
   const [teams, setTeams] = useState<Team[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -113,6 +117,12 @@ export function AdminPage() {
     }
   };
 
+  if (!canWrite) return (
+    <div className="people-content people-admin-content">
+      <PageHeader title="Add person" action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
+      <p className="people-muted" role="status">People write permission is required to add a person.</p>
+    </div>
+  );
   if (loading) return <Loading label="Loading form options…" />;
   if (error && teams.length === 0 && departments.length === 0) return <ErrorState error={error} retry={() => window.location.reload()} />;
 

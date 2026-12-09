@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, Icon, SearchField, Select, Table as UiTable } from "../../ui";
+import { useSession } from "../../shell/session";
+import { canWritePeople } from "./access";
 import { appendPage, type DirectoryFilters } from "./directory-state";
 import { peopleFromOrgChart } from "./org-chart";
 import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus } from "./components";
@@ -12,6 +14,8 @@ const EMPTY_FILTERS: DirectoryFilters = { search: "", team: "", department: "", 
 type View = "grid" | "list";
 
 export function DirectoryPage() {
+  const { me } = useSession();
+  const canWrite = canWritePeople(me.permissions);
   const [filters, setFilters] = useState<DirectoryFilters>(EMPTY_FILTERS);
   const [people, setPeople] = useState<Person[]>([]);
   const [managerOptions, setManagerOptions] = useState<Person[]>([]);
@@ -117,7 +121,7 @@ export function DirectoryPage() {
       <PageHeader
         title="Directory"
         description="Find people, teams and reporting lines."
-        action={<PeopleLink to="/people/new" className="ui-btn ui-btn--primary people-button people-button--primary">Add person</PeopleLink>}
+        action={canWrite ? <PeopleLink to="/people/new" className="ui-btn ui-btn--primary people-button people-button--primary">Add person</PeopleLink> : undefined}
       />
       <section className="people-directory" aria-label="People directory">
         <div className="people-toolbar">

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { Button, Field, Input, Select, Textarea } from "../../ui";
+import { useSession } from "../../shell/session";
+import { canAdminPeople, canWritePeople } from "./access";
 import { Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
 import { peopleFromOrgChart } from "./org-chart";
 import { peopleApi, type GroupMetadataUpdate, type GroupWrite } from "./people-api";
@@ -18,6 +20,9 @@ interface GroupForm {
 const EMPTY_FORM: GroupForm = { name: "", description: "", lead_id: "" };
 
 export function GroupsPage({ kind }: { kind: Kind }) {
+  const { me } = useSession();
+  const canWrite = canWritePeople(me.permissions);
+  const canAdmin = canAdminPeople(me.permissions);
   const [groups, setGroups] = useState<Group[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [members, setMembers] = useState<Person[]>([]);
@@ -161,7 +166,11 @@ export function GroupsPage({ kind }: { kind: Kind }) {
 
   return (
     <div className="people-content people-groups-content">
-      <PageHeader title={title} description={`Manage ${title.toLowerCase()}, leads and members.`} action={<Button type="button" variant="primary" className="people-button people-button--primary" onClick={startNew}>Add {kind === "teams" ? "team" : "department"}</Button>} />
+      <PageHeader
+        title={title}
+        description={canWrite ? `Manage ${title.toLowerCase()}, leads and members.` : `View ${title.toLowerCase()} and their members.`}
+        action={canWrite ? <Button type="button" variant="primary" className="people-button people-button--primary" onClick={startNew}>Add {kind === "teams" ? "team" : "department"}</Button> : undefined}
+      />
       {error ? <p className="people-inline-error" role="alert">{error}<button type="button" className="people-text-button" onClick={() => window.location.reload()}>Reload</button></p> : null}
       <div className="people-groups-layout">
         <nav className="people-group-list" aria-label={title}>
@@ -169,23 +178,32 @@ export function GroupsPage({ kind }: { kind: Kind }) {
           {groups.map((group) => <button key={group.id} type="button" className={group.id === selectedId ? "is-selected" : ""} aria-current={group.id === selectedId ? "true" : undefined} onClick={() => selectGroup(group)}><strong>{group.name}</strong><span>{group.lead_id ? `Lead: ${people.find((person) => person.id === group.lead_id)?.name ?? "Assigned"}` : "No lead"}</span></button>)}
         </nav>
         <div className="people-group-detail">
-          <form className="people-group-form" onSubmit={(event) => void saveGroup(event)}>
-            <Field label={kind === "teams" ? "Team name" : "Department name"}><Input name="name" required readOnly={Boolean(selected)} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></Field>
-            <Field label="Description"><Textarea name="description" rows={2} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></Field>
-            <Field label="Lead"><Select name="lead_id" value={draft.lead_id} onChange={(value) => setField("lead_id", value)} options={[{ value: "", label: "No lead" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
-            <div className="people-form-actions people-group-actions"><Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</Button>{selected ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}</div>
-          </form>
+          {selected || canWrite ? (
+            <form className="people-group-form" onSubmit={(event) => void saveGroup(event)}>
+              <Field label={kind === "teams" ? "Team name" : "Department name"}><Input name="name" required readOnly={Boolean(selected) || !canWrite} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></Field>
+              <Field label="Description"><Textarea name="description" rows={2} readOnly={!canWrite} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></Field>
+              <Field label="Lead"><Select name="lead_id" disabled={!canWrite} value={draft.lead_id} onChange={(value) => setField("lead_id", value)} options={[{ value: "", label: "No lead" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+              {canWrite || (selected && canAdmin) ? (
+                <div className="people-form-actions people-group-actions">
+                  {canWrite ? <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</Button> : null}
+                  {selected && canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}
+                </div>
+              ) : null}
+            </form>
+          ) : <p className="people-muted">Choose a {kind === "teams" ? "team" : "department"} to view its details.</p>}
           {selected ? (
             <section className="people-members" aria-labelledby="members-title">
               <div className="people-section-title"><h2 id="members-title">Members</h2><span className="people-count">{members.length}</span></div>
-              <div className="people-add-member">
-                <Field label="Add a person"><Select value={memberToAdd} onChange={setMemberToAdd} options={[{ value: "", label: "Choose a person" }, ...availablePeople.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
-                <Button className="people-button people-button--secondary" type="button" onClick={() => void addMember()} disabled={!memberToAdd}>Add member</Button>
-              </div>
+              {canWrite ? (
+                <div className="people-add-member">
+                  <Field label="Add a person"><Select value={memberToAdd} onChange={setMemberToAdd} options={[{ value: "", label: "Choose a person" }, ...availablePeople.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+                  <Button className="people-button people-button--secondary" type="button" onClick={() => void addMember()} disabled={!memberToAdd}>Add member</Button>
+                </div>
+              ) : null}
               {membersLoading ? <Loading label="Loading members…" /> : null}
               {!membersLoading && members.length === 0 ? <p className="people-muted">No members assigned.</p> : null}
               {!membersLoading && members.length > 0 ? <ul className="people-member-list">{members.map((person) => (
-                <li key={person.id}><PeopleLink to={`/people/${person.id}`}><PersonAvatar id={person.id} name={person.name} size="small" /><span><strong>{person.name}</strong><small>{person.title || person.email}</small></span></PeopleLink><button className="people-text-button" type="button" aria-label={`Remove ${person.name} from ${selected.name}`} onClick={() => void removeMember(person)}>Remove</button></li>
+                <li key={person.id}><PeopleLink to={`/people/${person.id}`}><PersonAvatar id={person.id} name={person.name} size="small" /><span><strong>{person.name}</strong><small>{person.title || person.email}</small></span></PeopleLink>{canWrite ? <button className="people-text-button" type="button" aria-label={`Remove ${person.name} from ${selected.name}`} onClick={() => void removeMember(person)}>Remove</button> : null}</li>
               ))}</ul> : null}
             </section>
           ) : null}

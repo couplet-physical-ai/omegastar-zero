@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "../../ui";
+import { useSession } from "../../shell/session";
+import { canAdminPeople } from "./access";
 import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus, SectionTitle, formatLocalTime } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
 
 export function ProfilePage({ id }: { id: string }) {
+  const { me } = useSession();
+  const canAdmin = canAdminPeople(me.permissions);
   const [person, setPerson] = useState<Person | null>(null);
   const [manager, setManager] = useState<Person | null>(null);
   const [reports, setReports] = useState<Person[]>([]);
@@ -15,7 +19,6 @@ export function ProfilePage({ id }: { id: string }) {
   const [reportError, setReportError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<{ id: string; roles: string[] } | null>(null);
   const loading = loadState.id !== id || loadState.loading;
   const error = loadState.id === id ? loadState.error : null;
 
@@ -26,10 +29,6 @@ export function ProfilePage({ id }: { id: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    void peopleApi.currentPersonId().then(
-      (user) => { if (!cancelled) setCurrentUser({ id: user.id, roles: user.roles ?? [] }); },
-      () => { if (!cancelled) setCurrentUser(null); },
-    );
     void peopleApi.get(id).then(
       (record) => {
         if (cancelled) return;
@@ -97,8 +96,8 @@ export function ProfilePage({ id }: { id: string }) {
           <h2>{person.name}</h2>
           {person.title ? <p className="people-profile-title">{person.title}</p> : null}
           <PersonStatus active={active} />
-          {currentUser?.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
-          {currentUser?.roles.some((role) => role === "admin" || role === "people:admin") ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
+          {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
+          {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
         </aside>
         <div className="people-profile-details">
