@@ -1,7 +1,13 @@
 //! `omzero`: the Omegastar Zero daemon, installer and client in one command.
 
+mod account;
+mod bridge;
+mod client;
+mod dynamic;
 mod install;
 mod pair;
+mod render;
+mod setup_cmd;
 mod status;
 
 use std::io::{self, IsTerminal};
@@ -10,6 +16,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use client::{ApiError, Auth, Client, UsageError, request};
+use render::{Output, render};
 use omz_core::Config;
 use omz_core::config::DEFAULT_PATH;
 use tracing_subscriber::EnvFilter;
@@ -21,6 +29,9 @@ use tracing_subscriber::EnvFilter;
     about = "Omegastar Zero: daemon, installer and client"
 )]
 struct Cli {
+    /// Print raw JSON answers instead of tables
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -41,13 +52,54 @@ enum Command {
     Pair,
     /// Show the service and setup state of the server on this machine
     Status,
-    /// Bridge the server's MCP endpoint to stdio
-    Mcp,
+    /// Serve MCP on stdio, forwarded to the server's /mcp; `mcp config` prints client snippets
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpAction>,
+    },
+    /// Sign in with email and password and save a profile with a new personal API key
+    Login {
+        #[arg(long)]
+        url: String,
+        /// Pinned SHA-256 of the server certificate, for servers without a public certificate
+        #[arg(long)]
+        fingerprint: Option<String>,
+        #[arg(long)]
+        email: String,
+        #[arg(long, env = "OMZ_PASSWORD", hide_env_values = true)]
+        password: String,
+        /// Profile name; the server's host by default
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    /// Manage saved servers
+    Profile {
+        #[command(subcommand)]
+        command: account::ProfileCommand,
+    },
+    /// Set up a new server step by step
+    Setup {
+        #[command(subcommand)]
+        command: setup_cmd::SetupCommand,
+    },
+    /// Send one request to the API, e.g. `omzero api GET /api/modules`
+    Api {
+        method: String,
+        path: String,
+        /// JSON body, or @file to read it from a file
+        #[arg(long)]
+        data: Option<String>,
+    },
+    /// Any API operation: `omzero <tag> <op> [--<param> value]... [--data json|@file]`
+    #[command(external_subcommand)]
+    Dynamic(Vec<String>),
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("`omzero {0}` is not yet implemented")]
-struct NotImplemented(&'static str);
+#[derive(Debug, Subcommand)]
+enum McpAction {
+    /// Print MCP client configuration snippets for the current profile
+    Config,
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -59,8 +111,12 @@ async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error:#}");
-            if error.is::<NotImplemented>() {
+            if let Some(api) = error.downcast_ref::<ApiError>() {
+                eprintln!("error: {api}");
+            } else {
+                eprintln!("error: {error:#}");
+            }
+            if error.is::<UsageError>() {
                 ExitCode::from(2)
             } else {
                 ExitCode::FAILURE
@@ -70,6 +126,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    let output = if cli.json { Output::Json } else { Output::Human };
     match cli.command {
         Command::Serve { config } => {
             let path = config;
@@ -81,7 +138,39 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Install(args) => install::run(args).await?,
         Command::Pair => pair::run()?,
         Command::Status => status::run().await?,
-        Command::Mcp => return Err(NotImplemented("mcp").into()),
+        Command::Mcp { action: None } => bridge::run().await?,
+        Command::Mcp {
+            action: Some(McpAction::Config),
+        } => print!("{}", bridge::config()?),
+        Command::Login {
+            url,
+            fingerprint,
+            email,
+            password,
+            profile,
+        } => {
+            account::login(account::Login {
+                url,
+                fingerprint,
+                email,
+                password,
+                profile,
+            })
+            .await?;
+        }
+        Command::Profile { command } => account::profile(command)?,
+        Command::Setup { command } => setup_cmd::run(command, output).await?,
+        Command::Api { method, path, data } => {
+            let body = data.as_deref().map(dynamic::data).transpose()?;
+            let answer = Client::from_env()?
+                .send(&request(&method, &path, body), Auth::Best)
+                .await?;
+            let text = render(&answer, output);
+            if !text.is_empty() {
+                println!("{text}");
+            }
+        }
+        Command::Dynamic(args) => dynamic::run(&args, output).await?,
     }
     Ok(())
 }

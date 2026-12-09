@@ -11,17 +11,22 @@ rust-version.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 omz-core.workspace = true
+omz-mcp.workspace = true
+omz-profile.workspace = true
 omz-server.workspace = true
 omz-setup.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util"] }
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 mutants.workspace = true
-reqwest.workspace = true
-serde_json.workspace = true
+serde.workspace = true
 tempfile.workspace = true
+utoipa.workspace = true
 tokio.workspace = true
 
 # The workspace lints, minus print_stdout and print_stderr: printing is this command's job.

@@ -1,0 +1,160 @@
+use std::fmt;
+
+use anyhow::{Context, Result};
+use omz_mcp::ops::ApiRequest;
+use omz_profile::{Overrides, Profile, Profiles, Resolved, pinned_client};
+use reqwest::Method;
+use reqwest::header::{ACCEPT, AUTHORIZATION};
+use serde_json::Value;
+
+/// A failed API call, shown as code, message and hint; exits 1.
+#[derive(Debug, thiserror::Error)]
+pub(crate) struct ApiError {
+    pub(crate) status: u16,
+    pub(crate) code: String,
+    pub(crate) message: String,
+    pub(crate) hint: String,
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}: {}", self.status, self.code, self.message)?;
+        if !self.hint.is_empty() {
+            write!(f, "\nhint: {}", self.hint)?;
+        }
+        Ok(())
+    }
+}
+
+/// Wrong arguments; exits 2.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub(crate) struct UsageError {
+    pub(crate) message: String,
+}
+
+pub(crate) fn usage(message: impl Into<String>) -> anyhow::Error {
+    UsageError {
+        message: message.into(),
+    }
+    .into()
+}
+
+/// Which credential a request carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Auth {
+    /// The API key, else the session, else the setup token.
+    Best,
+    /// The setup token, else the best other one.
+    Setup,
+}
+
+/// A server and the credentials to call it.
+#[derive(Debug, Clone)]
+pub(crate) struct Client {
+    pub(crate) base: String,
+    http: reqwest::Client,
+    profile: Profile,
+}
+
+impl Client {
+    pub(crate) fn new(profile: Profile) -> Result<Self> {
+        let http = pinned_client(profile.fingerprint.as_deref())?;
+        Ok(Self {
+            base: profile.url.trim_end_matches('/').to_owned(),
+            http,
+            profile,
+        })
+    }
+
+    /// The client of the profile in use, after `OMZ_*` overrides.
+    pub(crate) fn from_env() -> Result<Self> {
+        Self::new(resolve()?.profile)
+    }
+
+    fn authorization(&self, auth: Auth) -> Option<String> {
+        let p = &self.profile;
+        let setup = p
+            .setup_token
+            .as_ref()
+            .map(|t| format!("Setup {}", t.expose()));
+        let bearer = p
+            .api_key
+            .as_ref()
+            .or(p.session.as_ref())
+            .map(|t| format!("Bearer {}", t.expose()));
+        match auth {
+            Auth::Best => bearer.or(setup),
+            Auth::Setup => setup.or(bearer),
+        }
+    }
+
+    /// Sends `request` and returns the JSON answer; `null` for an empty one.
+    pub(crate) async fn send(&self, request: &ApiRequest, auth: Auth) -> Result<Value> {
+        let method = Method::from_bytes(request.method.as_bytes())
+            .map_err(|_bad| usage(format!("unknown HTTP method {}", request.method)))?;
+        let url = format!("{}{}", self.base, request.uri);
+        let mut builder = self
+            .http
+            .request(method, &url)
+            .header(ACCEPT, "application/json");
+        if let Some(value) = self.authorization(auth) {
+            builder = builder.header(AUTHORIZATION, value);
+        }
+        if let Some(body) = &request.body {
+            builder = builder.json(body);
+        }
+        let response = builder
+            .send()
+            .await
+            .with_context(|| format!("cannot reach {url}"))?;
+        let status = response.status();
+        let bytes = response.bytes().await.context("reading the answer")?;
+        let value: Value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_text| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
+        };
+        if status.is_success() {
+            Ok(value)
+        } else {
+            Err(api_error(status.as_u16(), &value).into())
+        }
+    }
+}
+
+fn api_error(status: u16, value: &Value) -> ApiError {
+    let field = |key: &str| {
+        value
+            .pointer(&format!("/error/{key}"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    ApiError {
+        status,
+        code: field("code").unwrap_or_else(|| "http_error".to_owned()),
+        message: field("message").unwrap_or_else(|| match value {
+            Value::String(text) => text.clone(),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => value.to_string(),
+        }),
+        hint: field("hint").unwrap_or_default(),
+    }
+}
+
+/// The profile in use, from the profile file and the `OMZ_*` overrides.
+pub(crate) fn resolve() -> Result<Resolved> {
+    Ok(Profiles::load()?.resolve(&Overrides::from_env())?)
+}
+
+pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiRequest {
+    ApiRequest {
+        method: method.to_ascii_uppercase(),
+        uri: uri.to_owned(),
+        body,
+    }
+}

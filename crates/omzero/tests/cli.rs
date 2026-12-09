@@ -30,17 +30,6 @@ mod tests {
     }
 
     #[test]
-    fn unfinished_commands_exit_2_with_a_clear_error() {
-        let output = omzero(&["mcp"]);
-        assert_eq!(output.status.code(), Some(2));
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            stderr.contains("`omzero mcp` is not yet implemented"),
-            "{stderr}"
-        );
-    }
-
-    #[test]
     fn serve_with_a_broken_config_exits_1() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("server.toml");
