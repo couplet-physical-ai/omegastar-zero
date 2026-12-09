@@ -111,6 +111,16 @@ mod tests {
         router.clone().oneshot(request).await.unwrap()
     }
 
+    async fn request_status(
+        router: &axum::Router,
+        actor: &omz_core::Actor,
+        method: &str,
+        uri: &str,
+        body: Value,
+    ) -> StatusCode {
+        send(router, actor, method, uri, body).await.status()
+    }
+
     async fn send_multipart(router: &axum::Router, actor: &omz_core::Actor, uri: &str) -> Response {
         let multipart = b"--omzdocs-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"readme.txt\"\r\nContent-Type: text/plain\r\n\r\ndocs attachment\r\n--omzdocs-boundary--\r\n";
         let mut request = Request::builder()
@@ -401,6 +411,16 @@ mod tests {
         .await;
         assert_eq!(templates.as_array().unwrap().len(), 1);
         assert_eq!(templates[0]["id"], template["id"]);
+        let outsider = actor(Uuid::now_v7(), &["docs:write"]);
+        let hidden = send(
+            router,
+            &outsider,
+            "POST",
+            &format!("/api/v1/docs/templates/{}/pages", id(&template)),
+            json!({"title":"Hidden","parent_id":null}),
+        )
+        .await;
+        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
         let created = body(
             send(
                 router,
@@ -739,7 +759,7 @@ mod tests {
         )
         .await;
         assert_eq!(space["visibility"], "members");
-        create_page(
+        let secret_page = create_page(
             &router,
             &owner,
             PageSeed {
@@ -750,12 +770,36 @@ mod tests {
             },
         )
         .await;
+        let page_uri = format!("/api/v1/docs/pages/{}", id(&secret_page));
+        assert_eq!(
+            request_status(&router, &outsider, "GET", &page_uri, Value::Null).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            request_status(
+                &router,
+                &outsider,
+                "GET",
+                "/api/v1/docs/spaces/private/pages",
+                Value::Null,
+            )
+            .await,
+            StatusCode::NOT_FOUND
+        );
         let search_uri = "/api/v1/docs/search?q=Secret";
         assert_eq!(search_count(&router, &outsider, search_uri).await, 0);
         let member = actor(member_id, &["docs:read"]);
         assert_eq!(search_count(&router, &member, search_uri).await, 1);
+        assert_eq!(
+            request_status(&router, &member, "GET", &page_uri, Value::Null).await,
+            StatusCode::OK
+        );
         let group = actor(Uuid::now_v7(), &["docs:read", "writers"]);
         assert_eq!(search_count(&router, &group, search_uri).await, 1);
+        assert_eq!(
+            request_status(&router, &group, "GET", &page_uri, Value::Null).await,
+            StatusCode::OK
+        );
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         assert_eq!(search_count(&router, &admin, search_uri).await, 1);
         drop(router);

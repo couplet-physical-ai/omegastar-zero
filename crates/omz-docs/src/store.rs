@@ -156,3 +156,110 @@ pub(crate) fn invalid_content(message: &str) -> Error {
         message: message.to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use omz_core::{Actor, Error};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::{
+        MAX_ATTACHMENT_BYTES, MAX_CONTENT_BYTES, format_content, person_id, require_admin,
+        require_read, require_write, role_keys, validate_title,
+    };
+    use crate::model::Format;
+
+    fn actor(roles: &[&str]) -> Actor {
+        Actor::User {
+            id: Uuid::now_v7(),
+            email: "reader@example.org".to_owned(),
+            roles: roles.iter().map(|role| (*role).to_owned()).collect(),
+        }
+    }
+
+    fn text_document(text: &str) -> Value {
+        json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":text}]}]})
+    }
+
+    #[test]
+    fn documented_size_limits_are_exact() {
+        assert_eq!(MAX_CONTENT_BYTES, 2_097_152);
+        assert_eq!(MAX_ATTACHMENT_BYTES, 20_971_520);
+    }
+
+    #[test]
+    fn permission_checks_accept_each_granted_level_and_reject_others() {
+        assert!(require_read(&actor(&["docs:read"])).is_ok());
+        assert!(require_read(&actor(&["docs:write"])).is_ok());
+        assert!(require_read(&actor(&["docs:admin"])).is_ok());
+        assert!(require_read(&actor(&[])).is_err());
+
+        assert!(require_write(&actor(&["docs:write"])).is_ok());
+        assert!(require_write(&actor(&["docs:admin"])).is_ok());
+        assert!(require_write(&actor(&["docs:read"])).is_err());
+        assert!(require_admin(&actor(&["docs:admin"])).is_ok());
+        assert!(require_admin(&actor(&["docs:write"])).is_err());
+    }
+
+    #[test]
+    fn person_and_roles_are_taken_from_users_and_keys() {
+        let person = Uuid::now_v7();
+        let user = Actor::User {
+            id: person,
+            email: "reader@example.org".to_owned(),
+            roles: vec!["writers".to_owned()],
+        };
+        assert_eq!(person_id(&user).unwrap(), person);
+        assert_eq!(role_keys(&user), ["writers"]);
+        let owner = Uuid::now_v7();
+        let key = Actor::ApiKey {
+            key_id: Uuid::now_v7(),
+            owner,
+            scopes: vec!["docs:read".to_owned()],
+        };
+        assert_eq!(person_id(&key).unwrap(), owner);
+        assert_eq!(role_keys(&key), ["docs:read"]);
+        assert!(person_id(&Actor::Anonymous).is_err());
+        assert!(person_id(&Actor::Setup).is_err());
+        assert_eq!(role_keys(&Actor::Anonymous), Vec::<String>::new());
+    }
+
+    #[test]
+    fn title_validation_accepts_the_limit_and_rejects_empty_or_long_titles() {
+        assert!(validate_title(&"x".repeat(500)).is_ok());
+        assert!(validate_title(" title ").is_ok());
+        assert!(validate_title(" \t ").is_err());
+        assert!(validate_title(&"x".repeat(501)).is_err());
+    }
+
+    #[test]
+    fn content_formatting_checks_markdown_json_and_byte_boundaries() {
+        let (markdown, plain) = format_content(
+            Format::Markdown,
+            Value::String("# Heading\n\n**text**".to_owned()),
+        )
+        .unwrap();
+        assert_eq!(markdown["content"][0]["type"], "heading");
+        assert_eq!(plain, "Heading text");
+        assert!(format_content(Format::Markdown, json!({"type":"doc"})).is_err());
+        assert!(format_content(Format::Json, json!({"type":"paragraph"})).is_err());
+        let doc = json!({"type":"doc","content":[]});
+        assert_eq!(format_content(Format::Json, doc.clone()).unwrap().0, doc);
+
+        let empty = text_document("");
+        let overhead = serde_json::to_vec(&empty).unwrap().len();
+        let exact = text_document(&"x".repeat(MAX_CONTENT_BYTES - overhead));
+        assert_eq!(serde_json::to_vec(&exact).unwrap().len(), MAX_CONTENT_BYTES);
+        assert!(format_content(Format::Json, exact).is_ok());
+        let over = text_document(&"x".repeat(MAX_CONTENT_BYTES - overhead + 1));
+        assert!(matches!(
+            format_content(Format::Json, over),
+            Err(Error::Domain {
+                status: StatusCode::PAYLOAD_TOO_LARGE,
+                code: "docs_content_too_large",
+                ..
+            })
+        ));
+    }
+}

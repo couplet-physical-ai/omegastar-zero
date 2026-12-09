@@ -276,9 +276,8 @@ async fn page_get(
 ) -> Result<Json<PageView>> {
     store::require_read(&actor)?;
     let pool = state.db()?.pool();
-    let space_id = store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    store::page_space(pool, id, &actor, PageStatus::Current).await?;
     let page = page_by_id(pool, id).await?;
-    store::space_id(pool, space_id, &actor).await?;
     let person = store::person_id(&actor)?;
     let mut tx = pool.begin().await?;
     sqlx::query("INSERT INTO omz.docs_recent_views (page_id, person_id, viewed_at) VALUES ($1, $2, now()) ON CONFLICT (page_id, person_id) DO UPDATE SET viewed_at = now()")
