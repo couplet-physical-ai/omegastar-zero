@@ -556,6 +556,7 @@ mod tests {
             ("- one\n- two", "- one\n- two"),
             ("- [x] done\n- [ ] todo", "- [x] done\n- [ ] todo"),
             ("1. first\n2. second", "1. first\n2. second"),
+            ("- bullet\n1. number", "- bullet\n\n1. number"),
             ("> quoted text", "> quoted text"),
             ("```\nlet x = 1;\n```", "```\nlet x = 1;\n```"),
             (
@@ -597,6 +598,33 @@ mod tests {
         assert_eq!(to_markdown(&document), "line  \nnext");
     }
 
+    #[test]
+    fn markdown_links_preserve_labels_and_destinations() {
+        let document = from_markdown("[label](https://example.org)");
+        let node = &document["content"][0]["content"][0];
+        assert_eq!(node["text"], "label");
+        assert_eq!(node["marks"][0]["type"], "link");
+        assert_eq!(node["marks"][0]["attrs"]["href"], "https://example.org");
+    }
+
+    #[test]
+    fn paragraphs_stop_before_each_adjacent_block_kind() {
+        let cases: [(&str, &[&str]); 3] = [
+            ("intro\n> quote", &["paragraph", "blockquote"]),
+            ("intro\n- item", &["paragraph", "bulletList"]),
+            ("intro\n```rust\ncode\n```", &["paragraph", "codeBlock"]),
+        ];
+        for (input, expected) in cases {
+            let document = from_markdown(input);
+            let kinds: Vec<&str> = document["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|block| block["type"].as_str().unwrap())
+                .collect();
+            assert_eq!(kinds, expected);
+        }
+    }
     #[test]
     fn paragraphs_stop_before_adjacent_block_markers() {
         let document = from_markdown(
