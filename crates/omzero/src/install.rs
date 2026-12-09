@@ -23,6 +23,8 @@ const BIN: &str = "/usr/local/bin/omzero";
 const ETC: &str = "/etc/omegastar-zero";
 const UNIT_FILE: &str = "/etc/systemd/system/omegastar-zero.service";
 const UNIT: &str = "omegastar-zero.service";
+/// Where the web app from the release archive goes; the archive has it in `web/` next to the binary.
+const WEB: &str = "/usr/local/share/omegastar-zero/web";
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Args {
@@ -159,12 +161,16 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
     )?;
     step("Installing the omzero binary");
     let mut changed = copy_binary()?;
+    let web = env::current_exe()
+        .context("finding this executable")?
+        .with_file_name("web");
+    let web_dir = install_web(&web, Path::new(WEB))?.then_some(Path::new(WEB));
     for dir in [ETC, "/var/lib/omegastar-zero"] {
         fs::create_dir_all(dir).with_context(|| format!("creating {dir}"))?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
     let before = fs::read_to_string(config_path).unwrap_or_default();
-    serverfile::init(config_path, args.port).context("writing server.toml")?;
+    serverfile::init(config_path, args.port, web_dir).context("writing server.toml")?;
     changed |= before != fs::read_to_string(config_path).unwrap_or_default();
     if let Some(ip) = args.public_ip {
         changed |= write_if_changed(
@@ -202,6 +208,44 @@ fn copy_binary() -> Result<bool> {
     fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
     fs::rename(&partial, BIN).with_context(|| format!("installing {BIN}"))?;
     Ok(true)
+}
+
+/// Replaces `target` with a copy of the directory `source`; false, touching nothing, when there is no `source`.
+fn install_web(source: &Path, target: &Path) -> Result<bool> {
+    if !source.is_dir() {
+        return Ok(false);
+    }
+    let partial = target.with_extension("new");
+    remove_dir(&partial)?;
+    copy_tree(source, &partial)?;
+    remove_dir(target)?;
+    fs::rename(&partial, target).with_context(|| format!("installing {}", target.display()))?;
+    Ok(true)
+}
+
+fn remove_dir(dir: &Path) -> Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("removing {}", dir.display()))
+        }
+        Ok(()) | Err(_) => Ok(()),
+    }
+}
+
+fn copy_tree(source: &Path, target: &Path) -> Result<()> {
+    fs::create_dir_all(target).with_context(|| format!("creating {}", target.display()))?;
+    fs::set_permissions(target, fs::Permissions::from_mode(0o755))?;
+    for entry in fs::read_dir(source).with_context(|| format!("reading {}", source.display()))? {
+        let entry = entry?;
+        let to = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), &to)
+                .with_context(|| format!("copying {}", entry.path().display()))?;
+        }
+    }
+    Ok(())
 }
 
 fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
@@ -382,7 +426,38 @@ mod tests {
     use omz_core::Config;
     use omz_setup::pairing::{self, PairingCode};
 
-    use super::{Printer, check_platform, unit, wait_for_code, write_if_changed};
+    use super::{Printer, check_platform, install_web, unit, wait_for_code, write_if_changed};
+
+    #[test]
+    fn the_web_app_is_replaced_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("web");
+        let target = dir.path().join("share/web");
+        assert!(!install_web(&source, &target).unwrap());
+        assert!(!target.exists());
+        fs::create_dir_all(source.join("assets")).unwrap();
+        fs::write(source.join("index.html"), "v1").unwrap();
+        fs::write(source.join("assets/app.js"), "js").unwrap();
+        fs::create_dir_all(target.join("old")).unwrap();
+        fs::write(target.join("old/stale.js"), "x").unwrap();
+        assert!(install_web(&source, &target).unwrap());
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "v1");
+        assert_eq!(
+            fs::read_to_string(target.join("assets/app.js")).unwrap(),
+            "js"
+        );
+        assert!(!target.join("old").exists());
+        assert!(!dir.path().join("share/web.new").exists());
+        let mode = fs::metadata(target.join("assets"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o755);
+        fs::write(source.join("index.html"), "v2").unwrap();
+        assert!(install_web(&source, &target).unwrap());
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "v2");
+    }
 
     #[test]
     fn files_are_written_only_when_they_change() {

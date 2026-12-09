@@ -100,6 +100,8 @@ What setup builds on the server, for modules that work with the bundled services
 - The setting `chat.external_host` holds Zulip's `EXTERNAL_HOST`: `<address>:<port>`, or the domain once one is set. It is written whenever the Zulip container is created.
 - `server.toml` gets `[keycloak] url, admin_user, admin_password` (the master realm admin), `[vault] url, admin_password` (the Vaultwarden admin token) and `[zulip] url`.
 - `data_dir` holds `tls/` (the self-signed pair, made again when the server's addresses change), `acme/` (Let's Encrypt account and certificates), `secrets.json` (the caches' passwords and Zulip's secret key), `setup.json` (setup progress until the database exists, then also the setting `setup.state`) and `pairing.txt` (the pairing code, mode 0600, removed when setup completes).
+- `omzero install` copies the `web/` directory found next to the binary (the release archive's layout) to `/usr/local/share/omegastar-zero/web` and sets `web_dir` to it.
+- The server passes the client's socket address to handlers (`ConnectInfo<SocketAddr>`), so proxied services can get `X-Forwarded-For`.
 - The server finds its public address from `OMZ_PUBLIC_IP` (`none` skips it), else by asking `https://api.ipify.org` with a 5 second limit; its own non-loopback IPv4 addresses follow.
 
 ## Modules

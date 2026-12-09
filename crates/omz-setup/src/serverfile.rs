@@ -48,7 +48,7 @@ fn set(table: &mut Table, section: Option<&str>, key: &str, value: Value) {
 }
 
 /// What `omzero install` writes: a setup token when there is none, and the port when one is given.
-pub fn init(path: &Path, port: Option<u16>) -> Result<(), SetupError> {
+pub fn init(path: &Path, port: Option<u16>, web_dir: Option<&Path>) -> Result<(), SetupError> {
     let config = Config::load(path).map_err(|error| SetupError::Invalid {
         code: "invalid_config",
         message: error.to_string(),
@@ -67,6 +67,14 @@ pub fn init(path: &Path, port: Option<u16>) -> Result<(), SetupError> {
                 None,
                 "listen",
                 Value::String(format!("0.0.0.0:{port}")),
+            );
+        }
+        if let Some(web_dir) = web_dir {
+            set(
+                table,
+                None,
+                "web_dir",
+                Value::String(web_dir.display().to_string()),
             );
         }
     })
@@ -170,6 +178,7 @@ impl Secrets {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     use omz_core::Config;
     use omz_core::config::Secret;
@@ -225,16 +234,18 @@ mod tests {
     fn init_keeps_the_token_and_sets_the_port() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("server.toml");
-        init(&path, None).unwrap();
+        init(&path, None, None).unwrap();
         let first = Config::load(&path).unwrap();
         assert_eq!(first.listen.port(), 7443);
-        init(&path, Some(8443)).unwrap();
+        assert_eq!(first.web_dir, None);
+        init(&path, Some(8443), Some(Path::new("/srv/web"))).unwrap();
         let second = Config::load(&path).unwrap();
         assert_eq!(second.setup_token, first.setup_token);
         assert!(second.setup_token.is_some());
         assert_eq!(second.listen.to_string(), "0.0.0.0:8443");
+        assert_eq!(second.web_dir.as_deref(), Some(Path::new("/srv/web")));
         fs::write(&path, "listen = 7\n").unwrap();
-        assert!(init(&path, None).is_err());
+        assert!(init(&path, None, None).is_err());
     }
 
     #[test]

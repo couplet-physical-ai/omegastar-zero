@@ -110,7 +110,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     ));
     axum_server::bind_rustls(listen, tls)
         .handle(handle)
-        .serve(app.into_make_service())
+        .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await
         .map_err(|source| ServeError::Listen {
             addr: listen,
@@ -132,7 +132,7 @@ async fn serve_domain(
     let addr = SocketAddr::from(([0, 0, 0, 0], 443));
     let served = axum_server::bind_rustls(addr, tls)
         .handle(handle)
-        .serve(app.into_make_service())
+        .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await;
     if let Err(error) = served {
         warn!(%error, %addr, "cannot serve the domain");
