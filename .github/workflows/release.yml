@@ -121,6 +121,32 @@ jobs:
           path: dist/omegastar-zero-web.tar.gz
           if-no-files-found: error
 
+  tui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Install TUI binaries
+        run: |
+          mkdir -p out
+          if [ -f packages/install-tui/build.sh ]; then
+            bash packages/install-tui/build.sh
+            cp packages/install-tui/dist/omzero-tui-* out/
+          else
+            echo "packages/install-tui/build.sh is missing; the linux archives ship without omzero-tui"
+            touch out/.none
+          fi
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tui
+          path: out/
+          include-hidden-files: true
+          if-no-files-found: error
+
   installer:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -144,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [linux, macos, web, installer]
+    needs: [linux, macos, web, tui, installer]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -163,7 +189,18 @@ jobs:
             mkdir -p "$stage"
             install -m 0755 "artifacts/bin-$target/omzero" "$stage/omzero"
             entries=(omzero)
-            case "$target" in *linux*) cp -R web-stage/web "$stage/web"; entries+=(web) ;; esac
+            case "$target" in
+              *linux*)
+                cp -R web-stage/web "$stage/web"
+                entries+=(web)
+                if [ -f packages/install-tui/build.sh ]; then
+                  tui=$(ls "artifacts/tui/omzero-tui-$target" "artifacts/tui/omzero-tui-${target%%-*}" 2>/dev/null | head -n1)
+                  [ -n "$tui" ] || { echo "no omzero-tui build for $target"; exit 1; }
+                  install -m 0755 "$tui" "$stage/omzero-tui"
+                  entries+=(omzero-tui)
+                fi
+                ;;
+            esac
             tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
           done
           cp artifacts/dmg/*.dmg artifacts/installer/omegastar-zero.tgz artifacts/web/omegastar-zero-web.tar.gz release/
@@ -182,6 +219,7 @@ jobs:
           echo "$got"
           [ "$got" = "omzero $(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)" ]
           ls "$XDG_CACHE_HOME"/omegastar-zero/bin/*/web/index.html
+          [ ! -f packages/install-tui/build.sh ] || test -x "$XDG_CACHE_HOME"/omegastar-zero/bin/*/omzero-tui
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
