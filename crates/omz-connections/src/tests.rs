@@ -1734,3 +1734,43 @@ async fn proxy_forwards_bodies_up_to_32_mib() {
     drop(state);
     temp.drop().await;
 }
+
+#[tokio::test]
+async fn proxy_does_not_retry_once_the_upstream_has_answered() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let logs = LogCapture::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = set_default(subscriber);
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let looping = Router::new().route(
+        "/v1/items",
+        any(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            async { (StatusCode::FOUND, [("location", "/v1/items")]) }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { serve(listener, looping).await.unwrap() });
+    let state = attached(&temp.url).await;
+    let slug = create_connection(&state, &format!("http://{address}"), "none").await;
+    let person = Uuid::now_v7();
+    grant_person_read(&state, &slug, person).await;
+    cache_groups_for_test(person, Vec::new()).await;
+    let response = proxy_get(&state, user(person, &["connections:read"]), &slug).await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let logged = logs.text();
+    assert!(!logged.contains("retrying once"), "{logged}");
+    assert!(logged.contains("upstream request failed"), "{logged}");
+    assert!(hits.load(Ordering::SeqCst) <= 11);
+    server.abort();
+    drop(state);
+    temp.drop().await;
+}
