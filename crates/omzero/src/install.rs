@@ -217,6 +217,7 @@ pub(crate) fn unit(config_path: &Path) -> String {
          ExecStart={BIN} serve --config {}\n\
          Restart=always\n\
          RestartSec=2\n\
+         KillMode=process\n\
          LimitNOFILE=65536\n\
          \n\
          [Install]\n\
@@ -383,6 +384,7 @@ mod tests {
             "ExecStart=/usr/local/bin/omzero serve --config /etc/omegastar-zero/server.toml\n"
         ));
         assert!(text.contains("Restart=always\n"));
+        assert!(text.contains("KillMode=process\n"));
         assert!(text.contains("EnvironmentFile=-/etc/omegastar-zero/env\n"));
         assert!(text.contains("WantedBy=multi-user.target\n"));
     }

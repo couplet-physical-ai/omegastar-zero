@@ -130,6 +130,7 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
+    services::revive().await;
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
     }

@@ -5,11 +5,11 @@ use std::time::{Duration, Instant};
 
 use omz_core::config::Secret;
 use tokio::time::sleep;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::SetupError;
 use crate::database::Dsn;
-use crate::podman::{exists, logs, run, running};
+use crate::podman::{exists, is_root, logs, run, running};
 use crate::serverfile::Secrets;
 
 pub(crate) const KEYCLOAK_IMAGE: &str = "quay.io/keycloak/keycloak:26.8.2";
@@ -343,6 +343,23 @@ async fn pod_running() -> bool {
         }
     }
     true
+}
+
+/// Starts every container setup made that is not running, as `podman-restart.service` does at boot.
+/// Restarting the daemon must not leave a service down.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn revive() {
+    if !is_root() {
+        return;
+    }
+    let started = run(
+        &["start", "--all", "--filter", "restart-policy=always"],
+        COMMAND_LIMIT,
+    )
+    .await;
+    if let Err(error) = started {
+        warn!(error = %error.chain(), "cannot start the service containers");
+    }
 }
 
 /// A bundled service: where its health check answers and which container to read logs from.
