@@ -134,3 +134,25 @@ pub fn run() -> Result<(), tauri::Error> {
         ])
         .run(generate_context!())
 }
+
+#[cfg(test)]
+mod tests {
+    use omz_profile::Profile;
+
+    use super::AppState;
+    use crate::server::{AppError, Server};
+
+    #[test]
+    fn the_server_follows_the_last_profile_set() {
+        let state = AppState::default();
+        assert!(matches!(state.server(), Err(AppError::NoServer)));
+        let profile = Profile {
+            url: "https://203.0.113.7:7443".to_owned(),
+            ..Profile::default()
+        };
+        state.set_server(Some(Server::new(&profile).unwrap()));
+        assert!(state.server().is_ok());
+        state.set_server(None);
+        assert!(matches!(state.server(), Err(AppError::NoServer)));
+    }
+}
