@@ -1061,6 +1061,27 @@ mod tests {
         json_body(response).await
     }
 
+    async fn check_photo_denied_for_another_person(
+        router: &Router,
+        actor_id: Uuid,
+        person_id: Uuid,
+    ) {
+        let boundary = "people-photo-boundary";
+        let payload = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\nimagebytes\r\n--{boundary}--\r\n"
+        );
+        let path = format!("/api/v1/people/{person_id}/photo");
+        let response = post_photo(
+            router,
+            &person_actor(actor_id),
+            &path,
+            boundary,
+            Body::from(payload),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
     async fn stored_photo_etag(router: &Router, actor: &omz_core::Actor, id: Uuid) -> String {
         let path = format!("/api/v1/people/{id}/photo");
         let response = get(router, actor, &path).await;
@@ -1090,7 +1111,7 @@ mod tests {
         .fetch_one(state.db().unwrap().pool())
         .await
         .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
     }
 
     #[tokio::test]
@@ -1122,8 +1143,13 @@ mod tests {
         check_nullable_department_patch(&router, &actor, morgan_id).await;
 
         let initials_etag = initials_etag(&router, &actor, morgan_id).await;
-
-        assert_eq!(upload_photo(&router, &actor, morgan_id).await["version"], 1);
+        check_photo_denied_for_another_person(&router, alice_id, morgan_id).await;
+        let self_actor = person_actor(morgan_id);
+        assert_eq!(
+            upload_photo(&router, &self_actor, morgan_id).await["version"],
+            1
+        );
+        assert_eq!(upload_photo(&router, &actor, morgan_id).await["version"], 2);
         let stored_etag = stored_photo_etag(&router, &actor, morgan_id).await;
         assert_ne!(stored_etag, initials_etag);
         check_cached_photo(&router, &actor, morgan_id, &stored_etag).await;

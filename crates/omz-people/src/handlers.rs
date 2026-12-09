@@ -228,6 +228,14 @@ fn authorize_person_update(actor: &Actor, id: Uuid, update: &UpdatePerson) -> Re
     }
 }
 
+fn authorize_person_photo(actor: &Actor, id: Uuid) -> Result<()> {
+    if actor.can("people:write") || actor.person() == Some(id) {
+        Ok(())
+    } else {
+        actor.require("people:write")
+    }
+}
+
 #[expect(
     clippy::option_option,
     reason = "PATCH distinguishes omitted manager ids from explicit null"
@@ -334,7 +342,7 @@ async fn upload_photo(
     Path(id): Path<Uuid>,
     mut multipart: Multipart,
 ) -> Result<Json<PhotoMetadata>> {
-    actor.require("people:write")?;
+    authorize_person_photo(&actor, id)?;
     let (content_type, bytes) = read_photo(&mut multipart).await?;
     photo::validate_photo(&content_type, &bytes)?;
     let mut tx = state.db()?.pool().begin().await?;
