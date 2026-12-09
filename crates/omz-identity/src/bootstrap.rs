@@ -1,0 +1,615 @@
+use std::collections::HashMap;
+
+use axum::http::StatusCode;
+use axum::http::header::LOCATION;
+use omz_core::config::Secret;
+use omz_core::{AppState, Error, Result, settings};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use crate::auth::catalog_of;
+use crate::kc::{CLIENT_ID, Keycloak, SECRET_SETTING, realm_name};
+use crate::token::random_token;
+
+/// Settings key of the URL browsers reach the server at, such as `https://work.example.com`.
+pub const PUBLIC_URL_SETTING: &str = "access.public_url";
+pub(crate) const GOOGLE_SETTING: &str = "access.google";
+/// Realm role attribute that marks roles made through the Access API.
+pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
+pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
+pub(crate) const CALLBACK_PATH: &str = "/api/auth/callback";
+const MEMBER_WRITES: [&str; 4] = ["chat", "connections", "docs", "vault"];
+const GUEST_ROLES: [&str; 3] = ["people:read", "chat:read", "chat:write"];
+const GROUP_ROOTS: [&str; 2] = ["teams", "departments"];
+const ADMIN_SCOPE: &str = "kc-admin-api";
+const GOOGLE: &str = "google";
+/// Custom profile attributes and whether users may edit their own.
+const PROFILE: [(&str, &str, Editors); 8] = [
+    ("title", "Title", Editors::Admin),
+    ("department", "Department", Editors::Admin),
+    ("manager_id", "Manager", Editors::Admin),
+    ("phone", "Phone", Editors::AdminAndUser),
+    ("location", "Location", Editors::AdminAndUser),
+    ("timezone", "Time zone", Editors::AdminAndUser),
+    ("pronouns", "Pronouns", Editors::AdminAndUser),
+    ("photo_version", "Photo version", Editors::Admin),
+];
+
+#[derive(Debug, Clone, Copy)]
+enum Editors {
+    Admin,
+    AdminAndUser,
+}
+
+/// Google sign-in through Keycloak's identity brokering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoogleSso {
+    pub client_id: String,
+    pub client_secret: Secret,
+}
+
+/// A realm role the server keeps, with the roles it includes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RolePlan {
+    pub(crate) name: String,
+    pub(crate) composites: Vec<String>,
+}
+
+/// Creates or updates the realm, its roles, the `omz-server` client, the user profile and the group roots.
+/// Runs as the master admin from the server config and can run any number of times.
+/// Stores the client secret, after which [`Keycloak::new`] uses the client's service account.
+pub async fn bootstrap(state: &AppState) -> Result<()> {
+    let pool = state.db()?.pool();
+    let public = public_url(state, pool).await?;
+    let kc = Keycloak::master(state, realm_name(pool).await?).await?;
+    ensure_realm(&kc, public.as_deref()).await?;
+    let ids: Vec<&str> = state.modules().iter().map(|m| m.spec().id).collect();
+    ensure_roles(&kc, &role_plan(&ids)).await?;
+    let secret = match settings::get::<String>(pool, SECRET_SETTING).await? {
+        Some(secret) => secret,
+        None => random_token("")?,
+    };
+    ensure_client(&kc, &secret, public.as_deref()).await?;
+    ensure_profile(&kc).await?;
+    for root in GROUP_ROOTS {
+        ignore_conflict(kc.create_group(root, None).await)?;
+    }
+    settings::set(pool, SECRET_SETTING, &secret).await
+}
+
+/// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`.
+/// Before [`bootstrap`] it only stores the URL, which bootstrap then applies.
+pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
+    let url = url.trim_end_matches('/');
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(Error::BadRequest {
+            code: "invalid_url",
+            message: format!("{url} is not an http(s) URL"),
+        });
+    }
+    let pool = state.db()?.pool();
+    settings::set(pool, PUBLIC_URL_SETTING, &url).await?;
+    if settings::get::<String>(pool, SECRET_SETTING)
+        .await?
+        .is_none()
+    {
+        return Ok(());
+    }
+    let kc = Keycloak::new(state).await?;
+    put_frontend_url(&kc, url).await?;
+    let id = client_uuid(&kc)
+        .await?
+        .ok_or(Error::NotFound { what: "client" })?;
+    let client_url = kc.url(&["clients", &id])?;
+    let mut client: Value = kc.get_json(client_url.clone(), "client").await?;
+    if let Some(object) = client.as_object_mut() {
+        object.insert("rootUrl".to_owned(), json!(url));
+        object.insert("redirectUris".to_owned(), json!(redirect_uris(Some(url))));
+    }
+    kc.send(kc.http().put(client_url).json(&client), "client")
+        .await?;
+    Ok(())
+}
+
+/// Turns Google sign-in on with `google`'s OAuth client, or off with `None`.
+/// Keycloak trusts Google's verified email and creates the user on the first sign-in.
+pub async fn configure_google(state: &AppState, google: Option<GoogleSso>) -> Result<()> {
+    let kc = Keycloak::new(state).await?;
+    let url = kc.url(&["identity-provider", "instances", GOOGLE])?;
+    let enabled = google.is_some();
+    let exists = match kc
+        .send(kc.http().get(url.clone()), "identity provider")
+        .await
+    {
+        Ok(_) => true,
+        Err(Error::NotFound { .. }) => false,
+        Err(error) => return Err(error),
+    };
+    match (google, exists) {
+        (Some(google), true) => {
+            kc.send(
+                kc.http().put(url).json(&google_rep(&google)),
+                "identity provider",
+            )
+            .await?;
+        }
+        (Some(google), false) => {
+            let create = kc.url(&["identity-provider", "instances"])?;
+            kc.send(
+                kc.http().post(create).json(&google_rep(&google)),
+                "identity provider",
+            )
+            .await?;
+        }
+        (None, true) => {
+            kc.send(kc.http().delete(url), "identity provider").await?;
+        }
+        (None, false) => {}
+    }
+    settings::set(state.db()?.pool(), GOOGLE_SETTING, &enabled).await
+}
+
+/// The stored public URL, else `https://<domain>` when the config names a domain.
+pub(crate) async fn public_url(state: &AppState, pool: &PgPool) -> Result<Option<String>> {
+    let stored = settings::get::<String>(pool, PUBLIC_URL_SETTING).await?;
+    Ok(stored.or_else(|| {
+        state
+            .config()
+            .domain
+            .as_ref()
+            .map(|domain| format!("https://{domain}"))
+    }))
+}
+
+async fn ensure_realm(kc: &Keycloak, public: Option<&str>) -> Result<()> {
+    match kc.send(kc.http().get(kc.url(&[])?), "realm").await {
+        Ok(_) => match public {
+            Some(url) => put_frontend_url(kc, url).await,
+            None => Ok(()),
+        },
+        Err(Error::NotFound { .. }) => {
+            let rep = realm_rep(kc.realm(), public);
+            kc.send(kc.http().post(kc.realms_url()?).json(&rep), "realm")
+                .await?;
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn put_frontend_url(kc: &Keycloak, url: &str) -> Result<()> {
+    let body = json!({"attributes": {"frontendUrl": format!("{url}/kc")}});
+    kc.send(kc.http().put(kc.url(&[])?).json(&body), "realm")
+        .await?;
+    Ok(())
+}
+
+fn realm_rep(realm: &str, public: Option<&str>) -> Value {
+    let mut rep = json!({
+        "realm": realm,
+        "enabled": true,
+        "displayName": "Omegastar Zero",
+        "registrationAllowed": false,
+        "loginWithEmailAllowed": true,
+        "registrationEmailAsUsername": true,
+        "duplicateEmailsAllowed": false,
+        "resetPasswordAllowed": false,
+        "rememberMe": true,
+        "sslRequired": "external",
+        "bruteForceProtected": true,
+        "accessTokenLifespan": 900,
+        "ssoSessionIdleTimeout": 86400,
+        "ssoSessionMaxLifespan": 2_592_000,
+    });
+    if let (Some(url), Some(object)) = (public, rep.as_object_mut()) {
+        object.insert(
+            "attributes".to_owned(),
+            json!({"frontendUrl": format!("{url}/kc")}),
+        );
+    }
+    rep
+}
+
+/// Permission roles of every module (`admin` includes `write` includes `read`),
+/// then `admin` with every module's admin role, `member` and `guest`.
+pub(crate) fn role_plan(ids: &[&str]) -> Vec<RolePlan> {
+    let catalog = catalog_of(ids.iter().copied());
+    let pick = |wanted: &dyn Fn(&str) -> bool| -> Vec<String> {
+        catalog.iter().filter(|p| wanted(p)).cloned().collect()
+    };
+    let mut plan: Vec<RolePlan> = ids
+        .iter()
+        .flat_map(|id| {
+            let read = format!("{id}:read");
+            let write = format!("{id}:write");
+            [
+                (read.clone(), vec![]),
+                (write.clone(), vec![read.clone()]),
+                (format!("{id}:admin"), vec![write, read]),
+            ]
+        })
+        .map(|(name, composites)| RolePlan { name, composites })
+        .collect();
+    let member_write = |p: &str| {
+        MEMBER_WRITES
+            .iter()
+            .any(|id| p.strip_suffix(":write") == Some(id))
+    };
+    for (name, composites) in [
+        ("admin", pick(&|p| p.ends_with(":admin"))),
+        ("member", pick(&|p| p.ends_with(":read") || member_write(p))),
+        ("guest", pick(&|p| GUEST_ROLES.contains(&p))),
+    ] {
+        plan.push(RolePlan {
+            name: name.to_owned(),
+            composites,
+        });
+    }
+    plan
+}
+
+async fn ensure_roles(kc: &Keycloak, plan: &[RolePlan]) -> Result<()> {
+    for role in plan {
+        let body = json!({"name": role.name, "description": format!("omz {}", role.name)});
+        ignore_conflict(
+            kc.send(kc.http().post(kc.url(&["roles"])?).json(&body), "role")
+                .await,
+        )?;
+    }
+    let mut url = kc.url(&["roles"])?;
+    url.query_pairs_mut()
+        .append_pair("briefRepresentation", "true")
+        .append_pair("max", "10000");
+    let reps: Vec<Value> = kc.get_json(url, "role").await?;
+    let by_name: HashMap<&str, Value> = reps
+        .iter()
+        .filter_map(|rep| {
+            let name = rep.get("name")?.as_str()?;
+            Some((name, json!({"id": rep.get("id"), "name": name})))
+        })
+        .collect();
+    let default_role = format!("default-roles-{}", kc.realm());
+    let defaults = [RolePlan {
+        name: default_role,
+        composites: vec!["member".to_owned()],
+    }];
+    for role in plan.iter().chain(&defaults) {
+        if role.composites.is_empty() {
+            continue;
+        }
+        let reps: Vec<&Value> = role
+            .composites
+            .iter()
+            .filter_map(|name| by_name.get(name.as_str()))
+            .collect();
+        let url = kc.url(&["roles", &role.name, "composites"])?;
+        kc.send(kc.http().post(url).json(&reps), "role").await?;
+    }
+    Ok(())
+}
+
+async fn client_uuid(kc: &Keycloak) -> Result<Option<String>> {
+    client_uuid_of(kc, CLIENT_ID).await
+}
+
+async fn client_uuid_of(kc: &Keycloak, client_id: &str) -> Result<Option<String>> {
+    let mut url = kc.url(&["clients"])?;
+    url.query_pairs_mut().append_pair("clientId", client_id);
+    let clients: Vec<Value> = kc.get_json(url, "client").await?;
+    Ok(clients
+        .first()
+        .and_then(|client| client.get("id")?.as_str())
+        .map(str::to_owned))
+}
+
+async fn ensure_client(kc: &Keycloak, secret: &str, public: Option<&str>) -> Result<()> {
+    let rep = client_rep(secret, public);
+    let id = if let Some(id) = client_uuid(kc).await? {
+        let url = kc.url(&["clients", &id])?;
+        kc.send(kc.http().put(url).json(&rep), "client").await?;
+        id
+    } else {
+        let url = kc.url(&["clients"])?;
+        let response = kc.send(kc.http().post(url).json(&rep), "client").await?;
+        let location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| location.rsplit('/').next())
+            .map(str::to_owned);
+        location.ok_or_else(|| keycloak_error("Keycloak did not return the client id"))?
+    };
+    let scopes: Vec<Value> = kc
+        .get_json(kc.url(&["client-scopes"])?, "client scope")
+        .await?;
+    let scope = scopes
+        .iter()
+        .find(|scope| scope.get("name").and_then(Value::as_str) == Some(ADMIN_SCOPE))
+        .and_then(|scope| scope.get("id")?.as_str())
+        .ok_or_else(|| keycloak_error("Keycloak has no kc-admin-api client scope"))?;
+    let url = kc.url(&["clients", &id, "optional-client-scopes", scope])?;
+    kc.send(kc.http().put(url), "client scope").await?;
+    grant_realm_admin(kc, &id).await
+}
+
+async fn grant_realm_admin(kc: &Keycloak, client: &str) -> Result<()> {
+    let account: Value = kc
+        .get_json(
+            kc.url(&["clients", client, "service-account-user"])?,
+            "client",
+        )
+        .await?;
+    let account = account
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| keycloak_error("the client has no service account"))?;
+    let management = client_uuid_of(kc, "realm-management")
+        .await?
+        .ok_or_else(|| keycloak_error("the realm has no realm-management client"))?;
+    let role: Value = kc
+        .get_json(
+            kc.url(&["clients", &management, "roles", "realm-admin"])?,
+            "role",
+        )
+        .await?;
+    let body = json!([{"id": role.get("id"), "name": "realm-admin"}]);
+    let url = kc.url(&["users", account, "role-mappings", "clients", &management])?;
+    kc.send(kc.http().post(url).json(&body), "role").await?;
+    Ok(())
+}
+
+fn redirect_uris(public: Option<&str>) -> Vec<String> {
+    public
+        .map(|url| format!("{url}{CALLBACK_PATH}"))
+        .into_iter()
+        .chain([CALLBACK_PATH.to_owned()])
+        .collect()
+}
+
+fn client_rep(secret: &str, public: Option<&str>) -> Value {
+    json!({
+        "clientId": CLIENT_ID,
+        "name": "Omegastar Zero server",
+        "protocol": "openid-connect",
+        "enabled": true,
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "secret": secret,
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": true,
+        "serviceAccountsEnabled": true,
+        "implicitFlowEnabled": false,
+        "frontchannelLogout": true,
+        "rootUrl": public.unwrap_or_default(),
+        "baseUrl": "/",
+        "redirectUris": redirect_uris(public),
+        "webOrigins": ["+"],
+        "attributes": {"post.logout.redirect.uris": "+", "pkce.code.challenge.method": "S256"},
+        "defaultClientScopes": ["profile", "email", "roles", "web-origins", "basic", "acr"],
+        "optionalClientScopes": [ADMIN_SCOPE, "offline_access"],
+    })
+}
+
+async fn ensure_profile(kc: &Keycloak) -> Result<()> {
+    let url = kc.url(&["users", "profile"])?;
+    let profile: Value = kc.get_json(url.clone(), "user profile").await?;
+    kc.send(
+        kc.http().put(url).json(&merge_profile(profile)),
+        "user profile",
+    )
+    .await?;
+    Ok(())
+}
+
+/// The user profile with the server's attributes added, names optional and unmanaged attributes on.
+pub(crate) fn merge_profile(mut profile: Value) -> Value {
+    let Some(object) = profile.as_object_mut() else {
+        return profile;
+    };
+    object.insert("unmanagedAttributePolicy".to_owned(), json!("ENABLED"));
+    let attributes = object.entry("attributes").or_insert_with(|| json!([]));
+    let Some(attributes) = attributes.as_array_mut() else {
+        return profile;
+    };
+    for attribute in attributes.iter_mut() {
+        let name = attribute.get("name").and_then(Value::as_str);
+        if matches!(name, Some("firstName" | "lastName")) {
+            if let Some(attribute) = attribute.as_object_mut() {
+                attribute.remove("required");
+            }
+        }
+    }
+    for (name, display, editors) in PROFILE {
+        let present = attributes
+            .iter()
+            .any(|a| a.get("name").and_then(Value::as_str) == Some(name));
+        if !present {
+            let edit = match editors {
+                Editors::Admin => json!(["admin"]),
+                Editors::AdminAndUser => json!(["admin", "user"]),
+            };
+            attributes.push(json!({
+                "name": name,
+                "displayName": display,
+                "permissions": {"view": ["admin", "user"], "edit": edit},
+                "multivalued": false,
+            }));
+        }
+    }
+    profile
+}
+
+fn google_rep(google: &GoogleSso) -> Value {
+    json!({
+        "alias": GOOGLE,
+        "providerId": GOOGLE,
+        "displayName": "Google",
+        "enabled": true,
+        "trustEmail": true,
+        "storeToken": false,
+        "addReadTokenRoleOnCreate": false,
+        "firstBrokerLoginFlowAlias": "first broker login",
+        "hideOnLogin": false,
+        "config": {
+            "clientId": google.client_id,
+            "clientSecret": google.client_secret.expose(),
+            "defaultScope": "openid profile email",
+            "syncMode": "IMPORT",
+            "useUserIpParam": "false",
+            "offlineAccess": "false",
+        },
+    })
+}
+
+fn ignore_conflict<T>(result: Result<T>) -> Result<()> {
+    match result {
+        Ok(_) | Err(Error::Conflict { .. }) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn keycloak_error(message: &str) -> Error {
+    Error::Domain {
+        status: StatusCode::BAD_GATEWAY,
+        code: "keycloak_error",
+        message: message.to_owned(),
+        hint: "Check the Keycloak realm, then run setup again.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{RolePlan, client_rep, merge_profile, realm_rep, redirect_uris, role_plan};
+
+    fn plan(name: &str, composites: &[&str]) -> RolePlan {
+        RolePlan {
+            name: name.to_owned(),
+            composites: composites.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn roles_nest_per_module_and_admin_takes_every_admin_role() {
+        assert_eq!(
+            role_plan(&["people", "chat"]),
+            vec![
+                plan("people:read", &[]),
+                plan("people:write", &["people:read"]),
+                plan("people:admin", &["people:write", "people:read"]),
+                plan("chat:read", &[]),
+                plan("chat:write", &["chat:read"]),
+                plan("chat:admin", &["chat:write", "chat:read"]),
+                plan("admin", &["people:admin", "chat:admin"]),
+                plan("member", &["people:read", "chat:read", "chat:write"]),
+                plan("guest", &["people:read", "chat:read", "chat:write"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn members_write_only_to_collaboration_modules() {
+        let plan = role_plan(&["docs", "access", "vault"]);
+        let member = plan.iter().find(|role| role.name == "member").unwrap();
+        assert_eq!(
+            member.composites,
+            [
+                "docs:read",
+                "docs:write",
+                "access:read",
+                "vault:read",
+                "vault:write"
+            ]
+        );
+        let guest = plan.iter().find(|role| role.name == "guest").unwrap();
+        assert_eq!(guest.composites, Vec::<String>::new());
+    }
+
+    #[test]
+    fn profile_gains_attributes_once_and_names_become_optional() {
+        let start = json!({
+            "attributes": [
+                {"name": "username"},
+                {"name": "firstName", "required": {"roles": ["user"]}},
+                {"name": "lastName", "required": {"roles": ["user"]}},
+                {"name": "email", "required": {"roles": ["user"]}},
+                {"name": "title", "displayName": "Job"},
+            ],
+            "groups": [],
+        });
+        let merged = merge_profile(start);
+        assert_eq!(merged["unmanagedAttributePolicy"], json!("ENABLED"));
+        let attributes = merged["attributes"].as_array().unwrap();
+        let names: Vec<&str> = attributes
+            .iter()
+            .map(|a| a["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "username",
+                "firstName",
+                "lastName",
+                "email",
+                "title",
+                "department",
+                "manager_id",
+                "phone",
+                "location",
+                "timezone",
+                "pronouns",
+                "photo_version"
+            ]
+        );
+        assert!(attributes[1].get("required").is_none());
+        assert!(attributes[2].get("required").is_none());
+        assert_eq!(attributes[3]["required"], json!({"roles": ["user"]}));
+        assert_eq!(attributes[4]["displayName"], json!("Job"));
+        assert_eq!(attributes[5]["permissions"]["edit"], json!(["admin"]));
+        assert_eq!(
+            attributes[7]["permissions"]["edit"],
+            json!(["admin", "user"])
+        );
+        assert_eq!(merge_profile(merged.clone()), merged);
+        assert_eq!(
+            merge_profile(json!({}))["attributes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            8
+        );
+        assert_eq!(merge_profile(json!("odd")), json!("odd"));
+        assert_eq!(
+            merge_profile(json!({"attributes": 1}))["attributes"],
+            json!(1)
+        );
+    }
+
+    #[test]
+    fn redirects_follow_the_public_url() {
+        assert_eq!(
+            redirect_uris(Some("https://work.example.com")),
+            [
+                "https://work.example.com/api/auth/callback",
+                "/api/auth/callback"
+            ]
+        );
+        assert_eq!(redirect_uris(None), ["/api/auth/callback"]);
+        let client = client_rep("s3cret", Some("https://work.example.com"));
+        assert_eq!(client["rootUrl"], json!("https://work.example.com"));
+        assert_eq!(client["secret"], json!("s3cret"));
+        assert_eq!(client_rep("s", None)["rootUrl"], json!(""));
+    }
+
+    #[test]
+    fn realm_frontend_url_is_the_public_url_under_kc() {
+        let rep = realm_rep("omz", Some("https://work.example.com"));
+        assert_eq!(rep["realm"], json!("omz"));
+        assert_eq!(
+            rep["attributes"]["frontendUrl"],
+            json!("https://work.example.com/kc")
+        );
+        assert_eq!(realm_rep("omz", None).get("attributes"), None::<&Value>);
+    }
+}

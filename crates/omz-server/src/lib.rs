@@ -19,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, patch};
 use axum_server::Handle;
 use axum_server::tls_rustls::RustlsConfig;
-use omz_core::auth::setup_authenticator;
 use omz_core::{AppState, Config, Db, Error};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -51,7 +50,7 @@ pub enum ServeError {
 /// Without one, the server stays in setup mode until setup supplies the database.
 pub async fn boot(config: Config) -> Result<AppState, ServeError> {
     let database_url = config.database_url.clone();
-    let state = AppState::new(config, modules::all(), setup_authenticator)?;
+    let state = AppState::new(config, modules::all(), omz_identity::authenticator())?;
     if let Some(url) = database_url {
         state.attach_db(Db::connect(url.expose()).await?).await?;
     }

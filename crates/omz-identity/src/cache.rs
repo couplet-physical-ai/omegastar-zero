@@ -33,6 +33,13 @@ impl<V: Clone> TtlMap<V> {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key, (value, until));
     }
+
+    pub(crate) fn remove(&self, key: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
+    }
 }
 
 #[cfg(test)]
@@ -51,5 +58,16 @@ mod tests {
         assert_eq!(map.get("a", now + Duration::from_secs(60)), None);
         assert_eq!(map.get("a", now), None, "expired entries are dropped");
         assert_eq!(map.get("b", now), None);
+    }
+
+    #[test]
+    fn remove_forgets_one_entry() {
+        let map = TtlMap::new();
+        let now = Instant::now();
+        map.put("a".into(), 1, now + Duration::from_secs(60));
+        map.put("b".into(), 2, now + Duration::from_secs(60));
+        map.remove("a");
+        assert_eq!(map.get("a", now), None);
+        assert_eq!(map.get("b", now), Some(2));
     }
 }

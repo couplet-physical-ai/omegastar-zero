@@ -12,6 +12,8 @@ use reqwest::{Client, RequestBuilder, Response, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sqlx::PgPool;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::cache::TtlMap;
@@ -107,7 +109,7 @@ impl KcUser {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct KcGroup {
     pub id: Uuid,
     pub name: String,
@@ -152,9 +154,7 @@ impl Keycloak {
     /// and the master admin from the server config before that.
     pub async fn new(state: &AppState) -> Result<Self> {
         let pool = state.db()?.pool();
-        let realm = settings::get::<String>(pool, REALM_SETTING)
-            .await?
-            .unwrap_or_else(|| REALM.to_owned());
+        let realm = realm_name(pool).await?;
         match settings::get::<String>(pool, SECRET_SETTING).await? {
             Some(secret) => Self::service(state, realm, &secret).await,
             None => Self::master(state, realm).await,
@@ -435,6 +435,15 @@ impl Keycloak {
         join(&self.base, &["admin", "realms"], &realm, path)
     }
 
+    /// `<keycloak>/admin/realms`, where realms are created.
+    pub(crate) fn realms_url(&self) -> Result<Url> {
+        join(&self.base, &["admin", "realms"], &[], &[])
+    }
+
+    pub(crate) fn http(&self) -> &Client {
+        &self.http
+    }
+
     pub(crate) async fn send(
         &self,
         request: RequestBuilder,
@@ -459,6 +468,13 @@ impl Keycloak {
             .await
             .map_err(upstream)
     }
+}
+
+/// [`REALM`], or the realm named by [`REALM_SETTING`].
+pub(crate) async fn realm_name(pool: &PgPool) -> Result<String> {
+    Ok(settings::get::<String>(pool, REALM_SETTING)
+        .await?
+        .unwrap_or_else(|| REALM.to_owned()))
 }
 
 /// The Keycloak base URL from the server config, such as `http://127.0.0.1:8180/kc`.
