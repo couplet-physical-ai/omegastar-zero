@@ -1,0 +1,15 @@
+[package]
+name = "omz-mcp"
+version = "0.1.0"
+description = "Omegastar Zero MCP module"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+omz-core.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+# Pairing code
+
+While the server is in setup mode it prints a pairing code to its log, to the install TUI and on the `/install` page. The app and the CLI take that code to reach the server and trust its certificate.
+
+## Format
+
+A pairing code is the prefix `OMZ1-` followed by the unpadded base64url encoding of a JSON object:
+
+```json
+{"v":1,"h":["203.0.113.7","10.0.0.5"],"p":7443,"t":"<setup token>","f":"<certificate fingerprint>"}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `v` | number | Format version. Always `1` for codes that start with `OMZ1-`. |
+| `h` | array of strings | Addresses of the server, public ones first. Clients try them in order. |
+| `p` | number | HTTPS port, `7443` by default. |
+| `t` | string | The setup token: 32 random bytes, base64url without padding. |
+| `f` | string | SHA-256 of the DER bytes of the server's leaf certificate, as lowercase hex. |
+
+## Client behaviour
+
+1. Strip `OMZ1-`, decode the rest as base64url without padding and parse the JSON. Reject any other prefix or a `v` other than `1`.
+2. Connect to `https://<h[i]>:<p>` for each address in turn. Accept the TLS certificate only when the SHA-256 of its leaf DER equals `f`. Host names are not checked, since the certificate is self-signed.
+3. Send `Authorization: Setup <t>` on every setup request until setup completes.
+4. Store the working address, the fingerprint and the token in the [profile file](profile.md).
+
+The token stops working once setup completes. After that, clients authenticate with a session or an API key.

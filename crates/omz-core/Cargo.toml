@@ -1,0 +1,29 @@
+[package]
+name = "omz-core"
+version = "0.1.0"
+description = "Shared foundation for Omegastar Zero: config, state, database, errors, auth context and the module contract"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

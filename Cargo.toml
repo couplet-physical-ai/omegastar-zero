@@ -1,0 +1,108 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "app/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"          # no crate::a::B when B is imported
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+let_underscore_drop = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# no panics in real code
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+indexing_slicing = "warn"
+get_unwrap = "warn"
+string_slice = "warn"
+panic_in_result_fn = "warn"
+unwrap_in_result = "warn"
+exit = "warn"
+
+# no silencing / swallowing
+allow_attributes = "warn"                # must use #[expect], which fails once unneeded
+allow_attributes_without_reason = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"                # no `.ok();` to hide errors
+map_err_ignore = "warn"                  # no `.map_err(|_| ...)` dropping the cause
+wildcard_enum_match_arm = "warn"         # no `_ =>` hiding new variants
+
+# slop shapes
+redundant_clone = "warn"
+clone_on_ref_ptr = "warn"
+rc_buffer = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+absolute_paths = "warn"                  # no std::collections::HashMap::new() inline
+wildcard_imports = "warn"
+string_add = "warn"
+as_conversions = "warn"
+tests_outside_test_module = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"                    # drop these two for CLI binaries
+print_stderr = "warn"
+
+# pedantic noise
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"             # set "warn" for published libraries
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+anyhow = "1.0.100"
+axum = "0.8.9"
+axum-server = { version = "0.8.0", default-features = false, features = ["tls-rustls-no-provider"] }
+base64 = "0.22.1"
+chrono = { version = "0.4.45", features = ["serde"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+hex = "0.4.3"
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
+rmcp = { version = "3.10.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+sha2 = "0.10.9"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros", "derive"] }
+tempfile = "3.27.0"
+thiserror = "2.0.17"
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "signal", "net", "fs", "time", "sync"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
+toml = "1.1.2"
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.6.11", features = ["fs", "trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter", "fmt"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+omz-core = { path = "crates/omz-core" }
+omz-platform = { path = "crates/omz-platform" }
+omz-identity = { path = "crates/omz-identity" }
+omz-people = { path = "crates/omz-people" }
+omz-connections = { path = "crates/omz-connections" }
+omz-vault = { path = "crates/omz-vault" }
+omz-chat = { path = "crates/omz-chat" }
+omz-docs = { path = "crates/omz-docs" }
+omz-setup = { path = "crates/omz-setup" }
+omz-mcp = { path = "crates/omz-mcp" }
+omz-server = { path = "crates/omz-server" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

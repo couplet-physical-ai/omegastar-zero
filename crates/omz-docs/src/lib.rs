@@ -1,0 +1,18 @@
+//! Docs: spaces of pages with revisions, comments, templates and search.
+
+use axum::Router;
+use omz_core::ModuleSpec;
+use sqlx::migrate::Migrator;
+
+/// Migrations of this crate, versions 8000 to 8999.
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+pub fn spec() -> ModuleSpec {
+    ModuleSpec {
+        id: "docs",
+        name: "Docs",
+        default_enabled: false,
+        migrator: Some(&MIGRATOR),
+        routes: |_state| Router::new(),
+    }
+}

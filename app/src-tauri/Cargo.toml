@@ -1,0 +1,20 @@
+[package]
+name = "omz-app"
+version = "0.1.0"
+description = "Omegastar Zero desktop and mobile app"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.7.3", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.4", features = [] }
+
+[dev-dependencies]
+mutants = "0.0.4"
+
+[lints]
+workspace = true

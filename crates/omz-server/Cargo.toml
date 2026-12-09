@@ -1,0 +1,41 @@
+[package]
+name = "omz-server"
+version = "0.1.0"
+description = "Omegastar Zero HTTP server: routes of every module, auth, the web app and TLS"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+axum-server.workspace = true
+hex.workspace = true
+omz-chat.workspace = true
+omz-connections.workspace = true
+omz-core.workspace = true
+omz-docs.workspace = true
+omz-identity.workspace = true
+omz-mcp.workspace = true
+omz-people.workspace = true
+omz-platform.workspace = true
+omz-setup.workspace = true
+omz-vault.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

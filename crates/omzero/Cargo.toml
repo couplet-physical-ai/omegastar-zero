@@ -1,0 +1,79 @@
+[package]
+name = "omzero"
+version = "0.1.0"
+description = "The omzero command: the Omegastar Zero daemon, installer and client"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+omz-core.workspace = true
+omz-server.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+# The workspace lints, minus print_stdout and print_stderr: printing is this command's job.
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"          # no crate::a::B when B is imported
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+let_underscore_drop = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# no panics in real code
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+indexing_slicing = "warn"
+get_unwrap = "warn"
+string_slice = "warn"
+panic_in_result_fn = "warn"
+unwrap_in_result = "warn"
+exit = "warn"
+
+# no silencing / swallowing
+allow_attributes = "warn"                # must use #[expect], which fails once unneeded
+allow_attributes_without_reason = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"                # no `.ok();` to hide errors
+map_err_ignore = "warn"                  # no `.map_err(|_| ...)` dropping the cause
+wildcard_enum_match_arm = "warn"         # no `_ =>` hiding new variants
+
+# slop shapes
+redundant_clone = "warn"
+clone_on_ref_ptr = "warn"
+rc_buffer = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+absolute_paths = "warn"                  # no std::collections::HashMap::new() inline
+wildcard_imports = "warn"
+string_add = "warn"
+as_conversions = "warn"
+tests_outside_test_module = "warn"
+dbg_macro = "warn"
+
+# pedantic noise
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"             # set "warn" for published libraries
+missing_panics_doc = "allow"

@@ -1,0 +1,29 @@
+import type { ComponentType, LazyExoticComponent } from "react";
+
+export interface ModuleEntry {
+  /** Server module id, also the prefix of its permissions. */
+  id: string;
+  name: string;
+  /** Route prefix in the app. */
+  path: string;
+  /** The module's page, as `lazy(() => import("./<id>"))`; modules without one show a placeholder. */
+  page?: LazyExoticComponent<ComponentType>;
+}
+
+/** Built-in module pages in nav order. Add a module with one line here. */
+export const modules: readonly ModuleEntry[] = [
+  { id: "people", name: "People", path: "/people" },
+  { id: "connections", name: "Connections", path: "/connections" },
+  { id: "access", name: "Access", path: "/access" },
+  { id: "passwords", name: "Passwords", path: "/passwords" },
+  { id: "chat", name: "Chat", path: "/chat" },
+  { id: "docs", name: "Docs", path: "/docs" },
+];
+
+/** The module whose route prefix owns `path`, matching whole path segments only. */
+export function moduleForPath(
+  path: string,
+  entries: readonly ModuleEntry[] = modules,
+): ModuleEntry | undefined {
+  return entries.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
+}
