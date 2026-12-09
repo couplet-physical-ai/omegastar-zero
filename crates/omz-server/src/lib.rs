@@ -57,12 +57,14 @@ pub async fn boot(config: Config) -> Result<AppState, ServeError> {
     Ok(state)
 }
 
-/// All routes: health, the module registry, each module behind its enabled check, then the web app.
+/// All routes: health, the module registry, the API description, each module behind its enabled
+/// check, MCP, then the web app.
 pub fn router(state: AppState) -> Router {
     let mut app = Router::new()
         .route("/healthz", get(api::healthz))
         .route("/api/modules", get(api::list_modules))
         .route("/api/modules/{id}", patch(api::set_module))
+        .route("/api/openapi.json", get(api::openapi))
         .with_state(state.clone());
     for module in state.modules() {
         let routes = (module.spec().routes)(state.clone());
@@ -72,6 +74,13 @@ pub fn router(state: AppState) -> Router {
         }
     }
     app = app.route("/api/{*rest}", any(api::no_route));
+    if state.module(omz_mcp::ID).is_some() {
+        let inner = app
+            .clone()
+            .layer(from_fn_with_state(state.clone(), authenticate));
+        let gate = from_fn_with_state((state.clone(), omz_mcp::ID), enabled_gate);
+        app = app.merge(omz_mcp::routes(state.clone(), inner).route_layer(gate));
+    }
     app = match &state.config().web_dir {
         Some(dir) => app.fallback_service(web_app(dir)),
         None => app.fallback(api::no_route),

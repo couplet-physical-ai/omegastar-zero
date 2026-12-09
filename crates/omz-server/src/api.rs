@@ -4,6 +4,7 @@ use omz_core::actor::ADMIN;
 use omz_core::module::{self, Module};
 use omz_core::{Actor, AppState, Error, Mode, Page, Result};
 use serde::{Deserialize, Serialize};
+use utoipa::openapi::OpenApi;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Health {
@@ -61,6 +62,10 @@ pub(crate) async fn set_module(
         .module(&id)
         .ok_or(Error::NotFound { what: "module" })?;
     Ok(Json(ModuleView::from(module)))
+}
+
+pub(crate) async fn openapi(State(state): State<AppState>) -> Json<OpenApi> {
+    Json(omz_mcp::openapi(&state))
 }
 
 pub(crate) async fn no_route() -> Error {

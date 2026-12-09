@@ -1,16 +1,25 @@
 [package]
 name = "omz-mcp"
 version = "0.1.0"
-description = "Omegastar Zero MCP module"
+description = "Omegastar Zero MCP module: every API operation as an MCP tool"
 license = "Apache-2.0"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-utoipa.workspace = true
 axum.workspace = true
 omz-core.workspace = true
+rmcp.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tower.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+tokio.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
