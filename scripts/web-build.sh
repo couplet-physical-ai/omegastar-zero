@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the web app into dist/web/ (and the install page into dist/web/install/ when
-# packages/install-tui provides scripts/build-web.sh), then packs dist/omegastar-zero-web.tar.gz.
+# Builds the web app into dist/web/ and packs it as dist/omegastar-zero-web.tar.gz.
+# When packages/install-tui/scripts/build-web.sh exists, the install page goes into dist/web/install/.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$PWD"
