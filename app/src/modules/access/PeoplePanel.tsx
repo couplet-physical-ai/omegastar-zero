@@ -258,7 +258,7 @@ function EffectiveAccess({ userRoles, roles }: { userRoles: UserRoleSummary | nu
       <div className="access-subsection-head">
         <div>
           <h3 id="access-effective-title">Effective access</h3>
-          <p>Permissions are combined across assigned roles.</p>
+          <p>Permissions are combined across assigned roles and the roles of the person’s groups.</p>
         </div>
         <Badge>{permissions.length} permissions</Badge>
       </div>
@@ -270,7 +270,7 @@ function EffectiveAccess({ userRoles, roles }: { userRoles: UserRoleSummary | nu
               <tr key={permission.id}>
                 <th scope="row">{capitalize(permission.module)}</th>
                 <td>{capitalize(permission.level)}</td>
-                <td>{permission.sources.length ? permission.sources.join(", ") : "Not attributed"}</td>
+                <td>{permission.sources.length ? permission.sources.join(", ") : "A group the person is in"}</td>
               </tr>
             ))}
           </tbody>
