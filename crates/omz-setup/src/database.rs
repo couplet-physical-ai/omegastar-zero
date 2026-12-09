@@ -293,8 +293,8 @@ mod tests {
             return;
         };
         let id = Uuid::now_v7().simple().to_string();
-        let database = format!("omz_t_{id}");
-        let role = format!("omz_r_{id}");
+        let database = format!("omz_setup_t_{id}");
+        let role = format!("omz_setup_r_{id}");
         for statement in [
             format!("CREATE DATABASE {database}"),
             format!("CREATE ROLE {role} LOGIN PASSWORD 'pw'"),

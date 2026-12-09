@@ -1,12 +1,18 @@
 //! A setup in a temporary directory, without the driver, for tests.
 
+use std::env;
 use std::net::IpAddr;
+use std::str::FromStr;
 
 use omz_core::auth::setup_authenticator;
 use omz_core::config::Secret;
-use omz_core::{AppState, Config};
+use omz_core::{AppState, Config, Db};
+use sqlx::postgres::{PgConnectOptions, PgPool};
+use sqlx::{AssertSqlSafe, ConnectOptions};
 use tempfile::TempDir;
+use uuid::Uuid;
 
+use crate::database::{Dsn, prepare};
 use crate::machine::{Parts, Saved, Setup};
 use crate::state::{Status, Step, StepId};
 use crate::tls;
@@ -68,4 +74,35 @@ pub(crate) fn fixture(done: &[StepId]) -> Fixture {
     };
     let config = config(&dir);
     fixture_with(saved, config, dir)
+}
+
+/// A new empty database on the test server with the setup schemas, or `None` without `OMZ_TEST_DATABASE_URL`.
+pub(crate) async fn database() -> Option<Dsn> {
+    let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
+        eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
+        return None;
+    };
+    let admin = PgPool::connect(&base).await.unwrap();
+    let name = format!("omz_setup_t_{}", Uuid::now_v7().simple());
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let mut url = PgConnectOptions::from_str(&base).unwrap().to_url_lossy();
+    url.set_path(&name);
+    let dsn = Dsn::parse(url.as_str()).unwrap();
+    prepare(&dsn).await.unwrap();
+    Some(dsn)
+}
+
+/// [`fixture`] with a migrated database attached, or `None` without `OMZ_TEST_DATABASE_URL`.
+pub(crate) async fn fixture_with_db(done: &[StepId]) -> Option<(Fixture, Dsn)> {
+    let dsn = database().await?;
+    let fx = fixture(done);
+    fx.setup
+        .app()
+        .attach_db(Db::connect(&dsn.url).await.unwrap())
+        .await
+        .unwrap();
+    Some((fx, dsn))
 }

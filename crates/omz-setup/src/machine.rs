@@ -403,3 +403,301 @@ pub(crate) async fn load(app: &AppState) -> Saved {
     };
     saved.unwrap_or_default().normalized(database)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use omz_core::Mode;
+    use omz_core::config::Secret;
+    use omz_core::settings;
+
+    use super::{Database, STATE_KEY, Saved, Start, load};
+    use crate::SetupError;
+    use crate::database::Dsn;
+    use crate::pairing;
+    use crate::state::{Status, Step, StepId};
+    use crate::testing::{CODE, config, fixture, fixture_with, fixture_with_db, steps};
+
+    fn with(id: StepId, status: Status) -> Step {
+        Step {
+            status,
+            label: "old label".into(),
+            ..Step::new(id)
+        }
+    }
+
+    #[test]
+    fn restarts_rerun_interrupted_and_failed_background_steps() {
+        let mut saved = Saved {
+            steps: vec![
+                with(StepId::Admin, Status::Failed),
+                with(StepId::Images, Status::Running),
+                with(StepId::Database, Status::Done),
+                with(StepId::Sso, Status::Failed),
+                with(StepId::Keycloak, Status::Done),
+            ],
+            domain: Some("work.example.com".into()),
+        };
+        for id in [
+            StepId::Vaultwarden,
+            StepId::Zulip,
+            StepId::Identity,
+            StepId::Passwords,
+            StepId::Chat,
+            StepId::Domain,
+        ] {
+            saved.steps.push(with(id, Status::Failed));
+        }
+        let normal = saved.clone().normalized(Database::Attached);
+        let ids: Vec<StepId> = normal.steps.iter().map(|step| step.id).collect();
+        assert_eq!(ids, StepId::ALL);
+        assert!(
+            normal
+                .steps
+                .iter()
+                .all(|step| step.label == step.id.label())
+        );
+        let status: Vec<Status> = normal.steps.iter().map(|step| step.status).collect();
+        let expected = [
+            Status::Pending,
+            Status::Done,
+            Status::Done,
+            Status::Pending,
+            Status::Pending,
+            Status::Pending,
+            Status::Pending,
+            Status::Pending,
+            Status::Pending,
+            Status::Failed,
+            Status::Failed,
+        ];
+        assert_eq!(status, expected);
+        assert_eq!(normal.domain.as_deref(), Some("work.example.com"));
+
+        let lost = saved.normalized(Database::Missing);
+        assert_eq!(lost.steps[1].status, Status::Pending);
+        assert_eq!(lost.steps[2].status, Status::Done);
+        assert_eq!(
+            Saved::default().normalized(Database::Missing).steps.len(),
+            StepId::ALL.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn steps_begin_only_from_the_allowed_statuses() {
+        let fx = fixture(&[StepId::Images]);
+        let setup = &fx.setup;
+        assert!(!setup.begin(StepId::Images, Start::PendingOrFailed));
+        setup.progress(StepId::Database, 7, "old");
+        assert!(setup.begin(StepId::Database, Start::Pending));
+        let step = setup.state().step(StepId::Database).cloned().unwrap();
+        assert_eq!(
+            (step.status, step.progress, step.detail.as_str()),
+            (Status::Running, 0, "")
+        );
+        assert!(!setup.begin(StepId::Database, Start::PendingOrFailed));
+
+        setup
+            .settle(StepId::Database, Err(&SetupError::NotRoot))
+            .await;
+        assert!(!setup.begin(StepId::Database, Start::Pending));
+        assert!(setup.begin(StepId::Database, Start::PendingOrFailed));
+    }
+
+    #[tokio::test]
+    async fn progress_and_outcomes_are_published_and_saved() {
+        let fx = fixture(&[]);
+        let setup = &fx.setup;
+        let mut changes = setup.subscribe();
+        setup.progress(StepId::Images, 250, "redis 1 of 2 MB");
+        assert!(changes.has_changed().unwrap());
+        let step = changes
+            .borrow_and_update()
+            .step(StepId::Images)
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            (step.progress, step.detail.as_str()),
+            (100, "redis 1 of 2 MB")
+        );
+        setup.progress(StepId::Images, 100, "redis 1 of 2 MB");
+        assert!(!changes.has_changed().unwrap());
+
+        setup.settle(StepId::Images, Ok("2 images")).await;
+        let step = setup.state().step(StepId::Images).cloned().unwrap();
+        assert_eq!(
+            (step.status, step.progress, step.detail.as_str()),
+            (Status::Done, 100, "2 images")
+        );
+        setup
+            .settle(StepId::Database, Err(&SetupError::NotRoot))
+            .await;
+        let failed = setup.state().step(StepId::Database).cloned().unwrap();
+        assert_eq!(failed.status, Status::Failed);
+        assert_eq!(failed.detail, SetupError::NotRoot.chain());
+
+        let file: Saved =
+            serde_json::from_str(&fs::read_to_string(fx.dir.path().join("setup.json")).unwrap())
+                .unwrap();
+        assert_eq!(file.steps, setup.state().steps);
+        assert_eq!(setup.state().pairing_code, None);
+        assert_eq!(setup.state_with_code().pairing_code.as_deref(), Some(CODE));
+    }
+
+    #[tokio::test]
+    async fn only_failed_steps_reset() {
+        let fx = fixture(&[StepId::Images]);
+        assert!(!fx.setup.reset(StepId::Images));
+        assert!(!fx.setup.reset(StepId::Database));
+        fx.setup
+            .settle(StepId::Database, Err(&SetupError::NotRoot))
+            .await;
+        assert!(fx.setup.reset(StepId::Database));
+        assert_eq!(fx.setup.state().status(StepId::Database), Status::Pending);
+    }
+
+    #[tokio::test]
+    async fn a_chosen_domain_reopens_its_step_and_moves_the_public_urls() {
+        let fx = fixture(&[StepId::Domain]);
+        let setup = &fx.setup;
+        assert_eq!(setup.public().host, "203.0.113.7:7443");
+        setup.choose_domain("work.example.com".into()).await;
+        assert_eq!(setup.chosen_domain().as_deref(), Some("work.example.com"));
+        let step = setup.state().step(StepId::Domain).cloned().unwrap();
+        assert_eq!((step.status, step.detail.as_str()), (Status::Pending, ""));
+        assert_eq!(setup.public().host, "203.0.113.7:7443");
+        let mut domain = setup.domain();
+        setup.announce_domain("work.example.com");
+        assert_eq!(
+            domain.borrow_and_update().as_deref(),
+            Some("work.example.com")
+        );
+        assert_eq!(setup.public().host, "work.example.com");
+        let file = fs::read_to_string(fx.dir.path().join("setup.json")).unwrap();
+        assert!(file.contains("work.example.com"), "{file}");
+    }
+
+    #[test]
+    fn the_saved_or_configured_domain_is_used_from_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut configured = config(&dir);
+        configured.domain = Some("config.example.com".into());
+        let saved = Saved {
+            steps: steps(&[]),
+            domain: None,
+        };
+        let fx = fixture_with(saved, configured.clone(), dir);
+        assert_eq!(fx.setup.public().host, "config.example.com");
+
+        let dir = tempfile::tempdir().unwrap();
+        let saved = Saved {
+            steps: steps(&[]),
+            domain: Some("saved.example.com".into()),
+        };
+        let fx = fixture_with(saved, configured, dir);
+        assert_eq!(fx.setup.public().host, "saved.example.com");
+    }
+
+    #[test]
+    fn service_settings_need_the_database_and_the_admin_secrets() {
+        let fx = fixture(&[]);
+        let missing = fx.setup.service_env().unwrap_err();
+        assert!(
+            missing.chain().contains("the database"),
+            "{}",
+            missing.chain()
+        );
+        fx.setup
+            .set_dsn(Dsn::parse("postgres://u:p@db.example.com/omz").unwrap());
+        let env = fx.setup.service_env().unwrap();
+        assert_eq!(env.keycloak_admin.expose(), "kcpw");
+        assert_eq!(env.vault_token.expose(), "vwtoken");
+        assert_eq!(env.dsn.url, "postgres://u:p@db.example.com/omz");
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut configured = config(&dir);
+        configured.database_url = Some(Secret::new("postgres://u:p@db.example.com/omz"));
+        configured.vault.admin_password = None;
+        let fx = fixture_with(
+            Saved {
+                steps: steps(&[]),
+                domain: None,
+            },
+            configured.clone(),
+            dir,
+        );
+        let missing = fx.setup.service_env().unwrap_err();
+        assert!(
+            missing.chain().contains("vault.admin_password"),
+            "{}",
+            missing.chain()
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        configured.vault.admin_password = Some(Secret::new("v"));
+        configured.keycloak.admin_password = None;
+        configured.data_dir = dir.path().to_owned();
+        let fx = fixture_with(
+            Saved {
+                steps: steps(&[]),
+                domain: None,
+            },
+            configured,
+            dir,
+        );
+        let missing = fx.setup.service_env().unwrap_err();
+        assert!(
+            missing.chain().contains("keycloak.admin_password"),
+            "{}",
+            missing.chain()
+        );
+    }
+
+    #[tokio::test]
+    async fn state_loads_from_the_file_before_the_database() {
+        let fx = fixture(&[]);
+        assert_eq!(load(fx.setup.app()).await.steps, steps(&[]));
+        fx.setup.settle(StepId::Images, Ok("done")).await;
+        fx.setup.settle(StepId::Database, Ok("done")).await;
+        let loaded = load(fx.setup.app()).await;
+        assert_eq!(loaded.steps[0].status, Status::Done);
+        assert_eq!(
+            loaded.steps[1].status,
+            Status::Pending,
+            "no database attached"
+        );
+        fs::write(fx.dir.path().join("setup.json"), "garbage").unwrap();
+        assert_eq!(load(fx.setup.app()).await.steps, steps(&[]));
+    }
+
+    #[tokio::test]
+    async fn with_a_database_the_state_lives_in_settings_and_completion_ends_setup() {
+        let Some((fx, _dsn)) = fixture_with_db(&[StepId::Images]).await else {
+            return;
+        };
+        let setup = &fx.setup;
+        setup.settle(StepId::Database, Ok("PostgreSQL")).await;
+        let pool = setup.app().db().unwrap().pool();
+        let stored: Saved = settings::get(pool, STATE_KEY).await.unwrap().unwrap();
+        assert_eq!(stored.steps[1].status, Status::Done);
+        fs::remove_file(fx.dir.path().join("setup.json")).unwrap();
+        assert_eq!(load(setup.app()).await.steps[1].status, Status::Done);
+
+        let code = pairing::path(fx.dir.path());
+        fs::write(&code, "OMZ1-x").unwrap();
+        assert_eq!(setup.app().mode(), Mode::Setup);
+        setup.complete().await.unwrap();
+        assert_eq!(setup.app().mode(), Mode::Ready);
+        assert!(!code.exists());
+        let complete: Option<bool> = settings::get(pool, settings::SETUP_COMPLETE).await.unwrap();
+        assert_eq!(complete, Some(true));
+    }
+
+    #[tokio::test]
+    async fn completion_needs_the_database() {
+        let fx = fixture(&[]);
+        assert!(fx.setup.complete().await.is_err());
+        assert_eq!(fx.setup.app().mode(), Mode::Setup);
+    }
+}
