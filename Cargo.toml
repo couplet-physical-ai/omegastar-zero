@@ -101,6 +101,7 @@ omz-chat = { path = "crates/omz-chat" }
 omz-docs = { path = "crates/omz-docs" }
 omz-setup = { path = "crates/omz-setup" }
 omz-mcp = { path = "crates/omz-mcp" }
+omz-profile = { path = "crates/omz-profile" }
 omz-server = { path = "crates/omz-server" }
 
 [profile.dev]

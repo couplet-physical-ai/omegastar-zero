@@ -1,0 +1,29 @@
+[package]
+name = "omz-profile"
+version = "0.1.0"
+description = "Omegastar Zero client side: the profile file, pairing codes and certificate-pinned HTTPS"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+axum-server.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
