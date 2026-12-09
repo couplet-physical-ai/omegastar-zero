@@ -81,7 +81,7 @@ function Content({ entries }: { entries: ModuleEntry[] }) {
   const entry = moduleForPath(path, entries);
   if (entry) return <ModulePage entry={entry} />;
   const off = moduleForPath(path, registry);
-  if (off && modules && visibleTo(off.id, isAdmin ? "admin" : "member")) return <DisabledModule entry={off} />;
+  if (off && modules && visibleTo(off, isAdmin ? "admin" : "member")) return <DisabledModule entry={off} />;
   if (path === "/") return <Loading />;
   return <NotFound />;
 }

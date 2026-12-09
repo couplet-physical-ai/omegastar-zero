@@ -9,6 +9,10 @@ export interface ModuleEntry {
   path: string;
   /** The module's page, as `lazy(() => import("./<id>"))`; modules without one show a placeholder. */
   page?: LazyExoticComponent<ComponentType>;
+  /** Shown only to people with the `admin` role. */
+  admin?: boolean;
+  /** The server module whose enabled state gates this page; defaults to `id`. */
+  server?: string;
 }
 
 /** Built-in module pages in nav order. Add a module with one line here. */
@@ -19,7 +23,7 @@ export const modules: readonly ModuleEntry[] = [
   { id: "passwords", name: "Passwords", path: "/passwords", page: lazy(() => import("./passwords")) },
   { id: "chat", name: "Chat", path: "/chat", page: lazy(() => import("./chat")) },
   { id: "docs", name: "Docs", path: "/docs" },
-  { id: "builder", name: "Builder", path: "/builder", page: lazy(() => import("./builder")) },
+  { id: "builder", name: "Builder", path: "/builder", admin: true, server: "platform", page: lazy(() => import("./builder")) },
 ];
 
 /** The module whose route prefix owns `path`, matching whole path segments only. */

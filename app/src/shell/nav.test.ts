@@ -6,7 +6,7 @@ const registry = [
   { id: "people", name: "People", path: "/people" },
   { id: "chat", name: "Chat", path: "/chat" },
   { id: "docs", name: "Docs", path: "/docs" },
-  { id: "builder", name: "Builder", path: "/builder" },
+  { id: "builder", name: "Builder", path: "/builder", admin: true, server: "platform" },
 ];
 
 const ids = (entries: { id: string }[]) => entries.map((entry) => entry.id);
@@ -48,8 +48,7 @@ describe("Builder", () => {
   it("never shows for members", () => {
     expect(ids(navEntries(registry, server(true), "member"))).toEqual(["people"]);
     expect(ids(navEntries(registry, null, "member"))).toEqual(["people", "chat", "docs"]);
-    expect(visibleTo("builder", "member")).toBe(false);
-    expect(visibleTo("chat", "member")).toBe(true);
+    expect(registry.filter((entry) => visibleTo(entry, "member")).map((entry) => entry.id)).toEqual(["people", "chat", "docs"]);
   });
 });
 

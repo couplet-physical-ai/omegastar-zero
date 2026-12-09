@@ -25,16 +25,10 @@ const ICONS: Record<string, IconName> = {
 
 export const moduleIcon = (id: string): IconName => ICONS[id] ?? "box";
 
-/** App pages that sit on another server module rather than one of their own id. */
-const BACKED_BY: Readonly<Record<string, string>> = { builder: "platform" };
-
-/** App pages only admins see. */
-export const ADMIN_ONLY: ReadonlySet<string> = new Set(["builder"]);
-
 export type Viewer = "admin" | "member";
 
-/** Whether `viewer` may open the registry entry with this id at all, enabled or not. */
-export const visibleTo = (id: string, viewer: Viewer): boolean => viewer === "admin" || !ADMIN_ONLY.has(id);
+/** Whether `viewer` may open the registry entry at all, enabled or not. */
+export const visibleTo = (entry: ModuleEntry, viewer: Viewer): boolean => viewer === "admin" || !entry.admin;
 
 /**
  * The sidebar: registry entries in their order, then server modules the registry does not know
@@ -46,10 +40,10 @@ export function navEntries(
   server: readonly ServerModule[] | null,
   viewer: Viewer,
 ): ModuleEntry[] {
-  const visible = registry.filter((entry) => visibleTo(entry.id, viewer));
+  const visible = registry.filter((entry) => visibleTo(entry, viewer));
   if (!server) return visible;
   const byId = new Map(server.map((module) => [module.id, module]));
-  const known = visible.filter((entry) => byId.get(BACKED_BY[entry.id] ?? entry.id)?.enabled ?? false);
+  const known = visible.filter((entry) => byId.get(entry.server ?? entry.id)?.enabled ?? false);
   const extra = server
     .filter((module) => module.enabled && !SYSTEM_MODULES.has(module.id))
     .filter((module) => !registry.some((entry) => entry.id === module.id))
