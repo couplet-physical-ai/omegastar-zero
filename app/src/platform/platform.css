@@ -1,0 +1,122 @@
+.pf-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-6);
+  max-width: 1200px;
+}
+.pf-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.pf-section + .pf-section {
+  padding-top: var(--s-4);
+  border-top: var(--hair) solid var(--hairline);
+}
+.pf-section__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+.pf-text {
+  margin: 0;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+.pf-muted {
+  color: var(--muted);
+}
+.pf-small {
+  font-size: var(--fs-sm);
+}
+.pf-mono,
+.pf-mono textarea {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+.pf-error {
+  margin: 0;
+  color: var(--error);
+}
+.pf-loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-8);
+}
+.pf-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-width: 560px;
+}
+.pf-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  padding-top: var(--s-2);
+}
+.pf-records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.pf-records .ui-toolbar {
+  flex-wrap: wrap;
+}
+.pf-filter-input {
+  width: 160px;
+}
+.pf-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pf-sort__glyph {
+  display: inline-block;
+  width: 10px;
+  color: var(--muted);
+}
+.pf-cell {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.pf-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+.pf-pager .pf-muted {
+  margin-right: auto;
+  font-size: var(--fs-sm);
+}
+.pf-detail {
+  display: grid;
+  margin: 0;
+}
+.pf-detail__row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  border-bottom: var(--hair) solid var(--hairline);
+}
+.pf-detail dt {
+  color: var(--muted);
+}
+.pf-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

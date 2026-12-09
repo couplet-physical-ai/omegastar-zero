@@ -5,6 +5,7 @@
     "": {
       "name": "omegastar-zero-app",
       "dependencies": {
+        "@module-federation/runtime": "^2.9.7",
         "@tauri-apps/api": "^2.13.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -27,6 +28,14 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@module-federation/error-codes": ["@module-federation/error-codes@2.9.7", "", {}, "sha512-QCJzoKmS88GW18hEhNDwpAy07LIZ9QJsBJ2l+Pjv/ly/eIXofOTPO0nEFl839VUM66Hbk0JXmH42/qS1/Ll5DA=="],
+
+    "@module-federation/runtime": ["@module-federation/runtime@2.9.7", "", { "dependencies": { "@module-federation/error-codes": "2.9.7", "@module-federation/runtime-core": "2.9.7", "@module-federation/sdk": "2.9.7" } }, "sha512-o88m1WnpX77Cw496EssBoi9kW9tUjc5JKaBE1w2TDgluCjmvktP+ZgUMuQZycLj8n6KxuKtCAzlmIkcSa7Z6jg=="],
+
+    "@module-federation/runtime-core": ["@module-federation/runtime-core@2.9.7", "", { "dependencies": { "@module-federation/error-codes": "2.9.7", "@module-federation/sdk": "2.9.7" } }, "sha512-TlJmEnxrCOHXjdzGT8DSeTEyqhua0itFpB/R/mol73uTthFGhcwcS+V2TIs+x8LU1X1DJfGfWmcRcf3Xee3HMA=="],
+
+    "@module-federation/sdk": ["@module-federation/sdk@2.9.7", "", {}, "sha512-Geygwct9L/j2Q9lCeMA52wLDorE2VlWL6mOZ1SQ7wvcfi8Q6Hl8+QU/oiGB0qvMkGnW4iHtKoYLvl8lrQRIbew=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.161.0", "", {}, "sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg=="],
 
