@@ -554,7 +554,7 @@ pub fn guess_type(filename: &str) -> &'static str {
 
 /// The `Content-Type` with its boundary and the body of a `multipart/form-data` request.
 pub fn multipart(parts: &[Part]) -> (String, Vec<u8>) {
-    let boundary = (0..u32::MAX)
+    let boundary = (0..1024)
         .map(|n| format!("omz-form-{n}"))
         .find(|b| {
             parts
@@ -652,12 +652,21 @@ mod tests {
                 "/api/v1/people/import": {
                     "post": {
                         "operationId": "people.import",
-                        "requestBody": {"content": {
+                        "requestBody": {"required": true, "content": {
                             "application/json": {"schema": {"type": "object"}},
                             "multipart/form-data": {"schema": {"type": "object", "properties": {
                                 "sheets": {"type": "array", "items": {"type": "string", "contentMediaType": "text/csv"}}
                             }}}
                         }}
+                    }
+                },
+                "/api/v1/people/{id}/card": {
+                    "post": {
+                        "operationId": "people.card_upload",
+                        "parameters": [{"name": "id", "in": "path", "schema": {"type": "string"}}],
+                        "requestBody": {"content": {"multipart/form-data": {"schema": {"type": "object", "properties": {
+                            "id": {"type": "string"}, "label": {"type": "string"}, "file": {"type": "string", "format": "binary"}
+                        }}}}}
                     }
                 }
             },
@@ -695,6 +704,7 @@ mod tests {
             .map(|o| (o.id, o.method, o.path))
             .collect();
         let expected = [
+            ("people.card_upload", "POST", "/api/v1/people/{id}/card"),
             ("people.get", "GET", "/api/v1/people/{id}"),
             ("people.import", "POST", "/api/v1/people/import"),
             ("people.list", "GET", "/api/v1/people"),
@@ -983,7 +993,13 @@ mod tests {
                 Vec::new(),
                 Ok(Some(Payload::Json(json!({"a": 1})))),
             ),
-            (json!({}), Vec::new(), Ok(None)),
+            (
+                json!({}),
+                Vec::new(),
+                Err(OpsError::Missing {
+                    name: "body".into(),
+                }),
+            ),
             (
                 json!({}),
                 vec![sheet.clone()],
@@ -1084,5 +1100,46 @@ mod tests {
              Content-Type: image/png\r\n\r\nomz-form-0\r\n--omz-form-1--\r\n"
         );
         assert_eq!(multipart(&[]).1, b"--omz-form-0--\r\n");
+    }
+
+    #[test]
+    fn text_fields_named_like_a_parameter_stay_parameters() {
+        let card = Part::file("file", "c.png", None, b"c".to_vec());
+        let request = op("people.card_upload")
+            .request(
+                &args(json!({"id": "7", "label": "Ann"})),
+                vec![card.clone()],
+            )
+            .unwrap();
+        assert_eq!(
+            request,
+            ApiRequest {
+                method: "POST".into(),
+                uri: "/api/v1/people/7/card".into(),
+                body: Some(Payload::Form(vec![Part::text("label", "Ann"), card])),
+            }
+        );
+        assert_eq!(
+            Value::Object(op("people.card_upload").input_schema())["properties"]["id"],
+            json!({"type": "string"})
+        );
+    }
+
+    #[test]
+    fn the_files_schema_names_the_expected_fields() {
+        let named = super::files_schema(&["file".into(), "cover".into()]);
+        assert_eq!(
+            named["description"],
+            "Files sent as multipart/form-data, at most 25 MiB in all. Fields: file, cover."
+        );
+        assert_eq!(
+            super::files_schema(&[])["description"],
+            "Files sent as multipart/form-data, at most 25 MiB in all."
+        );
+        assert_eq!(named["type"], "array");
+        assert_eq!(
+            named["items"]["required"],
+            json!(["field", "filename", "content_base64"])
+        );
     }
 }
