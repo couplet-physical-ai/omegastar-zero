@@ -1,27 +1,12 @@
+@import "./styles/tokens.css";
+
 :root {
-  color-scheme: light dark;
-  --bg: #f7f7f8;
-  --surface: #ffffff;
-  --text: #1b1d21;
-  --muted: #646a73;
-  --hairline: #e3e5e8;
-  --accent: #2f6fde;
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 1.45;
+  font-family: var(--font);
+  font-size: var(--fs);
+  line-height: var(--lh);
   color: var(--text);
   background: var(--bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #131416;
-    --surface: #1a1c1f;
-    --text: #e6e7e9;
-    --muted: #9298a1;
-    --hairline: #2a2d31;
-    --accent: #6d9cf0;
-  }
+  -webkit-font-smoothing: antialiased;
 }
 
 * {

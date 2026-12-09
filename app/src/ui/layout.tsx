@@ -1,0 +1,171 @@
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
+
+import { cx } from "./controls";
+
+export interface Column<T> {
+  key: string;
+  header: ReactNode;
+  render: (row: T) => ReactNode;
+  width?: number | string;
+  align?: "left" | "right";
+}
+
+export interface TableProps<T> {
+  columns: readonly Column<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  onRowClick?: (row: T) => void;
+  empty?: ReactNode;
+  /** Accessible name of the table. */
+  label?: string;
+}
+
+export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label }: TableProps<T>) {
+  if (rows.length === 0 && empty) return <>{empty}</>;
+  return (
+    <div className="ui-table-wrap">
+      <table className="ui-table" aria-label={label}>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th
+                key={column.key}
+                scope="col"
+                style={{ width: column.width }}
+                className={column.align === "right" ? "ui-align-right" : undefined}
+              >
+                {column.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={rowKey(row)}
+              className={onRowClick ? "ui-row--link" : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onKeyDown={
+                onRowClick
+                  ? (event) => {
+                      if (event.key === "Enter") onRowClick(row);
+                    }
+                  : undefined
+              }
+            >
+              {columns.map((column) => (
+                <td key={column.key} className={column.align === "right" ? "ui-align-right" : undefined}>
+                  {column.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function List({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <ul className="ui-list" aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
+export interface ListItemProps {
+  title: ReactNode;
+  meta?: ReactNode;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+}
+
+export function ListItem({ title, meta, leading, trailing }: ListItemProps) {
+  return (
+    <li className="ui-list-item">
+      {leading}
+      <div className="ui-list-item__main">
+        <div className="ui-list-item__title">{title}</div>
+        {meta ? <div className="ui-list-item__meta">{meta}</div> : null}
+      </div>
+      {trailing}
+    </li>
+  );
+}
+
+export interface Tab {
+  id: string;
+  label: ReactNode;
+}
+
+export interface TabsProps {
+  tabs: readonly Tab[];
+  value: string;
+  onChange: (id: string) => void;
+  label?: string;
+}
+
+/** A tab strip; arrow keys move between tabs. Render the active panel yourself below it. */
+export function Tabs({ tabs, value, onChange, label }: TabsProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const at = tabs.findIndex((tab) => tab.id === value);
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const next = tabs[(at + step + tabs.length) % tabs.length];
+    if (!next) return;
+    onChange(next.id);
+    ref.current?.querySelector<HTMLButtonElement>(`[data-tab="${CSS.escape(next.id)}"]`)?.focus();
+  };
+  return (
+    <div className="ui-tabs" role="tablist" aria-label={label} ref={ref} onKeyDown={onKeyDown}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          data-tab={tab.id}
+          className="ui-tab"
+          aria-selected={tab.id === value}
+          tabIndex={tab.id === value ? 0 : -1}
+          onClick={() => onChange(tab.id)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface PageHeaderProps {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+}
+
+export function PageHeader({ title, description, actions }: PageHeaderProps) {
+  return (
+    <header className="ui-page-header">
+      <div>
+        <h1 className="ui-page-header__title">{title}</h1>
+        {description ? <p className="ui-page-header__description">{description}</p> : null}
+      </div>
+      {actions ? <div className="ui-page-header__actions">{actions}</div> : null}
+    </header>
+  );
+}
+
+/** A row of controls above a list or table; put `<Toolbar.Spacer />` to push the rest right. */
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cx("ui-toolbar", className)} role="toolbar">
+      {children}
+    </div>
+  );
+}
+
+Toolbar.Spacer = function ToolbarSpacer() {
+  return <span className="ui-toolbar__spacer" />;
+};
