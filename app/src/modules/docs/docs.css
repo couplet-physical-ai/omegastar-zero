@@ -1046,3 +1046,23 @@
     flex-basis: calc(100% - 50px);
   }
 }
+
+.docs-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.docs-history-item .docs-author span,
+.docs-comment__meta .docs-author span {
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.docs-history-item .docs-history-item__current {
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 500;
+}

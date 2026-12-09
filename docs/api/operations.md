@@ -145,8 +145,8 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `docs.page_update` | PUT | `/api/v1/docs/pages/{id}` | Save a page with optimistic version checking |
 | `docs.recent_list` | GET | `/api/v1/docs/me/recent` | List recently viewed pages |
 | `docs.revision_restore` | POST | `/api/v1/docs/pages/{id}/revisions/{version}/restore` | Restore a saved page revision |
-| `docs.revisions_list` | GET | `/api/v1/docs/pages/{id}/revisions` | List previous saved versions of a page |
-| `docs.search` | GET | `/api/v1/docs/search` | Search visible pages by title and plain text |
+| `docs.revisions_list` | GET | `/api/v1/docs/pages/{id}/revisions` | List a page's versions, the current one first and marked current |
+| `docs.search` | GET | `/api/v1/docs/search` | Search visible pages by title and plain text, best match first |
 | `docs.space_access_update` | PUT | `/api/v1/docs/spaces/{key}/access` | Set a space's visibility and member lists |
 | `docs.space_create` | POST | `/api/v1/docs/spaces` | Create a Docs space |
 | `docs.space_update` | PATCH | `/api/v1/docs/spaces/{key}` | Update a space's name, description, or icon |

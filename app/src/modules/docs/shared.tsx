@@ -1,4 +1,6 @@
-import { Spinner } from "../../ui";
+import { api } from "../../api/client";
+import { Avatar, Spinner } from "../../ui";
+import type { PersonRef } from "./types";
 
 export function errorMessage(failure: unknown): string {
   return failure instanceof Error ? failure.message : "The request could not be completed.";
@@ -6,6 +8,15 @@ export function errorMessage(failure: unknown): string {
 
 export function LoadingState({ label = "Loading documents" }: { label?: string }) {
   return <div className="docs-loading"><Spinner label={label} /><span>{label}</span></div>;
+}
+
+export function authorName(person?: PersonRef | null): string {
+  return person?.name || person?.email || "Unknown person";
+}
+
+export function Author({ person, size = 20 }: { person?: PersonRef | null; size?: number }) {
+  const name = authorName(person);
+  return <span className="docs-author"><Avatar name={name} src={person ? api.url(`/api/v1/people/${encodeURIComponent(person.id)}/photo`) : null} size={size} /><span>{name}</span></span>;
 }
 
 export function formatDate(value: string): string {

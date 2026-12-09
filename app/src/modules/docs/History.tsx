@@ -3,7 +3,7 @@ import { useRouter } from "../../shell/router";
 import { Button, EmptyState } from "../../ui";
 import { docsApi } from "./api";
 import { compareContent } from "./content";
-import { errorMessage, formatDate, LoadingState } from "./shared";
+import { Author, errorMessage, formatDate, LoadingState } from "./shared";
 import type { Page, Revision } from "./types";
 
 export function History({ pageId }: { pageId: string }) {
@@ -20,7 +20,8 @@ export function History({ pageId }: { pageId: string }) {
   useEffect(() => {
     let active = true;
     Promise.all([docsApi.page(pageId), docsApi.revisions(pageId)]).then(([pageView, history]) => {
-      if (active) setLoaded({ pageId, page: pageView.page, revisions: history, selected: history[0]?.version ?? null, error: "" });
+      const first = history.find((entry) => !entry.current) ?? history[0];
+      if (active) setLoaded({ pageId, page: pageView.page, revisions: history, selected: first?.version ?? null, error: "" });
     }).catch((failure: unknown) => {
       if (active) setLoaded({ pageId, page: null, revisions: [], selected: null, error: errorMessage(failure) });
     });
@@ -51,13 +52,13 @@ export function History({ pageId }: { pageId: string }) {
       <div className="docs-history-layout">
         <aside className="docs-history-list" aria-label="Page revisions">
           {revisions.map((entry) => <button key={entry.version} type="button" className={`docs-history-item${entry.version === selected ? " is-active" : ""}`} onClick={() => setLoaded((current) => current?.pageId === pageId ? { ...current, selected: entry.version } : current)}>
-            <strong>Version {entry.version}</strong><span>{formatDate(entry.created_at)}</span><small>{entry.title}</small>
+            <strong>Version {entry.version}{entry.current && <span className="docs-history-item__current"> · Current</span>}</strong><span>{formatDate(entry.created_at)}</span><Author person={entry.author} size={18} /><small>{entry.title}</small>
           </button>)}
           {!revisions.length && <p className="docs-muted">No saved revisions yet.</p>}
         </aside>
         <section className="docs-history-preview">
           {revision ? <>
-            <div className="docs-history-preview__heading"><div><h2>Version {revision.version}</h2><p>{revision.title} · {formatDate(revision.created_at)}</p></div><Button variant="primary" busy={busy} onClick={() => void restore()}>Restore this version</Button></div>
+            <div className="docs-history-preview__heading"><div><h2>Version {revision.version}{revision.current ? " (current)" : ""}</h2><p>{revision.title} · {formatDate(revision.created_at)} · <Author person={revision.author} size={18} /></p></div>{!revision.current && <Button variant="primary" busy={busy} onClick={() => void restore()}>Restore this version</Button>}</div>
             <div className="docs-diff" aria-label="Revision comparison">
               <div className="docs-diff__column"><h3>Selected version</h3>{rows.map((row, index) => <p className={row.changed ? "is-changed" : ""} key={`old-${index}`}>{row.before || " "}</p>)}</div>
               <div className="docs-diff__column"><h3>Current version</h3>{rows.map((row, index) => <p className={row.changed ? "is-changed" : ""} key={`new-${index}`}>{row.after || " "}</p>)}</div>

@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use axum::http::StatusCode;
-use omz_core::{Actor, Error, Result};
+use omz_core::{Actor, Error, PersonRef, Result};
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -38,6 +40,24 @@ pub(crate) fn require_admin(actor: &Actor) -> Result<()> {
 
 pub(crate) fn person_id(actor: &Actor) -> Result<Uuid> {
     actor.person().ok_or(Error::Unauthorized)
+}
+
+/// Names of the given people from People, keyed by id; ids People does not know are left out.
+pub(crate) async fn people(
+    pool: &PgPool,
+    ids: impl IntoIterator<Item = Uuid>,
+) -> Result<HashMap<Uuid, PersonRef>> {
+    let ids = ids.into_iter().collect::<Vec<_>>();
+    let rows = sqlx::query_as::<_, (Uuid, String, String)>(
+        "SELECT id, email, name FROM omz.people WHERE id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, email, name)| (id, PersonRef { id, email, name }))
+        .collect())
 }
 
 pub(crate) async fn space_by_key(pool: &PgPool, key: &str, actor: &Actor) -> Result<Uuid> {

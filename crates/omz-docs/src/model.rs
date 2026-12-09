@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use omz_core::PersonRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::FromRow;
@@ -126,11 +127,23 @@ pub struct PageWrite {
     pub version: Option<i32>,
 }
 
+/// A person shown as an author: People's id, email and name. The photo is at `/api/v1/people/{id}/photo`.
+#[derive(Debug, Clone, ToSchema)]
+#[schema(as = PersonRef)]
+pub struct PersonRefSchema {
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PageView {
     pub page: Page,
     pub format: Format,
     pub markdown: Option<String>,
+    /// Who saved the current version, when People knows them.
+    #[schema(value_type = Option<PersonRefSchema>)]
+    pub last_editor: Option<PersonRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, IntoParams)]
@@ -145,6 +158,14 @@ pub struct SearchQuery {
     pub q: String,
     pub space: Option<String>,
     pub limit: Option<i64>,
+    /// Opaque `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SearchPage {
+    pub items: Vec<SearchHit>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -163,6 +184,12 @@ pub struct Revision {
     pub content: Value,
     pub author_id: Uuid,
     pub created_at: DateTime<Utc>,
+    /// True for the page's current version, listed first.
+    #[sqlx(default)]
+    pub current: bool,
+    #[sqlx(skip)]
+    #[schema(value_type = Option<PersonRefSchema>)]
+    pub author: Option<PersonRef>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, FromRow)]
@@ -174,6 +201,9 @@ pub struct Comment {
     pub author_id: Uuid,
     pub resolved: bool,
     pub created_at: DateTime<Utc>,
+    #[sqlx(skip)]
+    #[schema(value_type = Option<PersonRefSchema>)]
+    pub author: Option<PersonRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

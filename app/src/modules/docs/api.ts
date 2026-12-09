@@ -1,5 +1,5 @@
 import { api } from "../../api/client";
-import type { Attachment, Comment, DocContent, Page, PageDraft, PageView, RecentPage, Revision, SearchHit, Space, Template } from "./types";
+import type { Attachment, Comment, DocContent, Page, PageDraft, PageView, RecentPage, Revision, SearchPage, Space, Template } from "./types";
 
 const root = "/api/v1/docs";
 const idPath = (id: string) => encodeURIComponent(id);
@@ -30,7 +30,7 @@ export const docsApi = {
   favorites: () => api.get<RecentPage[]>(`${root}/me/favorites`),
   favorite: (id: string, enabled: boolean) =>
     enabled ? api.put<void>(`${root}/pages/${idPath(id)}/favorite`) : api.del<void>(`${root}/pages/${idPath(id)}/favorite`),
-  search: (q: string) => api.get<SearchHit[]>(`${root}/search`, { q }),
+  search: (q: string, cursor?: string) => api.get<SearchPage>(`${root}/search`, cursor ? { q, cursor } : { q }),
   revisions: (id: string) => api.get<Revision[]>(`${root}/pages/${idPath(id)}/revisions`),
   restoreRevision: (id: string, version: number) => api.post<Page>(`${root}/pages/${idPath(id)}/revisions/${version}/restore`),
   comments: (id: string) => api.get<Comment[]>(`${root}/pages/${idPath(id)}/comments`),

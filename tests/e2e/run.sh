@@ -362,9 +362,13 @@ PAGE_ID=$(jq -r '(.page // .).id // empty' <<<"$page")
 updated=$(omz e2e-admin api PUT "/api/v1/docs/pages/$PAGE_ID" --data "$(jq -n --arg r "$RUN" '{title: "Onboarding", format: "markdown", version: 1, content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general\n- Create an API key")}')")
 expect "edit the page" '.version == 2' "$(jq '.page // .' <<<"$updated")"
 expect "a stale edit is refused" 'tostring == "409"' "$(status_of "$ADMIN_KEY" PUT "/api/v1/docs/pages/$PAGE_ID" '{"title": "Onboarding", "format": "markdown", "version": 1, "content": "stale"}')"
-expect "the history keeps version 1" '[.items[] | .version] | index(1) != null' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
+expect "the history lists the current version first, then version 1" '.[0].current and .[0].version == 2 and (.[0].author.name | length > 0) and (.[1].current | not) and .[1].version == 1' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
 check "comment on the page" omz e2e-member api POST "/api/v1/docs/pages/$PAGE_ID/comments" --data '{"body": "Can we add the on-call rota?"}'
-expect "search finds the page" "[.items[] | select(.id == \"$PAGE_ID\")] | length == 1" "$(omz e2e-member docs search --q "$RUN")"
+expect "comments name their author" 'length > 0 and all(.[]; .author.name | length > 0)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/comments")"
+expect "search finds the page" "has(\"next_cursor\") and ([.items[] | select(.id == \"$PAGE_ID\")] | length == 1)" "$(omz e2e-member docs search --q "$RUN")"
+TRICKY=$'- Monday: planning\n- a: b: c\n- key:value\n- \\- \\[ \\] task: x\n\n\\# Heading: sub\n\n**bold**: text and http://x.y'
+tricky=$(omz e2e-admin api POST "/api/v1/docs/spaces/$SPACE/pages" --data "$(jq -n --arg c "$TRICKY" '{title: "Tricky text", format: "markdown", content: $c}')")
+expect "markdown with colons and markdown characters round-trips exactly" ".markdown == $(jq -n --arg c "$TRICKY" '$c')" "$(omz e2e-admin api GET "/api/v1/docs/pages/$(jq -r '.id' <<<"$tricky")?format=markdown")"
 expect "the member reads the page" "tostring | test(\"API key\")" "$(omz e2e-member api GET "/api/v1/docs/pages/$PAGE_ID")"
 
 # ---- builder: config APIs, layout, plugins ---------------------------------------------------------------

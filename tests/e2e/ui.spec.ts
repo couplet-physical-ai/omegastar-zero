@@ -437,6 +437,7 @@ test("docs: turn the module on, a space, pages written in the editor, history", 
   await page.getByRole("button", { name: "Done editing" }).click();
   await page.getByRole("button", { name: "History" }).click();
   await expect(page.getByText("Version 1").first()).toBeVisible();
+  await expect(page.getByLabel("Page revisions").getByRole("button").first()).toContainText("Current");
   await shot(page, "docs-history");
   await context.close();
 });

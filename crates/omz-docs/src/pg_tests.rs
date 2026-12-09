@@ -56,6 +56,10 @@ mod tests {
             run_migrations(&db, &[&omz_core::MIGRATOR, crate::spec().migrator.unwrap()])
                 .await
                 .unwrap();
+            sqlx::query("CREATE TABLE omz.people (id uuid PRIMARY KEY, email text NOT NULL, name text NOT NULL)")
+                .execute(db.pool())
+                .await
+                .unwrap();
             Some(Self {
                 admin,
                 name,
@@ -155,8 +159,7 @@ mod tests {
     }
 
     async fn search_count(router: &axum::Router, actor: &omz_core::Actor, query: &str) -> usize {
-        body(send(router, actor, "GET", query, Value::Null).await)
-            .await
+        body(send(router, actor, "GET", query, Value::Null).await).await["items"]
             .as_array()
             .unwrap()
             .len()
@@ -633,6 +636,14 @@ mod tests {
             "docs.search"
         );
         assert_eq!(
+            paths["/api/v1/docs/search"]["get"]["responses"]["200"]["content"]["application/json"]
+                ["schema"]["$ref"],
+            "#/components/schemas/SearchPage"
+        );
+        let schemas = &document["components"]["schemas"];
+        assert!(schemas["SearchPage"]["properties"]["next_cursor"].is_object());
+        assert!(schemas["PersonRef"]["properties"]["name"].is_object());
+        assert_eq!(
             paths["/api/v1/docs/pages/{id}"]["get"]["operationId"],
             "docs.page_get"
         );
@@ -935,8 +946,13 @@ mod tests {
             .await,
         )
         .await;
-        assert_eq!(revisions[0]["title"], "Root");
-        assert_eq!(revisions[0]["version"], 1);
+        assert_eq!(revisions.as_array().unwrap().len(), 2);
+        assert_eq!(revisions[0]["title"], "Root v2");
+        assert_eq!(revisions[0]["version"], 2);
+        assert_eq!(revisions[0]["current"], true);
+        assert_eq!(revisions[1]["title"], "Root");
+        assert_eq!(revisions[1]["version"], 1);
+        assert_eq!(revisions[1]["current"], false);
         let conflict = send(&router, &owner, "PUT", &path, json!({"title":"Lost update","parent_id":null,"version":1,"format":"markdown","content":"stale"})).await;
         assert_eq!(conflict.status(), StatusCode::CONFLICT);
         let conflict = body(conflict).await;
@@ -1021,6 +1037,126 @@ mod tests {
         );
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         assert_eq!(search_count(&router, &admin, search_uri).await, 1);
+        drop(router);
+        test_db.close().await;
+    }
+
+    async fn get(router: &axum::Router, actor: &omz_core::Actor, uri: &str) -> Value {
+        body(send(router, actor, "GET", uri, Value::Null).await).await
+    }
+
+    async fn seed_page(
+        router: &axum::Router,
+        actor: &omz_core::Actor,
+        space: &str,
+        titles: &[&str],
+    ) -> Vec<Uuid> {
+        let seed = SpaceSeed {
+            key: space,
+            visibility: "everyone",
+            members: Vec::new(),
+            groups: Vec::new(),
+        };
+        create_space(router, actor, seed).await;
+        let mut ids = Vec::new();
+        for title in titles {
+            let seed = PageSeed {
+                space,
+                title,
+                parent: None,
+                markdown: "on-call rota",
+            };
+            ids.push(id(&create_page(router, actor, seed).await));
+        }
+        ids
+    }
+
+    #[tokio::test]
+    async fn authors_come_with_name_from_people() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let (writer_id, stranger_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query("INSERT INTO omz.people (id, email, name) VALUES ($1, 'writer@example.org', 'Wren Writer')")
+            .bind(writer_id)
+            .execute(test_db.db.pool())
+            .await
+            .unwrap();
+        let writer = actor(writer_id, &["docs:read", "docs:write"]);
+        let stranger = actor(stranger_id, &["docs:read", "docs:write"]);
+        let page_id = seed_page(&router, &writer, "team", &["Plan"]).await[0];
+        let path = format!("/api/v1/docs/pages/{page_id}");
+        let save = json!({"title":"Plan","parent_id":null,"version":1,"format":"markdown","content":"second"});
+        assert_eq!(
+            request_status(&router, &stranger, "PUT", &path, save).await,
+            StatusCode::OK
+        );
+        let wren = json!({"id":writer_id,"email":"writer@example.org","name":"Wren Writer"});
+        assert_eq!(
+            get(&router, &writer, &path).await["last_editor"],
+            Value::Null
+        );
+        let revisions = get(&router, &writer, &format!("{path}/revisions")).await;
+        assert_eq!(revisions[0]["author"], Value::Null);
+        assert_eq!(revisions[1]["author"], wren);
+        let restore = format!("{path}/revisions/1/restore");
+        assert_eq!(
+            request_status(&router, &writer, "POST", &restore, Value::Null).await,
+            StatusCode::OK
+        );
+        assert_eq!(get(&router, &writer, &path).await["last_editor"], wren);
+        let comments = format!("{path}/comments");
+        let comment = json!({"anchor_text":null,"body":"Looks good"});
+        let created = body(send(&router, &writer, "POST", &comments, comment.clone()).await).await;
+        assert_eq!(created["author"], wren);
+        send(&router, &stranger, "POST", &comments, comment).await;
+        let listed = get(&router, &writer, &comments).await;
+        assert_eq!(listed[0]["author"], wren);
+        assert_eq!(listed[1]["author"], Value::Null);
+        drop(router);
+        test_db.close().await;
+    }
+
+    fn titles(page: &Value) -> Vec<String> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["title"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn search_pages_through_results_with_a_cursor() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let owner = actor(Uuid::now_v7(), &["docs:read", "docs:write"]);
+        seed_page(
+            &router,
+            &owner,
+            "wiki",
+            &["Rota one", "Rota two", "Rota three"],
+        )
+        .await;
+        let first = get(&router, &owner, "/api/v1/docs/search?q=rota&limit=2").await;
+        assert_eq!(titles(&first).len(), 2);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let next = format!("/api/v1/docs/search?q=rota&limit=2&cursor={cursor}");
+        let second = get(&router, &owner, &next).await;
+        assert_eq!(titles(&second).len(), 1);
+        assert_eq!(second["next_cursor"], Value::Null);
+        let mut seen = [titles(&first), titles(&second)].concat();
+        seen.sort();
+        assert_eq!(seen, ["Rota one", "Rota three", "Rota two"]);
+        let all = get(&router, &owner, "/api/v1/docs/search?q=rota").await;
+        assert_eq!(titles(&all).len(), 3);
+        assert_eq!(all["next_cursor"], Value::Null);
+        let bad = "/api/v1/docs/search?q=rota&cursor=***";
+        assert_eq!(
+            request_status(&router, &owner, "GET", bad, Value::Null).await,
+            StatusCode::BAD_REQUEST
+        );
         drop(router);
         test_db.close().await;
     }

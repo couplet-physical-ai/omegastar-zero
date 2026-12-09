@@ -6,6 +6,7 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
+use omz_core::page::{decode_cursor, encode_cursor};
 use omz_core::{Actor, AppState, Error, Result, audit};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -15,8 +16,9 @@ use uuid::Uuid;
 use crate::markdown;
 use crate::model::{
     Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite, ContentInput, Format,
-    MovePage, Page, PageQuery, PageView, PageWrite, RecentPage, Revision, SearchHit, SearchQuery,
-    Space, SpaceAccessWrite, SpaceDetailsWrite, SpaceWrite, Template, TemplateUse, TemplateWrite,
+    MovePage, Page, PageQuery, PageView, PageWrite, PersonRefSchema, RecentPage, Revision,
+    SearchHit, SearchPage, SearchQuery, Space, SpaceAccessWrite, SpaceDetailsWrite, SpaceWrite,
+    Template, TemplateUse, TemplateWrite,
 };
 use crate::store::{self, PageStatus};
 
@@ -83,7 +85,7 @@ pub(crate) fn routes(state: AppState) -> Router {
     ),
     components(schemas(
         Space, SpaceWrite, SpaceAccessWrite, SpaceDetailsWrite, Page, PageWrite, PageView, ContentInput, Format, MovePage,
-        Revision, Comment, CommentWrite, CommentResolve, SearchHit, RecentPage, Template,
+        Revision, Comment, CommentWrite, CommentResolve, SearchHit, SearchPage, PersonRefSchema, RecentPage, Template,
         TemplateWrite, TemplateUse, Attachment, AttachmentUploadForm
     )),
     tags((name = "docs", description = "Spaces, pages, revisions, comments, and search"))
@@ -295,10 +297,14 @@ async fn page_get(
     tx.commit().await?;
     let format = query.format.unwrap_or_default();
     let markdown_text = (format == Format::Markdown).then(|| markdown::to_markdown(&page.content));
+    let last_editor = store::people(pool, [page.updated_by])
+        .await?
+        .remove(&page.updated_by);
     Ok(Json(PageView {
         page,
         format,
         markdown: markdown_text,
+        last_editor,
     }))
 }
 
@@ -410,16 +416,32 @@ async fn page_move(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.revisions_list", tag = "docs", summary = "List previous saved versions of a page", params(("id" = Uuid, Path)), responses((status = 200, body = [Revision])))]
+#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.revisions_list", tag = "docs", summary = "List a page's versions, the current one first and marked current", params(("id" = Uuid, Path)), responses((status = 200, body = [Revision])))]
 async fn revisions(
     State(state): State<AppState>,
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<Revision>>> {
     store::require_read(&actor)?;
-    store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
-    let rows = sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_revisions WHERE page_id = $1 ORDER BY version DESC")
-        .bind(id).fetch_all(state.db()?.pool()).await?;
+    let pool = state.db()?.pool();
+    store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    let page = page_by_id(pool, id).await?;
+    let mut rows = vec![Revision {
+        page_id: page.id,
+        version: page.version,
+        title: page.title,
+        content: page.content,
+        author_id: page.updated_by,
+        created_at: page.updated_at,
+        current: true,
+        author: None,
+    }];
+    rows.extend(sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_revisions WHERE page_id = $1 AND version < $2 ORDER BY version DESC")
+        .bind(id).bind(page.version).fetch_all(pool).await?);
+    let people = store::people(pool, rows.iter().map(|row| row.author_id)).await?;
+    for row in &mut rows {
+        row.author = people.get(&row.author_id).cloned();
+    }
     Ok(Json(rows))
 }
 
@@ -466,8 +488,13 @@ async fn comments(
 ) -> Result<Json<Vec<Comment>>> {
     store::require_read(&actor)?;
     store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
-    let rows = sqlx::query_as::<_, Comment>("SELECT id, page_id, anchor_text, body, author_id, resolved, created_at FROM omz.docs_comments WHERE page_id = $1 ORDER BY created_at, id")
-        .bind(id).fetch_all(state.db()?.pool()).await?;
+    let pool = state.db()?.pool();
+    let mut rows = sqlx::query_as::<_, Comment>("SELECT id, page_id, anchor_text, body, author_id, resolved, created_at FROM omz.docs_comments WHERE page_id = $1 ORDER BY created_at, id")
+        .bind(id).fetch_all(pool).await?;
+    let people = store::people(pool, rows.iter().map(|row| row.author_id)).await?;
+    for row in &mut rows {
+        row.author = people.get(&row.author_id).cloned();
+    }
     Ok(Json(rows))
 }
 
@@ -484,7 +511,7 @@ async fn comment_create(
     validate_comment(&input)?;
     let comment_id = Uuid::now_v7();
     let mut tx = state.db()?.pool().begin().await?;
-    let comment = sqlx::query_as::<_, Comment>(
+    let mut comment = sqlx::query_as::<_, Comment>(
         "INSERT INTO omz.docs_comments (id, page_id, anchor_text, body, author_id) VALUES ($1, $2, $3, $4, $5) \
          RETURNING id, page_id, anchor_text, body, author_id, resolved, created_at",
     ).bind(comment_id).bind(id).bind(input.anchor_text.as_deref()).bind(input.body.trim()).bind(person)
@@ -498,6 +525,9 @@ async fn comment_create(
     )
     .await?;
     tx.commit().await?;
+    comment.author = store::people(state.db()?.pool(), [person])
+        .await?
+        .remove(&person);
     Ok((StatusCode::CREATED, Json(comment)))
 }
 
@@ -586,12 +616,12 @@ async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<V
     Ok(Json(rows))
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/search", operation_id = "docs.search", tag = "docs", summary = "Search visible pages by title and plain text", params(SearchQuery), responses((status = 200, body = [SearchHit])))]
+#[utoipa::path(get, path = "/api/v1/docs/search", operation_id = "docs.search", tag = "docs", summary = "Search visible pages by title and plain text, best match first", params(SearchQuery), responses((status = 200, body = SearchPage)))]
 async fn search(
     State(state): State<AppState>,
     actor: Actor,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<Vec<SearchHit>>> {
+) -> Result<Json<SearchPage>> {
     store::require_read(&actor)?;
     let q = query.q.trim();
     if q.is_empty() {
@@ -600,7 +630,15 @@ async fn search(
             message: "search query cannot be empty".to_owned(),
         });
     }
-    let rows = sqlx::query_as::<_, SearchHit>(
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = query
+        .cursor
+        .as_deref()
+        .map(decode_cursor::<i64>)
+        .transpose()?
+        .unwrap_or(0)
+        .max(0);
+    let mut rows = sqlx::query_as::<_, SearchHit>(
         "SELECT p.id, s.key AS space_key, p.parent_id, p.title, \
          ts_headline('simple', p.plain_text, websearch_to_tsquery('simple', $1), 'MaxWords=24, MinWords=8') AS excerpt, \
          ts_rank(p.search_vector, websearch_to_tsquery('simple', $1)) AS rank, p.version, p.updated_at \
@@ -610,11 +648,21 @@ async fn search(
          (s.visibility = 'everyone' OR s.created_by = $3 OR $5 OR \
           EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $3) OR \
           EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($4))) \
-         ORDER BY rank DESC, p.updated_at DESC LIMIT $6",
+         ORDER BY rank DESC, p.updated_at DESC, p.id LIMIT $6 OFFSET $7",
     ).bind(q).bind(query.space.as_deref()).bind(actor.person()).bind(store::role_keys(&actor))
-        .bind(actor.can("admin") || actor.can("docs:admin")).bind(query.limit.unwrap_or(20).clamp(1, 100))
+        .bind(actor.can("admin") || actor.can("docs:admin")).bind(limit + 1).bind(offset)
         .fetch_all(state.db()?.pool()).await?;
-    Ok(Json(rows))
+    let page_size = usize::try_from(limit).unwrap_or(usize::MAX);
+    let next_cursor = if rows.len() > page_size {
+        rows.truncate(page_size);
+        Some(encode_cursor(&(offset + limit))?)
+    } else {
+        None
+    };
+    Ok(Json(SearchPage {
+        items: rows,
+        next_cursor,
+    }))
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/trash", operation_id = "docs.trash_list", tag = "docs", summary = "List trashed pages in visible spaces", responses((status = 200, body = [Page])))]

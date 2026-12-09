@@ -6,16 +6,17 @@ import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
 import { PageTree } from "./PageTree";
-import { errorMessage, formatDate, LoadingState } from "./shared";
+import { Author, errorMessage, formatDate, LoadingState } from "./shared";
 import { saveTransition, type SaveEvent, type SaveMachine } from "./saveMachine";
 import { applyPageMoves, type PageMove } from "./tree";
-import type { Comment, Page, PageDraft, PageView, Space } from "./types";
+import type { Comment, Page, PageDraft, PageView, PersonRef, Space } from "./types";
 
 const RichEditor = lazy(async () => ({ default: (await import("./RichEditor")).RichEditor }));
 
 export function PageScreen({ pageId }: { pageId: string }) {
   const { navigate } = useRouter();
   const [page, setPage] = useState<Page | null>(null);
+  const [lastEditor, setLastEditor] = useState<PersonRef | null>(null);
   const pageRef = useRef<Page | null>(null);
   const [space, setSpace] = useState<Space | null>(null);
   const [pages, setPages] = useState<Page[]>([]);
@@ -64,6 +65,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
       pageRef.current = current;
       draftRef.current = nextDraft;
       setPage(current);
+      setLastEditor(pageView.last_editor ?? null);
       setSpace(found);
       setPages(tree);
       setDraft(nextDraft);
@@ -244,7 +246,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
         {saveError && <div className="docs-message docs-message--error" role="alert">{saveError}<Button size="sm" onClick={() => { setSaveError(""); dispatch({ type: "retry" }); }}>Retry save</Button></div>}
         <article className="docs-page-content">
           {editing ? <input className="docs-page-title-input" aria-label="Page title" value={draft.title} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} /> : <h1>{page.title || "Untitled page"}</h1>}
-          {!editing && <p className="docs-page-updated">Updated {formatDate(page.updated_at)}</p>}
+          {!editing && <p className="docs-page-updated">Updated {formatDate(page.updated_at)}{lastEditor && page.updated_by === lastEditor.id && <> by <Author person={lastEditor} /></>}</p>}
           <Suspense fallback={<div className="docs-editor__loading" role="status">Opening editor…</div>}>
             <RichEditor key={resetKey} content={draft.content} editable={editing && machine.phase !== "conflict"} onChange={(content) => updateDraft({ ...draftRef.current, content })} onUpload={upload} />
           </Suspense>
@@ -255,7 +257,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
         <div className="docs-comments__header"><div><h2>Comments</h2><p>{comments.length} on this page</p></div><Button size="sm" aria-label="Close comments" onClick={() => setCommentsOpen(false)}>×</Button></div>
         {commentsError && <p className="docs-message docs-message--error" role="alert">{commentsError}</p>}
         <div className="docs-comments__list">{comments.length ? comments.map((comment) => <article className={`docs-comment${comment.resolved ? " is-resolved" : ""}`} key={comment.id}>
-          <div className="docs-comment__meta"><span>{comment.author_id.slice(0, 8)}</span><time>{formatDate(comment.created_at)}</time></div><p>{comment.body}</p><Button size="sm" onClick={() => void resolveComment(comment)}>{comment.resolved ? "Reopen" : "Resolve"}</Button>
+          <div className="docs-comment__meta"><Author person={comment.author} /><time>{formatDate(comment.created_at)}</time></div><p>{comment.body}</p><Button size="sm" onClick={() => void resolveComment(comment)}>{comment.resolved ? "Reopen" : "Resolve"}</Button>
         </article>) : <p className="docs-muted">No comments yet.</p>}</div>
         <form className="docs-comments__form" onSubmit={(event) => void createComment(event)}><Textarea value={commentText} rows={3} placeholder="Add a comment" onChange={(event) => setCommentText(event.target.value)} /><Button type="submit" variant="primary" disabled={!commentText.trim()}>Comment</Button></form>
       </aside>}

@@ -29,10 +29,18 @@ export interface Page {
   deleted_at: string | null;
 }
 
+/** A person from People; the photo is at `/api/v1/people/{id}/photo`. */
+export interface PersonRef {
+  id: string;
+  email: string;
+  name: string;
+}
+
 export interface PageView {
   page: Page;
   format: "json" | "markdown";
   markdown?: string | null;
+  last_editor?: PersonRef | null;
 }
 
 export interface RecentPage {
@@ -53,6 +61,11 @@ export interface SearchHit {
   updated_at: string;
 }
 
+export interface SearchPage {
+  items: SearchHit[];
+  next_cursor: string | null;
+}
+
 export interface Revision {
   page_id: string;
   version: number;
@@ -60,6 +73,8 @@ export interface Revision {
   content: DocContent;
   author_id: string;
   created_at: string;
+  current: boolean;
+  author?: PersonRef | null;
 }
 
 export interface Comment {
@@ -70,6 +85,7 @@ export interface Comment {
   author_id: string;
   resolved: boolean;
   created_at: string;
+  author?: PersonRef | null;
 }
 
 export interface Template {

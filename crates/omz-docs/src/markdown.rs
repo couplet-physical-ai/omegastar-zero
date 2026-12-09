@@ -698,6 +698,12 @@ mod tests {
         let source = "# Heading: sub\n\n- Monday: planning\n- a: b: c\n- key:value\n\n- [ ] task: x\n\n**bold**: text and [http://x.y](http://x.y)";
         let document = from_markdown(source);
         assert_eq!(to_markdown(&document), source);
+        let escaped = "- \\- \\[ \\] task: x\n\n\\# Heading: sub";
+        assert_eq!(to_markdown(&from_markdown(escaped)), escaped);
+        assert_eq!(
+            plain_text(&from_markdown(escaped)),
+            "- [ ] task: x # Heading: sub"
+        );
         assert_eq!(
             plain_text(&document),
             "Heading: sub Monday: planning a: b: c key:value task: x bold: text and http://x.y"
