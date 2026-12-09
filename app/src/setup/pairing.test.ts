@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodePairingCode, PairingError, serverUrl, setupTokenFrom } from "./pairing";
+import { decodePairingCode, fingerprintFrom, PairingError, serverAddress, serverUrl, setupTokenFrom } from "./pairing";
 
 const fingerprint = "ab".repeat(32);
 
@@ -76,5 +76,44 @@ describe("setupTokenFrom", () => {
   it("takes the token out of a full code and keeps a bare token", () => {
     expect(setupTokenFrom(encode(good))).toBe("tok_-en");
     expect(setupTokenFrom("  raw-token\n")).toBe("raw-token");
+  });
+});
+
+describe("serverAddress", () => {
+  it.each([
+    ["203.0.113.7", "https://203.0.113.7:7443"],
+    [" 203.0.113.7:9000/ ", "https://203.0.113.7:9000"],
+    ["https://203.0.113.7:7443/people?x=1", "https://203.0.113.7:7443"],
+    ["work.example.com", "https://work.example.com:7443"],
+    ["https://work.example.com:443", "https://work.example.com"],
+    ["[2001:db8::1]", "https://[2001:db8::1]:7443"],
+    ["[2001:db8::1]:8443", "https://[2001:db8::1]:8443"],
+  ])("%s", (input, url) => {
+    expect(serverAddress(input)).toBe(url);
+  });
+
+  it.each([
+    ["  ", "Enter the server's address."],
+    ["http://203.0.113.7", "only answers over https"],
+    ["https://", "not a server address"],
+  ])("refuses %j", (input, message) => {
+    expect(() => serverAddress(input)).toThrow(PairingError);
+    expect(() => serverAddress(input)).toThrow(message);
+  });
+});
+
+describe("fingerprintFrom", () => {
+  const hex = "69e17c74b5463d973283dbe8de73f0db7de287d88b49e44f52aad82bc9cfbea8";
+
+  it("normalises case, colons and spaces and keeps empty as empty", () => {
+    const colons = hex.toUpperCase().match(/../g)?.join(":") ?? "";
+    expect(fingerprintFrom(` ${colons}\n`)).toBe(hex);
+    expect(fingerprintFrom(hex)).toBe(hex);
+    expect(fingerprintFrom("  ")).toBe("");
+  });
+
+  it("refuses anything that is not a SHA-256", () => {
+    expect(() => fingerprintFrom(hex.slice(1))).toThrow(PairingError);
+    expect(() => fingerprintFrom(`${hex.slice(1)}g`)).toThrow("64 hex digits");
   });
 });

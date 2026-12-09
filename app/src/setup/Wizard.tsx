@@ -3,8 +3,8 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError, setSetupToken } from "../api/client";
 import { desktop, type Profile } from "../host";
 import { Logo } from "../shell/Logo";
-import { Button, Field, StatusDot, Textarea } from "../ui";
-import { decodePairingCode, serverUrl, setupTokenFrom } from "./pairing";
+import { Button, Field, Input, StatusDot, Textarea } from "../ui";
+import { decodePairingCode, fingerprintFrom, serverAddress, serverUrl, setupTokenFrom } from "./pairing";
 import { ProgressPanel } from "./ProgressPanel";
 import {
   AdminScreen,
@@ -134,6 +134,80 @@ function PairScreen({ host, onPaired, onBack, notice }: { host: WizardHost; onPa
   );
 }
 
+/** Signs in to a server that finished setup: its address and certificate fingerprint instead of a pairing code. */
+function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBack: () => void }) {
+  const [address, setAddress] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const url = serverAddress(address);
+      const pin = fingerprintFrom(fingerprint);
+      const health = await desktop.probe(url, pin);
+      if (health.mode === "setup") throw new Error("This server is still being set up. Pair with the code the installer printed.");
+      await desktop.saveProfile({ url, fingerprint: pin || null, setup_token: null, api_key: null, session: null });
+      onConnected();
+    } catch (failure) {
+      setError(errorText(failure));
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit}>
+      <ScreenHead title="Connect to a running server">
+        <p>
+          Use the address your admin gave you. A server without its own domain also needs its certificate fingerprint: ask your admin
+          for it, or copy it from the profile of a computer that already connects (<code>omzero profile show</code>).
+        </p>
+      </ScreenHead>
+      <div className="stack">
+        <Field label="Server address">
+          {(id) => (
+            <Input
+              id={id}
+              mono
+              autoFocus
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="url"
+              placeholder="https://203.0.113.7:7443"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Certificate fingerprint" hint="Leave empty when the server has a domain with a public certificate." error={error || undefined}>
+          {(id) => (
+            <Input
+              id={id}
+              mono
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="SHA-256, 64 hex digits"
+              value={fingerprint}
+              onChange={(event) => setFingerprint(event.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="wizard__actions">
+        <Button variant="ghost" icon="arrowLeft" onClick={onBack} disabled={busy}>
+          Back
+        </Button>
+        <Button variant="primary" type="submit" busy={busy} disabled={!address.trim()}>
+          Connect
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function useSetupEvents(active: boolean, onUnauthorized: () => void): SetupState | null {
   const [state, setState] = useState<SetupState | null>(null);
   useEffect(() => {
@@ -166,7 +240,7 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
   const [paired, setPaired] = useState(() =>
     host.kind === "desktop" ? Boolean(initialProfile?.setup_token) : Boolean(webSetupToken()),
   );
-  const [start, setStart] = useState<"deploy" | "pair">(host.kind === "desktop" ? "deploy" : "pair");
+  const [start, setStart] = useState<"deploy" | "pair" | "connect">(host.kind === "desktop" ? "deploy" : "pair");
   const [notice, setNotice] = useState("");
   const [created, setCreated] = useState<AdminCreated | null>(null);
   const [domain, setDomain] = useState<string | null>(null);
@@ -197,7 +271,8 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
       </div>
       <div className={paired ? "wizard__body wizard__body--split" : "wizard__body"}>
         <main className="wizard__main">
-          {screen === "deploy" ? <DeployScreen onNext={() => setStart("pair")} /> : null}
+          {screen === "deploy" ? <DeployScreen onNext={() => setStart("pair")} onConnect={host.kind === "desktop" ? () => setStart("connect") : undefined} /> : null}
+          {screen === "connect" ? <ConnectScreen onConnected={onFinished} onBack={() => setStart("deploy")} /> : null}
           {screen === "pair" ? (
             <PairScreen
               host={host}

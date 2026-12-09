@@ -40,7 +40,7 @@ function useSubmit(send: () => Promise<unknown>) {
   return { busy, error, submit };
 }
 
-export function DeployScreen({ onNext }: { onNext: () => void }) {
+export function DeployScreen({ onNext, onConnect }: { onNext: () => void; onConnect?: () => void }) {
   return (
     <>
       <ScreenHead step="Step 1" title="Deploy the server">
@@ -55,6 +55,11 @@ export function DeployScreen({ onNext }: { onNext: () => void }) {
         <CopyField text={INSTALL_COMMAND} label="Install command" />
       </div>
       <div className="wizard__actions">
+        {onConnect ? (
+          <Button variant="ghost" onClick={onConnect}>
+            Connect to a running server
+          </Button>
+        ) : null}
         <Button variant="primary" icon="arrowRight" onClick={onNext}>
           I have a pairing code
         </Button>

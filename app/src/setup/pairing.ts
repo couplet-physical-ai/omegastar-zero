@@ -59,3 +59,25 @@ export function setupTokenFrom(input: string): string {
   const text = input.replace(WRAPPING, "");
   return text.startsWith(PREFIX) ? decodePairingCode(text).token : text;
 }
+
+/** The base URL of a typed server address: `https://` when no scheme is given, port 7443 when none is, no path. */
+export function serverAddress(input: string): string {
+  const text = input.trim();
+  if (!text) throw new PairingError("Enter the server's address.");
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    throw new PairingError("That is not a server address. It looks like 203.0.113.7 or work.example.com.");
+  }
+  if (url.protocol !== "https:") throw new PairingError("The server only answers over https.");
+  const typedPort = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:\[[^\]]*\]|[^/:?#]*):\d+/i.test(text);
+  return typedPort ? `https://${url.host}` : `https://${url.host}:7443`;
+}
+
+/** A pasted certificate fingerprint as 64 lowercase hex digits, ignoring case, colons and spaces; empty stays empty. */
+export function fingerprintFrom(input: string): string {
+  const hex = input.replace(/[\s:]+/g, "").toLowerCase();
+  if (hex && !/^[0-9a-f]{64}$/.test(hex)) throw new PairingError("A certificate fingerprint is 64 hex digits (SHA-256).");
+  return hex;
+}

@@ -633,3 +633,95 @@ a.sidebar__space-title:hover {
     padding: var(--s-4);
   }
 }
+
+/* phone: the sidebar becomes a bottom tab bar; insets keep clear of the notch and home indicator */
+@media (max-width: 640px) {
+  .shell {
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+  }
+
+  .shell__main {
+    grid-row: 1;
+  }
+
+  .sidebar {
+    grid-row: 2;
+    flex-direction: row;
+    align-items: stretch;
+    padding: var(--s-1) calc(var(--s-1) + env(safe-area-inset-right)) calc(var(--s-1) + env(safe-area-inset-bottom))
+      calc(var(--s-1) + env(safe-area-inset-left));
+    border-top: var(--hair) solid var(--hairline);
+    border-right: none;
+  }
+
+  .sidebar__brand {
+    display: none;
+  }
+
+  .sidebar__nav {
+    flex-direction: row;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .sidebar__space {
+    display: contents;
+  }
+
+  .sidebar__space-title {
+    display: none;
+  }
+
+  .sidebar__foot {
+    padding: 0 0 0 2px;
+    border-top: none;
+  }
+
+  .sidebar__link {
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 64px;
+    height: 48px;
+    padding: 0 2px;
+  }
+
+  .sidebar__link span {
+    position: static;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    overflow: hidden;
+    clip: auto;
+    font-size: 10px;
+    text-overflow: ellipsis;
+  }
+
+  .topbar {
+    height: calc(var(--topbar-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) calc(var(--s-3) + env(safe-area-inset-right)) 0 calc(var(--s-3) + env(safe-area-inset-left));
+  }
+
+  .topbar__search {
+    flex: 1;
+    width: auto;
+  }
+
+  .content {
+    padding: var(--s-3) calc(var(--s-3) + env(safe-area-inset-right)) var(--s-6) calc(var(--s-3) + env(safe-area-inset-left));
+  }
+
+  .wizard {
+    padding: calc(var(--s-4) + env(safe-area-inset-top)) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom));
+  }
+
+  .wizard__body,
+  .wizard__body--split {
+    margin-top: var(--s-4);
+  }
+}
