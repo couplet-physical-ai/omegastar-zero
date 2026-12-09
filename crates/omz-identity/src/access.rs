@@ -16,6 +16,7 @@ use crate::kc::{KcGroup, KcUser, Keycloak};
 
 const READ: &str = "access:read";
 const ADMIN: &str = "access:admin";
+const MEMBER: &str = "member";
 const DEFAULT_PAGE: u32 = 50;
 const MAX_PAGE: u32 = 200;
 
@@ -333,7 +334,7 @@ pub(crate) async fn user_roles(
 }
 
 async fn roles_of(state: &AppState, kc: &Keycloak, id: Uuid) -> Result<UserRoles> {
-    let roles = actor_roles(kc.user_roles(id).await?);
+    let roles = direct_roles(kc.user_roles(id).await?);
     let effective = actor_roles(kc.effective_roles(id).await?);
     Ok(UserRoles {
         roles,
@@ -362,8 +363,9 @@ pub(crate) async fn set_user_roles(
         });
     }
     let kc = Keycloak::new(&state).await?;
-    let current = actor_roles(kc.user_roles(id).await?);
-    let (grant, revoke) = role_changes(&current, &body.roles);
+    let default_role = format!("default-roles-{}", kc.realm());
+    let current = kc.user_roles(id).await?;
+    let (grant, revoke) = role_changes(&current, &body.roles, &default_role);
     kc.grant_roles(id, &grant).await?;
     kc.revoke_roles(id, &revoke).await?;
     forget_user(id);
@@ -378,13 +380,41 @@ pub(crate) async fn set_user_roles(
     Ok(Json(roles_of(&state, &kc, id).await?))
 }
 
-/// The roles to grant and to revoke to go from `current` to `wanted`.
-pub(crate) fn role_changes(current: &[String], wanted: &[String]) -> (Vec<String>, Vec<String>) {
-    let current: BTreeSet<&String> = current.iter().collect();
-    let wanted: BTreeSet<&String> = wanted.iter().collect();
+/// Directly granted roles as the Access API shows them: the realm's default role reads as `member`.
+pub(crate) fn direct_roles(raw: Vec<String>) -> Vec<String> {
+    actor_roles(
+        raw.into_iter()
+            .map(|role| {
+                if role.starts_with("default-roles-") {
+                    MEMBER.to_owned()
+                } else {
+                    role
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The realm roles to grant and to revoke so the user holds exactly `wanted`.
+/// `member` also keeps the realm's default role, which every new user starts with.
+pub(crate) fn role_changes(
+    current: &[String],
+    wanted: &[String],
+    default_role: &str,
+) -> (Vec<String>, Vec<String>) {
+    let current: BTreeSet<&str> = current
+        .iter()
+        .map(String::as_str)
+        .filter(|role| *role == default_role || !is_internal(role))
+        .collect();
+    let mut wanted: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
+    if wanted.contains(MEMBER) {
+        wanted.insert(default_role);
+    }
+    let owned = |roles: Vec<&&str>| roles.into_iter().map(|r| (*r).to_owned()).collect();
     (
-        wanted.difference(&current).map(|r| (*r).clone()).collect(),
-        current.difference(&wanted).map(|r| (*r).clone()).collect(),
+        owned(wanted.difference(&current).collect()),
+        owned(current.difference(&wanted).collect()),
     )
 }
 
@@ -565,7 +595,7 @@ async fn record(
 mod tests {
     use omz_core::Error;
 
-    use super::{RoleKind, check_role, implied, role_changes, role_kind};
+    use super::{RoleKind, check_role, direct_roles, implied, role_changes, role_kind};
     use crate::auth::catalog_of;
 
     fn strings(items: &[&str]) -> Vec<String> {
@@ -653,11 +683,44 @@ mod tests {
 
     #[test]
     fn role_changes_are_the_two_differences() {
+        let default = "default-roles-omz";
         let (grant, revoke) = role_changes(
-            &strings(&["member", "people:read", "auditor"]),
-            &strings(&["admin", "member", "admin"]),
+            &strings(&[
+                "default-roles-omz",
+                "people:read",
+                "auditor",
+                "offline_access",
+            ]),
+            &strings(&["admin", "member", "admin", "auditor"]),
+            default,
         );
-        assert_eq!(grant, strings(&["admin"]));
-        assert_eq!(revoke, strings(&["auditor", "people:read"]));
+        assert_eq!(
+            (grant, revoke),
+            (strings(&["admin", "member"]), strings(&["people:read"]))
+        );
+        let (grant, revoke) = role_changes(
+            &strings(&["default-roles-omz", "member"]),
+            &strings(&["guest"]),
+            default,
+        );
+        assert_eq!(
+            (grant, revoke),
+            (
+                strings(&["guest"]),
+                strings(&["default-roles-omz", "member"])
+            )
+        );
+    }
+
+    #[test]
+    fn the_default_role_reads_as_member() {
+        assert_eq!(
+            direct_roles(strings(&["default-roles-omz", "offline_access", "guest"])),
+            strings(&["guest", "member"])
+        );
+        assert_eq!(
+            direct_roles(strings(&["member", "default-roles-x"])),
+            strings(&["member"])
+        );
     }
 }

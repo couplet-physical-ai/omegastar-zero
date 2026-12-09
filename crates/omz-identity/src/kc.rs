@@ -1,6 +1,7 @@
 //! Keycloak admin REST client for the server's realm.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -35,12 +36,22 @@ const HINT_KEYCLOAK: &str =
 static TOKENS: LazyLock<TtlMap<String>> = LazyLock::new(TtlMap::new);
 
 /// Admin client for one realm, holding a short-lived admin token.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Keycloak {
     http: Client,
     base: Url,
     realm: String,
     token: String,
+    token_key: String,
+}
+
+impl fmt::Debug for Keycloak {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Keycloak")
+            .field("base", &self.base.as_str())
+            .field("realm", &self.realm)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Whether an account may sign in.
@@ -169,13 +180,14 @@ impl Keycloak {
             ("client_secret", secret),
             ("scope", ADMIN_SCOPE),
         ];
-        let key = format!("{base}|{realm}|{CLIENT_ID}");
-        let token = cached_token(state.http(), &base, &realm, &form, key).await?;
+        let token_key = service_token_key(&base, &realm);
+        let token = cached_token(state.http(), &base, &realm, &form, &token_key).await?;
         Ok(Self {
             http: state.http().clone(),
             base,
             realm,
             token,
+            token_key,
         })
     }
 
@@ -197,13 +209,14 @@ impl Keycloak {
             ("username", user.as_str()),
             ("password", password.expose()),
         ];
-        let key = format!("{base}|{MASTER}|{user}");
-        let token = cached_token(state.http(), &base, MASTER, &form, key).await?;
+        let token_key = format!("{base}|{MASTER}|{user}");
+        let token = cached_token(state.http(), &base, MASTER, &form, &token_key).await?;
         Ok(Self {
             http: state.http().clone(),
             base,
             realm,
             token,
+            token_key,
         })
     }
 
@@ -444,6 +457,7 @@ impl Keycloak {
         &self.http
     }
 
+    /// Sends `request` with the admin token. A token Keycloak refuses is not reused.
     pub(crate) async fn send(
         &self,
         request: RequestBuilder,
@@ -454,7 +468,15 @@ impl Keycloak {
             .send()
             .await
             .map_err(upstream)?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            TOKENS.remove(&self.token_key);
+        }
         checked(response, what).await
+    }
+
+    /// Drops the cached service-account token of this realm, which a new `frontendUrl` invalidates.
+    pub(crate) fn forget_service_token(&self) {
+        TOKENS.remove(&service_token_key(&self.base, &self.realm));
     }
 
     pub(crate) async fn get_json<T: DeserializeOwned>(
@@ -513,20 +535,28 @@ pub(crate) fn join(base: &Url, a: &[&str], b: &[&str], c: &[&str]) -> Result<Url
     Ok(url)
 }
 
+fn service_token_key(base: &Url, realm: &str) -> String {
+    format!("{base}|{realm}|{CLIENT_ID}")
+}
+
 /// An admin token for `realm`, reused until shortly before it expires.
 async fn cached_token(
     http: &Client,
     base: &Url,
     realm: &str,
     form: &[(&str, &str)],
-    key: String,
+    key: &str,
 ) -> Result<String> {
-    if let Some(token) = TOKENS.get(&key, Instant::now()) {
+    if let Some(token) = TOKENS.get(key, Instant::now()) {
         return Ok(token);
     }
     let answer: TokenAnswer = token(http, base, realm, form).await?;
     let lifetime = Duration::from_secs(answer.expires_in).saturating_sub(TOKEN_MARGIN);
-    TOKENS.put(key, answer.access_token.clone(), Instant::now() + lifetime);
+    TOKENS.put(
+        key.to_owned(),
+        answer.access_token.clone(),
+        Instant::now() + lifetime,
+    );
     Ok(answer.access_token)
 }
 
@@ -569,21 +599,23 @@ pub(crate) async fn checked(response: Response, what: &'static str) -> Result<Re
 
 /// The error for a failed Keycloak answer about `what`.
 pub(crate) fn status_error(status: StatusCode, what: &'static str, body: &str) -> Error {
+    if what == "token" && oauth_error(body).as_deref() == Some("invalid_grant") {
+        return Error::Domain {
+            status: StatusCode::UNAUTHORIZED,
+            code: "invalid_credentials",
+            message: keycloak_message(body).unwrap_or_else(|| "invalid credentials".to_owned()),
+            hint: "Check the email and password.",
+        };
+    }
     match status {
         StatusCode::NOT_FOUND => Error::NotFound { what },
         StatusCode::CONFLICT => Error::Conflict {
             code: "already_exists",
             message: format!("this {what} already exists"),
         },
-        StatusCode::BAD_REQUEST => Error::BadRequest {
+        StatusCode::BAD_REQUEST if what != "token" => Error::BadRequest {
             code: "rejected",
             message: keycloak_message(body).unwrap_or_else(|| format!("invalid {what}")),
-        },
-        StatusCode::UNAUTHORIZED if what == "token" => Error::Domain {
-            status: StatusCode::UNAUTHORIZED,
-            code: "invalid_credentials",
-            message: keycloak_message(body).unwrap_or_else(|| "invalid credentials".to_owned()),
-            hint: "Check the email and password.",
         },
         _ => Error::Domain {
             status: StatusCode::BAD_GATEWAY,
@@ -592,6 +624,12 @@ pub(crate) fn status_error(status: StatusCode, what: &'static str, body: &str) -
             hint: HINT_KEYCLOAK,
         },
     }
+}
+
+/// The OAuth `error` code of a token endpoint answer.
+fn oauth_error(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    value.get("error")?.as_str().map(str::to_owned)
 }
 
 /// The human message of a Keycloak error body, if it has one.
@@ -731,27 +769,47 @@ mod tests {
 
     #[test]
     fn failed_sign_ins_are_unauthorized_and_the_rest_bad_gateway() {
-        let login = status_error(
-            StatusCode::UNAUTHORIZED,
-            "token",
-            r#"{"error":"invalid_grant","error_description":"Invalid user credentials"}"#,
-        );
-        assert!(
-            matches!(login, Error::Domain { status: StatusCode::UNAUTHORIZED, ref message, .. } if message == "Invalid user credentials")
-        );
-        for (status, what) in [
-            (StatusCode::UNAUTHORIZED, "user"),
-            (StatusCode::FORBIDDEN, "user"),
-            (StatusCode::INTERNAL_SERVER_ERROR, "token"),
+        let grant = r#"{"error":"invalid_grant","error_description":"Invalid user credentials"}"#;
+        for status in [StatusCode::BAD_REQUEST, StatusCode::UNAUTHORIZED] {
+            let login = status_error(status, "token", grant);
+            assert!(
+                matches!(login, Error::Domain { status: StatusCode::UNAUTHORIZED, code: "invalid_credentials", ref message, .. } if message == "Invalid user credentials")
+            );
+        }
+        assert!(matches!(
+            status_error(StatusCode::BAD_REQUEST, "user", grant),
+            Error::BadRequest {
+                code: "rejected",
+                ..
+            }
+        ));
+        for (status, what, body) in [
+            (StatusCode::UNAUTHORIZED, "user", ""),
+            (StatusCode::FORBIDDEN, "user", ""),
+            (StatusCode::INTERNAL_SERVER_ERROR, "token", ""),
+            (
+                StatusCode::UNAUTHORIZED,
+                "token",
+                r#"{"error":"invalid_client"}"#,
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                "token",
+                r#"{"error":"invalid_scope"}"#,
+            ),
+            (StatusCode::BAD_REQUEST, "token", r#"{"error":7}"#),
         ] {
-            assert!(matches!(
-                status_error(status, what, ""),
-                Error::Domain {
-                    status: StatusCode::BAD_GATEWAY,
-                    code: "keycloak_error",
-                    ..
-                }
-            ));
+            assert!(
+                matches!(
+                    status_error(status, what, body),
+                    Error::Domain {
+                        status: StatusCode::BAD_GATEWAY,
+                        code: "keycloak_error",
+                        ..
+                    }
+                ),
+                "{status} {what} {body}"
+            );
         }
     }
 

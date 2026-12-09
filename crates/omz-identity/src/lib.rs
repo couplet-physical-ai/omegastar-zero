@@ -7,6 +7,8 @@ mod cache;
 mod http;
 pub mod kc;
 #[cfg(test)]
+mod live_tests;
+#[cfg(test)]
 mod pg_tests;
 mod proxy;
 mod store;

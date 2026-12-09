@@ -63,6 +63,7 @@ pub async fn bootstrap(state: &AppState) -> Result<()> {
     let public = public_url(state, pool).await?;
     let kc = Keycloak::master(state, realm_name(pool).await?).await?;
     ensure_realm(&kc, public.as_deref()).await?;
+    kc.forget_service_token();
     let ids: Vec<&str> = state.modules().iter().map(|m| m.spec().id).collect();
     ensure_roles(&kc, &role_plan(&ids)).await?;
     let secret = match settings::get::<String>(pool, SECRET_SETTING).await? {
@@ -96,7 +97,6 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
         return Ok(());
     }
     let kc = Keycloak::new(state).await?;
-    put_frontend_url(&kc, url).await?;
     let id = client_uuid(&kc)
         .await?
         .ok_or(Error::NotFound { what: "client" })?;
@@ -108,6 +108,8 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
     }
     kc.send(kc.http().put(client_url).json(&client), "client")
         .await?;
+    put_frontend_url(&kc, url).await?;
+    kc.forget_service_token();
     Ok(())
 }
 
