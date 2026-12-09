@@ -186,7 +186,29 @@ pub(crate) async fn me(state: &AppState, actor: &Actor) -> Result<Me> {
 
 #[cfg(test)]
 mod tests {
-    use super::{actor_roles, catalog_of, permissions};
+    use axum::http::header::AUTHORIZATION;
+    use axum::http::{HeaderMap, HeaderValue};
+    use omz_core::{Actor, AppState, Config};
+
+    use super::{actor_roles, authenticator, catalog_of, permissions};
+
+    #[tokio::test]
+    async fn bearer_tokens_of_other_systems_are_anonymous() {
+        let state = AppState::new(Config::default(), Vec::new(), authenticator()).unwrap();
+        for value in [
+            "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.sig",
+            "Bearer vault-or-keycloak-token",
+            "Basic eDp5",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(AUTHORIZATION, HeaderValue::from_static(value));
+            assert_eq!(
+                authenticator()(&state, &headers).await.unwrap(),
+                Actor::Anonymous,
+                "{value}"
+            );
+        }
+    }
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()

@@ -36,7 +36,7 @@ impl TempDb {
             return None;
         };
         let admin = PgPool::connect(&base).await.unwrap();
-        let name = format!("omz_t_{}", Uuid::now_v7().simple());
+        let name = format!("omz_ti_{}", Uuid::now_v7().simple());
         sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&admin)
             .await

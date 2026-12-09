@@ -157,6 +157,7 @@ mod tests {
                     let echo = json!({
                         "host": seen("x-forwarded-host"),
                         "proto": seen("x-forwarded-proto"),
+                    "authorization": seen("authorization"),
                         "query": query,
                         "body": body,
                     });
@@ -186,7 +187,10 @@ mod tests {
             &app,
             Method::POST,
             "/kc/realms/r/echo?a=1&b=2",
-            &[("host", "work.example.com:7443")],
+            &[
+                ("host", "work.example.com:7443"),
+                ("authorization", "Bearer eyJhbGciOi.x.y"),
+            ],
             Some(json!({"k": "v"})),
         )
         .await;
@@ -198,6 +202,7 @@ mod tests {
             json!({
                 "host": "work.example.com:7443",
                 "proto": "https",
+                "authorization": "Bearer eyJhbGciOi.x.y",
                 "query": "a=1&b=2",
                 "body": "{\"k\":\"v\"}",
             })

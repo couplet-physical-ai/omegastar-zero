@@ -1,9 +1,12 @@
 //! Runs against a real Keycloak when `OMZ_TEST_KEYCLOAK_URL` (such as `http://127.0.0.1:8180/kc`),
 //! `OMZ_TEST_KEYCLOAK_ADMIN_USER`, `OMZ_TEST_KEYCLOAK_ADMIN_PASSWORD` and `OMZ_TEST_DATABASE_URL` are set.
 //! It recreates the realm `dev-identity` and deletes it at the end.
+//! With `OMZ_TEST_KEYCLOAK_REALM_PER_PROCESS` set, the realm name ends in the process id,
+//! so parallel runs such as cargo-mutants jobs do not share a realm.
 
 use std::collections::BTreeMap;
 use std::env;
+use std::process;
 
 use axum::Router;
 use axum::http::header::{LOCATION, SET_COOKIE};
@@ -19,7 +22,14 @@ use crate::kc::{
 use crate::testing::{TempDb, app, call, state};
 use crate::{GoogleSso, bootstrap, configure_google, set_public_url};
 
-const REALM: &str = "dev-identity";
+fn realm() -> String {
+    if env::var_os("OMZ_TEST_KEYCLOAK_REALM_PER_PROCESS").is_some() {
+        format!("dev-identity-{}", process::id())
+    } else {
+        "dev-identity".to_owned()
+    }
+}
+
 const PUBLIC: &str = "https://work.example.com";
 const PASSWORD: &str = "correct horse battery staple";
 
@@ -38,13 +48,13 @@ fn config() -> Option<Config> {
 }
 
 async fn drop_realm(state: &AppState) {
-    let kc = Keycloak::master(state, REALM.to_owned()).await.unwrap();
+    let kc = Keycloak::master(state, realm()).await.unwrap();
     match kc
         .send(kc.http().delete(kc.url(&[]).unwrap()), "realm")
         .await
     {
         Ok(_) | Err(Error::NotFound { .. }) => {}
-        Err(error) => panic!("cannot delete realm {REALM}: {error:?}"),
+        Err(error) => panic!("cannot delete realm {}: {error:?}", realm()),
     }
 }
 
@@ -59,7 +69,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     };
     let state = state(config, &db).await;
     let pool = state.db().unwrap().pool();
-    settings::set(pool, REALM_SETTING, &REALM).await.unwrap();
+    settings::set(pool, REALM_SETTING, &realm()).await.unwrap();
     drop_realm(&state).await;
 
     bootstrap(&state).await.unwrap();
@@ -77,8 +87,9 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     assert_eq!(
         format!("{kc:?}"),
         format!(
-            "Keycloak {{ base: {:?}, realm: \"{REALM}\", .. }}",
-            env::var("OMZ_TEST_KEYCLOAK_URL").unwrap()
+            "Keycloak {{ base: {:?}, realm: {:?}, .. }}",
+            env::var("OMZ_TEST_KEYCLOAK_URL").unwrap(),
+            realm()
         )
     );
     check_realm(&kc).await;
@@ -293,7 +304,10 @@ async fn admin_session(kc: &Keycloak, app: &Router) -> String {
     kc.grant_roles(admin, &["admin".to_owned()]).await.unwrap();
     let mut direct = kc.user_roles(admin).await.unwrap();
     direct.sort_unstable();
-    assert_eq!(direct, ["admin", "default-roles-dev-identity"]);
+    assert_eq!(
+        direct,
+        ["admin".to_owned(), format!("default-roles-{}", realm())]
+    );
     let (status, _, answer) = login(app, "grace@example.com", PASSWORD).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert!(answer["user"]["permissions"].as_array().unwrap().len() >= 6);
@@ -319,7 +333,7 @@ async fn roles(app: &Router, admin: &str) {
         find(&listed, "people:write").unwrap()["permissions"],
         json!(["people:read", "people:write"])
     );
-    assert!(find(&listed, "default-roles-dev-identity").is_none());
+    assert!(find(&listed, &format!("default-roles-{}", realm())).is_none());
 
     let body =
         json!({"name": "auditor", "description": "Reads access", "permissions": ["access:admin"]});
@@ -531,10 +545,11 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
 
 async fn proxy(app: &Router) {
     let host = [("host", "work.example.com")];
-    let discovery = format!("/kc/realms/{REALM}/.well-known/openid-configuration");
+    let realm = realm();
+    let discovery = format!("/kc/realms/{realm}/.well-known/openid-configuration");
     let (status, _, body) = call(app, Method::GET, &discovery, &host, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["issuer"], json!(format!("{PUBLIC}/kc/realms/{REALM}")));
+    assert_eq!(body["issuer"], json!(format!("{PUBLIC}/kc/realms/{realm}")));
     let (status, headers, _) = call(app, Method::GET, "/api/auth/google/start", &host, None).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let start = reqwest::Url::parse(headers[LOCATION].to_str().unwrap()).unwrap();
@@ -543,7 +558,7 @@ async fn proxy(app: &Router) {
     assert!(status.is_redirection(), "{status}");
     let broker = headers[LOCATION].to_str().unwrap();
     assert!(
-        broker.contains(&format!("/kc/realms/{REALM}/broker/google/login"))
+        broker.contains(&format!("/kc/realms/{realm}/broker/google/login"))
             || broker.contains("login-actions"),
         "{broker}"
     );
