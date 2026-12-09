@@ -7,13 +7,13 @@ While the server is in setup mode it prints a pairing code to its log, to the in
 A pairing code is the prefix `OMZ1-` followed by the unpadded base64url encoding of a JSON object:
 
 ```json
-{"v":1,"h":["203.0.113.7","10.0.0.5"],"p":7443,"t":"<setup token>","f":"<certificate fingerprint>"}
+{"v":1,"h":["203.0.113.7","10.0.0.5","127.0.0.1"],"p":7443,"t":"<setup token>","f":"<certificate fingerprint>"}
 ```
 
 | Field | Type | Meaning |
 |-------|------|---------|
 | `v` | number | Format version. Always `1` for codes that start with `OMZ1-`. |
-| `h` | array of strings | Addresses of the server, public ones first. Clients try them in order. |
+| `h` | array of strings | Addresses of the server, public ones first and `127.0.0.1` last, for a client on the same machine. Clients try them in order. The certificate covers every one. |
 | `p` | number | HTTPS port, `7443` by default. |
 | `t` | string | The setup token: 32 random bytes, base64url without padding. |
 | `f` | string | SHA-256 of the DER bytes of the server's leaf certificate, as lowercase hex. |

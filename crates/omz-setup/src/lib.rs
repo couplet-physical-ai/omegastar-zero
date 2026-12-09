@@ -155,10 +155,16 @@ async fn run_setup(setup: &Setup, code: &PairingCode) -> Result<(), SetupError> 
     Ok(())
 }
 
+/// The server's addresses, then loopback last so a client on the same machine can pair too.
 fn pairing_code(config: &Config, prepared: &Prepared) -> PairingCode {
+    let mut hosts: Vec<String> = prepared.hosts.iter().map(IpAddr::to_string).collect();
+    let loopback = IpAddr::from([127, 0, 0, 1]).to_string();
+    if !hosts.contains(&loopback) {
+        hosts.push(loopback);
+    }
     PairingCode {
         v: 1,
-        h: prepared.hosts.iter().map(IpAddr::to_string).collect(),
+        h: hosts,
         p: config.listen.port(),
         t: config
             .setup_token
@@ -211,6 +217,8 @@ mod tests {
         let code = pairing::load(dir.path()).unwrap();
         assert_eq!(code.v, 1);
         assert_eq!(code.h.first().map(String::as_str), Some("203.0.113.7"));
+        assert_eq!(code.h.last().map(String::as_str), Some("127.0.0.1"));
+        assert_eq!(code.h.iter().filter(|h| *h == "127.0.0.1").count(), 1);
         assert_eq!(code.p, 7555);
         let token = app.config().setup_token.clone().unwrap();
         assert_eq!(code.t, token.expose());
