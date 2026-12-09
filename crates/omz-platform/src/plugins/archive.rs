@@ -271,6 +271,47 @@ mod tests {
     }
 
     #[test]
+    fn folders_are_skipped_links_refused_and_files_counted() {
+        let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+        let mut folder = tar::Header::new_gnu();
+        folder.set_entry_type(tar::EntryType::Directory);
+        folder.set_size(0);
+        folder.set_mode(0o755);
+        folder.set_cksum();
+        builder
+            .append_data(&mut folder, "assets/", [].as_slice())
+            .unwrap();
+        let mut file = tar::Header::new_gnu();
+        file.set_size(1);
+        file.set_mode(0o644);
+        file.set_cksum();
+        builder
+            .append_data(&mut file, "assets/a.js", b"a".as_slice())
+            .unwrap();
+        let mut link = tar::Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_size(0);
+        link.set_cksum();
+        builder
+            .append_link(&mut link, "b.js", "assets/a.js")
+            .unwrap();
+        let linked = builder.into_inner().unwrap().finish().unwrap();
+        assert_eq!(refusal(&linked, 100), "bundle/b.js: is not a regular file");
+        let names: Vec<String> = (0..1001).map(|i| format!("f{i}.js")).collect();
+        let many: Vec<(&str, &[u8])> = names
+            .iter()
+            .map(|n| (n.as_str(), b"x".as_slice()))
+            .collect();
+        assert_eq!(unpack(&tgz(&many[..1000]), 1 << 20).unwrap().len(), 1000);
+        assert_eq!(
+            refusal(&tgz(&many), 1 << 20),
+            "bundle: has more than 1000 files"
+        );
+        let folders = tgz(&[("assets/a.js", b"a")]);
+        assert_eq!(paths(&folders), ["a.js"]);
+    }
+
+    #[test]
     fn content_types_follow_extensions() {
         let cases = [
             ("remoteEntry.js", "text/javascript; charset=utf-8"),
@@ -278,6 +319,13 @@ mod tests {
             ("a.js.map", "application/json"),
             ("logo.svg", "image/svg+xml"),
             ("font.woff2", "font/woff2"),
+            ("font.woff", "font/woff"),
+            ("index.html", "text/html; charset=utf-8"),
+            ("a.png", "image/png"),
+            ("a.jpg", "image/jpeg"),
+            ("a.jpeg", "image/jpeg"),
+            ("a.webp", "image/webp"),
+            ("LICENSE.txt", "text/plain; charset=utf-8"),
             ("README", "application/octet-stream"),
         ];
         for (path, want) in cases {

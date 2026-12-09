@@ -536,7 +536,14 @@ impl Resolver {
             .list_mut(&from)
             .ok_or("target_missing")?
             .remove(index);
-        let to = shifted(to, &from, index);
+        // Removing the node moved its later siblings up, so the destination is found again by its address.
+        let to = match parent {
+            Some(parent) => match self.tree.holder_at(parent) {
+                Ok(Holder::List(list)) => list,
+                Ok(Holder::Pages) | Err(_) => from,
+            },
+            None => from,
+        };
         let nodes = self.tree.list_mut(&to).ok_or("parent_missing")?;
         if put(nodes, node, place) {
             Err("anchor_missing")
@@ -569,17 +576,6 @@ impl Resolver {
         }
         Ok(())
     }
-}
-
-/// `to` after the node at `index` of `from` left its list: later siblings moved up by one.
-fn shifted(mut to: List, from: &List, index: usize) -> List {
-    let depth = from.path.len();
-    if to.base == from.base && to.path.starts_with(&from.path) {
-        if let Some(step) = to.path.get_mut(depth).filter(|step| **step > index) {
-            *step -= 1;
-        }
-    }
-    to
 }
 
 /// The id of a plugin's page: `plugin:<plugin-id>/<page>`.
@@ -1035,7 +1031,7 @@ mod tests {
             ),
             layer(
                 "team",
-                json!([{"op": "hide", "target": "space:ops/nav:board"}]),
+                json!([{"op": "hide", "target": "space:ops/nav:board"}, {"op": "hide", "target": "page:tasks"}]),
             ),
             person(json!([
                 {"op": "show", "target": "space:sales"},
@@ -1057,6 +1053,11 @@ mod tests {
             (&json!(true), &json!(true))
         );
         assert_eq!(out["pages"]["board"]["locked"], json!(true));
+        let tasks = &out["pages"]["tasks"];
+        assert_eq!(
+            (&tasks["hidden"], tasks.get("locked")),
+            (&json!(true), None)
+        );
         assert_eq!(out["pages"]["tasks"]["sections"][1]["locked"], json!(true));
         let ops = &out["spaces"][0];
         assert_eq!((&ops["hidden"], ops.get("locked")), (&json!(true), None));
@@ -1089,8 +1090,8 @@ mod tests {
             "exposes": {"./Board": {"kind": "page"}},
             "contributes": {
                 "spaces": [{"id": "acme", "name": "Acme", "icon": "box", "home": "main", "index": 0}],
-                "pages": [{"id": "main", "title": "Board", "component": "./Board"}],
-                "nav": [{"space": "acme", "page": "main"}, {"space": "ops", "page": "main", "label": "Acme", "index": 0}]
+                "pages": [{"id": "main", "title": "Board", "icon": "grid", "component": "./Board"}],
+                "nav": [{"space": "acme", "page": "main"}, {"space": "ops", "page": "main", "label": "Acme", "icon": "star", "index": 0}]
             }
         }))
         .unwrap()
@@ -1109,10 +1110,14 @@ mod tests {
         let want = json!({"id": "acme", "title": "Acme", "icon": "box", "home": "plugin:acme.board/main", "plugin": "acme.board",
             "nav": [{"id": "acme.board.main", "label": "main", "page": "plugin:acme.board/main"}]});
         assert_eq!(space, &want);
-        let page = json!({"id": "plugin:acme.board/main", "title": "Board", "component": "plugin:acme.board/Board",
+        let page = json!({"id": "plugin:acme.board/main", "title": "Board", "icon": "grid", "component": "plugin:acme.board/Board",
             "source": "plugin", "plugin": "acme.board"});
         assert_eq!(out["pages"]["plugin:acme.board/main"], page);
-        assert_eq!(out["spaces"][1]["nav"][0]["label"], json!("Acme"));
+        let entry = &out["spaces"][1]["nav"][0];
+        assert_eq!(
+            (&entry["label"], &entry["icon"]),
+            (&json!("Acme"), &json!("star"))
+        );
         assert!(plugin_layer(&plugin("dismissed")).is_none());
         let ops: Vec<LayoutOp> = plugin_layer(&plugin("update")).unwrap().ops;
         assert_eq!(ops.len(), 4);

@@ -201,7 +201,6 @@ pub(crate) fn record(
                     "is assigned by the server (sequence); leave it out",
                 ));
             }
-            (Some(value), Mode::Patch) if sequence => value.clone(),
             (Some(value), Mode::Create | Mode::Patch) => check(name, &field.kind, value)?,
             (None, Mode::Create) => match &field.default {
                 Some(default) => resolve(default, ctx),
