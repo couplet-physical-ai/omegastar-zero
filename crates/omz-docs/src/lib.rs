@@ -3,6 +3,7 @@
 use axum::Router;
 use omz_core::ModuleSpec;
 use sqlx::migrate::Migrator;
+use utoipa::openapi::OpenApi;
 
 /// Migrations of this crate, versions 8000 to 8999.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -14,5 +15,6 @@ pub fn spec() -> ModuleSpec {
         default_enabled: false,
         migrator: Some(&MIGRATOR),
         routes: |_state| Router::new(),
+        openapi: OpenApi::default,
     }
 }

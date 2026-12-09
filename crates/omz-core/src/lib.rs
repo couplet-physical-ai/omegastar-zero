@@ -12,6 +12,7 @@ pub mod error;
 pub mod ids;
 pub mod module;
 pub mod page;
+pub mod person;
 pub mod settings;
 pub mod state;
 
@@ -22,6 +23,7 @@ pub use db::{Db, run_migrations};
 pub use error::{Error, Result};
 pub use module::{ModuleSpec, ModuleState};
 pub use page::{ListQuery, Page};
+pub use person::PersonRef;
 pub use state::{AppState, Mode};
 
 use sqlx::migrate::Migrator;

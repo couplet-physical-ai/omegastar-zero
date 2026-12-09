@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+utoipa.workspace = true
 axum.workspace = true
 omz-core.workspace = true
 sqlx.workspace = true

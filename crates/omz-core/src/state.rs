@@ -141,6 +141,7 @@ mod tests {
     use crate::auth::setup_authenticator;
     use crate::module::{ModuleSpec, ModuleState};
     use crate::{Config, Error};
+    use utoipa::openapi::OpenApi;
 
     fn spec(id: &'static str, default: ModuleState) -> ModuleSpec {
         ModuleSpec {
@@ -149,6 +150,7 @@ mod tests {
             default_enabled: default.is_enabled(),
             migrator: None,
             routes: |_| Router::new(),
+            openapi: OpenApi::default,
         }
     }
 

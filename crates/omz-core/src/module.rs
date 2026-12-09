@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Router;
 use serde::{Deserialize, Serialize};
 use sqlx::migrate::Migrator;
+use utoipa::openapi::OpenApi;
 
 use crate::{AppState, Error, Result};
 
@@ -18,6 +19,8 @@ pub struct ModuleSpec {
     pub migrator: Option<&'static Migrator>,
     /// Builds the module's routes. The server answers 404 on them while the module is disabled.
     pub routes: fn(AppState) -> Router,
+    /// Every operation the module serves. The MCP server and the CLI generate their tools and commands from it.
+    pub openapi: fn() -> OpenApi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

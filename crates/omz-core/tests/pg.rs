@@ -3,6 +3,7 @@ mod tests {
     use std::env;
     use std::fs;
     use std::str::FromStr;
+    use utoipa::openapi::OpenApi;
 
     use axum::Router;
     use axum::http::StatusCode;
@@ -63,6 +64,7 @@ mod tests {
             default_enabled: default.is_enabled(),
             migrator: None,
             routes: |_| Router::new(),
+            openapi: OpenApi::default,
         }
     }
 

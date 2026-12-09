@@ -89,6 +89,7 @@ tower-http = { version = "0.6.11", features = ["fs", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "fmt"] }
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }
 omz-core = { path = "crates/omz-core" }
 omz-platform = { path = "crates/omz-platform" }
 omz-identity = { path = "crates/omz-identity" }

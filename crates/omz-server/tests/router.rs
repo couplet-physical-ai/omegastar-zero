@@ -5,6 +5,7 @@ mod tests {
     use std::fs;
     use std::future::ready;
     use std::path::PathBuf;
+    use utoipa::openapi::OpenApi;
 
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -41,6 +42,7 @@ mod tests {
                 default_enabled: true,
                 migrator: None,
                 routes,
+                openapi: OpenApi::default,
             },
             ModuleSpec {
                 id: "off",
@@ -48,6 +50,7 @@ mod tests {
                 default_enabled: false,
                 migrator: None,
                 routes: off_routes,
+                openapi: OpenApi::default,
             },
         ]
     }

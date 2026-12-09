@@ -2,6 +2,7 @@
 
 use axum::Router;
 use omz_core::ModuleSpec;
+use utoipa::openapi::OpenApi;
 
 pub fn spec() -> ModuleSpec {
     ModuleSpec {
@@ -10,5 +11,6 @@ pub fn spec() -> ModuleSpec {
         default_enabled: true,
         migrator: None,
         routes: |_state| Router::new(),
+        openapi: OpenApi::default,
     }
 }
