@@ -7,14 +7,28 @@ publish = false
 edition.workspace = true
 rust-version.workspace = true
 
+[lib]
+name = "omz_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
+anyhow.workspace = true
 tauri-build = { version = "2.7.3", features = [] }
 
 [dependencies]
+base64.workspace = true
+omz-profile.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tauri = { version = "2.12.4", features = [] }
+thiserror.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 mutants = "0.0.4"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 
 [lints]
 workspace = true

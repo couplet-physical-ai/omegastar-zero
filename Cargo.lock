@@ -2900,9 +2900,19 @@ dependencies = [
 name = "omz-app"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
  "mutants",
+ "omz-profile",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

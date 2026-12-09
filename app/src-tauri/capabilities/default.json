@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities of the main window",
+  "description": "The main window: core APIs and the app's own server and profile commands",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-omz-profile-load",
+    "allow-omz-profile-save",
+    "allow-omz-probe",
+    "allow-omz-request",
+    "allow-omz-stream",
+    "allow-omz-stream-cancel"
+  ]
 }
