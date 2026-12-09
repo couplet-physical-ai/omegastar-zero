@@ -407,7 +407,7 @@ async fn update_chat_avatar(state: &AppState, id: Uuid, bytes: Vec<u8>, content_
     }
 }
 
-/// Sets the identity attribute behind `/api/me`'s `photo_url` to the stored version, or removes it.
+/// `/api/me` gives a `photo_url` only while this identity attribute exists, so it follows the stored photo.
 async fn sync_photo_attribute(state: &AppState, id: Uuid, version: Option<i32>) -> Result<()> {
     let values = version
         .map(|version| vec![version.to_string()])
