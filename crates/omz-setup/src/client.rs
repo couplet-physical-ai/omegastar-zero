@@ -147,3 +147,84 @@ async fn get<T: for<'de> Deserialize<'de>>(
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, TcpListener};
+
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use axum_server::tls_rustls::RustlsConfig;
+    use omz_core::Config;
+    use omz_core::crypto::install_crypto_provider;
+    use serde_json::json;
+
+    use super::{ClientError, Health, fetch_state, health, pinned_client};
+    use crate::state::{SetupState, Step, StepId};
+    use crate::tls;
+
+    async fn state(headers: HeaderMap) -> Response {
+        let mut state = SetupState::from_steps(vec![Step::new(StepId::Images)]);
+        match headers
+            .get("authorization")
+            .map(|value| value.to_str().unwrap_or_default())
+        {
+            None => Json(state).into_response(),
+            Some("Setup tok") => {
+                state.pairing_code = Some("OMZ1-x".into());
+                Json(state).into_response()
+            }
+            Some(_) => (StatusCode::UNAUTHORIZED, "wrong token").into_response(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_pinned_client_trusts_only_its_certificate() {
+        install_crypto_provider();
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: dir.path().to_owned(),
+            ..Config::default()
+        };
+        let loopback = IpAddr::from([127, 0, 0, 1]);
+        let tls = tls::load_or_create(&config, &tls::names(&[loopback], None)).unwrap();
+        let app = Router::new()
+            .route(
+                "/healthz",
+                get(|| async { Json(json!({"ok": true, "version": "1.2.3", "mode": "setup"})) }),
+            )
+            .route("/api/setup/state", get(state));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("https://{}", listener.local_addr().unwrap());
+        let rustls = RustlsConfig::from_config(tls.server_config().unwrap());
+        let server = axum_server::from_tcp_rustls(listener, rustls).unwrap();
+        tokio::spawn(server.serve(app.into_make_service()));
+
+        let client = pinned_client(&format!(" {} ", tls.fingerprint.to_uppercase())).unwrap();
+        let expected = Health {
+            ok: true,
+            version: "1.2.3".into(),
+            mode: "setup".into(),
+        };
+        assert_eq!(health(&client, &base).await.unwrap(), expected);
+        let anonymous = fetch_state(&client, &base, None).await.unwrap();
+        assert_eq!(anonymous.pairing_code, None);
+        assert_eq!(anonymous.steps.len(), 1);
+        let holder = fetch_state(&client, &base, Some("tok")).await.unwrap();
+        assert_eq!(holder.pairing_code.as_deref(), Some("OMZ1-x"));
+        let refused = fetch_state(&client, &base, Some("bad")).await.unwrap_err();
+        assert!(
+            matches!(&refused, ClientError::Status { status: 401, body } if body == "wrong token"),
+            "{refused:?}"
+        );
+
+        let stranger = pinned_client(&"ab".repeat(32)).unwrap();
+        assert!(matches!(
+            health(&stranger, &base).await,
+            Err(ClientError::Http(_))
+        ));
+    }
+}

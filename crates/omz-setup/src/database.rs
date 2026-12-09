@@ -233,6 +233,12 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_hides_the_password() {
+        let dsn = Dsn::parse("postgres://omz:s3cret@db.example.com:6432/work").unwrap();
+        assert_eq!(format!("{dsn:?}"), "Dsn(omz@db.example.com:6432/work)");
+    }
+
+    #[test]
     fn old_servers_and_few_connections_are_reported() {
         assert!(check_version(140_000, "14.0").is_ok());
         assert!(matches!(
