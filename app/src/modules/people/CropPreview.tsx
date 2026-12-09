@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { Button, Field, Input } from "../../ui";
 import { squareCrop } from "./crop";
 
 export function CropPreview({ onCrop }: { onCrop: (image: Blob) => void }) {
@@ -68,13 +69,10 @@ export function CropPreview({ onCrop }: { onCrop: (image: Blob) => void }) {
 
   return (
     <section className="people-crop-editor" aria-label="Profile photo">
-      <label className="people-field">
-        <span>Profile photo</span>
-        <input type="file" name="photo" accept="image/*" onChange={(event) => chooseFile(event.currentTarget.files?.[0])} />
-      </label>
+      <Field label="Profile photo"><Input type="file" name="photo" accept="image/*" onChange={(event) => chooseFile(event.currentTarget.files?.[0])} /></Field>
       {previewUrl && dimensions && crop ? (
         <div className="people-crop-workspace">
-          <div className="people-crop-frame" aria-label="Square crop preview">
+          <div className="people-crop-frame" role="img" aria-label="Square crop preview">
             <img
               src={previewUrl}
               alt=""
@@ -87,21 +85,10 @@ export function CropPreview({ onCrop }: { onCrop: (image: Blob) => void }) {
             />
           </div>
           <div className="people-crop-controls">
-            <label className="people-field">
-              <span>Zoom</span>
-              <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} />
-            </label>
-            <label className="people-field">
-              <span>Horizontal position</span>
-              <input type="range" min="-1" max="1" step="0.02" value={offsetX} onChange={(event) => setOffsetX(Number(event.target.value))} />
-            </label>
-            <label className="people-field">
-              <span>Vertical position</span>
-              <input type="range" min="-1" max="1" step="0.02" value={offsetY} onChange={(event) => setOffsetY(Number(event.target.value))} />
-            </label>
-            <button className="people-button people-button--secondary" type="button" onClick={() => void select()}>
-              Use this crop
-            </button>
+            <Field label="Zoom"><Input className="people-range" type="range" min="1" max="3" step="0.05" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /></Field>
+            <Field label="Horizontal position"><Input className="people-range" type="range" min="-1" max="1" step="0.02" value={offsetX} onChange={(event) => setOffsetX(Number(event.target.value))} /></Field>
+            <Field label="Vertical position"><Input className="people-range" type="range" min="-1" max="1" step="0.02" value={offsetY} onChange={(event) => setOffsetY(Number(event.target.value))} /></Field>
+            <Button className="people-button people-button--secondary" type="button" onClick={() => void select()}>Use this crop</Button>
           </div>
         </div>
       ) : null}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, SectionTitle, formatLocalTime } from "./components";
+import { Button } from "../../ui";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus, SectionTitle, formatLocalTime } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
 
@@ -88,16 +89,16 @@ export function ProfilePage({ id }: { id: string }) {
       <PageHeader
         title={person.name}
         description={person.title || "Profile"}
-        action={<PeopleLink to="/people" className="people-button people-button--secondary">Back to directory</PeopleLink>}
+        action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Back to directory</PeopleLink>}
       />
       <section className="people-profile" aria-label={`${person.name} profile`}>
         <aside className="people-profile-identity">
           <PersonAvatar id={person.id} name={person.name} size="profile" />
           <h2>{person.name}</h2>
           {person.title ? <p className="people-profile-title">{person.title}</p> : null}
-          <span className={`people-status ${active ? "" : "people-status--inactive"}`}><i aria-hidden="true" />{active ? "Active" : "Inactive"}</span>
-          {currentUser?.id === person.id ? <PeopleLink to="/people/me/edit" className="people-button people-button--secondary">Edit my profile</PeopleLink> : null}
-          {currentUser?.roles.some((role) => role === "admin" || role === "people:admin") ? <button className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</button> : null}
+          <PersonStatus active={active} />
+          {currentUser?.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
+          {currentUser?.roles.some((role) => role === "admin" || role === "people:admin") ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
         </aside>
         <div className="people-profile-details">

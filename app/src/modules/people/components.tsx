@@ -1,7 +1,7 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
+import { Avatar, Button, EmptyState as UiEmptyState, PageHeader as UiPageHeader, Spinner, StatusDot } from "../../ui";
 import { peopleApi } from "./people-api";
-import { initials } from "./types";
 
 export type Navigate = (path: string) => void;
 
@@ -57,15 +57,12 @@ export function PersonAvatar({
   name: string;
   size?: "small" | "medium" | "large" | "profile";
 }) {
-  const [failedId, setFailedId] = useState<string | null>(null);
-  const unavailable = failedId === id;
-  const src = peopleApi.photoUrl(id);
-  return (
-    <span className={`people-avatar people-avatar--${size}`} role="img" aria-label={name}>
-      {!unavailable ? <img src={src} alt="" onError={() => setFailedId(id)} /> : null}
-      {unavailable ? <span aria-hidden="true">{initials(name)}</span> : null}
-    </span>
-  );
+  const pixels = size === "small" ? 34 : size === "large" ? 52 : size === "profile" ? 112 : 42;
+  return <span className={`people-avatar people-avatar--${size}`}><Avatar name={name} src={peopleApi.photoUrl(id)} size={pixels} /></span>;
+}
+
+export function PersonStatus({ active }: { active: boolean }) {
+  return <StatusDot tone={active ? "ok" : "neutral"} label={active ? "Active" : "Inactive"} />;
 }
 
 export function PageHeader({
@@ -77,15 +74,11 @@ export function PageHeader({
   description?: string;
   action?: ReactNode;
 }) {
-  return (
-    <header className="people-page-header">
-      <div>
-        <h1>{title}</h1>
-        {description ? <p>{description}</p> : null}
-      </div>
-      {action ? <div className="people-header-action">{action}</div> : null}
-    </header>
-  );
+  return <UiPageHeader title={title} description={description} actions={action} />;
+}
+
+export function EmptyState({ title, body, action }: { title: ReactNode; body?: ReactNode; action?: ReactNode }) {
+  return <UiEmptyState title={title} body={body} action={action} />;
 }
 
 export function SectionTitle({ title, count }: { title: string; count?: number }) {
@@ -117,7 +110,7 @@ export function Message({
 export function Loading({ label = "Loading people…" }: { label?: string }) {
   return (
     <div className="people-loading" role="status" aria-live="polite">
-      <span className="people-spinner" aria-hidden="true" />
+      <Spinner size={16} label={label} />
       <span>{label}</span>
     </div>
   );
@@ -127,9 +120,9 @@ export function ErrorState({ error, retry }: { error: string; retry: () => void 
   return (
     <div className="people-error-state" role="alert">
       <p>{error}</p>
-      <button className="people-button people-button--secondary" type="button" onClick={retry}>
+      <Button className="people-button people-button--secondary" type="button" onClick={retry}>
         Try again
-      </button>
+      </Button>
     </div>
   );
 }

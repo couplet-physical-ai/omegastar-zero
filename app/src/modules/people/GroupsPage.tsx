@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { Button, Field, Input, Select, Textarea } from "../../ui";
 import { Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
 import { peopleFromOrgChart } from "./org-chart";
 import { peopleApi, type GroupMetadataUpdate, type GroupWrite } from "./people-api";
@@ -160,7 +161,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
 
   return (
     <div className="people-content people-groups-content">
-      <PageHeader title={title} description={`Manage ${title.toLowerCase()}, leads and members.`} action={<button type="button" className="people-button people-button--primary" onClick={startNew}>Add {kind === "teams" ? "team" : "department"}</button>} />
+      <PageHeader title={title} description={`Manage ${title.toLowerCase()}, leads and members.`} action={<Button type="button" variant="primary" className="people-button people-button--primary" onClick={startNew}>Add {kind === "teams" ? "team" : "department"}</Button>} />
       {error ? <p className="people-inline-error" role="alert">{error}<button type="button" className="people-text-button" onClick={() => window.location.reload()}>Reload</button></p> : null}
       <div className="people-groups-layout">
         <nav className="people-group-list" aria-label={title}>
@@ -169,17 +170,17 @@ export function GroupsPage({ kind }: { kind: Kind }) {
         </nav>
         <div className="people-group-detail">
           <form className="people-group-form" onSubmit={(event) => void saveGroup(event)}>
-            <label className="people-field"><span>{kind === "teams" ? "Team name" : "Department name"}</span><input name="name" required readOnly={Boolean(selected)} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></label>
-            <label className="people-field"><span>Description</span><textarea name="description" rows={2} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></label>
-            <label className="people-field"><span>Lead</span><select name="lead_id" value={draft.lead_id} onChange={(event) => setField("lead_id", event.target.value)}><option value="">No lead</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-            <div className="people-form-actions people-group-actions"><button className="people-button people-button--primary" type="submit" disabled={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</button>{selected ? <button className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</button> : null}</div>
+            <Field label={kind === "teams" ? "Team name" : "Department name"}><Input name="name" required readOnly={Boolean(selected)} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></Field>
+            <Field label="Description"><Textarea name="description" rows={2} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></Field>
+            <Field label="Lead"><Select name="lead_id" value={draft.lead_id} onChange={(value) => setField("lead_id", value)} options={[{ value: "", label: "No lead" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+            <div className="people-form-actions people-group-actions"><Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</Button>{selected ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}</div>
           </form>
           {selected ? (
             <section className="people-members" aria-labelledby="members-title">
               <div className="people-section-title"><h2 id="members-title">Members</h2><span className="people-count">{members.length}</span></div>
               <div className="people-add-member">
-                <label className="people-field"><span>Add a person</span><select value={memberToAdd} onChange={(event) => setMemberToAdd(event.target.value)}><option value="">Choose a person</option>{availablePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-                <button type="button" className="people-button people-button--secondary" onClick={() => void addMember()} disabled={!memberToAdd}>Add member</button>
+                <Field label="Add a person"><Select value={memberToAdd} onChange={setMemberToAdd} options={[{ value: "", label: "Choose a person" }, ...availablePeople.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+                <Button className="people-button people-button--secondary" type="button" onClick={() => void addMember()} disabled={!memberToAdd}>Add member</Button>
               </div>
               {membersLoading ? <Loading label="Loading members…" /> : null}
               {!membersLoading && members.length === 0 ? <p className="people-muted">No members assigned.</p> : null}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { Button, Checkbox, Field, Input, Select } from "../../ui";
 import { ErrorState, Loading, PageHeader, PeopleLink } from "./components";
 import { peopleFromOrgChart } from "./org-chart";
 import { peopleApi, type NewPerson } from "./people-api";
@@ -117,7 +118,7 @@ export function AdminPage() {
 
   return (
     <div className="people-content people-admin-content">
-      <PageHeader title="Add person" description="Create a profile and assign the right access." action={<PeopleLink to="/people" className="people-button people-button--secondary">Cancel</PeopleLink>} />
+      <PageHeader title="Add person" description="Create a profile and assign the right access." action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
       {createdPerson ? (
         <section className="people-created" aria-labelledby="created-title">
           <h2 id="created-title">{createdPerson.name} was added</h2>
@@ -126,7 +127,7 @@ export function AdminPage() {
             <div className="people-password-share">
               <div><strong>Temporary password</strong><p>Share this with {createdPerson.name}. They’ll be asked to change it at first sign-in.</p></div>
               <code>{temporaryPassword}</code>
-              <button className="people-button people-button--secondary" type="button" onClick={() => void copyPassword()}>{copied ? "Copied" : "Copy password"}</button>
+              <Button className="people-button people-button--secondary" type="button" onClick={() => void copyPassword()}>{copied ? "Copied" : "Copy password"}</Button>
             </div>
           ) : null}
         </section>
@@ -134,18 +135,18 @@ export function AdminPage() {
       <form className="people-form people-admin-form" onSubmit={(event) => void addPerson(event)}>
         <fieldset>
           <legend>Person details</legend>
-          <label className="people-field"><span>Name <em>Required</em></span><input autoComplete="name" name="name" required value={form.name} onChange={(event) => setField("name", event.target.value)} /></label>
-          <label className="people-field"><span>Email <em>Required</em></span><input autoComplete="email" type="email" name="email" required value={form.email} onChange={(event) => setField("email", event.target.value)} /></label>
-          <label className="people-field"><span>Job title</span><input name="title" value={form.title} onChange={(event) => setField("title", event.target.value)} /></label>
-          <label className="people-field"><span>Department</span><select name="department" value={form.departmentId} onChange={(event) => setField("departmentId", event.target.value)}><option value="">No department</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label className="people-field"><span>Team</span><select name="team" value={form.teamId} onChange={(event) => setField("teamId", event.target.value)}><option value="">No team</option>{teams.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label className="people-field"><span>Manager</span><select name="manager" value={form.managerId} onChange={(event) => setField("managerId", event.target.value)}><option value="">No manager</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-          <label className="people-field"><span>Role</span><select name="role" value={form.role} onChange={(event) => setField("role", event.target.value)}><option value="member">Member</option><option value="guest">Guest</option><option value="admin">Admin</option></select></label>
-          <label className="people-checkbox"><input type="checkbox" checked={sendTemporaryPassword} onChange={(event) => setSendTemporaryPassword(event.target.checked)} /><span>Create a temporary password</span></label>
+          <Field label={<>Name <em>Required</em></>}><Input autoComplete="name" name="name" required value={form.name} onChange={(event) => setField("name", event.target.value)} /></Field>
+          <Field label={<>Email <em>Required</em></>}><Input autoComplete="email" type="email" name="email" required value={form.email} onChange={(event) => setField("email", event.target.value)} /></Field>
+          <Field label="Job title"><Input name="title" value={form.title} onChange={(event) => setField("title", event.target.value)} /></Field>
+          <Field label="Department"><Select name="department" value={form.departmentId} onChange={(value) => setField("departmentId", value)} options={[{ value: "", label: "No department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} /></Field>
+          <Field label="Team"><Select name="team" value={form.teamId} onChange={(value) => setField("teamId", value)} options={[{ value: "", label: "No team" }, ...teams.map((item) => ({ value: item.id, label: item.name }))]} /></Field>
+          <Field label="Manager"><Select name="manager" value={form.managerId} onChange={(value) => setField("managerId", value)} options={[{ value: "", label: "No manager" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+          <Field label="Role"><Select name="role" value={form.role} onChange={(value) => setField("role", value)} options={[{ value: "member", label: "Member" }, { value: "guest", label: "Guest" }, { value: "admin", label: "Admin" }]} /></Field>
+          <Checkbox checked={sendTemporaryPassword} onChange={setSendTemporaryPassword} label="Create a temporary password" />
           <p className="people-help">The password is shown once after the profile is created. Share it directly with the new person.</p>
         </fieldset>
         {error ? <p className="people-inline-error" role="alert">{error}</p> : null}
-        <div className="people-form-actions"><button className="people-button people-button--primary" type="submit" disabled={saving}>{saving ? "Adding person…" : "Add person"}</button></div>
+        <div className="people-form-actions"><Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Adding person…" : "Add person"}</Button></div>
       </form>
     </div>
   );

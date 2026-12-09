@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { Button, Field as UiField, Input, Textarea } from "../../ui";
 import { CropPreview } from "./CropPreview";
-import { ErrorState, Loading, PageHeader, PeopleLink, usePeopleNavigate } from "./components";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, usePeopleNavigate } from "./components";
 import { peopleApi } from "./people-api";
 import type { Person, PersonPatch } from "./types";
 
@@ -125,7 +126,7 @@ export function EditProfilePage() {
       <PageHeader
         title="Edit my profile"
         description="Keep your contact details and status up to date."
-        action={<PeopleLink to={`/people/${person.id}`} className="people-button people-button--secondary">Cancel</PeopleLink>}
+        action={<PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>}
       />
       <form className="people-form" onSubmit={(event) => void save(event)}>
         <div className="people-form-layout">
@@ -135,10 +136,7 @@ export function EditProfilePage() {
               <Field label="Name" name="name" value={form.name} onChange={(value) => setField("name", value)} required />
               <Field label="Job title" name="title" value={form.title} onChange={(value) => setField("title", value)} />
               <Field label="Pronouns" name="pronouns" value={form.pronouns} onChange={(value) => setField("pronouns", value)} />
-              <label className="people-field">
-                <span>About</span>
-                <textarea name="bio" rows={4} value={form.bio} onChange={(event) => setField("bio", event.target.value)} />
-              </label>
+              <UiField label="About"><Textarea name="bio" rows={4} value={form.bio} onChange={(event) => setField("bio", event.target.value)} /></UiField>
             </fieldset>
             <fieldset>
               <legend>Contact</legend>
@@ -153,7 +151,7 @@ export function EditProfilePage() {
           <aside className="people-form-aside">
             <div className="people-profile-preview">
               <h2>Preview</h2>
-              {photoPreview ? <img src={photoPreview} alt="Cropped profile photo preview" /> : <div className="people-preview-monogram" aria-hidden="true">{person.name.split(/\s+/).map((part) => part.charAt(0)).slice(0, 2).join("").toUpperCase()}</div>}
+              {photoPreview ? <img src={photoPreview} alt="Cropped profile photo preview" /> : <PersonAvatar id={person.id} name={person.name} size="profile" />}
               <strong>{form.name.trim() || "Your name"}</strong>
               <span>{form.title.trim() || "Job title"}</span>
             </div>
@@ -163,8 +161,8 @@ export function EditProfilePage() {
         {error ? <p className="people-inline-error" role="alert">{error}</p> : null}
         {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
         <div className="people-form-actions">
-          <PeopleLink to={`/people/${person.id}`} className="people-button people-button--secondary">Cancel</PeopleLink>
-          <button className="people-button people-button--primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+          <PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>
+          <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : "Save changes"}</Button>
         </div>
       </form>
     </div>
@@ -188,11 +186,11 @@ function Field({
   required?: boolean;
   placeholder?: string;
 }) {
+  const fieldLabel = <>{label}{required ? <em>Required</em> : null}</>;
   return (
-    <label className="people-field">
-      <span>{label}{required ? <em>Required</em> : null}</span>
-      <input type={type} name={name} value={value} onChange={(event) => onChange(event.target.value)} required={required} placeholder={placeholder} autoComplete={name === "phone" ? "tel" : name === "name" ? "name" : "off"} />
-    </label>
+    <UiField label={fieldLabel}>
+      {(id) => <Input id={id} type={type} name={name} value={value} onChange={(event) => onChange(event.target.value)} required={required} placeholder={placeholder} autoComplete={name === "phone" ? "tel" : name === "name" ? "name" : "off"} />}
+    </UiField>
   );
 }
 

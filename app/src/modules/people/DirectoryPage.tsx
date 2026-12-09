@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Button, Icon, SearchField, Select, Table as UiTable } from "../../ui";
 import { appendPage, type DirectoryFilters } from "./directory-state";
 import { peopleFromOrgChart } from "./org-chart";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
+import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
 
@@ -116,66 +117,34 @@ export function DirectoryPage() {
       <PageHeader
         title="Directory"
         description="Find people, teams and reporting lines."
-        action={<PeopleLink to="/people/new" className="people-button people-button--primary">Add person</PeopleLink>}
+        action={<PeopleLink to="/people/new" className="ui-btn ui-btn--primary people-button people-button--primary">Add person</PeopleLink>}
       />
       <section className="people-directory" aria-label="People directory">
         <div className="people-toolbar">
-          <label className="people-search">
-            <span className="sr-only">Search people</span>
-            <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
-            <input
-              type="search"
-              name="search"
-              value={filters.search}
-              onChange={(event) => updateFilter("search", event.target.value)}
-              placeholder="Search by name, title, or email"
-            />
-          </label>
-          <label className="people-filter">
-            <span>Team</span>
-            <select value={filters.team} onChange={(event) => updateFilter("team", event.target.value)}>
-              <option value="">All teams</option>
-              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </select>
-          </label>
-          <label className="people-filter">
-            <span>Department</span>
-            <select value={filters.department} onChange={(event) => updateFilter("department", event.target.value)}>
-              <option value="">All departments</option>
-              {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-            </select>
-          </label>
-          <label className="people-filter">
-            <span>Manager</span>
-            <select value={filters.manager} onChange={(event) => updateFilter("manager", event.target.value)}>
-              <option value="">All managers</option>
-              {managerOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </select>
-          </label>
+          <SearchField
+            className="people-search"
+            label="Search people"
+            name="search"
+            value={filters.search}
+            onChange={(value) => updateFilter("search", value)}
+            placeholder="Search by name, title, or email"
+          />
+          <label className="people-filter"><span>Team</span><Select value={filters.team} onChange={(value) => updateFilter("team", value)} options={[{ value: "", label: "All teams" }, ...teams.map((team) => ({ value: team.id, label: team.name }))]} /></label>
+          <label className="people-filter"><span>Department</span><Select value={filters.department} onChange={(value) => updateFilter("department", value)} options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({ value: department.id, label: department.name }))]} /></label>
+          <label className="people-filter"><span>Manager</span><Select value={filters.manager} onChange={(value) => updateFilter("manager", value)} options={[{ value: "", label: "All managers" }, ...managerOptions.map((person) => ({ value: person.id, label: person.name }))]} /></label>
           <div className="people-view-toggle" role="group" aria-label="Directory layout">
-            <button type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")}>
-              <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="5" height="5" /><rect x="12" y="3" width="5" height="5" /><rect x="3" y="12" width="5" height="5" /><rect x="12" y="12" width="5" height="5" /></svg>
-              <span className="sr-only">Grid view</span>
-            </button>
-            <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>
-              <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
-              <span className="sr-only">List view</span>
-            </button>
+            <Button variant={view === "grid" ? "default" : "ghost"} aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={18} /><span className="sr-only">Grid view</span></Button>
+            <Button variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14" /></svg><span className="sr-only">List view</span></Button>
           </div>
         </div>
         <div className="people-result-line" aria-live="polite">
           <span>{loading ? "Loading directory" : `${people.length} ${people.length === 1 ? "person" : "people"}`}</span>
-          {Object.values(filters).some(Boolean) ? <button type="button" className="people-text-button" onClick={clearFilters}>Clear filters</button> : null}
+          {Object.values(filters).some(Boolean) ? <Button type="button" variant="ghost" className="people-text-button" onClick={clearFilters}>Clear filters</Button> : null}
         </div>
         {loading ? <Loading label="Loading directory…" /> : null}
         {!loading && error ? <ErrorState error={error} retry={retry} /> : null}
         {!loading && !error && people.length === 0 ? (
-          <div className="people-empty">
-            <span className="people-empty-mark" aria-hidden="true"><i /><i /><i /></span>
-            <h2>No people found</h2>
-            <p>Try another name or remove a filter.</p>
-            {Object.values(filters).some(Boolean) ? <button type="button" className="people-button people-button--secondary" onClick={clearFilters}>Clear filters</button> : null}
-          </div>
+          <EmptyState title="No people found" body="Try another name or remove a filter." action={Object.values(filters).some(Boolean) ? <Button onClick={clearFilters}>Clear filters</Button> : undefined} />
         ) : null}
         {!loading && !error && people.length > 0 && view === "grid" ? (
           <div className="people-card-grid">
@@ -192,35 +161,33 @@ export function DirectoryPage() {
                   <span>{person.department_id ? departmentNames.get(person.department_id) ?? "Department" : "No department"}</span>
                   <span className="people-card-team">{(person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "No team"}</span>
                 </div>
-                <span className={`people-status ${person.active === false ? "people-status--inactive" : ""}`}>
-                  <i aria-hidden="true" />{person.active === false ? "Inactive" : "Active"}
-                </span>
+                <PersonStatus active={person.active !== false} />
               </article>
             ))}
           </div>
         ) : null}
         {!loading && !error && people.length > 0 && view === "list" ? (
-          <div className="people-table-wrap">
-            <table className="people-table">
-              <thead><tr><th scope="col">Person</th><th scope="col">Department</th><th scope="col">Teams</th><th scope="col">Location</th><th scope="col">Status</th></tr></thead>
-              <tbody>{people.map((person) => (
-                <tr key={person.id}>
-                  <td><PeopleLink to={`/people/${person.id}`} className="people-table-person"><PersonAvatar id={person.id} name={person.name} size="small" /><span><strong>{person.name}</strong><small>{person.title || person.email}</small></span></PeopleLink></td>
-                  <td>{person.department_id ? departmentNames.get(person.department_id) ?? "Department" : "—"}</td>
-                  <td>{(person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "—"}</td>
-                  <td>{person.location || "—"}</td>
-                  <td><span className={`people-status ${person.active === false ? "people-status--inactive" : ""}`}><i aria-hidden="true" />{person.active === false ? "Inactive" : "Active"}</span></td>
-                </tr>
-              ))}</tbody>
-            </table>
+          <div className="people-table-frame">
+            <UiTable<Person>
+              label="People directory"
+              rows={people}
+              rowKey={(person) => person.id}
+              columns={[
+                { key: "person", header: "Person", render: (person) => <PeopleLink to={`/people/${person.id}`} className="people-table-person"><PersonAvatar id={person.id} name={person.name} size="small" /><span><strong>{person.name}</strong><small>{person.title || person.email}</small></span></PeopleLink> },
+                { key: "department", header: "Department", render: (person) => person.department_id ? departmentNames.get(person.department_id) ?? "Department" : "—" },
+                { key: "teams", header: "Teams", render: (person) => (person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "—" },
+                { key: "location", header: "Location", render: (person) => person.location || "—" },
+                { key: "status", header: "Status", render: (person) => <PersonStatus active={person.active !== false} /> },
+              ]}
+            />
           </div>
         ) : null}
         {!loading && !error && nextCursor ? (
           <div className="people-load-more" ref={sentinel}>
             {moreError ? <p className="people-inline-error" role="alert">{moreError}</p> : null}
-            <button className="people-button people-button--secondary" type="button" onClick={() => void loadMore()} disabled={loadingMore}>
+            <Button className="people-button people-button--secondary" type="button" onClick={() => void loadMore()} busy={loadingMore}>
               {loadingMore ? "Loading…" : "Load more"}
-            </button>
+            </Button>
           </div>
         ) : null}
       </section>
