@@ -59,11 +59,14 @@
   width: var(--control-h-sm);
 }
 
-:where(.ui-btn, .ui-input, .ui-select, .ui-check input, .ui-switch, .ui-tab, .ui-menu-item, .ui-row--link):focus-visible,
+:where(.ui-btn, .ui-input, .ui-select, .ui-textarea, .ui-check input, .ui-switch, .ui-tab, .ui-menu-item, .ui-row--link):focus-visible,
 .ui-search:focus-within,
 .ui-input-wrap:focus-within {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+:where(.ui-input, .ui-select, .ui-textarea):focus-visible {
+  outline-offset: 0;
 }
 
 .ui-input,
@@ -364,6 +367,11 @@
   color: var(--muted);
   font-size: var(--fs-sm);
 }
+.ui-menu-label__main {
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
+}
 
 .ui-tabs {
   display: flex;
@@ -616,4 +624,23 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.ui-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 36px;
+  padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.ui-copy__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  user-select: all;
 }

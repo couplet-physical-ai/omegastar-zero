@@ -1,0 +1,29 @@
+import { useRouter } from "../shell/router";
+import { useSession } from "../shell/session";
+import { PageHeader, Tabs } from "../ui";
+import { ApiKeys } from "./ApiKeys";
+import { Modules } from "./Modules";
+import { Server } from "./Server";
+
+const TABS = [
+  { id: "keys", label: "My API keys", admin: false },
+  { id: "modules", label: "Modules", admin: true },
+  { id: "server", label: "Server", admin: true },
+] as const;
+
+export default function Settings() {
+  const { path, navigate } = useRouter();
+  const { isAdmin } = useSession();
+  const tabs = TABS.filter((tab) => isAdmin || !tab.admin);
+  const wanted = path.split("/")[2] ?? "";
+  const tab = tabs.find((entry) => entry.id === wanted)?.id ?? "keys";
+  return (
+    <section className="page">
+      <PageHeader title="Settings" />
+      <Tabs tabs={tabs} value={tab} onChange={(id) => navigate(`/settings/${id}`)} label="Settings sections" />
+      <div className="settings__panel" role="tabpanel">
+        {tab === "keys" ? <ApiKeys /> : tab === "modules" ? <Modules /> : <Server />}
+      </div>
+    </section>
+  );
+}

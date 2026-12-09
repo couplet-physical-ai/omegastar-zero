@@ -74,11 +74,11 @@ export function Drawer(props: ModalProps) {
 export type MenuEntry =
   | { kind?: "item"; label: string; onSelect: () => void; icon?: IconName; danger?: boolean }
   | { kind: "separator" }
-  | { kind: "label"; label: string };
+  | { kind: "label"; label: string; detail?: string };
 
 export interface MenuProps {
   /** Renders the button that opens the menu; spread `props` onto it. */
-  trigger: (props: {
+  renderTrigger: (props: {
     "aria-haspopup": "menu";
     "aria-expanded": boolean;
     "aria-controls": string;
@@ -88,7 +88,7 @@ export interface MenuProps {
   placement?: "down-end" | "down-start" | "up-start";
 }
 
-export function Menu({ trigger, items, placement = "down-end" }: MenuProps) {
+export function Menu({ renderTrigger, items, placement = "down-end" }: MenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -119,7 +119,7 @@ export function Menu({ trigger, items, placement = "down-end" }: MenuProps) {
   };
   return (
     <div className="ui-menu" ref={root}>
-      {trigger({
+      {renderTrigger({
         "aria-haspopup": "menu",
         "aria-expanded": open,
         "aria-controls": id,
@@ -132,7 +132,8 @@ export function Menu({ trigger, items, placement = "down-end" }: MenuProps) {
             if (entry.kind === "label")
               return (
                 <li key={index} className="ui-menu-label" role="presentation">
-                  {entry.label}
+                  <div className="ui-menu-label__main">{entry.label}</div>
+                  {entry.detail ? <div>{entry.detail}</div> : null}
                 </li>
               );
             return (
