@@ -2,10 +2,13 @@
 use std::io::{Cursor, Write};
 
 use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router, serve};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use omz_core::Actor;
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
 use zip::write::SimpleFileOptions;
 
 use crate::apis::pair;
@@ -544,5 +547,38 @@ async fn remote_urls_follow_the_host_setting() {
         (&current["current_version"], &current["contributes"]),
         (&json!("r2"), &json!({}))
     );
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn manifests_are_read_next_to_a_remote_entry() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let served = Router::new().route(
+        "/acme/omegastar-plugin.json",
+        get(|| async { Json(manifest()) }),
+    );
+    tokio::spawn(async move { serve(listener, served).await.unwrap() });
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    registered(&app, &admin).await;
+    let read = json!({"url": format!("http://127.0.0.1:{port}/acme/remoteEntry.js")});
+    let added = app.ok(&admin, "POST", VERSIONS, Some(read)).await;
+    assert_eq!(
+        (&added["version"], &added["warnings"]),
+        (&json!("1.0.0"), &json!([]))
+    );
+    assert_eq!(
+        app.get(&admin, BOARD).await["contributes"],
+        manifest()["contributes"]
+    );
+    let missing = json!({"url": format!("http://127.0.0.1:{port}/other/remoteEntry.js")});
+    let fallback = app.ok(&admin, "POST", VERSIONS, Some(missing)).await;
+    assert_eq!(fallback["version"], json!("r2"));
+    let warning = fallback["warnings"][0].as_str().unwrap();
+    assert!(warning.contains("HTTP 404"), "{warning}");
     temp.drop().await;
 }

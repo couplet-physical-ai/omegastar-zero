@@ -570,3 +570,78 @@ pub(crate) async fn file(
     )
         .into_response())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{File, Incoming, digest_of, is_version};
+    use crate::plugins::model::Manifest;
+
+    #[test]
+    fn versions_are_short_plain_labels() {
+        let long = "1".repeat(64);
+        for good in ["1.0.0", "r2", "1.0.0+build_7", "A-b", long.as_str()] {
+            assert!(is_version(good), "{good}");
+        }
+        let longer = "1".repeat(65);
+        for bad in ["", "../1", "-1", ".1", "1 0", "1/0", longer.as_str()] {
+            assert!(!is_version(bad), "{bad}");
+        }
+    }
+
+    fn bundle(files: &[(&str, &[u8])]) -> Incoming {
+        let files = files
+            .iter()
+            .map(|(path, bytes)| File {
+                path: (*path).to_owned(),
+                bytes: bytes.to_vec(),
+            })
+            .collect();
+        Incoming {
+            url: None,
+            manifest: Manifest::default(),
+            files,
+            warnings: Vec::new(),
+        }
+    }
+
+    fn remote(url: &str, version: &str) -> Incoming {
+        let manifest = Manifest {
+            version: Some(version.to_owned()),
+            ..Manifest::default()
+        };
+        Incoming {
+            url: Some(url.to_owned()),
+            manifest,
+            files: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn digests_follow_the_content_not_the_order() {
+        let ab = digest_of(&bundle(&[("a.js", b"1"), ("b.js", b"2")])).unwrap();
+        assert_eq!(ab.len(), 64);
+        assert!(ab.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(
+            digest_of(&bundle(&[("b.js", b"2"), ("a.js", b"1")])).unwrap(),
+            ab
+        );
+        assert_ne!(
+            digest_of(&bundle(&[("a.js", b"1"), ("b.js", b"3")])).unwrap(),
+            ab
+        );
+        assert_ne!(
+            digest_of(&bundle(&[("a.js", b"1"), ("c.js", b"2")])).unwrap(),
+            ab
+        );
+        let one = digest_of(&remote("https://a.example/x.js", "1")).unwrap();
+        assert_ne!(
+            digest_of(&remote("https://b.example/x.js", "1")).unwrap(),
+            one
+        );
+        assert_ne!(
+            digest_of(&remote("https://a.example/x.js", "2")).unwrap(),
+            one
+        );
+    }
+}
