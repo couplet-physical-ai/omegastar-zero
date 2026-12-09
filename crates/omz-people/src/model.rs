@@ -1,0 +1,242 @@
+use chrono::NaiveDate;
+use omz_core::PersonRef;
+use omz_core::config::Secret;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, FromRow)]
+pub(crate) struct ProfileRow {
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub department_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
+    pub phone: Option<String>,
+    pub location: Option<String>,
+    pub timezone: Option<String>,
+    pub pronouns: Option<String>,
+    pub bio: Option<String>,
+    pub status_text: Option<String>,
+    pub status_emoji: Option<String>,
+    pub start_date: Option<NaiveDate>,
+    pub provisioning_status: String,
+    pub active: bool,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Person {
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub department_id: Option<Uuid>,
+    pub team_ids: Vec<Uuid>,
+    pub manager_id: Option<Uuid>,
+    pub phone: Option<String>,
+    pub location: Option<String>,
+    pub timezone: Option<String>,
+    pub pronouns: Option<String>,
+    pub bio: Option<String>,
+    pub status_text: Option<String>,
+    pub status_emoji: Option<String>,
+    pub start_date: Option<NaiveDate>,
+    pub provisioning_status: String,
+    pub active: bool,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl Person {
+    pub(crate) fn from_row(row: ProfileRow) -> Self {
+        Self {
+            id: row.id,
+            email: row.email,
+            name: row.name,
+            title: row.title,
+            department_id: row.department_id,
+            team_ids: Vec::new(),
+            manager_id: row.manager_id,
+            phone: row.phone,
+            location: row.location,
+            timezone: row.timezone,
+            pronouns: row.pronouns,
+            bio: row.bio,
+            status_text: row.status_text,
+            status_emoji: row.status_emoji,
+            start_date: row.start_date,
+            provisioning_status: row.provisioning_status,
+            active: row.active,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+
+    pub(crate) fn reference(&self) -> PersonRef {
+        PersonRef {
+            id: self.id,
+            email: self.email.clone(),
+            name: self.name.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PasswordKind {
+    Permanent,
+    Temporary,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewPerson {
+    pub name: String,
+    pub email: String,
+    pub password: Option<Secret>,
+    pub password_kind: PasswordKind,
+    pub roles: Vec<String>,
+    pub title: Option<String>,
+    pub department: Option<String>,
+    pub team_ids: Vec<Uuid>,
+    pub manager_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    pub q: Option<String>,
+    pub team_id: Option<Uuid>,
+    pub department_id: Option<Uuid>,
+    pub manager_id: Option<Uuid>,
+    pub active: Option<bool>,
+    pub limit: Option<u32>,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreatePerson {
+    pub name: String,
+    pub email: String,
+    pub password: Option<String>,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    pub title: Option<String>,
+    pub department: Option<String>,
+    #[serde(default)]
+    pub team_ids: Vec<Uuid>,
+    pub manager_id: Option<Uuid>,
+}
+
+impl From<CreatePerson> for NewPerson {
+    fn from(value: CreatePerson) -> Self {
+        Self {
+            name: value.name,
+            email: value.email,
+            password: value.password.map(Secret::new),
+            password_kind: PasswordKind::Temporary,
+            roles: value.roles,
+            title: value.title,
+            department: value.department,
+            team_ids: value.team_ids,
+            manager_id: value.manager_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdatePerson {
+    pub name: Option<String>,
+    pub title: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub department_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    pub manager_id: Option<Option<Uuid>>,
+    pub phone: Option<String>,
+    pub location: Option<String>,
+    pub timezone: Option<String>,
+    pub pronouns: Option<String>,
+    pub bio: Option<String>,
+    pub status_text: Option<String>,
+    pub status_emoji: Option<String>,
+    pub start_date: Option<NaiveDate>,
+}
+
+#[expect(
+    clippy::option_option,
+    reason = "PATCH distinguishes omitted fields from explicit null"
+)]
+fn deserialize_nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DepartmentWrite {
+    pub name: String,
+    pub description: Option<String>,
+    pub lead_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TeamWrite {
+    pub name: String,
+    pub description: Option<String>,
+    pub lead_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupMetadataUpdate {
+    pub description: String,
+    pub lead_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PersonPage {
+    pub items: Vec<Person>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, ToSchema)]
+pub struct PhotoUploadForm {
+    #[schema(value_type = String, format = Binary)]
+    pub file: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct GroupSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub lead_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TeamMembers {
+    pub team_id: Uuid,
+    pub members: Vec<Person>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OrgNode {
+    pub person: Person,
+    pub reports: Vec<OrgNode>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PhotoMetadata {
+    pub id: Uuid,
+    pub content_type: String,
+    pub version: i32,
+}
