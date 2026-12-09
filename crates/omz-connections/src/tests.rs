@@ -1,15 +1,18 @@
 use std::env;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use axum::Json;
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::{OriginalUri, State};
+use axum::extract::{OriginalUri, Path, State};
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode};
-use axum::routing::get;
+use axum::routing::{any, get, post};
 use axum::serve;
 use omz_core::auth::setup_authenticator;
+use omz_core::config::{Secret, Service};
 use omz_core::{Actor, AppState, Config, Db};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPool};
@@ -18,11 +21,81 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
+use utoipa::openapi::OpenApi;
 use uuid::Uuid;
 
-use crate::access::cache_groups_for_test;
-use crate::api;
+use crate::access::{cache_groups_for_test, group_ids};
 use crate::spec;
+
+macro_rules! connection_payload {
+    ($name:expr, $slug:expr, $description:expr, $base_url:expr, $auth_kind:expr, None) => {
+        json!({
+            "name": $name,
+            "slug": $slug,
+            "description": $description,
+            "base_url": $base_url,
+            "auth_kind": $auth_kind,
+            "auth_parameter": null
+        })
+    };
+    ($name:expr, $slug:expr, $description:expr, $base_url:expr, $auth_kind:expr, Some($parameter:expr)) => {
+        json!({
+            "name": $name,
+            "slug": $slug,
+            "description": $description,
+            "base_url": $base_url,
+            "auth_kind": $auth_kind,
+            "auth_parameter": $parameter
+        })
+    };
+}
+
+fn operation_ids(doc: &OpenApi) -> Vec<String> {
+    doc.paths
+        .paths
+        .values()
+        .flat_map(|path| {
+            [
+                path.get.as_ref(),
+                path.post.as_ref(),
+                path.put.as_ref(),
+                path.delete.as_ref(),
+            ]
+        })
+        .flatten()
+        .filter_map(|operation| operation.operation_id.clone())
+        .collect()
+}
+
+#[test]
+fn module_openapi_lists_supported_connections_operations() {
+    let mut actual = operation_ids(&(spec().openapi)());
+    actual.sort();
+    let mut expected = vec![
+        "connections.approvers_list",
+        "connections.approvers_set",
+        "connections.call_log",
+        "connections.create",
+        "connections.delete",
+        "connections.get",
+        "connections.grant_create",
+        "connections.grant_revoke",
+        "connections.grants_list",
+        "connections.list",
+        "connections.my_access",
+        "connections.proxy",
+        "connections.proxy_path",
+        "connections.proxy_root",
+        "connections.request_access",
+        "connections.request_approve",
+        "connections.request_deny",
+        "connections.requests_list",
+        "connections.secret_set",
+        "connections.update",
+    ];
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+}
 
 struct TempDb {
     admin: PgPool,
@@ -63,7 +136,11 @@ impl TempDb {
 }
 
 async fn attached(url: &str) -> AppState {
-    let state = AppState::new(Config::default(), vec![spec()], setup_authenticator).unwrap();
+    attached_with_config(url, Config::default()).await
+}
+
+async fn attached_with_config(url: &str, config: Config) -> AppState {
+    let state = AppState::new(config, vec![spec()], setup_authenticator).unwrap();
     state
         .attach_db(Db::connect(url).await.unwrap())
         .await
@@ -107,6 +184,25 @@ async fn send_json(
     .await
 }
 
+async fn send_empty(
+    state: &AppState,
+    actor: Actor,
+    method: Method,
+    uri: impl Into<String>,
+) -> Response<Body> {
+    send_with_headers(
+        state,
+        TestRequest {
+            actor,
+            method,
+            uri: uri.into(),
+            payload: None,
+            headers: HeaderMap::new(),
+        },
+    )
+    .await
+}
+
 async fn send_with_headers(state: &AppState, test: TestRequest) -> Response<Body> {
     let mut builder = Request::builder().method(test.method).uri(test.uri);
     if test.payload.is_some() {
@@ -118,7 +214,10 @@ async fn send_with_headers(state: &AppState, test: TestRequest) -> Response<Body
     let mut request = builder.body(body).unwrap();
     request.headers_mut().extend(test.headers);
     request.extensions_mut().insert(test.actor);
-    api::routes(state.clone()).oneshot(request).await.unwrap()
+    (spec().routes)(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap()
 }
 
 async fn json_response(response: Response<Body>) -> Value {
@@ -162,6 +261,141 @@ async fn create_connection_with_auth(
         .to_owned()
 }
 
+async fn request_access(
+    state: &AppState,
+    actor: Actor,
+    slug: &str,
+    level: &str,
+    reason: &str,
+) -> Response<Body> {
+    send_json(
+        state,
+        actor,
+        Method::POST,
+        "/api/v1/connections/requests",
+        json!({"connection_slug": slug, "level": level, "reason": reason}),
+    )
+    .await
+}
+
+async fn request_list(state: &AppState, actor: Actor, status: &str) -> Value {
+    let response = send_with_headers(
+        state,
+        TestRequest {
+            actor,
+            method: Method::GET,
+            uri: format!("/api/v1/connections/requests?status={status}"),
+            payload: None,
+            headers: HeaderMap::new(),
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    json_response(response).await
+}
+
+async fn create_pending_request(state: &AppState, requester: Actor, slug: &str) -> String {
+    for reason in ["", "  "] {
+        let response = request_access(state, requester.clone(), slug, "read", reason).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let oversized_reason = "x".repeat(2001);
+    let response = request_access(state, requester.clone(), slug, "read", &oversized_reason).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let maximum_reason = "x".repeat(2000);
+    let response = request_access(state, requester, slug, "read", &maximum_reason).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_response(response).await;
+    assert_eq!(created["status"], "pending");
+    assert_eq!(created["reason"].as_str().unwrap().len(), 2000);
+    assert_eq!(created["can_decide"], false);
+    created["id"].as_str().unwrap().to_owned()
+}
+
+async fn assert_pending_request_views(
+    state: &AppState,
+    requester: Actor,
+    direct_approver: Actor,
+    group_approver: Actor,
+    outsider: Actor,
+) {
+    let requester_view = request_list(state, requester.clone(), "pending").await;
+    assert_eq!(requester_view.as_array().unwrap().len(), 1);
+    assert_eq!(requester_view[0]["can_decide"], false);
+
+    let direct_view = request_list(state, direct_approver, "pending").await;
+    assert_eq!(direct_view[0]["can_decide"], true);
+    let group_view = request_list(state, group_approver, "pending").await;
+    assert_eq!(group_view.as_array().unwrap().len(), 1);
+    let outsider_view = request_list(state, outsider, "pending").await;
+    assert_eq!(outsider_view.as_array().unwrap().len(), 0);
+
+    let invalid_filter = send_empty(
+        state,
+        requester,
+        Method::GET,
+        "/api/v1/connections/requests?status=unknown",
+    )
+    .await;
+    assert_eq!(invalid_filter.status(), StatusCode::BAD_REQUEST);
+}
+
+async fn approve_request_as_group_member(
+    state: &AppState,
+    request_id: &str,
+    outsider: Actor,
+    approver: Actor,
+) -> Value {
+    let path = format!("/api/v1/connections/requests/{request_id}/approve");
+    let response = send_json(
+        state,
+        outsider,
+        Method::POST,
+        &path,
+        json!({"level": "read", "expires_at": null}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = send_json(
+        state,
+        approver,
+        Method::POST,
+        &path,
+        json!({"level": "read", "expires_at": null}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    json_response(response).await
+}
+
+async fn deny_access_request(state: &AppState, admin: Actor, slug: &str) {
+    let response = request_access(state, admin.clone(), slug, "write", "Update files").await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let request_id = json_response(response).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let response = send_json(
+        state,
+        admin.clone(),
+        Method::POST,
+        &format!("/api/v1/connections/requests/{request_id}/deny"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_response(response).await["status"], "denied");
+    assert_eq!(
+        request_list(state, admin, "denied")
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 #[tokio::test]
 async fn postgres_request_lifecycle_approves_and_denies_access() {
     let Some(temp) = TempDb::create().await else {
@@ -171,72 +405,104 @@ async fn postgres_request_lifecycle_approves_and_denies_access() {
     let admin = user(Uuid::now_v7(), &["admin"]);
     let approver_id = Uuid::now_v7();
     let requester_id = Uuid::now_v7();
+    let outsider_id = Uuid::now_v7();
+    let group_approver_id = Uuid::now_v7();
+    let approver_group = Uuid::now_v7();
     let connection = create_connection(&state, "https://files.example.test", "none").await;
-
+    cache_groups_for_test(requester_id, Vec::new()).await;
+    cache_groups_for_test(outsider_id, Vec::new()).await;
+    cache_groups_for_test(group_approver_id, vec![approver_group]).await;
     let response = send_json(
         &state,
         admin.clone(),
         Method::PUT,
         &format!("/api/v1/connections/{connection}/approvers"),
-        json!({"people": [approver_id], "groups": []}),
+        json!({"people": [approver_id], "groups": [approver_group]}),
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
 
     let requester = user(requester_id, &["connections:read"]);
-    let response = send_json(
+    let direct_approver = user(approver_id, &["connections:read"]);
+    let group_approver = user(group_approver_id, &["connections:read"]);
+    let outsider = user(outsider_id, &["connections:read"]);
+    let request_id = create_pending_request(&state, requester.clone(), &connection).await;
+    assert_pending_request_views(
         &state,
-        requester,
-        Method::POST,
-        "/api/v1/connections/requests",
-        json!({"connection_slug": connection, "level": "read", "reason": "Read a file"}),
+        requester.clone(),
+        direct_approver.clone(),
+        group_approver.clone(),
+        outsider.clone(),
     )
     .await;
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let created = json_response(response).await;
-    assert_eq!(created["status"], "pending");
-    assert_eq!(created["reason"], "Read a file");
-    let request_id = created["id"].as_str().unwrap().to_owned();
 
-    let approver = user(approver_id, &["connections:read"]);
-    let response = send_json(
-        &state,
-        approver.clone(),
-        Method::POST,
-        &format!("/api/v1/connections/requests/{request_id}/approve"),
-        json!({"level": "read", "expires_at": null}),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let approval = json_response(response).await;
+    let approval =
+        approve_request_as_group_member(&state, &request_id, outsider, group_approver).await;
     assert_eq!(approval["status"], "approved");
-    assert_eq!(approval["decided_by"], approver_id.to_string());
+    assert_eq!(approval["decided_by"], group_approver_id.to_string());
+    let requester_view = request_list(&state, requester, "approved").await;
+    assert_eq!(requester_view.as_array().unwrap().len(), 1);
+    assert_eq!(requester_view[0]["can_decide"], false);
+    assert_eq!(
+        requester_view[0]["decided_by"],
+        group_approver_id.to_string()
+    );
+    assert_eq!(
+        request_list(&state, direct_approver, "approved").await[0]["can_decide"],
+        true
+    );
+    deny_access_request(&state, admin, &connection).await;
 
-    cache_groups_for_test(requester_id, Vec::new()).await;
-    let response = send_json(
-        &state,
-        admin.clone(),
-        Method::POST,
-        "/api/v1/connections/requests",
-        json!({"connection_slug": connection, "level": "write", "reason": "Update files"}),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let denied_id = json_response(response).await["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let response = send_json(
-        &state,
-        admin,
-        Method::POST,
-        &format!("/api/v1/connections/requests/{denied_id}/deny"),
-        json!({}),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json_response(response).await["status"], "denied");
+    drop(state);
+    temp.drop().await;
+}
 
+async fn start_local_keycloak(group_id: Uuid) -> (String, Arc<AtomicUsize>, JoinHandle<()>) {
+    let group_hits = Arc::new(AtomicUsize::new(0));
+    let token_route =
+        post(|| async { Json(json!({"access_token": "mock-token", "expires_in": 300})) });
+    let group_counter = Arc::clone(&group_hits);
+    let group_route = get(move |Path(_user_id): Path<String>| {
+        let group_counter = Arc::clone(&group_counter);
+        async move {
+            group_counter.fetch_add(1, Ordering::Relaxed);
+            Json(json!([{"id": group_id, "name": "operations", "path": "/operations"}]))
+        }
+    });
+    let router = Router::new()
+        .route("/realms/master/protocol/openid-connect/token", token_route)
+        .route("/admin/realms/omz/users/{user_id}/groups", group_route);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { serve(listener, router).await.unwrap() });
+    (format!("http://{address}"), group_hits, server)
+}
+
+#[tokio::test]
+async fn group_membership_is_loaded_from_keycloak_and_cached() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let person_id = Uuid::now_v7();
+    let group_id = Uuid::now_v7();
+    let (keycloak_url, group_hits, server) = start_local_keycloak(group_id).await;
+    let config = Config {
+        keycloak: Service {
+            url: Some(keycloak_url),
+            admin_user: Some("mock-admin".to_owned()),
+            admin_password: Some(Secret::new("mock-password")),
+        },
+        ..Config::default()
+    };
+    let state = attached_with_config(&temp.url, config).await;
+
+    let groups = group_ids(&state, person_id).await.unwrap();
+    assert_eq!(groups, [group_id]);
+    assert_eq!(group_hits.load(Ordering::Relaxed), 1);
+    assert_eq!(group_ids(&state, person_id).await.unwrap(), [group_id]);
+    assert_eq!(group_hits.load(Ordering::Relaxed), 1);
+
+    server.abort();
     drop(state);
     temp.drop().await;
 }
@@ -255,7 +521,7 @@ async fn start_local_upstream() -> (String, AuthCapture, JoinHandle<()>) {
     let upstream = Router::new()
         .route(
             "/v1/items",
-            get(
+            any(
                 |State(observed): State<AuthCapture>,
                  OriginalUri(uri): OriginalUri,
                  headers: HeaderMap| async move {
@@ -263,10 +529,19 @@ async fn start_local_upstream() -> (String, AuthCapture, JoinHandle<()>) {
                         headers,
                         uri: uri.to_string(),
                     });
-                    "upstream-ok"
+                    let mut response = Response::new(Body::from("upstream-ok"));
+                    response
+                        .headers_mut()
+                        .insert("connection", "x-upstream-hop".parse().unwrap());
+                    response
+                        .headers_mut()
+                        .insert("x-upstream-hop", "discard-me".parse().unwrap());
+                    response
+                        .headers_mut()
+                        .insert("keep-alive", "timeout=5".parse().unwrap());
+                    response
                 },
-            )
-            .post(|| async { "upstream-ok" }),
+            ),
         )
         .with_state(upstream_state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -349,6 +624,9 @@ async fn grant_group_write(state: &AppState, slug: &str, group_id: Uuid) {
 async fn proxy_get(state: &AppState, actor: Actor, slug: &str) -> Response<Body> {
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, "Bearer client-api-key".parse().unwrap());
+    headers.insert("connection", "x-client-hop".parse().unwrap());
+    headers.insert("x-client-hop", "discard-me".parse().unwrap());
+    headers.insert("keep-alive", "timeout=5".parse().unwrap());
     send_with_headers(
         state,
         TestRequest {
@@ -358,6 +636,22 @@ async fn proxy_get(state: &AppState, actor: Actor, slug: &str) -> Response<Body>
             payload: None,
             headers,
         },
+    )
+    .await
+}
+
+async fn proxy_tool_call(
+    state: &AppState,
+    actor: Actor,
+    slug: &str,
+    query: &str,
+) -> Response<Body> {
+    send_json(
+        state,
+        actor,
+        Method::POST,
+        &format!("/api/v1/connections/{slug}/proxy-call"),
+        json!({"method": "GET", "path": "/v1/items", "query": query}),
     )
     .await
 }
@@ -374,9 +668,15 @@ async fn assert_get_injects_secret(
 ) {
     let response = proxy_get(state, actor, slug).await;
     assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().get("connection").is_none());
+    assert!(response.headers().get("x-upstream-hop").is_none());
+    assert!(response.headers().get("keep-alive").is_none());
     let body = to_bytes(response.into_body(), 1024).await.unwrap();
     assert_eq!(body.as_ref(), b"upstream-ok");
     let observed = last_observed(observed).await;
+    assert!(observed.headers.get("connection").is_none());
+    assert!(observed.headers.get("x-client-hop").is_none());
+    assert!(observed.headers.get("keep-alive").is_none());
     assert_eq!(
         observed
             .headers
@@ -403,6 +703,32 @@ async fn assert_post_denied(state: &AppState, actor: Actor, slug: &str) {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
+struct GrantTest<'a> {
+    slug: &'a str,
+    target_kind: &'a str,
+    target_id: Uuid,
+    level: &'a str,
+}
+
+async fn create_grant(state: &AppState, actor: Actor, grant: GrantTest<'_>) -> Value {
+    let response = send_json(
+        state,
+        actor,
+        Method::POST,
+        "/api/v1/connections/grants",
+        json!({
+            "connection_slug": grant.slug,
+            "target_kind": grant.target_kind,
+            "target_id": grant.target_id,
+            "level": grant.level,
+            "expires_at": null
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    json_response(response).await
+}
+
 async fn assert_call_log(state: &AppState) {
     let logged: Vec<(String, i32)> =
         sqlx::query_as("SELECT method, status FROM omz.connections_calls ORDER BY created_at")
@@ -415,9 +741,405 @@ async fn assert_call_log(state: &AppState) {
             ("GET".to_owned(), 200),
             ("POST".to_owned(), 403),
             ("GET".to_owned(), 403),
-            ("POST".to_owned(), 200)
+            ("POST".to_owned(), 200),
+            ("GET".to_owned(), 403),
+            ("GET".to_owned(), 200),
+            ("GET".to_owned(), 200),
+            ("GET".to_owned(), 200),
         ]
     );
+    let audited_writes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM omz.audit_log WHERE action = 'connections.proxy.write'",
+    )
+    .fetch_one(state.db().unwrap().pool())
+    .await
+    .unwrap();
+    assert_eq!(audited_writes, 2);
+
+    let response = send_with_headers(
+        state,
+        TestRequest {
+            actor: user(Uuid::now_v7(), &["admin"]),
+            method: Method::GET,
+            uri: "/api/v1/connections/call-log".to_owned(),
+            payload: None,
+            headers: HeaderMap::new(),
+        },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_response(response).await.as_array().unwrap().len(), 8);
+}
+
+async fn create_catalogue_summary(state: &AppState, admin: Actor) {
+    let response = send_json(
+        state,
+        admin,
+        Method::POST,
+        "/api/v1/connections",
+        connection_payload!(
+            "File service",
+            "file-service",
+            "Shared files",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_response(response).await;
+    assert_eq!(created["auth_kind"], "none");
+    assert_eq!(created["secret_set"], false);
+    assert_eq!(created["my_access"], Value::Null);
+    assert!(created.get("secret").is_none());
+    assert!(Uuid::parse_str(created["id"].as_str().unwrap()).is_ok());
+}
+
+async fn update_catalogue_summary(state: &AppState, admin: Actor) {
+    let response = send_json(
+        state,
+        admin,
+        Method::PUT,
+        "/api/v1/connections/file-service",
+        connection_payload!(
+            "Files",
+            "file-service",
+            "Updated description",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_response(response).await["name"], "Files");
+}
+
+async fn set_and_list_approvers(state: &AppState, admin: Actor, approver_id: Uuid) {
+    let response = send_json(
+        state,
+        admin.clone(),
+        Method::PUT,
+        "/api/v1/connections/file-service/approvers",
+        json!({"people": [approver_id], "groups": []}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = send_empty(
+        state,
+        admin,
+        Method::GET,
+        "/api/v1/connections/file-service/approvers",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_response(response).await.as_array().unwrap().len(), 1);
+}
+
+async fn setup_admin_connection(state: &AppState, admin: Actor, approver_id: Uuid) {
+    create_catalogue_summary(state, admin.clone()).await;
+    update_catalogue_summary(state, admin.clone()).await;
+    set_and_list_approvers(state, admin, approver_id).await;
+}
+
+async fn grant_list(state: &AppState, actor: Actor) -> Value {
+    let response = send_empty(
+        state,
+        actor,
+        Method::GET,
+        "/api/v1/connections/grants?connection_slug=file-service",
+    )
+    .await;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    serde_json::from_slice(&body).unwrap()
+}
+
+async fn assert_grant_visibility(
+    state: &AppState,
+    member_id: Uuid,
+    approver_id: Uuid,
+    outsider_id: Uuid,
+) {
+    let member_grants = grant_list(state, user(member_id, &["connections:read"])).await;
+    assert_eq!(member_grants.as_array().unwrap().len(), 2);
+    assert!(
+        member_grants
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|grant| grant["can_revoke"] == false)
+    );
+
+    let approver_grants = grant_list(state, user(approver_id, &["connections:read"])).await;
+    assert_eq!(approver_grants.as_array().unwrap().len(), 3);
+    assert!(
+        approver_grants
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|grant| grant["can_revoke"] == true)
+    );
+
+    let outsider_grants = grant_list(state, user(outsider_id, &["connections:read"])).await;
+    assert_eq!(outsider_grants.as_array().unwrap().len(), 0);
+}
+
+async fn assert_catalogue_access(state: &AppState, member: Actor) {
+    let catalogue = send_empty(state, member.clone(), Method::GET, "/api/v1/connections").await;
+    assert_eq!(catalogue.status(), StatusCode::OK);
+    let catalogue = json_response(catalogue).await;
+    assert_eq!(catalogue["can_admin"], false);
+    assert_eq!(catalogue["items"][0]["auth_kind"], "none");
+    assert_eq!(catalogue["items"][0]["my_access"], "write");
+
+    let single = send_empty(
+        state,
+        member,
+        Method::GET,
+        "/api/v1/connections/file-service",
+    )
+    .await;
+    assert_eq!(single.status(), StatusCode::OK);
+    assert_eq!(json_response(single).await["my_access"], "write");
+}
+
+async fn assert_read_only_access(state: &AppState, reader_id: Uuid) {
+    let access = send_empty(
+        state,
+        user(reader_id, &["connections:read"]),
+        Method::GET,
+        "/api/v1/connections/my-access",
+    )
+    .await;
+    let access = json_response(access).await;
+    assert_eq!(access.as_array().unwrap().len(), 1);
+    assert_eq!(access[0]["level"], "read");
+    let catalogue = send_empty(
+        state,
+        user(reader_id, &["connections:read"]),
+        Method::GET,
+        "/api/v1/connections",
+    )
+    .await;
+    assert_eq!(
+        json_response(catalogue).await["items"][0]["my_access"],
+        "read"
+    );
+}
+
+async fn assert_effective_access(state: &AppState, member_id: Uuid) {
+    let access = send_empty(
+        state,
+        user(member_id, &["connections:read"]),
+        Method::GET,
+        "/api/v1/connections/my-access",
+    )
+    .await;
+    assert_eq!(access.status(), StatusCode::OK);
+    let access = json_response(access).await;
+    assert_eq!(access.as_array().unwrap().len(), 1);
+    assert_eq!(access[0]["level"], "write");
+    assert_catalogue_access(state, user(member_id, &["connections:read"])).await;
+}
+
+async fn revoke_test_grants(
+    state: &AppState,
+    member_id: Uuid,
+    approver_id: Uuid,
+    grant_ids: &[String],
+) {
+    let denied = send_empty(
+        state,
+        user(member_id, &["connections:read"]),
+        Method::DELETE,
+        format!("/api/v1/connections/grants/{}", grant_ids[1]),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    for grant_id in grant_ids {
+        let revoked = send_empty(
+            state,
+            user(approver_id, &["connections:read"]),
+            Method::DELETE,
+            format!("/api/v1/connections/grants/{grant_id}"),
+        )
+        .await;
+        assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+    }
+    let access = send_empty(
+        state,
+        user(member_id, &["connections:read"]),
+        Method::GET,
+        "/api/v1/connections/my-access",
+    )
+    .await;
+    assert_eq!(json_response(access).await.as_array().unwrap().len(), 0);
+}
+
+async fn delete_test_connection(state: &AppState, admin: Actor) {
+    let obsolete = create_connection(state, "https://old.example.test", "none").await;
+    let deleted = send_empty(
+        state,
+        admin.clone(),
+        Method::DELETE,
+        format!("/api/v1/connections/{obsolete}"),
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    let missing = send_empty(
+        state,
+        admin,
+        Method::GET,
+        format!("/api/v1/connections/{obsolete}"),
+    )
+    .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn admin_routes_and_grant_views_report_effective_access() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let state = attached(&temp.url).await;
+    let admin_id = Uuid::now_v7();
+    let admin = user(admin_id, &["admin"]);
+    let approver_id = Uuid::now_v7();
+    let member_id = Uuid::now_v7();
+    let reader_id = Uuid::now_v7();
+    let outsider_id = Uuid::now_v7();
+    let group_id = Uuid::now_v7();
+    cache_groups_for_test(admin_id, Vec::new()).await;
+    cache_groups_for_test(approver_id, Vec::new()).await;
+    cache_groups_for_test(member_id, vec![group_id]).await;
+    cache_groups_for_test(reader_id, Vec::new()).await;
+    cache_groups_for_test(outsider_id, Vec::new()).await;
+
+    setup_admin_connection(&state, admin.clone(), approver_id).await;
+    let person_grant = create_grant(
+        &state,
+        admin.clone(),
+        GrantTest {
+            slug: "file-service",
+            target_kind: "person",
+            target_id: member_id,
+            level: "read",
+        },
+    )
+    .await;
+    let group_grant = create_grant(
+        &state,
+        admin.clone(),
+        GrantTest {
+            slug: "file-service",
+            target_kind: "group",
+            target_id: group_id,
+            level: "write",
+        },
+    )
+    .await;
+    assert_eq!(person_grant["can_revoke"], true);
+    let reader_grant = create_grant(
+        &state,
+        admin.clone(),
+        GrantTest {
+            slug: "file-service",
+            target_kind: "person",
+            target_id: reader_id,
+            level: "read",
+        },
+    )
+    .await;
+    let grant_ids = [
+        person_grant["id"].as_str().unwrap().to_owned(),
+        group_grant["id"].as_str().unwrap().to_owned(),
+        reader_grant["id"].as_str().unwrap().to_owned(),
+    ];
+
+    assert_grant_visibility(&state, member_id, approver_id, outsider_id).await;
+    assert_effective_access(&state, member_id).await;
+    assert_read_only_access(&state, reader_id).await;
+    revoke_test_grants(&state, member_id, approver_id, &grant_ids).await;
+    delete_test_connection(&state, admin).await;
+
+    drop(state);
+    temp.drop().await;
+}
+
+async fn assert_secret_storage(state: &AppState, slug: &str) {
+    let stored = set_secret(state, slug, "upstream-private-token").await;
+    let key: Option<Value> =
+        sqlx::query_scalar("SELECT value FROM omz.settings WHERE key = 'connections.secret_key'")
+            .fetch_optional(state.db().unwrap().pool())
+            .await
+            .unwrap();
+    assert!(key.is_some());
+    assert!(
+        !stored
+            .windows("upstream-private-token".len())
+            .any(|chunk| chunk == b"upstream-private-token")
+    );
+}
+
+async fn assert_expired_grant_denied(state: &AppState, slug: &str) {
+    let expired_id = Uuid::now_v7();
+    grant_expired_read(state, slug, expired_id).await;
+    cache_groups_for_test(expired_id, Vec::new()).await;
+    let response = proxy_get(state, user(expired_id, &["connections:read"]), slug).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+async fn assert_proxy_grant_boundary(
+    state: &AppState,
+    slug: &str,
+    group_id: Uuid,
+    observed: &AuthCapture,
+) {
+    let outsider_id = Uuid::now_v7();
+    cache_groups_for_test(outsider_id, Vec::new()).await;
+    let denied = proxy_get(state, user(outsider_id, &["connections:read"]), slug).await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+
+    let group_member_id = Uuid::now_v7();
+    cache_groups_for_test(group_member_id, vec![group_id]).await;
+    let allowed = proxy_get(state, user(group_member_id, &["connections:read"]), slug).await;
+    assert_eq!(allowed.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(allowed.into_body(), 1024).await.unwrap().as_ref(),
+        b"upstream-ok"
+    );
+    assert!(
+        last_observed(observed)
+            .await
+            .headers
+            .get(AUTHORIZATION)
+            .is_some()
+    );
+}
+
+async fn assert_proxy_tool_queries(
+    state: &AppState,
+    actor: Actor,
+    slug: &str,
+    observed: &AuthCapture,
+) {
+    for query in ["item=42", ""] {
+        let response = proxy_tool_call(state, actor.clone(), slug, query).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+            b"upstream-ok"
+        );
+        let expected_uri = if query.is_empty() {
+            "/v1/items".to_owned()
+        } else {
+            format!("/v1/items?{query}")
+        };
+        assert_eq!(last_observed(observed).await.uri, expected_uri);
+    }
 }
 
 #[tokio::test]
@@ -429,32 +1151,13 @@ async fn proxy_checks_grants_and_injects_an_unreturned_credential() {
     let state = attached(&temp.url).await;
     let requester_id = Uuid::now_v7();
     let slug = create_connection(&state, &upstream_url, "bearer").await;
-    let stored = set_secret(&state, &slug, "upstream-private-token").await;
-    assert!(
-        !stored
-            .windows("upstream-private-token".len())
-            .any(|chunk| chunk == b"upstream-private-token")
-    );
+    assert_secret_storage(&state, &slug).await;
     grant_person_read(&state, &slug, requester_id).await;
     cache_groups_for_test(requester_id, Vec::new()).await;
     let requester = user(requester_id, &["connections:read"]);
     assert_get_injects_secret(&state, requester.clone(), &slug, &observed).await;
     assert_post_denied(&state, requester.clone(), &slug).await;
-    let expired_id = Uuid::now_v7();
-    grant_expired_read(&state, &slug, expired_id).await;
-    cache_groups_for_test(expired_id, Vec::new()).await;
-    let response = send_with_headers(
-        &state,
-        TestRequest {
-            actor: user(expired_id, &["connections:read"]),
-            method: Method::GET,
-            uri: format!("/api/v1/connections/{slug}/proxy/v1/items"),
-            payload: None,
-            headers: HeaderMap::new(),
-        },
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_expired_grant_denied(&state, &slug).await;
 
     let group_id = Uuid::now_v7();
     grant_group_write(&state, &slug, group_id).await;
@@ -462,7 +1165,7 @@ async fn proxy_checks_grants_and_injects_an_unreturned_credential() {
     let response = send_with_headers(
         &state,
         TestRequest {
-            actor: requester,
+            actor: requester.clone(),
             method: Method::POST,
             uri: format!("/api/v1/connections/{slug}/proxy/v1/items"),
             payload: None,
@@ -471,6 +1174,8 @@ async fn proxy_checks_grants_and_injects_an_unreturned_credential() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
+    assert_proxy_grant_boundary(&state, &slug, group_id, &observed).await;
+    assert_proxy_tool_queries(&state, requester.clone(), &slug, &observed).await;
     assert_call_log(&state).await;
 
     let response = send_with_headers(
@@ -515,6 +1220,7 @@ async fn proxy_injects_header_basic_and_query_credentials() {
             Some("access_token"),
             "query-secret",
         ),
+        ("none-connection", "none", None, ""),
     ];
     for (connection_slug, auth_kind, auth_parameter, secret) in cases {
         let slug = create_connection_with_auth(
@@ -525,7 +1231,9 @@ async fn proxy_injects_header_basic_and_query_credentials() {
             auth_parameter,
         )
         .await;
-        set_secret(&state, &slug, secret).await;
+        if auth_kind != "none" {
+            set_secret(&state, &slug, secret).await;
+        }
         grant_person_read(&state, &slug, requester_id).await;
         let response = proxy_get(&state, requester.clone(), &slug).await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -553,8 +1261,11 @@ async fn proxy_injects_header_basic_and_query_credentials() {
                     .unwrap(),
                 "Basic dXNlcm5hbWU6cGFzc3dvcmQ="
             );
-        } else {
+        } else if auth_kind == "query" {
             assert!(request.uri.contains("access_token=query-secret"));
+            assert!(request.headers.get(AUTHORIZATION).is_none());
+        } else {
+            assert!(!request.uri.contains('?'));
             assert!(request.headers.get(AUTHORIZATION).is_none());
         }
     }
@@ -563,50 +1274,230 @@ async fn proxy_injects_header_basic_and_query_credentials() {
     temp.drop().await;
 }
 
+fn invalid_identity_inputs() -> Vec<Value> {
+    let long_name = "n".repeat(201);
+    let long_slug = "a".repeat(69);
+    let long_description = "d".repeat(4001);
+    vec![
+        connection_payload!(
+            " ",
+            "empty-name",
+            "",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            &long_name,
+            "long-name",
+            "",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!("Files", "", "", "https://files.example.test", "none", None),
+        connection_payload!(
+            "Files",
+            "UpperCase",
+            "",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            &long_slug,
+            "",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "bad_slug",
+            "",
+            "https://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "long-description",
+            &long_description,
+            "https://files.example.test",
+            "none",
+            None
+        ),
+    ]
+}
+
+fn invalid_url_inputs() -> Vec<Value> {
+    vec![
+        connection_payload!(
+            "Files",
+            "ftp-url",
+            "",
+            "ftp://files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!("Files", "missing-host", "", "http://", "none", None),
+        connection_payload!(
+            "Files",
+            "username-url",
+            "",
+            "https://person@files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "password-url",
+            "",
+            "https://:secret@files.example.test",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "query-url",
+            "",
+            "https://files.example.test?key=value",
+            "none",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "fragment-url",
+            "",
+            "https://files.example.test#section",
+            "none",
+            None
+        ),
+    ]
+}
+
+fn invalid_auth_inputs() -> Vec<Value> {
+    vec![
+        connection_payload!(
+            "Files",
+            "bad-header",
+            "",
+            "https://files.example.test",
+            "header",
+            Some("Bad Header")
+        ),
+        connection_payload!(
+            "Files",
+            "missing-header",
+            "",
+            "https://files.example.test",
+            "header",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "missing-query",
+            "",
+            "https://files.example.test",
+            "query",
+            None
+        ),
+        connection_payload!(
+            "Files",
+            "blank-query",
+            "",
+            "https://files.example.test",
+            "query",
+            Some("  ")
+        ),
+        connection_payload!(
+            "Files",
+            "extra-auth",
+            "",
+            "https://files.example.test",
+            "none",
+            Some("token")
+        ),
+    ]
+}
+
+fn invalid_connection_inputs() -> Vec<Value> {
+    [
+        invalid_identity_inputs(),
+        invalid_url_inputs(),
+        invalid_auth_inputs(),
+    ]
+    .concat()
+}
+
+async fn assert_invalid_connection_inputs(state: &AppState, admin: Actor) {
+    for (index, input) in invalid_connection_inputs().into_iter().enumerate() {
+        let response = send_json(
+            state,
+            admin.clone(),
+            Method::POST,
+            "/api/v1/connections",
+            input.clone(),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "invalid case {index}: {input}"
+        );
+    }
+}
+
+async fn assert_valid_connection_boundaries(state: &AppState, admin: Actor) {
+    let long_name = "n".repeat(200);
+    let long_slug = "a".repeat(68);
+    let description = "d".repeat(4000);
+    let response = send_json(
+        state,
+        admin.clone(),
+        Method::POST,
+        "/api/v1/connections",
+        connection_payload!(
+            &long_name,
+            &long_slug,
+            &description,
+            "https://files.example.test",
+            "none",
+            None
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let response = send_json(
+        state,
+        admin,
+        Method::POST,
+        "/api/v1/connections",
+        connection_payload!(
+            "Query service",
+            "query-service",
+            "",
+            "https://files.example.test",
+            "query",
+            Some("access_token")
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+}
+
 #[tokio::test]
-async fn connection_api_rejects_invalid_names_urls_and_auth_parameters() {
+async fn connection_api_validates_metadata_urls_and_auth_parameters() {
     let Some(temp) = TempDb::create().await else {
         return;
     };
     let state = attached(&temp.url).await;
-    let admin = user(Uuid::now_v7(), &["admin"]);
-    let cases = [
-        json!({
-            "name": "Files",
-            "slug": "UpperCase",
-            "description": "",
-            "base_url": "https://files.example.test",
-            "auth_kind": "none",
-            "auth_parameter": null
-        }),
-        json!({
-            "name": "Files",
-            "slug": "files-private-url",
-            "description": "",
-            "base_url": "https://person:secret@files.example.test",
-            "auth_kind": "none",
-            "auth_parameter": null
-        }),
-        json!({
-            "name": "Files",
-            "slug": "files-bad-header",
-            "description": "",
-            "base_url": "https://files.example.test",
-            "auth_kind": "header",
-            "auth_parameter": "Bad Header"
-        }),
-    ];
-    for input in cases {
-        let response = send_json(
-            &state,
-            admin.clone(),
-            Method::POST,
-            "/api/v1/connections",
-            input,
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    }
+    let admin_id = Uuid::now_v7();
+    cache_groups_for_test(admin_id, Vec::new()).await;
+    let admin = user(admin_id, &["admin"]);
+    assert_invalid_connection_inputs(&state, admin.clone()).await;
+    assert_valid_connection_boundaries(&state, admin).await;
     drop(state);
     temp.drop().await;
 }

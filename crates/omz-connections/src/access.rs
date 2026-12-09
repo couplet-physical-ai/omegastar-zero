@@ -150,7 +150,7 @@ pub(crate) async fn group_ids(state: &AppState, person: Uuid) -> Result<Vec<Uuid
     {
         let cached = cache.lock().await;
         if let Some(entry) = cached.get(&person)
-            && entry.expires_at > now
+            && cache_is_fresh(entry.expires_at, now)
         {
             return Ok(entry.groups.clone());
         }
@@ -162,9 +162,9 @@ pub(crate) async fn group_ids(state: &AppState, person: Uuid) -> Result<Vec<Uuid
         .into_iter()
         .map(|group| group.id)
         .collect::<Vec<_>>();
-    let expires_at = now + Duration::from_secs(60);
+    let expires_at = cache_expiry(now);
     let mut cached = cache.lock().await;
-    cached.retain(|_, entry| entry.expires_at > now);
+    cached.retain(|_, entry| cache_is_fresh(entry.expires_at, now));
     cached.insert(
         person,
         GroupCacheEntry {
@@ -181,13 +181,21 @@ fn has_level(grants: &[GrantAccess], level: &str, now: DateTime<Utc>) -> bool {
         .any(|grant| grant.level == level && grant.expires_at.is_none_or(|expiry| expiry > now))
 }
 
+fn cache_expiry(now: Instant) -> Instant {
+    now + Duration::from_secs(60)
+}
+
+fn cache_is_fresh(expires_at: Instant, now: Instant) -> bool {
+    expires_at > now
+}
+
 #[cfg(test)]
 pub(crate) async fn cache_groups_for_test(person: Uuid, groups: Vec<Uuid>) {
     let cache = GROUP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     cache.lock().await.insert(
         person,
         GroupCacheEntry {
-            expires_at: Instant::now() + Duration::from_secs(60),
+            expires_at: cache_expiry(Instant::now()),
             groups,
         },
     );
@@ -195,4 +203,50 @@ pub(crate) async fn cache_groups_for_test(person: Uuid, groups: Vec<Uuid>) {
 
 pub(crate) fn require_person(actor: &Actor) -> Result<Uuid> {
     actor.person().ok_or(Error::Unauthorized)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use chrono::{Duration as ChronoDuration, Utc};
+    use tokio::time::Instant;
+
+    use super::{GrantAccess, cache_expiry, cache_is_fresh, has_level};
+
+    #[test]
+    fn group_cache_expires_after_sixty_seconds() {
+        let now = Instant::now();
+        let expires_at = cache_expiry(now);
+
+        assert_eq!(expires_at.duration_since(now), Duration::from_secs(60));
+        assert!(cache_is_fresh(expires_at, now));
+        assert!(!cache_is_fresh(expires_at, expires_at));
+    }
+
+    #[test]
+    fn grant_expiry_is_exclusive_and_future_grants_are_active() {
+        let now = Utc::now();
+        let active = GrantAccess {
+            level: "read".to_owned(),
+            expires_at: Some(now + ChronoDuration::seconds(60)),
+        };
+        let boundary = GrantAccess {
+            level: "read".to_owned(),
+            expires_at: Some(now),
+        };
+        let expired = GrantAccess {
+            level: "read".to_owned(),
+            expires_at: Some(now - ChronoDuration::seconds(60)),
+        };
+        let permanent = GrantAccess {
+            level: "read".to_owned(),
+            expires_at: None,
+        };
+
+        assert!(has_level(&[active], "read", now));
+        assert!(!has_level(&[boundary], "read", now));
+        assert!(!has_level(&[expired], "read", now));
+        assert!(has_level(&[permanent], "read", now));
+    }
 }
