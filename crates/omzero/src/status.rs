@@ -8,7 +8,18 @@ use omz_setup::pairing;
 use omz_setup::state::Status;
 use omz_setup::tls::fingerprint;
 
+use crate::install::{View, follow, require_root};
 use crate::pair::config;
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Args {
+    /// Follow the setup progress until it is done
+    #[arg(long)]
+    watch: bool,
+    /// With --watch, print plain lines instead of the full-screen view
+    #[arg(long)]
+    plain: bool,
+}
 
 #[cfg_attr(test, mutants::skip)]
 fn service_state() -> String {
@@ -21,8 +32,18 @@ fn service_state() -> String {
         )
 }
 
-pub(crate) async fn run() -> Result<()> {
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn run(args: Args) -> Result<()> {
     let config = config()?;
+    if args.watch {
+        require_root()?;
+        let view = if args.plain {
+            View::Plain
+        } else {
+            View::Screen
+        };
+        return follow(&config, view).await;
+    }
     println!("service:  {}", service_state());
     let code = pairing::load(&config.data_dir).ok();
     let pinned = match &code {

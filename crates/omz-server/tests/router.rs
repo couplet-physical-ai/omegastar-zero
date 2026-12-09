@@ -211,6 +211,7 @@ mod tests {
             ("/", "<html>shell</html>"),
             ("/app.js", "boot()"),
             ("/people/42", "<html>shell</html>"),
+            ("/install", "<html>shell</html>"),
         ] {
             let (status, body) = call(app(config.clone()), Method::GET, uri, None).await;
             assert_eq!(status, StatusCode::OK, "{uri}");

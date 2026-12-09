@@ -20,6 +20,9 @@ use omz_setup::tls::fingerprint;
 use tokio::time::{sleep, timeout};
 
 const BIN: &str = "/usr/local/bin/omzero";
+/// The full-screen progress view; the release archive has it next to `omzero`.
+const TUI: &str = "/usr/local/bin/omzero-tui";
+const TUI_NAME: &str = "omzero-tui";
 const ETC: &str = "/etc/omegastar-zero";
 const UNIT_FILE: &str = "/etc/systemd/system/omegastar-zero.service";
 const UNIT: &str = "omegastar-zero.service";
@@ -40,6 +43,17 @@ pub(crate) struct Args {
     /// Follow the progress of the server on this machine without installing anything
     #[arg(long)]
     watch: bool,
+    /// Print progress as plain lines instead of the full-screen view
+    #[arg(long)]
+    plain: bool,
+}
+
+/// How progress is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum View {
+    /// The full-screen `omzero-tui` when this is a terminal and it is installed, else plain lines.
+    Screen,
+    Plain,
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -55,11 +69,16 @@ pub(crate) async fn run(args: Args) -> Result<()> {
         install(&args, &config_path)?;
     }
     let config = Config::load(&config_path).context("reading the server config")?;
-    follow(&config).await
+    let view = if args.plain {
+        View::Plain
+    } else {
+        View::Screen
+    };
+    follow(&config, view).await
 }
 
 #[cfg_attr(test, mutants::skip)]
-fn require_root() -> Result<()> {
+pub(crate) fn require_root() -> Result<()> {
     let uid = fs::metadata("/proc/self").map_or(u32::MAX, |meta| meta.uid());
     if uid == 0 {
         Ok(())
@@ -160,7 +179,12 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
         120,
     )?;
     step("Installing the omzero binary");
-    let mut changed = copy_binary()?;
+    let current = env::current_exe().context("finding this executable")?;
+    let mut changed = install_file(&current, Path::new(BIN))?;
+    let tui = current.with_file_name(TUI_NAME);
+    if tui.is_file() {
+        install_file(&tui, Path::new(TUI))?;
+    }
     let web = env::current_exe()
         .context("finding this executable")?
         .with_file_name("web");
@@ -195,19 +219,56 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
     sh("systemctl", &["restart", UNIT], 120)
 }
 
-/// Copies the running executable to `/usr/local/bin/omzero`; true when it was different.
-#[cfg_attr(test, mutants::skip)]
-fn copy_binary() -> Result<bool> {
-    let current = env::current_exe().context("finding this executable")?;
-    let bytes = fs::read(&current).with_context(|| format!("reading {}", current.display()))?;
-    if fs::read(BIN).is_ok_and(|installed| installed == bytes) {
+/// Copies the executable `source` to `target` (mode 0755) unless it is already there; true when it was different.
+fn install_file(source: &Path, target: &Path) -> Result<bool> {
+    let bytes = fs::read(source).with_context(|| format!("reading {}", source.display()))?;
+    if fs::read(target).is_ok_and(|installed| installed == bytes) {
         return Ok(false);
     }
-    let partial = format!("{BIN}.new");
-    fs::write(&partial, &bytes).with_context(|| format!("writing {partial}"))?;
+    let partial = target.with_extension("new");
+    fs::write(&partial, &bytes).with_context(|| format!("writing {}", partial.display()))?;
     fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
-    fs::rename(&partial, BIN).with_context(|| format!("installing {BIN}"))?;
+    fs::rename(&partial, target).with_context(|| format!("installing {}", target.display()))?;
     Ok(true)
+}
+
+/// The progress view: next to this executable, else where `omzero install` puts it.
+fn tui_path(exe: Option<&Path>, installed: &Path) -> Option<PathBuf> {
+    exe.map(|exe| exe.with_file_name(TUI_NAME))
+        .into_iter()
+        .chain([installed.to_owned()])
+        .find(|path| path.is_file())
+}
+
+/// Shows the full-screen view until the person quits or setup is done; false when it is missing or failed.
+#[cfg_attr(test, mutants::skip)]
+fn screen(code: &PairingCode, base: &str) -> bool {
+    if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
+        return false;
+    }
+    let exe = env::current_exe().ok();
+    let Some(tui) = tui_path(exe.as_deref(), Path::new(TUI)) else {
+        return false;
+    };
+    let status = Command::new(&tui)
+        .env("OMZ_TUI_URL", base)
+        .env("OMZ_TUI_FINGERPRINT", &code.f)
+        .env("OMZ_TUI_SETUP_TOKEN", &code.t)
+        .status();
+    match status {
+        Ok(status) if status.success() => true,
+        Ok(status) => {
+            println!("The progress screen stopped ({status}); following with plain lines.");
+            false
+        }
+        Err(error) => {
+            println!(
+                "Could not start {}: {error}; following with plain lines.",
+                tui.display()
+            );
+            false
+        }
+    }
 }
 
 /// Replaces `target` with a copy of the directory `source`; false, touching nothing, when there is no `source`.
@@ -315,12 +376,15 @@ async fn wait_for_code(config: &Config, limit: Duration) -> Result<Option<Pairin
 }
 
 #[cfg_attr(test, mutants::skip)]
-async fn follow(config: &Config) -> Result<()> {
+pub(crate) async fn follow(config: &Config, view: View) -> Result<()> {
     let Some(code) = wait_for_code(config, Duration::from_secs(120)).await? else {
         println!("Setup is complete. Sign in with the app.");
         return Ok(());
     };
     let base = format!("https://127.0.0.1:{}", code.p);
+    if view == View::Screen && screen(&code, &base) {
+        return Ok(());
+    }
     let client = pinned_client(&code.f)?;
     println!();
     println!("Pairing code: {}", code.encode());
@@ -427,7 +491,8 @@ mod tests {
     use omz_setup::pairing::{self, PairingCode};
 
     use super::{
-        Printer, check_platform, install_web, remove_dir, unit, wait_for_code, write_if_changed,
+        Printer, check_platform, install_file, install_web, remove_dir, tui_path, unit,
+        wait_for_code, write_if_changed,
     };
 
     #[test]
@@ -483,6 +548,43 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "A=2\n");
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o644);
+    }
+
+    #[test]
+    fn executables_are_copied_only_when_they_differ() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("omzero-tui");
+        let target = dir.path().join("bin/omzero-tui");
+        fs::create_dir_all(dir.path().join("bin")).unwrap();
+        fs::write(&source, "v1").unwrap();
+        assert!(install_file(&source, &target).unwrap());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "v1");
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        assert!(!dir.path().join("bin/omzero-tui.new").exists());
+        assert!(!install_file(&source, &target).unwrap());
+        fs::write(&source, "v2").unwrap();
+        assert!(install_file(&source, &target).unwrap());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "v2");
+        assert!(install_file(&dir.path().join("missing"), &target).is_err());
+    }
+
+    #[test]
+    fn the_progress_view_is_found_beside_the_executable_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("release/omzero");
+        let installed = dir.path().join("bin/omzero-tui");
+        fs::create_dir_all(dir.path().join("release")).unwrap();
+        fs::create_dir_all(dir.path().join("bin")).unwrap();
+        assert_eq!(tui_path(Some(&exe), &installed), None);
+        fs::write(&installed, "x").unwrap();
+        assert_eq!(tui_path(Some(&exe), &installed), Some(installed.clone()));
+        assert_eq!(tui_path(None, &installed), Some(installed.clone()));
+        fs::write(dir.path().join("release/omzero-tui"), "x").unwrap();
+        assert_eq!(
+            tui_path(Some(&exe), &installed),
+            Some(dir.path().join("release/omzero-tui"))
+        );
     }
 
     #[tokio::test]

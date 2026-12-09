@@ -51,7 +51,7 @@ enum Command {
     /// Print the pairing code of the server on this machine
     Pair,
     /// Show the service and setup state of the server on this machine
-    Status,
+    Status(status::Args),
     /// Serve MCP on stdio, forwarded to the server's /mcp; `mcp config` prints client snippets
     Mcp {
         #[command(subcommand)]
@@ -141,7 +141,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Version => println!("omzero {}", env!("CARGO_PKG_VERSION")),
         Command::Install(args) => install::run(args).await?,
         Command::Pair => pair::run()?,
-        Command::Status => status::run().await?,
+        Command::Status(args) => status::run(args).await?,
         Command::Mcp { action: None } => bridge::run().await?,
         Command::Mcp {
             action: Some(McpAction::Config),

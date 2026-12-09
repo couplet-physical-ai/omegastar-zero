@@ -81,9 +81,7 @@ pub fn router(state: AppState) -> Router {
         app = app.merge(omz_mcp::routes(state.clone(), inner).route_layer(gate));
     }
     app = match &state.config().web_dir {
-        Some(dir) => app
-            .nest_service("/install", web_app(&dir.join("install")))
-            .fallback_service(web_app(dir)),
+        Some(dir) => app.fallback_service(web_app(dir)),
         None => app.fallback(api::no_route),
     };
     app.layer(from_fn_with_state(state, authenticate))
