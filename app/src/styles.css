@@ -724,4 +724,15 @@ a.sidebar__space-title:hover {
   .wizard__body--split {
     margin-top: var(--s-4);
   }
+
+  .login {
+    padding: calc(var(--s-4) + env(safe-area-inset-top)) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom));
+  }
+
+  /* iOS zooms into any focused field under 16px and leaves the page zoomed */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }

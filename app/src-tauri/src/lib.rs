@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+#[cfg(desktop)]
 use omz_profile::default_path;
 use serde_json::Value;
 use tauri::async_runtime::{JoinHandle, block_on, spawn};
