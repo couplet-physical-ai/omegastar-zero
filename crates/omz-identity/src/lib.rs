@@ -1,5 +1,8 @@
 //! Access: sign-in, sessions, API keys and role-based access control backed by Keycloak.
 
+mod cache;
+pub mod kc;
+
 use axum::Router;
 use omz_core::ModuleSpec;
 use sqlx::migrate::Migrator;
