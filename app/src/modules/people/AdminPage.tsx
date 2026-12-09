@@ -135,7 +135,7 @@ export function AdminPage() {
           <p><PeopleLink to={`/people/${createdPerson.id}`}>Open profile</PeopleLink> · {createdPerson.email}</p>
           {temporaryPassword ? (
             <div className="people-password-share">
-              <div><strong>Temporary password</strong><p>Share this with {createdPerson.name}. They’ll be asked to change it at first sign-in.</p></div>
+              <div><strong>Password</strong><p>Share this with {createdPerson.name}. They can sign in with it right away.</p></div>
               <code>{temporaryPassword}</code>
               <Button className="people-button people-button--secondary" type="button" onClick={() => void copyPassword()}>{copied ? "Copied" : "Copy password"}</Button>
             </div>
@@ -152,7 +152,7 @@ export function AdminPage() {
           <Field label="Team"><Select name="team" value={form.teamId} onChange={(value) => setField("teamId", value)} options={[{ value: "", label: "No team" }, ...teams.map((item) => ({ value: item.id, label: item.name }))]} /></Field>
           <Field label="Manager"><Select name="manager" value={form.managerId} onChange={(value) => setField("managerId", value)} options={[{ value: "", label: "No manager" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
           <Field label="Role"><Select name="role" value={form.role} onChange={(value) => setField("role", value)} options={[{ value: "member", label: "Member" }, { value: "guest", label: "Guest" }, { value: "admin", label: "Admin" }]} /></Field>
-          <Checkbox checked={sendTemporaryPassword} onChange={setSendTemporaryPassword} label="Create a temporary password" />
+          <Checkbox checked={sendTemporaryPassword} onChange={setSendTemporaryPassword} label="Create a password" />
           <p className="people-help">The password is shown once after the profile is created. Share it directly with the new person.</p>
         </fieldset>
         {error ? <p className="people-inline-error" role="alert">{error}</p> : null}

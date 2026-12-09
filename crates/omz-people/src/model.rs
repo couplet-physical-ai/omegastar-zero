@@ -138,7 +138,7 @@ impl From<CreatePerson> for NewPerson {
             name: value.name,
             email: value.email,
             password: value.password.map(Secret::new),
-            password_kind: PasswordKind::Temporary,
+            password_kind: PasswordKind::Permanent,
             roles: value.roles,
             title: value.title,
             department: value.department,
@@ -249,5 +249,20 @@ mod tests {
         let openapi = (crate::spec().openapi)();
         let serialized = serde_json::to_string(&openapi).expect("OpenAPI serializes");
         assert!(serialized.contains("OrgNode"));
+    }
+
+    #[test]
+    fn people_added_with_a_password_can_sign_in_with_it() {
+        let request: super::CreatePerson = serde_json::from_value(serde_json::json!({
+            "name": "Ada Example",
+            "email": "ada@example.com",
+            "password": "correct-horse-42"
+        }))
+        .expect("valid request");
+        let person = super::NewPerson::from(request);
+        assert!(matches!(
+            person.password_kind,
+            super::PasswordKind::Permanent
+        ));
     }
 }
