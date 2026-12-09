@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, ApiError, setSetupToken } from "./api/client";
 import { Login, type Providers } from "./auth/Login";
 import { desktop, type Health, type Profile } from "./host";
+import { InstallPage } from "./install/InstallPage";
 import { webSetupToken, Wizard, type WizardHost } from "./setup/Wizard";
 import { errorText } from "./setup/screens";
 import { Logo } from "./shell/Logo";
@@ -123,7 +124,7 @@ export function App() {
 export function Root() {
   return (
     <RouterProvider>
-      <App />
+      {window.location.pathname === "/install" ? <InstallPage /> : <App />}
     </RouterProvider>
   );
 }

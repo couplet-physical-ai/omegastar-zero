@@ -28,6 +28,13 @@ describe("decodePairingCode", () => {
     expect(decodePairingCode(wrapped).token).toBe("tok_-en");
   });
 
+  it("ignores the frame lines of a code selected in the install screen", () => {
+    const code = encode(good);
+    const framed = `│   ${code.slice(0, 30)}   │\n│   ${code.slice(30)}   │`;
+    expect(decodePairingCode(framed).token).toBe("tok_-en");
+    expect(setupTokenFrom(framed)).toBe("tok_-en");
+  });
+
   it("decodes codes that need base64url characters", () => {
     const tricky = { ...good, t: "???>>>~~~" };
     const code = encode(tricky);

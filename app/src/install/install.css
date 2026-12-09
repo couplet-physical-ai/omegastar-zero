@@ -1,0 +1,44 @@
+/* /install: the pairing code in a neutral frame, status as a dot and a word */
+
+.install__pair {
+  padding: var(--s-4);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.install__pair-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--s-3);
+}
+
+.install__pair-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.install__code {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+}
+
+.install__hint {
+  margin: var(--s-3) 0 0;
+  color: var(--muted);
+}
+
+.install__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 0;
+}

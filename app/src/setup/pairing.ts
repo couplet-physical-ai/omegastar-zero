@@ -25,9 +25,12 @@ function base64UrlDecode(text: string): string {
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0);
 
-/** Parses `OMZ1-<base64url JSON>`, ignoring whitespace a terminal may have wrapped into it. */
+/** Whitespace and box-drawing frame lines a terminal selection may carry along with a wrapped code. */
+const WRAPPING = /[\s\u2500-\u257f]+/g;
+
+/** Parses `OMZ1-<base64url JSON>`, ignoring whitespace and frame lines a terminal may have wrapped into it. */
 export function decodePairingCode(input: string): Pairing {
-  const code = input.replace(/\s+/g, "");
+  const code = input.replace(WRAPPING, "");
   if (!code.startsWith(PREFIX)) throw new PairingError("A pairing code starts with OMZ1-.");
   let data: unknown;
   try {
@@ -53,6 +56,6 @@ export function serverUrl(host: string, port: number): string {
 
 /** The setup token from a full pairing code, or the input itself when it is a bare token. */
 export function setupTokenFrom(input: string): string {
-  const text = input.replace(/\s+/g, "");
+  const text = input.replace(WRAPPING, "");
   return text.startsWith(PREFIX) ? decodePairingCode(text).token : text;
 }
