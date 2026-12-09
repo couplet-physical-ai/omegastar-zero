@@ -260,6 +260,10 @@ mod tests {
         let updated = body(updated).await;
         assert_eq!(updated["name"], "Updated notes");
         verify_space_detail_limits(router, owner).await;
+        verify_space_access_as_admin(router, member_id).await;
+    }
+
+    async fn verify_space_access_as_admin(router: &axum::Router, member_id: Uuid) {
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         let access = send(
             router,
@@ -275,8 +279,22 @@ mod tests {
             body(send(router, &admin, "GET", "/api/v1/docs/spaces", Value::Null).await).await;
         assert_eq!(spaces.as_array().unwrap().len(), 1);
         assert_eq!(spaces[0]["key"], "notes");
-
+        verify_admin_page_list(router, &admin).await;
         verify_group_key_limits(router, &admin).await;
+    }
+
+    async fn verify_admin_page_list(router: &axum::Router, admin: &omz_core::Actor) {
+        assert_eq!(
+            request_status(
+                router,
+                admin,
+                "GET",
+                "/api/v1/docs/spaces/notes/pages",
+                Value::Null,
+            )
+            .await,
+            StatusCode::OK
+        );
     }
 
     async fn verify_space_detail_limits(router: &axum::Router, owner: &omz_core::Actor) {
@@ -479,6 +497,16 @@ mod tests {
         )
         .await;
         assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        let admin_page = send(
+            router,
+            &admin,
+            "POST",
+            &format!("/api/v1/docs/templates/{}/pages", id(&template)),
+            json!({"title":"Administrator copy","parent_id":null}),
+        )
+        .await;
+        assert_eq!(admin_page.status(), StatusCode::CREATED);
         let created = body(
             send(
                 router,
