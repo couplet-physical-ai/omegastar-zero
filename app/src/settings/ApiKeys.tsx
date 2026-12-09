@@ -32,9 +32,16 @@ export interface ApiKey {
 export const keyItems = (data: { items: ApiKey[] } | ApiKey[] | undefined): ApiKey[] =>
   Array.isArray(data) ? data : (data?.items ?? []);
 
+const BUILT_IN_ROLES = new Set(["admin", "member", "guest"]);
+
+/** Scopes a key may carry: built-in roles and permissions. Custom roles reach a key through their permissions. */
+export const scopeChoices = (roles: string[], permissions: string[]): string[] => [
+  ...new Set([...roles.filter((role) => BUILT_IN_ROLES.has(role)), ...permissions]),
+];
+
 function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { me } = useSession();
-  const choices = [...new Set([...me.roles, ...me.permissions])];
+  const choices = scopeChoices(me.roles, me.permissions);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(choices);
   const [busy, setBusy] = useState(false);
