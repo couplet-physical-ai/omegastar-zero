@@ -4,10 +4,10 @@ use std::fmt::Debug;
 use crate::api::{ProxyRequest, authenticated_request, proxy_request};
 use crate::storage;
 use crate::zulip::{json_response, send_form, send_json, server_realm_name};
-use axum::body::Body;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::State;
-use axum::http::header::LOCATION;
-use axum::http::{HeaderValue, Method, Request, StatusCode};
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
@@ -141,7 +141,10 @@ async fn chat_request(
         .map(|query| query.strip_prefix('?').unwrap_or(query));
     let builder = authenticated_request(&state, &account, method, &path, query).await?;
     let (status, body) = match request.body {
-        Some(body) => send_json(builder, &body).await?,
+        Some(body) => match json_object_to_form(&body)? {
+            Some(fields) => send_form(builder, &fields).await?,
+            None => send_json(builder, &body).await?,
+        },
         None => json_response(builder.send().await.map_err(upstream)?).await?,
     };
     Ok(Json(ChatResponse {
@@ -243,6 +246,8 @@ async fn proxy_api(
     let account = storage::account(&state, person).await?;
     let path = proxied_path(parts.uri.path(), "/api/v1/chat/", "/api/v1/")?;
     let query = parts.uri.query().map(ToOwned::to_owned);
+    let mut headers = parts.headers;
+    let body = prepare_proxy_body(&mut headers, body).await?;
     let builder = proxy_request(
         &state,
         &account,
@@ -250,12 +255,19 @@ async fn proxy_api(
             method: parts.method,
             path: &path,
             query: query.as_deref(),
-            headers: &parts.headers,
+            headers: &headers,
         },
     )
     .await?;
-    let body = reqwest::Body::wrap_stream(body.into_data_stream());
-    let response = builder.body(body).send().await.map_err(upstream)?;
+    let response = match body {
+        ProxyBody::Form(fields) => builder.form(&fields).send().await,
+        ProxyBody::Buffered(bytes) => builder.body(reqwest::Body::from(bytes)).send().await,
+        ProxyBody::Stream(body) => {
+            let body = reqwest::Body::wrap_stream(body.into_data_stream());
+            builder.body(body).send().await
+        }
+    }
+    .map_err(upstream)?;
     streamed_response(response, LocationMode::Preserve)
 }
 
@@ -314,6 +326,59 @@ fn streamed_response(response: reqwest::Response, mode: LocationMode) -> Result<
     builder
         .body(Body::from_stream(stream))
         .map_err(response_error)
+}
+
+enum ProxyBody {
+    Stream(Body),
+    Buffered(Bytes),
+    Form(BTreeMap<String, String>),
+}
+
+async fn prepare_proxy_body(headers: &mut HeaderMap, body: Body) -> Result<ProxyBody> {
+    if !is_json_content_type(headers.get(CONTENT_TYPE)) {
+        return Ok(ProxyBody::Stream(body));
+    }
+    let bytes = to_bytes(body, usize::MAX)
+        .await
+        .map_err(|source| request_body_error(&source))?;
+    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(ProxyBody::Buffered(bytes));
+    };
+    let Some(fields) = json_object_to_form(&value)? else {
+        return Ok(ProxyBody::Buffered(bytes));
+    };
+    headers.remove(CONTENT_TYPE);
+    headers.remove(CONTENT_LENGTH);
+    Ok(ProxyBody::Form(fields))
+}
+
+fn is_json_content_type(value: Option<&HeaderValue>) -> bool {
+    value
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value.split(';').next().is_some_and(|media_type| {
+                media_type.trim().eq_ignore_ascii_case("application/json")
+            })
+        })
+}
+
+fn json_object_to_form(value: &Value) -> Result<Option<BTreeMap<String, String>>> {
+    let Some(object) = value.as_object() else {
+        return Ok(None);
+    };
+    let mut fields = BTreeMap::new();
+    for (key, value) in object {
+        let value = match value {
+            Value::String(value) => value.clone(),
+            value @ (Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_)) => serde_json::to_string(value)?,
+        };
+        fields.insert(key.clone(), value);
+    }
+    Ok(Some(fields))
 }
 
 fn message_fields(message: ChatSend) -> Result<BTreeMap<String, String>> {
@@ -434,6 +499,14 @@ fn invalid_path() -> Error {
     }
 }
 
+fn request_body_error(source: &axum::Error) -> Error {
+    tracing::debug!(error = ?source, "chat proxy request body failed");
+    Error::BadRequest {
+        code: "invalid_chat_body",
+        message: "the chat request body could not be read".to_owned(),
+    }
+}
+
 fn response_error(source: impl Debug) -> Error {
     tracing::debug!(error = ?source, "chat proxy response failed");
     Error::Domain {
@@ -456,8 +529,11 @@ mod tests {
     use axum::http::Method;
     use axum::http::header::HeaderValue;
 
+    use serde_json::json;
+
     use super::{
-        api_path, permission_for, proxied_media_path, proxied_path, rewrite_media_location,
+        api_path, json_object_to_form, permission_for, proxied_media_path, proxied_path,
+        rewrite_media_location,
     };
 
     #[test]
@@ -474,6 +550,32 @@ mod tests {
         );
         assert!(api_path("/../users").is_err());
         assert!(proxied_path("/api/v1/chat/", "/api/v1/chat/", "/api/v1/").is_err());
+    }
+
+    #[test]
+    fn json_object_values_convert_to_zulip_form_values() {
+        let cases = [
+            (json!({"to": "newest"}), "to", "newest"),
+            (json!({"num": 10}), "num", "10"),
+            (json!({"is_private": true}), "is_private", "true"),
+            (json!({"to": [1, 2]}), "to", "[1,2]"),
+            (
+                json!({"metadata": {"name": "chat", "id": 4}}),
+                "metadata",
+                "{\"id\":4,\"name\":\"chat\"}",
+            ),
+            (json!({"value": null}), "value", "null"),
+        ];
+        for (body, key, expected) in cases {
+            let fields = json_object_to_form(&body).unwrap().unwrap();
+            assert_eq!(fields.get(key).map(String::as_str), Some(expected));
+        }
+    }
+
+    #[test]
+    fn non_object_json_is_not_converted_to_form_fields() {
+        assert!(json_object_to_form(&json!([1, 2])).unwrap().is_none());
+        assert!(json_object_to_form(&json!("hello")).unwrap().is_none());
     }
 
     #[test]

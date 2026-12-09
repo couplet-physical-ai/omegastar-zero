@@ -102,6 +102,19 @@ async fn live_round_trip(
         return Err(live_error("Zulip did not accept the chat message"));
     }
 
+    let proxy_content = format!("Chat JSON proxy {}", Uuid::now_v7());
+    let proxy_sent = call(
+        app.clone(),
+        actor(first),
+        Method::POST,
+        "/api/v1/chat/messages",
+        json!({ "type": "direct", "to": [second_id], "content": proxy_content }),
+    )
+    .await;
+    if proxy_sent.status() != StatusCode::OK {
+        return Err(live_error("JSON chat proxy body was not accepted"));
+    }
+
     let read = call(
         app.clone(),
         actor(second),
