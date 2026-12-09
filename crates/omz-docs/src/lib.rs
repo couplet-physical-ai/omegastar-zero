@@ -1,9 +1,15 @@
-//! Docs: spaces of pages with revisions, comments, templates and search.
+//! Docs: spaces of pages with searchable `ProseMirror` content, revisions, comments and attachments.
 
-use axum::Router;
+mod handlers;
+mod markdown;
+pub mod model;
+#[cfg(test)]
+mod pg_tests;
+mod store;
+
 use omz_core::ModuleSpec;
 use sqlx::migrate::Migrator;
-use utoipa::openapi::OpenApi;
+use utoipa::OpenApi;
 
 /// Migrations of this crate, versions 8000 to 8999.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -14,7 +20,7 @@ pub fn spec() -> ModuleSpec {
         name: "Docs",
         default_enabled: false,
         migrator: Some(&MIGRATOR),
-        routes: |_state| Router::new(),
-        openapi: OpenApi::default,
+        routes: handlers::routes,
+        openapi: || handlers::ApiDoc::openapi(),
     }
 }

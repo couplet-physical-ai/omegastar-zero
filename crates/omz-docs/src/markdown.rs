@@ -1,0 +1,580 @@
+use serde_json::{Value, json};
+
+pub(crate) fn from_markdown(markdown: &str) -> Value {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut blocks = Vec::new();
+    let mut cursor = 0;
+    while cursor < lines.len() {
+        let line = lines.get(cursor).copied().unwrap_or_default();
+        if line.trim().is_empty() {
+            cursor += 1;
+        } else if is_fence(line) {
+            blocks.push(code_block(&lines, &mut cursor));
+        } else if let Some((level, text)) = heading(line) {
+            blocks.push(json!({"type":"heading","attrs":{"level":level},"content":inline(&text)}));
+            cursor += 1;
+        } else if line.trim_start().starts_with('>') {
+            blocks.push(quote(&lines, &mut cursor));
+        } else if list_marker(line).is_some() {
+            blocks.push(list(&lines, &mut cursor));
+        } else if is_table(lines.get(cursor + 1).copied().unwrap_or_default()) && line.contains('|')
+        {
+            blocks.push(table(&lines, &mut cursor));
+        } else {
+            blocks.push(paragraph(&lines, &mut cursor));
+        }
+    }
+    json!({"type":"doc","content":blocks})
+}
+
+pub(crate) fn to_markdown(document: &Value) -> String {
+    document
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(render_block)
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn plain_text(document: &Value) -> String {
+    let mut lines = Vec::new();
+    collect_plain(document, &mut lines);
+    lines
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn collect_plain(node: &Value, out: &mut Vec<String>) {
+    let kind = node.get("type").and_then(Value::as_str).unwrap_or_default();
+    if kind == "text" {
+        if let Some(text) = node.get("text").and_then(Value::as_str) {
+            out.push(text.to_owned());
+        }
+        return;
+    }
+    if let Some(children) = node.get("content").and_then(Value::as_array) {
+        for child in children {
+            collect_plain(child, out);
+        }
+    }
+    if matches!(
+        kind,
+        "paragraph"
+            | "heading"
+            | "codeBlock"
+            | "listItem"
+            | "taskItem"
+            | "tableCell"
+            | "tableHeader"
+    ) {
+        out.push(" ".to_owned());
+    }
+}
+
+fn paragraph(lines: &[&str], cursor: &mut usize) -> Value {
+    let start = *cursor;
+    while *cursor < lines.len() {
+        let line = lines.get(*cursor).copied().unwrap_or_default();
+        if line.trim().is_empty() || begins_block(line) {
+            break;
+        }
+        *cursor += 1;
+    }
+    let text = lines.get(start..*cursor).unwrap_or_default().join(" ");
+    json!({"type":"paragraph","content":inline(&text)})
+}
+
+fn code_block(lines: &[&str], cursor: &mut usize) -> Value {
+    let opener = lines.get(*cursor).copied().unwrap_or_default();
+    let marker = opener
+        .trim_start()
+        .chars()
+        .take_while(|ch| *ch == '`' || *ch == '~')
+        .collect::<String>();
+    *cursor += 1;
+    let mut code = Vec::new();
+    while *cursor < lines.len() {
+        let line = lines.get(*cursor).copied().unwrap_or_default();
+        *cursor += 1;
+        if line.trim_start().starts_with(&marker) {
+            break;
+        }
+        code.push(line);
+    }
+    json!({"type":"codeBlock","content":[{"type":"text","text":code.join("\n")}]})
+}
+
+fn quote(lines: &[&str], cursor: &mut usize) -> Value {
+    let mut quoted = Vec::new();
+    while *cursor < lines.len() {
+        let line = lines.get(*cursor).copied().unwrap_or_default();
+        let Some(line) = line.trim_start().strip_prefix('>') else {
+            break;
+        };
+        quoted.push(line.trim_start());
+        *cursor += 1;
+    }
+    let nested = from_markdown(&quoted.join("\n"));
+    let content = nested.get("content").cloned().unwrap_or_else(|| json!([]));
+    json!({"type":"blockquote","content":content})
+}
+
+fn list(lines: &[&str], cursor: &mut usize) -> Value {
+    let first = list_marker(lines.get(*cursor).copied().unwrap_or_default());
+    let ordered = first.as_ref().is_some_and(|marker| marker.ordered);
+    let task = first
+        .as_ref()
+        .is_some_and(|marker| marker.checked.is_some());
+    let list_kind = if task {
+        "taskList"
+    } else if ordered {
+        "orderedList"
+    } else {
+        "bulletList"
+    };
+    let mut items = Vec::new();
+    while *cursor < lines.len() {
+        let Some(marker) = list_marker(lines.get(*cursor).copied().unwrap_or_default()) else {
+            break;
+        };
+        if marker.ordered != ordered || marker.checked.is_some() != task {
+            break;
+        }
+        *cursor += 1;
+        let content = json!([{"type":"paragraph","content":inline(&marker.text)}]);
+        if task {
+            items.push(json!({"type":"taskItem","attrs":{"checked":marker.checked.unwrap_or(false)},"content":content}));
+        } else {
+            items.push(json!({"type":"listItem","content":content}));
+        }
+    }
+    json!({"type":list_kind,"content":items})
+}
+
+fn table(lines: &[&str], cursor: &mut usize) -> Value {
+    let header = split_cells(lines.get(*cursor).copied().unwrap_or_default());
+    *cursor += 2;
+    let mut rows = Vec::new();
+    rows.push(json!({"type":"tableRow","content":header.iter().map(|cell| json!({"type":"tableHeader","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
+    while *cursor < lines.len() && lines.get(*cursor).is_some_and(|line| line.contains('|')) {
+        let cells = split_cells(lines.get(*cursor).copied().unwrap_or_default());
+        rows.push(json!({"type":"tableRow","content":cells.iter().map(|cell| json!({"type":"tableCell","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
+        *cursor += 1;
+    }
+    json!({"type":"table","content":rows})
+}
+
+#[derive(Clone)]
+struct Marker {
+    ordered: bool,
+    checked: Option<bool>,
+    text: String,
+}
+
+fn list_marker(line: &str) -> Option<Marker> {
+    let trim = line.trim_start();
+    let mut chars = trim.chars();
+    let first = chars.next()?;
+    let ordered = first.is_ascii_digit();
+    if ordered {
+        let (prefix, rest) = trim.split_once('.')?;
+        if prefix.chars().all(|character| character.is_ascii_digit()) {
+            let rest = rest.strip_prefix(' ')?;
+            return Some(Marker {
+                ordered: true,
+                checked: None,
+                text: rest.to_owned(),
+            });
+        }
+    }
+    if !matches!(first, '-' | '+' | '*') || chars.next()? != ' ' {
+        return None;
+    }
+    let mut text = chars.as_str().to_owned();
+    let checked = if let Some(after) = text.strip_prefix("[ ] ") {
+        text = after.to_owned();
+        Some(false)
+    } else if let Some(after) = text
+        .strip_prefix("[x] ")
+        .or_else(|| text.strip_prefix("[X] "))
+    {
+        text = after.to_owned();
+        Some(true)
+    } else {
+        None
+    };
+    Some(Marker {
+        ordered: false,
+        checked,
+        text,
+    })
+}
+
+fn heading(line: &str) -> Option<(u8, String)> {
+    let trim = line.trim_start();
+    let count = trim.chars().take_while(|ch| *ch == '#').count();
+    if count == 0 || count > 6 {
+        return None;
+    }
+    let rest = trim.chars().skip(count).collect::<String>();
+    rest.strip_prefix(' ')
+        .map(|text| (u8::try_from(count).unwrap_or(6), text.to_owned()))
+}
+
+fn is_fence(line: &str) -> bool {
+    let trim = line.trim_start();
+    trim.starts_with("```") || trim.starts_with("~~~")
+}
+
+fn is_table(line: &str) -> bool {
+    line.contains('|') && line.chars().any(|ch| ch == '-')
+}
+
+fn begins_block(line: &str) -> bool {
+    heading(line).is_some()
+        || is_fence(line)
+        || line.trim_start().starts_with('>')
+        || list_marker(line).is_some()
+}
+
+fn split_cells(line: &str) -> Vec<String> {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().trim_matches(':').trim().to_owned())
+        .collect()
+}
+
+fn inline(text: &str) -> Vec<Value> {
+    let mut rest = text;
+    let mut nodes = Vec::new();
+    while !rest.is_empty() {
+        let mut matched = false;
+        for (delimiter, mark) in [
+            ("**", "bold"),
+            ("__", "bold"),
+            ("*", "italic"),
+            ("_", "italic"),
+            ("`", "code"),
+        ] {
+            if let Some(inner) = rest.strip_prefix(delimiter) {
+                if let Some(end) = inner.find(delimiter) {
+                    let (value, tail) = inner.split_at(end);
+                    let tail = tail.strip_prefix(delimiter).unwrap_or_default();
+                    let mut nested = inline(value);
+                    for node in &mut nested {
+                        if let Some(marks) = node.get_mut("marks").and_then(Value::as_array_mut) {
+                            marks.push(json!({"type":mark}));
+                        } else if let Some(object) = node.as_object_mut() {
+                            object.insert("marks".to_owned(), json!([{"type":mark}]));
+                        }
+                    }
+                    nodes.extend(nested);
+                    rest = tail;
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if matched {
+            continue;
+        }
+        if let Some(link) = parse_link(rest) {
+            nodes.push(json!({"type":"text","text":link.label,"marks":[{"type":"link","attrs":{"href":link.href}}]}));
+            rest = link.rest;
+            continue;
+        }
+        let (ch, tail) = if let Some(after_escape) = rest.strip_prefix('\\') {
+            match after_escape.chars().next() {
+                Some(ch) => (ch, after_escape.strip_prefix(ch).unwrap_or_default()),
+                None => ('\\', ""),
+            }
+        } else {
+            match rest.chars().next() {
+                Some(ch) => (ch, rest.strip_prefix(ch).unwrap_or_default()),
+                None => (' ', ""),
+            }
+        };
+        push_text(&mut nodes, ch, &[]);
+        rest = tail;
+    }
+    nodes
+}
+
+struct Link<'a> {
+    label: String,
+    href: String,
+    rest: &'a str,
+}
+
+fn parse_link(text: &str) -> Option<Link<'_>> {
+    let after_open = text.strip_prefix('[')?;
+    let (label, after_label) = after_open.split_once("](")?;
+    let (href, after_href) = after_label.split_once(')')?;
+    Some(Link {
+        label: label.to_owned(),
+        href: href.to_owned(),
+        rest: after_href,
+    })
+}
+
+fn push_text(nodes: &mut Vec<Value>, ch: char, marks: &[Value]) {
+    if let Some(last) = nodes.last_mut() {
+        if last
+            .get("marks")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty)
+            && marks.is_empty()
+        {
+            if let Some(text) = last.get("text").and_then(Value::as_str).map(str::to_owned) {
+                if let Some(object) = last.as_object_mut() {
+                    object.insert("text".to_owned(), json!(format!("{text}{ch}")));
+                    return;
+                }
+            }
+        }
+    }
+    nodes.push(json!({"type":"text","text":ch.to_string()}));
+}
+
+fn render_block(block: &Value) -> String {
+    let kind = block
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match kind {
+        "paragraph" => render_inline(block),
+        "heading" => {
+            let level = block
+                .get("attrs")
+                .and_then(|attrs| attrs.get("level"))
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+                .clamp(1, 6);
+            format!(
+                "{} {}",
+                "#".repeat(usize::try_from(level).unwrap_or(1)),
+                render_inline(block)
+            )
+        }
+        "codeBlock" => format!("```\n{}\n```", block_text(block)),
+        "blockquote" => render_children(block)
+            .lines()
+            .map(|line| format!("> {line}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "bulletList" | "orderedList" | "taskList" => render_list(block, kind),
+        "table" => render_table(block),
+        _ => render_children(block),
+    }
+}
+
+fn render_children(block: &Value) -> String {
+    block
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|children| {
+            children
+                .iter()
+                .map(render_block)
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        })
+        .unwrap_or_default()
+}
+
+fn render_list(block: &Value, kind: &str) -> String {
+    block
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    let marker = if kind == "orderedList" {
+                        format!("{}. ", index + 1)
+                    } else if kind == "taskList" {
+                        let checked = item
+                            .get("attrs")
+                            .and_then(|attrs| attrs.get("checked"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        format!("- [{}] ", if checked { "x" } else { " " })
+                    } else {
+                        "- ".to_owned()
+                    };
+                    let content = item
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .map(|children| {
+                            children
+                                .iter()
+                                .map(render_block)
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                        .unwrap_or_default();
+                    format!("{marker}{}", content.replace('\n', "\n  "))
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+fn render_table(block: &Value) -> String {
+    let rows = block
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let rendered = rows
+        .iter()
+        .map(|row| {
+            row.get("content")
+                .and_then(Value::as_array)
+                .map(|cells| {
+                    format!(
+                        "| {} |",
+                        cells.iter().map(cell_text).collect::<Vec<_>>().join(" | ")
+                    )
+                })
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>();
+    let Some(header) = rendered.first() else {
+        return String::new();
+    };
+    let columns = rows
+        .first()
+        .and_then(|row| row.get("content"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let mut output = vec![
+        header.clone(),
+        format!("| {} |", vec!["---"; columns].join(" | ")),
+    ];
+    output.extend(rendered.into_iter().skip(1));
+    output.join("\n")
+}
+
+fn cell_text(cell: &Value) -> String {
+    cell.get("content")
+        .and_then(Value::as_array)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(render_inline)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
+}
+
+fn render_inline(block: &Value) -> String {
+    block
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|nodes| nodes.iter().map(render_node).collect::<String>())
+        .unwrap_or_default()
+}
+
+fn render_node(node: &Value) -> String {
+    let kind = node.get("type").and_then(Value::as_str).unwrap_or_default();
+    if kind != "text" {
+        return if kind == "hardBreak" {
+            "  \n".to_owned()
+        } else {
+            String::new()
+        };
+    }
+    let mut text = node
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(marks) = node.get("marks").and_then(Value::as_array) {
+        for mark in marks {
+            match mark.get("type").and_then(Value::as_str).unwrap_or_default() {
+                "bold" => text = format!("**{text}**"),
+                "italic" => text = format!("*{text}*"),
+                "code" => text = format!("`{text}`"),
+                "link" => {
+                    if let Some(href) = mark
+                        .get("attrs")
+                        .and_then(|attrs| attrs.get("href"))
+                        .and_then(Value::as_str)
+                    {
+                        text = format!("[{text}]({href})");
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    text
+}
+
+fn block_text(block: &Value) -> String {
+    block
+        .get("content")
+        .and_then(Value::as_array)
+        .map(|nodes| {
+            nodes
+                .iter()
+                .map(|node| node.get("text").and_then(Value::as_str).unwrap_or_default())
+                .collect::<String>()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{from_markdown, plain_text, to_markdown};
+
+    #[test]
+    fn markdown_and_prosemirror_round_trip_supported_blocks() {
+        let cases = [
+            (
+                "# Heading\n\nA **bold** and *italic* `code` [link](https://example.org).",
+                "# Heading\n\nA **bold** and *italic* `code` [link](https://example.org).",
+            ),
+            ("- one\n- two", "- one\n- two"),
+            ("- [x] done\n- [ ] todo", "- [x] done\n- [ ] todo"),
+            ("1. first\n2. second", "1. first\n2. second"),
+            ("> quoted text", "> quoted text"),
+            ("```\nlet x = 1;\n```", "```\nlet x = 1;\n```"),
+            (
+                "| name | value |\n| --- | --- |\n| a | b |",
+                "| name | value |\n| --- | --- |\n| a | b |",
+            ),
+        ];
+        for (source, expected) in cases {
+            let first = from_markdown(source);
+            let rendered = to_markdown(&first);
+            assert_eq!(rendered, expected, "{source}");
+            let decoded = from_markdown(&rendered);
+            assert_eq!(to_markdown(&decoded), expected, "{source}");
+            assert_eq!(decoded, first, "JSON round trip for {source}");
+        }
+    }
+
+    #[test]
+    fn markdown_tree_has_plain_search_text_and_inline_marks() {
+        let document = from_markdown("# Solar notes\n\nUse **clear** steps.");
+        assert_eq!(plain_text(&document), "Solar notes Use clear steps.");
+        let content = document.get("content").and_then(Value::as_array).unwrap();
+        assert_eq!(content.first().unwrap()["type"], json!("heading"));
+        assert_eq!(content[1]["content"][1]["marks"][0]["type"], json!("bold"));
+    }
+}
