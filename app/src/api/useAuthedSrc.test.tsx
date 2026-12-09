@@ -61,6 +61,21 @@ describe("Avatar with useAuthedSrc", () => {
     expect(host.querySelector("img")?.getAttribute("src")).toBe("blob:photo-1");
   });
 
+  it("fetches a full URL to the server through the transport like its path", async () => {
+    const { transport, asked, resolve } = deferredTransport();
+    useTransport(transport);
+    const host = await render(<Avatar name="Ada" src="https://server.test/api/v1/people/2/photo" />);
+    await resolve("blob:photo-2");
+    expect(asked).toEqual(["/api/v1/people/2/photo"]);
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("blob:photo-2");
+  });
+
+  it("leaves a full URL to the server alone on the web", async () => {
+    useTransport({ ...webTransport, url: (path) => `https://server.test${path}` });
+    const host = await render(<Avatar name="Ada" src="https://server.test/api/v1/people/2/photo" />);
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("https://server.test/api/v1/people/2/photo");
+  });
+
   it("passes absolute and data URLs through without fetching", async () => {
     const { transport, asked } = deferredTransport();
     useTransport(transport);

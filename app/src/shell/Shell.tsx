@@ -238,7 +238,7 @@ export function Shell() {
           <div className="topbar__spacer" />
           <UserMenu onTheme={toggleTheme} />
         </header>
-        <main className="content" id="main">
+        <main className="content" id="main" data-path={path}>
           <Content entries={entries} />
         </main>
       </div>

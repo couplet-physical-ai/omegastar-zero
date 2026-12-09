@@ -4,11 +4,19 @@ import { api } from "./client";
 
 const isDirect = (src: string): boolean => /^(data:|blob:|https?:)/.test(src);
 
+/** The server path of `src` when a module built a full `api.url(...)` for it; anything else unchanged. */
+function serverPath(src: string): string {
+  const base = api.url("");
+  return base && src.startsWith(`${base}/`) ? src.slice(base.length) : src;
+}
+
 /**
  * A `src` for `<img>` and friends that works with the session: the path itself on the web,
- * an object URL fetched through the pinned client in the desktop app. Absolute URLs pass through.
+ * an object URL fetched through the pinned client in the desktop app. Full URLs to the server count as its paths;
+ * other absolute URLs pass through.
  */
-export function useAuthedSrc(path?: string | null): string | undefined {
+export function useAuthedSrc(src?: string | null): string | undefined {
+  const path = src ? serverPath(src) : src;
   const [loaded, setLoaded] = useState<{ path: string; url: string } | null>(null);
   const direct = !path || isDirect(path) || !api.needsBlobUrl();
   useEffect(() => {

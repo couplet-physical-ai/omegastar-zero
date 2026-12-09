@@ -712,6 +712,11 @@ a.sidebar__space-title:hover {
     width: auto;
   }
 
+  .topbar__search .ui-kbd,
+  .topbar__spacer {
+    display: none;
+  }
+
   .content {
     padding: var(--s-3) calc(var(--s-3) + env(safe-area-inset-right)) var(--s-6) calc(var(--s-3) + env(safe-area-inset-left));
   }
@@ -729,10 +734,32 @@ a.sidebar__space-title:hover {
     padding: calc(var(--s-4) + env(safe-area-inset-top)) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom));
   }
 
+  /* chat: /chat lists the conversations, a conversation fills the screen; the Chat tab goes back to the list */
+  .content[data-path^="/chat"] .chat,
+  .content[data-path^="/chat"] .chat.with-thread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .content[data-path="/chat"] .chat-main,
+  .content[data-path^="/chat/"] .chat-sidebar {
+    display: none;
+  }
+
   /* iOS zooms into any focused field under 16px and leaves the page zoomed */
   input,
   textarea,
   select {
     font-size: 16px !important;
+  }
+}
+
+/* touch: iOS swallows the first tap on an item whose hover reveals a control, so chat's hover-only mute stays hidden */
+@media (hover: none) {
+  .content .chat-side-item:hover .chat-side-mute {
+    display: none !important;
+  }
+
+  .content .chat-side-item:hover .chat-count {
+    visibility: visible;
   }
 }
