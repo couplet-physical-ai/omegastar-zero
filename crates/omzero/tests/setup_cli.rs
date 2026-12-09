@@ -100,7 +100,7 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(10);
         let stdout = loop {
             let output = omzero(&["status"], &config);
             if output.status.success() {

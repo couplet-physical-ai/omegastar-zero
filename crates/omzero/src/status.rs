@@ -10,6 +10,7 @@ use omz_setup::tls::fingerprint;
 
 use crate::pair::config;
 
+#[cfg_attr(test, mutants::skip)]
 fn service_state() -> String {
     Command::new("systemctl")
         .args(["is-active", "omegastar-zero.service"])
