@@ -122,7 +122,7 @@ pub(crate) async fn user_info(state: &AppState, id: Uuid) -> Result<UserInfo> {
         photo: user.attributes.contains_key(PHOTO_ATTRIBUTE),
         email: user.email,
     };
-    USERS.put(key, info.clone(), Instant::now() + USER_TTL);
+    USERS.put_for(key, info.clone(), USER_TTL);
     Ok(info)
 }
 

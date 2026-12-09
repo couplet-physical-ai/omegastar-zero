@@ -50,7 +50,7 @@ fn config() -> Option<Config> {
 async fn drop_realm(state: &AppState) {
     let kc = Keycloak::master(state, realm()).await.unwrap();
     match kc
-        .send(kc.http().delete(kc.url(&[]).unwrap()), "realm")
+        .send(kc.request(Method::DELETE, kc.url(&[]).unwrap()), "realm")
         .await
     {
         Ok(_) | Err(Error::NotFound { .. }) => {}
@@ -159,6 +159,17 @@ async fn check_client_and_profile(kc: &Keycloak) {
         "{:?}",
         ours["redirectUris"]
     );
+    let id = ours["id"].as_str().unwrap();
+    let optional: Vec<Value> = kc
+        .get_json(
+            kc.url(&["clients", id, "optional-client-scopes"]).unwrap(),
+            "client",
+        )
+        .await
+        .unwrap();
+    let mut optional: Vec<&str> = optional.iter().filter_map(|s| s["name"].as_str()).collect();
+    optional.sort_unstable();
+    assert_eq!(optional, ["kc-admin-api", "offline_access"]);
     let profile: Value = kc
         .get_json(kc.url(&["users", "profile"]).unwrap(), "user profile")
         .await

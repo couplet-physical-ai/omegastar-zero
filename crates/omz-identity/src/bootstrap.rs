@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use axum::http::StatusCode;
 use axum::http::header::LOCATION;
+use axum::http::{Method, StatusCode};
 use omz_core::config::Secret;
 use omz_core::{AppState, Error, Result, settings};
 use serde_json::{Value, json};
@@ -106,7 +106,7 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
         object.insert("rootUrl".to_owned(), json!(url));
         object.insert("redirectUris".to_owned(), json!(redirect_uris(Some(url))));
     }
-    kc.send(kc.http().put(client_url).json(&client), "client")
+    kc.send(kc.request(Method::PUT, client_url).json(&client), "client")
         .await?;
     put_frontend_url(&kc, url).await?;
     kc.forget_service_token();
@@ -120,7 +120,7 @@ pub async fn configure_google(state: &AppState, google: Option<GoogleSso>) -> Re
     let url = kc.url(&["identity-provider", "instances", GOOGLE])?;
     let enabled = google.is_some();
     let exists = match kc
-        .send(kc.http().get(url.clone()), "identity provider")
+        .send(kc.request(Method::GET, url.clone()), "identity provider")
         .await
     {
         Ok(_) => true,
@@ -130,7 +130,7 @@ pub async fn configure_google(state: &AppState, google: Option<GoogleSso>) -> Re
     match (google, exists) {
         (Some(google), true) => {
             kc.send(
-                kc.http().put(url).json(&google_rep(&google)),
+                kc.request(Method::PUT, url).json(&google_rep(&google)),
                 "identity provider",
             )
             .await?;
@@ -138,13 +138,14 @@ pub async fn configure_google(state: &AppState, google: Option<GoogleSso>) -> Re
         (Some(google), false) => {
             let create = kc.url(&["identity-provider", "instances"])?;
             kc.send(
-                kc.http().post(create).json(&google_rep(&google)),
+                kc.request(Method::POST, create).json(&google_rep(&google)),
                 "identity provider",
             )
             .await?;
         }
         (None, true) => {
-            kc.send(kc.http().delete(url), "identity provider").await?;
+            kc.send(kc.request(Method::DELETE, url), "identity provider")
+                .await?;
         }
         (None, false) => {}
     }
@@ -164,15 +165,21 @@ pub(crate) async fn public_url(state: &AppState, pool: &PgPool) -> Result<Option
 }
 
 async fn ensure_realm(kc: &Keycloak, public: Option<&str>) -> Result<()> {
-    match kc.send(kc.http().get(kc.url(&[])?), "realm").await {
+    match kc
+        .send(kc.request(Method::GET, kc.url(&[])?), "realm")
+        .await
+    {
         Ok(_) => match public {
             Some(url) => put_frontend_url(kc, url).await,
             None => Ok(()),
         },
         Err(Error::NotFound { .. }) => {
             let rep = realm_rep(kc.realm(), public);
-            kc.send(kc.http().post(kc.realms_url()?).json(&rep), "realm")
-                .await?;
+            kc.send(
+                kc.request(Method::POST, kc.realms_url()?).json(&rep),
+                "realm",
+            )
+            .await?;
             Ok(())
         }
         Err(error) => Err(error),
@@ -181,7 +188,7 @@ async fn ensure_realm(kc: &Keycloak, public: Option<&str>) -> Result<()> {
 
 async fn put_frontend_url(kc: &Keycloak, url: &str) -> Result<()> {
     let body = json!({"attributes": {"frontendUrl": format!("{url}/kc")}});
-    kc.send(kc.http().put(kc.url(&[])?).json(&body), "realm")
+    kc.send(kc.request(Method::PUT, kc.url(&[])?).json(&body), "realm")
         .await?;
     Ok(())
 }
@@ -254,8 +261,11 @@ async fn ensure_roles(kc: &Keycloak, plan: &[RolePlan]) -> Result<()> {
     for role in plan {
         let body = json!({"name": role.name, "description": format!("omz {}", role.name)});
         ignore_conflict(
-            kc.send(kc.http().post(kc.url(&["roles"])?).json(&body), "role")
-                .await,
+            kc.send(
+                kc.request(Method::POST, kc.url(&["roles"])?).json(&body),
+                "role",
+            )
+            .await,
         )?;
     }
     let mut url = kc.url(&["roles"])?;
@@ -285,7 +295,8 @@ async fn ensure_roles(kc: &Keycloak, plan: &[RolePlan]) -> Result<()> {
             .filter_map(|name| by_name.get(name.as_str()))
             .collect();
         let url = kc.url(&["roles", &role.name, "composites"])?;
-        kc.send(kc.http().post(url).json(&reps), "role").await?;
+        kc.send(kc.request(Method::POST, url).json(&reps), "role")
+            .await?;
     }
     Ok(())
 }
@@ -308,11 +319,14 @@ async fn ensure_client(kc: &Keycloak, secret: &str, public: Option<&str>) -> Res
     let rep = client_rep(secret, public);
     let id = if let Some(id) = client_uuid(kc).await? {
         let url = kc.url(&["clients", &id])?;
-        kc.send(kc.http().put(url).json(&rep), "client").await?;
+        kc.send(kc.request(Method::PUT, url).json(&rep), "client")
+            .await?;
         id
     } else {
         let url = kc.url(&["clients"])?;
-        let response = kc.send(kc.http().post(url).json(&rep), "client").await?;
+        let response = kc
+            .send(kc.request(Method::POST, url).json(&rep), "client")
+            .await?;
         let location = response
             .headers()
             .get(LOCATION)
@@ -330,7 +344,8 @@ async fn ensure_client(kc: &Keycloak, secret: &str, public: Option<&str>) -> Res
         .and_then(|scope| scope.get("id")?.as_str())
         .ok_or_else(|| keycloak_error("Keycloak has no kc-admin-api client scope"))?;
     let url = kc.url(&["clients", &id, "optional-client-scopes", scope])?;
-    kc.send(kc.http().put(url), "client scope").await?;
+    kc.send(kc.request(Method::PUT, url), "client scope")
+        .await?;
     grant_realm_admin(kc, &id).await
 }
 
@@ -356,7 +371,8 @@ async fn grant_realm_admin(kc: &Keycloak, client: &str) -> Result<()> {
         .await?;
     let body = json!([{"id": role.get("id"), "name": "realm-admin"}]);
     let url = kc.url(&["users", account, "role-mappings", "clients", &management])?;
-    kc.send(kc.http().post(url).json(&body), "role").await?;
+    kc.send(kc.request(Method::POST, url).json(&body), "role")
+        .await?;
     Ok(())
 }
 
@@ -396,7 +412,7 @@ async fn ensure_profile(kc: &Keycloak) -> Result<()> {
     let url = kc.url(&["users", "profile"])?;
     let profile: Value = kc.get_json(url.clone(), "user profile").await?;
     kc.send(
-        kc.http().put(url).json(&merge_profile(profile)),
+        kc.request(Method::PUT, url).json(&merge_profile(profile)),
         "user profile",
     )
     .await?;
@@ -483,7 +499,39 @@ fn keycloak_error(message: &str) -> Error {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{RolePlan, client_rep, merge_profile, realm_rep, redirect_uris, role_plan};
+    use axum::http::StatusCode;
+    use omz_core::Error;
+
+    use super::{
+        RolePlan, client_rep, ignore_conflict, merge_profile, realm_rep, redirect_uris, role_plan,
+    };
+
+    #[test]
+    fn only_conflicts_are_ignored() {
+        assert!(ignore_conflict(Ok(1)).is_ok());
+        let exists = Error::Conflict {
+            code: "already_exists",
+            message: "exists".into(),
+        };
+        assert!(ignore_conflict::<()>(Err(exists)).is_ok());
+        let other = Error::Domain {
+            status: StatusCode::BAD_GATEWAY,
+            code: "keycloak_error",
+            message: "down".into(),
+            hint: "",
+        };
+        assert!(matches!(
+            ignore_conflict::<()>(Err(other)),
+            Err(Error::Domain {
+                code: "keycloak_error",
+                ..
+            })
+        ));
+        assert!(matches!(
+            ignore_conflict::<()>(Err(Error::NotFound { what: "role" })),
+            Err(Error::NotFound { .. })
+        ));
+    }
 
     fn plan(name: &str, composites: &[&str]) -> RolePlan {
         RolePlan {

@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::http::header::LOCATION;
 use omz_core::config::Secret;
 use omz_core::{AppState, Error, Result, settings};
-use reqwest::{Client, RequestBuilder, Response, Url};
+use reqwest::{Client, Method, RequestBuilder, Response, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -453,8 +453,8 @@ impl Keycloak {
         join(&self.base, &["admin", "realms"], &[], &[])
     }
 
-    pub(crate) fn http(&self) -> &Client {
-        &self.http
+    pub(crate) fn request(&self, method: Method, url: Url) -> RequestBuilder {
+        self.http.request(method, url)
     }
 
     /// Sends `request` with the admin token. A token Keycloak refuses is not reused.
@@ -552,11 +552,7 @@ async fn cached_token(
     }
     let answer: TokenAnswer = token(http, base, realm, form).await?;
     let lifetime = Duration::from_secs(answer.expires_in).saturating_sub(TOKEN_MARGIN);
-    TOKENS.put(
-        key.to_owned(),
-        answer.access_token.clone(),
-        Instant::now() + lifetime,
-    );
+    TOKENS.put_for(key.to_owned(), answer.access_token.clone(), lifetime);
     Ok(answer.access_token)
 }
 

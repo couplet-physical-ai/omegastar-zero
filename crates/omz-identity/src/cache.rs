@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// A string-keyed map whose entries stop being returned after their deadline.
 #[derive(Debug)]
@@ -34,6 +34,11 @@ impl<V: Clone> TtlMap<V> {
             .insert(key, (value, until));
     }
 
+    /// Keeps `value` for `ttl` from now.
+    pub(crate) fn put_for(&self, key: String, value: V, ttl: Duration) {
+        self.put(key, value, Instant::now() + ttl);
+    }
+
     pub(crate) fn remove(&self, key: &str) {
         self.entries
             .lock()
@@ -58,6 +63,15 @@ mod tests {
         assert_eq!(map.get("a", now + Duration::from_secs(60)), None);
         assert_eq!(map.get("a", now), None, "expired entries are dropped");
         assert_eq!(map.get("b", now), None);
+    }
+
+    #[test]
+    fn put_for_counts_from_now() {
+        let map = TtlMap::new();
+        map.put_for("a".into(), 1, Duration::from_secs(60));
+        map.put_for("b".into(), 2, Duration::ZERO);
+        assert_eq!(map.get("a", Instant::now()), Some(1));
+        assert_eq!(map.get("b", Instant::now()), None);
     }
 
     #[test]

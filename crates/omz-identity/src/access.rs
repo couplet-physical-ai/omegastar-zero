@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::{Path, Query as QueryParams, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use omz_core::{Actor, AppState, Error, Result, audit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -244,12 +244,15 @@ pub(crate) async fn create_role(
         "description": body.description,
         "attributes": {CUSTOM_ATTRIBUTE: ["true"]},
     });
-    kc.send(kc.http().post(kc.url(&["roles"])?).json(&rep), "role")
-        .await?;
+    kc.send(
+        kc.request(Method::POST, kc.url(&["roles"])?).json(&rep),
+        "role",
+    )
+    .await?;
     if !body.permissions.is_empty() {
         let composites = kc.role_reps(&body.permissions).await?;
         let url = kc.url(&["roles", &body.name, "composites"])?;
-        kc.send(kc.http().post(url).json(&composites), "role")
+        kc.send(kc.request(Method::POST, url).json(&composites), "role")
             .await?;
     }
     record(
@@ -311,8 +314,11 @@ pub(crate) async fn delete_role(
         });
     }
     let kc = Keycloak::new(&state).await?;
-    kc.send(kc.http().delete(kc.url(&["roles", &name])?), "role")
-        .await?;
+    kc.send(
+        kc.request(Method::DELETE, kc.url(&["roles", &name])?),
+        "role",
+    )
+    .await?;
     record(&state, &actor, "access.role.delete", &name, json!({})).await?;
     Ok(StatusCode::NO_CONTENT)
 }
