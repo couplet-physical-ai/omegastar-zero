@@ -3,6 +3,7 @@ import "./passwords.css";
 import { useState } from "react";
 
 import { ApiError, api } from "../../api/client";
+import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
 import { Button, EmptyState, Field, Input, PageHeader, Spinner } from "../../ui";
 import { VaultError } from "./bitwarden";
@@ -33,6 +34,7 @@ async function unlock(email: string, password: string): Promise<void> {
 }
 
 function SetupForm({ status, onDone }: { status: PasswordsStatus; onDone: () => void }) {
+  const { me } = useSession();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,7 +46,7 @@ function SetupForm({ status, onDone }: { status: PasswordsStatus; onDone: () => 
     setError(null);
     try {
       if (status.account === "none") await api.post("/api/v1/passwords/enroll");
-      await VaultSession.register(newVaultApi(), status.email, status.email.split("@")[0] ?? status.email, password);
+      await VaultSession.register(newVaultApi(), status.email, me.name || status.email, password);
       await unlock(status.email, password);
       onDone();
     } catch (caught) {

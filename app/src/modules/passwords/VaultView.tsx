@@ -192,7 +192,7 @@ export function VaultView({
         ]}
       />
       <Toolbar>
-        <SearchField value={query} onChange={setQuery} placeholder="Search names, usernames, websites" />
+        <SearchField value={query} onChange={setQuery} placeholder="Search items" />
         {scope === "shared" && collections.length > 1 ? (
           <Select
             aria-label="Collection"
