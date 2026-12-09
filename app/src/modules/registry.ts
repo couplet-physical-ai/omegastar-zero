@@ -1,5 +1,4 @@
-import type { ComponentType, LazyExoticComponent } from "react";
-import { lazy } from "react";
+import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 
 export interface ModuleEntry {
   /** Server module id, also the prefix of its permissions. */
@@ -17,7 +16,7 @@ export interface ModuleEntry {
 
 /** Built-in module pages in nav order. Add a module with one line here. */
 export const modules: readonly ModuleEntry[] = [
-  { id: "people", name: "People", path: "/people" },
+  { id: "people", name: "People", path: "/people", page: lazy(() => import("./people")) },
   { id: "connections", name: "Connections", path: "/connections", page: lazy(() => import("./connections")) },
   { id: "access", name: "Access", path: "/access" },
   { id: "passwords", name: "Passwords", path: "/passwords", page: lazy(() => import("./passwords")) },
