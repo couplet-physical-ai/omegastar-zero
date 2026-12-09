@@ -5,13 +5,14 @@ pub(crate) fn from_markdown(markdown: &str) -> Value {
     let mut blocks = Vec::new();
     let mut cursor = 0;
     while let Some(line) = lines.get(cursor).copied() {
+        let before = cursor;
         if line.trim().is_empty() {
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
         } else if is_fence(line) {
             blocks.push(code_block(&lines, &mut cursor));
         } else if let Some((level, text)) = heading(line) {
             blocks.push(json!({"type":"heading","attrs":{"level":level},"content":inline(&text)}));
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
         } else if line.trim_start().starts_with('>') {
             blocks.push(quote(&lines, &mut cursor));
         } else if list_marker(line).is_some() {
@@ -26,6 +27,9 @@ pub(crate) fn from_markdown(markdown: &str) -> Value {
             blocks.push(table(&lines, &mut cursor));
         } else {
             blocks.push(paragraph(&lines, &mut cursor));
+        }
+        if cursor == before {
+            cursor = cursor.saturating_add(1);
         }
     }
     json!({"type":"doc","content":blocks})
@@ -88,7 +92,7 @@ fn paragraph(lines: &[&str], cursor: &mut usize) -> Value {
         if line.trim().is_empty() || begins_block(line) {
             break;
         }
-        *cursor += 1;
+        *cursor = (*cursor).saturating_add(1);
     }
     let text = lines.get(start..*cursor).unwrap_or_default().join(" ");
     json!({"type":"paragraph","content":inline(&text)})
@@ -101,10 +105,10 @@ fn code_block(lines: &[&str], cursor: &mut usize) -> Value {
         .chars()
         .take_while(|ch| *ch == '`' || *ch == '~')
         .collect::<String>();
-    *cursor += 1;
+    *cursor = (*cursor).saturating_add(1);
     let mut code = Vec::new();
     while let Some(line) = lines.get(*cursor).copied() {
-        *cursor += 1;
+        *cursor = (*cursor).saturating_add(1);
         if line.trim_start().starts_with(&marker) {
             break;
         }
@@ -120,7 +124,7 @@ fn quote(lines: &[&str], cursor: &mut usize) -> Value {
             break;
         };
         quoted.push(line.trim_start());
-        *cursor += 1;
+        *cursor = (*cursor).saturating_add(1);
     }
     let nested = from_markdown(&quoted.join("\n"));
     let content = nested.get("content").cloned().unwrap_or_else(|| json!([]));
@@ -148,7 +152,7 @@ fn list(lines: &[&str], cursor: &mut usize) -> Value {
         if marker.ordered != ordered || marker.checked.is_some() != task {
             break;
         }
-        *cursor += 1;
+        *cursor = (*cursor).saturating_add(1);
         let content = json!([{"type":"paragraph","content":inline(&marker.text)}]);
         if task {
             items.push(json!({"type":"taskItem","attrs":{"checked":marker.checked.unwrap_or(false)},"content":content}));
@@ -161,7 +165,7 @@ fn list(lines: &[&str], cursor: &mut usize) -> Value {
 
 fn table(lines: &[&str], cursor: &mut usize) -> Value {
     let header = split_cells(lines.get(*cursor).copied().unwrap_or_default());
-    *cursor += 2;
+    *cursor = (*cursor).saturating_add(2);
     let mut rows = Vec::new();
     rows.push(json!({"type":"tableRow","content":header.iter().map(|cell| json!({"type":"tableHeader","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
     while let Some(line) = lines.get(*cursor).copied() {
@@ -170,7 +174,7 @@ fn table(lines: &[&str], cursor: &mut usize) -> Value {
         }
         let cells = split_cells(line);
         rows.push(json!({"type":"tableRow","content":cells.iter().map(|cell| json!({"type":"tableCell","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
-        *cursor += 1;
+        *cursor = (*cursor).saturating_add(1);
     }
     json!({"type":"table","content":rows})
 }
