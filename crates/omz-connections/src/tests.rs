@@ -1699,3 +1699,38 @@ async fn proxy_reports_a_second_failure_as_a_bad_gateway_and_logs_its_cause() {
     drop(state);
     temp.drop().await;
 }
+
+#[tokio::test]
+async fn proxy_forwards_bodies_up_to_32_mib() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let (upstream_url, _observed, server) = start_local_upstream().await;
+    let state = attached(&temp.url).await;
+    let slug = create_connection(&state, &upstream_url, "none").await;
+    let (person, group) = (Uuid::now_v7(), Uuid::now_v7());
+    grant_group_write(&state, &slug, group).await;
+    cache_groups_for_test(person, vec![group]).await;
+    for (size, expected) in [
+        (2 << 20, StatusCode::OK),
+        (32 << 20, StatusCode::OK),
+        ((32 << 20) + 1, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let mut request = Request::builder()
+            .method(Method::PUT)
+            .uri(format!("/api/v1/connections/{slug}/proxy/v1/items"))
+            .body(Body::from(vec![b'x'; size]))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(user(person, &["connections:read"]));
+        let response = (spec().routes)(state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{size} bytes");
+    }
+    server.abort();
+    drop(state);
+    temp.drop().await;
+}

@@ -351,19 +351,11 @@ async fn upload_photo(
     authorize_person_photo(&actor, id)?;
     let (content_type, bytes) = read_photo(&mut multipart).await?;
     photo::validate_photo(&content_type, &bytes)?;
-    let mut tx = state.db()?.pool().begin().await?;
-    let version = store::set_photo(&mut tx, id, &bytes, &content_type).await?;
-    audit::record(
-        &mut *tx,
-        &actor,
-        "people.photo_upload",
-        &format!("person:{id}"),
-        &json!({"content_type": &content_type, "bytes": bytes.len(), "version": version}),
-    )
-    .await?;
-    tx.commit().await?;
+    let version = store_photo(&state, &actor, id, &bytes, &content_type).await?;
     sync_photo_attribute(&state, id, Some(version)).await?;
-    update_chat_avatar(&state, id, bytes, &content_type).await;
+    if let Err(error) = omz_chat::set_avatar(&state, id, bytes, &content_type).await {
+        tracing::warn!(person_id = %id, error = ?error, "chat avatar update failed");
+    }
     Ok(Json(PhotoMetadata {
         id,
         content_type,
@@ -401,10 +393,25 @@ async fn delete_photo(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn update_chat_avatar(state: &AppState, id: Uuid, bytes: Vec<u8>, content_type: &str) {
-    if let Err(error) = omz_chat::set_avatar(state, id, bytes, content_type).await {
-        tracing::warn!(person_id = %id, error = ?error, "chat avatar update failed");
-    }
+async fn store_photo(
+    state: &AppState,
+    actor: &Actor,
+    id: Uuid,
+    bytes: &[u8],
+    content_type: &str,
+) -> Result<i32> {
+    let mut tx = state.db()?.pool().begin().await?;
+    let version = store::set_photo(&mut tx, id, bytes, content_type).await?;
+    audit::record(
+        &mut *tx,
+        actor,
+        "people.photo_upload",
+        &format!("person:{id}"),
+        &json!({"content_type": content_type, "bytes": bytes.len(), "version": version}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(version)
 }
 
 /// `/api/me` gives a `photo_url` only while this identity attribute exists, so it follows the stored photo.
