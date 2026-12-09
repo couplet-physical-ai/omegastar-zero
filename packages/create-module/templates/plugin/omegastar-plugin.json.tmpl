@@ -1,0 +1,12 @@
+{
+  "version": "0.1.0",
+  "remote": { "name": "__REMOTE__", "entry": "remoteEntry.js" },
+  "exposes": {
+    "./Page": { "kind": "page" }
+  },
+  "contributes": {
+    "spaces": [{ "id": "__SPACE__", "name": "__NAME__", "home": "main" }],
+    "pages": [{ "id": "main", "title": "__NAME__", "component": "./Page" }],
+    "nav": [{ "space": "__SPACE__", "page": "main", "label": "__NAME__" }]
+  }
+}

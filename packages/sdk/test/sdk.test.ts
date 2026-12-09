@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import * as sdk from "../src/index";
+import type { HostV1, HttpMethod } from "../src/types";
+
+type Call = [string, HttpMethod, string, unknown];
+
+function fakeHost(calls: Call[]): HostV1 {
+  const fail = () => {
+    throw new Error("not used here");
+  };
+  return {
+    v: 1,
+    appVersion: "test",
+    sdkVersion: sdk.SDK_VERSION,
+    useActor: () => ({ personId: "p1", email: "ada@example.com", name: "Ada", roles: ["member"], admin: false }),
+    apiRequest: <T>(slug: string, method: HttpMethod, path: string, body?: unknown) => {
+      calls.push([slug, method, path, body]);
+      return Promise.resolve({ ok: true } as T);
+    },
+    useCollection: fail,
+    useRecord: fail,
+    useCoreQuery: fail,
+    coreRequest: <T>(method: HttpMethod, path: string, body?: unknown) => {
+      calls.push(["core", method, path, body]);
+      return Promise.resolve({} as T);
+    },
+    useNavigate: fail,
+    usePluginSettings: fail,
+    usePluginStorage: fail,
+    useTheme: () => ({ theme: "dark" }),
+    toast: (text: string) => {
+      calls.push(["toast", "POST", text, undefined]);
+    },
+  };
+}
+
+const slot = globalThis as unknown as Record<symbol, unknown>;
+
+afterEach(() => {
+  delete slot[sdk.HOST_KEY];
+});
+
+describe("host lookup", () => {
+  test("throws outside the app", () => {
+    expect(() => sdk.getHost()).toThrow("no host is published");
+    expect(() => sdk.toast("hi")).toThrow("no host is published");
+  });
+
+  test("finds the host under the shared global symbol", () => {
+    const host = fakeHost([]);
+    slot[Symbol.for("omegastar-zero.host")] = host;
+    expect(sdk.getHost()).toBe(host);
+    expect(sdk.useActor()?.email).toBe("ada@example.com");
+    expect(sdk.useTheme()).toEqual({ theme: "dark" });
+  });
+});
+
+describe("config API client", () => {
+  test("maps each method to its path under /api/v1/x/<slug>", async () => {
+    const calls: Call[] = [];
+    sdk.installHost(fakeHost(calls));
+    const api = sdk.apiClient("tasks");
+    await api.list({ status: "open", limit: 5 });
+    await api.list();
+    await api.query({ where: [{ field: "status", op: "eq", value: "open" }] });
+    await api.get("a/b");
+    await api.create({ title: "Write docs" });
+    await api.update("id1", { status: "done" });
+    await api.remove("id1");
+    await api.batch([{ op: "delete", id: "id2" }]);
+    await api.batch([{ op: "delete", id: "id3" }], "cleanup");
+    expect(calls).toEqual([
+      ["tasks", "GET", "?status=open&limit=5", undefined],
+      ["tasks", "GET", "", undefined],
+      ["tasks", "POST", "_query", { where: [{ field: "status", op: "eq", value: "open" }] }],
+      ["tasks", "GET", "a%2Fb", undefined],
+      ["tasks", "POST", "", { title: "Write docs" }],
+      ["tasks", "PATCH", "id1", { status: "done" }],
+      ["tasks", "DELETE", "id1", undefined],
+      ["tasks", "POST", "_batch", { ops: [{ op: "delete", id: "id2" }] }],
+      ["tasks", "POST", "_batch", { ops: [{ op: "delete", id: "id3" }], note: "cleanup" }],
+    ]);
+  });
+
+  test("core requests and toasts go through the host", async () => {
+    const calls: Call[] = [];
+    sdk.installHost(fakeHost(calls));
+    await sdk.coreRequest("GET", "/people?limit=5");
+    sdk.toast("Saved", { tone: "good" });
+    expect(calls).toEqual([
+      ["core", "GET", "/people?limit=5", undefined],
+      ["toast", "POST", "Saved", undefined],
+    ]);
+  });
+});
+
+test("queryOf leaves out empty values", () => {
+  expect(sdk.queryOf()).toBe("");
+  expect(sdk.queryOf({ a: undefined, b: null })).toBe("");
+  expect(sdk.queryOf({ q: "a b", n: 0, on: false })).toBe("?q=a+b&n=0&on=false");
+});
+
+describe("parity with the app's host", () => {
+  const app = readFileSync(join(import.meta.dir, "../../../app/src/platform/sdk.ts"), "utf8");
+  const exported = (text: string) =>
+    new Set([...text.matchAll(/^export (?:const|function|interface|type) (\w+)/gm)].map((m) => m[1]));
+
+  test("every runtime export of the SDK has the same name in the app", () => {
+    const names = exported(app);
+    const missing = Object.keys(sdk).filter((name) => !names.has(name));
+    expect(missing).toEqual([]);
+  });
+
+  test("every type the SDK declares for the host has the same name in the app", () => {
+    const types = readFileSync(join(import.meta.dir, "../src/types.ts"), "utf8");
+    const appTypes = new Set([
+      ...exported(app),
+      ...exported(readFileSync(join(import.meta.dir, "../../../app/src/platform/types.ts"), "utf8")),
+    ]);
+    const own = ["PluginPageProps", "PluginSectionProps"];
+    const missing = [...exported(types)].filter((name) => name && !appTypes.has(name) && !own.includes(name));
+    expect(missing).toEqual([]);
+  });
+
+  test("the SDK version matches the version the app shares", () => {
+    expect(app).toContain(`export const SDK_VERSION = "${sdk.SDK_VERSION}";`);
+  });
+});

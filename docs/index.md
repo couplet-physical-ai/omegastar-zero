@@ -1,11 +1,56 @@
 # Omegastar Zero
 
-Omegastar Zero is a self-hosted, agent-first work operating system. One daemon runs on your Linux VM and keeps all of its data in the PostgreSQL database you give it. People work in the desktop app, the web app or on mobile, while agents use the `omzero` CLI and the MCP server. Both reach everything the app can.
+Omegastar Zero is a self-hosted work operating system that agents can use as fully as people do. One Rust daemon runs on a Linux VM and keeps all of its data in a PostgreSQL database that you own. People work in the desktop app or in a browser. Agents use the `omzero` CLI or the built-in MCP server, and both reach every operation the app can.
 
-## Start here
+It starts as a blank slate with a directory of people, sign-in and roles, a password vault, team chat and a broker for access to outside services. The builder lets you define your own records, APIs and pages without code. Every module can be turned off.
 
-- The [quickstart](https://github.com/couplet-physical-ai/omegastar-zero#quickstart) walks through installing the server and pairing the app.
-- The [contracts](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/contract) define the pairing code, the profile file, the HTTP API and the error shape.
-- [AGENTS.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/AGENTS.md) explains the code layout and how to add a module.
+![The People directory](assets/screens/people-directory.png)
 
-More pages will cover installation, each module, the CLI, the MCP server and the architecture.
+## What you get
+
+| Module | What it does |
+|--------|--------------|
+| [People](modules/people.md) | Directory of people, teams, departments and the org chart. |
+| [Connections](modules/connections.md) | A catalogue of outside services. People request access, approvers grant it, and calls go through a proxy that adds the stored credential. |
+| [Access](modules/access.md) | Sign-in, sessions, API keys, roles and groups, backed by Keycloak. |
+| [Passwords](modules/passwords.md) | A team password vault, backed by Vaultwarden. Items are encrypted in the app. |
+| [Chat](modules/chat.md) | Channels, threads and direct messages, backed by Zulip. |
+| [Docs](modules/docs.md) | Spaces of pages with revisions, comments, templates and search. Off by default. |
+| [Builder](modules/builder.md) | Your own record types with generated APIs, the app's layout, and plugins. |
+
+Keycloak, Vaultwarden and Zulip run as containers next to the daemon. Each keeps its data in its own schema of your database, so a backup of that database is a backup of the whole system, apart from chat file uploads.
+
+## Built for agents
+
+Every server operation is described in one OpenAPI document at `/api/openapi.json`. The MCP server turns each operation into a tool, and the CLI turns each into a command. A module that documents its operations is usable by agents the day it ships, with no extra work.
+
+```sh
+omzero people list --q ada
+omzero x assets create --data '{"name": "Laptop 14", "status": "in_use"}'
+omzero api GET /api/modules
+```
+
+See [CLI](agents/cli.md) and [MCP](agents/mcp.md).
+
+## A look around
+
+![Org chart](assets/screens/people-org-chart.png)
+
+![Connections catalogue](assets/screens/connections.png)
+
+![Roles and permissions in Access](assets/screens/access-roles.png)
+
+![The Passwords vault](assets/screens/passwords.png)
+
+![A chat channel](assets/screens/chat.png)
+
+![A Docs page](assets/screens/docs-page.png)
+
+![Records of a config API in the Builder](assets/screens/builder-records.png)
+
+## Where to go next
+
+- [Install](install.md) the server on a VM and pair the app.
+- Read about the [modules](modules/index.md) and their permissions.
+- [Build a module](build/index.md): a Rust crate, a config API with no code, or a frontend plugin.
+- Look at the [architecture](architecture.md) to see how the pieces fit.

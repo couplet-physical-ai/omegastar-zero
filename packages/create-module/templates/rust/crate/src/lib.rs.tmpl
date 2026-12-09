@@ -1,0 +1,24 @@
+//! __NAME__: items with a title and a done flag. Replace them with the module's own records.
+
+mod api;
+mod model;
+#[cfg(test)]
+mod tests;
+
+use omz_core::ModuleSpec;
+use sqlx::migrate::Migrator;
+use utoipa::OpenApi;
+
+/// Migrations of this crate, versions __BLOCK__ to __BLOCK_END__.
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+pub fn spec() -> ModuleSpec {
+    ModuleSpec {
+        id: "__ID__",
+        name: "__NAME__",
+        default_enabled: true,
+        migrator: Some(&MIGRATOR),
+        routes: api::routes,
+        openapi: || api::ApiDoc::openapi(),
+    }
+}

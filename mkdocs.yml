@@ -1,31 +1,65 @@
 site_name: Omegastar Zero
 site_description: A self-hosted, agent-first work operating system
 repo_url: https://github.com/couplet-physical-ai/omegastar-zero
+repo_name: omegastar-zero
 edit_uri: edit/main/docs/
 docs_dir: docs
 theme:
   name: material
   features:
     - navigation.sections
+    - navigation.top
     - content.code.copy
+    - content.tabs.link
+    - search.suggest
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: grey
+      primary: white
       accent: blue
       toggle:
         icon: material/weather-night
         name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: grey
+      primary: black
       accent: blue
       toggle:
         icon: material/weather-sunny
         name: Light mode
 markdown_extensions:
-  - admonition
   - tables
+  - toc:
+      permalink: true
+  - attr_list
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
 nav:
   - Home: index.md
+  - Install: install.md
+  - Modules:
+      - Overview: modules/index.md
+      - People: modules/people.md
+      - Connections: modules/connections.md
+      - Access: modules/access.md
+      - Passwords: modules/passwords.md
+      - Chat: modules/chat.md
+      - Docs: modules/docs.md
+      - Builder: modules/builder.md
+  - Agents:
+      - CLI: agents/cli.md
+      - MCP: agents/mcp.md
+  - Build a module:
+      - Overview: build/index.md
+      - Rust module: build/rust.md
+      - Config API (no code): build/config-api.md
+      - Frontend plugin: build/plugin.md
+      - Plugin SDK: build/sdk.md
+  - API reference:
+      - Conventions: api/index.md
+      - Operations: api/operations.md
+  - Architecture: architecture.md
+  - Contributing: contributing.md

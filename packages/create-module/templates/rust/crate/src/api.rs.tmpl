@@ -1,0 +1,219 @@
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use omz_core::{Actor, AppState, Error, ListQuery, Page, Result, audit};
+use serde_json::json;
+use sqlx::PgConnection;
+use utoipa::OpenApi;
+use uuid::Uuid;
+
+use crate::model::{Item, ItemPage, ItemPatch, ListParams, NewItem};
+
+const READ: &str = "__ID__:read";
+const WRITE: &str = "__ID__:write";
+const MAX_TITLE: usize = 200;
+
+pub(crate) fn routes(state: AppState) -> Router {
+    Router::new()
+        .route("/api/v1/__ID__", get(list).post(create))
+        .route(
+            "/api/v1/__ID__/{id}",
+            get(fetch).patch(update).delete(remove),
+        )
+        .with_state(state)
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(list, create, fetch, update, remove),
+    components(schemas(Item, ItemPage, NewItem, ItemPatch)),
+    tags((name = "__ID__", description = "__NAME__ items"))
+)]
+pub(crate) struct ApiDoc;
+
+fn checked_title(title: &str) -> Result<&str> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > MAX_TITLE {
+        return Err(Error::BadRequest {
+            code: "invalid_title",
+            message: format!("title must be 1 to {MAX_TITLE} characters"),
+        });
+    }
+    Ok(title)
+}
+
+async fn find(conn: &mut PgConnection, id: Uuid) -> Result<Item> {
+    sqlx::query_as::<_, Item>(
+        "SELECT id, title, done, created_by, created_at, updated_at FROM omz.__ID___items WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(Error::NotFound { what: "item" })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/__ID__",
+    operation_id = "__ID__.list",
+    tag = "__ID__",
+    summary = "List __NAME__ items, newest first",
+    params(ListParams),
+    responses((status = 200, description = "A page of items", body = ItemPage))
+)]
+async fn list(
+    State(state): State<AppState>,
+    actor: Actor,
+    Query(params): Query<ListParams>,
+) -> Result<Json<ItemPage>> {
+    actor.require(READ)?;
+    let query = ListQuery {
+        limit: params.limit,
+        cursor: params.cursor,
+    };
+    let before: Option<Uuid> = query.cursor_key()?;
+    let rows = sqlx::query_as::<_, Item>(
+        "SELECT id, title, done, created_by, created_at, updated_at FROM omz.__ID___items \
+         WHERE ($1::uuid IS NULL OR id < $1) AND ($2::boolean IS NULL OR done = $2) \
+         ORDER BY id DESC LIMIT $3",
+    )
+    .bind(before)
+    .bind(params.done)
+    .bind(query.fetch())
+    .fetch_all(state.db()?.pool())
+    .await?;
+    let page = Page::from_rows(rows, &query, |item| item.id)?;
+    Ok(Json(ItemPage {
+        items: page.items,
+        next_cursor: page.next_cursor,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/__ID__",
+    operation_id = "__ID__.create",
+    tag = "__ID__",
+    summary = "Create a __NAME__ item",
+    request_body = NewItem,
+    responses((status = 201, description = "The new item", body = Item))
+)]
+async fn create(
+    State(state): State<AppState>,
+    actor: Actor,
+    Json(new): Json<NewItem>,
+) -> Result<(StatusCode, Json<Item>)> {
+    actor.require(WRITE)?;
+    let title = checked_title(&new.title)?;
+    let mut tx = state.db()?.pool().begin().await?;
+    let item = sqlx::query_as::<_, Item>(
+        "INSERT INTO omz.__ID___items (id, title, done, created_by) VALUES ($1, $2, $3, $4) \
+         RETURNING id, title, done, created_by, created_at, updated_at",
+    )
+    .bind(Uuid::now_v7())
+    .bind(title)
+    .bind(new.done)
+    .bind(actor.person())
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut *tx,
+        &actor,
+        "__ID__.create",
+        &item.id.to_string(),
+        &json!({"title": item.title}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/__ID__/{id}",
+    operation_id = "__ID__.get",
+    tag = "__ID__",
+    summary = "Get a __NAME__ item",
+    params(("id" = Uuid, Path)),
+    responses((status = 200, description = "The item", body = Item))
+)]
+async fn fetch(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Item>> {
+    actor.require(READ)?;
+    let mut conn = state.db()?.pool().acquire().await?;
+    Ok(Json(find(&mut conn, id).await?))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/v1/__ID__/{id}",
+    operation_id = "__ID__.update",
+    tag = "__ID__",
+    summary = "Change the title or the done flag of a __NAME__ item",
+    params(("id" = Uuid, Path)),
+    request_body = ItemPatch,
+    responses((status = 200, description = "The item after the change", body = Item))
+)]
+async fn update(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+    Json(patch): Json<ItemPatch>,
+) -> Result<Json<Item>> {
+    actor.require(WRITE)?;
+    let title = patch.title.as_deref().map(checked_title).transpose()?;
+    let mut tx = state.db()?.pool().begin().await?;
+    find(&mut tx, id).await?;
+    let item = sqlx::query_as::<_, Item>(
+        "UPDATE omz.__ID___items SET title = coalesce($2, title), done = coalesce($3, done), \
+         updated_at = now() WHERE id = $1 \
+         RETURNING id, title, done, created_by, created_at, updated_at",
+    )
+    .bind(id)
+    .bind(title)
+    .bind(patch.done)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut *tx,
+        &actor,
+        "__ID__.update",
+        &id.to_string(),
+        &json!({"title": title, "done": patch.done}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(item))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/__ID__/{id}",
+    operation_id = "__ID__.delete",
+    tag = "__ID__",
+    summary = "Delete a __NAME__ item",
+    params(("id" = Uuid, Path)),
+    responses((status = 204, description = "Deleted"))
+)]
+async fn remove(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    actor.require(WRITE)?;
+    let mut tx = state.db()?.pool().begin().await?;
+    let deleted = sqlx::query("DELETE FROM omz.__ID___items WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::NotFound { what: "item" });
+    }
+    audit::record(&mut *tx, &actor, "__ID__.delete", &id.to_string(), &json!({})).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

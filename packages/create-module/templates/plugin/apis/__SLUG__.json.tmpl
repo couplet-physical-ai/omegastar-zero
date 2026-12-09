@@ -1,0 +1,15 @@
+{
+  "slug": "__SLUG__",
+  "note": "Created for the __NAME__ plugin",
+  "spec": {
+    "title": "__NAME__ notes",
+    "description": "Notes shown by the __NAME__ plugin.",
+    "fields": {
+      "title": { "type": "string", "max": 200, "required": true, "title": "Title" },
+      "body": { "type": "text", "title": "Body" },
+      "author": { "type": "person", "default": "$actor", "title": "Author" }
+    },
+    "title_field": "title",
+    "search": ["title", "body"]
+  }
+}

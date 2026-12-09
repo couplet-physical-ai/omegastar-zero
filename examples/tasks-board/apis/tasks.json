@@ -1,0 +1,22 @@
+{
+  "slug": "tasks",
+  "note": "Created for the Tasks board example",
+  "spec": {
+    "title": "Tasks",
+    "description": "Work items shown on the Tasks board.",
+    "fields": {
+      "title": { "type": "string", "max": 200, "required": true, "title": "Title" },
+      "status": {
+        "type": "enum",
+        "values": ["todo", "doing", "done"],
+        "default": "todo",
+        "required": true,
+        "title": "Status"
+      },
+      "assignee": { "type": "person", "default": "$actor", "title": "Assignee" },
+      "due": { "type": "date", "title": "Due date" }
+    },
+    "title_field": "title",
+    "search": ["title"]
+  }
+}

@@ -1,0 +1,173 @@
+use std::env;
+use std::str::FromStr;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode};
+use omz_core::auth::setup_authenticator;
+use omz_core::{Actor, AppState, Config, Db};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPool};
+use sqlx::{AssertSqlSafe, ConnectOptions};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use crate::spec;
+
+struct TempDb {
+    admin: PgPool,
+    name: String,
+    url: String,
+}
+
+impl TempDb {
+    async fn create() -> Option<Self> {
+        let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
+            eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
+            return None;
+        };
+        let admin = PgPool::connect(&base).await.unwrap();
+        let name = format!("omz___ID___{}", Uuid::now_v7().simple());
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let mut url = PgConnectOptions::from_str(&base).unwrap().to_url_lossy();
+        url.set_path(&name);
+        Some(Self {
+            admin,
+            name,
+            url: url.to_string(),
+        })
+    }
+
+    async fn drop(self) {
+        sqlx::query(AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
+    }
+}
+
+async fn router(url: &str) -> Router {
+    let state = AppState::new(Config::default(), vec![spec()], setup_authenticator).unwrap();
+    state.attach_db(Db::connect(url).await.unwrap()).await.unwrap();
+    (spec().routes)(state)
+}
+
+fn user(roles: &[&str]) -> Actor {
+    Actor::User {
+        id: Uuid::now_v7(),
+        email: "someone@example.com".into(),
+        roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+    }
+}
+
+async fn send(app: &Router, who: &Actor, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut request = Request::builder().method(method).uri(uri);
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let mut request = request
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    request.extensions_mut().insert(who.clone());
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[test]
+fn every_operation_has_an_id_and_a_summary() {
+    let doc = serde_json::to_value((spec().openapi)()).unwrap();
+    let mut ids = Vec::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, op) in item.as_object().unwrap() {
+            assert!(op["summary"].is_string(), "{method} {path} has no summary");
+            ids.push(op["operationId"].as_str().unwrap().to_owned());
+        }
+    }
+    ids.sort();
+    assert_eq!(
+        ids,
+        ["__ID__.create", "__ID__.delete", "__ID__.get", "__ID__.list", "__ID__.update"]
+    );
+}
+
+#[tokio::test]
+async fn items_are_created_listed_changed_and_deleted() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let app = router(&db.url).await;
+    let writer = user(&["__ID__:write", "__ID__:read"]);
+
+    let (status, first) = send(&app, &writer, "POST", "/api/v1/__ID__", Some(json!({"title": "  First  "}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(first["title"], "First");
+    assert_eq!(first["done"], false);
+    assert_eq!(first["created_by"], json!(writer.person()));
+    let longest = "x".repeat(200);
+    let (status, second) =
+        send(&app, &writer, "POST", "/api/v1/__ID__", Some(json!({"title": longest, "done": true}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+
+    let (_, page) = send(&app, &writer, "GET", "/api/v1/__ID__?limit=1", None).await;
+    assert_eq!(page["items"][0]["id"], second["id"], "newest first");
+    let cursor = page["next_cursor"].as_str().unwrap().to_owned();
+    let (_, next) = send(&app, &writer, "GET", &format!("/api/v1/__ID__?limit=1&cursor={cursor}"), None).await;
+    assert_eq!(next["items"][0]["id"], first["id"]);
+    assert_eq!(next["next_cursor"], Value::Null);
+    let (_, open) = send(&app, &writer, "GET", "/api/v1/__ID__?done=false", None).await;
+    assert_eq!(open["items"].as_array().unwrap().len(), 1);
+
+    let item = format!("/api/v1/__ID__/{}", first["id"].as_str().unwrap());
+    let (status, changed) = send(&app, &writer, "PATCH", &item, Some(json!({"done": true}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((changed["title"].as_str(), changed["done"].as_bool()), (Some("First"), Some(true)));
+    let (_, fetched) = send(&app, &writer, "GET", &item, None).await;
+    assert_eq!(fetched, changed);
+
+    assert_eq!(send(&app, &writer, "DELETE", &item, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(send(&app, &writer, "DELETE", &item, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, &writer, "GET", &item, None).await.0, StatusCode::NOT_FOUND);
+    let (status, _) = send(&app, &writer, "PATCH", &item, Some(json!({"done": false}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn titles_and_permissions_are_checked() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let app = router(&db.url).await;
+    let writer = user(&["__ID__:write"]);
+    let reader = user(&["__ID__:read"]);
+    for title in ["", "   ", &"x".repeat(201)] {
+        let (status, error) = send(&app, &writer, "POST", "/api/v1/__ID__", Some(json!({"title": title}))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{title:?}");
+        assert_eq!(error["error"]["code"], "invalid_title");
+    }
+    let (_, item) = send(&app, &writer, "POST", "/api/v1/__ID__", Some(json!({"title": "Kept"}))).await;
+    let path = format!("/api/v1/__ID__/{}", item["id"].as_str().unwrap());
+    let (status, error) = send(&app, &writer, "PATCH", &path, Some(json!({"title": ""}))).await;
+    assert_eq!((status, error["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_title")));
+
+    assert_eq!(send(&app, &reader, "GET", &path, None).await.0, StatusCode::OK);
+    assert_eq!(send(&app, &writer, "GET", "/api/v1/__ID__", None).await.0, StatusCode::FORBIDDEN);
+    let denied = [
+        ("POST", "/api/v1/__ID__", Some(json!({"title": "No"}))),
+        ("PATCH", path.as_str(), Some(json!({"done": true}))),
+        ("DELETE", path.as_str(), None),
+    ];
+    for (method, uri, body) in denied {
+        assert_eq!(send(&app, &reader, method, uri, body).await.0, StatusCode::FORBIDDEN, "{method}");
+    }
+    assert_eq!(send(&app, &Actor::Anonymous, "GET", "/api/v1/__ID__", None).await.0, StatusCode::UNAUTHORIZED);
+    db.drop().await;
+}

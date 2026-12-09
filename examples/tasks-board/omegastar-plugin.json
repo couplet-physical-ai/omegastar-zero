@@ -1,0 +1,12 @@
+{
+  "version": "0.1.0",
+  "remote": { "name": "example_tasks_board", "entry": "remoteEntry.js" },
+  "exposes": {
+    "./Board": { "kind": "page" }
+  },
+  "contributes": {
+    "spaces": [{ "id": "tasks", "name": "Tasks", "home": "board" }],
+    "pages": [{ "id": "board", "title": "Tasks board", "component": "./Board" }],
+    "nav": [{ "space": "tasks", "page": "board", "label": "Board" }]
+  }
+}

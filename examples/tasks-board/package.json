@@ -1,0 +1,22 @@
+{
+  "name": "tasks-board",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "bundle": "tsc --noEmit && vite build && cd dist && tar -czf ../tasks-board.tar.gz *"
+  },
+  "devDependencies": {
+    "@module-federation/vite": "^1.16.0",
+    "@omegastar-zero/sdk": "https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-sdk.tgz",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

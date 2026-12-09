@@ -1,0 +1,31 @@
+{
+  "slug": "__SLUG__",
+  "note": "First version",
+  "spec": {
+    "title": "__NAME__",
+    "description": "What one __NAME__ record holds. Edit the fields, then create the API.",
+    "fields": {
+      "name": { "type": "string", "max": 200, "required": true, "title": "Name" },
+      "status": {
+        "type": "enum",
+        "values": ["open", "in_progress", "done"],
+        "default": "open",
+        "required": true,
+        "title": "Status"
+      },
+      "owner": { "type": "person", "default": "$actor", "title": "Owner" },
+      "due": { "type": "date", "title": "Due date" },
+      "notes": { "type": "text", "title": "Notes" }
+    },
+    "title_field": "name",
+    "search": ["name", "notes"],
+    "rules": {
+      "transitions": {
+        "status": {
+          "initial": ["open"],
+          "allowed": { "open": ["in_progress", "done"], "in_progress": ["open", "done"], "done": ["open"] }
+        }
+      }
+    }
+  }
+}

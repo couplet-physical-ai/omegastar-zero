@@ -1,0 +1,53 @@
+{
+  "slug": "assets",
+  "note": "First version",
+  "spec": {
+    "title": "Assets",
+    "description": "Equipment the team owns: who has it, where it is and what state it is in.",
+    "fields": {
+      "tag": {
+        "type": "string",
+        "title": "Asset tag",
+        "description": "Assigned by the server.",
+        "sequence": { "format": "AST-{n}", "pad": 4 }
+      },
+      "name": { "type": "string", "max": 200, "required": true, "title": "Name" },
+      "kind": {
+        "type": "enum",
+        "values": ["laptop", "monitor", "phone", "tool", "other"],
+        "required": true,
+        "title": "Kind"
+      },
+      "status": {
+        "type": "enum",
+        "values": ["in_stock", "in_use", "repair", "retired"],
+        "default": "in_stock",
+        "required": true,
+        "title": "Status"
+      },
+      "holder": { "type": "person", "title": "Held by" },
+      "serial": { "type": "string", "max": 100, "title": "Serial number" },
+      "location": { "type": "string", "max": 200, "title": "Location" },
+      "purchased": { "type": "date", "title": "Purchase date" },
+      "cost": { "type": "number", "min": 0, "title": "Cost" },
+      "notes": { "type": "text", "title": "Notes" }
+    },
+    "title_field": "name",
+    "search": ["name", "serial", "location", "notes"],
+    "rules": {
+      "unique": [{ "name": "serial_number", "fields": ["serial"] }],
+      "immutable": ["tag"],
+      "transitions": {
+        "status": {
+          "initial": ["in_stock", "in_use"],
+          "allowed": {
+            "in_stock": ["in_use", "repair", "retired"],
+            "in_use": ["in_stock", "repair"],
+            "repair": ["in_stock", "in_use", "retired"]
+          }
+        }
+      },
+      "no_delete": true
+    }
+  }
+}

@@ -1,50 +1,71 @@
 # Omegastar Zero
 
-Omegastar Zero is a self-hosted, agent-first work operating system. One Rust daemon runs on a Linux VM next to your own PostgreSQL database. People use it through a desktop app, a web app served by the daemon, or mobile builds. Agents use the `omzero` CLI or the built-in MCP server, which can do everything the app can.
+Omegastar Zero is a self-hosted, agent-first work operating system. One Rust daemon runs on a Linux VM and keeps its data in a PostgreSQL database you own. People use the desktop app or a browser. Agents use the `omzero` CLI or the built-in MCP server, which reach every operation the app can.
 
-It starts as a blank slate with a directory of people, sign-in and roles, a password vault, chat and a broker for access to outside services. A builder lets you define your own records, APIs and pages, and every module can be turned off.
+It starts as a blank slate with a directory of people, sign-in and roles, a password vault, chat and a broker for access to outside services. The builder lets you define your own records, APIs and pages without code, and every module can be turned off.
 
-> Status: early development. The server skeleton runs; the installer, pairing and most modules are being built.
+The documentation lives in [`docs/`](docs/index.md): install, modules, agents, building modules, the API and the architecture.
 
 ## Quickstart
 
-You need an Ubuntu 24.04 x86_64 VM you can reach over SSH, and a PostgreSQL database the VM can connect to.
+You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk, and a PostgreSQL 14+ database the VM can reach. Open port 7443 on the VM.
 
-1. Install the CLI on your computer with `bun add -g https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz`. The same URL works with `npm install -g`. You can also download the desktop app from the [releases page](https://github.com/couplet-physical-ai/omegastar-zero/releases). Then run `omzero setup`, which opens the app or prints the steps for the web.
-2. Deploy the server from the VM:
+1. On the VM, as root, run the installer:
 
    ```sh
-   ssh you@your-vm
    npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
    ```
 
-   The installer sets up podman, the `omzero` binary, `/etc/omegastar-zero/server.toml` and the `omegastar-zero.service` systemd unit. It then starts the daemon in setup mode, which begins pulling service images. The terminal shows each step and a pairing code. The same progress appears in a browser at `https://<vm-address>:7443/install`.
-3. Paste the pairing code into the app. The app pins the server's certificate and keeps showing setup progress.
-4. Enter your PostgreSQL connection string. The server checks it, creates its schemas, runs migrations and starts Keycloak, Vaultwarden and Zulip on that database.
-5. Optionally set a domain, which turns on public certificates and allows Google sign-in. Single sign-on can also wait.
-6. Create the first admin account.
-7. The app opens with People, Connections, Access, Passwords and Chat. Docs ships turned off. API keys, modules and the builder live under Settings.
+   It installs podman, the `omzero` binary, `/etc/omegastar-zero/server.toml` and the `omegastar-zero.service` unit, then starts the daemon in setup mode. The terminal shows each step, a pairing code and a browser link of the form `https://<vm-address>:7443/install#t=…`.
+2. Paste the pairing code into the desktop app from the [releases page](https://github.com/couplet-physical-ai/omegastar-zero/releases), or open the browser link. The app pins the server's certificate and shows setup progress.
+3. Enter your PostgreSQL connection string. The server creates its schemas, runs its migrations and starts Keycloak, Vaultwarden and Zulip on that database.
+4. Optionally set a domain, which brings a public certificate and allows Google sign-in.
+5. Create the first admin. The app opens with People, Connections, Access, Passwords and Chat.
+
+The full guide, with the Google setup, upgrades, uninstalling and troubleshooting, is [docs/install.md](docs/install.md).
 
 ## Modules
 
 | Module | What it does |
 |--------|--------------|
 | People | Directory of people, teams, departments and the org chart. |
-| Connections | Broker for outside services: requests, approvals, per-grant keys and a proxy. |
-| Access | Sign-in, sessions, API keys and roles, backed by Keycloak. |
+| Connections | Broker for outside services: requests, approvals, grants and a credential-injecting proxy. |
+| Access | Sign-in, sessions, API keys, roles and groups, backed by Keycloak. |
 | Passwords | A password vault for the team, backed by Vaultwarden. |
 | Chat | Team chat, backed by Zulip. |
 | Docs | Pages with revisions, comments, templates and search. Off by default. |
-| Platform | The builder: your own record types, generated APIs, layout and plugins. |
-| MCP | Every API as a tool for agents, over streamable HTTP at `/mcp`. |
+| Builder | Your own record types with generated APIs, the layout, and plugins. |
+| MCP | Every API operation as a tool for agents, at `/mcp`. |
+
+## For agents
+
+```sh
+bun add -g https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz
+OMZ_PASSWORD='…' omzero login --url https://work.example.com --email ada@example.com
+omzero people list --q ada
+omzero mcp config        # MCP client snippets
+```
+
+See [CLI](docs/agents/cli.md) and [MCP](docs/agents/mcp.md).
+
+## Extending it
+
+- [Config API](docs/build/config-api.md): a JSON spec becomes a table and a REST API, with no code.
+- [Frontend plugin](docs/build/plugin.md): a Module Federation remote using [`@omegastar-zero/sdk`](packages/sdk).
+- [Rust module](docs/build/rust.md): a crate with its own routes, tables and permissions.
+
+`packages/create-module` scaffolds each kind, and [`examples/`](examples) has a plugin and a config API.
 
 ## Repository
 
-- `crates/` holds the server crates and the `omzero` binary.
-- `app/` holds the Tauri and React app.
-- `packages/` holds the npm installer, the install TUI, the plugin SDK and the module scaffolder.
-- `contract/` holds the wire contracts shared by the app, the CLI and the server.
-- `docs/` holds the documentation site.
+| Path | Holds |
+|------|-------|
+| `crates/` | The server crates and the `omzero` binary. |
+| `app/` | The Tauri and React app, for desktop and web. |
+| `packages/` | The npm installer, the install TUI, the plugin SDK and the module scaffolder. |
+| `contract/` | Wire contracts shared by the app, the CLI and the server. |
+| `docs/` | The documentation site. |
+| `examples/` | Example plugin and config API. |
 
 Read [AGENTS.md](AGENTS.md) and [RUST-RULES.md](RUST-RULES.md) before changing code, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
@@ -54,6 +75,7 @@ Read [AGENTS.md](AGENTS.md) and [RUST-RULES.md](RUST-RULES.md) before changing c
 cargo build -p omzero
 cargo run -p omzero -- serve --config ./server.toml
 cd app && bun install && bun run build
+uvx --with mkdocs-material mkdocs build --strict     # the docs site
 ```
 
 With no `database_url` in the config, the server starts in setup mode and serves `https://localhost:7443/healthz` with a self-signed certificate.

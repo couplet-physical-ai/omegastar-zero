@@ -1,0 +1,32 @@
+# Chat
+
+Chat is team messaging, backed by the bundled Zulip server: channels with topics, threads, direct messages, mentions, reactions, file uploads and search.
+
+![A channel](../assets/screens/chat.png)
+
+## How it works
+
+Every person gets a chat account when they are added in [People](people.md); the first admin becomes the organization owner. The daemon keeps each person's Zulip API key and calls Zulip as that person, so the app and agents use chat with the same identity and rights. Zulip itself is never reachable from outside: the daemon proxies `/api/v1/chat/*` to Zulip's own API, and serves uploads and avatars under `/chat/user_uploads/*` and `/chat/user_avatars/*`. Profile photos from People become chat avatars.
+
+## For agents
+
+The chat module adds a few plain operations for agents, next to the full proxy:
+
+| Command | What it does |
+|---------|--------------|
+| `omzero chat info` | Your chat account. |
+| `omzero chat channels` | Channels you can see. |
+| `omzero chat messages --data '{"narrow": "[]", "anchor": "newest", "num": 20}'` | Messages that match a Zulip narrow. |
+| `omzero chat send --data '{"to": {"type": "channel", "name": "general"}, "topic": "deploys", "content": "Done."}'` | Send a channel or direct message. |
+| `omzero chat request --data '{"method": "GET", "path": "users/me", "body": {}}'` | Any call to Zulip's API as you. |
+
+The request bodies are described in `/api/openapi.json`; anything in [Zulip's REST API](https://zulip.com/api/) is reachable through `chat request` or `/api/v1/chat/<path>`.
+
+## Permissions
+
+| Permission | Allows |
+|------------|--------|
+| `chat:read` | Read channels, messages and your account. Read requests through the proxy. |
+| `chat:write` | Send messages and make any other change through the proxy. |
+
+Members and guests get both.

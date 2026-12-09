@@ -1,0 +1,102 @@
+import { useState, type FormEvent } from "react";
+
+import { api, ApiError } from "../../api/client";
+import { useLoad } from "../../shell/useLoad";
+import { Button, Checkbox, EmptyState, IconButton, Input, PageHeader, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
+
+interface Item {
+  id: string;
+  title: string;
+  done: boolean;
+  created_at: string;
+}
+
+interface ItemPage {
+  items: Item[];
+  next_cursor: string | null;
+}
+
+const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(". ") : String(e));
+
+export default function __PASCAL__Page() {
+  const toast = useToast();
+  const items = useLoad(() => api.get<ItemPage>("/api/v1/__ID__", { limit: 100 }), "__ID__");
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await action();
+      items.reload();
+    } catch (e) {
+      toast({ message: "That did not work", hint: errorText(e), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim()) return;
+    void run(async () => {
+      await api.post("/api/v1/__ID__", { title: title.trim() });
+      setTitle("");
+    });
+  }
+
+  const columns: Column<Item>[] = [
+    {
+      key: "done",
+      header: "Done",
+      width: 64,
+      render: (item) => (
+        <Checkbox
+          label=""
+          aria-label={`Mark ${item.title} done`}
+          checked={item.done}
+          disabled={busy}
+          onChange={(done) => void run(() => api.patch(`/api/v1/__ID__/${item.id}`, { done }))}
+        />
+      ),
+    },
+    { key: "title", header: "Title", render: (item) => item.title },
+    { key: "created", header: "Created", width: 140, render: (item) => new Date(item.created_at).toLocaleDateString() },
+    {
+      key: "delete",
+      header: "",
+      width: 48,
+      align: "right",
+      render: (item) => (
+        <IconButton icon="trash" label={`Delete ${item.title}`} onClick={() => void run(() => api.del(`/api/v1/__ID__/${item.id}`))} />
+      ),
+    },
+  ];
+
+  return (
+    <section>
+      <PageHeader title="__NAME__" description="Items stored by the __ID__ module." />
+      <form onSubmit={add}>
+        <Toolbar>
+          <Input aria-label="New item" placeholder="New item" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+          <Button type="submit" variant="primary" busy={busy} disabled={!title.trim()}>
+            Add
+          </Button>
+        </Toolbar>
+      </form>
+      {items.loading && !items.data ? (
+        <Spinner />
+      ) : items.error ? (
+        <EmptyState title="Could not load the items" body={errorText(items.error)} />
+      ) : (
+        <Table
+          label="__NAME__ items"
+          columns={columns}
+          rows={items.data?.items ?? []}
+          rowKey={(item) => item.id}
+          empty={<EmptyState title="No items yet" body="Add the first one above." />}
+        />
+      )}
+    </section>
+  );
+}

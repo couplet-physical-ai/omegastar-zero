@@ -1,0 +1,38 @@
+# Build a module
+
+There are three ways to add to Omegastar Zero. Pick the lightest one that does the job.
+
+| Way | You write | Runs | Good for |
+|-----|-----------|------|----------|
+| [Config API](config-api.md) | A JSON spec, no code | In the server, as a generated table and REST API | Records with typed fields, rules and status flows: assets, requests, inventory, contacts. |
+| [Frontend plugin](plugin.md) | React and TypeScript | In the app, loaded at runtime | A custom screen over config APIs and the built-in modules: boards, dashboards, wizards. |
+| [Rust module](rust.md) | A Rust crate and an app page | In the server, compiled in | Logic the generated API cannot express: calls to other systems, background work, custom storage. |
+
+They combine well. A common shape is a config API for the data and a plugin for the screen; the [Tasks board example](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/examples/tasks-board) is exactly that.
+
+## Agents get it for free
+
+Whatever you build appears in `/api/openapi.json`:
+
+- a config API adds `x.<slug>.list`, `.get`, `.create`, `.update`, `.delete`, `.query` and `.batch`;
+- a Rust module adds the operations it describes with `#[utoipa::path]`.
+
+The MCP server makes each operation a tool and the CLI makes each one a command, with no client release. An operation with a clear `operation_id`, a one-line `summary` and typed request and response schemas is one an agent can use correctly on the first try.
+
+## The scaffolder
+
+`create-module` makes a working starting point for each kind. It is plain Node.js with no dependencies. From a checkout of the repository:
+
+```sh
+node packages/create-module/bin/create-module.mjs tasks --kind rust
+node packages/create-module/bin/create-module.mjs board --kind plugin
+node packages/create-module/bin/create-module.mjs assets --kind config
+```
+
+It is also attached to each release, so plugins and config APIs need no checkout:
+
+```sh
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-create-module.tgz board --kind plugin
+```
+
+`bun` runs it the same way as `node`. `create-module --help` lists every option.
