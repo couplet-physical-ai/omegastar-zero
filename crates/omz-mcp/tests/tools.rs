@@ -191,10 +191,10 @@ mod tests {
         reply["result"].clone()
     }
 
-    #[test]
-    fn openapi_merges_enabled_modules_only() {
+    #[tokio::test]
+    async fn openapi_merges_enabled_modules_only() {
         let state = AppState::new(Config::default(), specs(), key_authenticator).unwrap();
-        let spec = serde_json::to_value(omz_mcp::openapi(&state)).unwrap();
+        let spec = serde_json::to_value(omz_mcp::openapi(&state).await).unwrap();
         let mut paths: Vec<&str> = spec["paths"]
             .as_object()
             .unwrap()

@@ -1,5 +1,4 @@
 use std::collections::hash_map::DefaultHasher;
-use std::future::{Future, ready};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -58,14 +57,14 @@ impl Mcp {
     }
 
     /// The catalog for the API as it is now.
-    fn catalog(&self) -> Result<Arc<Catalog>, ErrorData> {
-        let spec = serde_json::to_value(openapi(&self.state))
+    async fn catalog(&self) -> Result<Arc<Catalog>, ErrorData> {
+        let spec = serde_json::to_value(openapi(&self.state).await)
             .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
         Ok(refresh(&self.cache, &spec))
     }
 
-    fn generated_call(&self, name: &str, args: &JsonObject) -> Result<Call, ErrorData> {
-        let catalog = self.catalog()?;
+    async fn generated_call(&self, name: &str, args: &JsonObject) -> Result<Call, ErrorData> {
+        let catalog = self.catalog().await?;
         let op = catalog
             .ops
             .iter()
@@ -281,15 +280,13 @@ impl ServerHandler for Mcp {
             .with_instructions(INSTRUCTIONS)
     }
 
-    fn list_tools(
+    async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
-    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> + Send + '_ {
-        let tools = self
-            .catalog()
-            .map(|catalog| ListToolsResult::with_all_items(catalog.tools.clone()));
-        ready(tools)
+    ) -> Result<ListToolsResult, ErrorData> {
+        let catalog = self.catalog().await?;
+        Ok(ListToolsResult::with_all_items(catalog.tools.clone()))
     }
 
     async fn call_tool(
@@ -301,7 +298,7 @@ impl ServerHandler for Mcp {
         let parts = context.extensions.get::<Parts>();
         let call = match fixed_call(&request.name, &args) {
             Some(call) => call,
-            None => self.generated_call(&request.name, &args)?,
+            None => self.generated_call(&request.name, &args).await?,
         };
         let result = match call {
             Call::Fixed(fixed) => self.dispatch(parts, fixed).await,

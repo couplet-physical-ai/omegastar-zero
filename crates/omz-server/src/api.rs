@@ -65,7 +65,7 @@ pub(crate) async fn set_module(
 }
 
 pub(crate) async fn openapi(State(state): State<AppState>) -> Json<OpenApi> {
-    Json(omz_mcp::openapi(&state))
+    Json(omz_mcp::openapi(&state).await)
 }
 
 pub(crate) async fn no_route() -> Error {

@@ -10,14 +10,17 @@ rust-version.workspace = true
 [dependencies]
 axum.workspace = true
 omz-core.workspace = true
+omz-platform.workspace = true
 rmcp.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tower.workspace = true
+tracing.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
 serde.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 

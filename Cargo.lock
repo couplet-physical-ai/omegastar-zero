@@ -3241,12 +3241,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "omz-core",
+ "omz-platform",
  "rmcp",
  "serde",
  "serde_json",
+ "sqlx",
  "thiserror 2.0.21",
  "tokio",
  "tower",
+ "tracing",
  "utoipa",
  "uuid",
 ]

@@ -14,12 +14,15 @@ use axum::response::{IntoResponse, Response};
 use omz_core::{Actor, AppState, Error, ModuleSpec};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use tracing::debug;
 use utoipa::openapi::{Info, OpenApi, Paths};
 
 use crate::server::{Cache, Mcp};
 
 /// The module id, also the prefix of its permissions.
 pub const ID: &str = "mcp";
+
+const PLATFORM: &str = "platform";
 
 /// The module entry. Its routes are empty on purpose: the server mounts [`routes`] itself,
 /// since the tools dispatch through the rest of the server's routes.
@@ -34,8 +37,9 @@ pub fn spec() -> ModuleSpec {
     }
 }
 
-/// The API description served at `/api/openapi.json`: the operations of every enabled module.
-pub fn openapi(state: &AppState) -> OpenApi {
+/// The API description served at `/api/openapi.json`: the operations of every enabled module,
+/// plus the generated config APIs while the platform module is enabled and the database is up.
+pub async fn openapi(state: &AppState) -> OpenApi {
     let mut merged = OpenApi::new(
         Info::new("Omegastar Zero", env!("CARGO_PKG_VERSION")),
         Paths::new(),
@@ -43,6 +47,15 @@ pub fn openapi(state: &AppState) -> OpenApi {
     for module in state.modules() {
         if module.state().is_enabled() {
             merged.merge((module.spec().openapi)());
+        }
+    }
+    if state
+        .module(PLATFORM)
+        .is_some_and(|m| m.state().is_enabled())
+    {
+        match omz_platform::dynamic_openapi(state).await {
+            Ok(dynamic) => merged.merge(dynamic),
+            Err(error) => debug!(%error, "config APIs left out of the API description"),
         }
     }
     merged
