@@ -1,0 +1,143 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const REPO = "couplet-physical-ai/omegastar-zero";
+
+const TARGETS = {
+  "linux-x64": "x86_64-unknown-linux-gnu",
+  "linux-arm64": "aarch64-unknown-linux-gnu",
+  "darwin-x64": "x86_64-apple-darwin",
+  "darwin-arm64": "aarch64-apple-darwin",
+};
+
+export function packageVersion() {
+  const path = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+  return JSON.parse(readFileSync(path, "utf8")).version;
+}
+
+export function target(platform, arch) {
+  const found = TARGETS[`${platform}-${arch}`];
+  if (!found) {
+    throw new Error(
+      `omzero has no release build for ${platform} ${arch}; supported: linux and macOS on x64 or arm64`,
+    );
+  }
+  return found;
+}
+
+export function releaseBase(version, env) {
+  const base = env.OMZ_RELEASE_BASE || `https://github.com/${REPO}/releases/download/v${version}`;
+  return base.replace(/\/+$/, "");
+}
+
+export function cacheDir(version, env) {
+  const root = env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  return join(root, "omegastar-zero", "bin", version);
+}
+
+export function expectedSum(sums, name) {
+  for (const line of sums.split("\n")) {
+    const match = line.trim().match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
+    if (match && match[2] === name) {
+      return match[1].toLowerCase();
+    }
+  }
+  throw new Error(`SHA256SUMS has no entry for ${name}`);
+}
+
+export function fetchBytes(url, redirects = 5) {
+  if (url.startsWith("file:")) {
+    return Promise.resolve(readFileSync(fileURLToPath(url)));
+  }
+  const client = url.startsWith("https:") ? https : http;
+  return new Promise((resolve, reject) => {
+    const request = client.get(url, { headers: { "user-agent": "omegastar-zero-installer" } }, (res) => {
+      const { statusCode = 0, headers } = res;
+      if (statusCode >= 300 && statusCode < 400 && headers.location) {
+        res.resume();
+        if (redirects === 0) {
+          reject(new Error(`too many redirects fetching ${url}`));
+          return;
+        }
+        resolve(fetchBytes(new URL(headers.location, url).toString(), redirects - 1));
+        return;
+      }
+      if (statusCode !== 200) {
+        res.resume();
+        reject(new Error(`GET ${url} returned HTTP ${statusCode}`));
+        return;
+      }
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve(Buffer.concat(chunks)));
+      res.on("error", reject);
+    });
+    request.setTimeout(120_000, () => request.destroy(new Error(`timed out fetching ${url}`)));
+    request.on("error", reject);
+  });
+}
+
+function untar(archive, dir) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("tar", ["-xzf", archive, "-C", dir], { stdio: ["ignore", "ignore", "inherit"] });
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0 ? resolve() : reject(new Error(`tar could not unpack ${archive} (exit ${code})`)),
+    );
+  });
+}
+
+export async function ensureBinary({ version, platform, arch, env, log = () => {} }) {
+  const dir = cacheDir(version, env);
+  const binary = join(dir, "omzero");
+  if (existsSync(binary)) {
+    return binary;
+  }
+  const name = `omzero-${target(platform, arch)}.tar.gz`;
+  const base = releaseBase(version, env);
+  log(`omegastar-zero: downloading ${name} (v${version})`);
+  const [archive, sums] = await Promise.all([
+    fetchBytes(`${base}/${name}`),
+    fetchBytes(`${base}/SHA256SUMS`),
+  ]);
+  const want = expectedSum(sums.toString("utf8"), name);
+  const got = createHash("sha256").update(archive).digest("hex");
+  if (got !== want) {
+    throw new Error(`checksum mismatch for ${name}: expected ${want}, got ${got}`);
+  }
+  const partial = `${dir}.partial-${process.pid}`;
+  rmSync(partial, { recursive: true, force: true });
+  mkdirSync(partial, { recursive: true });
+  try {
+    const file = join(partial, name);
+    writeFileSync(file, archive);
+    await untar(file, partial);
+    rmSync(file);
+    if (!existsSync(join(partial, "omzero"))) {
+      throw new Error(`${name} does not contain omzero`);
+    }
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(partial, dir);
+  } catch (error) {
+    rmSync(partial, { recursive: true, force: true });
+    throw error;
+  }
+  return binary;
+}
+
+export function run(binary, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, args, { stdio: "inherit" });
+    process.on("SIGINT", () => {});
+    process.on("SIGHUP", () => {});
+    process.on("SIGTERM", () => child.kill("SIGTERM"));
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code, signal }));
+  });
+}

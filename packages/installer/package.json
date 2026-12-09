@@ -1,0 +1,33 @@
+{
+  "name": "omegastar-zero",
+  "version": "0.1.0",
+  "description": "The omzero command: downloads the matching Omegastar Zero release binary and runs it",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/couplet-physical-ai/omegastar-zero.git",
+    "directory": "packages/installer"
+  },
+  "type": "module",
+  "bin": {
+    "omzero": "bin/omzero.js"
+  },
+  "files": [
+    "bin",
+    "lib"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
