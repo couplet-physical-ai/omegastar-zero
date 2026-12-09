@@ -3001,9 +3001,19 @@ name = "omz-vault"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hyper",
+ "hyper-util",
  "omz-core",
+ "reqwest",
+ "serde",
+ "serde_json",
  "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]

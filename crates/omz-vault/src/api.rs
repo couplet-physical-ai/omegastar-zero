@@ -1,0 +1,145 @@
+//! Helper endpoints the Passwords app uses next to the Bitwarden API.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use omz_core::{Actor, AppState, Error, Result};
+use serde::Serialize;
+use utoipa::OpenApi;
+use utoipa::openapi::OpenApi as Document;
+
+use crate::admin::{Account, VaultAdmin, VaultUser, shared_org_id};
+
+/// The caller's vault account and the `Shared` organization.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct Status {
+    /// The email the vault account uses.
+    email: String,
+    account: Account,
+    /// Id of the `Shared` organization; null until an admin creates it.
+    shared_org_id: Option<String>,
+    /// Whether the caller is a confirmed member of `Shared`.
+    in_shared: bool,
+    /// Whether the caller may create `Shared` and confirm its members.
+    can_admin: bool,
+}
+
+/// A vault account, as admins see it when they confirm members of `Shared`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct Member {
+    /// Vaultwarden's user id.
+    id: String,
+    email: String,
+    name: String,
+    account: Account,
+    in_shared: bool,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct Members {
+    shared_org_id: Option<String>,
+    items: Vec<Member>,
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(status, enroll, members),
+    components(schemas(Status, Members, Member, Account)),
+    tags((name = "passwords", description = "End-to-end encrypted password vault"))
+)]
+struct PasswordsApi;
+
+pub(crate) fn openapi() -> Document {
+    PasswordsApi::openapi()
+}
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/passwords/status", get(status))
+        .route("/api/v1/passwords/enroll", post(enroll))
+        .route("/api/v1/passwords/members", get(members))
+}
+
+fn user_email(actor: &Actor, permission: &str) -> Result<String> {
+    actor.require(permission)?;
+    match actor {
+        Actor::User { email, .. } => Ok(email.clone()),
+        Actor::Anonymous | Actor::ApiKey { .. } | Actor::Setup => Err(Error::Domain {
+            status: StatusCode::BAD_REQUEST,
+            code: "user_session_required",
+            message: "a vault belongs to a signed-in person".to_owned(),
+            hint: "Call this with a session, not an API key.",
+        }),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/passwords/status",
+    operation_id = "passwords.status",
+    tag = "passwords",
+    summary = "Show your vault account state and the Shared vault",
+    responses(
+        (status = 200, description = "Vault account state", body = Status),
+        (status = 400, description = "Called with an API key instead of a session"),
+    )
+)]
+async fn status(State(state): State<AppState>, actor: Actor) -> Result<Json<Status>> {
+    let email = user_email(&actor, "passwords:read")?;
+    let users = VaultAdmin::new(&state)?.users().await?;
+    let shared = shared_org_id(&users);
+    let own = users.iter().find(|user| user.is(&email));
+    Ok(Json(Status {
+        account: own.map_or(Account::None, VaultUser::account),
+        in_shared: own.is_some_and(|user| user.shared_org().is_some()),
+        shared_org_id: shared,
+        can_admin: actor.can("passwords:admin"),
+        email,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/passwords/enroll",
+    operation_id = "passwords.enroll",
+    tag = "passwords",
+    summary = "Create your vault account invite so you can choose a master password",
+    responses(
+        (status = 200, description = "The account after enrolling", body = Status),
+        (status = 400, description = "Called with an API key instead of a session"),
+    )
+)]
+async fn enroll(State(state): State<AppState>, actor: Actor) -> Result<Json<Status>> {
+    let email = user_email(&actor, "passwords:write")?;
+    VaultAdmin::new(&state)?.ensure_account(&email).await?;
+    status(State(state), actor).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/passwords/members",
+    operation_id = "passwords.members",
+    tag = "passwords",
+    summary = "List vault accounts and whether each one is in the Shared vault",
+    responses((status = 200, description = "Vault accounts by email", body = Members))
+)]
+async fn members(State(state): State<AppState>, actor: Actor) -> Result<Json<Members>> {
+    actor.require("passwords:admin")?;
+    let users = VaultAdmin::new(&state)?.users().await?;
+    let mut items: Vec<Member> = users
+        .iter()
+        .map(|user| Member {
+            id: user.id.clone(),
+            email: user.email.clone(),
+            name: user.name.clone(),
+            account: user.account(),
+            in_shared: user.shared_org().is_some(),
+        })
+        .collect();
+    items.sort_by(|a, b| a.email.cmp(&b.email));
+    Ok(Json(Members {
+        shared_org_id: shared_org_id(&users),
+        items,
+    }))
+}

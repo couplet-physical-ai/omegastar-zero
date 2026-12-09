@@ -1,0 +1,270 @@
+//! Vaultwarden's admin API: invites, account states and the `Shared` organization.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use axum::http::StatusCode;
+use axum::http::header::{COOKIE, SET_COOKIE};
+use omz_core::config::Secret;
+use omz_core::{AppState, Error, PersonRef, Result};
+use reqwest::{Client, RequestBuilder, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tracing::info;
+
+/// Name of the organization every person shares items through.
+pub(crate) const SHARED_ORG: &str = "Shared";
+const COOKIE_NAME: &str = "VW_ADMIN";
+const HINT_VAULT: &str =
+    "Check that Vaultwarden runs and that the server's vault admin token matches its ADMIN_TOKEN.";
+
+/// Admin sessions by Vaultwarden URL. Vaultwarden rate-limits admin sign-ins, so a session is reused until it expires.
+static SESSIONS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Where a person's vault account stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Account {
+    /// No Vaultwarden account for this email.
+    None,
+    /// Invited; the person has not chosen a master password yet.
+    Invited,
+    Registered,
+    Disabled,
+}
+
+/// A user as Vaultwarden's admin API lists it.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct VaultUser {
+    pub(crate) id: String,
+    pub(crate) email: String,
+    #[serde(default)]
+    pub(crate) name: String,
+    #[serde(rename = "_status")]
+    status: i32,
+    /// Organizations the user is a confirmed member of.
+    #[serde(default)]
+    pub(crate) organizations: Vec<VaultOrg>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct VaultOrg {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
+impl VaultUser {
+    pub(crate) fn account(&self) -> Account {
+        match self.status {
+            0 => Account::Registered,
+            1 => Account::Invited,
+            _ => Account::Disabled,
+        }
+    }
+
+    pub(crate) fn is(&self, email: &str) -> bool {
+        self.email.trim().eq_ignore_ascii_case(email.trim())
+    }
+
+    pub(crate) fn shared_org(&self) -> Option<&VaultOrg> {
+        self.organizations.iter().find(|org| org.name == SHARED_ORG)
+    }
+}
+
+/// The id of the `Shared` organization, if any member of it exists.
+pub(crate) fn shared_org_id(users: &[VaultUser]) -> Option<String> {
+    users
+        .iter()
+        .find_map(|user| user.shared_org().map(|org| org.id.clone()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Switch {
+    Enable,
+    Disable,
+}
+
+/// Client for the admin API of the Vaultwarden behind `config.vault`.
+#[derive(Debug)]
+pub(crate) struct VaultAdmin<'a> {
+    http: &'a Client,
+    base: &'a str,
+    token: &'a Secret,
+}
+
+impl<'a> VaultAdmin<'a> {
+    pub(crate) fn new(state: &'a AppState) -> Result<Self> {
+        let vault = &state.config().vault;
+        match (vault.url.as_deref(), vault.admin_password.as_ref()) {
+            (Some(base), Some(token)) => Ok(Self {
+                http: state.http(),
+                base: base.trim_end_matches('/'),
+                token,
+            }),
+            (None, _) | (_, None) => Err(Error::Domain {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "vault_not_configured",
+                message: "the password vault is not configured".to_owned(),
+                hint: "Finish setup, or set vault.url and vault.admin_password in server.toml.",
+            }),
+        }
+    }
+
+    async fn login(&self) -> Result<String> {
+        let response = self
+            .http
+            .post(format!("{}/admin", self.base))
+            .form(&[("token", self.token.expose())])
+            .send()
+            .await
+            .map_err(upstream)?;
+        let cookie = response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .find_map(session_cookie);
+        match cookie {
+            Some(cookie) if response.status().is_success() => {
+                lock().insert(self.base.to_owned(), cookie.clone());
+                Ok(cookie)
+            }
+            Some(_) | None => Err(vault_error(response).await),
+        }
+    }
+
+    async fn send(&self, request: impl Fn(&Client) -> RequestBuilder) -> Result<Response> {
+        let cached = lock().get(self.base).cloned();
+        let cookie = match cached {
+            Some(cookie) => cookie,
+            None => self.login().await?,
+        };
+        let response = self.send_with(&request, &cookie).await?;
+        if response.status() != StatusCode::UNAUTHORIZED {
+            return checked(response).await;
+        }
+        let cookie = self.login().await?;
+        checked(self.send_with(&request, &cookie).await?).await
+    }
+
+    async fn send_with(
+        &self,
+        request: &impl Fn(&Client) -> RequestBuilder,
+        cookie: &str,
+    ) -> Result<Response> {
+        request(self.http)
+            .header(COOKIE, format!("{COOKIE_NAME}={cookie}"))
+            .send()
+            .await
+            .map_err(upstream)
+    }
+
+    /// Signs in with the admin token, without reusing a stored session.
+    pub(crate) async fn verify(&self) -> Result<()> {
+        self.login().await.map(drop)
+    }
+
+    pub(crate) async fn users(&self) -> Result<Vec<VaultUser>> {
+        let url = format!("{}/admin/users", self.base);
+        let response = self.send(|http| http.get(&url)).await?;
+        response.json().await.map_err(upstream)
+    }
+
+    pub(crate) async fn invite(&self, email: &str) -> Result<()> {
+        let url = format!("{}/admin/invite", self.base);
+        let body = json!({ "email": email.trim().to_lowercase() });
+        self.send(|http| http.post(&url).json(&body))
+            .await
+            .map(drop)
+    }
+
+    async fn switch(&self, user: &VaultUser, to: Switch) -> Result<()> {
+        let action = match to {
+            Switch::Enable => "enable",
+            Switch::Disable => "disable",
+        };
+        let url = format!("{}/admin/users/{}/{action}", self.base, user.id);
+        self.send(|http| http.post(&url)).await.map(drop)
+    }
+
+    async fn find(&self, email: &str) -> Result<Option<VaultUser>> {
+        Ok(self.users().await?.into_iter().find(|user| user.is(email)))
+    }
+
+    /// Invites `email`, or re-enables a disabled account. An invited or registered account stays as it is.
+    pub(crate) async fn ensure_account(&self, email: &str) -> Result<()> {
+        match self.find(email).await? {
+            None => self.invite(email).await,
+            Some(user) if user.account() == Account::Disabled => {
+                self.switch(&user, Switch::Enable).await
+            }
+            Some(_) => Ok(()),
+        }
+    }
+}
+
+fn lock() -> MutexGuard<'static, BTreeMap<String, String>> {
+    SESSIONS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn session_cookie(header: &str) -> Option<String> {
+    let pair = header.split(';').next()?.trim();
+    let value = pair.strip_prefix(COOKIE_NAME)?.strip_prefix('=')?;
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn upstream(source: reqwest::Error) -> Error {
+    Error::Upstream {
+        service: "vault",
+        source,
+    }
+}
+
+async fn checked(response: Response) -> Result<Response> {
+    if response.status().is_success() {
+        Ok(response)
+    } else {
+        Err(vault_error(response).await)
+    }
+}
+
+async fn vault_error(response: Response) -> Error {
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let detail = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|body| body.get("message")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| text.chars().take(200).collect());
+    Error::Domain {
+        status: StatusCode::BAD_GATEWAY,
+        code: "vault_error",
+        message: format!("Vaultwarden answered {status}: {}", detail.trim()),
+        hint: HINT_VAULT,
+    }
+}
+
+/// Checks that the server reaches Vaultwarden and that its admin token works.
+pub async fn bootstrap(state: &AppState) -> Result<()> {
+    let admin = VaultAdmin::new(state)?;
+    admin.verify().await?;
+    let users = admin.users().await?;
+    info!(accounts = users.len(), "vault admin access works");
+    Ok(())
+}
+
+/// Invites the person to Vaultwarden, so they can choose a master password in the app.
+/// An existing account is kept; a disabled one is enabled again.
+pub async fn provision(state: &AppState, person: &PersonRef) -> Result<()> {
+    VaultAdmin::new(state)?.ensure_account(&person.email).await
+}
+
+/// Disables the person's Vaultwarden account, which also ends their vault sessions.
+pub async fn deactivate(state: &AppState, person: &PersonRef) -> Result<()> {
+    let admin = VaultAdmin::new(state)?;
+    match admin.find(&person.email).await? {
+        Some(user) if user.account() != Account::Disabled => {
+            admin.switch(&user, Switch::Disable).await
+        }
+        Some(_) | None => Ok(()),
+    }
+}
