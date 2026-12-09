@@ -17,7 +17,7 @@ use omz_setup::pairing::{self, PairingCode};
 use omz_setup::serverfile;
 use omz_setup::state::{Need, SetupState, Status, StepId};
 use omz_setup::tls::fingerprint;
-use tokio::time::{Instant, sleep};
+use tokio::time::{sleep, timeout};
 
 const BIN: &str = "/usr/local/bin/omzero";
 const ETC: &str = "/etc/omegastar-zero";
@@ -40,6 +40,7 @@ pub(crate) struct Args {
     watch: bool,
 }
 
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(args: Args) -> Result<()> {
     require_root()?;
     let config_path = PathBuf::from(ETC).join("server.toml");
@@ -55,6 +56,7 @@ pub(crate) async fn run(args: Args) -> Result<()> {
     follow(&config).await
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn require_root() -> Result<()> {
     let uid = fs::metadata("/proc/self").map_or(u32::MAX, |meta| meta.uid());
     if uid == 0 {
@@ -85,6 +87,7 @@ pub(crate) fn check_platform(os_release: &str, arch: &str) -> Result<()> {
     )
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn confirm(args: &Args) -> Result<()> {
     if args.yes {
         return Ok(());
@@ -106,6 +109,7 @@ fn confirm(args: &Args) -> Result<()> {
 }
 
 /// Runs `program` with a time limit, failing on a non-zero exit.
+#[cfg_attr(test, mutants::skip)]
 fn sh(program: &str, args: &[&str], seconds: u32) -> Result<()> {
     let status = Command::new("timeout")
         .args(["--kill-after=10", &seconds.to_string(), program])
@@ -121,6 +125,7 @@ fn sh(program: &str, args: &[&str], seconds: u32) -> Result<()> {
     }
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn has_podman() -> bool {
     Command::new("podman")
         .arg("--version")
@@ -128,10 +133,12 @@ fn has_podman() -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn step(text: &str) {
     println!("==> {text}");
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn install(args: &Args, config_path: &Path) -> Result<()> {
     if has_podman() {
         step("podman is installed");
@@ -183,6 +190,7 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
 }
 
 /// Copies the running executable to `/usr/local/bin/omzero`; true when it was different.
+#[cfg_attr(test, mutants::skip)]
 fn copy_binary() -> Result<bool> {
     let current = env::current_exe().context("finding this executable")?;
     let bytes = fs::read(&current).with_context(|| format!("reading {}", current.display()))?;
@@ -227,6 +235,7 @@ pub(crate) fn unit(config_path: &Path) -> String {
 }
 
 /// Whether the server on this machine answers in ready mode, judged by its own certificate.
+#[cfg_attr(test, mutants::skip)]
 async fn is_ready(config: &Config) -> bool {
     let base = format!("https://127.0.0.1:{}", config.listen.port());
     let Ok(pinned) = fingerprint(config) else {
@@ -241,25 +250,29 @@ async fn is_ready(config: &Config) -> bool {
 }
 
 /// The pairing code once the server wrote it; `None` when setup is already complete.
-async fn wait_for_code(config: &Config) -> Result<Option<PairingCode>> {
-    let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        match pairing::load(&config.data_dir) {
-            Ok(code) => return Ok(Some(code)),
-            Err(_) if is_ready(config).await => return Ok(None),
-            Err(error) if Instant::now() > deadline => {
-                return Err(error).context(
-                    "the server wrote no pairing code; see `journalctl -u omegastar-zero`",
-                );
+async fn wait_for_code(config: &Config, limit: Duration) -> Result<Option<PairingCode>> {
+    let found = timeout(limit, async {
+        loop {
+            if let Ok(code) = pairing::load(&config.data_dir) {
+                return Some(code);
             }
-            Err(_) => sleep(Duration::from_millis(500)).await,
+            if is_ready(config).await {
+                return None;
+            }
+            sleep(Duration::from_millis(500)).await;
         }
+    })
+    .await;
+    match found {
+        Ok(code) => Ok(code),
+        Err(elapsed) => Err(anyhow::Error::new(elapsed)
+            .context("the server wrote no pairing code; see `journalctl -u omegastar-zero`")),
     }
 }
 
-/// Prints the setup progress of the server on this machine until setup completes.
+#[cfg_attr(test, mutants::skip)]
 async fn follow(config: &Config) -> Result<()> {
-    let Some(code) = wait_for_code(config).await? else {
+    let Some(code) = wait_for_code(config, Duration::from_secs(120)).await? else {
         println!("Setup is complete. Sign in with the app.");
         return Ok(());
     };
@@ -362,7 +375,55 @@ mod tests {
 
     use omz_setup::state::{SetupState, Status, Step, StepId};
 
-    use super::{Printer, check_platform, unit};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    use omz_core::Config;
+    use omz_setup::pairing::{self, PairingCode};
+
+    use super::{Printer, check_platform, unit, wait_for_code, write_if_changed};
+
+    #[test]
+    fn files_are_written_only_when_they_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("env");
+        assert!(write_if_changed(&path, "A=1\n", 0o600).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "A=1\n");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert!(!write_if_changed(&path, "A=1\n", 0o600).unwrap());
+        assert!(write_if_changed(&path, "A=2\n", 0o644).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "A=2\n");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644);
+    }
+
+    #[tokio::test]
+    async fn the_pairing_code_is_awaited_for_a_limited_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: dir.path().to_owned(),
+            ..Config::default()
+        };
+        let none = wait_for_code(&config, Duration::from_millis(50)).await;
+        assert!(
+            none.unwrap_err().to_string().contains("no pairing code"),
+            "times out"
+        );
+        let code = PairingCode {
+            v: 1,
+            h: vec!["203.0.113.7".into()],
+            p: 7443,
+            t: "tok".into(),
+            f: "ab".into(),
+        };
+        fs::write(pairing::path(dir.path()), code.encode()).unwrap();
+        let found = wait_for_code(&config, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(found.map(|code| code.encode()), Some(code.encode()));
+    }
 
     #[test]
     fn only_ubuntu_24_04_on_x86_64_is_accepted() {

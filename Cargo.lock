@@ -3318,6 +3318,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "axum-server",
+ "mutants",
  "omz-chat",
  "omz-connections",
  "omz-core",
@@ -3402,6 +3403,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mutants",
  "omz-core",
  "omz-server",
  "omz-setup",

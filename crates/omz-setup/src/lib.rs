@@ -87,13 +87,20 @@ impl Prepared {
 
 /// Completes `config` with the bundled services and generated credentials (saved to `config_path`),
 /// finds the server's addresses and prepares its certificate for them.
-pub async fn prepare(
+/// The public IP comes from [`host::PUBLIC_IP_ENV`], else a lookup.
+pub async fn prepare(config: Config, config_path: &Path) -> Result<(Config, Prepared), SetupError> {
+    let public = PublicIp::from_env(env::var(PUBLIC_IP_ENV).ok().as_deref());
+    prepare_for(config, config_path, public).await
+}
+
+/// [`prepare`] with the way to find the public IP given.
+pub async fn prepare_for(
     mut config: Config,
     config_path: &Path,
+    public: PublicIp,
 ) -> Result<(Config, Prepared), SetupError> {
     install_crypto_provider();
     serverfile::complete(&mut config, config_path)?;
-    let public = PublicIp::from_env(env::var(PUBLIC_IP_ENV).ok().as_deref());
     let hosts = host::detect(public).await;
     let names = tls::names(&hosts, config.domain.as_deref());
     let tls = tls::load_or_create(&config, &names)?;
@@ -159,5 +166,83 @@ fn pairing_code(config: &Config, prepared: &Prepared) -> PairingCode {
             .map(|token| token.expose().to_owned())
             .unwrap_or_default(),
         f: prepared.tls.fingerprint.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use omz_core::auth::setup_authenticator;
+    use omz_core::{AppState, Config, Mode};
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use super::{prepare_for, spec, start};
+    use crate::host::PublicIp;
+    use crate::{pairing, tls};
+
+    async fn prepared_app() -> (tempfile::TempDir, AppState, super::Prepared) {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            listen: "127.0.0.1:7555".parse().unwrap(),
+            data_dir: dir.path().to_owned(),
+            ..Config::default()
+        };
+        let path = dir.path().join("server.toml");
+        let public = PublicIp::Given("203.0.113.7".parse().unwrap());
+        let (config, prepared) = prepare_for(config, &path, public).await.unwrap();
+        let saved = Config::load(&path).unwrap();
+        let token = config.setup_token.clone().unwrap();
+        assert_eq!(saved.setup_token.unwrap().expose(), token.expose());
+        assert!(config.keycloak.admin_password.is_some());
+        assert_eq!(prepared.fingerprint(), tls::fingerprint(&config).unwrap());
+        assert_eq!(prepared.fingerprint().len(), 64);
+        assert!(prepared.server_config().is_ok());
+        let app = AppState::new(config, vec![spec()], setup_authenticator).unwrap();
+        (dir, app, prepared)
+    }
+
+    #[tokio::test]
+    async fn start_saves_the_pairing_code_and_serves_the_setup_routes() {
+        let (dir, app, prepared) = prepared_app().await;
+        let fingerprint = prepared.fingerprint().to_owned();
+        let setup = start(&app, prepared).await.unwrap();
+        let code = pairing::load(dir.path()).unwrap();
+        assert_eq!(code.v, 1);
+        assert_eq!(code.h.first().map(String::as_str), Some("203.0.113.7"));
+        assert_eq!(code.p, 7555);
+        let token = app.config().setup_token.clone().unwrap();
+        assert_eq!(code.t, token.expose());
+        assert_eq!(code.f, fingerprint);
+        assert_eq!(setup.pairing_code(), code.encode());
+        assert!(dir.path().join("setup.json").exists());
+
+        let module = spec();
+        assert_eq!((module.id, module.default_enabled), ("setup", true));
+        assert!(module.migrator.is_some());
+        assert!(
+            (module.openapi)()
+                .paths
+                .paths
+                .contains_key("/api/setup/state")
+        );
+        let request = Request::get("/api/setup/state")
+            .body(Body::empty())
+            .unwrap();
+        let response = (module.routes)(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let state: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(state["steps"][0]["id"], "images");
+    }
+
+    #[tokio::test]
+    async fn a_completed_server_writes_no_pairing_code() {
+        let (dir, app, prepared) = prepared_app().await;
+        app.set_mode(Mode::Ready);
+        start(&app, prepared).await.unwrap();
+        assert!(pairing::load(dir.path()).is_err());
+        assert!(!dir.path().join("setup.json").exists());
     }
 }
