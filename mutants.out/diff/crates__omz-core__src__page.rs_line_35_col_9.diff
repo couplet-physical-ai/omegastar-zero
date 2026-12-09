@@ -1,0 +1,21 @@
+--- crates/omz-core/src/page.rs
++++ replace ListQuery::cursor_key -> Result<Option<K>> with Ok(None)
+@@ -27,17 +27,17 @@
+ 
+     /// The SQL `LIMIT` to fetch with: one row more than the page size shows whether a next page exists.
+     pub fn fetch(&self) -> i64 {
+         i64::from(self.limit()) + 1
+     }
+ 
+     /// The keyset key of the last row of the previous page, `None` on the first page.
+     pub fn cursor_key<K: DeserializeOwned>(&self) -> Result<Option<K>> {
+-        self.cursor.as_deref().map(decode_cursor).transpose()
++        Ok(None) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// One page of a list, in the wire shape `{"items":[…],"next_cursor":"…"|null}`.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Page<T> {
+     pub items: Vec<T>,
+     pub next_cursor: Option<String>,

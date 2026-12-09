@@ -1,0 +1,27 @@
+--- crates/omz-core/src/ids.rs
++++ replace require_v7 -> Result<Uuid> with Ok(Default::default())
+@@ -1,23 +1,16 @@
+ use uuid::Uuid;
+ 
+ use crate::{Error, Result};
+ 
+ /// Checks a client-supplied id: it must be a version 7 UUID, so ids sort by creation time.
+ /// `None` mints one.
+ pub fn require_v7(id: Option<Uuid>) -> Result<Uuid> {
+-    match id {
+-        None => Ok(Uuid::now_v7()),
+-        Some(id) if id.get_version_num() == 7 => Ok(id),
+-        Some(_) => Err(Error::BadRequest {
+-            code: "invalid_id",
+-            message: "id must be a version 7 UUID".to_owned(),
+-        }),
+-    }
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// Declares a UUID newtype for one kind of record: `omz_core::id_type!(pub PersonId);`.
+ ///
+ /// The type serializes as a bare UUID string and binds to Postgres `uuid` columns.
+ /// The calling crate needs `serde`, `sqlx` and `uuid` as dependencies.
+ #[macro_export]
+ macro_rules! id_type {

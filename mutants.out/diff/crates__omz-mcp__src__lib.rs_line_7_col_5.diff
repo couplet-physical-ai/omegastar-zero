@@ -1,0 +1,18 @@
+--- crates/omz-mcp/src/lib.rs
++++ replace spec -> ModuleSpec with Default::default()
+@@ -1,14 +1,8 @@
+ //! MCP: the Model Context Protocol server that exposes every API as a tool.
+ 
+ use axum::Router;
+ use omz_core::ModuleSpec;
+ 
+ pub fn spec() -> ModuleSpec {
+-    ModuleSpec {
+-        id: "mcp",
+-        name: "MCP",
+-        default_enabled: true,
+-        migrator: None,
+-        routes: |_state| Router::new(),
+-    }
++    Default::default() /* ~ changed by cargo-mutants ~ */
+ }

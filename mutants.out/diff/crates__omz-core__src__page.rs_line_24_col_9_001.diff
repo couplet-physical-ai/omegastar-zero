@@ -1,0 +1,22 @@
+--- crates/omz-core/src/page.rs
++++ replace ListQuery::limit -> u32 with 1
+@@ -16,18 +16,17 @@
+     pub limit: Option<u32>,
+     /// Opaque `next_cursor` of the previous page.
+     pub cursor: Option<String>,
+ }
+ 
+ impl ListQuery {
+     /// Page size: `limit` clamped to 1..=200, or 50 when absent.
+     pub fn limit(&self) -> u32 {
+-        self.limit
+-            .map_or(DEFAULT_LIMIT, |limit| limit.clamp(1, MAX_LIMIT))
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The SQL `LIMIT` to fetch with: one row more than the page size shows whether a next page exists.
+     pub fn fetch(&self) -> i64 {
+         i64::from(self.limit()) + 1
+     }
+ 
+     /// The keyset key of the last row of the previous page, `None` on the first page.

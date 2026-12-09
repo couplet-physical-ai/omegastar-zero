@@ -1,0 +1,21 @@
+--- crates/omz-core/src/state.rs
++++ replace == with != in AppState::attach_db
+@@ -75,17 +75,17 @@
+     pub async fn attach_db(&self, db: Db) -> Result<()> {
+         let migrators: Vec<&Migrator> = iter::once(&MIGRATOR)
+             .chain(self.modules().iter().filter_map(|m| m.spec().migrator))
+             .collect();
+         run_migrations(&db, &migrators).await?;
+         let complete = settings::get::<bool>(db.pool(), settings::SETUP_COMPLETE).await?;
+         self.set_db(db)?;
+         module::sync_states(self).await?;
+-        if complete == Some(true) {
++        if complete != /* ~ changed by cargo-mutants ~ */ Some(true) {
+             self.set_mode(Mode::Ready);
+         }
+         Ok(())
+     }
+ 
+     fn set_db(&self, db: Db) -> Result<()> {
+         if self.inner.db.set(db).is_ok() {
+             Ok(())

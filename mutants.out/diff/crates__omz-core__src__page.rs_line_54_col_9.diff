@@ -1,0 +1,33 @@
+--- crates/omz-core/src/page.rs
++++ replace Page<T>::from_rows -> Result<Self> with Ok(Default::default())
+@@ -46,29 +46,17 @@
+ impl<T> Page<T> {
+     /// Builds a page from rows fetched in keyset order with `LIMIT query.fetch()`.
+     /// `key` gives the keyset key of a row; the last kept row's key becomes `next_cursor`.
+     pub fn from_rows<K: Serialize>(
+         mut rows: Vec<T>,
+         query: &ListQuery,
+         key: impl Fn(&T) -> K,
+     ) -> Result<Self> {
+-        let limit = usize::try_from(query.limit()).unwrap_or(usize::MAX);
+-        let next_cursor = if rows.len() > limit {
+-            rows.truncate(limit);
+-            rows.last()
+-                .map(|row| encode_cursor(&key(row)))
+-                .transpose()?
+-        } else {
+-            None
+-        };
+-        Ok(Self {
+-            items: rows,
+-            next_cursor,
+-        })
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ pub fn encode_cursor<K: Serialize>(key: &K) -> Result<String> {
+     Ok(URL_SAFE_NO_PAD.encode(serde_json::to_vec(key)?))
+ }
+ 
+ /// Decodes a cursor made by [`encode_cursor`]; anything else is a 400 `invalid_cursor`.

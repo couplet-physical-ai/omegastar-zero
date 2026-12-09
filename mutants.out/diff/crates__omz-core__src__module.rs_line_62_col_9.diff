@@ -1,0 +1,21 @@
+--- crates/omz-core/src/module.rs
++++ replace Module::spec -> &ModuleSpec with Box::leak(Box::new(Default::default()))
+@@ -54,17 +54,17 @@
+     pub fn new(spec: ModuleSpec) -> Self {
+         Self {
+             enabled: AtomicBool::new(spec.default_enabled),
+             spec,
+         }
+     }
+ 
+     pub fn spec(&self) -> &ModuleSpec {
+-        &self.spec
++        Box::leak(Box::new(Default::default())) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn state(&self) -> ModuleState {
+         self.enabled.load(Ordering::Relaxed).into()
+     }
+ 
+     fn set_state(&self, state: ModuleState) {
+         self.enabled.store(state.is_enabled(), Ordering::Relaxed);

@@ -1,0 +1,33 @@
+--- crates/omz-server/src/lib.rs
++++ replace serve -> Result<(), ServeError> with Ok(())
+@@ -78,29 +78,17 @@
+         None => app.fallback(api::no_route),
+     };
+     app.layer(from_fn_with_state(state, authenticate))
+         .layer(TraceLayer::new_for_http())
+ }
+ 
+ /// Serves HTTPS on `config.listen` until SIGINT or SIGTERM, then drains connections.
+ pub async fn serve(config: Config) -> Result<(), ServeError> {
+-    let listen = config.listen;
+-    let tls = tls::load_or_create(&config)?;
+-    let handle = drain_on_signal().map_err(ServeError::Signals)?;
+-    let state = boot(config).await?;
+-    info!(%listen, fingerprint = %tls.fingerprint, mode = ?state.mode(), "serving");
+-    axum_server::bind_rustls(listen, RustlsConfig::from_config(tls.config))
+-        .handle(handle)
+-        .serve(router(state).into_make_service())
+-        .await
+-        .map_err(|source| ServeError::Listen {
+-            addr: listen,
+-            source,
+-        })
++    Ok(()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn drain_on_signal() -> io::Result<Handle<SocketAddr>> {
+     let terminate = signal(SignalKind::terminate())?;
+     let interrupt = signal(SignalKind::interrupt())?;
+     let handle = Handle::new();
+     tokio::spawn(drain_after(terminate, interrupt, handle.clone()));
+     Ok(handle)

@@ -1,0 +1,33 @@
+--- crates/omz-core/src/auth.rs
++++ replace setup_actor -> Result<Actor> with Ok(Default::default())
+@@ -16,29 +16,17 @@
+ 
+ /// Accepts only `Authorization: Setup <token>` while the server is in setup mode.
+ pub fn setup_authenticator<'a>(state: &'a AppState, headers: &'a HeaderMap) -> AuthFuture<'a> {
+     Box::pin(ready(setup_actor(state, headers)))
+ }
+ 
+ /// The [`Actor::Setup`] check on its own, for authenticators that handle other schemes first.
+ pub fn setup_actor(state: &AppState, headers: &HeaderMap) -> Result<Actor> {
+-    let Some(token) = headers
+-        .get(AUTHORIZATION)
+-        .and_then(|value| value.to_str().ok())
+-        .and_then(|value| value.strip_prefix("Setup "))
+-    else {
+-        return Ok(Actor::Anonymous);
+-    };
+-    match &state.config().setup_token {
+-        Some(expected) if state.mode() == Mode::Setup && expected.expose() == token => {
+-            Ok(Actor::Setup)
+-        }
+-        Some(_) | None => Err(Error::Unauthorized),
+-    }
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use axum::http::HeaderMap;
+     use axum::http::header::AUTHORIZATION;
+ 
+     use super::setup_authenticator;

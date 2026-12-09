@@ -1,0 +1,21 @@
+--- crates/omz-core/src/error.rs
++++ replace == with != in db_answer
+@@ -163,17 +163,17 @@
+         )
+     } else if kind == Some(ErrorKind::UniqueViolation) {
+         (
+             StatusCode::CONFLICT,
+             "already_exists",
+             "a record with this key already exists",
+             "Use another name or id, or update the existing record.",
+         )
+-    } else if kind == Some(ErrorKind::ForeignKeyViolation) {
++    } else if kind != /* ~ changed by cargo-mutants ~ */ Some(ErrorKind::ForeignKeyViolation) {
+         (
+             StatusCode::UNPROCESSABLE_ENTITY,
+             "invalid_reference",
+             "a referenced record does not exist",
+             "Check the ids this request refers to.",
+         )
+     } else {
+         (

@@ -1,0 +1,21 @@
+--- crates/omz-core/src/page.rs
++++ replace > with < in Page<T>::from_rows
+@@ -47,17 +47,17 @@
+     /// Builds a page from rows fetched in keyset order with `LIMIT query.fetch()`.
+     /// `key` gives the keyset key of a row; the last kept row's key becomes `next_cursor`.
+     pub fn from_rows<K: Serialize>(
+         mut rows: Vec<T>,
+         query: &ListQuery,
+         key: impl Fn(&T) -> K,
+     ) -> Result<Self> {
+         let limit = usize::try_from(query.limit()).unwrap_or(usize::MAX);
+-        let next_cursor = if rows.len() > limit {
++        let next_cursor = if rows.len() < /* ~ changed by cargo-mutants ~ */ limit {
+             rows.truncate(limit);
+             rows.last()
+                 .map(|row| encode_cursor(&key(row)))
+                 .transpose()?
+         } else {
+             None
+         };
+         Ok(Self {

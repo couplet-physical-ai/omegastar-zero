@@ -1,0 +1,21 @@
+--- crates/omz-core/src/error.rs
++++ replace Error::status -> StatusCode with Default::default()
+@@ -71,17 +71,17 @@
+     message: Cow<'static, str>,
+     hint: &'static str,
+ }
+ 
+ const HINT_RETRY: &str = "Retry. If it keeps failing, check the server log.";
+ 
+ impl Error {
+     pub fn status(&self) -> StatusCode {
+-        self.answer().status
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn body(&self) -> ErrorBody {
+         let answer = self.answer();
+         ErrorBody {
+             error: ErrorDetail {
+                 code: answer.code.to_owned(),
+                 message: answer.message.into_owned(),

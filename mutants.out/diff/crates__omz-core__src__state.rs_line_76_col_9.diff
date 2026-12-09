@@ -1,0 +1,31 @@
+--- crates/omz-core/src/state.rs
++++ replace AppState::attach_db -> Result<()> with Ok(())
+@@ -68,27 +68,17 @@
+     pub fn db(&self) -> Result<&Db> {
+         self.inner.db.get().ok_or(Error::NotReady)
+     }
+ 
+     /// Connects the server to its database: runs the migrations of core and of every module,
+     /// loads the stored module states, and enters ready mode when setup has completed before.
+     /// A second call is a `database_already_set` conflict.
+     pub async fn attach_db(&self, db: Db) -> Result<()> {
+-        let migrators: Vec<&Migrator> = iter::once(&MIGRATOR)
+-            .chain(self.modules().iter().filter_map(|m| m.spec().migrator))
+-            .collect();
+-        run_migrations(&db, &migrators).await?;
+-        let complete = settings::get::<bool>(db.pool(), settings::SETUP_COMPLETE).await?;
+-        self.set_db(db)?;
+-        module::sync_states(self).await?;
+-        if complete == Some(true) {
+-            self.set_mode(Mode::Ready);
+-        }
+-        Ok(())
++        Ok(()) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     fn set_db(&self, db: Db) -> Result<()> {
+         if self.inner.db.set(db).is_ok() {
+             Ok(())
+         } else {
+             Err(Error::Conflict {
+                 code: "database_already_set",

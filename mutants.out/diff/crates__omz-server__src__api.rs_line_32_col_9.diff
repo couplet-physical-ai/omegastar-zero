@@ -1,0 +1,25 @@
+--- crates/omz-server/src/api.rs
++++ replace <impl From<&Module> for ModuleView>::from -> Self with Default::default()
+@@ -24,21 +24,17 @@
+ pub(crate) struct ModuleView {
+     id: &'static str,
+     name: &'static str,
+     enabled: bool,
+ }
+ 
+ impl From<&Module> for ModuleView {
+     fn from(module: &Module) -> Self {
+-        Self {
+-            id: module.spec().id,
+-            name: module.spec().name,
+-            enabled: module.state().is_enabled(),
+-        }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ pub(crate) async fn list_modules(State(state): State<AppState>) -> Json<Page<ModuleView>> {
+     Json(Page {
+         items: state.modules().iter().map(ModuleView::from).collect(),
+         next_cursor: None,
+     })

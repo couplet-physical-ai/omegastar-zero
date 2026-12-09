@@ -1,0 +1,21 @@
+--- crates/omz-core/src/module.rs
++++ replace Module::set_state with ()
+@@ -62,17 +62,17 @@
+         &self.spec
+     }
+ 
+     pub fn state(&self) -> ModuleState {
+         self.enabled.load(Ordering::Relaxed).into()
+     }
+ 
+     fn set_state(&self, state: ModuleState) {
+-        self.enabled.store(state.is_enabled(), Ordering::Relaxed);
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// Gives every module without a row in `omz.modules` its default state.
+ /// Then loads the stored state of all modules into `state`.
+ pub async fn sync_states(state: &AppState) -> Result<()> {
+     let db = state.db()?;
+     let (ids, enabled): (Vec<&str>, Vec<bool>) = state

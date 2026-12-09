@@ -1,0 +1,23 @@
+--- crates/omz-core/src/db.rs
++++ replace run_migrations -> Result<()> with Ok(())
+@@ -34,19 +34,10 @@
+         &self.pool
+     }
+ }
+ 
+ /// Applies every pending migration of `migrators` as one set, ordered by version.
+ /// One table, `omz._sqlx_migrations`, tracks them all.
+ /// Applied versions that no migrator lists, such as those of a removed module, do not fail the run.
+ pub async fn run_migrations(db: &Db, migrators: &[&Migrator]) -> Result<()> {
+-    let migrations: Vec<Migration> = migrators
+-        .iter()
+-        .flat_map(|migrator| migrator.iter().cloned())
+-        .collect();
+-    let mut migrator = Migrator::with_migrations(migrations);
+-    migrator.set_ignore_missing(true);
+-    migrator.dangerous_set_table_name(format!("{SCHEMA}._sqlx_migrations"));
+-    migrator.create_schema(SCHEMA);
+-    migrator.run(&db.pool).await?;
+-    Ok(())
++    Ok(()) /* ~ changed by cargo-mutants ~ */
+ }

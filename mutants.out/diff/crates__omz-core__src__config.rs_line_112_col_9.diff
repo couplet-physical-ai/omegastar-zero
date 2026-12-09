@@ -1,0 +1,36 @@
+--- crates/omz-core/src/config.rs
++++ replace Config::load_with -> Result<Self, ConfigError> with Ok(Default::default())
+@@ -104,32 +104,17 @@
+         Self::load_with(path, |var| env::var(var).ok())
+     }
+ 
+     /// Like [`Config::load`], reading overrides from `env` instead of the process environment.
+     pub fn load_with(
+         path: &Path,
+         env: impl Fn(&str) -> Option<String>,
+     ) -> Result<Self, ConfigError> {
+-        let text = match fs::read_to_string(path) {
+-            Ok(text) => text,
+-            Err(source) if source.kind() == io::ErrorKind::NotFound => String::new(),
+-            Err(source) => {
+-                return Err(ConfigError::Read {
+-                    path: path.to_owned(),
+-                    source,
+-                });
+-            }
+-        };
+-        let mut config: Self = toml::from_str(&text).map_err(|source| ConfigError::Parse {
+-            path: path.to_owned(),
+-            source,
+-        })?;
+-        config.apply_env(env)?;
+-        Ok(config)
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     fn apply_env(&mut self, env: impl Fn(&str) -> Option<String>) -> Result<(), ConfigError> {
+         if let Some(listen) = env("OMZ_LISTEN") {
+             self.listen = listen.parse().map_err(|source| ConfigError::Env {
+                 var: "OMZ_LISTEN",
+                 source,
+             })?;

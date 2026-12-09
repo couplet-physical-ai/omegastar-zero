@@ -1,0 +1,26 @@
+--- crates/omz-core/src/config.rs
++++ replace Service::apply_env with ()
+@@ -147,22 +147,17 @@
+         self.vault.apply_env("VAULT", &env);
+         self.zulip.apply_env("ZULIP", &env);
+         Ok(())
+     }
+ }
+ 
+ impl Service {
+     fn apply_env(&mut self, name: &str, env: &impl Fn(&str) -> Option<String>) {
+-        set(&mut self.url, env(&format!("OMZ_{name}_URL")));
+-        set(&mut self.admin_user, env(&format!("OMZ_{name}_ADMIN_USER")));
+-        set_secret(
+-            &mut self.admin_password,
+-            env(&format!("OMZ_{name}_ADMIN_PASSWORD")),
+-        );
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ fn set(field: &mut Option<String>, value: Option<String>) {
+     if value.is_some() {
+         *field = value;
+     }
+ }

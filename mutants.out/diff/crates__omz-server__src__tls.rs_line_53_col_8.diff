@@ -1,0 +1,21 @@
+--- crates/omz-server/src/tls.rs
++++ delete ! in load_or_create
+@@ -45,17 +45,17 @@
+ /// generating a self-signed one on first start.
+ pub(crate) fn load_or_create(config: &Config) -> Result<Tls, TlsError> {
+     if let (Some(cert), Some(key)) = (&config.tls_cert, &config.tls_key) {
+         return load(cert, key);
+     }
+     let dir = config.data_dir.join("tls");
+     let cert = dir.join("cert.pem");
+     let key = dir.join("key.pem");
+-    if !cert.exists() {
++    if  /* ~ changed by cargo-mutants ~ */cert.exists() {
+         generate(&dir, &cert, &key, config.domain.as_deref())?;
+     }
+     load(&cert, &key)
+ }
+ 
+ fn generate(dir: &Path, cert: &Path, key: &Path, domain: Option<&str>) -> Result<(), TlsError> {
+     let names: Vec<String> = ["localhost"]
+         .into_iter()

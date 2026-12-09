@@ -1,0 +1,24 @@
+--- crates/omz-core/src/page.rs
++++ replace invalid_cursor -> Error with Default::default()
+@@ -75,20 +75,17 @@
+ pub fn decode_cursor<K: DeserializeOwned>(cursor: &str) -> Result<K> {
+     let bytes = URL_SAFE_NO_PAD
+         .decode(cursor)
+         .map_err(|source| invalid_cursor(&source))?;
+     serde_json::from_slice(&bytes).map_err(|source| invalid_cursor(&source))
+ }
+ 
+ fn invalid_cursor(source: &dyn Display) -> Error {
+-    Error::BadRequest {
+-        code: "invalid_cursor",
+-        message: format!("invalid cursor: {source}"),
+-    }
++    Default::default() /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use uuid::Uuid;
+ 
+     use super::{ListQuery, Page, decode_cursor, encode_cursor};
+     use crate::Error;

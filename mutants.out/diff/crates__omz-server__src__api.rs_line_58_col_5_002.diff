@@ -1,0 +1,23 @@
+--- crates/omz-server/src/api.rs
++++ replace set_module -> Result<Json<ModuleView>> with Ok(Json::new(Default::default()))
+@@ -50,19 +50,14 @@
+ }
+ 
+ pub(crate) async fn set_module(
+     State(state): State<AppState>,
+     actor: Actor,
+     Path(id): Path<String>,
+     Json(body): Json<SetModule>,
+ ) -> Result<Json<ModuleView>> {
+-    actor.require(ADMIN)?;
+-    module::set_state(&state, &id, body.enabled.into()).await?;
+-    let module = state
+-        .module(&id)
+-        .ok_or(Error::NotFound { what: "module" })?;
+-    Ok(Json(ModuleView::from(module)))
++    Ok(Json::new(Default::default())) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ pub(crate) async fn no_route() -> Error {
+     Error::NotFound { what: "route" }
+ }

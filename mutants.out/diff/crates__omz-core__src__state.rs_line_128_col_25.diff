@@ -1,0 +1,21 @@
+--- crates/omz-core/src/state.rs
++++ replace == with != in AppState::set_mode
+@@ -120,17 +120,17 @@
+         } else {
+             Mode::Setup
+         }
+     }
+ 
+     pub fn set_mode(&self, mode: Mode) {
+         self.inner
+             .ready
+-            .store(mode == Mode::Ready, Ordering::Relaxed);
++            .store(mode != /* ~ changed by cargo-mutants ~ */ Mode::Ready, Ordering::Relaxed);
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use std::io::{BufRead, BufReader, Write};
+     use std::net::TcpListener;
+     use std::thread;

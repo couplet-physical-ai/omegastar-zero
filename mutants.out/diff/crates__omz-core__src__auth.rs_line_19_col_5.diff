@@ -1,0 +1,21 @@
+--- crates/omz-core/src/auth.rs
++++ replace setup_authenticator -> AuthFuture<'a> with Default::default()
+@@ -11,17 +11,17 @@
+ /// Resolves the request headers to the [`Actor`] making the request.
+ /// Missing credentials give `Ok(Actor::Anonymous)`.
+ /// Credentials that do not check out give `Err(Error::Unauthorized)`.
+ /// The server runs the one stored in [`AppState`] on every request.
+ pub type Authenticator = for<'a> fn(&'a AppState, &'a HeaderMap) -> AuthFuture<'a>;
+ 
+ /// Accepts only `Authorization: Setup <token>` while the server is in setup mode.
+ pub fn setup_authenticator<'a>(state: &'a AppState, headers: &'a HeaderMap) -> AuthFuture<'a> {
+-    Box::pin(ready(setup_actor(state, headers)))
++    Default::default() /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// The [`Actor::Setup`] check on its own, for authenticators that handle other schemes first.
+ pub fn setup_actor(state: &AppState, headers: &HeaderMap) -> Result<Actor> {
+     let Some(token) = headers
+         .get(AUTHORIZATION)
+         .and_then(|value| value.to_str().ok())
+         .and_then(|value| value.strip_prefix("Setup "))

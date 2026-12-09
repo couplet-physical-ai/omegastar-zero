@@ -1,0 +1,25 @@
+--- crates/omz-core/src/state.rs
++++ replace AppState::mode -> Mode with Default::default()
+@@ -110,21 +110,17 @@
+         self.modules().iter().find(|module| module.spec().id == id)
+     }
+ 
+     pub fn authenticator(&self) -> Authenticator {
+         self.inner.authenticator
+     }
+ 
+     pub fn mode(&self) -> Mode {
+-        if self.inner.ready.load(Ordering::Relaxed) {
+-            Mode::Ready
+-        } else {
+-            Mode::Setup
+-        }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn set_mode(&self, mode: Mode) {
+         self.inner
+             .ready
+             .store(mode == Mode::Ready, Ordering::Relaxed);
+     }
+ }

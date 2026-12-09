@@ -1,0 +1,28 @@
+--- crates/omz-core/src/error.rs
++++ replace Error::body -> ErrorBody with Default::default()
+@@ -75,24 +75,17 @@
+ const HINT_RETRY: &str = "Retry. If it keeps failing, check the server log.";
+ 
+ impl Error {
+     pub fn status(&self) -> StatusCode {
+         self.answer().status
+     }
+ 
+     pub fn body(&self) -> ErrorBody {
+-        let answer = self.answer();
+-        ErrorBody {
+-            error: ErrorDetail {
+-                code: answer.code.to_owned(),
+-                message: answer.message.into_owned(),
+-                hint: answer.hint.to_owned(),
+-            },
+-        }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     fn answer(&self) -> Answer {
+         let own = |status, code, hint| Answer {
+             status,
+             code,
+             message: Cow::Owned(self.to_string()),
+             hint,

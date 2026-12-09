@@ -1,0 +1,21 @@
+--- crates/omz-core/src/state.rs
++++ replace AppState::http -> &reqwest::Client with Box::leak(Box::new(Default::default()))
+@@ -94,17 +94,17 @@
+                 code: "database_already_set",
+                 message: "the database is already configured".to_owned(),
+             })
+         }
+     }
+ 
+     /// Client for calls to bundled services and the outside world.
+     pub fn http(&self) -> &reqwest::Client {
+-        &self.inner.http
++        Box::leak(Box::new(Default::default())) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn modules(&self) -> &[Module] {
+         &self.inner.modules
+     }
+ 
+     pub fn module(&self, id: &str) -> Option<&Module> {
+         self.modules().iter().find(|module| module.spec().id == id)

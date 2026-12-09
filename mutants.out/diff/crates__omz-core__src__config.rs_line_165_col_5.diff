@@ -1,0 +1,23 @@
+--- crates/omz-core/src/config.rs
++++ replace set with ()
+@@ -157,19 +157,17 @@
+         set_secret(
+             &mut self.admin_password,
+             env(&format!("OMZ_{name}_ADMIN_PASSWORD")),
+         );
+     }
+ }
+ 
+ fn set(field: &mut Option<String>, value: Option<String>) {
+-    if value.is_some() {
+-        *field = value;
+-    }
++    () /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn set_path(field: &mut Option<PathBuf>, value: Option<String>) {
+     if let Some(value) = value {
+         *field = Some(PathBuf::from(value));
+     }
+ }
+ 

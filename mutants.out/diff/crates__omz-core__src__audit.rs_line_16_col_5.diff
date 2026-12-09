@@ -1,0 +1,27 @@
+--- crates/omz-core/src/audit.rs
++++ replace record -> Result<Uuid> with Ok(Default::default())
+@@ -8,23 +8,10 @@
+ /// Pass the transaction that made the change, so the change and its audit entry commit together.
+ pub async fn record(
+     conn: impl PgExecutor<'_>,
+     actor: &Actor,
+     action: &str,
+     target: &str,
+     data: &Value,
+ ) -> Result<Uuid> {
+-    let id = Uuid::now_v7();
+-    sqlx::query(
+-        "INSERT INTO omz.audit_log (id, actor_kind, actor_id, action, target, data) \
+-         VALUES ($1, $2, $3, $4, $5, $6)",
+-    )
+-    .bind(id)
+-    .bind(actor.kind())
+-    .bind(actor.person())
+-    .bind(action)
+-    .bind(target)
+-    .bind(data)
+-    .execute(conn)
+-    .await?;
+-    Ok(id)
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }

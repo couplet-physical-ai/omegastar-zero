@@ -1,0 +1,21 @@
+--- crates/omz-core/src/state.rs
++++ replace AppState::module -> Option<&Module> with Some(Box::leak(Box::new(Default::default())))
+@@ -102,17 +102,17 @@
+         &self.inner.http
+     }
+ 
+     pub fn modules(&self) -> &[Module] {
+         &self.inner.modules
+     }
+ 
+     pub fn module(&self, id: &str) -> Option<&Module> {
+-        self.modules().iter().find(|module| module.spec().id == id)
++        Some(Box::leak(Box::new(Default::default()))) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn authenticator(&self) -> Authenticator {
+         self.inner.authenticator
+     }
+ 
+     pub fn mode(&self) -> Mode {
+         if self.inner.ready.load(Ordering::Relaxed) {

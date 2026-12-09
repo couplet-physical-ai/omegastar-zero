@@ -1,0 +1,30 @@
+--- crates/omz-server/src/tls.rs
++++ replace load_or_create -> Result<Tls, TlsError> with Ok(Default::default())
+@@ -39,26 +39,17 @@
+     pub(crate) config: Arc<ServerConfig>,
+     /// SHA-256 of the leaf certificate's DER, lowercase hex: what clients pin.
+     pub(crate) fingerprint: String,
+ }
+ 
+ /// Uses `tls_cert`/`tls_key` when both are configured. Otherwise uses the pair in `data_dir/tls`,
+ /// generating a self-signed one on first start.
+ pub(crate) fn load_or_create(config: &Config) -> Result<Tls, TlsError> {
+-    if let (Some(cert), Some(key)) = (&config.tls_cert, &config.tls_key) {
+-        return load(cert, key);
+-    }
+-    let dir = config.data_dir.join("tls");
+-    let cert = dir.join("cert.pem");
+-    let key = dir.join("key.pem");
+-    if !cert.exists() {
+-        generate(&dir, &cert, &key, config.domain.as_deref())?;
+-    }
+-    load(&cert, &key)
++    Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn generate(dir: &Path, cert: &Path, key: &Path, domain: Option<&str>) -> Result<(), TlsError> {
+     let names: Vec<String> = ["localhost"]
+         .into_iter()
+         .chain(domain)
+         .map(str::to_owned)
+         .collect();

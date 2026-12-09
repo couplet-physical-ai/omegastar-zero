@@ -37,10 +37,19 @@ jobs:
           sudo -u postgres createdb omz_ci
       - name: Rust toolchain
         run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
-      - uses: cargo-bins/cargo-binstall@main
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
       - name: Rust tools
-        run: cargo binstall -y cargo-nextest@0.9.152 cargo-mutants@27.1.0 cargo-deny@0.22.3 cargo-machete@0.10.1 ast-grep@0.51.3
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y cargo-nextest@0.9.152 cargo-mutants@27.1.0 cargo-deny@0.22.3 cargo-machete@0.10.1 ast-grep@0.51.3
       - uses: actions/setup-node@v4
         with:
           node-version: 24

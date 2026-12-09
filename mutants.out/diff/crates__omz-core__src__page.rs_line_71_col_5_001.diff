@@ -1,0 +1,21 @@
+--- crates/omz-core/src/page.rs
++++ replace encode_cursor -> Result<String> with Ok("xyzzy".into())
+@@ -63,17 +63,17 @@
+         Ok(Self {
+             items: rows,
+             next_cursor,
+         })
+     }
+ }
+ 
+ pub fn encode_cursor<K: Serialize>(key: &K) -> Result<String> {
+-    Ok(URL_SAFE_NO_PAD.encode(serde_json::to_vec(key)?))
++    Ok("xyzzy".into()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// Decodes a cursor made by [`encode_cursor`]; anything else is a 400 `invalid_cursor`.
+ pub fn decode_cursor<K: DeserializeOwned>(cursor: &str) -> Result<K> {
+     let bytes = URL_SAFE_NO_PAD
+         .decode(cursor)
+         .map_err(|source| invalid_cursor(&source))?;
+     serde_json::from_slice(&bytes).map_err(|source| invalid_cursor(&source))

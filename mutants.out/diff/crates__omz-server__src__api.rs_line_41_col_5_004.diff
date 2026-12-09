@@ -1,0 +1,24 @@
+--- crates/omz-server/src/api.rs
++++ replace list_modules -> Json<Page<ModuleView>> with Json::from_iter([Page::from_iter([Default::default()])])
+@@ -33,20 +33,17 @@
+             id: module.spec().id,
+             name: module.spec().name,
+             enabled: module.state().is_enabled(),
+         }
+     }
+ }
+ 
+ pub(crate) async fn list_modules(State(state): State<AppState>) -> Json<Page<ModuleView>> {
+-    Json(Page {
+-        items: state.modules().iter().map(ModuleView::from).collect(),
+-        next_cursor: None,
+-    })
++    Json::from_iter([Page::from_iter([Default::default()])]) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ #[derive(Debug, Deserialize)]
+ pub(crate) struct SetModule {
+     enabled: bool,
+ }
+ 
+ pub(crate) async fn set_module(

@@ -1,0 +1,29 @@
+--- crates/omz-core/src/actor.rs
++++ replace Actor::require -> Result<()> with Ok(())
+@@ -60,25 +60,17 @@
+             Self::ApiKey { scopes, .. } => scopes,
+             Self::Anonymous | Self::Setup => return false,
+         };
+         granted.iter().any(|g| g == ADMIN || g == permission)
+     }
+ 
+     /// `Ok` when [`Actor::can`] holds; `Unauthorized` for anonymous callers, `Forbidden` for the rest.
+     pub fn require(&self, permission: &str) -> Result<()> {
+-        if self.can(permission) {
+-            Ok(())
+-        } else if *self == Self::Anonymous {
+-            Err(Error::Unauthorized)
+-        } else {
+-            Err(Error::Forbidden {
+-                permission: permission.to_owned(),
+-            })
+-        }
++        Ok(()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl<S: Send + Sync> FromRequestParts<S> for Actor {
+     type Rejection = Infallible;
+ 
+     fn from_request_parts(
+         parts: &mut Parts,

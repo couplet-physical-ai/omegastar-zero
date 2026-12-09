@@ -1,0 +1,25 @@
+--- crates/omz-core/src/module.rs
++++ replace <impl From<bool> for ModuleState>::from -> Self with Default::default()
+@@ -30,21 +30,17 @@
+ impl ModuleState {
+     pub fn is_enabled(self) -> bool {
+         self == Self::Enabled
+     }
+ }
+ 
+ impl From<bool> for ModuleState {
+     fn from(enabled: bool) -> Self {
+-        if enabled {
+-            Self::Enabled
+-        } else {
+-            Self::Disabled
+-        }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// A module in the running server: its spec and whether it is enabled right now.
+ #[derive(Debug)]
+ pub struct Module {
+     spec: ModuleSpec,
+     enabled: AtomicBool,

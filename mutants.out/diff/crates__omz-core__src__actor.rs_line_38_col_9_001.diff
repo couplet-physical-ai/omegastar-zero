@@ -1,0 +1,26 @@
+--- crates/omz-core/src/actor.rs
++++ replace Actor::kind -> &'static str with "xyzzy"
+@@ -30,22 +30,17 @@
+     },
+     /// The holder of the setup token, before setup completes.
+     Setup,
+ }
+ 
+ impl Actor {
+     /// Stable name of the variant, as stored in the audit log.
+     pub fn kind(&self) -> &'static str {
+-        match self {
+-            Self::Anonymous => "anonymous",
+-            Self::User { .. } => "user",
+-            Self::ApiKey { .. } => "api_key",
+-            Self::Setup => "setup",
+-        }
++        "xyzzy" /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The person behind the request: the user, or the owner of the API key.
+     pub fn person(&self) -> Option<Uuid> {
+         match self {
+             Self::User { id, .. } => Some(*id),
+             Self::ApiKey { owner, .. } => Some(*owner),
+             Self::Anonymous | Self::Setup => None,

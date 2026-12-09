@@ -1,0 +1,21 @@
+--- crates/omz-core/src/auth.rs
++++ replace == with != in setup_actor
+@@ -24,17 +24,17 @@
+     let Some(token) = headers
+         .get(AUTHORIZATION)
+         .and_then(|value| value.to_str().ok())
+         .and_then(|value| value.strip_prefix("Setup "))
+     else {
+         return Ok(Actor::Anonymous);
+     };
+     match &state.config().setup_token {
+-        Some(expected) if state.mode() == Mode::Setup && expected.expose() == token => {
++        Some(expected) if state.mode() != /* ~ changed by cargo-mutants ~ */ Mode::Setup && expected.expose() == token => {
+             Ok(Actor::Setup)
+         }
+         Some(_) | None => Err(Error::Unauthorized),
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {

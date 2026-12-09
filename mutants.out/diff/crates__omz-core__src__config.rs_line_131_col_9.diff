@@ -1,0 +1,39 @@
+--- crates/omz-core/src/config.rs
++++ replace Config::apply_env -> Result<(), ConfigError> with Ok(())
+@@ -123,35 +123,17 @@
+             path: path.to_owned(),
+             source,
+         })?;
+         config.apply_env(env)?;
+         Ok(config)
+     }
+ 
+     fn apply_env(&mut self, env: impl Fn(&str) -> Option<String>) -> Result<(), ConfigError> {
+-        if let Some(listen) = env("OMZ_LISTEN") {
+-            self.listen = listen.parse().map_err(|source| ConfigError::Env {
+-                var: "OMZ_LISTEN",
+-                source,
+-            })?;
+-        }
+-        set_path(&mut self.tls_cert, env("OMZ_TLS_CERT"));
+-        set_path(&mut self.tls_key, env("OMZ_TLS_KEY"));
+-        set_secret(&mut self.database_url, env("OMZ_DATABASE_URL"));
+-        set_secret(&mut self.setup_token, env("OMZ_SETUP_TOKEN"));
+-        set(&mut self.domain, env("OMZ_DOMAIN"));
+-        if let Some(dir) = env("OMZ_DATA_DIR") {
+-            self.data_dir = PathBuf::from(dir);
+-        }
+-        set_path(&mut self.web_dir, env("OMZ_WEB_DIR"));
+-        self.keycloak.apply_env("KEYCLOAK", &env);
+-        self.vault.apply_env("VAULT", &env);
+-        self.zulip.apply_env("ZULIP", &env);
+-        Ok(())
++        Ok(()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl Service {
+     fn apply_env(&mut self, name: &str, env: &impl Fn(&str) -> Option<String>) {
+         set(&mut self.url, env(&format!("OMZ_{name}_URL")));
+         set(&mut self.admin_user, env(&format!("OMZ_{name}_ADMIN_USER")));
+         set_secret(
