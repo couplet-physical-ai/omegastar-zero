@@ -222,6 +222,22 @@ pub struct GroupSummary {
     pub lead_id: Option<Uuid>,
 }
 
+/// Every team or department in one page: `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct GroupPage {
+    pub items: Vec<GroupSummary>,
+    pub next_cursor: Option<String>,
+}
+
+impl GroupPage {
+    pub(crate) fn all(items: Vec<GroupSummary>) -> Self {
+        Self {
+            items,
+            next_cursor: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TeamMembers {
     pub team_id: Uuid,

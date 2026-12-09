@@ -70,6 +70,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `people.get` | GET | `/api/v1/people/{id}` | Get a person by identity id |
 | `people.list` | GET | `/api/v1/people` | List people with search, filters, and keyset paging |
 | `people.org_chart` | GET | `/api/v1/people/org-chart` | Get the active people tree from manager links |
+| `people.photo_delete` | DELETE | `/api/v1/people/{id}/photo` | Remove a person's photo so initials show again |
 | `people.photo_get` | GET | `/api/v1/people/{id}/photo` | Get a stored photo or generated initials |
 | `people.photo_upload` | POST | `/api/v1/people/{id}/photo` | Upload a PNG, JPEG, or WebP photo |
 | `people.team_member_add` | PUT | `/api/v1/people/teams/{team_id}/members/{person_id}` | Add a person to a team |

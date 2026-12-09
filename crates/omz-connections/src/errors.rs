@@ -62,3 +62,12 @@ pub(crate) fn proxy_failed(code: &'static str, status: StatusCode) -> Error {
         hint: "Check the upstream service and retry.",
     }
 }
+
+pub(crate) fn body_too_large() -> Error {
+    Error::Domain {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        code: "body_too_large",
+        message: "request body is larger than 32 MiB or could not be read".to_owned(),
+        hint: "Send a smaller body.",
+    }
+}

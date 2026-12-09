@@ -128,8 +128,8 @@ pub(crate) async fn user_info(state: &AppState, id: Uuid) -> Result<UserInfo> {
     Ok(info)
 }
 
-/// Drops the cached roles and groups of `id` after they change.
-pub(crate) fn forget_user(id: Uuid) {
+/// Drops the cached user `id` (roles, groups, name, photo) after it changes, so `/api/me` shows the change at once.
+pub fn forget_user(id: Uuid) {
     USERS.remove(&id.to_string());
     GROUPS.remove(&id.to_string());
 }

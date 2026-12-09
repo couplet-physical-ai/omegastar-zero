@@ -240,6 +240,8 @@ person=$(omz e2e-admin people create --data "$(jq -n --arg n "$MEMBER_NAME" --ar
 expect "add a person with a department, a team and a manager" ".email == \"$MEMBER_EMAIL\" and .manager_id == \"$ADMIN_ID\" and .department_id == \"$DEPT_ID\" and (.team_ids | index(\"$TEAM_ID\") != null)" "$person"
 MEMBER_ID=$(jq -r '.id // empty' <<<"$person")
 expect "the directory finds the person" "[.items[] | select(.id == \"$MEMBER_ID\")] | length == 1" "$(omz e2e-admin people list --q "$RUN")"
+expect "teams come as a list page" '(.items | type) == "array" and has("next_cursor")' "$(omz e2e-admin api GET /api/v1/people/teams)"
+expect "departments come as a list page" "[.items[] | select(.id == \"$DEPT_ID\")] | length == 1" "$(omz e2e-admin api GET /api/v1/people/departments)"
 expect "the team lists the person" "[.members[] | select(.id == \"$MEMBER_ID\")] | length == 1" "$(omz e2e-admin api GET "/api/v1/people/teams/$TEAM_ID/members")"
 expect "the org chart puts the person under the admin" "[.. | objects | select(.person?.id? == \"$ADMIN_ID\") | .. | objects | select(.id? == \"$MEMBER_ID\")] | length >= 1" "$(omz e2e-admin api GET /api/v1/people/org-chart)"
 photo="$STATE/photo.png"
@@ -250,6 +252,11 @@ check "the member signs in with the CLI" env OMZ_PASSWORD="$MEMBER_PASSWORD" tim
 MEMBER_KEY=$(profile_value e2e-member api_key)
 MEMBER_SESSION=$(session_for "$MEMBER_EMAIL" "$MEMBER_PASSWORD")
 [[ -n "$MEMBER_KEY" && -n "$MEMBER_SESSION" ]] || die "member credentials"
+expect "the photo shows in the member's own account" ".photo_url == \"/api/v1/people/$MEMBER_ID/photo\"" "$(omz e2e-member api GET /api/me)"
+check "the member removes their photo" omz e2e-member api DELETE "/api/v1/people/$MEMBER_ID/photo"
+expect "without a photo the account has no photo_url" '.photo_url == null' "$(omz e2e-member api GET /api/me)"
+expect "the member uploads a photo of their own" '.version >= 3' "$(http "$MEMBER_KEY" POST "/api/v1/people/$MEMBER_ID/photo" -F "file=@$photo;type=image/png")"
+expect "the account has its photo again" '.photo_url != null' "$(omz e2e-member api GET /api/me)"
 expect "the member edits their own profile" '.pronouns == "they/them" and .location == "Remote"' \
   "$(omz e2e-member api PATCH "/api/v1/people/$MEMBER_ID" --data '{"pronouns": "they/them", "location": "Remote"}')"
 expect "the member may not edit someone else" 'tostring == "403"' "$(status_of "$MEMBER_KEY" PATCH "/api/v1/people/$ADMIN_ID" '{"title": "x"}')"
@@ -299,23 +306,18 @@ conn=$(omz e2e-admin api POST /api/v1/connections --data "$(jq -n --arg s "$SLUG
   '{name: "Echo service", slug: $s, description: "A public HTTP echo service.", base_url: $u, auth_kind: "header", auth_parameter: "X-Api-Key"}')")
 expect "add a connection with a header credential" ".slug == \"$SLUG\" and .auth_kind == \"header\"" "$conn"
 check "store the upstream secret" omz e2e-admin api PUT "/api/v1/connections/$SLUG/secret" --data "$(jq -n --arg s "$UPSTREAM_SECRET" '{secret: $s}')"
-expect "the member sees it in the catalogue without access" "[(.items? // .)[] | select(.slug == \"$SLUG\" and .my_access == null)] | length == 1" "$(omz e2e-member api GET /api/v1/connections)"
+expect "the member sees it in the catalogue without access" "[.items[] | select(.slug == \"$SLUG\" and .my_access == null)] | length == 1" "$(omz e2e-member api GET /api/v1/connections)"
 expect "without a grant the proxy refuses" 'tostring == "403"' "$(status_of "$MEMBER_KEY" GET "/api/v1/connections/$SLUG/proxy/headers")"
 request=$(omz e2e-member api POST /api/v1/connections/requests --data "$(jq -n --arg s "$SLUG" '{connection_slug: $s, level: "read", reason: "Testing webhooks."}')")
 expect "the member asks for access" '.status == "pending"' "$request"
 REQUEST_ID=$(jq -r '.id // empty' <<<"$request")
-expect "the admin sees the request" "[(.items? // .)[] | select(.id == \"$REQUEST_ID\")] | length == 1" "$(omz e2e-admin api GET /api/v1/connections/requests)"
+expect "the admin sees the request" "[.items[] | select(.id == \"$REQUEST_ID\")] | length == 1" "$(omz e2e-admin api GET /api/v1/connections/requests)"
 expect "the admin approves it" '.status == "approved" or .level == "read"' "$(omz e2e-admin api POST "/api/v1/connections/requests/$REQUEST_ID/approve" --data '{}')"
-expect "the member has read access" "tostring | test(\"$SLUG\")" "$(omz e2e-member api GET /api/v1/connections/my-access)"
+expect "the member has read access" "[.items[] | select(.connection_slug == \"$SLUG\" and .level == \"read\")] | length == 1" "$(omz e2e-member api GET /api/v1/connections/my-access)"
 echoed=$(http "$MEMBER_KEY" GET "/api/v1/connections/$SLUG/proxy/headers?e2e=$RUN")
-if jq -e '.error.code == "upstream_error"' >/dev/null 2>&1 <<<"$echoed"; then
-  echo "  note  $UPSTREAM did not answer; trying once more"
-  sleep 3
-  echoed=$(http "$MEMBER_KEY" GET "/api/v1/connections/$SLUG/proxy/headers?e2e=$RUN")
-fi
 expect "a call through the proxy carries the upstream secret" "[.headers | to_entries[] | select((.key | ascii_downcase) == \"x-api-key\") | .value] == [\"$UPSTREAM_SECRET\"]" "$echoed"
 expect "the caller never sends the secret" '[.headers | to_entries[] | select((.key | ascii_downcase) == "authorization")] | length == 0' "$echoed"
-expect "the call log records the call" "[(.items? // .)[] | select(.connection_slug == \"$SLUG\" and .actor_id == \"$MEMBER_ID\")] | length >= 1" "$(omz e2e-admin api GET /api/v1/connections/call-log)"
+expect "the call log records the call" "[.items[] | select(.connection_slug == \"$SLUG\" and .actor_id == \"$MEMBER_ID\")] | length >= 1" "$(omz e2e-admin api GET /api/v1/connections/call-log)"
 
 # ---- passwords -------------------------------------------------------------------------------------------
 
@@ -360,9 +362,9 @@ PAGE_ID=$(jq -r '(.page // .).id // empty' <<<"$page")
 updated=$(omz e2e-admin api PUT "/api/v1/docs/pages/$PAGE_ID" --data "$(jq -n --arg r "$RUN" '{title: "Onboarding", format: "markdown", version: 1, content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general\n- Create an API key")}')")
 expect "edit the page" '.version == 2' "$(jq '.page // .' <<<"$updated")"
 expect "a stale edit is refused" 'tostring == "409"' "$(status_of "$ADMIN_KEY" PUT "/api/v1/docs/pages/$PAGE_ID" '{"title": "Onboarding", "format": "markdown", "version": 1, "content": "stale"}')"
-expect "the history keeps version 1" '[(.items? // .)[] | .version] | index(1) != null' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
+expect "the history keeps version 1" '[.items[] | .version] | index(1) != null' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
 check "comment on the page" omz e2e-member api POST "/api/v1/docs/pages/$PAGE_ID/comments" --data '{"body": "Can we add the on-call rota?"}'
-expect "search finds the page" "[(.items? // .)[] | select(.id == \"$PAGE_ID\")] | length == 1" "$(omz e2e-member docs search --q "$RUN")"
+expect "search finds the page" "[.items[] | select(.id == \"$PAGE_ID\")] | length == 1" "$(omz e2e-member docs search --q "$RUN")"
 expect "the member reads the page" "tostring | test(\"API key\")" "$(omz e2e-member api GET "/api/v1/docs/pages/$PAGE_ID")"
 
 # ---- builder: config APIs, layout, plugins ---------------------------------------------------------------
@@ -382,12 +384,12 @@ if [[ "$(status_of "$ADMIN_KEY" GET "/api/v1/platform/apis/$API")" == "404" ]]; 
 else
   ok "the $API API exists from an earlier run"
 fi
-expect "the API is listed" "[(.items? // .)[] | select(.slug == \"$API\")] | length == 1" "$(omz e2e-admin api GET /api/v1/platform/apis)"
+expect "the API is listed" "[.items[] | select(.slug == \"$API\")] | length == 1" "$(omz e2e-admin api GET /api/v1/platform/apis)"
 record=$(omz e2e-admin x "$API" create --data "$(jq -n --arg s "SN-$RUN-1" '{name: "Laptop 14", kind: "laptop", serial: $s, location: "Office", cost: 1899}')")
 expect "create a record with the CLI; the server numbers it" '.tag | test("^AST-[0-9]{4,}$")' "$record"
 RECORD_ID=$(jq -r '.id // empty' <<<"$record")
 expect "new records start in stock" '.status == "in_stock"' "$record"
-expect "list records" "[(.items? // .)[] | select(.id == \"$RECORD_ID\")] | length == 1" "$(omz e2e-admin x "$API" list --status in_stock --limit 200)"
+expect "list records" "[.items[] | select(.id == \"$RECORD_ID\")] | length == 1" "$(omz e2e-admin x "$API" list --status in_stock --limit 200)"
 expect "query records" '(.items? // .) | length == 1' "$(omz e2e-admin api POST /api/v1/x/$API/_query --data "$(jq -n --arg s "SN-$RUN-1" '{where: [{field: "serial", op: "eq", value: $s}]}')")"
 expect "a duplicate serial is refused" 'test("^4")' "$(status_of "$ADMIN_KEY" POST /api/v1/x/$API "$(jq -nc --arg s "SN-$RUN-1" '{name: "Copy", kind: "laptop", serial: $s}')" | jq -Rs .)"
 expect "move it to in use" '.status == "in_use"' "$(omz e2e-admin api PATCH "/api/v1/x/$API/$RECORD_ID" --data '{"status": "in_use"}')"

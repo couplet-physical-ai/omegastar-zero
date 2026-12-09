@@ -17,6 +17,7 @@ import {
   type Column,
   type Tab,
 } from "../../ui";
+import { GroupPicker, PeoplePicker, PersonChip, shortId, type GroupRef } from "./people";
 import { initialRequestDialogState, requestDialogReducer, type AccessLevel } from "./state";
 import "./connections.css";
 
@@ -34,6 +35,11 @@ interface Connection {
   auth_parameter: string | null;
   secret_set: boolean;
   my_access: AccessLevel | null;
+}
+
+interface Items<T> {
+  items: T[];
+  next_cursor: string | null;
 }
 
 interface Catalogue {
@@ -82,8 +88,8 @@ interface ConnectionForm {
   auth_kind: AuthKind;
   auth_parameter: string;
   secret: string;
-  people: string;
-  groups: string;
+  people: string[];
+  groups: string[];
 }
 
 const blankConnection: ConnectionForm = {
@@ -94,8 +100,8 @@ const blankConnection: ConnectionForm = {
   auth_kind: "bearer",
   auth_parameter: "",
   secret: "",
-  people: "",
-  groups: "",
+  people: [],
+  groups: [],
 };
 
 const root = "/api/v1/connections";
@@ -117,6 +123,7 @@ export default function ConnectionsPage() {
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [calls, setCalls] = useState<CallRow[]>([]);
+  const [groups, setGroups] = useState<GroupRef[]>([]);
   const [section, setSection] = useState<Section>("catalogue");
   const [requestDialog, dispatchRequest] = useReducer(requestDialogReducer, initialRequestDialogState);
   const [editing, setEditing] = useState<string | null>(null);
@@ -139,15 +146,18 @@ export default function ConnectionsPage() {
   const refresh = useCallback(async () => {
     try {
       const next = await api.get<Catalogue>(root);
-      const [nextRequests, nextGrants, nextCalls] = await Promise.all([
-        api.get<RequestRow[]>(`${root}/requests`, { status: "pending" }),
-        api.get<GrantRow[]>(`${root}/grants`),
-        next.can_admin ? api.get<CallRow[]>(`${root}/call-log`) : Promise.resolve([]),
+      const none: Items<never> = { items: [], next_cursor: null };
+      const [nextRequests, nextGrants, nextCalls, nextGroups] = await Promise.all([
+        api.get<Items<RequestRow>>(`${root}/requests`, { status: "pending" }),
+        api.get<Items<GrantRow>>(`${root}/grants`),
+        next.can_admin ? api.get<Items<CallRow>>(`${root}/call-log`) : Promise.resolve(none),
+        next.can_admin ? api.get<Items<GroupRef>>("/api/v1/access/groups").catch(() => none) : Promise.resolve(none),
       ]);
       setCatalogue(next);
-      setRequests(nextRequests);
-      setGrants(nextGrants);
-      setCalls(nextCalls);
+      setRequests(nextRequests.items);
+      setGrants(nextGrants.items);
+      setCalls(nextCalls.items);
+      setGroups(nextGroups.items);
       setNotice(null);
     } catch (failure) {
       reportError(failure);
@@ -192,9 +202,9 @@ export default function ConnectionsPage() {
 
   async function openEdit(connection: Connection) {
     try {
-      const approvers = await api.get<{ target_kind: TargetKind; target_id: string }[]>(
+      const approvers = (await api.get<Items<{ target_kind: TargetKind; target_id: string }>>(
         `${root}/${encodeURIComponent(connection.slug)}/approvers`,
-      );
+      )).items;
       setEditing(connection.slug);
       setForm({
         name: connection.name,
@@ -204,8 +214,8 @@ export default function ConnectionsPage() {
         auth_kind: connection.auth_kind,
         auth_parameter: connection.auth_parameter ?? "",
         secret: "",
-        people: approvers.filter((item) => item.target_kind === "person").map((item) => item.target_id).join(", "),
-        groups: approvers.filter((item) => item.target_kind === "group").map((item) => item.target_id).join(", "),
+        people: approvers.filter((item) => item.target_kind === "person").map((item) => item.target_id),
+        groups: approvers.filter((item) => item.target_kind === "group").map((item) => item.target_id),
       });
       setFormOpen(true);
     } catch (failure) {
@@ -232,10 +242,7 @@ export default function ConnectionsPage() {
       if (form.secret.trim()) {
         await api.put(`${path}/secret`, { secret: form.secret });
       }
-      await api.put(`${path}/approvers`, {
-        people: parseIds(form.people),
-        groups: parseIds(form.groups),
-      });
+      await api.put(`${path}/approvers`, { people: form.people, groups: form.groups });
       setFormOpen(false);
       toast({ message: editing ? "Connection updated" : "Connection created", tone: "ok" });
       await refresh();
@@ -335,7 +342,7 @@ export default function ConnectionsPage() {
         ) : section === "approvals" ? (
           <RequestsView requests={requests} onDecide={(row, decision) => void decide(row, decision)} />
         ) : section === "grants" ? (
-          <GrantsView grants={grants} onRevoke={(grant) => void revoke(grant)} />
+          <GrantsView grants={grants} groups={groups} onRevoke={(grant) => void revoke(grant)} />
         ) : (
           <CallsView calls={calls} />
         )}
@@ -462,12 +469,13 @@ export default function ConnectionsPage() {
             <Field label="Description">
               {(id) => <Textarea id={id} name="description" rows={3} value={form.description} onChange={(event) => patchForm({ description: event.target.value })} />}
             </Field>
-            <Field label="Approver person IDs" hint="Comma-separated user UUIDs.">
-              {(id) => <Input id={id} name="approver_people" value={form.people} onChange={(event) => patchForm({ people: event.target.value })} />}
+            <Field label="Approvers" hint="People who may approve access requests. Admins always may.">
+              {(id) => <PeoplePicker id={id} value={form.people} onChange={(people) => patchForm({ people })} />}
             </Field>
-            <Field label="Approver group IDs" hint="Comma-separated Keycloak group UUIDs.">
-              {(id) => <Input id={id} name="approver_groups" value={form.groups} onChange={(event) => patchForm({ groups: event.target.value })} />}
-            </Field>
+            <fieldset className="connections-choice-fieldset">
+              <legend>Approver groups</legend>
+              <GroupPicker groups={groups} value={form.groups} onChange={(chosen) => patchForm({ groups: chosen })} />
+            </fieldset>
           </form>
         </Dialog>
       ) : null}
@@ -553,7 +561,7 @@ function RequestsView({ requests, onDecide }: { requests: RequestRow[]; onDecide
     { key: "service", header: "Service", render: (row) => row.connection_slug },
     { key: "level", header: "Level", render: (row) => row.level },
     { key: "reason", header: "Reason", render: (row) => row.reason },
-    { key: "requester", header: "Requester", render: (row) => <code>{row.requester}</code> },
+    { key: "requester", header: "Requester", render: (row) => <PersonChip id={row.requester} /> },
     { key: "state", header: "State", render: (row) => <RequestStatus state={row.status} /> },
     {
       key: "actions",
@@ -577,11 +585,21 @@ function RequestsView({ requests, onDecide }: { requests: RequestRow[]; onDecide
   );
 }
 
-function GrantsView({ grants, onRevoke }: { grants: GrantRow[]; onRevoke: (grant: GrantRow) => void }) {
+function GrantsView({ grants, groups, onRevoke }: { grants: GrantRow[]; groups: GroupRef[]; onRevoke: (grant: GrantRow) => void }) {
   const visible = grants.filter((grant) => !grant.revoked_at);
+  const groupName = (id: string) => {
+    const group = groups.find((item) => item.id === id);
+    return group ? group.path || group.name : shortId(id);
+  };
   const columns: Column<GrantRow>[] = [
     { key: "service", header: "Service", render: (row) => row.connection_slug },
-    { key: "target", header: "Granted to", render: (row) => <span>{row.target_kind}: <code>{row.target_id}</code></span> },
+    {
+      key: "target",
+      header: "Granted to",
+      render: (row) => row.target_kind === "person"
+        ? <PersonChip id={row.target_id} />
+        : <span title={row.target_id}>Group {groupName(row.target_id)}</span>,
+    },
     { key: "level", header: "Level", render: (row) => row.level },
     { key: "expiry", header: "Expires", render: (row) => row.expires_at ? formatDate(row.expires_at) : "Never" },
     { key: "state", header: "State", render: () => <StatusDot tone="ok" label="Active" /> },
@@ -601,7 +619,7 @@ function GrantsView({ grants, onRevoke }: { grants: GrantRow[]; onRevoke: (grant
 function CallsView({ calls }: { calls: CallRow[] }) {
   const columns: Column<CallRow>[] = [
     { key: "when", header: "When", render: (row) => formatDate(row.created_at) },
-    { key: "who", header: "Who", render: (row) => <code>{row.actor_id}</code> },
+    { key: "who", header: "Who", render: (row) => <PersonChip id={row.actor_id} /> },
     { key: "service", header: "Service", render: (row) => row.connection_slug },
     { key: "request", header: "Request", render: (row) => <code>{row.method} {row.path}</code> },
     { key: "status", header: "Status", render: (row) => <StatusDot tone={row.status >= 400 ? "error" : "ok"} label={row.status} /> },
@@ -635,10 +653,6 @@ function authLabel(connection: Connection): string {
     return `${connection.auth_kind}: ${connection.auth_parameter ?? ""}`;
   }
   return connection.auth_kind;
-}
-
-function parseIds(value: string): string[] {
-  return value.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 function formatDate(value: string): string {

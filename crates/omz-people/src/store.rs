@@ -193,6 +193,18 @@ pub(crate) async fn set_photo(
     Ok(version)
 }
 
+pub(crate) async fn clear_photo(conn: &mut PgConnection, id: Uuid) -> Result<i32> {
+    let version: i32 = sqlx::query_scalar(
+        "UPDATE omz.people SET photo = NULL, photo_content_type = NULL, \
+         photo_version = photo_version + 1, updated_at = now() WHERE id = $1 RETURNING photo_version",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(Error::NotFound { what: "person" })?;
+    Ok(version)
+}
+
 pub(crate) async fn reports(pool: &PgPool, manager_id: Uuid) -> Result<Vec<Person>> {
     let sql = AssertSqlSafe(format!(
         "SELECT {PROFILE_COLUMNS} FROM omz.people \

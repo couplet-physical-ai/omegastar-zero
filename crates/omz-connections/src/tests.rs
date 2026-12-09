@@ -1,7 +1,9 @@
 use std::env;
+use std::io;
 use std::str::FromStr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -17,10 +19,13 @@ use omz_core::{Actor, AppState, Config, Db};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
+use tokio::time::sleep;
 use tower::ServiceExt;
+use tracing::subscriber::set_default;
 use utoipa::openapi::OpenApi;
 use uuid::Uuid;
 
@@ -291,7 +296,13 @@ async fn request_list(state: &AppState, actor: Actor, status: &str) -> Value {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    json_response(response).await
+    page_items(json_response(response).await)
+}
+
+/// The `items` of a list response, which is never paged here.
+fn page_items(mut page: Value) -> Value {
+    assert_eq!(page["next_cursor"], Value::Null, "{page}");
+    page["items"].take()
 }
 
 async fn create_pending_request(state: &AppState, requester: Actor, slug: &str) -> String {
@@ -768,7 +779,9 @@ async fn assert_call_log(state: &AppState) {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json_response(response).await.as_array().unwrap().len(), 8);
+    let calls = page_items(json_response(response).await);
+    assert_eq!(calls.as_array().unwrap().len(), 8);
+    assert!(calls[0]["created_at"].as_str() >= calls[7]["created_at"].as_str());
 }
 
 async fn create_catalogue_summary(state: &AppState, admin: Actor) {
@@ -826,6 +839,8 @@ async fn set_and_list_approvers(state: &AppState, admin: Actor, approver_id: Uui
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
+    let set = page_items(json_response(response).await);
+    assert_eq!(set[0]["target_id"], approver_id.to_string());
     let response = send_empty(
         state,
         admin,
@@ -834,7 +849,9 @@ async fn set_and_list_approvers(state: &AppState, admin: Actor, approver_id: Uui
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json_response(response).await.as_array().unwrap().len(), 1);
+    let listed = page_items(json_response(response).await);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["target_kind"], "person");
 }
 
 async fn setup_admin_connection(state: &AppState, admin: Actor, approver_id: Uuid) {
@@ -854,7 +871,7 @@ async fn grant_list(state: &AppState, actor: Actor) -> Value {
     let status = response.status();
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-    serde_json::from_slice(&body).unwrap()
+    page_items(serde_json::from_slice(&body).unwrap())
 }
 
 async fn assert_grant_visibility(
@@ -914,7 +931,7 @@ async fn assert_read_only_access(state: &AppState, reader_id: Uuid) {
         "/api/v1/connections/my-access",
     )
     .await;
-    let access = json_response(access).await;
+    let access = page_items(json_response(access).await);
     assert_eq!(access.as_array().unwrap().len(), 1);
     assert_eq!(access[0]["level"], "read");
     let catalogue = send_empty(
@@ -939,7 +956,7 @@ async fn assert_effective_access(state: &AppState, member_id: Uuid) {
     )
     .await;
     assert_eq!(access.status(), StatusCode::OK);
-    let access = json_response(access).await;
+    let access = page_items(json_response(access).await);
     assert_eq!(access.as_array().unwrap().len(), 1);
     assert_eq!(access[0]["level"], "write");
     assert_catalogue_access(state, user(member_id, &["connections:read"])).await;
@@ -976,7 +993,13 @@ async fn revoke_test_grants(
         "/api/v1/connections/my-access",
     )
     .await;
-    assert_eq!(json_response(access).await.as_array().unwrap().len(), 0);
+    assert_eq!(
+        page_items(json_response(access).await)
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 async fn delete_test_connection(state: &AppState, admin: Actor) {
@@ -1498,6 +1521,181 @@ async fn connection_api_validates_metadata_urls_and_auth_parameters() {
     let admin = user(admin_id, &["admin"]);
     assert_invalid_connection_inputs(&state, admin.clone()).await;
     assert_valid_connection_boundaries(&state, admin).await;
+    drop(state);
+    temp.drop().await;
+}
+
+type Bodies = Arc<Mutex<Vec<Vec<u8>>>>;
+
+/// An upstream that answers the first request on each connection and closes the connection
+/// unanswered when a second request arrives on it, like a server whose keep-alive timeout ran out.
+async fn start_closing_upstream() -> (String, Bodies, Arc<AtomicUsize>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let bodies: Bodies = Arc::default();
+    let connections = Arc::new(AtomicUsize::new(0));
+    let (seen, opened) = (Arc::clone(&bodies), Arc::clone(&connections));
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            opened.fetch_add(1, Ordering::SeqCst);
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let body = read_request(&mut stream).await;
+                seen.lock().await.push(body);
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                    .await
+                    .unwrap();
+                read_request(&mut stream).await;
+            });
+        }
+    });
+    (format!("http://{address}"), bodies, connections, server)
+}
+
+/// Reads one HTTP/1.1 request and returns its body (empty when the peer closes first).
+async fn read_request(stream: &mut TcpStream) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        if let Some(end) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+            let length: usize = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .map_or(0, |value| value.trim().parse().unwrap());
+            if data.len() >= end + 4 + length {
+                return data[end + 4..end + 4 + length].to_vec();
+            }
+        }
+        let read = stream.read(&mut chunk).await.unwrap_or(0);
+        if read == 0 {
+            return Vec::new();
+        }
+        data.extend_from_slice(&chunk[..read]);
+    }
+}
+
+#[derive(Clone, Default)]
+struct LogCapture(Arc<StdMutex<Vec<u8>>>);
+
+impl io::Write for LogCapture {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let mut buffer = self
+            .0
+            .lock()
+            .map_err(|poisoned| io::Error::other(poisoned.to_string()))?;
+        buffer.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogCapture {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+#[tokio::test]
+async fn proxy_retries_once_on_a_kept_alive_connection_the_upstream_closed() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let logs = LogCapture::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = set_default(subscriber);
+    let (upstream_url, bodies, connections, server) = start_closing_upstream().await;
+    let state = attached(&temp.url).await;
+    let slug =
+        create_connection_with_auth(&state, &upstream_url, "closing", "query", Some("token")).await;
+    set_secret(&state, &slug, "query-secret-value").await;
+    let (person, group) = (Uuid::now_v7(), Uuid::now_v7());
+    grant_group_write(&state, &slug, group).await;
+    cache_groups_for_test(person, vec![group]).await;
+    let sent = ["first", "second", "third"];
+    for body in sent {
+        let response = send_json(
+            &state,
+            user(person, &["connections:read"]),
+            Method::POST,
+            &format!("/api/v1/connections/{slug}/proxy/v1/items"),
+            json!({"body": body}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK, "{body}");
+        assert_eq!(
+            to_bytes(response.into_body(), 64).await.unwrap().as_ref(),
+            b"ok"
+        );
+        sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(connections.load(Ordering::SeqCst), 3);
+    let expected: Vec<Vec<u8>> = sent
+        .iter()
+        .map(|body| serde_json::to_vec(&json!({"body": body})).unwrap())
+        .collect();
+    assert_eq!(*bodies.lock().await, expected);
+    let logged = logs.text();
+    assert_eq!(logged.matches("retrying once").count(), 2, "{logged}");
+    assert!(logged.contains("connection=closing"), "{logged}");
+    assert!(logged.contains("method=POST"), "{logged}");
+    assert!(logged.contains("error sending request"), "{logged}");
+    assert!(!logged.contains("query-secret-value"), "{logged}");
+    server.abort();
+    drop(state);
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn proxy_reports_a_second_failure_as_a_bad_gateway_and_logs_its_cause() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let logs = LogCapture::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = set_default(subscriber);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let state = attached(&temp.url).await;
+    let slug = create_connection(&state, &format!("http://{address}"), "none").await;
+    let person = Uuid::now_v7();
+    grant_person_read(&state, &slug, person).await;
+    cache_groups_for_test(person, Vec::new()).await;
+    let response = proxy_get(&state, user(person, &["connections:read"]), &slug).await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        json_response(response).await["error"]["code"],
+        "upstream_error"
+    );
+    let logged = logs.text();
+    assert_eq!(logged.matches("retrying once").count(), 1, "{logged}");
+    assert_eq!(
+        logged.matches("upstream request failed").count(),
+        1,
+        "{logged}"
+    );
+    assert!(logged.to_ascii_lowercase().contains("refused"), "{logged}");
+    let status: i32 =
+        sqlx::query_scalar("SELECT status FROM omz.connections_calls WHERE connection_slug = $1")
+            .bind(&slug)
+            .fetch_one(state.db().unwrap().pool())
+            .await
+            .unwrap();
+    assert_eq!(status, 502);
     drop(state);
     temp.drop().await;
 }

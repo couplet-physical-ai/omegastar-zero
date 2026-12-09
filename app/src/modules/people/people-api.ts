@@ -41,8 +41,8 @@ export const peopleApi = {
   get(id: string): Promise<Person> {
     return api.get<Person>(personPath(id));
   },
-  reports(id: string): Promise<Person[]> {
-    return api.get<Person[]>(`${personPath(id)}/reports`);
+  async reports(id: string): Promise<Person[]> {
+    return (await api.get<Page<Person>>(`${personPath(id)}/reports`)).items;
   },
   currentPersonId(): Promise<{ id: string; roles?: string[] }> {
     return api.get<{ id: string; roles?: string[] }>("/api/me");
@@ -59,17 +59,20 @@ export const peopleApi = {
   uploadPhoto(id: string, image: Blob): Promise<unknown> {
     return api.upload<unknown>(`${personPath(id)}/photo`, image, "file");
   },
+  deletePhoto(id: string): Promise<void> {
+    return api.del<void>(`${personPath(id)}/photo`);
+  },
   photoUrl(id: string): string {
     return api.url(`${personPath(id)}/photo`);
   },
   orgChart(): Promise<OrgNode[]> {
     return api.get<OrgNode[]>(`${ROOT}/org-chart`);
   },
-  listTeams(): Promise<Team[]> {
-    return api.get<Team[]>(groupPath("teams"));
+  async listTeams(): Promise<Team[]> {
+    return (await api.get<Page<Team>>(groupPath("teams"))).items;
   },
-  listDepartments(): Promise<Department[]> {
-    return api.get<Department[]>(groupPath("departments"));
+  async listDepartments(): Promise<Department[]> {
+    return (await api.get<Page<Department>>(groupPath("departments"))).items;
   },
   createGroup(kind: "teams" | "departments", input: GroupWrite): Promise<Team | Department> {
     return api.post<Team | Department>(groupPath(kind), input);

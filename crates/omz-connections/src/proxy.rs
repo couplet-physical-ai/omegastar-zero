@@ -1,7 +1,8 @@
+use std::error::Error as StdError;
 use std::time::{Duration, Instant};
 
 use axum::Json;
-use axum::body::Body;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{OriginalUri, Path, Request, State};
 use axum::http::header::{
     ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, ORIGIN,
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use crate::access::{has_access, require_person};
 use crate::crypto::decrypt_secret;
-use crate::errors::{invalid_database_value, missing_secret, proxy_failed};
+use crate::errors::{body_too_large, invalid_database_value, missing_secret, proxy_failed};
 use crate::rows::ConnectionRow;
 use crate::types::{AccessLevel, AuthKind, ProxyCallInput};
 use crate::validation::invalid_path;
@@ -259,6 +260,9 @@ async fn proxy_upstream(call: UpstreamCall) -> Result<Response> {
     response_from_upstream(response)
 }
 
+/// Largest request body the proxy forwards. It is held in memory so a failed send can be replayed.
+const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
 async fn send_upstream(
     call: CallDetails<'_>,
     upstream_url: reqwest::Url,
@@ -266,16 +270,31 @@ async fn send_upstream(
     request: Request,
 ) -> Result<reqwest::Response> {
     let (parts, body) = request.into_parts();
-    match call
-        .state
-        .http()
-        .request(parts.method, upstream_url)
-        .headers(headers)
-        .timeout(Duration::from_secs(30))
-        .body(reqwest::Body::wrap_stream(body.into_data_stream()))
-        .send()
-        .await
-    {
+    let body = to_bytes(body, MAX_BODY_BYTES).await.map_err(|source| {
+        tracing::debug!(error = %error_chain(&source), "proxy request body was not read");
+        body_too_large()
+    })?;
+    let send = || {
+        send_once(
+            call.state,
+            &parts.method,
+            &upstream_url,
+            &headers,
+            body.clone(),
+        )
+    };
+    let result = match send().await {
+        Err(error) if retryable(&error) => {
+            warn_failure(
+                call,
+                error,
+                "upstream connection failed before a response, retrying once",
+            );
+            send().await
+        }
+        other => other,
+    };
+    match result {
         Ok(response) => Ok(response),
         Err(error) => {
             let (status, code) = if error.is_timeout() {
@@ -283,10 +302,60 @@ async fn send_upstream(
             } else {
                 (StatusCode::BAD_GATEWAY, "upstream_error")
             };
+            warn_failure(call, error, "upstream request failed");
             log_call(call, status.as_u16()).await?;
             Err(proxy_failed(code, status))
         }
     }
+}
+
+/// Logs a failed send with its whole cause chain. The URL is dropped: it can carry a query secret.
+fn warn_failure(call: CallDetails<'_>, error: reqwest::Error, message: &str) {
+    tracing::warn!(
+        connection = %call.connection.slug,
+        method = %call.method,
+        path = call.path,
+        error = %error_chain(&error.without_url()),
+        "{message}"
+    );
+}
+
+async fn send_once(
+    state: &AppState,
+    method: &Method,
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> reqwest::Result<reqwest::Response> {
+    state
+        .http()
+        .request(method.clone(), url.clone())
+        .headers(headers.clone())
+        .timeout(Duration::from_secs(30))
+        .body(body)
+        .send()
+        .await
+}
+
+/// A send that failed before any response arrived, such as on a pooled keep-alive
+/// connection the upstream had already closed. The buffered body makes it safe to send again.
+fn retryable(error: &reqwest::Error) -> bool {
+    !error.is_timeout() && (error.is_connect() || error.is_request())
+}
+
+/// The error and every source under it, as `outer: inner: root`.
+fn error_chain(error: &dyn StdError) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.ends_with(&cause_text) {
+            text.push_str(": ");
+            text.push_str(&cause_text);
+        }
+        source = cause.source();
+    }
+    text
 }
 
 fn response_from_upstream(response: reqwest::Response) -> Result<Response> {
@@ -496,4 +565,110 @@ async fn log_call(call: CallDetails<'_>, status: u16) -> Result<()> {
     }
     transaction.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as StdError;
+    use std::fmt;
+    use std::time::Duration;
+
+    use omz_core::crypto::install_crypto_provider;
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+    use tokio::time::sleep;
+
+    use super::{error_chain, retryable};
+
+    #[derive(Debug)]
+    struct Layer {
+        text: &'static str,
+        source: Option<Box<Layer>>,
+    }
+
+    impl fmt::Display for Layer {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(self.text)
+        }
+    }
+
+    impl StdError for Layer {
+        fn source(&self) -> Option<&(dyn StdError + 'static)> {
+            let source: &(dyn StdError + 'static) = self.source.as_deref()?;
+            Some(source)
+        }
+    }
+
+    fn layers(texts: &[&'static str]) -> Layer {
+        texts
+            .iter()
+            .rev()
+            .fold(None, |source, text| {
+                Some(Layer {
+                    text,
+                    source: source.map(Box::new),
+                })
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn error_chain_joins_every_source_once() {
+        assert_eq!(error_chain(&layers(&["outer"])), "outer");
+        assert_eq!(
+            error_chain(&layers(&["outer", "inner", "root"])),
+            "outer: inner: root"
+        );
+        assert_eq!(
+            error_chain(&layers(&["send: io", "io", "reset"])),
+            "send: io: reset"
+        );
+    }
+
+    async fn failure(url: &str, timeout: Duration) -> reqwest::Error {
+        reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap()
+            .get(url)
+            .send()
+            .await
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn only_failures_before_a_response_are_retried() {
+        install_crypto_provider();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed = listener.local_addr().unwrap();
+        drop(listener);
+        let refused = failure(&format!("http://{closed}/"), Duration::from_secs(5)).await;
+        assert!(retryable(&refused), "{refused:?}");
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let hang_up = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut chunk = [0_u8; 1024];
+            let _read = stream.read(&mut chunk).await.unwrap();
+            drop(stream);
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _read = stream.read(&mut chunk).await.unwrap();
+            sleep(Duration::from_secs(5)).await;
+        });
+        let closed_early = failure(&format!("http://{address}/"), Duration::from_secs(5)).await;
+        assert!(!closed_early.is_connect(), "{closed_early:?}");
+        assert!(retryable(&closed_early), "{closed_early:?}");
+        let timed_out = failure(&format!("http://{address}/"), Duration::from_millis(100)).await;
+        assert!(timed_out.is_timeout(), "{timed_out:?}");
+        assert!(!retryable(&timed_out), "{timed_out:?}");
+        hang_up.abort();
+
+        let invalid = reqwest::Client::new()
+            .get("http://")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(!retryable(&invalid), "{invalid:?}");
+    }
 }

@@ -19,9 +19,10 @@ use crate::errors::{
 use crate::proxy::{proxy_path, proxy_root, proxy_tool};
 use crate::rows::{CallRow, ConnectionRow, GrantRow, RequestRow};
 use crate::types::{
-    AccessGrant, AccessLevel, AccessRequest, ApprovalInput, Approver, ApproverSet, AuthKind,
-    CallEntry, ConnectionCatalog, ConnectionInput, ConnectionSummary, GrantInput, MyAccess,
-    RequestFilter, RequestInput, SecretInput, TargetKind,
+    AccessGrant, AccessLevel, AccessRequest, ApprovalInput, Approver, ApproverPage, ApproverSet,
+    AuthKind, CallEntry, CallPage, ConnectionCatalog, ConnectionInput, ConnectionSummary,
+    GrantInput, GrantPage, MyAccess, MyAccessPage, RequestFilter, RequestInput, RequestPage,
+    SecretInput, TargetKind,
 };
 use crate::validation::validate_connection;
 
@@ -300,13 +301,13 @@ pub(crate) async fn set_secret(
     tag = "connections",
     summary = "List people and groups allowed to approve requests",
     params(("slug" = String, Path, description = "Service slug")),
-    responses((status = 200, body = Vec<Approver>))
+    responses((status = 200, body = ApproverPage))
 )]
 pub(crate) async fn list_approvers(
     State(state): State<AppState>,
     actor: Actor,
     Path(slug): Path<String>,
-) -> Result<Json<Vec<Approver>>> {
+) -> Result<Json<ApproverPage>> {
     actor.require("connections:admin")?;
     let connection = find_connection(&state, &slug).await?;
     let rows: Vec<(String, Uuid)> = sqlx::query_as(
@@ -325,7 +326,10 @@ pub(crate) async fn list_approvers(
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(Json(approvers))
+    Ok(Json(ApproverPage {
+        items: approvers,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -336,14 +340,14 @@ pub(crate) async fn list_approvers(
     summary = "Replace the approvers for a service",
     params(("slug" = String, Path, description = "Service slug")),
     request_body = ApproverSet,
-    responses((status = 200, body = Vec<Approver>))
+    responses((status = 200, body = ApproverPage))
 )]
 pub(crate) async fn set_approvers(
     State(state): State<AppState>,
     actor: Actor,
     Path(slug): Path<String>,
     Json(set): Json<ApproverSet>,
-) -> Result<Json<Vec<Approver>>> {
+) -> Result<Json<ApproverPage>> {
     actor.require("connections:admin")?;
     let connection = find_connection(&state, &slug).await?;
     let mut transaction = state.db()?.pool().begin().await?;
@@ -379,7 +383,10 @@ pub(crate) async fn set_approvers(
             target_id,
         }))
         .collect();
-    Ok(Json(approvers))
+    Ok(Json(ApproverPage {
+        items: approvers,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -441,13 +448,13 @@ pub(crate) async fn create_request(
     tag = "connections",
     summary = "List requests visible to the caller",
     params(("status" = Option<String>, Query, description = "Optional request status")),
-    responses((status = 200, body = Vec<AccessRequest>))
+    responses((status = 200, body = RequestPage))
 )]
 pub(crate) async fn list_requests(
     State(state): State<AppState>,
     actor: Actor,
     Query(filter): Query<RequestFilter>,
-) -> Result<Json<Vec<AccessRequest>>> {
+) -> Result<Json<RequestPage>> {
     actor.require("connections:read")?;
     if filter
         .status
@@ -478,7 +485,10 @@ pub(crate) async fn list_requests(
             visible.push(request_data(row, visibility)?);
         }
     }
-    Ok(Json(visible))
+    Ok(Json(RequestPage {
+        items: visible,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -615,13 +625,13 @@ pub(crate) struct GrantFilter {
     tag = "connections",
     summary = "List grants visible to the caller",
     params(("connection_slug" = Option<String>, Query, description = "Filter by service slug")),
-    responses((status = 200, body = Vec<AccessGrant>))
+    responses((status = 200, body = GrantPage))
 )]
 pub(crate) async fn list_grants(
     State(state): State<AppState>,
     actor: Actor,
     Query(filter): Query<GrantFilter>,
-) -> Result<Json<Vec<AccessGrant>>> {
+) -> Result<Json<GrantPage>> {
     actor.require("connections:read")?;
     let person = actor.person();
     let groups = match person {
@@ -655,7 +665,10 @@ pub(crate) async fn list_grants(
             )?);
         }
     }
-    Ok(Json(visible))
+    Ok(Json(GrantPage {
+        items: visible,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -758,12 +771,12 @@ pub(crate) async fn revoke_grant(
     operation_id = "connections.my_access",
     tag = "connections",
     summary = "List the caller's active service grants",
-    responses((status = 200, body = Vec<MyAccess>))
+    responses((status = 200, body = MyAccessPage))
 )]
 pub(crate) async fn my_access(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Vec<MyAccess>>> {
+) -> Result<Json<MyAccessPage>> {
     actor.require("connections:read")?;
     let person = require_person(&actor)?;
     let groups = group_ids(&state, person).await?;
@@ -801,7 +814,10 @@ pub(crate) async fn my_access(
             });
         }
     }
-    Ok(Json(access))
+    Ok(Json(MyAccessPage {
+        items: access,
+        next_cursor: None,
+    }))
 }
 
 #[derive(Debug, FromRow)]
@@ -819,12 +835,12 @@ struct MyAccessRow {
     operation_id = "connections.call_log",
     tag = "connections",
     summary = "Read recent proxy calls",
-    responses((status = 200, body = Vec<CallEntry>))
+    responses((status = 200, body = CallPage))
 )]
 pub(crate) async fn call_log(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Vec<CallEntry>>> {
+) -> Result<Json<CallPage>> {
     actor.require("connections:admin")?;
     let rows: Vec<CallRow> = sqlx::query_as(
         "SELECT actor_id, connection_slug, method, path, status, duration_ms, created_at \
@@ -853,7 +869,10 @@ pub(crate) async fn call_log(
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(Json(entries))
+    Ok(Json(CallPage {
+        items: entries,
+        next_cursor: None,
+    }))
 }
 
 async fn find_connection(state: &AppState, slug: &str) -> Result<ConnectionRow> {

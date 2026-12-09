@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::slice;
 
 use axum::Json;
@@ -19,8 +20,9 @@ use uuid::Uuid;
 
 use crate::groups;
 use crate::model::{
-    CreatePerson, DepartmentWrite, GroupMetadataUpdate, GroupSummary, ListParams, OrgNode, Person,
-    PersonPage, PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite, UpdatePerson,
+    CreatePerson, DepartmentWrite, GroupMetadataUpdate, GroupPage, GroupSummary, ListParams,
+    OrgNode, Person, PersonPage, PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite,
+    UpdatePerson,
 };
 use crate::org::build_org_chart;
 use crate::photo::{self, etag, initials_svg};
@@ -29,6 +31,8 @@ use crate::store::{self, GroupTable, ListFilters};
 use crate::validation::{create_request, validate_group_name, validate_update};
 
 const PERSON_PATH: &str = "/api/v1/people";
+/// The identity user attribute `/api/me` reads to give the person a `photo_url`.
+const PHOTO_ATTRIBUTE: &str = "photo_version";
 
 pub(crate) fn routes(state: AppState) -> Router {
     Router::new()
@@ -58,6 +62,7 @@ pub(crate) fn routes(state: AppState) -> Router {
             "/api/v1/people/{id}/photo",
             get(get_photo)
                 .post(upload_photo)
+                .delete(delete_photo)
                 .layer(DefaultBodyLimit::max(photo::MAX_PHOTO_BYTES)),
         )
         .route("/api/v1/people/{id}/reports", get(direct_reports))
@@ -77,13 +82,14 @@ impl ListParams {
 #[openapi(
     paths(
         list_people, get_person, create, update_person, deactivate, upload_photo, get_photo,
+        delete_photo,
         direct_reports, org_chart, departments, create_department, update_department,
         delete_department, teams, create_team, update_team, delete_team, team_members,
         add_team_member, remove_team_member
     ),
     components(schemas(
         CreatePerson, UpdatePerson, Person, PersonPage, OrgNode, DepartmentWrite,
-        GroupMetadataUpdate, TeamWrite, GroupSummary, TeamMembers, PhotoMetadata,
+        GroupMetadataUpdate, TeamWrite, GroupSummary, GroupPage, TeamMembers, PhotoMetadata,
         PhotoUploadForm
     )),
     tags((name = "people", description = "People directory, teams, departments, and reporting lines"))
@@ -356,14 +362,68 @@ async fn upload_photo(
     )
     .await?;
     tx.commit().await?;
-    if let Err(error) = omz_chat::set_avatar(&state, id, bytes, &content_type).await {
-        tracing::warn!(person_id = %id, error = ?error, "chat avatar update failed");
-    }
+    sync_photo_attribute(&state, id, Some(version)).await?;
+    update_chat_avatar(&state, id, bytes, &content_type).await;
     Ok(Json(PhotoMetadata {
         id,
         content_type,
         version,
     }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/people/{id}/photo",
+    operation_id = "people.photo_delete",
+    tag = "people",
+    summary = "Remove a person's photo so initials show again",
+    params(("id" = Uuid, Path, description = "Identity user id")),
+    responses((status = 204, description = "Photo removed"))
+)]
+async fn delete_photo(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    authorize_person_photo(&actor, id)?;
+    let mut tx = state.db()?.pool().begin().await?;
+    let version = store::clear_photo(&mut tx, id).await?;
+    audit::record(
+        &mut *tx,
+        &actor,
+        "people.photo_delete",
+        &format!("person:{id}"),
+        &json!({"version": version}),
+    )
+    .await?;
+    tx.commit().await?;
+    sync_photo_attribute(&state, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update_chat_avatar(state: &AppState, id: Uuid, bytes: Vec<u8>, content_type: &str) {
+    if let Err(error) = omz_chat::set_avatar(state, id, bytes, content_type).await {
+        tracing::warn!(person_id = %id, error = ?error, "chat avatar update failed");
+    }
+}
+
+/// Sets the identity attribute behind `/api/me`'s `photo_url` to the stored version, or removes it.
+async fn sync_photo_attribute(state: &AppState, id: Uuid, version: Option<i32>) -> Result<()> {
+    let values = version
+        .map(|version| vec![version.to_string()])
+        .unwrap_or_default();
+    Keycloak::new(state)
+        .await?
+        .update_user(
+            id,
+            &UserPatch {
+                attributes: Some(BTreeMap::from([(PHOTO_ATTRIBUTE.to_owned(), values)])),
+                ..UserPatch::default()
+            },
+        )
+        .await?;
+    omz_identity::forget_user(id);
+    Ok(())
 }
 
 #[utoipa::path(
@@ -398,18 +458,21 @@ async fn get_photo(
     tag = "people",
     summary = "List a person's direct reports",
     params(("id" = Uuid, Path, description = "Manager identity user id")),
-    responses((status = 200, description = "Direct reports", body = [Person]))
+    responses((status = 200, description = "Direct reports", body = PersonPage))
 )]
 async fn direct_reports(
     State(state): State<AppState>,
     actor: Actor,
     Path(id): Path<Uuid>,
-) -> Result<Json<Vec<Person>>> {
+) -> Result<Json<PersonPage>> {
     actor.require("people:read")?;
     store::find_person(state.db()?.pool(), id).await?;
     let mut people = store::reports(state.db()?.pool(), id).await?;
     groups::sync_team_ids(&state, &mut people).await?;
-    Ok(Json(people))
+    Ok(Json(PersonPage {
+        items: people,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -433,14 +496,13 @@ async fn org_chart(State(state): State<AppState>, actor: Actor) -> Result<Json<V
     operation_id = "people.departments_list",
     tag = "people",
     summary = "List departments from identity groups",
-    responses((status = 200, description = "Departments", body = [GroupSummary]))
+    responses((status = 200, description = "Departments", body = GroupPage))
 )]
-async fn departments(
-    State(state): State<AppState>,
-    actor: Actor,
-) -> Result<Json<Vec<GroupSummary>>> {
+async fn departments(State(state): State<AppState>, actor: Actor) -> Result<Json<GroupPage>> {
     actor.require("people:read")?;
-    Ok(Json(groups::groups(&state, GroupTable::Department).await?))
+    Ok(Json(GroupPage::all(
+        groups::groups(&state, GroupTable::Department).await?,
+    )))
 }
 
 #[utoipa::path(
@@ -551,11 +613,13 @@ async fn delete_department(
     operation_id = "people.teams_list",
     tag = "people",
     summary = "List teams from identity groups",
-    responses((status = 200, description = "Teams", body = [GroupSummary]))
+    responses((status = 200, description = "Teams", body = GroupPage))
 )]
-async fn teams(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<GroupSummary>>> {
+async fn teams(State(state): State<AppState>, actor: Actor) -> Result<Json<GroupPage>> {
     actor.require("people:read")?;
-    Ok(Json(groups::groups(&state, GroupTable::Team).await?))
+    Ok(Json(GroupPage::all(
+        groups::groups(&state, GroupTable::Team).await?,
+    )))
 }
 
 #[utoipa::path(

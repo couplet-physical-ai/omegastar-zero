@@ -249,7 +249,7 @@ mod tests {
             "firstName": "Morgan",
             "lastName": "South",
             "enabled": true,
-            "attributes": {},
+            "attributes": {"photo_version": ["1"], "title": ["Engineer"]},
         }))
     }
 
@@ -540,8 +540,9 @@ mod tests {
     ) {
         let path = format!("/api/v1/people/{manager_id}/reports");
         let reports = json_body(get(router, actor, &path).await).await;
+        assert_eq!(reports["next_cursor"], Value::Null);
         assert!(
-            reports
+            reports["items"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -557,6 +558,8 @@ mod tests {
 
     async fn check_group_categories(router: &Router, actor: &omz_core::Actor) {
         let teams = json_body(get(router, actor, "/api/v1/people/teams").await).await;
+        assert_eq!(teams["next_cursor"], Value::Null);
+        let teams = &teams["items"];
         assert_eq!(teams.as_array().unwrap().len(), 2);
         assert!(teams.as_array().unwrap().iter().any(|team| {
             team["id"] == TEST_TEAM_ID.to_string() && team["name"] == "Engineering"
@@ -569,6 +572,8 @@ mod tests {
                 .all(|team| team["id"] != TEST_DEPARTMENT_ID.to_string())
         );
         let departments = json_body(get(router, actor, "/api/v1/people/departments").await).await;
+        assert_eq!(departments["next_cursor"], Value::Null);
+        let departments = &departments["items"];
         assert_eq!(departments.as_array().unwrap().len(), 2);
         assert!(departments.as_array().unwrap().iter().any(|department| {
             department["id"] == TEST_DEPARTMENT_ID.to_string()
@@ -709,7 +714,7 @@ mod tests {
     }
 
     fn find_group_json(groups: &Value, id: Uuid) -> &Value {
-        groups
+        groups["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1058,7 +1063,36 @@ mod tests {
         let path = format!("/api/v1/people/{id}/photo");
         let response = post_photo(router, actor, &path, boundary, Body::from(payload)).await;
         assert_eq!(response.status(), StatusCode::OK);
-        json_body(response).await
+        let uploaded = json_body(response).await;
+        let (updated_id, keycloak_update) = LAST_USER_UPDATE.lock().unwrap().take().unwrap();
+        assert_eq!(updated_id, id);
+        assert_eq!(
+            keycloak_update["attributes"]["photo_version"],
+            json!([uploaded["version"].to_string()])
+        );
+        assert_eq!(keycloak_update["attributes"]["title"], json!(["Engineer"]));
+        uploaded
+    }
+
+    async fn delete_photo(state: &AppState, router: &Router, actor: &omz_core::Actor, id: Uuid) {
+        let path = format!("/api/v1/people/{id}/photo");
+        let response = send_json(router, actor, "DELETE", &path, json!({})).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let (updated_id, keycloak_update) = LAST_USER_UPDATE.lock().unwrap().take().unwrap();
+        assert_eq!(updated_id, id);
+        assert_eq!(
+            keycloak_update["attributes"],
+            json!({"title": ["Engineer"]})
+        );
+        let response = get(router, &admin_actor(), &path).await;
+        assert_eq!(response.headers()[CONTENT_TYPE], "image/svg+xml");
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.audit_log WHERE action = 'people.photo_delete'",
+        )
+        .fetch_one(state.db().unwrap().pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
     }
 
     async fn check_photo_denied_for_another_person(
@@ -1154,6 +1188,7 @@ mod tests {
         assert_ne!(stored_etag, initials_etag);
         check_cached_photo(&router, &actor, morgan_id, &stored_etag).await;
         check_photo_audit(&state).await;
+        delete_photo(&state, &router, &self_actor, morgan_id).await;
         check_self_profile_patch(&router, morgan_id).await;
         check_deactivation(&state, &router, &actor, morgan_id).await;
         drop(router);

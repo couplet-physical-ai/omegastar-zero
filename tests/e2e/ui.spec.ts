@@ -148,6 +148,9 @@ test("people: departments, teams, a new person, the org chart and your own profi
   if (await crop.count()) await crop.click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("she/her").first()).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".topbar__user img")).toBeVisible();
+  await shot(page, "header-avatar-photo");
   await page.goto("/people");
   await page.getByPlaceholder("Search by name, title, or email").fill(MEMBER.email);
   await expect(page.locator(".people-directory").getByText(MEMBER.name).filter({ visible: true }).first()).toBeVisible();
@@ -202,6 +205,10 @@ test("connections: add, request, approve, call through the proxy with an API key
   await a.getByLabel("Header name").fill("X-Api-Key");
   await a.getByLabel("Upstream secret").fill(`ui-secret-${RUN}`);
   await a.getByLabel("Description").fill("A public HTTP echo service.");
+  await a.getByLabel("Find an approver").fill(ADMIN.name.split(" ")[0] ?? ADMIN.name);
+  await a.getByRole("list", { name: "Matching people" }).getByRole("button", { name: new RegExp(ADMIN.name) }).first().click();
+  await expect(a.getByRole("list", { name: "Chosen approvers" })).toContainText(ADMIN.name);
+  await shot(a, "connections-approver-picker");
   await a.locator("form#connections-admin-form").evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(a.getByText(`Echo ${RUN}`).first()).toBeVisible();
 
@@ -213,9 +220,12 @@ test("connections: add, request, approve, call through the proxy with an API key
 
   await a.reload();
   await a.getByRole("tab", { name: /Requests/ }).click();
+  await expect(a.getByRole("row", { name: new RegExp(slug) })).toContainText(MEMBER.name);
+  await shot(a, "connections-requests-people");
   await a.getByRole("row", { name: new RegExp(slug) }).getByRole("button", { name: "Approve" }).click();
   await a.getByRole("tab", { name: "Grants" }).click();
-  await expect(a.getByText(slug).first()).toBeVisible();
+  await expect(a.getByRole("row", { name: new RegExp(slug) }).first()).toContainText(MEMBER.name);
+  await shot(a, "connections-grants-people");
 
   // Settings → API keys, as the member
   await m.goto("/settings/keys");
@@ -237,7 +247,7 @@ test("connections: add, request, approve, call through the proxy with an API key
 
   await a.goto("/connections");
   await a.getByRole("tab", { name: "Call log" }).click();
-  await expect(a.getByText(slug).first()).toBeVisible();
+  await expect(a.getByRole("row", { name: new RegExp(slug) }).first()).toContainText(MEMBER.name);
   await shot(a, "connections-call-log");
   await admin.context.close();
   await member.context.close();

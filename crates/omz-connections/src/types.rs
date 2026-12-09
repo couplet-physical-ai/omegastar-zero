@@ -187,3 +187,38 @@ pub(crate) struct CallEntry {
 pub(crate) struct RequestFilter {
     pub(crate) status: Option<String>,
 }
+
+/// Approvers of a service, in the list shape `{items, next_cursor}`; `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct ApproverPage {
+    pub(crate) items: Vec<Approver>,
+    pub(crate) next_cursor: Option<String>,
+}
+
+/// Visible access requests, newest first; `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct RequestPage {
+    pub(crate) items: Vec<AccessRequest>,
+    pub(crate) next_cursor: Option<String>,
+}
+
+/// Visible access grants, newest first; `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct GrantPage {
+    pub(crate) items: Vec<AccessGrant>,
+    pub(crate) next_cursor: Option<String>,
+}
+
+/// The caller's active access per service; `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct MyAccessPage {
+    pub(crate) items: Vec<MyAccess>,
+    pub(crate) next_cursor: Option<String>,
+}
+
+/// Recent proxy calls, newest first; `next_cursor` is always null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct CallPage {
+    pub(crate) items: Vec<CallEntry>,
+    pub(crate) next_cursor: Option<String>,
+}
