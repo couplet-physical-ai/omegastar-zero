@@ -1,0 +1,223 @@
+import { describe, expect, test } from "bun:test";
+
+import { DEMO_CODE, DEMO_FACTS, DEMO_TOKEN } from "../dev/demo";
+import { end, PULLED, stateAt, timeline } from "../dev/scenario";
+import { GridCanvas, wrap } from "../src/canvas";
+import { describe as describeError, normalize, SseParser } from "../src/client";
+import { overall, stalledOn, Tracker } from "../src/model";
+import { Tweens } from "../src/motion";
+import { balancedChunk, decodePairing, installUrl } from "../src/pairing";
+import { qrRows } from "../src/qr";
+import { summary } from "../src/summary";
+import { DARK } from "../src/theme";
+import { asSetupState } from "../src/types";
+import { draw } from "../src/view";
+import { barCells, duration, spinnerFrame } from "../src/widgets";
+
+const T0 = 1_700_000_000;
+
+function replay(at: number, kind: "success" | "failure" = "success"): Tracker {
+  const tracker = new Tracker();
+  tracker.setLink("live", "", T0);
+  for (let t = 0; t <= at; t += 0.25) tracker.ingest(stateAt(t, kind, DEMO_CODE), T0 + t);
+  return tracker;
+}
+
+function screen(at: number, cols: number, rows: number, kind: "success" | "failure" = "success"): GridCanvas {
+  const tracker = replay(at, kind);
+  const canvas = new GridCanvas(cols, rows);
+  draw(canvas, {
+    tracker,
+    facts: DEMO_FACTS,
+    pairing: decodePairing(DEMO_CODE),
+    code: DEMO_CODE,
+    theme: DARK,
+    tweens: new Tweens(),
+    ui: { copiedAt: null, codeAt: null },
+    now: T0 + at,
+    server: "https://127.0.0.1:7443",
+  });
+  return canvas;
+}
+
+describe("bars", () => {
+  test("fill to the nearest eighth of a cell", () => {
+    expect(barCells(4, 0).join("")).toBe("    ");
+    expect(barCells(4, 1).join("")).toBe("████");
+    expect(barCells(4, 0.5).join("")).toBe("██  ");
+    expect(barCells(4, 1 / 32).join("")).toBe("▏   ");
+    expect(barCells(4, 0.25 + 3 / 32).join("")).toBe("█▍  ");
+    expect(barCells(3, 7).join("")).toBe("███");
+    expect(barCells(3, -1).join("")).toBe("   ");
+  });
+  test("spinner and durations", () => {
+    expect(spinnerFrame(0)).toBe("⠋");
+    expect(spinnerFrame(1 / 12)).toBe("⠙");
+    expect(duration(42)).toBe("42s");
+    expect(duration(125)).toBe("2m 05s");
+    expect(duration(3725)).toBe("1h 02m");
+  });
+});
+
+describe("state", () => {
+  test("only well-formed states are accepted", () => {
+    expect(asSetupState({ steps: [], done: "no" })).toBeNull();
+    expect(asSetupState("x")).toBeNull();
+    const state = asSetupState({ phase: "images", steps: [{ id: "images", status: "running", progress: 250 }, { id: 3 }], needs: "nope", done: false });
+    expect(state?.steps).toEqual([{ id: "images", label: "images", status: "running", progress: 100, detail: "" }]);
+    expect(state?.needs).toBeNull();
+  });
+  test("overall progress weighs the long steps more", () => {
+    const steps = stateAt(0, "success", DEMO_CODE).steps.map((step) => ({ ...step, status: "pending" as const, progress: 0 }));
+    expect(overall(steps)).toBe(0);
+    const imagesDone = steps.map((step) => (step.id === "images" ? { ...step, status: "done" as const } : step));
+    expect(overall(imagesDone)).toBe(30);
+    expect(overall([])).toBe(0);
+  });
+});
+
+describe("tracker", () => {
+  test("follows each image download with bytes and speed", () => {
+    const tracker = replay(40);
+    expect(tracker.pulls.map((pull) => pull.name)).toEqual(["keycloak", "server", "docker-zulip"]);
+    expect(tracker.pulls.slice(0, 2).every((pull) => pull.done && pull.fetched === pull.total)).toBe(true);
+    const zulip = tracker.pulls[2];
+    expect(zulip?.done).toBe(false);
+    expect(zulip?.total).toBe(1184);
+    expect(zulip?.speed).toBeGreaterThan(5);
+    expect(zulip?.speed).toBeLessThan(50);
+    const { fetched, total } = tracker.downloads();
+    expect(fetched).toBeGreaterThan(452 + 96);
+    expect(total).toBeGreaterThan(1800);
+    expect(total).toBeLessThan(1950);
+  });
+  test("finished downloads are all marked done", () => {
+    const tracker = replay(PULLED + 1);
+    expect(tracker.pulls).toHaveLength(6);
+    expect(tracker.pulls.every((pull) => pull.done)).toBe(true);
+  });
+  test("logs one line per image and per step change, not per byte", () => {
+    const tracker = replay(40);
+    const texts = tracker.log.map((line) => line.text);
+    expect(texts).toContain("pulling keycloak · 452 MB");
+    expect(texts).toContain("pulling zulip · 1184 MB");
+    expect(texts).toContain("waiting for the PostgreSQL connection string");
+    expect(texts.filter((text) => text.startsWith("pulling keycloak"))).toHaveLength(1);
+  });
+  test("has an ETA only while work runs and nothing is asked", () => {
+    expect(replay(40).eta()).toBeNull();
+    const line = timeline();
+    const busy = replay(line.keycloak[0] + 15);
+    expect(busy.state?.needs).toBeNull();
+    expect(busy.eta()).toBeGreaterThan(0);
+    expect(replay(line.chat[1] + 2).eta()).toBeNull();
+  });
+  test("a failed service with nothing running stops setup", () => {
+    const failing = replay(end("failure") - 1, "failure");
+    expect(failing.state && stalledOn(failing.state)?.id).toBe("zulip");
+    const waiting = replay(5);
+    expect(waiting.state && stalledOn(waiting.state)).toBeNull();
+  });
+});
+
+describe("tweens", () => {
+  test("ease toward real values, stop there, and never animate backwards", () => {
+    const tweens = new Tweens();
+    tweens.target("a", 0.2);
+    expect(tweens.moving()).toBe(false);
+    tweens.target("a", 0.6);
+    expect(tweens.moving()).toBe(true);
+    tweens.step(0.1);
+    const mid = tweens.shown("a");
+    expect(mid).toBeGreaterThan(0.2);
+    expect(mid).toBeLessThan(0.6);
+    tweens.step(5);
+    expect(tweens.shown("a")).toBe(0.6);
+    expect(tweens.moving()).toBe(false);
+    tweens.target("a", 0.1);
+    expect(tweens.shown("a")).toBe(0.1);
+    expect(tweens.moving()).toBe(false);
+  });
+});
+
+describe("screen", () => {
+  test("80x24 shows the whole code, every step and the keys", () => {
+    const text = screen(40, 80, 24).toText();
+    const compact = text.replace(/[\s│]/g, "");
+    expect(compact).toContain(DEMO_CODE);
+    for (const label of ["Download service images", "Connect the database", "Start Keycloak", "3 more steps"]) expect(text).toContain(label);
+    expect(text).toMatch(/zulip .* \d+ \/ 1184 MB/);
+    expect(text).toContain("q quit");
+    expect(text).toContain("waiting for you");
+  });
+  test("wide screens show downloads, system facts and activity side by side", () => {
+    const text = screen(40, 140, 45).toText();
+    expect(text).toContain("zulip");
+    expect(text).toMatch(/\d+ \/ 1184 MB/);
+    expect(text).toContain("MB/s");
+    expect(text).toContain("SYSTEM");
+    expect(text).toContain("work-server");
+    expect(text).toContain("ACTIVITY");
+    expect(text).toContain(installUrl(decodePairing(DEMO_CODE)!));
+  });
+  test("the final screens say what next", () => {
+    const done = screen(end("success") + 1, 100, 30).toText();
+    expect(done).toContain("Omegastar Zero is ready");
+    expect(done).toContain("omzero status");
+    const failed = screen(end("failure"), 100, 30, "failure").toText();
+    expect(failed).toContain("Start Zulip failed");
+    expect(failed).toContain("again to retry");
+    expect(failed).toContain("omzero install");
+  });
+  test("every size fits without writing outside the grid", () => {
+    for (const [cols, rows] of [[60, 20], [80, 24], [100, 30], [120, 40], [140, 45], [200, 60]] as const) {
+      for (const at of [0, 40, 100, 130, end("success") + 1]) {
+        const canvas = screen(at, cols, rows);
+        expect(canvas.toText().split("\n")).toHaveLength(rows);
+      }
+    }
+  });
+});
+
+describe("client", () => {
+  test("SSE events are split on blank lines, across chunks", () => {
+    const events: string[] = [];
+    const parser = new SseParser((data) => events.push(data));
+    parser.push('data: {"a":');
+    parser.push("1}\n\n: keep-alive\n\ndata: x\r\ndata: y\r\n\r\nevent: other\n");
+    expect(events).toEqual(['{"a":1}', "x\ny"]);
+  });
+  test("fingerprints compare without colons or case", () => {
+    expect(normalize("AB:cd:01")).toBe("abcd01");
+    expect(describeError(Object.assign(new Error("x"), { code: "ECONNREFUSED" }))).toContain("refused");
+  });
+});
+
+describe("pairing", () => {
+  test("decodes the code and builds the install link", () => {
+    const pairing = decodePairing(`${DEMO_CODE.slice(0, 30)}\n  ${DEMO_CODE.slice(30)}`);
+    expect(pairing?.token).toBe(DEMO_TOKEN);
+    expect(pairing && installUrl(pairing)).toBe(`https://203.0.113.7:7443/install#t=${DEMO_TOKEN}`);
+    expect(installUrl({ hosts: ["2001:db8::1"], port: 7443, token: "t", fingerprint: "f" })).toBe("https://[2001:db8::1]:7443/install#t=t");
+    expect(decodePairing("OMZ1-!!!")).toBeNull();
+    expect(decodePairing("nope")).toBeNull();
+  });
+  test("wraps the code into even lines", () => {
+    const lines = balancedChunk("x".repeat(239), 84);
+    expect(lines.map((line) => line.length)).toEqual([80, 80, 79]);
+    expect(wrap("one two three", 7)).toEqual(["one two", "three"]);
+  });
+  test("QR rows are square and drawn with half blocks", () => {
+    const rows = qrRows("https://203.0.113.7:7443/install#t=abc");
+    expect(rows.length).toBeGreaterThan(10);
+    expect(new Set(rows.map((row) => row.length)).size).toBe(1);
+    expect(rows.join("")).toMatch(/^[█▀▄ ]+$/);
+  });
+  test("the summary left in the terminal keeps the code on one line", () => {
+    const state = stateAt(10, "success", DEMO_CODE);
+    const text = summary(state, DEMO_CODE, decodePairing(DEMO_CODE));
+    expect(text.split("\n")).toContain(DEMO_CODE);
+    expect(text).toContain("omzero install --watch");
+    expect(summary(stateAt(end("success") + 1, "success", DEMO_CODE), DEMO_CODE, decodePairing(DEMO_CODE))).toContain("ready");
+  });
+});

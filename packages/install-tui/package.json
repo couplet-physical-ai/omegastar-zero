@@ -1,0 +1,28 @@
+{
+  "name": "omzero-tui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The terminal screen omzero install shows on the server: setup progress and the pairing code",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build": "./build.sh",
+    "fake": "bun dev/fake-daemon.ts",
+    "frames": "bun dev/frames.ts"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.17",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
+    "@xterm/xterm": "^6.0.0",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2"
+  }
+}
