@@ -161,12 +161,25 @@ jobs:
       - run: npm test
       - run: |
           npm version "${REF_VERSION#v}" --no-git-tag-version --allow-same-version
-          npm pack
-          mv "omegastar-zero-${REF_VERSION#v}.tgz" omegastar-zero.tgz
+          mkdir -p ../../out
+          mv "$(npm pack | tail -n1)" ../../out/omegastar-zero.tgz
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Plugin SDK and module scaffolder
+        working-directory: packages
+        run: |
+          (cd sdk && bun install --frozen-lockfile && bun run build)
+          mv "$(cd sdk && npm pack | tail -n1 | sed 's#^#sdk/#')" ../out/omegastar-zero-sdk.tgz
+          mv "$(cd create-module && npm pack | tail -n1 | sed 's#^#create-module/#')" ../out/omegastar-zero-create-module.tgz
+          ls -l ../out
       - uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: packages/installer/omegastar-zero.tgz
+          path: out/
           if-no-files-found: error
 
   release:
@@ -203,7 +216,7 @@ jobs:
             esac
             tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
           done
-          cp artifacts/dmg/*.dmg artifacts/installer/omegastar-zero.tgz artifacts/web/omegastar-zero-web.tar.gz release/
+          cp artifacts/dmg/*.dmg artifacts/installer/*.tgz artifacts/web/omegastar-zero-web.tar.gz release/
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
           cat release/SHA256SUMS
