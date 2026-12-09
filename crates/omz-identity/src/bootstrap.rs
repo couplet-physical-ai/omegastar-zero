@@ -7,6 +7,7 @@ use omz_core::{AppState, Error, Result, settings};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::access::differences;
 use crate::auth::catalog_of;
 use crate::kc::{CLIENT_ID, Keycloak, SECRET_SETTING, realm_name};
 use crate::token::random_token;
@@ -18,7 +19,16 @@ pub(crate) const GOOGLE_SETTING: &str = "access.google";
 pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
 pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
 pub(crate) const CALLBACK_PATH: &str = "/api/auth/callback";
-const MEMBER_WRITES: [&str; 4] = ["chat", "connections", "docs", "vault"];
+const MEMBER_ROLES: [&str; 8] = [
+    "people:read",
+    "chat:read",
+    "chat:write",
+    "passwords:read",
+    "passwords:write",
+    "docs:read",
+    "docs:write",
+    "connections:read",
+];
 const GUEST_ROLES: [&str; 3] = ["people:read", "chat:read", "chat:write"];
 const GROUP_ROOTS: [&str; 2] = ["teams", "departments"];
 const ADMIN_SCOPE: &str = "kc-admin-api";
@@ -220,7 +230,7 @@ fn realm_rep(realm: &str, public: Option<&str>) -> Value {
 }
 
 /// Permission roles of every module (`admin` includes `write` includes `read`),
-/// then `admin` with every module's admin role, `member` and `guest`.
+/// then `admin` with every module's admin role, `member` and `guest` with their fixed sets.
 pub(crate) fn role_plan(ids: &[&str]) -> Vec<RolePlan> {
     let catalog = catalog_of(ids.iter().copied());
     let pick = |wanted: &dyn Fn(&str) -> bool| -> Vec<String> {
@@ -239,14 +249,9 @@ pub(crate) fn role_plan(ids: &[&str]) -> Vec<RolePlan> {
         })
         .map(|(name, composites)| RolePlan { name, composites })
         .collect();
-    let member_write = |p: &str| {
-        MEMBER_WRITES
-            .iter()
-            .any(|id| p.strip_suffix(":write") == Some(id))
-    };
     for (name, composites) in [
         ("admin", pick(&|p| p.ends_with(":admin"))),
-        ("member", pick(&|p| p.ends_with(":read") || member_write(p))),
+        ("member", pick(&|p| MEMBER_ROLES.contains(&p))),
         ("guest", pick(&|p| GUEST_ROLES.contains(&p))),
     ] {
         plan.push(RolePlan {
@@ -280,22 +285,59 @@ async fn ensure_roles(kc: &Keycloak, plan: &[RolePlan]) -> Result<()> {
             Some((name, json!({"id": rep.get("id"), "name": name})))
         })
         .collect();
+    for role in plan {
+        set_composites(kc, &role.name, &role.composites, &by_name, Extra::Remove).await?;
+    }
     let default_role = format!("default-roles-{}", kc.realm());
-    let defaults = [RolePlan {
-        name: default_role,
-        composites: vec!["member".to_owned()],
-    }];
-    for role in plan.iter().chain(&defaults) {
-        if role.composites.is_empty() {
-            continue;
-        }
-        let reps: Vec<&Value> = role
-            .composites
-            .iter()
-            .filter_map(|name| by_name.get(name.as_str()))
-            .collect();
-        let url = kc.url(&["roles", &role.name, "composites"])?;
-        kc.send(kc.request(Method::POST, url).json(&reps), "role")
+    set_composites(
+        kc,
+        &default_role,
+        &["member".to_owned()],
+        &by_name,
+        Extra::Keep,
+    )
+    .await
+}
+
+/// Whether composites outside the plan stay, as Keycloak's own ones in the default role do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extra {
+    Keep,
+    Remove,
+}
+
+async fn set_composites(
+    kc: &Keycloak,
+    role: &str,
+    wanted: &[String],
+    by_name: &HashMap<&str, Value>,
+    extra: Extra,
+) -> Result<()> {
+    let url = kc.url(&["roles", role, "composites"])?;
+    let current: Vec<Value> = kc.get_json(url.clone(), "role").await?;
+    let names: Vec<String> = current
+        .iter()
+        .filter_map(|rep| rep.get("name")?.as_str().map(str::to_owned))
+        .collect();
+    let (add, remove) = differences(&names, wanted);
+    let add: Vec<&Value> = add
+        .iter()
+        .filter_map(|name| by_name.get(name.as_str()))
+        .collect();
+    if !add.is_empty() {
+        kc.send(kc.request(Method::POST, url.clone()).json(&add), "role")
+            .await?;
+    }
+    let remove: Vec<&Value> = current
+        .iter()
+        .filter(|rep| {
+            rep.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| remove.iter().any(|r| r == n))
+        })
+        .collect();
+    if extra == Extra::Remove && !remove.is_empty() {
+        kc.send(kc.request(Method::DELETE, url).json(&remove), "role")
             .await?;
     }
     Ok(())
@@ -548,20 +590,46 @@ mod tests {
     }
 
     #[test]
-    fn members_write_only_to_collaboration_modules() {
-        let plan = role_plan(&["docs", "access", "vault"]);
-        let member = plan.iter().find(|role| role.name == "member").unwrap();
+    fn members_and_guests_get_fixed_sets_of_present_modules() {
+        let ids = [
+            "access",
+            "people",
+            "connections",
+            "passwords",
+            "chat",
+            "docs",
+            "platform",
+        ];
+        let plan = role_plan(&ids);
+        let composites = |name: &str| {
+            plan.iter()
+                .find(|role| role.name == name)
+                .unwrap()
+                .composites
+                .clone()
+        };
         assert_eq!(
-            member.composites,
+            composites("member"),
             [
+                "people:read",
+                "connections:read",
+                "passwords:read",
+                "passwords:write",
+                "chat:read",
+                "chat:write",
                 "docs:read",
-                "docs:write",
-                "access:read",
-                "vault:read",
-                "vault:write"
+                "docs:write"
             ]
         );
-        let guest = plan.iter().find(|role| role.name == "guest").unwrap();
+        assert_eq!(
+            composites("guest"),
+            ["people:read", "chat:read", "chat:write"]
+        );
+        assert_eq!(composites("admin").len(), ids.len());
+        let partial = role_plan(&["docs", "access"]);
+        let member = partial.iter().find(|role| role.name == "member").unwrap();
+        assert_eq!(member.composites, ["docs:read", "docs:write"]);
+        let guest = partial.iter().find(|role| role.name == "guest").unwrap();
         assert_eq!(guest.composites, Vec::<String>::new());
     }
 

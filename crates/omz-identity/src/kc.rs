@@ -783,6 +783,10 @@ mod tests {
             )
             .route("/kc/admin/realms/r/users/{id}", get(|| async { StatusCode::UNAUTHORIZED }))
             .route(
+                "/kc/admin/realms/r/{kind}/{id}/role-mappings/realm",
+                get(|| async { StatusCode::NOT_FOUND }),
+            )
+            .route(
                 "/kc/admin/realms/r/groups",
                 get(|| async {
                     Json(json!([
@@ -835,6 +839,20 @@ mod tests {
             2,
             "a refused token is fetched again"
         );
+    }
+
+    #[tokio::test]
+    async fn unknown_users_and_groups_are_named_in_not_found() {
+        let state = fake_keycloak(300, Arc::new(AtomicUsize::new(0))).await;
+        let kc = Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        assert!(matches!(
+            kc.user_roles(Uuid::nil()).await,
+            Err(Error::NotFound { what: "user" })
+        ));
+        assert!(matches!(
+            kc.group_roles(Uuid::nil()).await,
+            Err(Error::NotFound { what: "group" })
+        ));
     }
 
     #[tokio::test]

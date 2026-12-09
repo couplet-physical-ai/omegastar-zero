@@ -75,6 +75,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     bootstrap(&state).await.unwrap();
     let secret: String = settings::get(pool, SECRET_SETTING).await.unwrap().unwrap();
     set_public_url(&state, &format!("{PUBLIC}/")).await.unwrap();
+    add_stray_composite(&state).await;
     bootstrap(&state).await.unwrap();
     let again: Option<String> = settings::get(pool, SECRET_SETTING).await.unwrap();
     assert_eq!(
@@ -117,10 +118,20 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     db.drop().await;
 }
 
+/// A composite bootstrap does not plan, which the next bootstrap must remove.
+async fn add_stray_composite(state: &AppState) {
+    let kc = Keycloak::master(state, realm()).await.unwrap();
+    let reps = kc.role_reps(&["access:read".to_owned()]).await.unwrap();
+    let url = kc.url(&["roles", "member", "composites"]).unwrap();
+    kc.send(kc.request(Method::POST, url).json(&reps), "role")
+        .await
+        .unwrap();
+}
+
 async fn check_realm(kc: &Keycloak) {
-    let realm: Value = kc.get_json(kc.url(&[]).unwrap(), "realm").await.unwrap();
+    let rep: Value = kc.get_json(kc.url(&[]).unwrap(), "realm").await.unwrap();
     assert_eq!(
-        realm["attributes"]["frontendUrl"],
+        rep["attributes"]["frontendUrl"],
         json!(format!("{PUBLIC}/kc"))
     );
     let mut url = kc.url(&["roles"]).unwrap();
@@ -143,7 +154,27 @@ async fn check_realm(kc: &Keycloak) {
         .unwrap();
     let mut composites: Vec<&str> = member.iter().filter_map(|r| r["name"].as_str()).collect();
     composites.sort_unstable();
-    assert_eq!(composites, ["access:read", "people:read"]);
+    assert_eq!(composites, ["people:read"]);
+    let default_role = format!("default-roles-{}", realm());
+    let defaults: Vec<Value> = kc
+        .get_json(
+            kc.url(&["roles", &default_role, "composites"]).unwrap(),
+            "role",
+        )
+        .await
+        .unwrap();
+    let mut defaults: Vec<&str> = defaults.iter().filter_map(|r| r["name"].as_str()).collect();
+    defaults.sort_unstable();
+    assert_eq!(
+        defaults,
+        [
+            "manage-account",
+            "member",
+            "offline_access",
+            "uma_authorization",
+            "view-profile"
+        ]
+    );
 }
 
 async fn check_client_and_profile(kc: &Keycloak) {
@@ -267,10 +298,7 @@ async fn update_user(kc: &Keycloak, ada: Uuid) {
 async fn user_login(app: &Router, ada: Uuid) -> String {
     let (status, cookie, answer) = login(app, "ada@example.com", PASSWORD).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(
-        answer["user"]["roles"],
-        json!(["access:read", "member", "people:read"])
-    );
+    assert_eq!(answer["user"]["roles"], json!(["member", "people:read"]));
     assert_eq!(answer["user"]["name"], json!("Augusta Lovelace"));
     assert_eq!(answer["user"]["photo_url"], Value::Null);
     let cookie = cookie.unwrap();
@@ -280,7 +308,7 @@ async fn user_login(app: &Router, ada: Uuid) -> String {
     );
     let (status, _, me) = call(app, Method::GET, "/api/me", &[("cookie", &cookie)], None).await;
     assert_eq!((status, &me["id"]), (StatusCode::OK, &json!(ada)));
-    assert_eq!(me["permissions"], json!(["access:read", "people:read"]));
+    assert_eq!(me["permissions"], json!(["people:read"]));
     cookie
 }
 
@@ -342,7 +370,7 @@ async fn roles(app: &Router, admin: &str) {
     assert_eq!(status, StatusCode::OK, "{listed}");
     let member = find(&listed, "member").unwrap();
     assert_eq!(member["kind"], json!("builtin"));
-    assert_eq!(member["permissions"], json!(["access:read", "people:read"]));
+    assert_eq!(member["permissions"], json!(["people:read"]));
     assert_eq!(
         find(&listed, "people:write").unwrap()["permissions"],
         json!(["people:read", "people:write"])

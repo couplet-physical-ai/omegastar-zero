@@ -88,9 +88,9 @@ fn without_hop_by_hop(headers: &HeaderMap) -> HeaderMap {
         .collect()
 }
 
-/// The request headers for Keycloak: hop-by-hop headers and the server's own credentials dropped,
-/// `X-Forwarded-For` extended with the peer, `X-Forwarded-Host` set to the host the browser used
-/// (port included) and `X-Forwarded-Proto: https`.
+/// The request headers for Keycloak, without hop-by-hop headers and the server's own credentials.
+/// `X-Forwarded-For` gains the peer and `X-Forwarded-Proto` is `https`.
+/// `X-Forwarded-Host` is the host the browser used, port included.
 pub(crate) fn forward_headers(
     incoming: &HeaderMap,
     peer: Option<IpAddr>,
