@@ -54,8 +54,8 @@ export const DARK: Theme = {
   err: hex("#ee8579"),
   markFrom: hex("#c3c9d1"),
   markTo: hex("#6b93c6"),
-  shadeFrom: hex("#3a4049"),
-  shadeTo: hex("#2c3a4d"),
+  shadeFrom: hex("#4a525d"),
+  shadeTo: hex("#36496a"),
 };
 
 export const LIGHT: Theme = {

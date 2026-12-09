@@ -19,6 +19,7 @@ export interface Shot {
 const here = import.meta.dir;
 const xtermJs = readFileSync(join(here, "../node_modules/@xterm/xterm/lib/xterm.js"), "utf8");
 const xtermCss = readFileSync(join(here, "../node_modules/@xterm/xterm/css/xterm.css"), "utf8");
+const webglJs = readFileSync(join(here, "../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"), "utf8");
 
 function fontFaces(): { css: string; family: string } {
   const dir = process.env.SHOT_FONT_DIR;
@@ -35,33 +36,40 @@ const LIGHT = { background: "#f7f8fa", foreground: "#1c2026", cursor: "#f7f8fa",
 
 export async function renderPngs(shots: Shot[]): Promise<void> {
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM || undefined;
-  const browser = await chromium.launch({ executablePath, args: ["--font-render-hinting=none"] });
+  const browser = await chromium.launch({
+    executablePath,
+    args: ["--font-render-hinting=none", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  });
   try {
-    const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 2400, height: 1600 } });
+    const page = await browser.newPage({ deviceScaleFactor: 1, viewport: { width: 4800, height: 3200 } });
     const fonts = fontFaces();
     for (const shot of shots) {
       const theme = shot.light ? LIGHT : DARK;
       await page.setContent(
         `<!doctype html><html><head><style>${xtermCss}${fonts.css}
         html,body{margin:0;background:${theme.background};}
-        #wrap{display:inline-block;padding:22px 26px;background:${theme.background};}
+        #wrap{display:inline-block;padding:44px 52px;background:${theme.background};}
         .xterm-viewport{overflow:hidden !important;}
         </style></head><body><div id="wrap"><div id="term"></div></div></body></html>`,
       );
       await page.addScriptTag({ content: xtermJs });
+      await page.addScriptTag({ content: webglJs });
       await page.evaluate(async (family: string) => {
         await document.fonts.load(`16px ${family}`);
         await document.fonts.load(`bold 16px ${family}`);
       }, fonts.family);
       await page.evaluate(
         async ({ cols, rows, data, theme, family }) => {
-          const g = globalThis as unknown as { Terminal: new (options: object) => { open(el: Element): void; write(data: string, cb: () => void): void } };
+          const g = globalThis as unknown as {
+            Terminal: new (options: object) => { open(el: Element): void; write(data: string, cb: () => void): void; loadAddon(addon: unknown): void };
+            WebglAddon?: { WebglAddon: new () => unknown };
+          };
           const term = new g.Terminal({
             cols,
             rows,
             fontFamily: family,
-            fontSize: 15,
-            lineHeight: 1.12,
+            fontSize: 30,
+            lineHeight: 1.1,
             letterSpacing: 0,
             customGlyphs: true,
             allowTransparency: false,
@@ -73,6 +81,7 @@ export async function renderPngs(shots: Shot[]): Promise<void> {
           const el = document.getElementById("term");
           if (!el) throw new Error("no #term");
           term.open(el);
+          if (g.WebglAddon) term.loadAddon(new g.WebglAddon.WebglAddon());
           await new Promise<void>((resolve) => term.write(`${data}\x1b[?25l`, resolve));
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         },

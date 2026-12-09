@@ -91,23 +91,32 @@ function section(v: Ctx, x: number, y: number, w: number, title: string, right =
 
 /** Bars for running work: the accent gradient. Finished downloads settle into a quiet grey. */
 const accentBar = (theme: Theme) => ({ from: theme.accent, to: theme.accentHi, track: theme.track });
-const settledBar = (theme: Theme) => ({ from: mix(theme.track, theme.faint, 0.55), to: mix(theme.track, theme.dim, 0.6), track: theme.track });
+
+/** Where step bars start and end in a list `w` wide at `x`; download bars share the same column. */
+function barColumn(x: number, w: number): { labelW: number; barX: number; barEnd: number } {
+  const labelW = Math.min(26, w - 24);
+  const barX = x + 4 + labelW + 2;
+  return { labelW, barX, barEnd: x + w - 11 };
+}
 
 function pullLines(v: Ctx, pulls: Pull[], x: number, w: number): Line[] {
   const { theme, tweens } = v;
-  const nameW = Math.min(14, Math.max(...pulls.map((pull) => imageName(pull.name).length)) + 2);
-  const speedW = w >= 56 ? 11 : 0;
-  const bytesW = 14;
-  const barW = Math.max(4, w - nameW - bytesW - speedW - 2);
+  const { labelW, barX, barEnd } = barColumn(x, w);
+  const right = x + w;
   return pulls.map((pull) => ({
     prio: pull.done ? 5 : 1,
     draw: (y: number) => {
-      write(v.cv, x, y, imageName(pull.name), pull.done ? theme.faint : theme.fg, { max: nameW - 1 });
-      const fraction = pull.total > 0 ? tweens.shown(`pull:${pull.name}`, pull.fetched / pull.total) : 0;
-      drawBar(v.cv, x + nameW, y, barW, pull.done ? 1 : fraction, pull.done ? settledBar(theme) : accentBar(theme));
       const bytes = pull.done ? `${Math.round(pull.total)} MB` : `${Math.round(pull.fetched)} / ${Math.round(pull.total)} MB`;
-      writeRight(v.cv, x + nameW + barW + 2 + bytesW, y, bytes, pull.done ? theme.faint : theme.fg);
-      if (speedW > 0 && !pull.done && pull.speed !== null) writeRight(v.cv, x + w, y, `${pull.speed.toFixed(1)} MB/s`, theme.dim);
+      const bytesX = writeRight(v.cv, x + 4 + labelW, y, bytes, pull.done ? theme.faint : theme.fg);
+      write(v.cv, x + 6, y, imageName(pull.name), pull.done ? theme.faint : theme.dim, { max: Math.max(0, bytesX - x - 7) });
+      if (pull.done) {
+        hline(v.cv, barX, y, barEnd - barX, mix(theme.track, theme.faint, 0.7), "━");
+        writeRight(v.cv, right, y, "done", theme.faint);
+        return;
+      }
+      const fraction = pull.total > 0 ? tweens.shown(`pull:${pull.name}`, pull.fetched / pull.total) : 0;
+      drawBar(v.cv, barX, y, barEnd - barX, fraction, accentBar(theme));
+      if (pull.speed !== null) writeRight(v.cv, right, y, `${pull.speed.toFixed(1)} MB/s`, theme.dim);
     },
   }));
 }
@@ -125,7 +134,7 @@ function stepLines(v: Ctx, x: number, w: number): Line[] {
   const { theme, tweens } = v;
   const lines: Line[] = [];
   const waitingStep = state.needs ? NEED_STEP[state.needs] : null;
-  const labelW = Math.min(26, w - 24);
+  const { labelW, barX, barEnd } = barColumn(x, w);
   const right = x + w;
   for (const step of state.steps) {
     const waiting = step.id === waitingStep && step.status !== "running" && step.status !== "done";
@@ -142,9 +151,8 @@ function stepLines(v: Ctx, x: number, w: number): Line[] {
           return;
         }
         if (step.status === "running") {
-          const barX = x + 4 + labelW + 2;
-          const barW = right - barX - 6;
-          if (barW >= 6) drawBar(v.cv, barX, y, barW, tweens.shown(`step:${step.id}`, step.progress / 100), accentBar(theme));
+          const pulling = step.id === "images" && v.tracker.pulls.length > 0;
+          if (barEnd - barX >= 6 && !pulling) drawBar(v.cv, barX, y, barEnd - barX, tweens.shown(`step:${step.id}`, step.progress / 100), accentBar(theme));
           writeRight(v.cv, right, y, `${Math.round(step.progress)}%`, theme.accent, { attrs: BOLD });
           return;
         }
@@ -163,11 +171,11 @@ function stepLines(v: Ctx, x: number, w: number): Line[] {
     });
     const indent = x + 6;
     if (step.status === "running" && step.id === "images" && v.tracker.pulls.length > 0) {
-      lines.push(...pullLines(v, v.tracker.pulls, indent, w - 6));
+      lines.push(...pullLines(v, v.tracker.pulls, x, w));
       lines.push({ prio: 4, draw: (y) => write(v.cv, indent, y, downloadSummary(v), theme.dim, { max: w - 6 }) });
     } else if (step.status === "running" && step.detail) {
       lines.push({ prio: 1, draw: (y) => write(v.cv, indent, y, step.detail, theme.dim, { max: w - 6 }) });
-    } else if (step.status === "failed" && step.detail) {
+    } else if (step.status === "failed" && step.detail && stalledOn(state)?.id !== step.id) {
       wrap(step.detail, w - 6)
         .slice(0, 3)
         .forEach((text, index) => lines.push({ prio: index === 0 ? 0 : 2, draw: (y) => write(v.cv, indent, y, text, theme.fg) }));
@@ -264,8 +272,8 @@ interface BandRow {
   glyph?: [string, Rgb];
   /** A dim label before the text. */
   label?: string;
-  /** Text after the main text, in the accent or bold. */
-  tail?: { text: string; color: Rgb; attrs?: number };
+  /** More text after the main text, each part in its own colour. */
+  tail?: { text: string; color: Rgb; attrs?: number }[];
 }
 
 function band(v: Ctx, x: number, w: number, rows: BandRow[], title: string, hint: { text: string; color: Rgb } | null, pad: number): Band {
@@ -280,7 +288,7 @@ function band(v: Ctx, x: number, w: number, rows: BandRow[], title: string, hint
         if (row.glyph) col = write(v.cv, col, at, row.glyph[0], row.glyph[1], { attrs: BOLD }) + 2;
         if (row.label) col = write(v.cv, col, at, row.label, v.theme.dim);
         col = write(v.cv, col, at, row.text, row.color, { attrs: row.attrs ?? 0, max: end - col });
-        if (row.tail) write(v.cv, col, at, row.tail.text, row.tail.color, { attrs: row.tail.attrs ?? 0, max: end - col });
+        for (const part of row.tail ?? []) col = write(v.cv, col, at, part.text, part.color, { attrs: part.attrs ?? 0, max: end - col });
       });
     },
   };
@@ -337,12 +345,12 @@ function finalBand(v: Ctx, x: number, w: number): Band | null {
     const url = fromDomain ?? (v.pairing ? serverUrl(v.pairing.hosts[0] ?? "127.0.0.1", v.pairing.port) : "");
     const took = installedIn(tracker);
     const steps: BandRow[] = [{ text: "Open the Omegastar Zero app and sign in with the admin account you created.", color: theme.fg }];
-    if (url) steps.push({ text: "Or sign in from a browser at ", color: theme.fg, tail: { text: url, color: theme.accent } });
+    if (url) steps.push({ text: "Or sign in from a browser at ", color: theme.fg, tail: [{ text: url, color: theme.accent }] });
     steps.push({ text: "Invite people, connect services and turn on modules from the app.", color: theme.fg });
-    steps.push({ text: "Check on the server any time with ", color: theme.fg, tail: { text: "omzero status", color: theme.fg, attrs: BOLD } });
+    steps.push({ text: "Check on the server any time with ", color: theme.fg, tail: [{ text: "omzero status", color: theme.fg, attrs: BOLD }] });
     const rows: BandRow[] = [
       blank(theme),
-      { glyph: ["✓", theme.ok], text: "Omegastar Zero is ready", color: theme.fg, attrs: BOLD, tail: took !== null ? { text: `   installed in ${duration(took)}`, color: theme.dim } : undefined },
+      { glyph: ["✓", theme.ok], text: "Omegastar Zero is ready", color: theme.fg, attrs: BOLD, tail: took !== null ? [{ text: `   installed in ${duration(took)}`, color: theme.dim }] : undefined },
       blank(theme),
       ...steps.map((row, index) => ({ ...row, glyph: [String(index + 1), theme.faint] as [string, Rgb] })),
       blank(theme),
@@ -359,8 +367,8 @@ function finalBand(v: Ctx, x: number, w: number): Band | null {
       .slice(0, 6)
       .map((text) => ({ text, color: theme.fg })),
     blank(theme),
-    { text: "Run ", color: theme.dim, tail: { text: "omzero install", color: theme.fg, attrs: BOLD } },
-    { text: "again to retry. Logs: ", color: theme.dim, tail: { text: "journalctl -u omegastar-zero", color: theme.fg, attrs: BOLD } },
+    { text: "Run ", color: theme.dim, tail: [{ text: "omzero install", color: theme.fg, attrs: BOLD }, { text: " again to retry.", color: theme.dim }] },
+    { text: "Logs: ", color: theme.dim, tail: [{ text: "journalctl -u omegastar-zero", color: theme.fg, attrs: BOLD }] },
     blank(theme),
   ];
   return band(v, x, w, rows, "Setup stopped", { text: "q  exit", color: theme.faint }, pad);
@@ -416,11 +424,16 @@ function drawFooter(v: Ctx, x: number, w: number, h: number): void {
   const barX = x + label.length + 2;
   const barW = Math.max(4, w - label.length - 2 - 6 - infoW - 3);
   write(v.cv, x, y, label, theme.fg, { attrs: BOLD });
-  const colors = state?.done ? { from: theme.ok, to: mix(theme.ok, theme.fg, 0.3), track: theme.track } : accentBar(theme);
+  const stopped = state ? stalledOn(state) !== null : false;
+  const colors = state?.done
+    ? { from: mix(theme.ok, theme.track, 0.3), to: theme.ok, track: theme.track }
+    : stopped
+      ? { from: mix(theme.track, theme.faint, 0.6), to: mix(theme.track, theme.dim, 0.6), track: theme.track }
+      : accentBar(theme);
   drawBar(v.cv, barX, y, barW, tweens.shown("overall", pct / 100), colors);
   writeRight(v.cv, barX + barW + 6, y, `${Math.floor(pct)}%`, theme.fg, { attrs: BOLD });
   writeRight(v.cv, x + w, y, info.text, info.color);
-  const keys: [string, string][] = state?.done ? [["q", "exit"]] : [["q", "quit (setup keeps running)"]];
+  const keys: [string, string][] = state?.done ? [["q", "exit"]] : state && stalledOn(state) ? [["q", "quit"]] : [["q", "quit (setup keeps running)"]];
   if (v.code && !state?.done) keys.push(["c", "copy the pairing code"]);
   let col = x;
   for (const [key, text] of keys) {
@@ -452,26 +465,26 @@ function qrLines(v: Ctx, rows: string[], x: number): Line[] {
 }
 
 /** The right-hand column of the wide layout: the machine, a QR code of the browser link when there is room, the log. */
-function drawSide(v: Ctx, x: number, y: number, w: number, bottom: number): void {
+function drawSide(v: Ctx, x: number, y: number, w: number, bottom: number, gap: number): void {
   const state = v.tracker.state;
   let row = y;
   const facts = factLines(v, x, w);
   if (facts.length > 0) {
     section(v, x, row, w, "System");
-    const shown = fitLines(facts, Math.max(0, bottom - row - 8));
-    shown.forEach((line, index) => line.draw(row + 2 + index));
-    row += shown.length + 3;
+    const shown = fitLines(facts, Math.max(0, bottom - row - 6 - gap));
+    shown.forEach((line, index) => line.draw(row + 1 + gap + index));
+    row += shown.length + 2 + gap;
   }
   const link = v.pairing && state && !state.done && !stalledOn(state) ? installUrl(v.pairing) : null;
   const qr = link ? qrRows(link, v.theme.mode === "dark") : [];
-  if (qr.length > 0 && bottom - row - 2 >= qr.length + 6 && w >= (qr[0]?.length ?? w) + 2) {
+  if (qr.length > 0 && bottom - row - 1 - gap >= qr.length + 6 && w >= (qr[0]?.length ?? w) + 2) {
     section(v, x, row, w, "Scan to follow along");
-    qrLines(v, qr, x).forEach((line, index) => line.draw(row + 2 + index));
-    row += qr.length + 3;
+    qrLines(v, qr, x).forEach((line, index) => line.draw(row + 1 + gap + index));
+    row += qr.length + 2 + gap;
   }
-  if (bottom - row - 2 >= 2) {
+  if (bottom - row - 1 - gap >= 2) {
     section(v, x, row, w, "Activity");
-    activityLines(v, x, w, bottom - row - 2).forEach((line, index) => line.draw(row + 2 + index));
+    activityLines(v, x, w, bottom - row - 1 - gap).forEach((line, index) => line.draw(row + 1 + gap + index));
   }
 }
 
@@ -506,12 +519,12 @@ export function draw(canvas: Canvas, view: View): void {
   }
   if (wide) {
     const gutter = W >= 130 ? 6 : 4;
-    const leftW = Math.floor((w - gutter) * 0.6);
+    const leftW = Math.floor((w - gutter) * (W >= 130 ? 0.6 : 0.62));
     const done = state.steps.filter((step) => step.status === "done").length;
     const gap = bottom - y >= body + 4 ? 1 : 0;
     section(v, x, y, leftW, "Steps", `${done} of ${state.steps.length} done`);
     fitSteps(v, stepLines(v, x, leftW), bottom - y - 1 - gap, x).forEach((line, index) => line.draw(y + 1 + gap + index));
-    drawSide(v, x + leftW + gutter, y, w - leftW - gutter, bottom);
+    drawSide(v, x + leftW + gutter, y, w - leftW - gutter, bottom, gap);
     return;
   }
   const rows = bottom - y;

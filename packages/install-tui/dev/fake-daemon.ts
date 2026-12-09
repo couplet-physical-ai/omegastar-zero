@@ -1,7 +1,7 @@
 /**
  * A stand-in for the daemon's setup API over HTTPS with a self-signed certificate, replaying dev/scenario.ts.
  *   bun dev/fake-daemon.ts [--port 7443] [--kind success|failure] [--speed 1] [--dir .fake] [--web app/dist]
- *                          [--drop-at SECONDS]
+ *                          [--drop-at SECONDS] [--hosts a,b] [--code-port 7443]
  * Writes <dir>/fake.env with the OMZ_TUI_* variables for omzero-tui. Needs `openssl` for the certificate.
  */
 import { createHash, X509Certificate } from "node:crypto";
@@ -21,6 +21,7 @@ const { values } = parseArgs({
     web: { type: "string" },
     "drop-at": { type: "string" },
     hosts: { type: "string", default: "203.0.113.7,10.0.0.5" },
+    "code-port": { type: "string" },
   },
 });
 
@@ -42,7 +43,7 @@ const fingerprint = createHash("sha256").update(der).digest("hex");
 const port = Number(values.port);
 const kind = values.kind as Kind;
 const speed = Number(values.speed);
-const code = pairingCode((values.hosts ?? "").split(","), port, DEMO_TOKEN, fingerprint);
+const code = pairingCode((values.hosts ?? "").split(","), Number(values["code-port"] ?? port), DEMO_TOKEN, fingerprint);
 const start = Date.now();
 const dropAt = values["drop-at"] ? Number(values["drop-at"]) : null;
 const finish = end(kind);
