@@ -2,6 +2,9 @@
 all-features = true
 
 [advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained but has no vulnerability; sqlx, utoipa and tauri depend on it, so it cannot be dropped yet" },
+]
 
 [licenses]
 allow = [
