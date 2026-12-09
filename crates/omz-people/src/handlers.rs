@@ -876,3 +876,108 @@ fn invalid_header(source: &InvalidHeaderValue) -> Error {
         message: format!("invalid photo response header: {source}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::body::to_bytes;
+    use axum::http::header::{ETAG, IF_NONE_MATCH};
+    use axum::http::{HeaderMap, HeaderValue, StatusCode};
+    use chrono::NaiveDate;
+    use uuid::Uuid;
+
+    use super::{photo_response, split_name, update_fields, validate_description};
+    use crate::model::UpdatePerson;
+    use crate::photo::etag;
+
+    #[test]
+    fn split_name_preserves_everything_after_the_first_space() {
+        assert_eq!(
+            split_name("Ada Lovelace Byron"),
+            ("Ada".to_owned(), "Lovelace Byron".to_owned())
+        );
+        assert_eq!(split_name("Ada"), ("Ada".to_owned(), String::new()));
+    }
+
+    #[test]
+    fn update_field_names_report_each_supplied_property() {
+        let update = UpdatePerson {
+            name: Some("A".to_owned()),
+            title: Some("T".to_owned()),
+            department_id: Some(None),
+            manager_id: Some(Some(Uuid::now_v7())),
+            phone: Some("P".to_owned()),
+            location: Some("L".to_owned()),
+            timezone: Some("Z".to_owned()),
+            pronouns: Some("they".to_owned()),
+            bio: Some("B".to_owned()),
+            status_text: Some("S".to_owned()),
+            status_emoji: Some(":x:".to_owned()),
+            start_date: Some(NaiveDate::from_ymd_opt(2026, 1, 1).expect("valid date")),
+        };
+        assert_eq!(
+            update_fields(&update),
+            [
+                "name",
+                "title",
+                "department_id",
+                "manager_id",
+                "phone",
+                "location",
+                "timezone",
+                "pronouns",
+                "bio",
+                "status_text",
+                "status_emoji",
+                "start_date",
+            ]
+        );
+        assert_eq!(update_fields(&UpdatePerson::default()), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn descriptions_accept_the_limit_and_reject_longer_text() {
+        assert!(validate_description(&"d".repeat(2000)).is_ok());
+        assert!(matches!(
+            validate_description(&"d".repeat(2001)),
+            Err(omz_core::Error::BadRequest {
+                code: "invalid_description",
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn photo_response_handles_matching_wildcard_and_stale_etags() {
+        let id = Uuid::now_v7();
+        let entity_tag = etag(id, 3);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            IF_NONE_MATCH,
+            HeaderValue::from_str(&entity_tag).expect("valid ETag"),
+        );
+        let response = photo_response(id, 3, vec![1, 2, 3], "image/png", &headers)
+            .expect("valid response headers");
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(response.headers().get(ETAG).unwrap(), entity_tag.as_str());
+        assert!(
+            to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        headers.insert(IF_NONE_MATCH, HeaderValue::from_static("*"));
+        let response =
+            photo_response(id, 3, vec![1], "image/png", &headers).expect("wildcard ETag is valid");
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+
+        headers.insert(IF_NONE_MATCH, HeaderValue::from_static("stale"));
+        let response = photo_response(id, 3, vec![1, 2, 3], "image/png", &headers)
+            .expect("stale ETag is valid");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap(),
+            &[1, 2, 3][..]
+        );
+    }
+}

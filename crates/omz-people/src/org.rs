@@ -52,3 +52,74 @@ fn build_node(
         .collect();
     Some(OrgNode { person, reports })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::iter;
+
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    use super::build_org_chart;
+    use crate::model::Person;
+
+    fn person(id: Uuid, name: &str, manager_id: Option<Uuid>) -> Person {
+        Person {
+            id,
+            email: format!("{name}@example.org"),
+            name: name.to_owned(),
+            title: None,
+            department_id: None,
+            team_ids: Vec::new(),
+            manager_id,
+            phone: None,
+            location: None,
+            timezone: None,
+            pronouns: None,
+            bio: None,
+            status_text: None,
+            status_emoji: None,
+            start_date: None,
+            provisioning_status: "ready".to_owned(),
+            active: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn reports_are_nested_under_the_manager_even_when_the_report_id_sorts_first() {
+        let report_id = Uuid::from_u128(1);
+        let manager_id = Uuid::from_u128(2);
+        let chart = build_org_chart(vec![
+            person(report_id, "Report", Some(manager_id)),
+            person(manager_id, "Manager", None),
+        ]);
+        assert_eq!(chart.len(), 1);
+        assert_eq!(chart[0].person.id, manager_id);
+        assert_eq!(chart[0].reports.len(), 1);
+        assert_eq!(chart[0].reports[0].person.id, report_id);
+    }
+
+    #[test]
+    fn missing_managers_and_cycles_remain_visible() {
+        let missing_manager_id = Uuid::from_u128(10);
+        let first_id = Uuid::from_u128(11);
+        let second_id = Uuid::from_u128(12);
+        let chart = build_org_chart(vec![
+            person(first_id, "First", Some(second_id)),
+            person(second_id, "Second", Some(first_id)),
+            person(Uuid::from_u128(13), "Orphan", Some(missing_manager_id)),
+        ]);
+        let visible: Vec<Uuid> = chart
+            .iter()
+            .flat_map(|root| {
+                iter::once(root.person.id).chain(root.reports.iter().map(|report| report.person.id))
+            })
+            .collect();
+        assert_eq!(visible.len(), 3);
+        assert!(visible.contains(&first_id));
+        assert!(visible.contains(&second_id));
+        assert!(visible.contains(&Uuid::from_u128(13)));
+    }
+}

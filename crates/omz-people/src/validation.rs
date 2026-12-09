@@ -170,6 +170,55 @@ mod tests {
     }
 
     #[test]
+    fn create_and_update_enforce_text_and_email_boundaries() {
+        let max_email = format!("{}@a.b", "x".repeat(316));
+        assert!(validate_new_person(person(&"n".repeat(200), &max_email)).is_ok());
+
+        let too_long_email = format!("{}@a.b", "x".repeat(317));
+        let invalid_emails = [
+            too_long_email.as_str(),
+            "a b@example.org",
+            "a@@example.org",
+            "@example.org",
+            "a@",
+            "a@example",
+        ];
+        for email in invalid_emails {
+            assert!(matches!(
+                validate_new_person(person("A", email)),
+                Err(Error::BadRequest {
+                    code: "invalid_email",
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            validate_new_person(person(&"n".repeat(201), "a@example.org")),
+            Err(Error::BadRequest {
+                code: "invalid_name",
+                ..
+            })
+        ));
+        assert!(
+            validate_update(&UpdatePerson {
+                phone: Some("p".repeat(80)),
+                ..UpdatePerson::default()
+            })
+            .is_ok()
+        );
+        assert!(matches!(
+            validate_update(&UpdatePerson {
+                phone: Some("p".repeat(81)),
+                ..UpdatePerson::default()
+            }),
+            Err(Error::BadRequest {
+                code: "invalid_phone",
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn update_requires_a_field_and_limits_self_service_fields() {
         assert!(matches!(
             validate_update(&UpdatePerson::default()),
@@ -205,10 +254,21 @@ mod tests {
     #[test]
     fn group_names_cannot_escape_the_group_path() {
         assert!(validate_group_name("Research").is_ok());
+        assert!(validate_group_name(&"g".repeat(100)).is_ok());
+        assert!(matches!(
+            validate_group_name(&"g".repeat(101)),
+            Err(Error::BadRequest {
+                code: "invalid_group_name",
+                ..
+            })
+        ));
         for name in ["", " /teams/other", "a/b"] {
             assert!(matches!(
                 validate_group_name(name),
-                Err(Error::BadRequest { .. })
+                Err(Error::BadRequest {
+                    code: "invalid_group_name",
+                    ..
+                })
             ));
         }
     }

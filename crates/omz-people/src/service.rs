@@ -23,7 +23,8 @@ pub async fn create_person(state: &AppState, new: &NewPerson) -> Result<PersonRe
         email: new.email,
         name: new.name,
     };
-    if provision_services(state, &person, role).await {
+    let (chat_result, vault_result) = provision_services(state, &person, role).await;
+    if provisioning_failed(id, chat_result, vault_result) {
         let mut tx = state.db()?.pool().begin().await?;
         store::provisioning_status(&mut tx, id, "provisioning").await?;
         tx.commit().await?;
@@ -114,27 +115,24 @@ async fn provision_services(
     state: &AppState,
     person: &PersonRef,
     role: omz_chat::ChatRole,
-) -> bool {
-    let chat_failed = provision_chat(state, person, role).await;
-    let vault_failed = provision_vault(state, person).await;
+) -> (Result<()>, Result<()>) {
+    (
+        omz_chat::provision(state, person, role).await,
+        omz_vault::provision(state, person).await,
+    )
+}
+
+fn provisioning_failed(person_id: Uuid, chat_result: Result<()>, vault_result: Result<()>) -> bool {
+    let chat_failed = log_provisioning_result(person_id, "chat", chat_result);
+    let vault_failed = log_provisioning_result(person_id, "vault", vault_result);
     chat_failed || vault_failed
 }
 
-async fn provision_chat(state: &AppState, person: &PersonRef, role: omz_chat::ChatRole) -> bool {
-    match omz_chat::provision(state, person, role).await {
+fn log_provisioning_result(person_id: Uuid, service: &str, result: Result<()>) -> bool {
+    match result {
         Ok(()) => false,
         Err(error) => {
-            warn!(person_id = %person.id, error = ?error, "chat account provisioning failed");
-            true
-        }
-    }
-}
-
-async fn provision_vault(state: &AppState, person: &PersonRef) -> bool {
-    match omz_vault::provision(state, person).await {
-        Ok(()) => false,
-        Err(error) => {
-            warn!(person_id = %person.id, error = ?error, "password vault provisioning failed");
+            warn!(person_id = %person_id, service, error = ?error, "service account provisioning failed");
             true
         }
     }
@@ -148,7 +146,9 @@ pub async fn deactivate_person(state: &AppState, id: Uuid) -> Result<()> {
         .set_enabled(id, Enabled::No)
         .await?;
     deactivate_profile(state, id).await?;
-    deactivate_services(state, &person.reference()).await;
+    let (chat_result, vault_result) = deactivate_services(state, &person.reference()).await;
+    log_deactivation_result(id, "chat", chat_result);
+    log_deactivation_result(id, "vault", vault_result);
     Ok(())
 }
 
@@ -159,20 +159,20 @@ async fn deactivate_profile(state: &AppState, id: Uuid) -> Result<()> {
     Ok(())
 }
 
-async fn deactivate_services(state: &AppState, person: &PersonRef) {
-    deactivate_chat(state, person).await;
-    deactivate_vault(state, person).await;
+async fn deactivate_services(state: &AppState, person: &PersonRef) -> (Result<()>, Result<()>) {
+    (
+        omz_chat::deactivate(state, person).await,
+        omz_vault::deactivate(state, person).await,
+    )
 }
 
-async fn deactivate_chat(state: &AppState, person: &PersonRef) {
-    if let Err(error) = omz_chat::deactivate(state, person).await {
-        warn!(person_id = %person.id, error = ?error, "chat account deactivation failed");
-    }
-}
-
-async fn deactivate_vault(state: &AppState, person: &PersonRef) {
-    if let Err(error) = omz_vault::deactivate(state, person).await {
-        warn!(person_id = %person.id, error = ?error, "password vault deactivation failed");
+fn log_deactivation_result(person_id: Uuid, service: &str, result: Result<()>) -> bool {
+    match result {
+        Ok(()) => false,
+        Err(error) => {
+            warn!(person_id = %person_id, service, error = ?error, "service account deactivation failed");
+            true
+        }
     }
 }
 
@@ -192,5 +192,90 @@ fn chat_role(roles: &[String]) -> omz_chat::ChatRole {
         omz_chat::ChatRole::Guest
     } else {
         omz_chat::ChatRole::Member
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use omz_core::auth::setup_authenticator;
+    use omz_core::config::Config;
+    use omz_core::{AppState, Error, PersonRef};
+    use uuid::Uuid;
+
+    use super::{
+        chat_role, deactivate_services, log_deactivation_result, provision_services,
+        provisioning_failed, split_name,
+    };
+
+    fn test_person() -> PersonRef {
+        PersonRef {
+            id: Uuid::now_v7(),
+            email: "person@example.org".to_owned(),
+            name: "Test Person".to_owned(),
+        }
+    }
+
+    fn unconfigured_state() -> AppState {
+        AppState::new(Config::default(), Vec::new(), setup_authenticator).expect("test app state")
+    }
+
+    #[test]
+    fn split_name_uses_only_the_first_space() {
+        assert_eq!(
+            split_name("Ada Lovelace Byron"),
+            ("Ada".into(), "Lovelace Byron".into())
+        );
+        assert_eq!(split_name("Ada"), ("Ada".into(), String::new()));
+    }
+
+    #[test]
+    fn chat_role_uses_the_highest_matching_role() {
+        assert_eq!(chat_role(&[]), omz_chat::ChatRole::Member);
+        assert_eq!(chat_role(&["guest".to_owned()]), omz_chat::ChatRole::Guest);
+        assert_eq!(chat_role(&["admin".to_owned()]), omz_chat::ChatRole::Admin);
+        assert_eq!(chat_role(&["owner".to_owned()]), omz_chat::ChatRole::Owner);
+        assert_eq!(
+            chat_role(&["guest".to_owned(), "owner".to_owned()]),
+            omz_chat::ChatRole::Owner
+        );
+    }
+
+    #[tokio::test]
+    async fn provisioning_tracks_each_optional_service_failure() {
+        let state = unconfigured_state();
+        let person = test_person();
+        let (chat, vault) = provision_services(&state, &person, omz_chat::ChatRole::Member).await;
+        assert!(chat.is_err());
+        assert!(vault.is_err());
+        assert!(provisioning_failed(person.id, chat, vault));
+        assert!(!provisioning_failed(person.id, Ok(()), Ok(())));
+        assert!(provisioning_failed(
+            person.id,
+            Err(Error::BadRequest {
+                code: "chat_failed",
+                message: "chat failed".to_owned(),
+            }),
+            Ok(())
+        ));
+        assert!(provisioning_failed(
+            person.id,
+            Ok(()),
+            Err(Error::BadRequest {
+                code: "vault_failed",
+                message: "vault failed".to_owned(),
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn deactivation_calls_both_optional_services_and_reports_failures() {
+        let state = unconfigured_state();
+        let person = test_person();
+        let (chat, vault) = deactivate_services(&state, &person).await;
+        assert!(chat.is_err());
+        assert!(vault.is_err());
+        assert!(log_deactivation_result(person.id, "chat", chat));
+        assert!(log_deactivation_result(person.id, "vault", vault));
+        assert!(!log_deactivation_result(person.id, "chat", Ok(())));
     }
 }

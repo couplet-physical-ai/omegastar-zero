@@ -2,10 +2,13 @@
 mod tests {
     use std::env;
     use std::str::FromStr;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use axum::Json;
     use axum::Router;
     use axum::body::{Body, to_bytes};
+    use axum::extract::Path;
     use axum::http::header::{CONTENT_TYPE, HeaderValue, IF_NONE_MATCH};
     use axum::http::{Request, StatusCode};
     use axum::response::Response;
@@ -25,6 +28,19 @@ mod tests {
     use crate::store;
 
     const TEST_DEPARTMENT_ID: Uuid = Uuid::from_u128(0x100);
+    const TEST_TEAM_ROOT_ID: Uuid = Uuid::from_u128(0x101);
+    const TEST_DEPARTMENT_ROOT_ID: Uuid = Uuid::from_u128(0x102);
+    const TEST_TEAM_ID: Uuid = Uuid::from_u128(0x103);
+    const TEST_CREATED_TEAM_ID: Uuid = Uuid::from_u128(0x104);
+    const TEST_CREATED_DEPARTMENT_ID: Uuid = Uuid::from_u128(0x105);
+    const TEST_MEMBER_ID: Uuid = Uuid::from_u128(0x106);
+    const TEST_CREATED_PERSON_ID: Uuid = Uuid::from_u128(0x107);
+    const TEST_INACTIVE_ID: Uuid = Uuid::from_u128(0x108);
+    static KC_ADD_MEMBER_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static KC_REMOVE_MEMBER_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static KC_DELETE_GROUP_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static KC_GRANT_ROLE_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static LAST_USER_UPDATE: Mutex<Option<(Uuid, Value)>> = Mutex::new(None);
 
     struct FakeKeycloak {
         base_url: String,
@@ -44,10 +60,32 @@ mod tests {
                     "/kc/admin/realms/omz/users/{id}/groups",
                     route_get(kc_user_groups),
                 )
+                .route("/kc/admin/realms/omz/users", post(kc_create_user))
+                .route("/kc/admin/realms/omz/roles/{name}", route_get(kc_role))
                 .route("/kc/admin/realms/omz/groups", route_get(kc_groups))
                 .route(
+                    "/kc/admin/realms/omz/groups/{parent_id}/children",
+                    route_get(kc_group_children).post(kc_create_group),
+                )
+                .route(
+                    "/kc/admin/realms/omz/groups/{group_id}",
+                    delete(kc_delete_group),
+                )
+                .route(
+                    "/kc/admin/realms/omz/groups/{group_id}/members",
+                    route_get(kc_group_members),
+                )
+                .route(
                     "/kc/admin/realms/omz/users/{user_id}/groups/{group_id}",
-                    delete(kc_remove_member),
+                    delete(kc_remove_member).put(kc_add_member),
+                )
+                .route(
+                    "/kc/admin/realms/omz/users/{id}",
+                    route_get(kc_get_user).put(kc_update_user),
+                )
+                .route(
+                    "/kc/admin/realms/omz/users/{id}/role-mappings/realm",
+                    post(kc_grant_roles),
                 );
             let task = tokio::spawn(async move {
                 axum::serve(listener, app).await.unwrap();
@@ -70,20 +108,153 @@ mod tests {
     }
 
     async fn kc_user_groups() -> Json<Vec<Value>> {
-        Json(Vec::new())
-    }
-
-    async fn kc_groups() -> Json<Vec<Value>> {
         Json(vec![json!({
-            "id": TEST_DEPARTMENT_ID,
+            "id": TEST_TEAM_ID,
             "name": "Engineering",
-            "path": "/departments/engineering",
-            "parentId": null,
-            "subGroupCount": 0,
+            "path": "/teams/engineering",
+            "parentId": TEST_TEAM_ROOT_ID,
         })])
     }
 
+    async fn kc_groups() -> Json<Vec<Value>> {
+        Json(vec![
+            json!({
+                "id": TEST_DEPARTMENT_ROOT_ID,
+                "name": "departments",
+                "path": "/departments",
+                "parentId": null,
+                "subGroupCount": 1,
+            }),
+            json!({
+                "id": TEST_TEAM_ROOT_ID,
+                "name": "teams",
+                "path": "/teams",
+                "parentId": null,
+                "subGroupCount": 1,
+            }),
+        ])
+    }
+
+    async fn kc_group_children(Path(parent_id): Path<Uuid>) -> Json<Vec<Value>> {
+        if parent_id == TEST_TEAM_ROOT_ID {
+            Json(vec![
+                json!({
+                    "id": TEST_TEAM_ID,
+                    "name": "Engineering",
+                    "path": "/teams/engineering",
+                    "parentId": TEST_TEAM_ROOT_ID,
+                    "subGroupCount": 0,
+                }),
+                json!({
+                    "id": TEST_CREATED_TEAM_ID,
+                    "name": "Design",
+                    "path": "/teams/design",
+                    "parentId": TEST_TEAM_ROOT_ID,
+                    "subGroupCount": 0,
+                }),
+            ])
+        } else {
+            Json(vec![
+                json!({
+                    "id": TEST_DEPARTMENT_ID,
+                    "name": "Engineering",
+                    "path": "/departments/engineering",
+                    "parentId": TEST_DEPARTMENT_ROOT_ID,
+                    "subGroupCount": 0,
+                }),
+                json!({
+                    "id": TEST_CREATED_DEPARTMENT_ID,
+                    "name": "Research",
+                    "path": "/departments/research",
+                    "parentId": TEST_DEPARTMENT_ROOT_ID,
+                    "subGroupCount": 0,
+                }),
+            ])
+        }
+    }
+
+    async fn kc_create_group(Path(parent_id): Path<Uuid>) -> Response {
+        let id = if parent_id == TEST_TEAM_ROOT_ID {
+            TEST_CREATED_TEAM_ID
+        } else {
+            TEST_CREATED_DEPARTMENT_ID
+        };
+        Response::builder()
+            .status(StatusCode::CREATED)
+            .header("location", format!("http://keycloak/groups/{id}"))
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    async fn kc_delete_group() -> StatusCode {
+        KC_DELETE_GROUP_CALLS.fetch_add(1, Ordering::Relaxed);
+        StatusCode::NO_CONTENT
+    }
+
+    async fn kc_group_members() -> Json<Vec<Value>> {
+        Json(vec![
+            json!({
+                "id": TEST_MEMBER_ID,
+                "email": "alice@example.org",
+                "firstName": "Alice",
+                "lastName": "North",
+                "enabled": true,
+                "attributes": {},
+            }),
+            json!({
+                "id": TEST_INACTIVE_ID,
+                "email": "inactive@example.org",
+                "firstName": "Inactive",
+                "lastName": "Person",
+                "enabled": false,
+                "attributes": {},
+            }),
+        ])
+    }
+
+    async fn kc_add_member() -> StatusCode {
+        KC_ADD_MEMBER_CALLS.fetch_add(1, Ordering::Relaxed);
+        StatusCode::NO_CONTENT
+    }
+
     async fn kc_remove_member() -> StatusCode {
+        KC_REMOVE_MEMBER_CALLS.fetch_add(1, Ordering::Relaxed);
+        StatusCode::NO_CONTENT
+    }
+
+    async fn kc_role(Path(name): Path<String>) -> Json<Value> {
+        Json(json!({"id": format!("{name}-id"), "name": name}))
+    }
+
+    async fn kc_grant_roles() -> StatusCode {
+        KC_GRANT_ROLE_CALLS.fetch_add(1, Ordering::Relaxed);
+        StatusCode::NO_CONTENT
+    }
+
+    async fn kc_create_user() -> Response {
+        Response::builder()
+            .status(StatusCode::CREATED)
+            .header(
+                "location",
+                format!("http://keycloak/users/{TEST_CREATED_PERSON_ID}"),
+            )
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    async fn kc_get_user(Path(id): Path<Uuid>) -> Json<Value> {
+        Json(json!({
+            "id": id,
+            "email": "person@example.org",
+            "firstName": "Morgan",
+            "lastName": "South",
+            "enabled": true,
+            "attributes": {},
+        }))
+    }
+
+    async fn kc_update_user(Path(id): Path<Uuid>, Json(update): Json<Value>) -> StatusCode {
+        *LAST_USER_UPDATE.lock().unwrap() = Some((id, update));
         StatusCode::NO_CONTENT
     }
 
@@ -194,6 +365,14 @@ mod tests {
         }
     }
 
+    fn person_actor(id: Uuid) -> omz_core::Actor {
+        omz_core::Actor::User {
+            id,
+            email: "morgan@example.org".to_owned(),
+            roles: Vec::new(),
+        }
+    }
+
     struct ApiRequest {
         method: &'static str,
         path: String,
@@ -213,14 +392,18 @@ mod tests {
             }
         }
 
-        fn patch_json(path: impl Into<String>, body: Body) -> Self {
+        fn json(method: &'static str, path: impl Into<String>, body: Body) -> Self {
             Self {
-                method: "PATCH",
+                method,
                 path: path.into(),
                 content_type: Some("application/json".to_owned()),
                 if_none_match: None,
                 body,
             }
+        }
+
+        fn patch_json(path: impl Into<String>, body: Body) -> Self {
+            Self::json("PATCH", path, body)
         }
 
         fn multipart(path: impl Into<String>, boundary: &str, body: Body) -> Self {
@@ -264,6 +447,21 @@ mod tests {
                 .insert(IF_NONE_MATCH, HeaderValue::from_str(&entity_tag).unwrap());
         }
         router.clone().oneshot(request).await.unwrap()
+    }
+
+    async fn send_json(
+        router: &Router,
+        actor: &omz_core::Actor,
+        method: &'static str,
+        path: &str,
+        payload: Value,
+    ) -> Response {
+        send(
+            router,
+            actor,
+            ApiRequest::json(method, path, Body::from(payload.to_string())),
+        )
+        .await
     }
 
     async fn patch_person(
@@ -334,6 +532,386 @@ mod tests {
         assert_eq!(second["next_cursor"], Value::Null);
     }
 
+    async fn check_direct_reports(
+        router: &Router,
+        actor: &omz_core::Actor,
+        manager_id: Uuid,
+        report_id: Uuid,
+    ) {
+        let path = format!("/api/v1/people/{manager_id}/reports");
+        let reports = json_body(get(router, actor, &path).await).await;
+        assert!(
+            reports
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|report| report["id"] == report_id.to_string())
+        );
+    }
+
+    async fn check_group_listing(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        check_group_categories(router, actor).await;
+        check_team_members(router, actor, alice_id).await;
+        check_team_filtered_people(router, actor, alice_id).await;
+    }
+
+    async fn check_group_categories(router: &Router, actor: &omz_core::Actor) {
+        let teams = json_body(get(router, actor, "/api/v1/people/teams").await).await;
+        assert_eq!(teams.as_array().unwrap().len(), 2);
+        assert!(teams.as_array().unwrap().iter().any(|team| {
+            team["id"] == TEST_TEAM_ID.to_string() && team["name"] == "Engineering"
+        }));
+        assert!(
+            teams
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|team| team["id"] != TEST_DEPARTMENT_ID.to_string())
+        );
+        let departments = json_body(get(router, actor, "/api/v1/people/departments").await).await;
+        assert_eq!(departments.as_array().unwrap().len(), 2);
+        assert!(departments.as_array().unwrap().iter().any(|department| {
+            department["id"] == TEST_DEPARTMENT_ID.to_string()
+                && department["name"] == "Engineering"
+        }));
+        assert!(
+            departments
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|department| department["id"] != TEST_TEAM_ID.to_string())
+        );
+    }
+
+    async fn check_team_members(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        let path = format!("/api/v1/people/teams/{TEST_TEAM_ID}/members");
+        let members = json_body(get(router, actor, &path).await).await;
+        assert_eq!(members["members"].as_array().unwrap().len(), 1);
+        assert_eq!(members["members"][0]["id"], alice_id.to_string());
+    }
+
+    async fn check_team_filtered_people(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        let path = format!("/api/v1/people?team_id={TEST_TEAM_ID}&active=true");
+        let people = json_body(get(router, actor, &path).await).await;
+        assert_eq!(people["items"].as_array().unwrap().len(), 1);
+        assert_eq!(people["items"][0]["id"], alice_id.to_string());
+        assert_eq!(people["items"][0]["team_ids"][0], TEST_TEAM_ID.to_string());
+    }
+
+    async fn check_team_crud(
+        router: &Router,
+        actor: &omz_core::Actor,
+        alice_id: Uuid,
+        morgan_id: Uuid,
+    ) {
+        check_team_member_changes(router, actor, morgan_id).await;
+        check_team_validation(router, actor).await;
+        check_team_create(router, actor, alice_id).await;
+        check_team_update(router, actor, alice_id).await;
+        check_team_delete(router, actor).await;
+    }
+
+    async fn check_team_member_changes(router: &Router, actor: &omz_core::Actor, person_id: Uuid) {
+        let path = format!("/api/v1/people/teams/{TEST_TEAM_ID}/members/{person_id}");
+        assert_eq!(
+            send_json(router, actor, "PUT", &path, json!({}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(KC_ADD_MEMBER_CALLS.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            send_json(router, actor, "DELETE", &path, json!({}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(KC_REMOVE_MEMBER_CALLS.load(Ordering::Relaxed), 1);
+    }
+
+    async fn check_team_validation(router: &Router, actor: &omz_core::Actor) {
+        let invalid_lead = Uuid::now_v7();
+        let lead_response = send_json(
+            router,
+            actor,
+            "POST",
+            "/api/v1/people/teams",
+            json!({"name": "Invalid", "lead_id": invalid_lead}),
+        )
+        .await;
+        assert_eq!(lead_response.status(), StatusCode::NOT_FOUND);
+        let long_description = "d".repeat(2001);
+        let response = send_json(
+            router,
+            actor,
+            "POST",
+            "/api/v1/people/teams",
+            json!({"name": "Invalid", "description": long_description}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    async fn check_team_create(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        let created = json_body(
+            send_json(
+                router,
+                actor,
+                "POST",
+                "/api/v1/people/teams",
+                json!({"name": "Design", "description": "Product design", "lead_id": alice_id}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(created["id"], TEST_CREATED_TEAM_ID.to_string());
+        assert_eq!(created["description"], "Product design");
+        let listed = json_body(get(router, actor, "/api/v1/people/teams").await).await;
+        let group = find_group_json(&listed, TEST_CREATED_TEAM_ID);
+        assert_eq!(group["description"], "Product design");
+        assert_eq!(group["lead_id"], alice_id.to_string());
+    }
+
+    async fn check_team_update(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        let path = format!("/api/v1/people/teams/{TEST_TEAM_ID}");
+        let updated = json_body(
+            send_json(
+                router,
+                actor,
+                "PATCH",
+                &path,
+                json!({"description": "Engineering team", "lead_id": alice_id}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["description"], "Engineering team");
+        let listed = json_body(get(router, actor, "/api/v1/people/teams").await).await;
+        let group = find_group_json(&listed, TEST_TEAM_ID);
+        assert_eq!(group["description"], "Engineering team");
+        assert_eq!(group["lead_id"], alice_id.to_string());
+    }
+
+    async fn check_team_delete(router: &Router, actor: &omz_core::Actor) {
+        let path = format!("/api/v1/people/teams/{TEST_CREATED_TEAM_ID}");
+        assert_eq!(
+            send_json(router, actor, "DELETE", &path, json!({}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(KC_DELETE_GROUP_CALLS.load(Ordering::Relaxed), 1);
+        let listed = json_body(get(router, actor, "/api/v1/people/teams").await).await;
+        assert_eq!(
+            find_group_json(&listed, TEST_CREATED_TEAM_ID)["description"],
+            Value::Null
+        );
+    }
+
+    fn find_group_json(groups: &Value, id: Uuid) -> &Value {
+        groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["id"] == id.to_string())
+            .unwrap()
+    }
+
+    async fn check_department_crud(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        check_department_create(router, actor).await;
+        check_department_update(router, actor, alice_id).await;
+        check_department_delete(router, actor).await;
+    }
+
+    async fn check_department_create(router: &Router, actor: &omz_core::Actor) {
+        let created = json_body(
+            send_json(
+                router,
+                actor,
+                "POST",
+                "/api/v1/people/departments",
+                json!({"name": "Research", "description": "Applied research"}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(created["id"], TEST_CREATED_DEPARTMENT_ID.to_string());
+        let listed = json_body(get(router, actor, "/api/v1/people/departments").await).await;
+        assert_eq!(
+            find_group_json(&listed, TEST_CREATED_DEPARTMENT_ID)["description"],
+            "Applied research"
+        );
+    }
+
+    async fn check_department_update(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
+        let path = format!("/api/v1/people/departments/{TEST_DEPARTMENT_ID}");
+        let updated = json_body(
+            send_json(
+                router,
+                actor,
+                "PATCH",
+                &path,
+                json!({"description": "Engineering department", "lead_id": alice_id}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["description"], "Engineering department");
+        let listed = json_body(get(router, actor, "/api/v1/people/departments").await).await;
+        let group = find_group_json(&listed, TEST_DEPARTMENT_ID);
+        assert_eq!(group["description"], "Engineering department");
+        assert_eq!(group["lead_id"], alice_id.to_string());
+    }
+
+    async fn check_department_delete(router: &Router, actor: &omz_core::Actor) {
+        let path = format!("/api/v1/people/departments/{TEST_CREATED_DEPARTMENT_ID}");
+        assert_eq!(
+            send_json(router, actor, "DELETE", &path, json!({}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(KC_DELETE_GROUP_CALLS.load(Ordering::Relaxed), 2);
+        let listed = json_body(get(router, actor, "/api/v1/people/departments").await).await;
+        assert_eq!(
+            find_group_json(&listed, TEST_CREATED_DEPARTMENT_ID)["description"],
+            Value::Null
+        );
+    }
+
+    async fn check_group_crud(
+        state: &AppState,
+        router: &Router,
+        actor: &omz_core::Actor,
+        alice_id: Uuid,
+        morgan_id: Uuid,
+    ) {
+        check_team_crud(router, actor, alice_id, morgan_id).await;
+        check_department_crud(router, actor, alice_id).await;
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.audit_log \
+             WHERE action IN ('people.team_create', 'people.department_create')",
+        )
+        .fetch_one(state.db().unwrap().pool())
+        .await
+        .unwrap();
+        assert_eq!(audited, 2);
+    }
+
+    async fn check_invalid_provisioning_inputs(router: &Router, actor: &omz_core::Actor) {
+        let missing_team = Uuid::from_u128(0x999);
+        assert_eq!(
+            send_json(
+                router,
+                actor,
+                "POST",
+                "/api/v1/people",
+                json!({
+                    "name": "No Team",
+                    "email": "no-team@example.org",
+                    "team_ids": [missing_team],
+                }),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send_json(
+                router,
+                actor,
+                "POST",
+                "/api/v1/people",
+                json!({
+                    "name": "Wrong Department",
+                    "email": "wrong-department@example.org",
+                    "department": "Design",
+                }),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    async fn check_person_creation(
+        state: &AppState,
+        router: &Router,
+        actor: &omz_core::Actor,
+        manager_id: Uuid,
+    ) {
+        let response = send_json(
+            router,
+            actor,
+            "POST",
+            "/api/v1/people",
+            json!({
+                "name": "Taylor Example",
+                "email": "Taylor@example.org",
+                "password": "temporary-password",
+                "roles": ["guest"],
+                "department": "Engineering",
+                "team_ids": [TEST_TEAM_ID],
+                "manager_id": manager_id,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let created = json_body(response).await;
+        assert_eq!(KC_GRANT_ROLE_CALLS.load(Ordering::Relaxed), 1);
+        check_created_person_response(&created, manager_id);
+        check_created_person_storage(state).await;
+    }
+
+    fn check_created_person_response(created: &Value, manager_id: Uuid) {
+        assert_eq!(created["id"], TEST_CREATED_PERSON_ID.to_string());
+        assert_eq!(created["email"], "taylor@example.org");
+        assert_eq!(created["department_id"], TEST_DEPARTMENT_ID.to_string());
+        assert_eq!(created["manager_id"], manager_id.to_string());
+        assert_eq!(created["team_ids"][0], TEST_TEAM_ID.to_string());
+        assert_eq!(created["provisioning_status"], "provisioning");
+    }
+
+    async fn check_created_person_storage(state: &AppState) {
+        let stored = store::find_person(state.db().unwrap().pool(), TEST_CREATED_PERSON_ID)
+            .await
+            .unwrap();
+        assert!(stored.active);
+        assert_eq!(stored.provisioning_status, "provisioning");
+        let created_events: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM omz.audit_log WHERE action = 'people.create'")
+                .fetch_one(state.db().unwrap().pool())
+                .await
+                .unwrap();
+        assert_eq!(created_events, 1);
+    }
+
+    async fn check_manager_validation(
+        db: &Db,
+        router: &Router,
+        actor: &omz_core::Actor,
+        person_id: Uuid,
+    ) {
+        assert_eq!(
+            patch_person(router, actor, person_id, json!({"manager_id": person_id}))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let inactive_id = TEST_INACTIVE_ID;
+        insert_person(db, inactive_id, "Inactive Manager", None).await;
+        sqlx::query("UPDATE omz.people SET active = false WHERE id = $1")
+            .bind(inactive_id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let response =
+            patch_person(router, actor, person_id, json!({"manager_id": inactive_id})).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let error = json_body(response).await;
+        assert_eq!(error["error"]["code"], "inactive_manager");
+    }
+
     async fn check_nullable_manager_patch(
         router: &Router,
         actor: &omz_core::Actor,
@@ -351,6 +929,68 @@ mod tests {
         assert_eq!(person["manager_id"], Value::Null);
     }
 
+    async fn check_self_profile_patch(router: &Router, person_id: Uuid) {
+        let actor = person_actor(person_id);
+        let response = patch_person(
+            router,
+            &actor,
+            person_id,
+            json!({
+                "name": "Morgan Revised",
+                "title": "Staff Engineer",
+                "pronouns": "they/them",
+                "timezone": "UTC",
+                "status_text": "In the lab",
+                "status_emoji": ":gear:",
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let person = json_body(response).await;
+        assert_eq!(person["name"], "Morgan Revised");
+        assert_eq!(person["title"], "Staff Engineer");
+        assert_eq!(person["pronouns"], "they/them");
+        assert_eq!(person["timezone"], "UTC");
+        assert_eq!(person["status_text"], "In the lab");
+        assert_eq!(person["status_emoji"], ":gear:");
+        let (updated_id, keycloak_update) = LAST_USER_UPDATE.lock().unwrap().clone().unwrap();
+        assert_eq!(updated_id, person_id);
+        assert_eq!(keycloak_update["firstName"], "Morgan");
+        assert_eq!(keycloak_update["lastName"], "Revised");
+        assert_eq!(
+            patch_person(router, &actor, person_id, json!({"department_id": null}))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    async fn check_deactivation(
+        state: &AppState,
+        router: &Router,
+        actor: &omz_core::Actor,
+        person_id: Uuid,
+    ) {
+        let path = format!("/api/v1/people/{person_id}/deactivate");
+        assert_eq!(
+            send_json(router, actor, "POST", &path, json!({}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let person = store::find_person(state.db().unwrap().pool(), person_id)
+            .await
+            .unwrap();
+        assert!(!person.active);
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.audit_log WHERE action = 'people.deactivate'",
+        )
+        .fetch_one(state.db().unwrap().pool())
+        .await
+        .unwrap();
+        assert_eq!(events, 1);
+    }
+
     async fn check_nullable_department_patch(
         router: &Router,
         actor: &omz_core::Actor,
@@ -361,10 +1001,15 @@ mod tests {
         let person = json_body(response).await;
         assert_eq!(person["department_id"], TEST_DEPARTMENT_ID.to_string());
 
+        let remove_calls = KC_REMOVE_MEMBER_CALLS.load(Ordering::Relaxed);
         let response = patch_person(router, actor, person_id, json!({"department_id": null})).await;
         assert_eq!(response.status(), StatusCode::OK);
         let person = json_body(response).await;
         assert_eq!(person["department_id"], Value::Null);
+        assert_eq!(
+            KC_REMOVE_MEMBER_CALLS.load(Ordering::Relaxed),
+            remove_calls + 1
+        );
     }
 
     async fn check_org_chart(
@@ -380,7 +1025,13 @@ mod tests {
             .iter()
             .find(|node| node["person"]["id"] == alice_id.to_string())
             .unwrap();
-        assert_eq!(alice["reports"][0]["person"]["id"], alina_id.to_string());
+        assert!(
+            alice["reports"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|report| { report["person"]["id"] == alina_id.to_string() })
+        );
     }
 
     async fn initials_etag(router: &Router, actor: &omz_core::Actor, id: Uuid) -> String {
@@ -450,17 +1101,23 @@ mod tests {
         let fake = FakeKeycloak::start().await;
         let (state, router) = test_app(&test_db, &fake).await;
         let actor = admin_actor();
-        let alice_id = Uuid::now_v7();
+        let alice_id = TEST_MEMBER_ID;
         let alina_id = Uuid::now_v7();
         let morgan_id = Uuid::now_v7();
         insert_person(&test_db.db, alice_id, "Alice North", None).await;
         insert_person(&test_db.db, alina_id, "Alina West", Some(alice_id)).await;
         insert_person(&test_db.db, morgan_id, "Morgan South", None).await;
         assign_department(&test_db.db, morgan_id).await;
+        check_manager_validation(&test_db.db, &router, &actor, alina_id).await;
 
         check_search_paging(&router, &actor, alice_id, alina_id).await;
+        check_group_listing(&router, &actor, alice_id).await;
+        check_group_crud(&state, &router, &actor, alice_id, morgan_id).await;
+        check_invalid_provisioning_inputs(&router, &actor).await;
+        check_person_creation(&state, &router, &actor, alice_id).await;
 
         check_org_chart(&router, &actor, alice_id, alina_id).await;
+        check_direct_reports(&router, &actor, alice_id, alina_id).await;
         check_nullable_manager_patch(&router, &actor, alina_id, alice_id).await;
         check_nullable_department_patch(&router, &actor, morgan_id).await;
 
@@ -471,6 +1128,8 @@ mod tests {
         assert_ne!(stored_etag, initials_etag);
         check_cached_photo(&router, &actor, morgan_id, &stored_etag).await;
         check_photo_audit(&state).await;
+        check_self_profile_patch(&router, morgan_id).await;
+        check_deactivation(&state, &router, &actor, morgan_id).await;
         drop(router);
         drop(state);
         drop(fake);

@@ -51,12 +51,13 @@ fn escape_xml(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{etag, initials_svg, validate_photo};
+    use super::{MAX_PHOTO_BYTES, etag, initials_svg, validate_photo};
     use omz_core::Error;
     use uuid::Uuid;
 
     #[test]
     fn accepts_supported_photo_types_within_the_size_limit() {
+        assert_eq!(MAX_PHOTO_BYTES, 5 * 1024 * 1024);
         for content_type in ["image/png", "image/jpeg", "image/webp"] {
             assert!(validate_photo(content_type, &[1, 2, 3]).is_ok());
         }
@@ -74,13 +75,27 @@ mod tests {
                 ..
             })
         ));
+        let max_size = vec![0; MAX_PHOTO_BYTES];
+        assert!(validate_photo("image/png", &max_size).is_ok());
+        let oversized = vec![0; MAX_PHOTO_BYTES + 1];
+        assert!(matches!(
+            validate_photo("image/png", &oversized),
+            Err(Error::BadRequest {
+                code: "invalid_photo_size",
+                ..
+            })
+        ));
     }
 
     #[test]
     fn generated_initials_escape_svg_text_and_etags_change_with_versions() {
         let svg = String::from_utf8(initials_svg("<Ada Lovelace")).expect("SVG is valid UTF-8");
+        assert!(svg.contains("<svg"));
         assert!(svg.contains("&lt;L"));
+        let empty_name = String::from_utf8(initials_svg("")).expect("SVG is valid UTF-8");
+        assert!(empty_name.contains(">?</text>"));
         let id = Uuid::now_v7();
+        assert_eq!(etag(id, 1), format!("\"{id}-1\""));
         assert_ne!(etag(id, 1), etag(id, 2));
     }
 }
