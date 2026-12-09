@@ -145,6 +145,7 @@ export function RichEditor({ content, editable, onChange, onUpload }: RichEditor
       return;
     }
     if (!slash || filtered.length === 0) return;
+    if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) event.stopPropagation();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -190,9 +191,9 @@ export function RichEditor({ content, editable, onChange, onUpload }: RichEditor
 
   if (!editor) return <div className="docs-editor__loading" role="status">Opening editor…</div>;
   return (
-    <div className="docs-editor" onKeyDown={onKeyDown}>
+    <div className="docs-editor" onKeyDownCapture={onKeyDown}>
       {editable && (
-        <div className="docs-editor__toolbar" role="toolbar" aria-label="Text formatting">
+        <div className="docs-editor__toolbar" role="toolbar" aria-label="Text formatting" onMouseDown={(event) => event.preventDefault()}>
           <Button size="sm" aria-label="Bold" title="Bold (Ctrl+B)" onClick={() => editor.chain().focus().toggleBold().run()}><strong>B</strong></Button>
           <Button size="sm" aria-label="Italic" title="Italic (Ctrl+I)" onClick={() => editor.chain().focus().toggleItalic().run()}><em>I</em></Button>
           <Button size="sm" aria-label="Heading" title="Heading" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>H2</Button>

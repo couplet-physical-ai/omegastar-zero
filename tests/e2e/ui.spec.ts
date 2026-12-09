@@ -431,6 +431,51 @@ test("docs: turn the module on, a space, pages written in the editor, history", 
   await context.close();
 });
 
+test("docs: text typed right after a toolbar button survives save and reload", async ({ browser }) => {
+  const { context, page } = await signIn(browser, ADMIN);
+  await page.goto("/docs");
+  await page.getByRole("button", { name: new RegExp(`Handbook ${RUN}`) }).click();
+  await page.getByRole("button", { name: "Create page" }).first().click();
+  await page.getByPlaceholder("Getting started").fill("Tricky text");
+  await page.getByRole("button", { name: "Create page" }).last().click();
+  const editButton = page.getByRole("button", { name: "Edit", exact: true });
+  const doneButton = page.getByRole("button", { name: "Done editing" });
+  await expect(editButton.or(doneButton)).toBeVisible();
+  if (await editButton.isVisible()) await editButton.click();
+  await page.locator(".ProseMirror").first().click();
+  // A toolbar button that takes focus swallows the first keys typed after it, until the editor takes focus back.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { toolbarFocus: seen });
+    document.addEventListener("focusin", (event) => {
+      if (event.target instanceof Element && event.target.closest("[role=toolbar]")) seen.push(event.target.getAttribute("aria-label") ?? "");
+    });
+  });
+  const typed = ["Monday: planning", "a: b: c", "http://x.y", "**bold**: text", "- [ ] task: x", "# Heading: sub", "key:value"];
+  for (const button of ["Bulleted list", "Task list"]) {
+    await page.getByRole("button", { name: button, exact: true }).click();
+    for (const text of typed) {
+      await page.keyboard.type(text);
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.press("Enter");
+  }
+  await page.getByRole("button", { name: "Heading", exact: true }).click();
+  await page.keyboard.type("Monday: planning");
+  expect(await page.evaluate(() => (window as unknown as { toolbarFocus: string[] }).toolbarFocus)).toEqual([]);
+  await expect(page.getByText("All changes saved")).toBeVisible({ timeout: 15_000 });
+  await doneButton.click();
+  await page.reload();
+  const shown = typed.map((text) => (text === "**bold**: text" ? "bold: text" : text));
+  const editor = page.locator(".ProseMirror").first();
+  await expect(editor.locator("ul:not([data-type]) > li")).toHaveText(shown);
+  await expect(editor.locator("ul[data-type=taskList] > li > div")).toHaveText(shown);
+  await expect(editor.locator("h2")).toHaveText("Monday: planning");
+  await expect(editor.locator("li strong").first()).toHaveText("bold");
+  await expect(editor.locator("li a[href='http://x.y']").first()).toHaveText("http://x.y");
+  await context.close();
+});
+
 test("builder: a config API with fields, records, and a no-code page in the sidebar", async ({ browser }) => {
   const title = `Rooms ${RUN}`;
   const slug = `rooms-${RUN}`;
