@@ -14,7 +14,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use rustls_acme::caches::DirCache;
-use rustls_acme::{AcmeConfig, ResolvesServerCertAcme, is_tls_alpn_challenge};
+use rustls_acme::{AcmeConfig, is_tls_alpn_challenge};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
@@ -58,7 +58,7 @@ pub struct CertResolver {
 #[derive(Debug)]
 struct Acme {
     domain: String,
-    resolver: Arc<ResolvesServerCertAcme>,
+    resolver: Arc<dyn ResolvesServerCert>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -87,7 +87,7 @@ impl CertResolver {
             .cache(DirCache::new(cache))
             .directory_lets_encrypt(true)
             .state();
-        let resolver = state.resolver();
+        let resolver: Arc<dyn ResolvesServerCert> = state.resolver();
         let domain_name = domain.to_owned();
         let task = tokio::spawn(async move {
             while let Some(event) = state.next().await {
@@ -101,7 +101,7 @@ impl CertResolver {
     fn set_acme(
         &self,
         domain: &str,
-        resolver: Arc<ResolvesServerCertAcme>,
+        resolver: Arc<dyn ResolvesServerCert>,
         task: Option<JoinHandle<()>>,
     ) {
         let acme = Acme {
@@ -209,6 +209,8 @@ mod tests {
     use omz_core::crypto::crypto_provider;
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, ServerName};
+    use rustls::server::{ClientHello, ResolvesServerCert};
+    use rustls::sign::CertifiedKey;
     use rustls::{ClientConnection, ServerConfig, ServerConnection};
     use rustls_acme::AcmeConfig;
     use rustls_acme::caches::NoCache;
@@ -414,6 +416,52 @@ mod tests {
             fp,
             "work.example.com",
             &[b"acme-tls/1"]
+        ));
+    }
+
+    /// Stands in for Let's Encrypt once it has issued a certificate.
+    #[derive(Debug)]
+    struct Issued(Arc<CertifiedKey>);
+
+    impl ResolvesServerCert for Issued {
+        fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+
+    #[test]
+    fn the_issued_certificate_answers_for_the_domain_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[], None)).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let issued =
+            load_or_create(&config(other.path()), &names(&[], Some("work.example.com"))).unwrap();
+        let fake = Arc::new(Issued(Arc::clone(&issued.resolver.own)));
+        tls.resolver().set_acme("work.example.com", fake, None);
+        let server = tls.server_config().unwrap();
+        assert!(handshake(
+            Arc::clone(&server),
+            &issued.fingerprint,
+            "work.example.com",
+            &[]
+        ));
+        assert!(!handshake(
+            Arc::clone(&server),
+            &tls.fingerprint,
+            "work.example.com",
+            &[]
+        ));
+        assert!(handshake(
+            Arc::clone(&server),
+            &tls.fingerprint,
+            "other.example.com",
+            &[]
+        ));
+        assert!(!handshake(
+            server,
+            &issued.fingerprint,
+            "other.example.com",
+            &[]
         ));
     }
 }

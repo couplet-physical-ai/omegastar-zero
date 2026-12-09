@@ -247,6 +247,14 @@ mod tests {
                 tag: "latest"
             })
         );
+        assert_eq!(
+            split("registry.example.com/team:x/app"),
+            Some(Reference {
+                host: "registry.example.com",
+                repository: "team:x/app",
+                tag: "latest"
+            })
+        );
         assert_eq!(split("redis"), None);
     }
 
