@@ -1,0 +1,6 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The system bars sit on the app surface colour, matching the top bar and the tab bar. -->
+    <style name="Theme.omz_app" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/app_surface</item>
+    </style>
+</resources>
