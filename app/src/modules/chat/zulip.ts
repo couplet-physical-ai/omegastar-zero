@@ -135,6 +135,7 @@ export interface RegisterResponse {
   user_id: number;
   full_name: string;
   realm_users: User[];
+  cross_realm_bots?: User[];
   subscriptions: Subscription[];
   unread_msgs: UnreadMsgs;
   presences: Record<string, Presence>;

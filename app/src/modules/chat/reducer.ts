@@ -121,7 +121,7 @@ function mergeIds(a: number[], b: number[]): number[] {
 function initState(data: Extract<Action, { type: "init" }>["data"]): ChatState {
   const me = data.user_id;
   const users: Record<number, User> = {};
-  for (const user of data.realm_users) users[user.user_id] = user;
+  for (const user of [...(data.cross_realm_bots ?? []), ...data.realm_users]) users[user.user_id] = user;
   const subscriptions: Record<number, Subscription> = {};
   const streams: Record<number, Stream> = {};
   for (const sub of data.subscriptions) {

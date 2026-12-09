@@ -15,6 +15,7 @@ function register(over: Partial<RegisterResponse> = {}): RegisterResponse {
       { user_id: 8, full_name: "Me", email: "u8@x.test", is_bot: false },
       { user_id: 11, full_name: "Lin", email: "u11@x.test", is_bot: false },
     ],
+    cross_realm_bots: [{ user_id: 1, full_name: "Notification Bot", email: "bot@x.test", is_bot: true }],
     subscriptions: [{ stream_id: 4, name: "engineering", description: "", is_muted: false, invite_only: false, subscriber_count: 3 }],
     unread_msgs: {
       streams: [{ stream_id: 4, topic: "perf", unread_message_ids: [1, 2] }],
@@ -91,6 +92,7 @@ describe("init", () => {
     expect(s.ready).toBe(true);
     expect(s.me).toBe(ME);
     expect(s.users[11]?.full_name).toBe("Lin");
+    expect(s.users[1]?.full_name).toBe("Notification Bot");
     expect(s.subscriptions[4]?.name).toBe("engineering");
     expect(s.streams[4]?.name).toBe("engineering");
     expect(s.unread[1]).toEqual({ streamId: 4, topic: "perf", mentioned: false });

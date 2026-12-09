@@ -533,7 +533,9 @@
 }
 
 .chat-list {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overflow-anchor: none;
@@ -548,6 +550,8 @@
 
 .chat-list-inner {
   position: relative;
+  flex: none;
+  margin-top: auto;
 }
 
 .chat-row {
@@ -686,7 +690,9 @@
 .chat-msg-gutter {
   display: flex;
   flex: none;
+  align-items: flex-start;
   justify-content: center;
+  padding-top: 2px;
   width: 36px;
 }
 
