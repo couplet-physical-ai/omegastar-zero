@@ -14,7 +14,7 @@ interface Tween {
 export class Tweens {
   private readonly values = new Map<string, Tween>();
 
-  /** Sets the real value for `key`; a first value or a drop is shown at once, a rise eases in. */
+  /** A drop (a retried step) jumps at once: easing backwards would show progress that did not happen. */
   target(key: string, value: number): void {
     const tween = this.values.get(key);
     if (!tween || value < tween.shown) this.values.set(key, { shown: value, target: value });

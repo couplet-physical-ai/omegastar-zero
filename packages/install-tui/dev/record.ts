@@ -1,6 +1,7 @@
 /**
- * Runs a command in a real pseudo-terminal wired to a headless xterm (which also answers the terminal queries a real
- * one would), takes screenshots at given times and counts the bytes written each second, to prove stillness.
+ * Runs a command in a real pseudo-terminal wired to a headless xterm, which answers terminal queries like a real one.
+ * Takes screenshots at given times.
+ * Counts the bytes written each second, to show that nothing is redrawn while setup waits.
  *   bun dev/record.ts --size 100x30 --env .fake/fake.env --shots 5:start,60:pulls --keys 70:q --seconds 75
  *                     --out DIR [--png] [--light] [--prefix name] [--raw FILE] -- <command…>
  */

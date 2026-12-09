@@ -1,9 +1,9 @@
 /**
  * Reads the daemon's setup progress over HTTPS, trusting only the certificate whose SHA-256 is pinned.
  *
- * Bun's fetch skips `checkServerIdentity` when certificate checks are off, so the pin is enforced in two steps: a
- * bare TLS handshake (no request sent) reads the server's certificate and compares its fingerprint; only a match
- * becomes the sole trusted CA for the real requests, which check the fingerprint again.
+ * Bun's fetch skips `checkServerIdentity` when certificate checks are off.
+ * So a bare TLS handshake first reads the server's certificate and compares its fingerprint, sending no request.
+ * Only a match becomes the one trusted CA for the real requests, which check the fingerprint again.
  */
 import { createHash } from "node:crypto";
 import { connect, type PeerCertificate } from "node:tls";
@@ -132,8 +132,8 @@ const SILENCE_MS = 45_000;
 const RETRY_MS = [500, 1000, 2000, 3000];
 
 /**
- * Follows the setup progress: reads `/api/setup/state` once, then streams `/api/setup/events`, reconnecting when the
- * daemon restarts. Returns a function that stops it.
+ * Follows the setup progress: reads `/api/setup/state` once, then streams `/api/setup/events`.
+ * Reconnects when the daemon restarts. Returns a function that stops it.
  */
 export function follow(server: Server, on: Follower): () => void {
   let stopped = false;
