@@ -155,7 +155,7 @@ export function PageEditor({ page, push, address, onRemoved }: { page: LayoutNod
       </div>
       <div className="bd-row">
         <Field label="Title">{() => <CommitInput label="Page title" value={page.title ?? ""} onCommit={(title) => push({ op: "set", target: address, values: { title } })} />}</Field>
-        <Field label="Address">{() => <code className="bd-code">/p/{encodeURIComponent(page.id)}</code>}</Field>
+        <Field label="Address">{() => <code className="bd-code bd-addr">/p/{encodeURIComponent(page.id)}</code>}</Field>
       </div>
       {isPlugin ? (
         <EmptyState icon="box" title={`Rendered by the plugin ${page.plugin ?? ""}`} body="Plugin pages draw themselves; you can rename, hide or move them in the sidebar." />

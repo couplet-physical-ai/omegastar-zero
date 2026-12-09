@@ -98,7 +98,7 @@ function OptionsCell({ f, onChange, apis }: { f: FieldSchema; onChange: (f: Fiel
           <Input
             aria-label="Auto number"
             title="Numbered by the server, e.g. T-{n}"
-            placeholder="auto: T-{n}"
+            placeholder="T-{n}"
             value={f.sequence?.format ?? ""}
             onChange={(e) => {
               const next = { ...f };

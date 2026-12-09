@@ -56,23 +56,38 @@ export function appendOp(ops: readonly LayoutOp[], op: LayoutOp): LayoutOp[] {
   return [...ops, op];
 }
 
+/** `space:ops/nav:tasks` → `ops › tasks`, for people. */
+export function prettyAddress(text: string): string {
+  const a = parseAddress(text);
+  if (!a) return text;
+  const names = a.path.map((s) => s.id);
+  return names.length > 0 ? names.join(" › ") : a.root;
+}
+
 /** A short line describing an op for the changes list. */
 export function describeOp(op: LayoutOp): string {
+  const at = (t: string) => prettyAddress(t);
   switch (op.op) {
     case "hide":
-      return `Hide ${op.target}`;
+      return `Hide ${at(op.target)}`;
     case "show":
-      return `Show ${op.target}`;
+      return `Show ${at(op.target)}`;
     case "set": {
       const name = op.values.title ?? op.values.label;
-      return name !== undefined ? `Rename ${op.target} to "${name}"` : `Change ${op.target}`;
+      return name !== undefined ? `Rename ${at(op.target)} to "${name}"` : `Change ${at(op.target)}`;
     }
-    case "move":
-      return `Move ${op.target}${op.parent ? ` into ${op.parent}` : ""}${op.before ? ` before ${op.before}` : op.after ? ` after ${op.after}` : op.index !== undefined ? ` to position ${op.index + 1}` : " to the end"}`;
-    case "add":
-      return `Add ${op.node.title ?? op.node.label ?? op.node.id} to ${op.parent}`;
+    case "move": {
+      const where = op.before ? ` before ${op.before}` : op.after ? ` after ${op.after}` : op.index !== undefined ? ` to position ${op.index + 1}` : " to the end";
+      return `Move ${at(op.target)}${op.parent ? ` into ${at(op.parent)}` : ""}${where}`;
+    }
+    case "add": {
+      const name = op.node.title ?? op.node.label ?? op.node.id;
+      if (op.parent === "space") return `Add space "${name}"`;
+      if (op.parent === "page") return `Add page "${name}"`;
+      return `Add "${name}" to ${at(op.parent)}`;
+    }
     case "remove":
-      return `Remove ${op.target}`;
+      return `Remove ${at(op.target)}`;
     default:
       return "Unknown change";
   }

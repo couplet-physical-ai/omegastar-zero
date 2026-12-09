@@ -169,9 +169,13 @@ describe("layout ops", () => {
   });
 
   it("describes ops", () => {
-    expect(describeOp({ op: "set", target: "space:x", values: { title: "A" } })).toBe('Rename space:x to "A"');
-    expect(describeOp({ op: "move", target: "space:x", index: 0 })).toBe("Move space:x to position 1");
-    expect(describeOp({ op: "move", target: "space:x/nav:a", parent: "space:y", before: "b" })).toBe("Move space:x/nav:a into space:y before b");
+    expect(describeOp({ op: "set", target: "space:x", values: { title: "A" } })).toBe('Rename x to "A"');
+    expect(describeOp({ op: "move", target: "space:x", index: 0 })).toBe("Move x to position 1");
+    expect(describeOp({ op: "move", target: "space:x/nav:a", parent: "space:y", before: "b" })).toBe("Move x › a into y before b");
+    expect(describeOp({ op: "add", parent: "space", node: { id: "s", title: "S" } })).toBe('Add space "S"');
+    expect(describeOp({ op: "add", parent: "page", node: { id: "p" } })).toBe('Add page "p"');
+    expect(describeOp({ op: "add", parent: "page:plugin%3Aa%2Fb", node: { id: "v", label: "V" } })).toBe('Add "V" to plugin:a/b');
+    expect(describeOp({ op: "remove", target: "bogus" })).toBe("Remove bogus");
   });
 
   it("previews the org layer plus the selected one, in order", () => {
