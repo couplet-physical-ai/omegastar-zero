@@ -1,7 +1,7 @@
 /**
  * Allowlist sanitizer for the chat server's rendered message HTML, plus the URL rewrite to the daemon's proxy.
- * Proxied images come out as `data-src` (never `src`) so the caller loads them through the session-carrying
- * client; proxied links are marked `data-authed`.
+ * Proxied images come out as `data-src`, never `src`, so the caller loads them through the signed-in client.
+ * Proxied links are marked `data-authed`.
  */
 
 export interface RewriteOptions {

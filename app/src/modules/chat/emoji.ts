@@ -1,7 +1,8 @@
 /**
  * Emoji names follow the chat server's naming so reactions and `:name:` markdown resolve there.
- * `emoji-data.json` is generated from the chat server's emoji_codes.json (Apache-2.0 names over the
- * MIT-licensed emoji-data catalog): `[category, [[codepoint, name, ...aliases], ...]][]`.
+ * `emoji-data.json` is generated from the chat server's emoji_codes.json.
+ * Its names are Apache-2.0 and its catalog comes from the MIT-licensed emoji-data project.
+ * Shape: `[category, [[codepoint, name, ...aliases], ...]][]`.
  */
 
 export interface EmojiEntry {

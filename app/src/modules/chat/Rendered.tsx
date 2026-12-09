@@ -2,7 +2,7 @@ import { type MouseEvent, useLayoutEffect, useRef } from "react";
 
 import { api } from "../../api/client";
 
-/** Opens a proxied attachment link through the session-carrying client when plain navigation can't. */
+/** Opens a proxied attachment link through the signed-in client when plain navigation can't. */
 export function openAuthedLink(event: MouseEvent<HTMLElement>): boolean {
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-authed]");
   const path = link?.getAttribute("href");

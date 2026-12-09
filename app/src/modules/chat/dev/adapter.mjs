@@ -1,6 +1,7 @@
-// Local development stand-in for the daemon's chat proxy, so the Chat UI can run against any chat server
-// before (or without) a full install. Serves the built web app and answers the few endpoints the shell and
-// Chat use. Never ship this; it holds one user's chat key in memory.
+// Local development stand-in for the daemon's chat proxy.
+// It lets the Chat UI run against any chat server before, or without, a full install.
+// It serves the built web app and answers the few endpoints the shell and Chat use.
+// Never ship this: it holds one user's chat key in memory.
 //
 //   cd app && bun run build
 //   OMZ_DEV_CHAT_URL=https://chat.example.test OMZ_DEV_CHAT_CREDENTIALS=you@example.test:API_KEY \
