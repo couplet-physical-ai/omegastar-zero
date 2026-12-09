@@ -16,7 +16,12 @@ pub(crate) fn from_markdown(markdown: &str) -> Value {
             blocks.push(quote(&lines, &mut cursor));
         } else if list_marker(line).is_some() {
             blocks.push(list(&lines, &mut cursor));
-        } else if is_table(lines.get(cursor + 1).copied().unwrap_or_default()) && line.contains('|')
+        } else if is_table(
+            lines
+                .get(cursor.saturating_add(1))
+                .copied()
+                .unwrap_or_default(),
+        ) && line.contains('|')
         {
             blocks.push(table(&lines, &mut cursor));
         } else {
@@ -79,8 +84,7 @@ fn collect_plain(node: &Value, out: &mut Vec<String>) {
 
 fn paragraph(lines: &[&str], cursor: &mut usize) -> Value {
     let start = *cursor;
-    while *cursor < lines.len() {
-        let line = lines.get(*cursor).copied().unwrap_or_default();
+    while let Some(line) = lines.get(*cursor).copied() {
         if line.trim().is_empty() || begins_block(line) {
             break;
         }
@@ -99,8 +103,7 @@ fn code_block(lines: &[&str], cursor: &mut usize) -> Value {
         .collect::<String>();
     *cursor += 1;
     let mut code = Vec::new();
-    while *cursor < lines.len() {
-        let line = lines.get(*cursor).copied().unwrap_or_default();
+    while let Some(line) = lines.get(*cursor).copied() {
         *cursor += 1;
         if line.trim_start().starts_with(&marker) {
             break;
@@ -112,8 +115,7 @@ fn code_block(lines: &[&str], cursor: &mut usize) -> Value {
 
 fn quote(lines: &[&str], cursor: &mut usize) -> Value {
     let mut quoted = Vec::new();
-    while *cursor < lines.len() {
-        let line = lines.get(*cursor).copied().unwrap_or_default();
+    while let Some(line) = lines.get(*cursor).copied() {
         let Some(line) = line.trim_start().strip_prefix('>') else {
             break;
         };
@@ -139,8 +141,8 @@ fn list(lines: &[&str], cursor: &mut usize) -> Value {
         "bulletList"
     };
     let mut items = Vec::new();
-    while *cursor < lines.len() {
-        let Some(marker) = list_marker(lines.get(*cursor).copied().unwrap_or_default()) else {
+    while let Some(line) = lines.get(*cursor).copied() {
+        let Some(marker) = list_marker(line) else {
             break;
         };
         if marker.ordered != ordered || marker.checked.is_some() != task {
@@ -162,8 +164,11 @@ fn table(lines: &[&str], cursor: &mut usize) -> Value {
     *cursor += 2;
     let mut rows = Vec::new();
     rows.push(json!({"type":"tableRow","content":header.iter().map(|cell| json!({"type":"tableHeader","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
-    while *cursor < lines.len() && lines.get(*cursor).is_some_and(|line| line.contains('|')) {
-        let cells = split_cells(lines.get(*cursor).copied().unwrap_or_default());
+    while let Some(line) = lines.get(*cursor).copied() {
+        if !line.contains('|') {
+            break;
+        }
+        let cells = split_cells(line);
         rows.push(json!({"type":"tableRow","content":cells.iter().map(|cell| json!({"type":"tableCell","content":[{"type":"paragraph","content":inline(cell)}]})).collect::<Vec<_>>()}));
         *cursor += 1;
     }
@@ -219,7 +224,7 @@ fn list_marker(line: &str) -> Option<Marker> {
 fn heading(line: &str) -> Option<(u8, String)> {
     let trim = line.trim_start();
     let count = trim.chars().take_while(|ch| *ch == '#').count();
-    if count == 0 || count > 6 {
+    if !(1..=6).contains(&count) {
         return None;
     }
     let rest = trim.chars().skip(count).collect::<String>();
@@ -582,11 +587,39 @@ mod tests {
         let document = from_markdown("plain\n---");
         assert_eq!(document["content"][0]["type"], json!("paragraph"));
         assert_eq!(to_markdown(&document), "plain ---");
+        let pipe_only = from_markdown("| header |\n| value |");
+        assert_eq!(pipe_only["content"][0]["type"], json!("paragraph"));
     }
 
     #[test]
     fn markdown_export_keeps_hard_breaks() {
         let document = json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"line"},{"type":"hardBreak"},{"type":"text","text":"next"}]}]});
         assert_eq!(to_markdown(&document), "line  \nnext");
+    }
+
+    #[test]
+    fn paragraphs_stop_before_adjacent_block_markers() {
+        let document = from_markdown(
+            "intro\n# heading\n- item\n> quote\n```rust\ncode\n```\n| a |\n| --- |\n| b |",
+        );
+        let kinds: Vec<&str> = document["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|block| block["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "paragraph",
+                "heading",
+                "bulletList",
+                "blockquote",
+                "codeBlock",
+                "table"
+            ]
+        );
+        let seven_hashes = from_markdown("####### invalid heading");
+        assert_eq!(seven_hashes["content"][0]["type"], json!("paragraph"));
     }
 }

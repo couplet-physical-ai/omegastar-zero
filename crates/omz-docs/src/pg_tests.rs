@@ -656,6 +656,15 @@ mod tests {
         let maximum = body(maximum).await;
         assert_eq!(maximum["visibility"], "everyone");
         assert_eq!(maximum["name"].as_str().unwrap().chars().count(), 200);
+        let numeric_key = send(
+            &router,
+            &writer,
+            "POST",
+            "/api/v1/docs/spaces",
+            json!({"key":"123","name":"Numeric key","visibility":"everyone"}),
+        )
+        .await;
+        assert_eq!(numeric_key.status(), StatusCode::CREATED);
         let reader = actor(Uuid::now_v7(), &["docs:read"]);
         assert_eq!(
             request_status(
