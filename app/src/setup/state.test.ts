@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asSetupState, overallProgress, screenFor, type SetupStep } from "./state";
+import { asSetupState, overallProgress, screenFor, type SetupStep, stalledOn } from "./state";
 
 const step = (id: string, status: SetupStep["status"], progress: number, parent?: string): SetupStep => ({
   id,
@@ -46,5 +46,16 @@ describe("asSetupState", () => {
 
   it.each([null, "text", { steps: "x", done: false }, { steps: [] }])("rejects %j", (data) => {
     expect(asSetupState(data)).toBeNull();
+  });
+});
+
+describe("stalledOn", () => {
+  it("names the first failed step once nothing runs", () => {
+    expect(stalledOn([step("images", "failed", 0), step("database", "done", 0), step("keycloak", "pending", 0)])?.id).toBe("images");
+  });
+
+  it("is quiet while a step still runs or nothing failed", () => {
+    expect(stalledOn([step("images", "failed", 0), step("zulip", "running", 0)])).toBeNull();
+    expect(stalledOn([step("images", "done", 0), step("keycloak", "pending", 0)])).toBeNull();
   });
 });

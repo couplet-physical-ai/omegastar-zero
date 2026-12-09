@@ -1,7 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 
 import { api, ApiError } from "../api/client";
-import { Button, CopyField, Field, Input, Spinner } from "../ui";
+import { Button, CopyField, Field, Input, Spinner, StatusDot } from "../ui";
+import type { SetupStep } from "./state";
 
 export const INSTALL_COMMAND =
   "npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install";
@@ -226,7 +227,20 @@ export function AdminScreen({ onCreated }: { onCreated: (created: AdminCreated) 
   );
 }
 
-export function WorkingScreen() {
+export function WorkingScreen({ stalled }: { stalled: SetupStep | null }) {
+  if (stalled) {
+    return (
+      <>
+        <ScreenHead step="Installing" title="Setup stopped">
+          <p>{`"${stalled.label}" failed, and the next steps wait for it. Fix the cause, then retry the step.`}</p>
+        </ScreenHead>
+        <div className="wizard__waiting">
+          <StatusDot tone="error" label="Stopped" />
+          {stalled.detail ? <span className="muted">{stalled.detail}</span> : null}
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <ScreenHead step="Installing" title="The server is setting up">

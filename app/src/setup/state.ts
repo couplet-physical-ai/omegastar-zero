@@ -36,6 +36,12 @@ export function screenFor(state: SetupState): Screen {
   return state.needs ?? "working";
 }
 
+/** The failed step setup waits on, when nothing else is still running; it needs a retry. */
+export function stalledOn(steps: readonly SetupStep[]): SetupStep | null {
+  if (steps.some((step) => step.status === "running")) return null;
+  return steps.find((step) => step.status === "failed") ?? null;
+}
+
 /** Accepts only objects shaped like a setup state, so a stray event cannot break the wizard. */
 export function asSetupState(data: unknown): SetupState | null {
   if (!data || typeof data !== "object") return null;

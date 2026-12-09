@@ -18,7 +18,7 @@ import {
   SsoScreen,
   WorkingScreen,
 } from "./screens";
-import { asSetupState, screenFor, type SetupState } from "./state";
+import { asSetupState, screenFor, type SetupState, stalledOn } from "./state";
 
 export type WizardHost = { kind: "web" } | { kind: "desktop"; profile: Profile | null };
 
@@ -214,7 +214,7 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
           {screen === "domain" ? <DomainScreen onChosen={setDomain} /> : null}
           {screen === "sso" ? <SsoScreen domain={domain} /> : null}
           {screen === "admin" ? <AdminScreen onCreated={onCreated} /> : null}
-          {screen === "working" ? <WorkingScreen /> : null}
+          {screen === "working" ? <WorkingScreen stalled={state ? stalledOn(state.steps) : null} /> : null}
           {screen === "done" ? (
             created ? (
               <DoneScreen apiKey={host.kind === "web" ? created.api_key : null} onOpen={onFinished} />
