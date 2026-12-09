@@ -426,7 +426,18 @@ mod tests {
     use omz_core::Config;
     use omz_setup::pairing::{self, PairingCode};
 
-    use super::{Printer, check_platform, install_web, unit, wait_for_code, write_if_changed};
+    use super::{
+        Printer, check_platform, install_web, remove_dir, unit, wait_for_code, write_if_changed,
+    };
+
+    #[test]
+    fn removing_a_missing_dir_is_fine_but_other_failures_are_not() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(remove_dir(&dir.path().join("missing")).is_ok());
+        let file = dir.path().join("file");
+        fs::write(&file, "x").unwrap();
+        assert!(remove_dir(&file.join("below")).is_err());
+    }
 
     #[test]
     fn the_web_app_is_replaced_as_a_whole() {
