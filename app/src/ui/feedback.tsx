@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { useAuthedSrc } from "../api/useAuthedSrc";
 import { Icon, type IconName } from "./Icon";
 
 export type Tone = "ok" | "warn" | "error" | "info" | "neutral";
@@ -37,7 +38,9 @@ export function initials(name: string): string {
   return (first + last).toUpperCase() || "?";
 }
 
-export function Avatar({ name, src, size = 28 }: { name: string; src?: string | null; size?: number }) {
+/** A round photo, or initials while there is none. `src` may be an API path; it loads with the session. */
+export function Avatar({ name, src: path, size = 28 }: { name: string; src?: string | null; size?: number }) {
+  const src = useAuthedSrc(path);
   const [broken, setBroken] = useState<string | null>(null);
   return (
     <span

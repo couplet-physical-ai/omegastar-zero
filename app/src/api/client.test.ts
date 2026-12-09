@@ -133,6 +133,14 @@ describe("api", () => {
     expect(body).toContain("png-bytes");
   });
 
+  it("hands out plain URLs for files on the web and fetched ones where the transport needs it", async () => {
+    expect(api.needsBlobUrl()).toBe(false);
+    expect(await api.blobUrl("/api/v1/people/1/photo")).toBe("/api/v1/people/1/photo");
+    useTransport({ ...fake(ok({})).transport, blobUrl: async (path) => `blob:${path}` });
+    expect(api.needsBlobUrl()).toBe(true);
+    expect(await api.blobUrl("/p.png")).toBe("blob:/p.png");
+  });
+
   it("builds absolute URLs through the transport", () => {
     useTransport(fake(ok({})).transport);
     expect(api.url("/vault/")).toBe("https://server.test/vault/");

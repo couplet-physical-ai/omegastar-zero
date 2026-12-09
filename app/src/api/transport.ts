@@ -20,6 +20,8 @@ export interface Transport {
     onEnd: (error?: unknown) => void,
   ): () => void;
   url(path: string): string;
+  /** Present when `url()` alone cannot load a file (no cookies): fetches it and returns an object URL. */
+  blobUrl?: (path: string) => Promise<string>;
 }
 
 export const webTransport: Transport = {

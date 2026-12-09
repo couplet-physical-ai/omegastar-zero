@@ -137,4 +137,8 @@ export const api = {
     };
   },
   url: (path: string) => transport.url(path),
+  /** A URL for `<img src>` and downloads that carries the session: `url()` on the web, an object URL in Tauri. */
+  blobUrl: (path: string): Promise<string> => (transport.blobUrl ? transport.blobUrl(path) : Promise.resolve(transport.url(path))),
+  /** Whether `blobUrl()` must fetch, so `url()` cannot be used directly. */
+  needsBlobUrl: (): boolean => transport.blobUrl !== undefined,
 };
