@@ -12,7 +12,7 @@ import { RenderedHtml } from "./Rendered";
 import { type ChatState, dmKey, presenceOf, unreadCounts } from "./reducer";
 import { useRouter } from "../../shell/router";
 import { type Route, pathToRoute, routeToPath } from "./route";
-import { avatarUrl, rewriteUrl, sanitizeHtml } from "./sanitize";
+import { avatarUrl, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
 import { Sidebar, dmLabel } from "./Sidebar";
 import { ChatContext, type ChatApi, useChatStore } from "./useChat";
 import { type Message, chatErrorMessage, zulip } from "./zulip";
@@ -323,7 +323,9 @@ function Conversation({
             </h2>
           )}
           {view.kind !== "dm" && (sub?.description || stream?.description) ? (
-            <span className="chat-head-desc chat-muted">{sub?.description ?? stream?.description}</span>
+            <span className="chat-head-desc chat-muted">
+              {stream?.rendered_description ? htmlToText(stream.rendered_description) : (sub?.description ?? stream?.description)}
+            </span>
           ) : null}
           {status?.status_text || status?.emoji_name ? (
             <span className="chat-head-desc chat-muted">

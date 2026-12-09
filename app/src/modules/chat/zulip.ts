@@ -81,6 +81,7 @@ export interface Subscription {
   stream_id: number;
   name: string;
   description: string;
+  rendered_description?: string;
   is_muted: boolean;
   invite_only: boolean;
   color?: string;
@@ -92,6 +93,7 @@ export interface Stream {
   stream_id: number;
   name: string;
   description: string;
+  rendered_description?: string;
   invite_only: boolean;
   subscriber_count?: number;
 }

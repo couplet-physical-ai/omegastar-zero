@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { avatarUrl, emojiFromClass, rewriteUrl, sanitizeHtml } from "./sanitize";
+import { avatarUrl, emojiFromClass, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
 
 const realm = "https://chat.example.test";
 const url = (path: string) => `app://host${path}`;
@@ -119,5 +119,13 @@ describe("avatarUrl", () => {
 describe("external images", () => {
   it("keep a direct src", () => {
     expect(sanitizeHtml('<img src="https://example.com/a.png">')).toBe('<img src="https://example.com/a.png" loading="lazy">');
+  });
+});
+
+describe("htmlToText", () => {
+  it("flattens rendered descriptions", () => {
+    expect(htmlToText('<p>Experiment  here. <span class="emoji emoji-1f9ea" title="test tube">:test_tube:</span></p><script>x</script>')).toBe(
+      "Experiment here. 🧪",
+    );
   });
 });

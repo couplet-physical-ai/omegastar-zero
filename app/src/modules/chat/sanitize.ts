@@ -149,6 +149,12 @@ export function sanitizeHtml(html: string, options: RewriteOptions = {}): string
   return root.innerHTML;
 }
 
+/** Plain text of rendered HTML, with emoji spans turned into characters (for one-line descriptions). */
+export function htmlToText(html: string): string {
+  const doc = new DOMParser().parseFromString(`<body>${sanitizeHtml(html)}</body>`, "text/html");
+  return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 /** An avatar URL the app can load, or null to fall back to initials (external avatar services are not used). */
 export function avatarUrl(raw: string | null | undefined, options: RewriteOptions = {}): string | null {
   if (!raw) return null;

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { matchUsers } from "./autocomplete";
 import { Avatar, Icon, Modal } from "./parts";
 import type { ChatState } from "./reducer";
-import { avatarUrl, type RewriteOptions } from "./sanitize";
+import { avatarUrl, htmlToText, type RewriteOptions } from "./sanitize";
 import { chatErrorMessage } from "./zulip";
 
 export function ChannelBrowser({
@@ -72,7 +72,7 @@ export function ChannelBrowser({
                   {joined ? <span className="chat-muted chat-small"> · Joined</span> : null}
                 </span>
                 <span className="chat-muted chat-small">
-                  {s.description || "No description"}
+                  {(s.rendered_description ? htmlToText(s.rendered_description) : s.description) || "No description"}
                   {s.subscriber_count !== undefined ? ` · ${s.subscriber_count} ${s.subscriber_count === 1 ? "member" : "members"}` : ""}
                 </span>
               </button>
