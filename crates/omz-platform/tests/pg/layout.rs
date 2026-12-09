@@ -58,21 +58,53 @@ async fn the_base_round_trips_and_its_views_name_real_apis() {
     );
     seeded(&app, &admin).await;
     let saved = app.ok(&admin, "PUT", BASE, Some(base())).await;
+    let head = (&saved["schema"], &saved["revision"], &saved["base"]);
     assert_eq!(
-        (&saved["revision"], &saved["base"]),
-        (&json!("1"), &json!("stored-1"))
+        head,
+        (
+            &json!("omegastar-layout/1"),
+            &json!("1"),
+            &json!("stored-1")
+        )
     );
     assert_eq!(
         saved["pages"]["tasks"]["sections"][0]["props"]["fields"],
         json!(["name", "qty"])
     );
     let mut warned = base();
+    warned["schema"] = json!("other/9");
     warned["warnings"] =
         json!([{"overlay": "x", "op": 0, "code": "kind_mismatch", "target": "space"}]);
     let again = app.ok(&admin, "PUT", BASE, Some(warned)).await;
-    assert_eq!(again["warnings"], json!([]));
+    assert_eq!(
+        (&again["warnings"], &again["schema"]),
+        (&json!([]), &head.0.clone())
+    );
     assert_eq!(app.get(&member, BASE).await, again);
     assert_eq!(again["base"], json!("stored-2"));
+    assert_eq!(
+        app.status(&member, "PUT", BASE, Some(base())).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.status(&Actor::Anonymous, "GET", BASE, None).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.actions("platform/layout/%").await,
+        ["platform.layout.base", "platform.layout.base"]
+    );
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn bases_with_bad_ids_or_views_are_refused() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    seeded(&app, &admin).await;
     let broken = |pointer: &str, value: Value| {
         let mut layout = base();
         *layout.pointer_mut(pointer).unwrap() = value;
@@ -109,18 +141,7 @@ async fn the_base_round_trips_and_its_views_name_real_apis() {
         error["error"]["message"],
         json!("global[0].children[0].id: must match ^[a-z0-9][a-z0-9._:/~-]{0,127}$")
     );
-    assert_eq!(
-        app.status(&member, "PUT", BASE, Some(base())).await,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        app.status(&Actor::Anonymous, "GET", BASE, None).await,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        app.actions("platform/layout/%").await,
-        ["platform.layout.base", "platform.layout.base"]
-    );
+    assert_eq!(app.get(&admin, BASE).await["base"], json!("empty"));
     temp.drop().await;
 }
 

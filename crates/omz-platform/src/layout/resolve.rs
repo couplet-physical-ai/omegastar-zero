@@ -250,15 +250,12 @@ impl Tree {
     }
 
     fn find(&mut self, address: &Address) -> Result<Spot, Miss> {
-        let mut holder = root(address.root);
-        let mut spot = Err(Miss::Missing);
-        for (i, segment) in address.path.iter().enumerate() {
-            if let (true, Ok(found)) = (i > 0, &spot) {
-                holder = inner(found)?;
-            }
-            spot = Ok(self.locate(&holder, segment)?);
+        let (first, rest) = address.path.split_first().ok_or(Miss::Missing)?;
+        let mut spot = self.locate(&root(address.root), first)?;
+        for segment in rest {
+            spot = self.locate(&inner(&spot)?, segment)?;
         }
-        spot
+        Ok(spot)
     }
 
     fn holder_at(&mut self, text: &str) -> Result<Holder, &'static str> {
@@ -906,6 +903,31 @@ mod tests {
             (ids(&out["spaces"]), ids(&out["global"])),
             (vec!["ops", "hr", "sales"], vec!["home", "help"])
         );
+    }
+
+    #[test]
+    fn re_adding_a_node_moves_it_only_when_placed() {
+        let cases = [
+            (
+                json!({"node": {"id": "board"}, "before": "tasks"}),
+                ["board", "tasks"],
+            ),
+            (
+                json!({"node": {"id": "tasks"}, "after": "board"}),
+                ["board", "tasks"],
+            ),
+            (
+                json!({"node": {"id": "board"}, "index": 0}),
+                ["board", "tasks"],
+            ),
+            (json!({"node": {"id": "board"}}), ["tasks", "board"]),
+        ];
+        for (mut op, want) in cases {
+            op["op"] = json!("add");
+            op["parent"] = json!("space:ops");
+            let out = run(&[layer("org", json!([op]))]);
+            assert_eq!(ids(&out["spaces"][0]["nav"]), want, "{op}");
+        }
     }
 
     #[test]
