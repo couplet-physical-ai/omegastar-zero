@@ -128,6 +128,25 @@ a {
   font-weight: var(--fw-medium);
 }
 
+.sidebar__space {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--s-4);
+}
+
+.sidebar__space-title {
+  padding: var(--s-1) var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+}
+
+a.sidebar__space-title:hover {
+  color: var(--text);
+}
+
 .sidebar__foot {
   padding-top: var(--s-2);
   border-top: var(--hair) solid var(--hairline);
@@ -600,7 +619,8 @@ a {
   }
 
   .sidebar__brand span,
-  .sidebar__link span {
+  .sidebar__link span,
+  .sidebar__space-title {
     position: absolute;
     width: 1px;
     height: 1px;

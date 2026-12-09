@@ -18,6 +18,7 @@ export interface Router {
 
 const RouterContext = createContext<Router>({ path: "/", navigate: () => undefined });
 
+/** Path-based routing on the History API. Every change fires `popstate`, so other listeners follow along. */
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [path, setPath] = useState(() => window.location.pathname);
   useEffect(() => {
@@ -28,8 +29,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const navigate = useCallback((to: string, options?: { replace?: boolean }) => {
     if (options?.replace) window.history.replaceState(null, "", to);
     else window.history.pushState(null, "", to);
-    setPath(new URL(to, window.location.href).pathname);
-    window.scrollTo(0, 0);
+    window.dispatchEvent(new PopStateEvent("popstate"));
   }, []);
   const value = useMemo(() => ({ path, navigate }), [path, navigate]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { type ModuleEntry, moduleForPath, modules as registry } from "../modules/registry";
-import { Avatar, Button, EmptyState, Icon, Menu, type MenuEntry, PageHeader, SearchField, Spinner } from "../ui";
+import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
+import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
 import { moduleIcon, navEntries } from "./nav";
@@ -69,6 +70,7 @@ function Content({ entries }: { entries: ModuleEntry[] }) {
   useEffect(() => {
     if (path === "/" && first) navigate(first, { replace: true });
   }, [path, first, navigate]);
+  if (isPlatformPath(path)) return <PlatformRoutes />;
   if (path === "/settings" || path.startsWith("/settings/")) {
     return (
       <Suspense fallback={<Loading />}>
@@ -107,17 +109,51 @@ function UserMenu({ onTheme }: { onTheme: () => void }) {
   );
 }
 
-function useCommands(entries: ModuleEntry[], toggleTheme: () => void): Command[] {
+const spaceIcon = (icon: string | undefined): IconName =>
+  iconNames.find((name) => name === icon) ?? "doc";
+
+function SpaceNav({ space, path }: { space: PlatformSpace; path: string }) {
+  return (
+    <div className="sidebar__space">
+      {space.path ? (
+        <Link to={space.path} className="sidebar__space-title">
+          {space.title}
+        </Link>
+      ) : (
+        <div className="sidebar__space-title">{space.title}</div>
+      )}
+      {space.items.map((item) => (
+        <Link key={item.id} to={item.path} className="sidebar__link" aria-current={item.path === path ? "page" : undefined}>
+          <Icon name={spaceIcon(item.icon)} />
+          <span>{item.label}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function useCommands(entries: ModuleEntry[], spaces: PlatformSpace[], toggleTheme: () => void): Command[] {
   const { navigate } = useRouter();
   const { me, isAdmin, signOut } = useSession();
   return useMemo(() => {
-    const go: Command[] = entries.map((entry) => ({
+    const modules: Command[] = entries.map((entry) => ({
       id: `go:${entry.id}`,
       title: entry.name,
       group: "Go to",
       icon: moduleIcon(entry.id),
       run: () => navigate(entry.path),
     }));
+    const pages: Command[] = spaces.flatMap((space) =>
+      space.items.map((item) => ({
+        id: `page:${space.id}:${item.id}`,
+        title: item.label,
+        group: "Go to",
+        icon: spaceIcon(item.icon),
+        keywords: space.title,
+        run: () => navigate(item.path),
+      })),
+    );
+    const go = [...modules, ...pages];
     const actions: Command[] = [
       { id: "profile", title: "Your profile", group: "Actions", icon: "user", keywords: "me account", run: () => navigate(`/people/${me.id}`) },
       { id: "keys", title: "API keys", group: "Actions", icon: "key", keywords: "token settings cli agent", run: () => navigate("/settings/keys") },
@@ -131,7 +167,7 @@ function useCommands(entries: ModuleEntry[], toggleTheme: () => void): Command[]
       { id: "signout", title: "Sign out", group: "Actions", icon: "logout", keywords: "log out", run: () => void signOut() },
     ];
     return [...go, ...actions];
-  }, [entries, navigate, me.id, isAdmin, signOut, toggleTheme]);
+  }, [entries, spaces, navigate, me.id, isAdmin, signOut, toggleTheme]);
 }
 
 function isPaletteKey(event: KeyboardEvent): boolean {
@@ -148,7 +184,8 @@ export function Shell() {
     applyTheme(effectiveTheme(storedTheme()) === "dark" ? "light" : "dark");
     setThemeRound((n) => n + 1);
   }, []);
-  const commands = useCommands(entries, toggleTheme);
+  const spaces = usePlatformNav();
+  const commands = useCommands(entries, spaces, toggleTheme);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!isPaletteKey(event)) return;
@@ -173,6 +210,9 @@ export function Shell() {
               <Icon name={moduleIcon(entry.id)} />
               <span>{entry.name}</span>
             </Link>
+          ))}
+          {spaces.map((space) => (
+            <SpaceNav key={space.id} space={space} path={path} />
           ))}
         </nav>
         <div className="sidebar__foot">
