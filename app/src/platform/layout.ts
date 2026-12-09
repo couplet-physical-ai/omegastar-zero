@@ -72,7 +72,6 @@ export const navAddress = (space: string, id: string): string => `${spaceAddress
 export const pageAddress = (id: string): string => segment("page", id);
 export const sectionAddress = (page: string, id: string): string => `${pageAddress(page)}/${segment("section", id)}`;
 
-// ---------- resolution ----------
 
 type Level = "nav" | "space" | "page" | "section";
 
@@ -429,7 +428,6 @@ export function pluginOps(p: PluginInput): LayoutOp[] {
 export const pluginOverlays = (plugins: readonly PluginInput[]): ResolveOverlay[] =>
   plugins.filter((p) => p.status !== "dismissed").map((p) => ({ overlay: `plugin:${p.id}`, ops: pluginOps(p) }));
 
-// ---------- audiences ----------
 
 export interface Who {
   email: string;

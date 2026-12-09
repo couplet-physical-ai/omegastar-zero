@@ -24,7 +24,6 @@ import type {
 const BASE = "/api/v1/platform";
 const enc = encodeURIComponent;
 
-// ---------- config APIs ----------
 
 export const listApis = async (): Promise<ApiDetail[]> => {
   const out: ApiDetail[] = [];
@@ -47,7 +46,6 @@ export const purgeApi = (slug: string) => api.del<void>(`${BASE}/apis/${enc(slug
 export const apiOpenapi = (slug: string) => api.get<Record<string, unknown>>(`${BASE}/apis/${enc(slug)}/openapi.json`);
 export const apiTypes = (slug: string) => api.get<string>(`${BASE}/apis/${enc(slug)}/types.ts`);
 
-// ---------- records ----------
 
 const xPath = (slug: string) => `/api/v1/x/${enc(slug)}`;
 
@@ -60,7 +58,6 @@ export const deleteRecord = (slug: string, id: string) => api.del<void>(`${xPath
 export const batch = (slug: string, ops: BatchOp[], note?: string) =>
   api.post<{ results: { op: string; item: ApiRecord | null }[] }>(`${xPath(slug)}/_batch`, note ? { ops, note } : { ops });
 
-// ---------- layout ----------
 
 export const layoutInputs = () => api.get<LayoutInputs>(`${BASE}/layout`);
 export const layoutResolved = () => api.get<Layout>(`${BASE}/layout/resolved`);
@@ -70,7 +67,6 @@ export const getOverlay = (slug: string) => api.get<Overlay>(`${BASE}/layout/ove
 export const putOverlay = (slug: string, body: OverlayPut) => api.put<Overlay>(`${BASE}/layout/overlays/${enc(slug)}`, body);
 export const deleteOverlay = (slug: string) => api.del<void>(`${BASE}/layout/overlays/${enc(slug)}`);
 
-// ---------- plugins ----------
 
 export const listPlugins = () => api.get<PluginSummary[]>(`${BASE}/plugins`);
 export const getPlugin = (id: string) => api.get<PluginSummary>(`${BASE}/plugins/${enc(id)}`);
@@ -82,7 +78,6 @@ export const addPluginFromUrl = (id: string, url: string) =>
 export const uploadPluginBundle = (id: string, file: Blob) =>
   api.upload<PluginIngest>(`${BASE}/plugins/${enc(id)}/versions`, file, "bundle");
 
-// ---------- settings ----------
 
 export const listSettings = () => api.get<Page<Setting>>(`${BASE}/settings`);
 export const putSetting = (key: string, value: unknown) => api.put<Setting>(`${BASE}/settings/${enc(key)}`, { value });

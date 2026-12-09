@@ -109,7 +109,6 @@ export interface HostV1 {
 export const HOST_KEY = Symbol.for("omegastar-zero.host");
 const slot = globalThis as unknown as Record<symbol, HostV1 | undefined>;
 
-// ---------- the host side ----------
 
 export const toSdkError = (e: unknown): SdkError => {
   if (e instanceof ApiError) return { status: e.status, code: e.code, message: e.message, hint: e.hint || undefined };
@@ -290,7 +289,6 @@ export function installHost(host: HostV1): HostV1 {
   return host;
 }
 
-// ---------- the plugin side (`@omegastar-zero/sdk`) ----------
 
 /** The host this plugin runs in; throws outside the app. */
 export function getHost(): HostV1 {

@@ -10,7 +10,6 @@ export interface Audience {
 
 export const emptyAudience = (): Audience => ({ everyone: false, people: [], roles: [], groups: [] });
 
-// ---------- config APIs ----------
 
 export type FieldType =
   | "string"
@@ -179,7 +178,6 @@ export type BatchOp =
   | { op: "update"; id: string; patch: Record<string, unknown>; expect?: Record<string, unknown> }
   | { op: "delete"; id: string; expect?: Record<string, unknown> };
 
-// ---------- layout ----------
 
 /** One node of the layout tree: spaces hold `nav`, pages hold `sections`, sections hold `children`. */
 export interface LayoutNode {
@@ -283,7 +281,6 @@ export interface OverlayPut {
   note?: string;
 }
 
-// ---------- plugins ----------
 
 export type ExposeKind = "page" | "section" | "widget";
 
