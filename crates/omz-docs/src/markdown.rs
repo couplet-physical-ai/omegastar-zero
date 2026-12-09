@@ -53,7 +53,7 @@ pub(crate) fn plain_text(document: &Value) -> String {
     let mut lines = Vec::new();
     collect_plain(document, &mut lines);
     lines
-        .join(" ")
+        .concat()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -65,6 +65,10 @@ fn collect_plain(node: &Value, out: &mut Vec<String>) {
         if let Some(text) = node.get("text").and_then(Value::as_str) {
             out.push(text.to_owned());
         }
+        return;
+    }
+    if kind == "hardBreak" {
+        out.push(" ".to_owned());
         return;
     }
     if let Some(children) = node.get("content").and_then(Value::as_array) {
@@ -273,18 +277,14 @@ fn inline(text: &str) -> Vec<Value> {
             ("`", "code"),
         ] {
             if let Some(inner) = rest.strip_prefix(delimiter) {
-                if let Some(end) = inner.find(delimiter) {
+                if let Some(end) = find_closing(inner, delimiter) {
                     let (value, tail) = inner.split_at(end);
                     let tail = tail.strip_prefix(delimiter).unwrap_or_default();
-                    let mut nested = inline(value);
-                    for node in &mut nested {
-                        if let Some(marks) = node.get_mut("marks").and_then(Value::as_array_mut) {
-                            marks.push(json!({"type":mark}));
-                        } else if let Some(object) = node.as_object_mut() {
-                            object.insert("marks".to_owned(), json!([{"type":mark}]));
-                        }
+                    if mark == "code" {
+                        nodes.push(json!({"type":"text","text":value,"marks":[{"type":mark}]}));
+                    } else {
+                        nodes.extend(with_mark(inline(value), &json!({"type":mark})));
                     }
-                    nodes.extend(nested);
                     rest = tail;
                     matched = true;
                     break;
@@ -295,7 +295,8 @@ fn inline(text: &str) -> Vec<Value> {
             continue;
         }
         if let Some(link) = parse_link(rest) {
-            nodes.push(json!({"type":"text","text":link.label,"marks":[{"type":"link","attrs":{"href":link.href}}]}));
+            let mark = json!({"type":"link","attrs":{"href":link.href}});
+            nodes.extend(with_mark(inline(&link.label), &mark));
             rest = link.rest;
             continue;
         }
@@ -314,6 +315,55 @@ fn inline(text: &str) -> Vec<Value> {
         rest = tail;
     }
     nodes
+}
+
+fn find_closing(text: &str, delimiter: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (index, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if text
+            .get(index..)
+            .is_some_and(|tail| tail.starts_with(delimiter))
+        {
+            return Some(index);
+        }
+    }
+    None
+}
+
+fn with_mark(mut nodes: Vec<Value>, mark: &Value) -> Vec<Value> {
+    for node in &mut nodes {
+        if let Some(marks) = node.get_mut("marks").and_then(Value::as_array_mut) {
+            marks.push(mark.clone());
+        } else if let Some(object) = node.as_object_mut() {
+            object.insert("marks".to_owned(), json!([mark]));
+        }
+    }
+    nodes
+}
+
+const INLINE_SPECIAL: &[char] = &['\\', '*', '_', '`', '[', ']'];
+
+fn escape_inline(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if INLINE_SPECIAL.contains(&ch) {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+fn escape_block_start(line: String) -> String {
+    if begins_block(&line) || line.trim_start().starts_with('|') {
+        format!("\\{line}")
+    } else {
+        line
+    }
 }
 
 struct Link<'a> {
@@ -358,7 +408,7 @@ fn render_block(block: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default();
     match kind {
-        "paragraph" => render_inline(block),
+        "paragraph" => escape_block_start(render_inline(block)),
         "heading" => {
             let level = block
                 .get("attrs")
@@ -504,12 +554,19 @@ fn render_node(node: &Value) -> String {
             String::new()
         };
     }
-    let mut text = node
-        .get("text")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    if let Some(marks) = node.get("marks").and_then(Value::as_array) {
+    let raw = node.get("text").and_then(Value::as_str).unwrap_or_default();
+    let marks = node.get("marks").and_then(Value::as_array);
+    let code = marks.is_some_and(|marks| {
+        marks
+            .iter()
+            .any(|mark| mark.get("type").and_then(Value::as_str) == Some("code"))
+    });
+    let mut text = if code {
+        raw.to_owned()
+    } else {
+        escape_inline(raw)
+    };
+    if let Some(marks) = marks {
         for mark in marks {
             match mark.get("type").and_then(Value::as_str).unwrap_or_default() {
                 "bold" => text = format!("**{text}**"),
@@ -576,6 +633,75 @@ mod tests {
             assert_eq!(to_markdown(&decoded), expected, "{source}");
             assert_eq!(decoded, first, "JSON round trip for {source}");
         }
+    }
+
+    const TYPED: [&str; 14] = [
+        "Monday: planning",
+        "a: b: c",
+        "http://x.y",
+        "**bold**: text",
+        "- [ ] task: x",
+        "# Heading: sub",
+        "key:value",
+        "snake_case in C:\\dir",
+        "1. not a list",
+        "> not a quote",
+        "| not | a table",
+        "~~~",
+        "`tick`",
+        "[x](y)",
+    ];
+
+    #[test]
+    fn typed_text_round_trips_through_markdown_exactly() {
+        for text in TYPED {
+            let node = json!({"type":"text","text":text});
+            let paragraph = json!({"type":"paragraph","content":[node]});
+            for document in [
+                json!({"type":"doc","content":[paragraph]}),
+                json!({"type":"doc","content":[{"type":"bulletList","content":[{"type":"listItem","content":[paragraph]}]}]}),
+                json!({"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[paragraph]}]}]}),
+                json!({"type":"doc","content":[{"type":"heading","attrs":{"level":2},"content":[node]}]}),
+            ] {
+                let markdown = to_markdown(&document);
+                assert_eq!(from_markdown(&markdown), document, "{text} as {markdown}");
+            }
+        }
+    }
+
+    #[test]
+    fn marked_text_with_markdown_characters_round_trips() {
+        let document = json!({"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"a*b_c","marks":[{"type":"bold"}]},
+            {"type":"text","text":" and "},
+            {"type":"text","text":"x_y*z","marks":[{"type":"code"}]},
+            {"type":"text","text":" "},
+            {"type":"text","text":"2*3","marks":[{"type":"italic"}]},
+            {"type":"text","text":" "},
+            {"type":"text","text":"my_file","marks":[{"type":"link","attrs":{"href":"https://example.org/a_b"}}]}
+        ]}]});
+        let markdown = to_markdown(&document);
+        assert_eq!(
+            markdown,
+            "**a\\*b\\_c** and `x_y*z` *2\\*3* [my\\_file](https://example.org/a_b)"
+        );
+        assert_eq!(from_markdown(&markdown), document);
+        assert_eq!(plain_text(&document), "a*b_c and x_y*z 2*3 my_file");
+        let broken = json!({"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"first"},{"type":"hardBreak"},{"type":"text","text":"second"}
+        ]}]});
+        assert_eq!(plain_text(&broken), "first second");
+    }
+
+    #[test]
+    fn markdown_with_colons_keeps_every_word() {
+        let source = "# Heading: sub\n\n- Monday: planning\n- a: b: c\n- key:value\n\n- [ ] task: x\n\n**bold**: text and [http://x.y](http://x.y)";
+        let document = from_markdown(source);
+        assert_eq!(to_markdown(&document), source);
+        assert_eq!(
+            plain_text(&document),
+            "Heading: sub Monday: planning a: b: c key:value task: x bold: text and http://x.y"
+        );
     }
 
     #[test]
