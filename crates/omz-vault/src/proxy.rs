@@ -261,12 +261,15 @@ fn upstream_headers(
         headers.remove(VAULT_AUTHORIZATION);
         headers.insert(AUTHORIZATION, token.clone());
     }
-    if let Some(cookie) = incoming.get(COOKIE).and_then(|value| value.to_str().ok()) {
-        headers.remove(COOKIE);
-        let kept = without_session_cookie(cookie);
-        if !kept.is_empty() {
-            headers.insert(COOKIE, HeaderValue::from_str(&kept)?);
-        }
+    headers.remove(COOKIE);
+    let cookies: Vec<&str> = incoming
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    let kept = without_session_cookie(&cookies.join("; "));
+    if !kept.is_empty() {
+        headers.insert(COOKIE, HeaderValue::from_str(&kept)?);
     }
     if upgrade {
         headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));

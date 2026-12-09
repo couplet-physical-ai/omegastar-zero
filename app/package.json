@@ -15,6 +15,7 @@
   "dependencies": {
     "@module-federation/runtime": "^2.9.7",
     "@tauri-apps/api": "^2.13.0",
+    "hash-wasm": "^4.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

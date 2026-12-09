@@ -1,0 +1,120 @@
+{
+ "_source": "Known-answer values from the test suites of the Bitwarden clients (libs/legacy-crypto) and SDK (crates/bitwarden-crypto).",
+ "pbkdf2": [
+  {
+   "password": "password",
+   "salt": "user@example.com",
+   "iterations": 5000,
+   "key": "pj9prw/OHPleXI6bRdmlaD+saJS4awrMiQsQiDjeu2I="
+  },
+  {
+   "password": "pǻssword",
+   "salt": "üser@example.com",
+   "iterations": 5000,
+   "key": "yqvoFXgMRmHR3QPYr5pyR4uVuoHkltv9aHUP63p8n7I="
+  },
+  {
+   "password": "😀password🙏",
+   "salt": "user@example.com",
+   "iterations": 5000,
+   "key": "ZdeOata6xoRpB4DLp8zHhXz5kLmkWtX5pd+TdRH8w8w="
+  }
+ ],
+ "hkdfExpand": [
+  {
+   "prk": "F5h4KdYQnIVH4rKH0P9CZb1GrR4n16/sJrS0PsQEn0Y=",
+   "info": "info",
+   "length": 32,
+   "okm": "BnIqJlfnHm0e/2iB/15cbHyR19ARPIcWRp4oNS22CD8="
+  },
+  {
+   "prk": "F5h4KdYQnIVH4rKH0P9CZb1GrR4n16/sJrS0PsQEn0Y=",
+   "info": "info",
+   "length": 64,
+   "okm": "BnIqJlfnHm0e/2iB/15cbHyR19ARPIcWRp4oNS22CD9BV+/queOZenPNkDhmlVyL2WZ3OSU5+7ISNF5NhNfvZA=="
+  }
+ ],
+ "hkdfShortPrk": "criAmKtfzxanbgea5/kelQ==",
+ "masterKey": [
+  {
+   "password": "67t9b5g67$%Dh89n",
+   "salt": "test_key",
+   "kdf": {
+    "type": "pbkdf2",
+    "iterations": 10000
+   },
+   "key": "H09o4pZHsVrCUKzREYGEUYqnRaf+lQIbJ8VAKhbDVks="
+  },
+  {
+   "password": "67t9b5g67$%Dh89n",
+   "salt": "test_key",
+   "kdf": {
+    "type": "argon2id",
+    "iterations": 4,
+    "memory": 32,
+    "parallelism": 2
+   },
+   "key": "z/DhsaITo0xiarOv4AkR8BST7S/2lo24PuGD8jM14fI="
+  }
+ ],
+ "stretch": {
+  "masterKey": "H09o4pZHsVrCUKzREYGEUYqnRaf+lQIbJ8VAKhbDVks=",
+  "enc": "bx+yLe6YJXKP13xTh63DF46GePk9hKO2ccW9zLwV7WA=",
+  "mac": "3X/O6mUbyiZWNCIcThy5EDA9f6bR98JX6BowVcH5s5s="
+ },
+ "masterPasswordHash": [
+  {
+   "password": "asdfasdf",
+   "salt": "test@bitwarden.com",
+   "kdf": {
+    "type": "pbkdf2",
+    "iterations": 100000
+   },
+   "hash": "wmyadRMyBZOH7P/a/ucTCbSghKgdzDpPqUnu/DAVtSw="
+  },
+  {
+   "password": "asdfasdf",
+   "salt": "TEST@bitwarden.com",
+   "kdf": {
+    "type": "pbkdf2",
+    "iterations": 100000
+   },
+   "hash": "wmyadRMyBZOH7P/a/ucTCbSghKgdzDpPqUnu/DAVtSw="
+  },
+  {
+   "password": "asdfasdf",
+   "salt": " test@bitwarden.com",
+   "kdf": {
+    "type": "pbkdf2",
+    "iterations": 100000
+   },
+   "hash": "wmyadRMyBZOH7P/a/ucTCbSghKgdzDpPqUnu/DAVtSw="
+  },
+  {
+   "password": "asdfasdf",
+   "salt": "test_salt",
+   "kdf": {
+    "type": "argon2id",
+    "iterations": 4,
+    "memory": 32,
+    "parallelism": 2
+   },
+   "hash": "PR6UjYmjmppTYcdyTiNbAhPJuQQOmynKbdEl1oyi/iQ="
+  }
+ ],
+ "encString": {
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==",
+  "value": "2.2NokAMS6llUxk26oueMqrA==|6k0QD71SJLy2WEBDkV4esiTrgkP/z7eoSedSesGLGYE=|PE4sb0jpAwZW+tnyPuW43eeWvSxjvdw3xMJlPGbDlYI=",
+  "plaintext": "Bitwarden SDK test vector",
+  "fixedIv": "PgDvL4lfQNZ/W7joHwmloQ==",
+  "fixedPlaintext": "EncryptMe!",
+  "fixedCiphertext": "1ky7YTqS1IxfpLHMs4WslA=="
+ },
+ "rsa": {
+  "privateKey": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCXRVrCX+2hfOQS8HzYUS2oc/jGVTZpv+/Ryuoh9d8ihYX9dd0cYh2tl6KWdFc88lPUH11Oxqy20Rk2e5r/RF6T9yM0Me3NPnaKt+hlhLtfoc0h86LnhD56A9FDUfuI0dVnPcrwNv0YJIo94LwxtbqBULNvXl6wJ7WAbODrCQy5ZgMVg+iH+gGpwiqsZqHt+KuoHWcN53MSPDfaF4/YMB99U3TziJMOOJask1TEEnakMPln11PczNDazT17DXIxYrbPfutPdh6sLs6AQOajdZijfEvepgnOe7cQ7aeatiOJFrjTApKPGxOVRzEMX4XS4xbyhH0QxQeB6l16l8C0uxIBAgMBAAECggEASaWfeVDA3cVzOPFSpvJm20OTE+R6uGOU+7vh36TX/POq92qBuwbd0h0oMD32FxsXywd2IxtBDUSiFM9699qufTVuM0Q3tZw6lHDTOVG08+tPdr8qSbMtw7PGFxN79fHLBxejjO4IrM9lapjWpxEF+11x7r+wM+0xRZQ8sNFYG46aPfIaty4BGbL0I2DQ2y8I57iBCAy69eht59NLMm27fRWGJIWCuBIjlpfzET1j2HLXUIh5bTBNzqaN039WH49HczGE3mQKVEJZc/efk3HaVd0a1Sjzyn0QY+N1jtZN3jTRbuDWA1AknkX1LX/0tUhuS3/7C3ejHxjw4Dk1ZLo5/QKBgQDIWvqFn0+IKRSu6Ua2hDsufIHHUNLelbfLUMmFthxabcUn4zlvIscJO00Tq/ezopSRRvbGiqnxjv/mYxucvOUBeZtlus0Q9RTACBtw9TGoNTmQbEunJ2FOSlqbQxkBBAjgGEppRPt30iGj/VjAhCATq2MYOa/X4dVR51BqQAFIEwKBgQDBSIfTFKC/hDk6FKZlgwvupWYJyU9RkyfstPErZFmzoKhPkQ3YORo2oeAYmVUbS9I2iIYpYpYQJHX8jMuCbCz4ONxTCuSIXYQYUcUq4PglCKp31xBAE6TN8SvhfME9/MvuDssnQinAHuF0GDAhF646T3LLS1not6Vszv7brwSoGwKBgQC88v/8cGfi80ssQZeMnVvq1UTXIeQcQnoY5lGHJl3K8mbS3TnXE6c9j417Fdz+rj8KWzBzwWXQB5pSPflWcdZO886Xu/mVGmy9RWgLuVFhXwCwsVEPjNX5ramRb0/vY0yzenUCninBsIxFSbIfrPtLUYCc4hpxr+sr2Mg/y6jpvQKBgBezMRRs3xkcuXepuI2R+BCXL1/b02IJTUf1F+1eLLGd7YV0H+J3fgNc7gGWK51hOrF9JBZHBGeOUPlaukmPwiPdtQZpu4QNE3l37VlIpKTF30E6mb+BqR+nht3rUjarnMXgAoEZ18y6/KIjpSMpqC92Nnk/EBM9EYe6Cf4eA9ApAoGAeqEUg46UTlJySkBKURGpIs3v1kkf5I0X8DnOhwb+HPxNaiEdmO7ckm8+tPVgppLcG0+tMdLjigFQiDUQk2y3WjyxP5ZvXu7U96jaJRI8PFMoE06WeVYcdIzrID2HvqH+w0UQJFrLJ/0Mn4stFAEzXKZBokBGnjFnTnKcs7nv/O8=",
+  "type3": "3.SUx5gWrgmAKs/S1BoQrqOmx2Hl5fPVBVHokW17Flvm4TpBnJJRkfoitp7Jc4dfazPYjWGlckJz6X+qe+/AWilS1mxtzS0PmDy7tS5xP0GRlB39dstCd5jDw1wPmTbXiLcQ5VTvzpRAfRMEYVveTsEvVTByvEYAGSn4TnCsUDykyhRbD0YcJ4r1KHLs1b3BCBy2M1Gl5nmwckH08CAXaf8VfuBFStAGRKueovqp4euneQla+4G4fXdVvb8qKPnu0iVuALIE6nUNmeOiA3xN3d+akMxbbGxrQ1Ca4TYWjHVdj9C6abngQHkjKNYQwGUXrYo160hP4LIHn/huK6bZe5dQ==",
+  "type4": "4.DMD1D5r6BsDDd7C/FE1eZbMCKrmryvAsCKj6+bO54gJNUxisOI7SDcpPLRXf+JdhqY15pT+wimQ5cD9C+6OQ6s71LFQHewXPU29l9Pa1JxGeiKqp37KLYf+1IS6UB2K3ANN35C52ZUHh2TlzIS5RuntxnpCw7APbcfpcnmIdLPJBtuj/xbFd6eBwnI3GSe5qdS6/Ixdd0dgsZcpz3gHJBKmIlSo0YN60SweDq3kTJwox9xSqdCueIDg5U4khc7RhjYx8b33HXaNJj3DwgIH8iLj+lqpDekogr630OhHG3XRpvl4QzYO45bmHb8wAh67Dj70nsZcVg6bAEFHdSFohww==",
+  "type6": "6.DMD1D5r6BsDDd7C/FE1eZbMCKrmryvAsCKj6+bO54gJNUxisOI7SDcpPLRXf+JdhqY15pT+wimQ5cD9C+6OQ6s71LFQHewXPU29l9Pa1JxGeiKqp37KLYf+1IS6UB2K3ANN35C52ZUHh2TlzIS5RuntxnpCw7APbcfpcnmIdLPJBtuj/xbFd6eBwnI3GSe5qdS6/Ixdd0dgsZcpz3gHJBKmIlSo0YN60SweDq3kTJwox9xSqdCueIDg5U4khc7RhjYx8b33HXaNJj3DwgIH8iLj+lqpDekogr630OhHG3XRpvl4QzYO45bmHb8wAh67Dj70nsZcVg6bAEFHdSFohww==|AA==",
+  "plaintext": "fSfkd76R0EZKfOLOPlTkjzll9Et5qRCs0DMMv5O/56n6SWhLgTwe7DOrufLppwxRXUnAY+1D7jsmVG8wO5JdhA=="
+ }
+}
