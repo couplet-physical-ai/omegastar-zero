@@ -488,6 +488,11 @@
   border-bottom: 1px solid var(--hairline);
 }
 
+.docs-page-toolbar > :first-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .docs-page-toolbar__actions {
   display: flex;
   align-items: center;
@@ -660,17 +665,22 @@
   list-style: none;
 }
 
-.docs-editor__content li[data-type="taskItem"] {
+.docs-editor__content ul[data-type="taskList"] > li {
   display: flex;
   align-items: flex-start;
   gap: 8px;
 }
 
-.docs-editor__content li[data-type="taskItem"] label {
-  margin-top: 4px;
+.docs-editor__content ul[data-type="taskList"] > li > label {
+  margin-top: 0.75em;
 }
 
-.docs-editor__content li[data-type="taskItem"] input {
+.docs-editor__content ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.docs-editor__content ul[data-type="taskList"] > li input {
   accent-color: var(--text-2);
 }
 
