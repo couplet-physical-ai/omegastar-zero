@@ -192,6 +192,14 @@ pub struct RemoteVersion {
     pub manifest: Option<Manifest>,
 }
 
+/// `POST /api/v1/platform/plugins/{id}/versions` as `multipart/form-data`: a built bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct BundleUpload {
+    /// A `.zip` or `.tar.gz` of the built plugin.
+    #[schema(value_type = String, format = Binary)]
+    pub bundle: String,
+}
+
 /// A new version: its name, digest, and what the server noticed about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct PluginIngest {

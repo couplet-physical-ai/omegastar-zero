@@ -2,10 +2,16 @@
 
 use std::collections::BTreeSet;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 /// The property of a tool's input that carries the JSON request body.
 pub const BODY: &str = "body";
+/// The property of a tool's input that carries the files of a `multipart/form-data` body.
+pub const FILES: &str = "files";
+/// Most bytes the base64 `files` of one call may hold once decoded.
+pub const MAX_FILES_BYTES: usize = 25 << 20;
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 /// Most JSON nodes one resolved schema may hold.
@@ -40,6 +46,58 @@ pub struct RequestBody {
     pub schema: Value,
 }
 
+/// A `multipart/form-data` request body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    pub required: Required,
+    /// Fields sent as files, such as `file`.
+    pub files: Vec<String>,
+    /// The other fields, sent as text, with their JSON Schema.
+    pub fields: Vec<(String, Value)>,
+}
+
+/// One part of a `multipart/form-data` body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub name: String,
+    /// The file name; `None` for a text field.
+    pub filename: Option<String>,
+    pub content_type: Option<String>,
+    pub data: Vec<u8>,
+}
+
+impl Part {
+    pub fn text(name: &str, value: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            filename: None,
+            content_type: None,
+            data: value.as_bytes().to_vec(),
+        }
+    }
+
+    /// A file part; without a content type it is guessed from the file name.
+    pub fn file(name: &str, filename: &str, content_type: Option<&str>, data: Vec<u8>) -> Self {
+        Self {
+            name: name.to_owned(),
+            filename: Some(filename.to_owned()),
+            content_type: Some(
+                content_type
+                    .unwrap_or_else(|| guess_type(filename))
+                    .to_owned(),
+            ),
+            data,
+        }
+    }
+}
+
+/// A request body.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Payload {
+    Json(Value),
+    Form(Vec<Part>),
+}
+
 /// One API operation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Operation {
@@ -52,7 +110,10 @@ pub struct Operation {
     pub summary: String,
     pub description: String,
     pub params: Vec<Param>,
+    /// The JSON request body.
     pub body: Option<RequestBody>,
+    /// The `multipart/form-data` request body, which an operation may take instead of JSON.
+    pub form: Option<Form>,
 }
 
 /// An operation filled with arguments, ready to send.
@@ -61,7 +122,7 @@ pub struct ApiRequest {
     pub method: String,
     /// Path with the path parameters filled in and the query string appended.
     pub uri: String,
-    pub body: Option<Value>,
+    pub body: Option<Payload>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -70,6 +131,12 @@ pub enum OpsError {
     Missing { name: String },
     #[error("unknown argument `{name}`")]
     Unknown { name: String },
+    #[error("invalid `{name}`: {reason}")]
+    Invalid { name: String, reason: String },
+    #[error("the files hold more than {limit} bytes")]
+    TooLarge { limit: usize },
+    #[error("send either `body` or files and form fields, not both")]
+    Both,
 }
 
 /// Every operation with an `operationId`, sorted by id.
@@ -122,6 +189,9 @@ fn operation(
         body: op
             .get("requestBody")
             .and_then(|raw| body(spec, &resolve(spec, raw))),
+        form: op
+            .get("requestBody")
+            .and_then(|raw| form(spec, &resolve(spec, raw))),
     })
 }
 
@@ -154,6 +224,34 @@ fn body(spec: &Value, raw: &Value) -> Option<RequestBody> {
         required: required(raw.get("required")),
         schema: resolve(spec, schema),
     })
+}
+
+fn form(spec: &Value, raw: &Value) -> Option<Form> {
+    let schema = resolve(
+        spec,
+        raw.get("content")?
+            .get("multipart/form-data")?
+            .get("schema")?,
+    );
+    let mut form = Form {
+        required: required(raw.get("required")),
+        files: Vec::new(),
+        fields: Vec::new(),
+    };
+    let properties = schema.get("properties").and_then(Value::as_object);
+    for (name, field) in properties.into_iter().flatten() {
+        if is_binary(field) || field.get("items").is_some_and(is_binary) {
+            form.files.push(name.clone());
+        } else {
+            form.fields.push((name.clone(), field.clone()));
+        }
+    }
+    Some(form)
+}
+
+fn is_binary(schema: &Value) -> bool {
+    schema.get("format").and_then(Value::as_str) == Some("binary")
+        || schema.get("contentMediaType").is_some()
 }
 
 fn required(value: Option<&Value>) -> Required {
@@ -229,7 +327,8 @@ impl Operation {
         }
     }
 
-    /// A JSON Schema object: one property per path and query parameter, plus [`BODY`] for the JSON body.
+    /// A JSON Schema object: one property per path and query parameter, plus [`BODY`] for the JSON body,
+    /// or [`FILES`] and one property per text field for a `multipart/form-data` body.
     pub fn input_schema(&self) -> Map<String, Value> {
         let mut properties = Map::new();
         let mut required = Vec::new();
@@ -247,8 +346,19 @@ impl Operation {
         }
         if let Some(body) = &self.body {
             properties.insert(BODY.to_owned(), body.schema.clone());
-            if body.required == Required::Yes {
+            if body.required == Required::Yes && self.form.is_none() {
                 required.push(Value::String(BODY.to_owned()));
+            }
+        }
+        if let Some(form) = &self.form {
+            for (name, schema) in &form.fields {
+                properties
+                    .entry(name.clone())
+                    .or_insert_with(|| schema.clone());
+            }
+            properties.insert(FILES.to_owned(), files_schema(&form.files));
+            if form.required == Required::Yes && self.body.is_none() {
+                required.push(Value::String(FILES.to_owned()));
             }
         }
         let mut schema = Map::new();
@@ -260,14 +370,28 @@ impl Operation {
         schema
     }
 
-    /// Fills the path template and the query string from `args`; [`BODY`] becomes the body.
-    pub fn request(&self, args: &Map<String, Value>) -> Result<ApiRequest, OpsError> {
-        let known: BTreeSet<&str> = self
-            .params
+    /// The form's text fields that are not also parameters.
+    fn text_fields(&self) -> Vec<&str> {
+        self.form
             .iter()
-            .map(|p| p.name.as_str())
-            .chain(self.body.as_ref().map(|_| BODY))
-            .collect();
+            .flat_map(|form| form.fields.iter().map(|(name, _)| name.as_str()))
+            .filter(|name| self.params.iter().all(|p| p.name != *name))
+            .collect()
+    }
+
+    /// Fills the path template and the query string from `args`. [`BODY`] becomes a JSON body;
+    /// `files`, the base64 [`FILES`] and the form's text fields become a `multipart/form-data` body.
+    pub fn request(
+        &self,
+        args: &Map<String, Value>,
+        files: Vec<Part>,
+    ) -> Result<ApiRequest, OpsError> {
+        let mut known: BTreeSet<&str> = self.params.iter().map(|p| p.name.as_str()).collect();
+        known.extend(self.body.as_ref().map(|_| BODY));
+        if self.form.is_some() {
+            known.insert(FILES);
+            known.extend(self.text_fields());
+        }
         if let Some(name) = args.keys().find(|name| !known.contains(name.as_str())) {
             return Err(OpsError::Unknown { name: name.clone() });
         }
@@ -288,17 +412,7 @@ impl Operation {
                 Location::Query => query.push(format!("{}={text}", encode(&param.name))),
             }
         }
-        let body = args.get(BODY).filter(|v| !v.is_null()).cloned();
-        if body.is_none()
-            && self
-                .body
-                .as_ref()
-                .is_some_and(|b| b.required == Required::Yes)
-        {
-            return Err(OpsError::Missing {
-                name: BODY.to_owned(),
-            });
-        }
+        let body = self.payload(args, files)?;
         if !query.is_empty() {
             path = format!("{path}?{}", query.join("&"));
         }
@@ -308,6 +422,173 @@ impl Operation {
             body,
         })
     }
+
+    fn payload(
+        &self,
+        args: &Map<String, Value>,
+        mut files: Vec<Part>,
+    ) -> Result<Option<Payload>, OpsError> {
+        let present = |name: &str| args.get(name).filter(|v| !v.is_null());
+        if let Some(value) = present(FILES) {
+            files.extend(decode_files(value)?);
+        }
+        let mut parts: Vec<Part> = self
+            .text_fields()
+            .into_iter()
+            .filter_map(|name| present(name).map(|value| Part::text(name, &plain(value))))
+            .collect();
+        parts.extend(files);
+        let json = present(BODY).cloned();
+        match (&self.form, json) {
+            (None, _) if !parts.is_empty() => Err(OpsError::Unknown {
+                name: FILES.to_owned(),
+            }),
+            (Some(_), Some(_)) if !parts.is_empty() => Err(OpsError::Both),
+            (Some(form), None) if !parts.is_empty() || self.body.is_none() => {
+                if parts.is_empty() {
+                    return if form.required == Required::Yes {
+                        Err(OpsError::Missing {
+                            name: FILES.to_owned(),
+                        })
+                    } else {
+                        Ok(None)
+                    };
+                }
+                Ok(Some(Payload::Form(parts)))
+            }
+            (None | Some(_), json) => {
+                if json.is_none()
+                    && self
+                        .body
+                        .as_ref()
+                        .is_some_and(|b| b.required == Required::Yes)
+                {
+                    return Err(OpsError::Missing {
+                        name: BODY.to_owned(),
+                    });
+                }
+                Ok(json.map(Payload::Json))
+            }
+        }
+    }
+}
+
+/// The JSON Schema of [`FILES`], naming the fields an operation expects files in.
+pub fn files_schema(fields: &[String]) -> Value {
+    let expected = if fields.is_empty() {
+        String::new()
+    } else {
+        format!(" Fields: {}.", fields.join(", "))
+    };
+    json!({
+        "type": "array",
+        "description": format!(
+            "Files sent as multipart/form-data, at most {} MiB in all.{expected}",
+            MAX_FILES_BYTES >> 20
+        ),
+        "items": {
+            "type": "object",
+            "properties": {
+                "field": {"type": "string", "description": "Form field name"},
+                "filename": {"type": "string"},
+                "content_base64": {"type": "string", "description": "File content, base64"},
+                "content_type": {"type": "string", "description": "Guessed from the file name when left out"}
+            },
+            "required": ["field", "filename", "content_base64"]
+        }
+    })
+}
+
+/// The parts of a [`FILES`] argument, at most [`MAX_FILES_BYTES`] decoded.
+pub fn decode_files(value: &Value) -> Result<Vec<Part>, OpsError> {
+    let invalid = |reason: String| OpsError::Invalid {
+        name: FILES.to_owned(),
+        reason,
+    };
+    let items = value
+        .as_array()
+        .ok_or_else(|| invalid("must be an array".to_owned()))?;
+    let mut total = 0;
+    let mut parts = Vec::new();
+    for item in items {
+        let text = |key| item.get(key).and_then(Value::as_str);
+        let (Some(field), Some(filename), Some(content)) =
+            (text("field"), text("filename"), text("content_base64"))
+        else {
+            return Err(invalid(
+                "each file needs field, filename and content_base64".to_owned(),
+            ));
+        };
+        let data = STANDARD
+            .decode(content)
+            .map_err(|error| invalid(format!("{filename} is not base64: {error}")))?;
+        total += data.len();
+        if total > MAX_FILES_BYTES {
+            return Err(OpsError::TooLarge {
+                limit: MAX_FILES_BYTES,
+            });
+        }
+        parts.push(Part::file(field, filename, text("content_type"), data));
+    }
+    Ok(parts)
+}
+
+/// A content type for `filename` from its extension.
+pub fn guess_type(filename: &str) -> &'static str {
+    let extension = filename
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "pdf" => "application/pdf",
+        "txt" | "md" => "text/plain",
+        "zip" => "application/zip",
+        "gz" | "tgz" => "application/gzip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The `Content-Type` with its boundary and the body of a `multipart/form-data` request.
+pub fn multipart(parts: &[Part]) -> (String, Vec<u8>) {
+    let boundary = (0..u32::MAX)
+        .map(|n| format!("omz-form-{n}"))
+        .find(|b| {
+            parts
+                .iter()
+                .all(|p| !p.data.windows(b.len()).any(|w| w == b.as_bytes()))
+        })
+        .unwrap_or_default();
+    let mut body = Vec::new();
+    for part in parts {
+        let filename = part
+            .filename
+            .as_ref()
+            .map(|name| format!("; filename=\"{}\"", quoted(name)))
+            .unwrap_or_default();
+        let kind = part
+            .content_type
+            .as_ref()
+            .map(|kind| format!("\r\nContent-Type: {}", quoted(kind)))
+            .unwrap_or_default();
+        let head = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"{filename}{kind}\r\n\r\n",
+            quoted(&part.name)
+        );
+        body.extend_from_slice(head.as_bytes());
+        body.extend_from_slice(&part.data);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+/// `text` safe inside a quoted header parameter.
+fn quoted(text: &str) -> String {
+    text.replace('"', "%22").replace(['\r', '\n'], " ")
 }
 
 fn plain(value: &Value) -> String {
@@ -336,7 +617,10 @@ fn encode(text: &str) -> String {
 mod tests {
     use serde_json::{Map, Value, json};
 
-    use super::{ApiRequest, Location, OpsError, Required, operations, resolve};
+    use super::{
+        ApiRequest, Location, MAX_FILES_BYTES, OpsError, Part, Payload, Required, guess_type,
+        multipart, operations, resolve,
+    };
 
     fn spec() -> Value {
         json!({
@@ -362,7 +646,18 @@ mod tests {
                     },
                     "post": {
                         "operationId": "people.photo_upload",
-                        "requestBody": {"content": {"multipart/form-data": {"schema": {"type": "object"}}}}
+                        "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"$ref": "#/components/schemas/Photo"}}}}
+                    }
+                },
+                "/api/v1/people/import": {
+                    "post": {
+                        "operationId": "people.import",
+                        "requestBody": {"content": {
+                            "application/json": {"schema": {"type": "object"}},
+                            "multipart/form-data": {"schema": {"type": "object", "properties": {
+                                "sheets": {"type": "array", "items": {"type": "string", "contentMediaType": "text/csv"}}
+                            }}}
+                        }}
                     }
                 }
             },
@@ -372,6 +667,7 @@ mod tests {
                     "Fields": {"type": "array", "items": {"type": "string"}},
                     "Patch": {"type": "object", "properties": {"name": {"type": "string"}, "manager": {"$ref": "#/components/schemas/Ref"}}},
                     "Ref": {"type": "object", "properties": {"id": {"type": "string"}}},
+                    "Photo": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}, "caption": {"type": "string"}}},
                     "Tree": {"type": "object", "properties": {"child": {"$ref": "#/components/schemas/Tree"}}}
                 }
             }
@@ -400,6 +696,7 @@ mod tests {
             .collect();
         let expected = [
             ("people.get", "GET", "/api/v1/people/{id}"),
+            ("people.import", "POST", "/api/v1/people/import"),
             ("people.list", "GET", "/api/v1/people"),
             ("people.photo_upload", "POST", "/api/v1/people"),
             ("people.update", "PATCH", "/api/v1/people/{id}"),
@@ -447,7 +744,19 @@ mod tests {
                 "people.photo_upload",
                 "people_photo_upload",
                 "",
-                json!({"type": "object", "properties": {}}),
+                json!({"type": "object", "properties": {
+                    "caption": {"type": "string"},
+                    "files": super::files_schema(&["file".into()])
+                }, "required": ["files"]}),
+            ),
+            (
+                "people.import",
+                "people_import",
+                "",
+                json!({"type": "object", "properties": {
+                    "body": {"type": "object"},
+                    "files": super::files_schema(&["sheets".into()])
+                }}),
             ),
         ];
         for (id, name, about, schema) in cases {
@@ -568,7 +877,7 @@ mod tests {
                 Ok(ApiRequest {
                     method: "PATCH".into(),
                     uri: "/api/v1/people/7?fields=%5B%22a%22%2C%22b%22%5D".into(),
-                    body: Some(json!({"name": "x"})),
+                    body: Some(Payload::Json(json!({"name": "x"}))),
                 }),
             ),
             (
@@ -598,10 +907,182 @@ mod tests {
         ];
         for (id, input, expected) in cases {
             assert_eq!(
-                op(id).request(&args(input.clone())),
+                op(id).request(&args(input.clone()), Vec::new()),
                 expected,
                 "{id} {input}"
             );
         }
+    }
+
+    fn form_request(id: &str, input: Value, files: Vec<Part>) -> Result<Option<Payload>, OpsError> {
+        op(id).request(&args(input), files).map(|r| r.body)
+    }
+
+    fn png(data: &[u8]) -> Part {
+        Part::file("file", "me.png", None, data.to_vec())
+    }
+
+    #[test]
+    fn uploads_take_files_and_text_fields() {
+        let photo = op("people.photo_upload");
+        let form = photo.form.as_ref().unwrap();
+        assert_eq!(form.files, ["file"]);
+        assert_eq!(
+            form.fields,
+            [("caption".to_owned(), json!({"type": "string"}))]
+        );
+        assert_eq!(op("people.import").form.unwrap().files, ["sheets"]);
+        assert_eq!(op("people.get").form, None);
+        let cases = [
+            (
+                json!({"caption": "hi", "files": [{"field": "file", "filename": "me.png", "content_base64": "AAE="}]}),
+                Vec::new(),
+                Ok(Some(Payload::Form(vec![
+                    Part::text("caption", "hi"),
+                    png(&[0, 1]),
+                ]))),
+            ),
+            (
+                json!({"caption": 5}),
+                vec![png(b"x")],
+                Ok(Some(Payload::Form(vec![
+                    Part::text("caption", "5"),
+                    png(b"x"),
+                ]))),
+            ),
+            (
+                json!({}),
+                Vec::new(),
+                Err(OpsError::Missing {
+                    name: "files".into(),
+                }),
+            ),
+            (
+                json!({"body": {}}),
+                Vec::new(),
+                Err(OpsError::Unknown {
+                    name: "body".into(),
+                }),
+            ),
+        ];
+        for (input, files, expected) in cases {
+            assert_eq!(
+                form_request("people.photo_upload", input.clone(), files),
+                expected,
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn json_or_form_when_an_operation_takes_both() {
+        let sheet = Part::file("sheets", "a.csv", Some("text/csv"), b"a,b".to_vec());
+        let cases = [
+            (
+                json!({"body": {"a": 1}}),
+                Vec::new(),
+                Ok(Some(Payload::Json(json!({"a": 1})))),
+            ),
+            (json!({}), Vec::new(), Ok(None)),
+            (
+                json!({}),
+                vec![sheet.clone()],
+                Ok(Some(Payload::Form(vec![sheet.clone()]))),
+            ),
+            (json!({"body": {"a": 1}}), vec![sheet], Err(OpsError::Both)),
+        ];
+        for (input, files, expected) in cases {
+            assert_eq!(
+                form_request("people.import", input.clone(), files),
+                expected,
+                "{input}"
+            );
+        }
+        assert_eq!(
+            form_request("people.get", json!({"id": "7"}), vec![png(b"x")]),
+            Err(OpsError::Unknown {
+                name: "files".into()
+            })
+        );
+    }
+
+    #[test]
+    fn base64_files_are_checked_and_capped() {
+        let invalid = |input: Value| match form_request("people.photo_upload", input, Vec::new()) {
+            Err(OpsError::Invalid { name, reason }) => format!("{name}: {reason}"),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(invalid(json!({"files": {}})), "files: must be an array");
+        assert_eq!(
+            invalid(json!({"files": [{"field": "file", "filename": "a.png"}]})),
+            "files: each file needs field, filename and content_base64"
+        );
+        assert!(
+            invalid(
+                json!({"files": [{"field": "file", "filename": "a.png", "content_base64": "%%"}]})
+            )
+            .starts_with("files: a.png is not base64"),
+        );
+        let typed = json!({"files": [{"field": "file", "filename": "a", "content_base64": "", "content_type": "image/webp"}]});
+        assert_eq!(
+            form_request("people.photo_upload", typed, Vec::new()),
+            Ok(Some(Payload::Form(vec![Part::file(
+                "file",
+                "a",
+                Some("image/webp"),
+                Vec::new()
+            )])))
+        );
+        let file =
+            |content: &str| json!({"field": "file", "filename": "a", "content_base64": content});
+        let short_of_cap = "A".repeat(MAX_FILES_BYTES / 3 * 4);
+        let at_cap = json!({"files": [file(&short_of_cap), file("AA==")]});
+        assert!(form_request("people.photo_upload", at_cap, Vec::new()).is_ok());
+        let over = json!({"files": [file(&short_of_cap), file("AAA=")]});
+        assert_eq!(
+            form_request("people.photo_upload", over, Vec::new()),
+            Err(OpsError::TooLarge {
+                limit: MAX_FILES_BYTES
+            })
+        );
+    }
+
+    #[test]
+    fn content_types_come_from_the_extension() {
+        let cases = [
+            ("a.png", "image/png"),
+            ("a.JPG", "image/jpeg"),
+            ("a.jpeg", "image/jpeg"),
+            ("a.webp", "image/webp"),
+            ("a.gif", "image/gif"),
+            ("a.pdf", "application/pdf"),
+            ("notes.txt", "text/plain"),
+            ("README.md", "text/plain"),
+            ("b.zip", "application/zip"),
+            ("b.tar.gz", "application/gzip"),
+            ("b.tgz", "application/gzip"),
+            ("png", "application/octet-stream"),
+            ("a.bin", "application/octet-stream"),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(guess_type(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn multipart_bodies_quote_names_and_avoid_their_boundary() {
+        let parts = [
+            Part::text("ti\"tle", "a\r\nb"),
+            Part::file("file", "x\ny.png", None, b"omz-form-0".to_vec()),
+        ];
+        let (kind, body) = multipart(&parts);
+        assert_eq!(kind, "multipart/form-data; boundary=omz-form-1");
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "--omz-form-1\r\nContent-Disposition: form-data; name=\"ti%22tle\"\r\n\r\na\r\nb\r\n\
+             --omz-form-1\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x y.png\"\r\n\
+             Content-Type: image/png\r\n\r\nomz-form-0\r\n--omz-form-1--\r\n"
+        );
+        assert_eq!(multipart(&[]).1, b"--omz-form-0--\r\n");
     }
 }

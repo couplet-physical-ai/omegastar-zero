@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
 use anyhow::{Context, Result};
-use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Required, operations};
+use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Part, Required, operations};
 use serde_json::{Map, Value};
 
 use crate::client::{Auth, Client, request, usage};
@@ -92,7 +92,20 @@ pub(crate) fn data(text: &str) -> Result<Value> {
         .map_err(|error| usage(format!("--data is not JSON: {error}")))?)
 }
 
+/// `--file <field>=@<path>`: the file at `path` as form field `field`.
+pub(crate) fn file_part(text: &str) -> Result<Part> {
+    let (field, path) = text
+        .split_once("=@")
+        .ok_or_else(|| usage(format!("--file takes <field>=@<path>, not {text}")))?;
+    let data = fs::read(path).with_context(|| format!("reading {path}"))?;
+    let name = Path::new(path)
+        .file_name()
+        .map_or_else(|| path.into(), |name| name.to_string_lossy());
+    Ok(Part::file(field, &name, None, data))
+}
+
 /// Builds the request for `op` from leftover words (path parameters in order), flags and `--data`.
+/// For an upload, `--file <field>=@<path>` adds a file and `--<field> value` a text field.
 pub(crate) fn build(
     op: &Operation,
     positional: &[String],
@@ -107,19 +120,27 @@ pub(crate) fn build(
             .ok_or_else(|| usage(format!("unexpected argument {word}")))?;
         args.insert(param.name.clone(), Value::String(word.clone()));
     }
+    let fields = op.form.iter().flat_map(|form| &form.fields);
+    let mut files = Vec::new();
     for (flag, text) in flags {
-        let param = op
+        if flag == "file" && op.form.is_some() {
+            files.push(file_part(text)?);
+            continue;
+        }
+        let (name, schema) = op
             .params
             .iter()
-            .find(|p| normalize(&p.name) == normalize(flag))
+            .map(|p| (&p.name, &p.schema))
+            .chain(fields.clone().map(|(name, schema)| (name, schema)))
+            .find(|(name, _)| normalize(name) == normalize(flag))
             .ok_or_else(|| usage(format!("unknown option --{flag} for {}", op.id)))?;
-        args.insert(param.name.clone(), typed(&param.schema, text));
+        args.insert(name.clone(), typed(schema, text));
     }
     if let Some(body) = body {
         args.insert(BODY.to_owned(), body);
     }
     Ok(op
-        .request(&args)
+        .request(&args, files)
         .map_err(|error| usage(error.to_string()))?)
 }
 
@@ -224,11 +245,7 @@ pub(crate) fn usage_of(op: &Operation) -> String {
         format!("  {} {}", op.method, op.path),
     ];
     for param in op.params.iter().filter(|p| p.location == Location::Query) {
-        let kind = param
-            .schema
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("string");
+        let kind = kind(&param.schema);
         let required = if param.required == Required::Yes {
             " (required)"
         } else {
@@ -242,7 +259,7 @@ pub(crate) fn usage_of(op: &Operation) -> String {
         );
     }
     if let Some(body) = &op.body {
-        let required = if body.required == Required::Yes {
+        let required = if body.required == Required::Yes && op.form.is_none() {
             " (required)"
         } else {
             ""
@@ -251,7 +268,22 @@ pub(crate) fn usage_of(op: &Operation) -> String {
             "  --data <json or @file>{required}  the request body"
         ));
     }
+    if let Some(form) = &op.form {
+        for field in &form.files {
+            lines.push(format!("  --file {field}=@<path>  upload a file"));
+        }
+        for (name, schema) in &form.fields {
+            lines.push(format!("  --{name} <{}>", kind(schema)));
+        }
+    }
     lines.join("\n")
+}
+
+fn kind(schema: &Value) -> &str {
+    schema
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("string")
 }
 
 /// Runs a generated command.
@@ -298,7 +330,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use omz_mcp::ops::{ApiRequest, operations};
+    use omz_mcp::ops::{ApiRequest, Part, Payload, operations};
     use serde_json::{Value, json};
 
     use super::{Parsed, Refresh, build, cache_file, find, parse, usage_of};
@@ -321,7 +353,15 @@ mod tests {
             "/api/v1/x/tickets": {"post": {"operationId": "x.tickets.create",
                 "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}}}},
             "/api/v1/x/tickets/{id}": {"get": {"operationId": "x.tickets.get",
-                "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]}}
+                "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}]}},
+            "/api/v1/docs/pages/{id}/attachments": {"post": {"operationId": "docs.attachment_upload",
+                "summary": "Upload a page attachment",
+                "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+                "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "properties": {
+                    "file": {"type": "string", "format": "binary"},
+                    "pinned": {"type": "boolean"},
+                    "note": {"type": "string"}
+                }}}}}}}
         }})
     }
 
@@ -411,7 +451,7 @@ mod tests {
                 ApiRequest {
                     method: "POST".into(),
                     uri: "/api/v1/x/tickets".into(),
-                    body: Some(json!({"t": 1})),
+                    body: Some(Payload::Json(json!({"t": 1}))),
                 },
             ),
         ];
@@ -471,5 +511,59 @@ mod tests {
         for (url, expected) in cases {
             assert_eq!(cache_file(dir, url), Path::new(expected), "{url}");
         }
+    }
+
+    #[test]
+    fn uploads_take_files_and_text_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plan.pdf");
+        fs::write(&path, b"%PDF").unwrap();
+        let ops = operations(&spec());
+        let (op, used) = find(&ops, &args("docs attachment-upload")).unwrap();
+        assert_eq!(used, 2);
+        let flags = vec![
+            ("file".to_owned(), format!("file=@{}", path.display())),
+            ("pinned".to_owned(), "true".to_owned()),
+            ("note".to_owned(), "5".to_owned()),
+        ];
+        let request = build(op, &args("P1"), &flags, None).unwrap();
+        assert_eq!(
+            request,
+            ApiRequest {
+                method: "POST".into(),
+                uri: "/api/v1/docs/pages/P1/attachments".into(),
+                body: Some(Payload::Form(vec![
+                    Part::text("note", "5"),
+                    Part::text("pinned", "true"),
+                    Part::file(
+                        "file",
+                        "plan.pdf",
+                        Some("application/pdf"),
+                        b"%PDF".to_vec()
+                    ),
+                ])),
+            }
+        );
+        for bad in ["file", "file=plan.pdf", "file=@/nonexistent/x.png"] {
+            let flags = vec![("file".to_owned(), bad.to_owned())];
+            assert!(build(op, &args("P1"), &flags, None).is_err(), "{bad}");
+        }
+        let missing = build(op, &args("P1"), &[], None).unwrap_err();
+        assert!(missing.is::<UsageError>(), "{missing}");
+        let (get, _) = find(&ops, &args("x tickets get")).unwrap();
+        let flags = vec![("file".to_owned(), format!("f=@{}", path.display()))];
+        let refused = build(get, &args("T-1"), &flags, None).unwrap_err();
+        assert!(refused.to_string().contains("--file"), "{refused}");
+    }
+
+    #[test]
+    fn usage_names_upload_fields() {
+        let ops = operations(&spec());
+        let (op, _) = find(&ops, &args("docs attachment-upload")).unwrap();
+        assert_eq!(
+            usage_of(op),
+            "docs attachment upload <id>\n  Upload a page attachment\n  POST /api/v1/docs/pages/{id}/attachments\n  \
+             --file file=@<path>  upload a file\n  --note <string>\n  --pinned <boolean>"
+        );
     }
 }

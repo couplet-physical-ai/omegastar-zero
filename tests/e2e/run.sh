@@ -247,6 +247,7 @@ expect "the org chart puts the person under the admin" "[.. | objects | select(.
 photo="$STATE/photo.png"
 printf '%s' "$PHOTO_PNG" | openssl base64 -d -A >"$photo"
 expect "upload a photo" '.content_type == "image/png" and .version >= 1' "$(http "$ADMIN_KEY" POST "/api/v1/people/$MEMBER_ID/photo" -F "file=@$photo;type=image/png")"
+expect "upload a photo with the CLI" '.content_type == "image/png" and .version >= 2' "$(omz e2e-admin people photo-upload "$MEMBER_ID" --file "file=@$photo")"
 check "the photo is served as a PNG" sh -c "[ \"\$(curl -sS -k --max-time 30 -o /dev/null -w '%{content_type}' -H 'Authorization: Bearer $ADMIN_KEY' '$BASE/api/v1/people/$MEMBER_ID/photo')\" = image/png ]"
 check "the member signs in with the CLI" env OMZ_PASSWORD="$MEMBER_PASSWORD" timeout 60 "$OMZERO" login --url "$BASE" --fingerprint "$FINGERPRINT" --email "$MEMBER_EMAIL" --profile e2e-member
 MEMBER_KEY=$(profile_value e2e-member api_key)
@@ -370,6 +371,7 @@ TRICKY=$'- Monday: planning\n- a: b: c\n- key:value\n- \\- \\[ \\] task: x\n\n\\
 tricky=$(omz e2e-admin api POST "/api/v1/docs/spaces/$SPACE/pages" --data "$(jq -n --arg c "$TRICKY" '{title: "Tricky text", format: "markdown", content: $c}')")
 expect "markdown with colons and markdown characters round-trips exactly" ".markdown == $(jq -n --arg c "$TRICKY" '$c')" "$(omz e2e-admin api GET "/api/v1/docs/pages/$(jq -r '.id' <<<"$tricky")?format=markdown")"
 expect "the member reads the page" "tostring | test(\"API key\")" "$(omz e2e-member api GET "/api/v1/docs/pages/$PAGE_ID")"
+expect "attach a file with the CLI" '.file_name == "photo.png" and .content_type == "image/png"' "$(omz e2e-admin docs attachment-upload "$PAGE_ID" --file "file=@$STATE/photo.png")"
 
 # ---- builder: config APIs, layout, plugins ---------------------------------------------------------------
 
@@ -411,9 +413,16 @@ overlay=$(jq -n --arg r "$RUN" --arg e "$MEMBER_EMAIL" --arg p "$PAGE" --arg api
     {op: "add", parent: ("space:e2e-" + $r), node: {id: $p, label: "All equipment", page: $p}}
   ]}')
 check "add a space and a no-code page for the member" omz e2e-admin api PUT "/api/v1/platform/layout/overlays/e2e-$RUN" --data "$overlay"
-# People are matched by email, which a signed-in session carries and an API key does not.
 expect "the member's layout has the page" ".pages | has(\"$PAGE\")" "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout/resolved)"
+expect "so does the layout of the member's API key" ".pages | has(\"$PAGE\")" "$(json_http "$MEMBER_KEY" GET /api/v1/platform/layout/resolved)"
 expect "the admin's layout does not" ".pages | has(\"$PAGE\") | not" "$(json_http "$ADMIN_SESSION" GET /api/v1/platform/layout/resolved)"
+grouped=$(jq -n --arg r "$RUN" --arg g "editors-$RUN" '{
+  name: ("E2E group " + $r), scope: "audience", priority: 11, enabled: true, locked: false,
+  audience: {everyone: false, people: [], roles: [], groups: [$g]},
+  ops: [{op: "add", parent: "space", node: {id: ("e2e-group-" + $r), title: "Editors"}}]}')
+check "add a space for the editors group" omz e2e-admin api PUT "/api/v1/platform/layout/overlays/e2e-group-$RUN" --data "$grouped"
+expect "the group member's key sees it" "[.spaces[] | select(.id == \"e2e-group-$RUN\")] | length == 1" "$(json_http "$MEMBER_KEY" GET /api/v1/platform/layout/resolved)"
+expect "the admin outside the group does not" "[.spaces[] | select(.id == \"e2e-group-$RUN\")] | length == 0" "$(json_http "$ADMIN_SESSION" GET /api/v1/platform/layout/resolved)"
 if [[ -n "${OMZ_E2E_PLUGIN:-}" ]]; then
   PLUGIN="e2e.board$RUN"
   check "register a plugin" omz e2e-admin api PUT "/api/v1/platform/plugins/$PLUGIN" --data '{"name": "E2E board"}'

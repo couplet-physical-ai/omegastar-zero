@@ -1,10 +1,10 @@
 use std::fmt;
 
 use anyhow::{Context, Result};
-use omz_mcp::ops::ApiRequest;
+use omz_mcp::ops::{ApiRequest, Payload, multipart};
 use omz_profile::{Overrides, Profile, Profiles, Resolved, pinned_client};
 use reqwest::Method;
-use reqwest::header::{ACCEPT, AUTHORIZATION};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
 /// A failed API call, shown as code, message and hint; exits 1.
@@ -83,8 +83,13 @@ impl Client {
         if let Some(value) = authorization(&self.profile, auth) {
             builder = builder.header(AUTHORIZATION, value);
         }
-        if let Some(body) = &request.body {
-            builder = builder.json(body);
+        match &request.body {
+            Some(Payload::Json(body)) => builder = builder.json(body),
+            Some(Payload::Form(parts)) => {
+                let (kind, bytes) = multipart(parts);
+                builder = builder.header(CONTENT_TYPE, kind).body(bytes);
+            }
+            None => {}
         }
         let response = builder
             .send()
@@ -154,6 +159,6 @@ pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiReques
     ApiRequest {
         method: method.to_ascii_uppercase(),
         uri: uri.to_owned(),
-        body,
+        body: body.map(Payload::Json),
     }
 }

@@ -32,9 +32,9 @@ pub use layout::model::{
 };
 pub use paged::Paged;
 pub use plugins::model::{
-    ContributedNav, ContributedPage, ContributedSpace, Contributes, Expose, ExposeKind,
-    MANIFEST_FILE, Manifest, ManifestRemote, PluginIngest, PluginInput, PluginPatch, PluginPut,
-    PluginRemote, PluginStatus, PluginSummary, PluginVersion, RemoteVersion, SourceKind,
+    BundleUpload, ContributedNav, ContributedPage, ContributedSpace, Contributes, Expose,
+    ExposeKind, MANIFEST_FILE, Manifest, ManifestRemote, PluginIngest, PluginInput, PluginPatch,
+    PluginPut, PluginRemote, PluginStatus, PluginSummary, PluginVersion, RemoteVersion, SourceKind,
     VersionSource,
 };
 pub use settings::{Setting, SettingValue};
@@ -243,5 +243,16 @@ mod tests {
         }
         let node = schemas["LayoutNode"].to_string();
         assert!(!node.contains("#/components/schemas/LayoutNode"), "{node}");
+        let upload = &doc["paths"]["/api/v1/platform/plugins/{id}/versions"]["post"]["requestBody"]
+            ["content"];
+        assert_eq!(
+            upload["multipart/form-data"]["schema"]["$ref"],
+            "#/components/schemas/BundleUpload"
+        );
+        assert_eq!(
+            schemas["BundleUpload"]["properties"]["bundle"]["format"],
+            "binary"
+        );
+        assert!(upload["application/json"].is_object(), "{upload}");
     }
 }

@@ -16,8 +16,8 @@ use sqlx::{PgConnection, PgExecutor, Postgres, Transaction};
 use super::archive::{File, content_type, unpack};
 use super::is_plugin_id;
 use super::model::{
-    MANIFEST_FILE, Manifest, PluginIngest, PluginPatch, PluginPut, PluginSummary, PluginVersion,
-    RemoteVersion, SourceKind, VersionSource,
+    BundleUpload, MANIFEST_FILE, Manifest, PluginIngest, PluginPatch, PluginPut, PluginSummary,
+    PluginVersion, RemoteVersion, SourceKind, VersionSource,
 };
 use crate::audience::{Audience, Viewer};
 use crate::body::Body;
@@ -524,7 +524,9 @@ async fn store(
 
 #[utoipa::path(post, path = "/api/v1/platform/plugins/{id}/versions", tag = "platform", operation_id = "platform.plugins.version_add",
     summary = "Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin)",
-    params(("id" = String, Path)), request_body = RemoteVersion, responses((status = 201, body = PluginIngest)))]
+    params(("id" = String, Path)),
+    request_body(content((RemoteVersion = "application/json"), (BundleUpload = "multipart/form-data"))),
+    responses((status = 201, body = PluginIngest)))]
 pub(crate) async fn add_version(
     State(state): State<AppState>,
     actor: Actor,

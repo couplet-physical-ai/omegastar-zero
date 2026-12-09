@@ -1,0 +1,157 @@
+//! `--file` uploads through the real Docs routes. Skips when `OMZ_TEST_DATABASE_URL` is unset.
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::fs;
+    use std::future::ready;
+    use std::path::Path;
+    use std::process::{Command, Output};
+    use std::str::FromStr;
+
+    use axum::http::{HeaderMap, header};
+    use omz_core::auth::AuthFuture;
+    use omz_core::module::{self, ModuleState};
+    use omz_core::{Actor, AppState, Config, Db, Error};
+    use serde_json::Value;
+    use sqlx::postgres::{PgConnectOptions, PgPool};
+    use sqlx::{AssertSqlSafe, ConnectOptions};
+    use tokio::net::TcpListener;
+    use tokio::task::spawn_blocking;
+    use uuid::Uuid;
+
+    const OWNER: Uuid = Uuid::from_u128(0xada);
+
+    fn authenticate<'a>(_state: &'a AppState, headers: &'a HeaderMap) -> AuthFuture<'a> {
+        let actor = match headers.get(header::AUTHORIZATION) {
+            Some(value) if value == "Bearer omz_k_test" => Ok(Actor::ApiKey {
+                key_id: Uuid::nil(),
+                owner: OWNER,
+                scopes: vec!["admin".into()],
+            }),
+            Some(_) => Err(Error::Unauthorized),
+            None => Ok(Actor::Anonymous),
+        };
+        Box::pin(ready(actor))
+    }
+
+    async fn omzero(url: &str, home: &Path, args: &[&str]) -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_omzero"));
+        command
+            .args(["--json"])
+            .args(args)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("OMZ_URL", url)
+            .env("OMZ_API_KEY", "omz_k_test")
+            .env_remove("OMZ_PROFILE")
+            .env_remove("OMZ_FINGERPRINT");
+        let output: Output = spawn_blocking(move || command.output().unwrap())
+            .await
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_str(&stdout).unwrap()
+    }
+
+    /// Serves Docs (enabled) and MCP on a new database; the base URL, the pool, the server pool and the name.
+    async fn docs_server() -> Option<(String, PgPool, PgPool, String)> {
+        let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
+            eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
+            return None;
+        };
+        let server = PgPool::connect(&base).await.unwrap();
+        let name = format!("omz_t_{}", Uuid::now_v7().simple());
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&server)
+            .await
+            .unwrap();
+        let mut url = PgConnectOptions::from_str(&base).unwrap().to_url_lossy();
+        url.set_path(&name);
+        let state = AppState::new(
+            Config::default(),
+            vec![omz_docs::spec(), omz_mcp::spec()],
+            authenticate,
+        )
+        .unwrap();
+        state
+            .attach_db(Db::connect(url.as_str()).await.unwrap())
+            .await
+            .unwrap();
+        module::set_state(&state, "docs", ModuleState::Enabled)
+            .await
+            .unwrap();
+        let pool = state.db().unwrap().pool().clone();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, omz_server::router(state))
+                .await
+                .unwrap();
+        });
+        Some((base_url, pool, server, name))
+    }
+
+    #[tokio::test]
+    async fn file_flags_upload_a_docs_attachment() {
+        let Some((base_url, pool, server, name)) = docs_server().await else {
+            return;
+        };
+        let home = tempfile::tempdir().unwrap();
+        let space = r#"{"key":"team","name":"Team","visibility":"everyone"}"#;
+        omzero(
+            &base_url,
+            home.path(),
+            &["docs", "space-create", "--data", space],
+        )
+        .await;
+        let page = r#"{"title":"Plan","content":"hello"}"#;
+        let page = omzero(
+            &base_url,
+            home.path(),
+            &["docs", "page-create", "team", "--data", page],
+        )
+        .await;
+        let page_id = page["id"].as_str().unwrap();
+        let file = home.path().join("notes.txt");
+        fs::write(&file, b"first notes").unwrap();
+        let flag = format!("file=@{}", file.display());
+        let uploaded = omzero(
+            &base_url,
+            home.path(),
+            &["docs", "attachment-upload", page_id, "--file", &flag],
+        )
+        .await;
+        assert_eq!(
+            (
+                &uploaded["file_name"],
+                &uploaded["content_type"],
+                &uploaded["size"]
+            ),
+            (
+                &Value::from("notes.txt"),
+                &Value::from("text/plain"),
+                &Value::from(11)
+            ),
+            "{uploaded}"
+        );
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT bytes FROM omz.docs_attachments WHERE page_id = $1::uuid")
+                .bind(page_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, b"first notes");
+
+        pool.close().await;
+        sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)")))
+            .execute(&server)
+            .await
+            .unwrap();
+    }
+}

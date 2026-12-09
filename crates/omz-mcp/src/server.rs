@@ -19,12 +19,16 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use crate::openapi;
-use crate::ops::{ApiRequest, Operation, operations};
+use crate::ops::{
+    ApiRequest, FILES, Operation, OpsError, Part, Payload, decode_files, files_schema, multipart,
+    operations,
+};
 
 const MAX_RESPONSE: usize = 33_554_432;
 
 const INSTRUCTIONS: &str = "Every tool runs one Omegastar Zero API operation as you, with your own permissions. \
-Path and query parameters are top-level arguments and a JSON request body goes in `body`. Lists answer \
+Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take \
+`files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer \
 {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is \
 enabled, and api_request for any path no tool covers.";
 
@@ -70,7 +74,7 @@ impl Mcp {
             .iter()
             .find(|op| op.tool_name() == name)
             .ok_or_else(|| ErrorData::invalid_params(format!("unknown tool {name}"), None))?;
-        Ok(match op.request(args) {
+        Ok(match op.request(args, Vec::new()) {
             Ok(fixed) => Call::Fixed(fixed),
             Err(error) => Call::Invalid(error.to_string()),
         })
@@ -119,7 +123,8 @@ fn fixed_tools() -> Vec<Tool> {
         "properties": {
             "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
             "path": {"type": "string", "description": "Path from the server root, with the query string, e.g. /api/v1/people?search=ann"},
-            "body": {"description": "JSON request body"}
+            "body": {"description": "JSON request body; with `files`, an object whose entries are sent as text fields"},
+            "files": files_schema(&[])
         },
         "required": ["method", "path"]
     });
@@ -184,14 +189,47 @@ fn fixed_call(name: &str, args: &JsonObject) -> Option<Call> {
 fn raw_request(args: &JsonObject) -> Call {
     let text = |key| args.get(key).and_then(Value::as_str);
     match (text("method"), text("path")) {
-        (Some(method), Some(path)) if path.starts_with('/') => Call::Fixed(ApiRequest {
-            method: method.to_ascii_uppercase(),
-            uri: path.to_owned(),
-            body: args.get("body").filter(|b| !b.is_null()).cloned(),
-        }),
+        (Some(method), Some(path)) if path.starts_with('/') => match raw_body(args) {
+            Ok(body) => Call::Fixed(ApiRequest {
+                method: method.to_ascii_uppercase(),
+                uri: path.to_owned(),
+                body,
+            }),
+            Err(error) => Call::Invalid(error.to_string()),
+        },
         (Some(_), Some(_)) => Call::Invalid("`path` must start with /".into()),
         (None, _) | (_, None) => Call::Invalid("`method` and `path` are required".into()),
     }
+}
+
+/// `body` as JSON, or with `files` a form of those files and the entries of `body` as text fields.
+fn raw_body(args: &JsonObject) -> Result<Option<Payload>, OpsError> {
+    let body = args.get("body").filter(|b| !b.is_null());
+    let Some(files) = args.get(FILES).filter(|f| !f.is_null()) else {
+        return Ok(body.cloned().map(Payload::Json));
+    };
+    let mut parts: Vec<Part> = match body {
+        None => Vec::new(),
+        Some(Value::Object(fields)) => fields
+            .iter()
+            .map(|(name, value)| match value {
+                Value::String(text) => Part::text(name, text),
+                Value::Null
+                | Value::Bool(_)
+                | Value::Number(_)
+                | Value::Array(_)
+                | Value::Object(_) => Part::text(name, &value.to_string()),
+            })
+            .collect(),
+        Some(_) => {
+            return Err(OpsError::Invalid {
+                name: "body".into(),
+                reason: "must be an object of text fields when `files` is given".into(),
+            });
+        }
+    };
+    parts.extend(decode_files(files)?);
+    Ok(Some(Payload::Form(parts)))
 }
 
 async fn send(
@@ -208,9 +246,14 @@ async fn send(
         }
     }
     let body = match &request.body {
-        Some(body) => {
+        Some(Payload::Json(body)) => {
             builder = builder.header(CONTENT_TYPE, "application/json");
             Body::from(body.to_string())
+        }
+        Some(Payload::Form(parts)) => {
+            let (kind, bytes) = multipart(parts);
+            builder = builder.header(CONTENT_TYPE, kind);
+            Body::from(bytes)
         }
         None => Body::empty(),
     };
@@ -314,7 +357,8 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::refresh;
+    use super::{raw_body, refresh};
+    use crate::ops::{OpsError, Part, Payload};
 
     fn spec(ids: &[&str]) -> Value {
         let paths: serde_json::Map<String, Value> = ids
@@ -359,5 +403,45 @@ mod tests {
                 .map(|d| d.starts_with("Who you are")),
             Some(true)
         );
+    }
+
+    fn args(value: Value) -> serde_json::Map<String, Value> {
+        let Value::Object(map) = value else {
+            panic!("arguments are an object")
+        };
+        map
+    }
+
+    #[test]
+    fn raw_bodies_are_json_or_a_form_of_files_and_text_fields() {
+        let file = json!([{"field": "f", "filename": "a.txt", "content_base64": "aGk="}]);
+        let hi = Part::file("f", "a.txt", None, b"hi".to_vec());
+        assert_eq!(
+            raw_body(&args(json!({"body": [1]}))),
+            Ok(Some(Payload::Json(json!([1]))))
+        );
+        assert_eq!(raw_body(&args(json!({"body": null}))), Ok(None));
+        assert_eq!(
+            raw_body(&args(json!({"files": file}))),
+            Ok(Some(Payload::Form(vec![hi.clone()])))
+        );
+        assert_eq!(
+            raw_body(&args(
+                json!({"files": file, "body": {"title": "Notes", "pinned": true}})
+            )),
+            Ok(Some(Payload::Form(vec![
+                Part::text("pinned", "true"),
+                Part::text("title", "Notes"),
+                hi
+            ])))
+        );
+        assert!(matches!(
+            raw_body(&args(json!({"files": file, "body": "x"}))),
+            Err(OpsError::Invalid { name, .. }) if name == "body"
+        ));
+        assert!(matches!(
+            raw_body(&args(json!({"files": "x"}))),
+            Err(OpsError::Invalid { name, .. }) if name == "files"
+        ));
     }
 }

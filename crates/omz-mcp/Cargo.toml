@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 omz-core.workspace = true
 omz-platform.workspace = true
 rmcp.workspace = true
@@ -19,6 +20,7 @@ tracing.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
+omz-people.workspace = true
 serde.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
