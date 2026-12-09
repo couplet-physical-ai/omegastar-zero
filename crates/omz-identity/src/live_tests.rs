@@ -103,10 +103,13 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     let admin = admin_session(&kc, &app).await;
     roles(&app, &admin).await;
     user_role_changes(&kc, &app, &admin, (ada, &cookie)).await;
+    update_custom_role(&app, &admin, &cookie).await;
     delete_custom_role(&kc, &app, &admin, ada).await;
     key_on_access_api(&app, &admin, ada).await;
     let group = groups(&kc, &app, &admin).await;
-    members(&kc, &app, &admin, ada, group).await;
+    members(&kc, &app, &admin, ada, group.clone()).await;
+    group_roles(&app, &admin, (ada, &cookie), &group.1).await;
+    delete_group(&app, &admin, &group.1).await;
     google(&state, &kc, &app).await;
     audited(&state).await;
 
@@ -503,7 +506,75 @@ async fn members(kc: &Keycloak, app: &Router, admin: &str, ada: Uuid, (teams, id
     );
     let (_, _, listed) = call(app, Method::GET, &members, &auth, None).await;
     assert_eq!(listed["items"], json!([]));
-    delete_group(app, admin, &id).await;
+    assert_eq!(
+        call(app, Method::PUT, &member, &auth, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+}
+
+async fn group_roles(app: &Router, admin: &str, (ada, cookie): (Uuid, &str), id: &str) {
+    let auth = [("authorization", admin)];
+    let path = format!("/api/v1/access/groups/{id}/roles");
+    let body = json!({"roles": ["people:write"]});
+    let (status, _, set) = call(app, Method::PUT, &path, &auth, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    let granted =
+        json!({"roles": ["people:write"], "permissions": ["people:read", "people:write"]});
+    assert_eq!(set, granted);
+    assert_eq!(call(app, Method::GET, &path, &auth, None).await.2, granted);
+    let user = format!("/api/v1/access/users/{ada}/roles");
+    let (_, _, roles) = call(app, Method::GET, &user, &auth, None).await;
+    assert_eq!(
+        roles,
+        json!({"roles": ["guest"], "permissions": ["people:read", "people:write"]})
+    );
+    let (_, _, me) = call(app, Method::GET, "/api/me", &[("cookie", cookie)], None).await;
+    assert_eq!(me["roles"], json!(["guest", "people:read", "people:write"]));
+    let (_, _, cleared) = call(app, Method::PUT, &path, &auth, Some(json!({"roles": []}))).await;
+    assert_eq!(cleared, json!({"roles": [], "permissions": []}));
+    let (_, _, me) = call(app, Method::GET, "/api/me", &[("cookie", cookie)], None).await;
+    assert_eq!(me["roles"], json!(["guest", "people:read"]));
+}
+
+async fn update_custom_role(app: &Router, admin: &str, cookie: &str) {
+    let auth = [("authorization", admin)];
+    let body =
+        json!({"description": "Reads people", "permissions": ["people:read", "people:write"]});
+    let (status, _, updated) = call(
+        app,
+        Method::PUT,
+        "/api/v1/access/roles/auditor",
+        &auth,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(
+        updated,
+        json!({"name": "auditor", "description": "Reads people", "kind": "custom", "permissions": ["people:read", "people:write"]})
+    );
+    let body = json!({"permissions": ["people:write"]});
+    let (_, _, updated) = call(
+        app,
+        Method::PUT,
+        "/api/v1/access/roles/auditor",
+        &auth,
+        Some(body),
+    )
+    .await;
+    assert_eq!(updated["description"], json!("Reads people"));
+    let (_, _, listed) = call(app, Method::GET, "/api/v1/access/roles", &auth, None).await;
+    let auditor = find(&listed, "auditor").unwrap();
+    assert_eq!(
+        auditor["permissions"],
+        json!(["people:read", "people:write"])
+    );
+    assert_eq!(auditor["description"], json!("Reads people"));
+    let (_, _, me) = call(app, Method::GET, "/api/me", &[("cookie", cookie)], None).await;
+    assert_eq!(
+        me["roles"],
+        json!(["auditor", "guest", "people:read", "people:write"])
+    );
 }
 
 async fn delete_group(app: &Router, admin: &str, id: &str) {
@@ -586,10 +657,15 @@ async fn audited(state: &AppState) {
         [
             "access.role.create",
             "access.user_roles.set",
+            "access.role.update",
+            "access.role.update",
             "access.role.delete",
             "access.group.create",
             "access.group.member_add",
             "access.group.member_remove",
+            "access.group.member_add",
+            "access.group_roles.set",
+            "access.group_roles.set",
             "access.group.delete",
         ]
     );

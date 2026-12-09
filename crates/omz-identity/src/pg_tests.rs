@@ -510,33 +510,24 @@ async fn google_start_needs_some_public_address() {
     db.drop().await;
 }
 
-#[tokio::test]
-async fn access_api_checks_permissions_before_keycloak() {
-    let Some(db) = TempDb::create().await else {
-        return;
-    };
-    let state = state(Config::default(), &db).await;
-    let app = app(&state);
-    let member = Uuid::now_v7();
-    remember(member, &["member", "access:read"], Enabled::Yes);
-    let session = format!("Bearer {}", create_session(&state, member).await.unwrap());
-    let auth = [("authorization", session.as_str())];
-    let (status, _, body) =
-        call(&app, Method::GET, "/api/v1/access/permissions", &auth, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        body["items"][0],
-        json!({"id": "access:read", "module": "access", "level": "read"})
-    );
-    assert_eq!(body["items"].as_array().unwrap().len(), 6);
-    let user = Uuid::now_v7();
-    let writes = [
+fn admin_writes(user: Uuid) -> Vec<(Method, String, Option<Value>)> {
+    vec![
         (
             Method::POST,
             "/api/v1/access/roles".to_owned(),
             Some(json!({"name": "x", "permissions": []})),
         ),
         (Method::DELETE, "/api/v1/access/roles/x".to_owned(), None),
+        (
+            Method::PUT,
+            "/api/v1/access/roles/x".to_owned(),
+            Some(json!({"permissions": []})),
+        ),
+        (
+            Method::PUT,
+            format!("/api/v1/access/groups/{user}/roles"),
+            Some(json!({"roles": []})),
+        ),
         (
             Method::PUT,
             format!("/api/v1/access/users/{user}/roles"),
@@ -562,7 +553,30 @@ async fn access_api_checks_permissions_before_keycloak() {
             format!("/api/v1/access/groups/{user}/members/{user}"),
             None,
         ),
-    ];
+    ]
+}
+
+#[tokio::test]
+async fn access_api_checks_permissions_before_keycloak() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    let member = Uuid::now_v7();
+    remember(member, &["member", "access:read"], Enabled::Yes);
+    let session = format!("Bearer {}", create_session(&state, member).await.unwrap());
+    let auth = [("authorization", session.as_str())];
+    let (status, _, body) =
+        call(&app, Method::GET, "/api/v1/access/permissions", &auth, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["items"][0],
+        json!({"id": "access:read", "module": "access", "level": "read"})
+    );
+    assert_eq!(body["items"].as_array().unwrap().len(), 6);
+    let user = Uuid::now_v7();
+    let writes = admin_writes(user);
     for (method, uri, body) in writes {
         let (status, _, answer) = call(&app, method, &uri, &auth, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
@@ -578,6 +592,7 @@ async fn access_api_checks_permissions_before_keycloak() {
         format!("/api/v1/access/users/{user}/roles"),
         "/api/v1/access/groups".to_owned(),
         format!("/api/v1/access/groups/{user}/members"),
+        format!("/api/v1/access/groups/{user}/roles"),
     ];
     for uri in reads {
         let (status, _, _) = call(&app, Method::GET, &uri, &[], None).await;
@@ -616,19 +631,8 @@ async fn public_urls_are_http_and_stored_without_a_trailing_slash() {
     db.drop().await;
 }
 
-#[tokio::test]
-async fn admin_requests_are_validated_before_keycloak() {
-    let Some(db) = TempDb::create().await else {
-        return;
-    };
-    let state = state(Config::default(), &db).await;
-    let app = app(&state);
-    let admin = Uuid::now_v7();
-    remember(admin, &["admin"], Enabled::Yes);
-    let session = format!("Bearer {}", create_session(&state, admin).await.unwrap());
-    let auth = [("authorization", session.as_str())];
-    let user = Uuid::now_v7();
-    let cases = [
+fn invalid_admin_requests(user: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
+    vec![
         (
             Method::PUT,
             format!("/api/v1/access/users/{user}/roles"),
@@ -654,6 +658,18 @@ async fn admin_requests_are_validated_before_keycloak() {
             "builtin_role",
         ),
         (
+            Method::PUT,
+            "/api/v1/access/roles/auditor".to_owned(),
+            Some(json!({"permissions": ["x:read"]})),
+            "unknown_permission",
+        ),
+        (
+            Method::PUT,
+            format!("/api/v1/access/groups/{user}/roles"),
+            Some(json!({"roles": ["uma_authorization"]})),
+            "invalid_role",
+        ),
+        (
             Method::DELETE,
             "/api/v1/access/roles/people:read".to_owned(),
             None,
@@ -671,7 +687,22 @@ async fn admin_requests_are_validated_before_keycloak() {
             Some(json!({"name": " "})),
             "invalid_group_name",
         ),
-    ];
+    ]
+}
+
+#[tokio::test]
+async fn admin_requests_are_validated_before_keycloak() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    let admin = Uuid::now_v7();
+    remember(admin, &["admin"], Enabled::Yes);
+    let session = format!("Bearer {}", create_session(&state, admin).await.unwrap());
+    let auth = [("authorization", session.as_str())];
+    let user = Uuid::now_v7();
+    let cases = invalid_admin_requests(user);
     for (method, uri, body, code) in cases {
         let (status, _, answer) = call(&app, method, &uri, &auth, body).await;
         assert_eq!(
@@ -691,5 +722,33 @@ async fn admin_requests_are_validated_before_keycloak() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(created["scopes"], json!(["admin"]));
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn built_in_roles_cannot_be_redefined() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    let admin = Uuid::now_v7();
+    remember(admin, &["admin"], Enabled::Yes);
+    let session = format!("Bearer {}", create_session(&state, admin).await.unwrap());
+    for name in ["admin", "member", "people:read", "default-roles-omz"] {
+        let (status, _, answer) = call(
+            &app,
+            Method::PUT,
+            &format!("/api/v1/access/roles/{name}"),
+            &[("authorization", &session)],
+            Some(json!({"permissions": ["people:read"]})),
+        )
+        .await;
+        assert_eq!(
+            (status, answer["error"]["code"].as_str()),
+            (StatusCode::CONFLICT, Some("builtin_role")),
+            "{name}"
+        );
+    }
     db.drop().await;
 }

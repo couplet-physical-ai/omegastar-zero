@@ -46,6 +46,9 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
         access::list_roles,
         access::create_role,
         access::delete_role,
+        access::update_role,
+        access::group_roles,
+        access::set_group_roles,
         access::user_roles,
         access::set_user_roles,
         access::list_users,
@@ -91,7 +94,10 @@ fn routes(state: AppState) -> Router {
             Router::new()
                 .route("/permissions", get(access::list_permissions))
                 .route("/roles", get(access::list_roles).post(access::create_role))
-                .route("/roles/{name}", delete(access::delete_role))
+                .route(
+                    "/roles/{name}",
+                    delete(access::delete_role).put(access::update_role),
+                )
                 .route("/users", get(access::list_users))
                 .route(
                     "/users/{id}/roles",
@@ -103,6 +109,10 @@ fn routes(state: AppState) -> Router {
                 )
                 .route("/groups/{id}", delete(access::delete_group))
                 .route("/groups/{id}/members", get(access::group_members))
+                .route(
+                    "/groups/{id}/roles",
+                    get(access::group_roles).put(access::set_group_roles),
+                )
                 .route(
                     "/groups/{id}/members/{user_id}",
                     put(access::add_member).delete(access::remove_member),
@@ -178,10 +188,19 @@ mod tests {
                 "access.group_members",
                 "GET /api/v1/access/groups/{id}/members",
             ),
+            (
+                "access.group_roles_get",
+                "GET /api/v1/access/groups/{id}/roles",
+            ),
+            (
+                "access.group_roles_set",
+                "PUT /api/v1/access/groups/{id}/roles",
+            ),
             ("access.groups_create", "POST /api/v1/access/groups"),
             ("access.groups_delete", "DELETE /api/v1/access/groups/{id}"),
             ("access.groups_list", "GET /api/v1/access/groups"),
             ("access.permissions", "GET /api/v1/access/permissions"),
+            ("access.role_update", "PUT /api/v1/access/roles/{name}"),
             ("access.roles_create", "POST /api/v1/access/roles"),
             ("access.roles_delete", "DELETE /api/v1/access/roles/{name}"),
             ("access.roles_list", "GET /api/v1/access/roles"),
@@ -226,7 +245,16 @@ mod tests {
             ["id", "user_id"]
         );
         let schemas = &doc.components.as_ref().unwrap().schemas;
-        for schema in ["Me", "KeyView", "RoleView", "KcGroup", "UserView", "Login"] {
+        for schema in [
+            "Me",
+            "KeyView",
+            "RoleView",
+            "KcGroup",
+            "UserView",
+            "Login",
+            "RolePatch",
+            "GroupRoles",
+        ] {
             assert!(schemas.contains_key(schema), "{schema}");
         }
     }

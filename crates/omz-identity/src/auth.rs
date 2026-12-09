@@ -131,6 +131,11 @@ pub(crate) fn forget_user(id: Uuid) {
     USERS.remove(&id.to_string());
 }
 
+/// Drops every cached user, after a change that can reach many, such as a role's permissions.
+pub(crate) fn forget_users() {
+    USERS.clear();
+}
+
 /// Realm roles as actor roles: Keycloak's own bookkeeping roles dropped, sorted, no duplicates.
 pub(crate) fn actor_roles(realm_roles: Vec<String>) -> Vec<String> {
     let mut roles: Vec<String> = realm_roles

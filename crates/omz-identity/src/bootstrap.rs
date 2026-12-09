@@ -335,17 +335,6 @@ async fn ensure_client(kc: &Keycloak, secret: &str, public: Option<&str>) -> Res
             .map(str::to_owned);
         location.ok_or_else(|| keycloak_error("Keycloak did not return the client id"))?
     };
-    let scopes: Vec<Value> = kc
-        .get_json(kc.url(&["client-scopes"])?, "client scope")
-        .await?;
-    let scope = scopes
-        .iter()
-        .find(|scope| scope.get("name").and_then(Value::as_str) == Some(ADMIN_SCOPE))
-        .and_then(|scope| scope.get("id")?.as_str())
-        .ok_or_else(|| keycloak_error("Keycloak has no kc-admin-api client scope"))?;
-    let url = kc.url(&["clients", &id, "optional-client-scopes", scope])?;
-    kc.send(kc.request(Method::PUT, url), "client scope")
-        .await?;
     grant_realm_admin(kc, &id).await
 }
 

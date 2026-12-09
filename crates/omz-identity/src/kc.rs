@@ -307,46 +307,78 @@ impl Keycloak {
 
     /// Realm roles granted to the user directly.
     pub async fn user_roles(&self, id: Uuid) -> Result<Vec<String>> {
-        self.role_names(&["users", &id.to_string(), "role-mappings", "realm"])
+        self.role_names(Holder::User, id, Expansion::Direct).await
+    }
+
+    /// Every realm role the user holds, with composites and group roles expanded.
+    pub async fn effective_roles(&self, id: Uuid) -> Result<Vec<String>> {
+        self.role_names(Holder::User, id, Expansion::Effective)
             .await
     }
 
-    /// Every realm role the user holds, with composites expanded.
-    pub async fn effective_roles(&self, id: Uuid) -> Result<Vec<String>> {
-        self.role_names(&[
-            "users",
-            &id.to_string(),
-            "role-mappings",
-            "realm",
-            "composite",
-        ])
-        .await
+    /// Realm roles granted to the group directly; its members hold them too.
+    pub async fn group_roles(&self, group: Uuid) -> Result<Vec<String>> {
+        self.role_names(Holder::Group, group, Expansion::Direct)
+            .await
     }
 
-    async fn role_names(&self, path: &[&str]) -> Result<Vec<String>> {
-        let roles: Vec<Value> = self.get_json(self.url(path)?, "user").await?;
+    /// Every realm role the group grants, with composites expanded.
+    pub async fn group_effective_roles(&self, group: Uuid) -> Result<Vec<String>> {
+        self.role_names(Holder::Group, group, Expansion::Effective)
+            .await
+    }
+
+    async fn role_names(
+        &self,
+        holder: Holder,
+        id: Uuid,
+        expansion: Expansion,
+    ) -> Result<Vec<String>> {
+        let id = id.to_string();
+        let mut path = vec![holder.segment(), &id, "role-mappings", "realm"];
+        if expansion == Expansion::Effective {
+            path.push("composite");
+        }
+        let roles: Vec<Value> = self.get_json(self.url(&path)?, holder.what()).await?;
         Ok(roles.iter().filter_map(role_name).collect())
     }
 
     pub async fn grant_roles(&self, id: Uuid, roles: &[String]) -> Result<()> {
-        self.map_roles(id, roles, Change::Add).await
+        self.map_roles(Holder::User, id, roles, Change::Add).await
     }
 
     pub async fn revoke_roles(&self, id: Uuid, roles: &[String]) -> Result<()> {
-        self.map_roles(id, roles, Change::Remove).await
+        self.map_roles(Holder::User, id, roles, Change::Remove)
+            .await
     }
 
-    async fn map_roles(&self, id: Uuid, roles: &[String], change: Change) -> Result<()> {
+    pub async fn grant_group_roles(&self, group: Uuid, roles: &[String]) -> Result<()> {
+        self.map_roles(Holder::Group, group, roles, Change::Add)
+            .await
+    }
+
+    pub async fn revoke_group_roles(&self, group: Uuid, roles: &[String]) -> Result<()> {
+        self.map_roles(Holder::Group, group, roles, Change::Remove)
+            .await
+    }
+
+    async fn map_roles(
+        &self,
+        holder: Holder,
+        id: Uuid,
+        roles: &[String],
+        change: Change,
+    ) -> Result<()> {
         if roles.is_empty() {
             return Ok(());
         }
         let reps = self.role_reps(roles).await?;
-        let url = self.url(&["users", &id.to_string(), "role-mappings", "realm"])?;
+        let url = self.url(&[holder.segment(), &id.to_string(), "role-mappings", "realm"])?;
         let request = match change {
             Change::Add => self.http.post(url),
             Change::Remove => self.http.delete(url),
         };
-        self.send(request.json(&reps), "user").await?;
+        self.send(request.json(&reps), holder.what()).await?;
         Ok(())
     }
 
@@ -365,6 +397,34 @@ impl Keycloak {
 enum Change {
     Add,
     Remove,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Holder {
+    User,
+    Group,
+}
+
+impl Holder {
+    fn segment(self) -> &'static str {
+        match self {
+            Self::User => "users",
+            Self::Group => "groups",
+        }
+    }
+
+    fn what(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Group => "group",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expansion {
+    Direct,
+    Effective,
 }
 
 impl Keycloak {

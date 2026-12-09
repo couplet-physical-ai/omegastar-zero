@@ -35,6 +35,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
   const toast = useToast();
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [matrix, setMatrix] = useState<PermissionMatrix>(() => permissionMatrix(catalog));
@@ -51,12 +52,42 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
   const modules = [...new Set(catalog.map((permission) => permission.module))].toSorted();
 
   function beginCreate() {
+    setEditing(false);
     setSelectedName(null);
     setName("");
     setDescription("");
     setMatrix(permissionMatrix(catalog));
     setError(null);
     setCreating(true);
+  }
+
+  function beginEdit(role: AccessRole) {
+    setCreating(false);
+    setDescription(role.description);
+    setMatrix(permissionMatrix(catalog, role.permissions));
+    setError(null);
+    setEditing(true);
+  }
+
+  async function saveRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedRole) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.put<AccessRole>(`/api/v1/access/roles/${encodeURIComponent(selectedRole.name)}`, {
+        description: description.trim(),
+        permissions: selectedPermissions(matrix),
+      });
+      await onRolesChanged();
+      setEditing(false);
+      toast({ message: "Role updated", tone: "ok" });
+    } catch {
+      setError("The role could not be saved.");
+      onError("The role could not be saved.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function createRole(event: FormEvent<HTMLFormElement>) {
@@ -123,6 +154,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
                 aria-current={selectedName === role.name ? "true" : undefined}
                 onClick={() => {
                   setCreating(false);
+                  setEditing(false);
                   setSelectedName(role.name);
                 }}
               >
@@ -138,17 +170,17 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
       </section>
 
       <section className="access-detail-panel" aria-live="polite">
-        {creating ? (
+        {creating || (editing && selectedRole) ? (
           <>
             <div className="access-section-head">
               <div>
-                <h2>Create a custom role</h2>
+                <h2>{editing && selectedRole ? `Edit ${selectedRole.name}` : "Create a custom role"}</h2>
                 <p>Choose the highest access level needed in each module.</p>
               </div>
-              <StatusDot tone="neutral" label="New role" />
+              <StatusDot tone="neutral" label={editing ? "Editing" : "New role"} />
             </div>
-            <form className="access-role-form" onSubmit={(event) => void createRole(event)}>
-              <Field label="Role name" hint="Lowercase letters, numbers, dots, hyphens, and underscores.">
+            <form className="access-role-form" onSubmit={(event) => void (editing ? saveRole(event) : createRole(event))}>
+              {editing ? null : <Field label="Role name" hint="Lowercase letters, numbers, dots, hyphens, and underscores.">
                 {(id) => (
                   <Input
                     id={id}
@@ -161,7 +193,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
                     onChange={(event) => setName(event.target.value)}
                   />
                 )}
-              </Field>
+              </Field>}
               <Field label="Description">
                 {(id) => (
                   <Input
@@ -208,8 +240,8 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
               {error ? <p className="access-inline-error" role="alert">{error}</p> : null}
               {canAdmin ? (
                 <div className="access-form-actions">
-                  <Button type="button" onClick={() => setCreating(false)}>Cancel</Button>
-                  <Button type="submit" variant="primary" busy={saving}>Create role</Button>
+                  <Button type="button" onClick={() => { setCreating(false); setEditing(false); }}>Cancel</Button>
+                  <Button type="submit" variant="primary" busy={saving}>{editing ? "Save role" : "Create role"}</Button>
                 </div>
               ) : null}
             </form>
@@ -225,14 +257,15 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
                 <p>{selectedRole.description || (selectedRole.kind === "builtin" ? "A built-in role." : "Custom permission set.")}</p>
               </div>
               {canAdmin && selectedRole.kind === "custom" ? (
-                <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete role</Button>
+                <div className="access-form-actions">
+                  <Button onClick={() => beginEdit(selectedRole)}>Edit permissions</Button>
+                  <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete role</Button>
+                </div>
               ) : null}
             </div>
             {selectedRole.kind === "builtin" ? (
               <p className="access-note">Built-in roles are read-only.</p>
-            ) : (
-              <p className="access-note">Permissions are fixed when a role is created. Create a new role to change them.</p>
-            )}
+            ) : null}
             <PermissionList permissions={selectedRole.permissions} catalog={catalog} />
           </>
         ) : (

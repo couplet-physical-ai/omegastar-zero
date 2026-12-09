@@ -39,6 +39,13 @@ impl<V: Clone> TtlMap<V> {
         self.put(key, value, Instant::now() + ttl);
     }
 
+    pub(crate) fn clear(&self) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
     pub(crate) fn remove(&self, key: &str) {
         self.entries
             .lock()
@@ -83,5 +90,7 @@ mod tests {
         map.remove("a");
         assert_eq!(map.get("a", now), None);
         assert_eq!(map.get("b", now), Some(2));
+        map.clear();
+        assert_eq!(map.get("b", now), None);
     }
 }

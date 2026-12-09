@@ -5,11 +5,13 @@ use axum::extract::{Path, Query as QueryParams, State};
 use axum::http::{Method, StatusCode};
 use omz_core::{Actor, AppState, Error, Result, audit};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::auth::{LEVELS, actor_roles, catalog, forget_user, is_internal, permissions};
+use crate::auth::{
+    LEVELS, actor_roles, catalog, forget_user, forget_users, is_internal, permissions,
+};
 use crate::bootstrap::{BUILTIN_ROLES, CUSTOM_ATTRIBUTE};
 use crate::http::Items;
 use crate::kc::{KcGroup, KcUser, Keycloak};
@@ -53,6 +55,22 @@ pub(crate) struct NewRole {
     name: String,
     #[serde(default)]
     description: String,
+    permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub(crate) struct RolePatch {
+    /// New description; unchanged when absent.
+    description: Option<String>,
+    /// The permissions the role grants from now on.
+    permissions: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct GroupRoles {
+    /// Roles the group grants its members.
+    roles: Vec<String>,
+    /// Every permission those roles grant.
     permissions: Vec<String>,
 }
 
@@ -249,12 +267,7 @@ pub(crate) async fn create_role(
         "role",
     )
     .await?;
-    if !body.permissions.is_empty() {
-        let composites = kc.role_reps(&body.permissions).await?;
-        let url = kc.url(&["roles", &body.name, "composites"])?;
-        kc.send(kc.request(Method::POST, url).json(&composites), "role")
-            .await?;
-    }
+    change_composites(&kc, &body.name, &body.permissions, Method::POST).await?;
     record(
         &state,
         &actor,
@@ -286,6 +299,10 @@ pub(crate) fn check_role(name: &str, granted: &[String], catalog: &[String]) -> 
             message: format!("{name} cannot be a custom role name"),
         });
     }
+    check_permissions(granted, catalog)
+}
+
+fn check_permissions(granted: &[String], catalog: &[String]) -> Result<()> {
     if let Some(unknown) = granted.iter().find(|p| !catalog.contains(p)) {
         return Err(Error::BadRequest {
             code: "unknown_permission",
@@ -293,6 +310,105 @@ pub(crate) fn check_role(name: &str, granted: &[String], catalog: &[String]) -> 
         });
     }
     Ok(())
+}
+
+/// Keycloak's own roles cannot be granted through the Access API.
+fn check_grantable(roles: &[String]) -> Result<()> {
+    if let Some(internal) = roles.iter().find(|r| is_internal(r)) {
+        return Err(Error::BadRequest {
+            code: "invalid_role",
+            message: format!("{internal} cannot be granted"),
+        });
+    }
+    Ok(())
+}
+
+/// Adds (`POST`) or removes (`DELETE`) permission roles in the composite role `role`.
+async fn change_composites(
+    kc: &Keycloak,
+    role: &str,
+    names: &[String],
+    change: Method,
+) -> Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let reps = kc.role_reps(names).await?;
+    let url = kc.url(&["roles", role, "composites"])?;
+    kc.send(kc.request(change, url).json(&reps), "role").await?;
+    Ok(())
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/access/roles/{name}", operation_id = "access.role_update", tag = "access",
+    summary = "Change the permissions and description of a custom role",
+    params(("name" = String, Path, description = "Role name")),
+    request_body = RolePatch,
+    responses((status = 200, body = RoleView), (status = 409, description = "Not a custom role"))
+)]
+pub(crate) async fn update_role(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(name): Path<String>,
+    Json(body): Json<RolePatch>,
+) -> Result<Json<RoleView>> {
+    actor.require(ADMIN)?;
+    let catalog = catalog(&state);
+    if role_kind(&name, &catalog) != Some(RoleKind::Custom) {
+        return Err(Error::Conflict {
+            code: "builtin_role",
+            message: format!("{name} is not a custom role"),
+        });
+    }
+    check_permissions(&body.permissions, &catalog)?;
+    let kc = Keycloak::new(&state).await?;
+    let role_url = kc.url(&["roles", &name])?;
+    let mut rep: Map<String, Value> = kc.get_json(role_url.clone(), "role").await?;
+    if let Some(description) = &body.description {
+        rep.insert("description".to_owned(), json!(description));
+        kc.send(kc.request(Method::PUT, role_url).json(&rep), "role")
+            .await?;
+    }
+    let composites: Vec<Value> = kc
+        .get_json(kc.url(&["roles", &name, "composites"])?, "role")
+        .await?;
+    let current: Vec<String> = composites.iter().filter_map(name_of).collect();
+    let (add, remove) = differences(&current, &body.permissions);
+    change_composites(&kc, &name, &add, Method::POST).await?;
+    change_composites(&kc, &name, &remove, Method::DELETE).await?;
+    forget_users();
+    record(
+        &state,
+        &actor,
+        "access.role.update",
+        &name,
+        json!({"added": add, "removed": remove}),
+    )
+    .await?;
+    Ok(Json(RoleView {
+        description: rep
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        permissions: implied(&body.permissions, &catalog),
+        name,
+        kind: RoleKind::Custom,
+    }))
+}
+
+fn name_of(rep: &Value) -> Option<String> {
+    rep.get("name")?.as_str().map(str::to_owned)
+}
+
+/// What to add and what to remove to go from `current` to `wanted`, each sorted.
+pub(crate) fn differences(current: &[String], wanted: &[String]) -> (Vec<String>, Vec<String>) {
+    let current: BTreeSet<&String> = current.iter().collect();
+    let wanted: BTreeSet<&String> = wanted.iter().collect();
+    (
+        wanted.difference(&current).map(|r| (*r).clone()).collect(),
+        current.difference(&wanted).map(|r| (*r).clone()).collect(),
+    )
 }
 
 #[utoipa::path(
@@ -362,12 +478,7 @@ pub(crate) async fn set_user_roles(
     Json(body): Json<SetRoles>,
 ) -> Result<Json<UserRoles>> {
     actor.require(ADMIN)?;
-    if let Some(internal) = body.roles.iter().find(|r| is_internal(r)) {
-        return Err(Error::BadRequest {
-            code: "invalid_role",
-            message: format!("{internal} cannot be granted"),
-        });
-    }
+    check_grantable(&body.roles)?;
     let kc = Keycloak::new(&state).await?;
     let default_role = format!("default-roles-{}", kc.realm());
     let current = kc.user_roles(id).await?;
@@ -408,20 +519,16 @@ pub(crate) fn role_changes(
     wanted: &[String],
     default_role: &str,
 ) -> (Vec<String>, Vec<String>) {
-    let current: BTreeSet<&str> = current
+    let current: Vec<String> = current
         .iter()
-        .map(String::as_str)
         .filter(|role| *role == default_role || !is_internal(role))
+        .cloned()
         .collect();
-    let mut wanted: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
-    if wanted.contains(MEMBER) {
-        wanted.insert(default_role);
+    let mut wanted = wanted.to_vec();
+    if wanted.iter().any(|role| role == MEMBER) {
+        wanted.push(default_role.to_owned());
     }
-    let owned = |roles: Vec<&&str>| roles.into_iter().map(|r| (*r).to_owned()).collect();
-    (
-        owned(wanted.difference(&current).collect()),
-        owned(current.difference(&wanted).collect()),
-    )
+    differences(&current, &wanted)
 }
 
 #[utoipa::path(
@@ -556,6 +663,7 @@ pub(crate) async fn add_member(
 ) -> Result<StatusCode> {
     actor.require(ADMIN)?;
     Keycloak::new(&state).await?.add_member(id, user).await?;
+    forget_user(user);
     record(
         &state,
         &actor,
@@ -580,6 +688,7 @@ pub(crate) async fn remove_member(
 ) -> Result<StatusCode> {
     actor.require(ADMIN)?;
     Keycloak::new(&state).await?.remove_member(id, user).await?;
+    forget_user(user);
     record(
         &state,
         &actor,
@@ -589,6 +698,62 @@ pub(crate) async fn remove_member(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/access/groups/{id}/roles", operation_id = "access.group_roles_get", tag = "access",
+    summary = "Roles a group grants its members, with their permissions",
+    params(("id" = Uuid, Path, description = "Group id")),
+    responses((status = 200, body = GroupRoles))
+)]
+pub(crate) async fn group_roles(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<Json<GroupRoles>> {
+    actor.require(READ)?;
+    let kc = Keycloak::new(&state).await?;
+    Ok(Json(group_roles_of(&state, &kc, id).await?))
+}
+
+async fn group_roles_of(state: &AppState, kc: &Keycloak, id: Uuid) -> Result<GroupRoles> {
+    let effective = actor_roles(kc.group_effective_roles(id).await?);
+    Ok(GroupRoles {
+        roles: actor_roles(kc.group_roles(id).await?),
+        permissions: permissions(&effective, &catalog(state)),
+    })
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/access/groups/{id}/roles", operation_id = "access.group_roles_set", tag = "access",
+    summary = "Replace the roles a group grants its members",
+    params(("id" = Uuid, Path, description = "Group id")),
+    request_body = SetRoles,
+    responses((status = 200, body = GroupRoles))
+)]
+pub(crate) async fn set_group_roles(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SetRoles>,
+) -> Result<Json<GroupRoles>> {
+    actor.require(ADMIN)?;
+    check_grantable(&body.roles)?;
+    let kc = Keycloak::new(&state).await?;
+    let current = actor_roles(kc.group_roles(id).await?);
+    let (grant, revoke) = differences(&current, &body.roles);
+    kc.grant_group_roles(id, &grant).await?;
+    kc.revoke_group_roles(id, &revoke).await?;
+    forget_users();
+    record(
+        &state,
+        &actor,
+        "access.group_roles.set",
+        &format!("group:{id}"),
+        json!({"granted": grant, "revoked": revoke}),
+    )
+    .await?;
+    Ok(Json(group_roles_of(&state, &kc, id).await?))
 }
 
 async fn record(
@@ -606,7 +771,9 @@ async fn record(
 mod tests {
     use omz_core::Error;
 
-    use super::{RoleKind, check_role, direct_roles, implied, role_changes, role_kind};
+    use super::{
+        RoleKind, check_role, differences, direct_roles, implied, role_changes, role_kind,
+    };
     use crate::auth::catalog_of;
 
     fn strings(items: &[&str]) -> Vec<String> {
@@ -721,6 +888,15 @@ mod tests {
                 strings(&["default-roles-omz", "member"])
             )
         );
+    }
+
+    #[test]
+    fn differences_are_sorted_additions_and_removals() {
+        assert_eq!(
+            differences(&strings(&["b", "a", "c"]), &strings(&["d", "c", "a", "d"])),
+            (strings(&["d"]), strings(&["b"]))
+        );
+        assert_eq!(differences(&[], &[]), (vec![], vec![]));
     }
 
     #[test]

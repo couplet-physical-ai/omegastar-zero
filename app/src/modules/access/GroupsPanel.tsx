@@ -2,7 +2,9 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import { api } from "../../api/client";
 import {
+  Badge,
   Button,
+  Checkbox,
   Dialog,
   EmptyState,
   Field,
@@ -15,7 +17,7 @@ import {
 } from "../../ui";
 import type { SelectOption } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
-import type { AccessGroup, AccessUser } from "./state";
+import type { AccessGroup, AccessRole, AccessUser, UserRoleSummary } from "./state";
 
 interface Items<T> {
   items: T[];
@@ -26,13 +28,14 @@ interface GroupNode extends AccessGroup {
 }
 
 interface GroupsPanelProps {
+  roles: AccessRole[];
   canAdmin: boolean;
   onError: (message: string) => void;
 }
 
 const EMPTY_GROUPS: AccessGroup[] = [];
 
-export function GroupsPanel({ canAdmin, onError }: GroupsPanelProps) {
+export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [memberQuery, setMemberQuery] = useState("");
@@ -42,6 +45,8 @@ export function GroupsPanel({ canAdmin, onError }: GroupsPanelProps) {
   const [savingGroup, setSavingGroup] = useState(false);
   const [deletingGroup, setDeletingGroup] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [roleDraft, setRoleDraft] = useState<{ groupId: string; roles: string[] } | null>(null);
+  const [savingRoles, setSavingRoles] = useState(false);
 
   const groupRequest = useAsync("groups", () => api.get<Items<AccessGroup>>("/api/v1/access/groups"));
   const groups = groupRequest.data?.items ?? EMPTY_GROUPS;
@@ -49,6 +54,15 @@ export function GroupsPanel({ canAdmin, onError }: GroupsPanelProps) {
     `/api/v1/access/groups/${selectedId ?? ""}/members`,
   ));
   const members = memberRequest.data?.items ?? [];
+  const groupRoleRequest = useAsync(selectedId ? `roles:${selectedId}` : null, () => api.get<UserRoleSummary>(
+    `/api/v1/access/groups/${selectedId ?? ""}/roles`,
+  ));
+  const groupRoles = groupRoleRequest.data;
+  const draftRoles = selectedId && roleDraft?.groupId === selectedId ? roleDraft.roles : groupRoles?.roles ?? [];
+  const assignableRoles = useMemo(
+    () => roles.filter((role) => role.kind !== "permission").toSorted((a, b) => a.name.localeCompare(b.name)),
+    [roles],
+  );
   const search = memberQuery.trim();
   const matchKey = selectedId && search.length >= 2 ? `${selectedId}:${search}` : null;
   const matchRequest = useAsync(matchKey, () => api.get<Items<AccessUser>>("/api/v1/access/users", {
@@ -97,6 +111,21 @@ export function GroupsPanel({ canAdmin, onError }: GroupsPanelProps) {
       onError("The group could not be deleted.");
     } finally {
       setDeletingGroup(false);
+    }
+  }
+
+  async function saveGroupRoles() {
+    if (!selectedGroup) return;
+    setSavingRoles(true);
+    try {
+      const answer = await api.put<UserRoleSummary>(`/api/v1/access/groups/${selectedGroup.id}/roles`, { roles: draftRoles });
+      setRoleDraft({ groupId: selectedGroup.id, roles: answer.roles });
+      groupRoleRequest.refresh();
+      toast({ message: "Group roles saved", tone: "ok" });
+    } catch {
+      onError("Group roles could not be saved.");
+    } finally {
+      setSavingRoles(false);
     }
   }
 
@@ -162,7 +191,38 @@ export function GroupsPanel({ canAdmin, onError }: GroupsPanelProps) {
               </div>
               {canAdmin ? <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete group</Button> : null}
             </div>
-            <p className="access-note">Groups organize people. Roles are assigned directly to each person.</p>
+            <section className="access-person-roles" aria-labelledby="access-group-roles-title">
+              <div className="access-subsection-head">
+                <div>
+                  <h3 id="access-group-roles-title">Roles</h3>
+                  <p>Every member holds the roles this group grants.</p>
+                </div>
+                {canAdmin ? <Button variant="primary" size="sm" busy={savingRoles} disabled={groupRoleRequest.loading || !groupRoles} onClick={() => void saveGroupRoles()}>Save roles</Button> : null}
+              </div>
+              {groupRoleRequest.error ? (
+                <p className="access-inline-error" role="alert">This group's roles could not be loaded. <Button size="sm" variant="ghost" onClick={groupRoleRequest.refresh}>Try again</Button></p>
+              ) : groupRoleRequest.loading && !groupRoles ? (
+                <div className="access-loading"><Spinner label="Loading roles" /></div>
+              ) : canAdmin ? (
+                <div className="access-role-options">
+                  {assignableRoles.map((role) => (
+                    <Checkbox
+                      key={role.name}
+                      label={role.name}
+                      checked={draftRoles.includes(role.name)}
+                      onChange={(checked) => {
+                        if (selectedGroup) setRoleDraft({ groupId: selectedGroup.id, roles: checked ? [...new Set([...draftRoles, role.name])] : draftRoles.filter((name) => name !== role.name) });
+                      }}
+                    />
+                  ))}
+                  {!assignableRoles.length ? <p className="access-muted">No assignable roles are available.</p> : null}
+                </div>
+              ) : groupRoles?.roles.length ? (
+                <div className="access-role-options">{groupRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
+              ) : (
+                <p className="access-muted">This group grants no roles.</p>
+              )}
+            </section>
             <section className="access-group-members" aria-labelledby="access-group-members-title">
               <div className="access-subsection-head">
                 <div>

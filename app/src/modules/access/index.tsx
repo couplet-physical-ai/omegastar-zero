@@ -86,7 +86,7 @@ export default function AccessPage() {
             ) : section === "people" ? (
               <PeoplePanel roles={roles} canAdmin={canAdmin} onError={reportError} />
             ) : (
-              <GroupsPanel canAdmin={canAdmin} onError={reportError} />
+              <GroupsPanel roles={roles} canAdmin={canAdmin} onError={reportError} />
             )}
           </div>
         </>
