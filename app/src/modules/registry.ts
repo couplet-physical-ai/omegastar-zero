@@ -1,4 +1,5 @@
-import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import type { ComponentType, LazyExoticComponent } from "react";
+import { lazy } from "react";
 
 export interface ModuleEntry {
   /** Server module id, also the prefix of its permissions. */
