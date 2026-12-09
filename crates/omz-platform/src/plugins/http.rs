@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::error::{DatabaseError, ErrorKind};
 use sqlx::types::Json as Stored;
-use sqlx::{PgConnection, PgExecutor};
+use sqlx::{PgConnection, PgExecutor, Postgres, Transaction};
 
 use super::archive::{File, content_type, unpack};
 use super::is_plugin_id;
@@ -142,14 +142,14 @@ pub(crate) async fn get(
     Ok(Json(summary(&mut conn, plugin).await?))
 }
 
+/// Records the change in the audit log and commits it with the write, answering the plugin as it is now.
 async fn audited(
-    state: &AppState,
+    mut tx: Transaction<'_, Postgres>,
     actor: &Actor,
     id: &str,
     verb: &str,
     data: &Value,
 ) -> Result<PluginSummary> {
-    let mut tx = state.db()?.pool().begin().await?;
     audit::record(
         &mut *tx,
         actor,
@@ -183,6 +183,7 @@ pub(crate) async fn put(
     if body.name.trim().is_empty() {
         return Err(invalid_spec("name", "must not be empty"));
     }
+    let mut tx = state.db()?.pool().begin().await?;
     sqlx::query(
         "INSERT INTO omz.platform_plugins (id, name, description, icon, updated_by) VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, icon = EXCLUDED.icon, \
@@ -193,11 +194,10 @@ pub(crate) async fn put(
     .bind(&body.description)
     .bind(&body.icon)
     .bind(actor.person())
-    .execute(state.db()?.pool())
+    .execute(&mut *tx)
     .await?;
-    Ok(Json(
-        audited(&state, &actor, &id, "put", &json!({ "name": body.name })).await?,
-    ))
+    let data = json!({ "name": body.name });
+    Ok(Json(audited(tx, &actor, &id, "put", &data).await?))
 }
 
 #[utoipa::path(patch, path = "/api/v1/platform/plugins/{id}", tag = "platform", operation_id = "platform.plugins.update",
@@ -210,15 +210,15 @@ pub(crate) async fn patch(
     Body(body): Body<PluginPatch>,
 ) -> Result<Json<PluginSummary>> {
     actor.require(ADMIN)?;
-    let pool = state.db()?.pool();
-    let plugin = row(pool, &id).await?;
+    let mut tx = state.db()?.pool().begin().await?;
+    let plugin = row(&mut *tx, &id).await?;
     if let Some(version) = &body.current_version {
         let known: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM omz.platform_plugin_versions WHERE plugin_id = $1 AND version = $2)",
         )
         .bind(&id)
         .bind(version)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
         if !known {
             return Err(invalid_input(
@@ -248,11 +248,10 @@ pub(crate) async fn patch(
     .bind(Stored(body.audience.as_ref().unwrap_or(&plugin.audience)))
     .bind(body.current_version.as_ref().or(plugin.current_version.as_ref()))
     .bind(actor.person())
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    Ok(Json(
-        audited(&state, &actor, &id, "update", &serde_json::to_value(&body)?).await?,
-    ))
+    let data = serde_json::to_value(&body)?;
+    Ok(Json(audited(tx, &actor, &id, "update", &data).await?))
 }
 
 #[utoipa::path(delete, path = "/api/v1/platform/plugins/{id}", tag = "platform", operation_id = "platform.plugins.delete",

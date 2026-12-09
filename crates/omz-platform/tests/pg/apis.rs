@@ -789,6 +789,21 @@ async fn refs_may_name_this_api_or_another_live_one() {
         )
         .await;
     assert_eq!(made["api"]["revision"], json!(1));
+    let bolt = app.get(&admin, &format!("{X}?q=bolt&sort=qty")).await["items"][0]["id"].clone();
+    let order = app
+        .ok(
+            &admin,
+            "POST",
+            "/api/v1/x/orders",
+            Some(json!({"part": bolt})),
+        )
+        .await;
+    let child = json!({"part": bolt, "parent": order["id"]});
+    app.ok(&admin, "POST", "/api/v1/x/orders", Some(child))
+        .await;
+    let stray = json!({"part": Uuid::now_v7()});
+    let refused = app.refusal(&admin, "POST", "/api/v1/x/orders", stray).await;
+    assert_eq!(refused, pair(StatusCode::BAD_REQUEST, "invalid_input"));
     let (status, error) = app
         .send(
             &admin,
@@ -813,6 +828,16 @@ async fn refs_may_name_this_api_or_another_live_one() {
     assert_eq!(
         app.refusal(&admin, "POST", API, late).await,
         pair(StatusCode::BAD_REQUEST, "invalid_spec")
+    );
+    let purge = format!("{API}/parts?mode=purge");
+    assert_eq!(
+        app.status(&admin, "DELETE", &purge, None).await,
+        StatusCode::NO_CONTENT
+    );
+    let gone = json!({"part": bolt});
+    assert_eq!(
+        app.refusal(&admin, "POST", "/api/v1/x/orders", gone).await,
+        pair(StatusCode::BAD_REQUEST, "invalid_input")
     );
     temp.drop().await;
 }

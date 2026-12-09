@@ -54,7 +54,7 @@ const DEFINITIONS: [Definition; 5] = [
     },
     Definition {
         key: URL_HOSTS,
-        description: "Hosts a remote plugin's URL may point at; any HTTPS host when empty.",
+        description: "Hosts a remote plugin's URL may point at; any host when empty.",
         kind: || FieldKind::Array {
             items: Box::new(FieldKind::String {
                 max: Some(253),
