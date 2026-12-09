@@ -43,10 +43,7 @@ export const docsApi = {
   trash: () => api.get<Page[]>(`${root}/trash`),
   restoreTrash: (id: string) => api.post<void>(`${root}/trash/${idPath(id)}/restore`),
   purgeTrash: (id: string) => api.post<void>(`${root}/trash/${idPath(id)}/purge`),
-  upload: (pageId: string, file: File) => {
-    const query = new URLSearchParams({ file_name: file.name, content_type: file.type || "application/octet-stream" });
-    return api.upload<Attachment>(`${root}/pages/${idPath(pageId)}/attachments?${query.toString()}`, file);
-  },
+  upload: (pageId: string, file: File) => api.upload<Attachment>(`${root}/pages/${idPath(pageId)}/attachments`, file),
   attachmentUrl: (id: string) => api.url(`${root}/attachments/${idPath(id)}`),
 };
 
