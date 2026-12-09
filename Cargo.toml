@@ -70,6 +70,7 @@ axum-server = { version = "0.8.0", default-features = false, features = ["tls-ru
 base64 = "0.22.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
+flate2 = "1.1.11"
 getrandom = "0.3.4"
 hex = "0.4.3"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
@@ -82,6 +83,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sha2 = "0.10.9"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros", "derive"] }
+tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.17"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "signal", "net", "fs", "time", "sync"] }
@@ -93,6 +95,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "fmt"] }
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }
+zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2"] }
 omz-core = { path = "crates/omz-core" }
 omz-platform = { path = "crates/omz-platform" }
 omz-identity = { path = "crates/omz-identity" }

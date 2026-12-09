@@ -3110,9 +3110,15 @@ name = "omz-platform"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "chrono",
  "omz-core",
+ "serde",
+ "serde_json",
  "sqlx",
+ "tokio",
+ "tower",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
