@@ -15,7 +15,7 @@ import { Tweens } from "./motion";
 import { decodePairing, type Pairing } from "./pairing";
 import { summary } from "./summary";
 import { Screen } from "./terminal";
-import { DARK, LIGHT, type Theme } from "./theme";
+import { DARK, for256, LIGHT, type Theme } from "./theme";
 import { COPIED_SECONDS, draw, REVEAL_SECONDS, type Ui } from "./view";
 import { SPINNER_FPS } from "./widgets";
 
@@ -62,7 +62,10 @@ async function main(): Promise<number> {
 
   const forced = process.env.OMZ_TUI_THEME;
   const mode = forced === "light" || forced === "dark" ? forced : await renderer.waitForThemeMode(300).catch(() => null);
-  const theme: Theme = mode === "light" ? LIGHT : DARK;
+  const base: Theme = mode === "light" ? LIGHT : DARK;
+  // The theme query above also waits for the replies OpenTUI reads truecolor support from.
+  const truecolor = () => process.env.OMZ_TUI_COLORS !== "256" && (renderer.capabilities?.rgb ?? false);
+  let theme: Theme = truecolor() ? base : for256(base);
   const tracker = new Tracker();
   const tweens = new Tweens();
   const ui: Ui = { copiedAt: null, codeAt: null };
@@ -72,7 +75,7 @@ async function main(): Promise<number> {
   let firstState = true;
 
   const view = () => ({ tracker, facts, pairing, code, theme, tweens, ui, now: now(), server: server.base });
-  const screen = new Screen(renderer, (canvas) => draw(canvas, view()));
+  const screen = new Screen(renderer, (canvas) => draw(canvas, view()), !truecolor());
   renderer.root.add(screen);
 
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -148,6 +151,13 @@ async function main(): Promise<number> {
   });
 
   renderer.on("resize", schedule);
+  // A late terminal reply can still report truecolor; switch once, then repaint.
+  renderer.on("capabilities", () => {
+    if (!screen.snap || !truecolor()) return;
+    screen.snap = false;
+    theme = base;
+    schedule();
+  });
   schedule();
 
   return new Promise<number>((resolve) => {

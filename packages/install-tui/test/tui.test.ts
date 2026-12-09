@@ -9,7 +9,8 @@ import { Tweens } from "../src/motion";
 import { balancedChunk, decodePairing, installUrl } from "../src/pairing";
 import { qrRows } from "../src/qr";
 import { summary } from "../src/summary";
-import { DARK } from "../src/theme";
+import { CURATED, snap256, xterm } from "../src/palette";
+import { DARK, for256, LIGHT, type Rgb } from "../src/theme";
 import { asSetupState } from "../src/types";
 import { draw } from "../src/view";
 import { barCells, duration, spinnerFrame } from "../src/widgets";
@@ -196,6 +197,60 @@ describe("screen", () => {
         expect(canvas.toText().split("\n")).toHaveLength(rows);
       }
     }
+  });
+});
+
+describe("256 colours", () => {
+  const curated = new Set(CURATED.map((index) => xterm(index).join(",")));
+
+  test("the xterm palette values are the standard ones", () => {
+    expect(xterm(16)).toEqual([0, 0, 0]);
+    expect(xterm(67)).toEqual([95, 135, 175]);
+    expect(xterm(231)).toEqual([255, 255, 255]);
+    expect(xterm(232)).toEqual([8, 8, 8]);
+    expect(xterm(255)).toEqual([238, 238, 238]);
+  });
+
+  test("steel blue stays blue and grey stays grey, never lavender or cyan", () => {
+    // The colours the nearest-colour mapping turned lavender (146) and cyan (74) on the real VM.
+    for (const color of [[0xa9, 0xb8, 0xcf], [0x8f, 0xb4, 0xe3], [0x6f, 0x9b, 0xd1]] as Rgb[]) {
+      const [r, g, b] = snap256(color);
+      expect(b).toBeGreaterThan(r);
+      expect(g).toBeLessThan(b);
+      expect([xterm(146), xterm(147), xterm(74), xterm(103)].map(String)).not.toContain(String([r, g, b]));
+    }
+    const [r, g, b] = snap256([0xc3, 0xc9, 0xd1]);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(12);
+  });
+
+  test("a 256-colour theme uses only curated entries and no gradients", () => {
+    for (const base of [DARK, LIGHT]) {
+      const theme = for256(base);
+      expect(theme.gradients).toBe(false);
+      for (const value of Object.values(theme)) if (Array.isArray(value)) expect(curated.has(value.join(","))).toBe(true);
+    }
+  });
+
+  test("on 256 colours bars are one colour and the wordmark is two-tone", () => {
+    const theme = for256(DARK);
+    const tracker = replay(45);
+    const canvas = new GridCanvas(140, 45);
+    draw(canvas, { tracker, facts: DEMO_FACTS, pairing: decodePairing(DEMO_CODE), code: DEMO_CODE, theme, tweens: new Tweens(), ui: { copiedAt: null, codeAt: null }, now: T0 + 45, server: "" });
+    const overallRow = canvas.toText().split("\n").findIndex((line) => line.includes("Overall"));
+    const fills = new Set<string>();
+    for (let x = 0; x < 140; x++) {
+      const cell = canvas.cell(x, overallRow);
+      if (cell && "█▉▊▋▌▍▎▏".includes(cell.ch) && cell.ch !== " ") fills.add(cell.fg.join(","));
+    }
+    expect([...fills]).toEqual([theme.accent.join(",")]);
+    const mark = new Set<string>();
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 140; x++) {
+      const cell = canvas.cell(x, y);
+      if (cell && cell.ch !== " ") mark.add(cell.fg.join(","));
+    }
+    expect(mark.has(theme.markFrom.join(","))).toBe(true);
+    expect(mark.has(theme.markTo.join(","))).toBe(true);
+    expect(mark.size).toBeLessThanOrEqual(3);
   });
 });
 

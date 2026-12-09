@@ -1,9 +1,13 @@
 /** Colours. Neutral greys, one steel-blue accent, and status colours used only for glyphs and status words. */
 
+import { snap256 } from "./palette";
+
 export type Rgb = readonly [number, number, number];
 
 export interface Theme {
   mode: "dark" | "light";
+  /** False on 256-colour terminals: bars are one colour and the wordmark steps letter by letter. */
+  gradients: boolean;
   /** Primary text. */
   fg: Rgb;
   /** Secondary text: details, values. */
@@ -40,6 +44,7 @@ const hex = (value: string): Rgb => {
 
 export const DARK: Theme = {
   mode: "dark",
+  gradients: true,
   fg: hex("#d6dbe2"),
   dim: hex("#949ca6"),
   faint: hex("#636a74"),
@@ -60,6 +65,7 @@ export const DARK: Theme = {
 
 export const LIGHT: Theme = {
   mode: "light",
+  gradients: true,
   fg: hex("#1c2026"),
   dim: hex("#535b65"),
   faint: hex("#878e97"),
@@ -85,4 +91,11 @@ export function mix(from: Rgb, to: Rgb, t: number): Rgb {
     Math.round(from[1] + (to[1] - from[1]) * k),
     Math.round(from[2] + (to[2] - from[2]) * k),
   ];
+}
+
+/** The theme for a 256-colour terminal: every colour an exact curated palette entry, no gradients. */
+export function for256(theme: Theme): Theme {
+  const out: Record<string, unknown> = { ...theme, gradients: false };
+  for (const [key, value] of Object.entries(theme)) if (Array.isArray(value)) out[key] = snap256(value as unknown as Rgb);
+  return out as unknown as Theme;
 }

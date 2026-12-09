@@ -90,7 +90,7 @@ function section(v: Ctx, x: number, y: number, w: number, title: string, right =
 }
 
 /** Bars for running work: the accent gradient. Finished downloads settle into a quiet grey. */
-const accentBar = (theme: Theme) => ({ from: theme.accent, to: theme.accentHi, track: theme.track });
+const accentBar = (theme: Theme) => ({ from: theme.accent, to: theme.accentHi, track: theme.track, flat: !theme.gradients });
 
 /** Where step bars start and end in a list `w` wide at `x`; download bars share the same column. */
 function barColumn(x: number, w: number): { labelW: number; barX: number; barEnd: number } {
@@ -423,9 +423,9 @@ function drawFooter(v: Ctx, x: number, w: number, h: number): void {
   write(v.cv, x, y, label, theme.fg, { attrs: BOLD });
   const stopped = state ? stalledOn(state) !== null : false;
   const colors = state?.done
-    ? { from: mix(theme.ok, theme.track, 0.3), to: theme.ok, track: theme.track }
+    ? { from: theme.gradients ? mix(theme.ok, theme.track, 0.3) : theme.ok, to: theme.ok, track: theme.track }
     : stopped
-      ? { from: mix(theme.track, theme.faint, 0.6), to: mix(theme.track, theme.dim, 0.6), track: theme.track }
+      ? { from: mix(theme.track, theme.faint, 0.6), to: mix(theme.track, theme.dim, 0.6), track: theme.track, flat: !theme.gradients }
       : accentBar(theme);
   drawBar(v.cv, barX, y, barW, tweens.shown("overall", pct / 100), colors);
   writeRight(v.cv, barX + barW + 6, y, `${Math.floor(pct)}%`, theme.fg, { attrs: BOLD });

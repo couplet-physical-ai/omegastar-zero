@@ -8,6 +8,8 @@ import { mix, type Theme } from "./theme";
 interface Stroke {
   ch: string;
   shade: boolean;
+  /** Which word of the text the stroke belongs to, from 0. */
+  word: number;
 }
 
 export interface Rendered {
@@ -27,7 +29,7 @@ interface FontData {
 const fontData = (name: FontName): FontData => (fonts as unknown as Record<FontName, FontData>)[name];
 
 /** Splits one glyph row like `<c1>██</c1><c2>╗</c2>` into strokes; `<c2>` marks shadow. */
-function strokes(row: string): Stroke[] {
+function strokes(row: string, word: number): Stroke[] {
   const out: Stroke[] = [];
   let shade = false;
   for (const part of row.split(/(<\/?c\d>)/)) {
@@ -35,7 +37,7 @@ function strokes(row: string): Stroke[] {
       shade = part === "<c2>";
       continue;
     }
-    for (const ch of part) out.push({ ch, shade: shade && ch !== " " });
+    for (const ch of part) out.push({ ch, shade: shade && ch !== " ", word });
   }
   return out;
 }
@@ -44,13 +46,15 @@ function strokes(row: string): Stroke[] {
 export function render(text: string, name: FontName): Rendered {
   const font = fontData(name);
   const rows: Stroke[][] = Array.from({ length: font.lines }, () => []);
+  let word = 0;
   [...text].forEach((ch, index) => {
+    if (ch === " ") word++;
     const glyph = font.chars[ch] ?? font.chars[ch.toUpperCase()] ?? font.chars[" "] ?? [];
-    const width = Math.max(...glyph.map((line) => strokes(line).length));
+    const width = Math.max(...glyph.map((line) => strokes(line, word).length));
     rows.forEach((row, line) => {
-      const cells = strokes(glyph[line] ?? "");
-      while (cells.length < width) cells.push({ ch: " ", shade: false });
-      if (index > 0) row.push(...[...(font.letterspace[line] ?? "")].map((ch) => ({ ch, shade: false })));
+      const cells = strokes(glyph[line] ?? "", word);
+      while (cells.length < width) cells.push({ ch: " ", shade: false, word });
+      if (index > 0) row.push(...[...(font.letterspace[line] ?? "")].map((ch) => ({ ch, shade: false, word })));
       row.push(...cells);
     });
   });
@@ -85,13 +89,24 @@ export function size(variant: Variant): { width: number; height: number } {
   }
 }
 
-/** Paints a rendered word with a soft diagonal gradient: cool grey at the left, steel blue at the right. */
+/**
+ * Paints a rendered word with a soft diagonal gradient: cool grey at the left, steel blue at the right.
+ * Without gradients (256 colours) the words are two-tone instead: the first grey, the rest steel blue, shadows grey.
+ */
 function paint(canvas: Canvas, x: number, y: number, word: Rendered, theme: Theme, span: number): void {
   word.rows.forEach((row, line) => {
     row.forEach((stroke, col) => {
       if (stroke.ch === " ") return;
       const t = (col + line * 1.5) / Math.max(1, span + word.height * 1.5);
-      const color = stroke.shade ? mix(theme.shadeFrom, theme.shadeTo, t) : mix(theme.markFrom, theme.markTo, t);
+      const color = !theme.gradients
+        ? stroke.shade
+          ? theme.shadeFrom
+          : stroke.word === 0
+            ? theme.markFrom
+            : theme.markTo
+        : stroke.shade
+          ? mix(theme.shadeFrom, theme.shadeTo, t)
+          : mix(theme.markFrom, theme.markTo, t);
       canvas.put(x + col, y + line, stroke.ch, color);
     });
   });

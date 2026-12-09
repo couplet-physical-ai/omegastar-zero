@@ -3,7 +3,7 @@
  * Takes screenshots at given times.
  * Counts the bytes written each second, to show that nothing is redrawn while setup waits.
  *   bun dev/record.ts --size 100x30 --env .fake/fake.env --shots 5:start,60:pulls --keys 70:q --seconds 75
- *                     --out DIR [--png] [--light] [--prefix name] [--raw FILE] -- <command…>
+ *                     --out DIR [--png] [--light] [--no-colorterm] [--prefix name] [--raw FILE] -- <command…>
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +26,8 @@ const { values, positionals } = parseArgs({
     prefix: { type: "string", default: "" },
     png: { type: "boolean", default: false },
     light: { type: "boolean", default: false },
+    /** Leave out COLORTERM, as ssh and sudo do: the program sees a 256-colour terminal. */
+    "no-colorterm": { type: "boolean", default: false },
     raw: { type: "string" },
   },
 });
@@ -34,6 +36,7 @@ const [cols, rows] = (values.size ?? "100x30").split("x").map(Number) as [number
 const out = values.out ?? "frames";
 mkdirSync(out, { recursive: true });
 const env: Record<string, string> = { ...(process.env as Record<string, string>), TERM: "xterm-256color", COLORTERM: "truecolor" };
+if (values["no-colorterm"]) delete env.COLORTERM;
 if (values.env) {
   for (const line of readFileSync(values.env, "utf8").split("\n")) {
     const eq = line.indexOf("=");

@@ -8,6 +8,8 @@ export interface BarColors {
   from: Rgb;
   to: Rgb;
   track: Rgb;
+  /** One colour (`from`) instead of a gradient. */
+  flat?: boolean;
 }
 
 /** The cells of a bar `width` columns wide filled to `fraction`, to one eighth of a cell. */
@@ -26,7 +28,7 @@ export function barCells(width: number, fraction: number): string[] {
 /** A smooth horizontal bar; the fill shades from `from` to `to` along the bar's full length. */
 export function drawBar(canvas: Canvas, x: number, y: number, width: number, fraction: number, colors: BarColors): void {
   barCells(width, fraction).forEach((ch, col) => {
-    const fill = mix(colors.from, colors.to, width > 1 ? col / (width - 1) : 1);
+    const fill = colors.flat ? colors.from : mix(colors.from, colors.to, width > 1 ? col / (width - 1) : 1);
     canvas.put(x + col, y, ch, fill, colors.track);
   });
 }

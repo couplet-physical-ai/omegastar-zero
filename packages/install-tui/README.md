@@ -38,6 +38,9 @@ It reads `GET /api/setup/state`, then follows `GET /api/setup/events` and reconn
 After the screen closes, the code stays in the terminal on one line.
 
 `OMZ_TUI_THEME=light|dark` overrides the background the terminal reports.
+`COLORTERM` does not survive ssh or sudo, so the screen often runs on terminals that look like 256-colour ones.
+Then every colour comes from a curated part of the xterm palette, bars are one colour and the wordmark is two-tone.
+`OMZ_TUI_COLORS=256` forces that, and `OPENTUI_FORCE_TRUECOLOR=1` forces truecolor.
 `OMZ_TUI_DEMO_FACTS` (JSON) replaces the machine facts, for screenshots.
 
 ## Motion
