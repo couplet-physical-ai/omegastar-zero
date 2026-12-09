@@ -8,7 +8,8 @@ use serde_json::{Map, Value, json};
 pub const BODY: &str = "body";
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
-const MAX_REF_DEPTH: usize = 16;
+/// Most JSON nodes one resolved schema may hold.
+const MAX_NODES: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Location {
@@ -109,7 +110,7 @@ fn operation(
         .into_iter()
         .chain(own)
         .flatten()
-        .filter_map(|raw| param(spec, &resolve(spec, raw, 0)))
+        .filter_map(|raw| param(spec, &resolve(spec, raw)))
         .collect();
     Some(Operation {
         id,
@@ -120,7 +121,7 @@ fn operation(
         params,
         body: op
             .get("requestBody")
-            .and_then(|raw| body(spec, &resolve(spec, raw, 0))),
+            .and_then(|raw| body(spec, &resolve(spec, raw))),
     })
 }
 
@@ -141,10 +142,9 @@ fn param(spec: &Value, raw: &Value) -> Option<Param> {
             .get("description")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        schema: raw.get("schema").map_or_else(
-            || json!({"type": "string"}),
-            |schema| resolve(spec, schema, 0),
-        ),
+        schema: raw
+            .get("schema")
+            .map_or_else(|| json!({"type": "string"}), |schema| resolve(spec, schema)),
     })
 }
 
@@ -152,7 +152,7 @@ fn body(spec: &Value, raw: &Value) -> Option<RequestBody> {
     let schema = raw.get("content")?.get("application/json")?.get("schema")?;
     Some(RequestBody {
         required: required(raw.get("required")),
-        schema: resolve(spec, schema, 0),
+        schema: resolve(spec, schema),
     })
 }
 
@@ -165,26 +165,47 @@ fn required(value: Option<&Value>) -> Required {
 }
 
 /// Copies `value` with every local `$ref` replaced by its target.
-/// References nested deeper than a fixed limit, as in recursive schemas, become `{}`.
-pub fn resolve(spec: &Value, value: &Value, depth: usize) -> Value {
+/// A reference already being expanded on the way down, as in a recursive schema, becomes `{}`,
+/// and so does everything past a fixed number of copied nodes.
+pub fn resolve(spec: &Value, value: &Value) -> Value {
+    let mut budget = MAX_NODES;
+    expand(spec, value, &mut Vec::new(), &mut budget)
+}
+
+fn expand<'a>(
+    spec: &'a Value,
+    value: &'a Value,
+    path: &mut Vec<&'a str>,
+    budget: &mut usize,
+) -> Value {
+    let Some(left) = budget.checked_sub(1) else {
+        return json!({});
+    };
+    *budget = left;
     match value {
         Value::Object(map) => {
             if let Some(target) = map.get("$ref").and_then(Value::as_str) {
-                return match spec.pointer(target.trim_start_matches('#')) {
-                    Some(found) if depth < MAX_REF_DEPTH => resolve(spec, found, depth + 1),
+                let found = spec.pointer(target.trim_start_matches('#'));
+                return match found {
+                    Some(found) if !path.contains(&target) => {
+                        path.push(target);
+                        let expanded = expand(spec, found, path, budget);
+                        path.pop();
+                        expanded
+                    }
                     Some(_) | None => json!({}),
                 };
             }
             Value::Object(
                 map.iter()
-                    .map(|(key, item)| (key.clone(), resolve(spec, item, depth)))
+                    .map(|(key, item)| (key.clone(), expand(spec, item, path, budget)))
                     .collect(),
             )
         }
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|item| resolve(spec, item, depth))
+                .map(|item| expand(spec, item, path, budget))
                 .collect(),
         ),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.clone(),
@@ -464,23 +485,57 @@ mod tests {
         );
     }
 
-    #[test]
-    fn recursive_refs_stop_at_the_depth_limit() {
-        let spec = spec();
-        let tree = resolve(&spec, &json!({"$ref": "#/components/schemas/Tree"}), 0);
-        let mut depth = 0;
-        let mut node = &tree;
-        while let Some(child) = node.pointer("/properties/child") {
-            node = child;
-            depth += 1;
+    fn nodes(value: &Value) -> usize {
+        1 + match value {
+            Value::Object(map) => map.values().map(nodes).sum(),
+            Value::Array(items) => items.iter().map(nodes).sum(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => 0,
         }
-        assert_eq!(depth, 16);
-        assert_eq!(node, &json!({}));
-        assert_eq!(resolve(&spec, &json!({"$ref": "#/nowhere"}), 0), json!({}));
+    }
+
+    #[test]
+    fn recursive_refs_expand_once() {
+        let spec = spec();
         assert_eq!(
-            resolve(&spec, &json!([{"$ref": "#/components/schemas/Ref"}, 1]), 0)[0]["type"],
+            resolve(&spec, &json!({"$ref": "#/components/schemas/Tree"})),
+            json!({"type": "object", "properties": {"child": {}}})
+        );
+        let mutual = json!({"components": {"schemas": {
+            "A": {"properties": {"b": {"$ref": "#/components/schemas/B"}}},
+            "B": {"properties": {"a": {"$ref": "#/components/schemas/A"}, "also": {"$ref": "#/components/schemas/C"}}},
+            "C": {"type": "string"}
+        }}});
+        assert_eq!(
+            resolve(&mutual, &json!({"$ref": "#/components/schemas/A"})),
+            json!({"properties": {"b": {"properties": {"a": {}, "also": {"type": "string"}}}}})
+        );
+        let twice = json!({"x": {"$ref": "#/components/schemas/C"}, "y": {"$ref": "#/components/schemas/C"}});
+        assert_eq!(
+            resolve(&mutual, &twice),
+            json!({"x": {"type": "string"}, "y": {"type": "string"}})
+        );
+        assert_eq!(resolve(&spec, &json!({"$ref": "#/nowhere"})), json!({}));
+        assert_eq!(
+            resolve(&spec, &json!([{"$ref": "#/components/schemas/Ref"}, 1]))[0]["type"],
             json!("object")
         );
+    }
+
+    #[test]
+    fn wide_schemas_stop_at_the_size_cap() {
+        let schemas: Map<String, Value> = (0..30)
+            .map(|i| {
+                let next = json!({"$ref": format!("#/components/schemas/S{}", i + 1)});
+                (
+                    format!("S{i}"),
+                    json!({"properties": {"l": next, "r": next}}),
+                )
+            })
+            .collect();
+        let spec = json!({"components": {"schemas": schemas}});
+        let resolved = resolve(&spec, &json!({"$ref": "#/components/schemas/S0"}));
+        let size = nodes(&resolved);
+        assert!((5_000..=10_000).contains(&size), "{size}");
     }
 
     #[test]

@@ -10,7 +10,7 @@ mod tests {
     use omz_core::auth::{AuthFuture, setup_authenticator};
     use omz_core::module::ModuleSpec;
     use omz_core::{Actor, AppState, Config, Error};
-    use omz_server::router;
+    use omz_server::{modules, router};
     use serde::Deserialize;
     use serde_json::{Value, json};
     use tower::ServiceExt;
@@ -208,6 +208,34 @@ mod tests {
         assert_eq!(
             off["structuredContent"]["error"]["code"],
             json!("module_disabled")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_built_in_modules_describe_themselves_and_become_tools() {
+        let state = AppState::new(Config::default(), modules::all(), key_authenticator).unwrap();
+        let app = router(state);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/openapi.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let spec: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1 << 24).await.unwrap())
+                .unwrap();
+        assert!(spec["paths"]["/api/v1/people"]["get"].is_object());
+        let (status, list) = rpc(&app, Some("Bearer omz_k_test"), "tools/list", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert!(tools.iter().any(|t| t["name"] == json!("people_list")));
+        assert!(
+            list.to_string().len() < 4 << 20,
+            "tools/list answer too big"
         );
     }
 }
