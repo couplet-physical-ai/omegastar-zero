@@ -2,19 +2,22 @@
 
 mod profile;
 mod server;
+mod smoke;
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use omz_profile::default_path;
 use serde_json::Value;
-use tauri::async_runtime::{JoinHandle, spawn};
+use tauri::async_runtime::{JoinHandle, block_on, spawn};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Builder, Manager, State, generate_context, generate_handler};
 
 use crate::profile::{ProfileView, load_current, save_current};
 use crate::server::{AppError, RequestIn, ResponseOut, Server, StreamMessage, probe, pump};
+pub use crate::smoke::Login;
 
 #[derive(Debug, Default)]
 struct AppState {
@@ -37,14 +40,29 @@ impl AppState {
     }
 }
 
+/// The shared profile file on desktop; phones keep their own in the app's sandbox.
+#[cfg(desktop)]
+#[cfg_attr(test, mutants::skip)]
+fn profile_path(_app: &AppHandle) -> Result<PathBuf, AppError> {
+    Ok(default_path()?)
+}
+
+#[cfg(mobile)]
+fn profile_path(app: &AppHandle) -> Result<PathBuf, AppError> {
+    Ok(app.path().app_config_dir()?.join("profiles.toml"))
+}
+
 #[tauri::command]
 #[cfg_attr(test, mutants::skip)]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "tauri hands command state over by value"
 )]
-fn omz_profile_load(state: State<'_, AppState>) -> Result<Option<ProfileView>, AppError> {
-    let profile = load_current(&default_path()?)?;
+fn omz_profile_load(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ProfileView>, AppError> {
+    let profile = load_current(&profile_path(&app)?)?;
     state.set_server(profile.as_ref().map(Server::new).transpose()?);
     Ok(profile.as_ref().map(ProfileView::from))
 }
@@ -55,10 +73,14 @@ fn omz_profile_load(state: State<'_, AppState>) -> Result<Option<ProfileView>, A
     clippy::needless_pass_by_value,
     reason = "tauri hands command state over by value"
 )]
-fn omz_profile_save(state: State<'_, AppState>, profile: ProfileView) -> Result<(), AppError> {
+fn omz_profile_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    profile: ProfileView,
+) -> Result<(), AppError> {
     let profile = profile.into();
     let server = Server::new(&profile)?;
-    save_current(&default_path()?, profile)?;
+    save_current(&profile_path(&app)?, profile)?;
     state.set_server(Some(server));
     Ok(())
 }
@@ -119,6 +141,15 @@ fn omz_stream_cancel(state: State<'_, AppState>, id: u64) {
     }
 }
 
+/// The `--smoke` check without a window: the lines to print, or the failure with its causes.
+pub fn smoke(
+    url: &str,
+    fingerprint: &str,
+    login: Option<Login<'_>>,
+) -> Result<Vec<String>, String> {
+    block_on(smoke::check(url, fingerprint, login)).map_err(|error| error.chain())
+}
+
 /// Starts the app; returns when its last window closes.
 #[cfg_attr(test, mutants::skip)]
 pub fn run() -> Result<(), tauri::Error> {
@@ -133,6 +164,15 @@ pub fn run() -> Result<(), tauri::Error> {
             omz_stream_cancel
         ])
         .run(generate_context!())
+}
+
+/// The phone entry point; a failed start leaves nothing to show, so the app ends.
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+fn mobile_main() {
+    if run().is_err() {
+        std::process::abort();
+    }
 }
 
 #[cfg(test)]

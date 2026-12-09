@@ -25,17 +25,28 @@ pub(crate) enum AppError {
     Path { path: String },
     #[error("no server is paired yet")]
     NoServer,
+    #[error("{path} answered {status}")]
+    Status { path: String, status: u16 },
+    #[error("the app cannot find its data directory")]
+    AppDir(#[from] tauri::Error),
 }
 
-impl Serialize for AppError {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+impl AppError {
+    /// The message followed by every cause, as the web view and the smoke check show it.
+    pub(crate) fn chain(&self) -> String {
         let mut message = self.to_string();
         let mut source = self.source();
         while let Some(cause) = source {
             message = format!("{message}: {cause}");
             source = cause.source();
         }
-        serializer.serialize_str(&message)
+        message
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.chain())
     }
 }
 
