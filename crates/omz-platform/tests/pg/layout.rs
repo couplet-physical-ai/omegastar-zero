@@ -4,7 +4,7 @@ use omz_core::Actor;
 use serde_json::{Value, json};
 
 use crate::apis::{pair, seeded};
-use crate::harness::{App, TempDb, app, user};
+use crate::harness::{App, TempDb, ada, ada_key, app, user};
 
 const LAYOUT: &str = "/api/v1/platform/layout";
 const BASE: &str = "/api/v1/platform/layout/base";
@@ -423,5 +423,59 @@ async fn each_caller_gets_the_overlays_that_reach_them() {
         app.get(&builder, LAYOUT).await["revision"],
         inputs["revision"]
     );
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn group_and_email_audiences_reach_sessions_and_api_keys() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    with_base(&app, &admin).await;
+    let add = |id: &str| json!([{"op": "add", "parent": "space:ops", "node": {"id": id, "label": id, "page": "tasks"}, "index": 0}]);
+    let engineering = json!({"groups": ["Engineering"]});
+    put_overlay(
+        &app,
+        &admin,
+        "eng",
+        overlay("audience", 0, &engineering, &add("eng")),
+    )
+    .await;
+    let by_email = json!({"people": ["ADA@example.com"]});
+    put_overlay(
+        &app,
+        &admin,
+        "ada",
+        overlay("audience", 1, &by_email, &add("mine")),
+    )
+    .await;
+    let nav = |value: Value| -> Vec<String> {
+        ids(&value["spaces"][0]["nav"])
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    let resolved = format!("{LAYOUT}/resolved");
+    for actor in [ada(), ada_key()] {
+        assert_eq!(
+            nav(app.get(&actor, &resolved).await),
+            ["mine", "eng", "tasks", "board"],
+            "{actor:?}"
+        );
+    }
+    let outsider = Actor::ApiKey {
+        key_id: uuid::Uuid::now_v7(),
+        owner: uuid::Uuid::now_v7(),
+        scopes: vec!["member".into()],
+    };
+    for actor in [user(&["member"]), outsider] {
+        assert_eq!(
+            nav(app.get(&actor, &resolved).await),
+            ["tasks", "board"],
+            "{actor:?}"
+        );
+    }
     temp.drop().await;
 }

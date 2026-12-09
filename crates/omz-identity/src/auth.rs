@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
-use omz_core::actor::ADMIN;
+use omz_core::actor::{ADMIN, Membership, MembershipFuture, MembershipLookup};
 use omz_core::auth::setup_actor;
 use omz_core::{Actor, AppState, AuthFuture, Authenticator, Error, Result};
 use serde::Serialize;
@@ -20,6 +20,8 @@ pub(crate) const LEVELS: [&str; 3] = ["read", "write", "admin"];
 const PHOTO_ATTRIBUTE: &str = "photo_version";
 
 pub(crate) static USERS: LazyLock<TtlMap<UserInfo>> = LazyLock::new(TtlMap::new);
+/// Group paths per user id, kept as long as [`USERS`] entries.
+static GROUPS: LazyLock<TtlMap<Vec<String>>> = LazyLock::new(TtlMap::new);
 
 /// What the server keeps of a Keycloak user for a minute, so requests do not each ask Keycloak.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,14 +128,43 @@ pub(crate) async fn user_info(state: &AppState, id: Uuid) -> Result<UserInfo> {
     Ok(info)
 }
 
-/// Drops the cached roles of `id` after they change.
+/// Drops the cached roles and groups of `id` after they change.
 pub(crate) fn forget_user(id: Uuid) {
     USERS.remove(&id.to_string());
+    GROUPS.remove(&id.to_string());
 }
 
 /// Drops every cached user, after a change that can reach many, such as a role's permissions.
 pub(crate) fn forget_users() {
     USERS.clear();
+    GROUPS.clear();
+}
+
+/// The lookup the server installs with [`AppState::set_membership`].
+/// It gives a person's email and Keycloak group paths, each cached for a minute.
+pub fn membership() -> MembershipLookup {
+    lookup
+}
+
+fn lookup(state: &AppState, person: Uuid) -> MembershipFuture<'_> {
+    Box::pin(membership_of(state, person))
+}
+
+async fn membership_of(state: &AppState, person: Uuid) -> Result<Membership> {
+    let email = user_info(state, person).await?.email;
+    let key = person.to_string();
+    if let Some(groups) = GROUPS.get(&key, Instant::now()) {
+        return Ok(Membership { email, groups });
+    }
+    let groups: Vec<String> = Keycloak::new(state)
+        .await?
+        .user_groups(person)
+        .await?
+        .into_iter()
+        .map(|group| group.path)
+        .collect();
+    GROUPS.put_for(key, groups.clone(), USER_TTL);
+    Ok(Membership { email, groups })
 }
 
 /// Realm roles as actor roles: Keycloak's own bookkeeping roles dropped, sorted, no duplicates.

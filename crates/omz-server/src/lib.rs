@@ -50,6 +50,7 @@ pub enum ServeError {
 pub async fn boot(config: Config) -> Result<AppState, ServeError> {
     let database_url = config.database_url.clone();
     let state = AppState::new(config, modules::all(), omz_identity::authenticator())?;
+    state.set_membership(omz_identity::membership())?;
     if let Some(url) = database_url {
         state.attach_db(Db::connect(url.expose()).await?).await?;
     }

@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use zip::write::SimpleFileOptions;
 
 use crate::apis::pair;
-use crate::harness::{App, TempDb, app, user};
+use crate::harness::{App, TempDb, ada, ada_key, app, user};
 
 const PLUGINS: &str = "/api/v1/platform/plugins";
 const BOARD: &str = "/api/v1/platform/plugins/acme.board";
@@ -580,5 +580,39 @@ async fn manifests_are_read_next_to_a_remote_entry() {
     assert_eq!(fallback["version"], json!("r2"));
     let warning = fallback["warnings"][0].as_str().unwrap();
     assert!(warning.contains("HTTP 404"), "{warning}");
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_group_audience_reaches_its_members_and_their_keys() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    published(&app, &admin).await;
+    let patch = json!({"audience": {"groups": ["/departments/engineering"]}});
+    app.ok(&admin, "PATCH", BOARD, Some(patch)).await;
+    for actor in [ada(), ada_key()] {
+        let listed = app.get(&actor, PLUGINS).await;
+        assert_eq!(listed[0]["id"], json!("acme.board"), "{actor:?}");
+        assert_eq!(app.status(&actor, "GET", BOARD, None).await, StatusCode::OK);
+        assert_eq!(
+            file_status(&app, &actor, "remoteEntry.js").await,
+            StatusCode::OK
+        );
+        let inputs = app.get(&actor, "/api/v1/platform/layout").await;
+        assert_eq!(inputs["plugins"][0]["id"], json!("acme.board"), "{actor:?}");
+    }
+    let builder = user(&["builder"]);
+    assert_eq!(app.get(&builder, PLUGINS).await, json!([]));
+    assert_eq!(
+        app.status(&builder, "GET", BOARD, None).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get(&builder, "/api/v1/platform/layout").await["plugins"],
+        json!([])
+    );
     temp.drop().await;
 }

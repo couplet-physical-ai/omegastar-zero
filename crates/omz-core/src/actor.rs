@@ -1,12 +1,13 @@
 use std::convert::Infallible;
 use std::future::{Future, ready};
+use std::pin::Pin;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::{Error, Result};
+use crate::{AppState, Error, Result};
 
 /// The realm role that holds every permission.
 pub const ADMIN: &str = "admin";
@@ -76,6 +77,19 @@ impl Actor {
         }
     }
 }
+
+/// A person's email and group paths, for audiences that name people or groups.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Membership {
+    pub email: String,
+    /// Full group paths such as `/teams/platform`.
+    pub groups: Vec<String>,
+}
+
+pub type MembershipFuture<'a> = Pin<Box<dyn Future<Output = Result<Membership>> + Send + 'a>>;
+
+/// Finds the [`Membership`] of a person by id. The server installs one with [`AppState::set_membership`].
+pub type MembershipLookup = for<'a> fn(&'a AppState, Uuid) -> MembershipFuture<'a>;
 
 impl<S: Send + Sync> FromRequestParts<S> for Actor {
     type Rejection = Infallible;

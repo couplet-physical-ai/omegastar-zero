@@ -16,6 +16,7 @@ use super::model::{
 };
 use super::resolve::{Layer, is_node_id, plugin_layer, resolve};
 use crate::apis::spec::ApiSpec;
+use crate::audience::Viewer;
 use crate::body::Body;
 use crate::error::{invalid_spec, signed_in};
 use crate::plugins;
@@ -41,15 +42,24 @@ async fn stored_base(conn: impl PgExecutor<'_>) -> Result<Layout> {
 }
 
 /// The overlays that apply to `actor`, in resolution order: org, matching audiences, then their own.
-async fn overlays_for(conn: &mut PgConnection, actor: &Actor) -> Result<Vec<Overlay>> {
+async fn overlays_for(
+    state: &AppState,
+    conn: &mut PgConnection,
+    actor: &Actor,
+) -> Result<Vec<Overlay>> {
     let shared = sqlx::query_as::<_, Overlay>(sqlx::AssertSqlSafe(format!(
         "{OVERLAY} WHERE enabled AND scope <> 'person' ORDER BY scope = 'audience', priority, slug"
     )))
     .fetch_all(&mut *conn)
     .await?;
+    let audiences = shared
+        .iter()
+        .filter(|o| o.scope != OverlayScope::Org)
+        .map(|o| &o.audience);
+    let viewer = Viewer::of(state, actor, audiences).await;
     let mut out: Vec<Overlay> = shared
         .into_iter()
-        .filter(|o| o.scope == OverlayScope::Org || o.audience.reaches(actor))
+        .filter(|o| o.scope == OverlayScope::Org || o.audience.reaches(viewer.as_ref()))
         .collect();
     if let Some(person) = actor.person() {
         let own = sqlx::query_as::<_, Overlay>(sqlx::AssertSqlSafe(format!(
@@ -66,8 +76,8 @@ async fn overlays_for(conn: &mut PgConnection, actor: &Actor) -> Result<Vec<Over
 async fn inputs(state: &AppState, actor: &Actor) -> Result<(Layout, LayoutInputs)> {
     let mut conn = state.db()?.pool().acquire().await?;
     let base = stored_base(&mut *conn).await?;
-    let overlays = overlays_for(&mut conn, actor).await?;
-    let plugins = plugins::inputs_for(&mut conn, actor).await?;
+    let overlays = overlays_for(state, &mut conn, actor).await?;
+    let plugins = plugins::inputs_for(state, &mut conn, actor).await?;
     let mut hash = Sha256::new();
     hash.update(base.base.as_bytes());
     for o in &overlays {

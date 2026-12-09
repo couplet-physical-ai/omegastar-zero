@@ -3290,6 +3290,7 @@ dependencies = [
  "tar",
  "tokio",
  "tower",
+ "tracing",
  "utoipa",
  "uuid",
  "zip",

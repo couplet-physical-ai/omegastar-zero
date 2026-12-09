@@ -5,6 +5,9 @@ use std::str::FromStr;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
+use std::future::ready;
+
+use omz_core::actor::{Membership, MembershipFuture};
 use omz_core::auth::setup_authenticator;
 use omz_core::{Actor, AppState, Config, Db};
 use serde_json::Value;
@@ -68,8 +71,43 @@ pub(crate) async fn app(url: &str) -> App {
         .attach_db(Db::connect(url).await.unwrap())
         .await
         .unwrap();
+    state.set_membership(directory).unwrap();
     let router = (omz_platform::spec().routes)(state.clone());
     App { state, router }
+}
+
+/// The person in group `/departments/Engineering`, with the email ada@example.com.
+pub(crate) const ADA: Uuid = Uuid::from_u128(0xada);
+
+/// [`ADA`] has an email and a group; everyone else has neither.
+fn directory(_state: &AppState, person: Uuid) -> MembershipFuture<'_> {
+    let found = if person == ADA {
+        Membership {
+            email: "ada@example.com".into(),
+            groups: vec!["/departments/Engineering".into()],
+        }
+    } else {
+        Membership::default()
+    };
+    Box::pin(ready(Ok(found)))
+}
+
+/// A session of [`ADA`] with no roles.
+pub(crate) fn ada() -> Actor {
+    Actor::User {
+        id: ADA,
+        email: "ada@example.com".into(),
+        roles: Vec::new(),
+    }
+}
+
+/// An API key of [`ADA`] with no scopes.
+pub(crate) fn ada_key() -> Actor {
+    Actor::ApiKey {
+        key_id: Uuid::now_v7(),
+        owner: ADA,
+        scopes: Vec::new(),
+    }
 }
 
 pub(crate) fn user(roles: &[&str]) -> Actor {

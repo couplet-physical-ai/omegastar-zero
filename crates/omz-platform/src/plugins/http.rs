@@ -19,7 +19,7 @@ use super::model::{
     MANIFEST_FILE, Manifest, PluginIngest, PluginPatch, PluginPut, PluginSummary, PluginVersion,
     RemoteVersion, SourceKind, VersionSource,
 };
-use crate::audience::Audience;
+use crate::audience::{Audience, Viewer};
 use crate::body::Body;
 use crate::error::{invalid_input, invalid_spec, signed_in};
 use crate::settings;
@@ -52,8 +52,8 @@ struct VersionRow {
 const PLUGIN: &str = "SELECT id, name, description, icon, enabled, audience, current_version FROM omz.platform_plugins";
 
 /// Admins see every plugin; others only the enabled ones that reach them.
-fn visible(actor: &Actor, plugin: &PluginRow) -> bool {
-    actor.can(ADMIN) || (plugin.enabled && plugin.audience.reaches(actor))
+fn visible(actor: &Actor, viewer: Option<&Viewer>, plugin: &PluginRow) -> bool {
+    actor.can(ADMIN) || (plugin.enabled && plugin.audience.reaches(viewer))
 }
 
 async fn summary(conn: &mut PgConnection, plugin: PluginRow) -> Result<PluginSummary> {
@@ -119,8 +119,12 @@ pub(crate) async fn list(
     let rows = sqlx::query_as::<_, PluginRow>(sqlx::AssertSqlSafe(format!("{PLUGIN} ORDER BY id")))
         .fetch_all(&mut *conn)
         .await?;
+    let viewer = Viewer::of(&state, &actor, rows.iter().map(|p| &p.audience)).await;
     let mut out = Vec::new();
-    for plugin in rows.into_iter().filter(|p| visible(&actor, p)) {
+    for plugin in rows
+        .into_iter()
+        .filter(|p| visible(&actor, viewer.as_ref(), p))
+    {
         out.push(summary(&mut conn, plugin).await?);
     }
     Ok(Json(out))
@@ -136,7 +140,8 @@ pub(crate) async fn get(
     signed_in(&actor)?;
     let mut conn = state.db()?.pool().acquire().await?;
     let plugin = row(&mut *conn, &id).await?;
-    if !visible(&actor, &plugin) {
+    let viewer = Viewer::of(&state, &actor, [&plugin.audience]).await;
+    if !visible(&actor, viewer.as_ref(), &plugin) {
         return Err(Error::NotFound { what: "plugin" });
     }
     Ok(Json(summary(&mut conn, plugin).await?))
@@ -552,7 +557,8 @@ pub(crate) async fn file(
 ) -> Result<Response> {
     let pool = state.db()?.pool();
     let plugin = row(pool, &id).await?;
-    if !visible(&actor, &plugin) {
+    let viewer = Viewer::of(&state, &actor, [&plugin.audience]).await;
+    if !visible(&actor, viewer.as_ref(), &plugin) {
         return Err(Error::NotFound { what: "plugin" });
     }
     let found: Option<(String, Vec<u8>)> = sqlx::query_as(

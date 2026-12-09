@@ -22,7 +22,7 @@ use omz_core::{AppState, ModuleSpec};
 use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
-pub use auth::{Me, authenticator};
+pub use auth::{Me, authenticator, membership};
 pub use bootstrap::{GoogleSso, PUBLIC_URL_SETTING, bootstrap, configure_google, set_public_url};
 pub use store::{KeyView, NewKey, create_api_key, create_session};
 pub use token::{SESSION_COOKIE, session_cookie};

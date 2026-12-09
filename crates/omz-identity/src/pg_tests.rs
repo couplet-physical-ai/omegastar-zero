@@ -752,3 +752,81 @@ async fn built_in_roles_cannot_be_redefined() {
     }
     db.drop().await;
 }
+
+#[tokio::test]
+async fn membership_is_the_email_and_group_paths_cached_until_forgotten() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use omz_core::config::Service;
+
+    use crate::auth::{forget_user, forget_users};
+    use crate::membership;
+    use crate::testing::serve;
+
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&asked);
+    let keycloak = Router::new()
+        .route(
+            "/kc/realms/master/protocol/openid-connect/token",
+            post(|| async { Json(json!({"access_token": "t", "expires_in": 300})) }),
+        )
+        .route(
+            "/kc/admin/realms/omz/users/{id}/groups",
+            get(move || async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Json(json!([
+                    {"id": Uuid::from_u128(1), "name": "platform", "path": "/teams/platform"},
+                    {"id": Uuid::from_u128(2), "name": "Engineering", "path": "/departments/Engineering"},
+                ]))
+            }),
+        );
+    let config = Config {
+        keycloak: Service {
+            url: Some(format!("{}/kc", serve(keycloak).await)),
+            admin_user: Some("admin".into()),
+            admin_password: Some(Secret::new("pw")),
+        },
+        ..Config::default()
+    };
+    let state = state(config, &db).await;
+    state.set_membership(membership()).unwrap();
+    let person = Uuid::now_v7();
+    remember(person, &["member"], Enabled::Yes);
+
+    let found = state.membership(person).await.unwrap();
+    assert_eq!(found.email, format!("{}@example.com", person.simple()));
+    assert_eq!(
+        found.groups,
+        ["/teams/platform", "/departments/Engineering"]
+    );
+    assert_eq!(state.membership(person).await.unwrap(), found);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        1,
+        "the second answer is cached"
+    );
+
+    forget_user(person);
+    remember(person, &["member"], Enabled::Yes);
+    state.membership(person).await.unwrap();
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        2,
+        "a forgotten user is asked again"
+    );
+    forget_users();
+    remember(person, &["member"], Enabled::Yes);
+    state.membership(person).await.unwrap();
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        3,
+        "forgetting everyone forgets groups too"
+    );
+    db.drop().await;
+}

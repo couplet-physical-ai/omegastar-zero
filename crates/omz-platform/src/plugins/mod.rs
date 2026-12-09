@@ -5,12 +5,12 @@ pub(crate) mod archive;
 pub(crate) mod http;
 pub(crate) mod model;
 
-use omz_core::{Actor, Result};
+use omz_core::{Actor, AppState, Result};
 use serde_json::Map;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 
-use crate::audience::Audience;
+use crate::audience::{Audience, Viewer};
 use model::{Manifest, PluginInput, PluginRemote, PluginStatus};
 
 /// `^[a-z0-9]+(\.[a-z0-9][a-z0-9-]{0,40}){1,3}$`, for example `acme.board`.
@@ -53,7 +53,11 @@ pub(crate) fn entry_url(id: &str, digest: &str, url: Option<&str>, manifest: &Ma
 }
 
 /// The enabled plugins with a current version whose audience reaches `actor`, as layout inputs.
-pub(crate) async fn inputs_for(conn: &mut PgConnection, actor: &Actor) -> Result<Vec<PluginInput>> {
+pub(crate) async fn inputs_for(
+    state: &AppState,
+    conn: &mut PgConnection,
+    actor: &Actor,
+) -> Result<Vec<PluginInput>> {
     type Row = (
         String,
         Json<Audience>,
@@ -69,9 +73,10 @@ pub(crate) async fn inputs_for(conn: &mut PgConnection, actor: &Actor) -> Result
     )
     .fetch_all(conn)
     .await?;
+    let viewer = Viewer::of(state, actor, rows.iter().map(|(_, Json(a), ..)| a)).await;
     Ok(rows
         .into_iter()
-        .filter(|(_, Json(audience), ..)| audience.reaches(actor))
+        .filter(|(_, Json(audience), ..)| audience.reaches(viewer.as_ref()))
         .map(
             |(id, _, version, digest, url, Json(manifest))| PluginInput {
                 remote: PluginRemote {

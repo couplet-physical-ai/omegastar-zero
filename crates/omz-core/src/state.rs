@@ -8,6 +8,9 @@ use sqlx::migrate::Migrator;
 
 use crate::crypto::install_crypto_provider;
 use crate::module::{self, Module, ModuleSpec};
+use uuid::Uuid;
+
+use crate::actor::{Membership, MembershipLookup};
 use crate::{Authenticator, Config, Db, Error, MIGRATOR, Result, run_migrations, settings};
 
 /// `setup` until the first admin exists, `ready` after.
@@ -31,6 +34,7 @@ struct Inner {
     http: reqwest::Client,
     modules: Vec<Module>,
     authenticator: Authenticator,
+    membership: OnceLock<MembershipLookup>,
     ready: AtomicBool,
 }
 
@@ -55,6 +59,7 @@ impl AppState {
                 http,
                 modules: specs.into_iter().map(Module::new).collect(),
                 authenticator,
+                membership: OnceLock::new(),
                 ready: AtomicBool::new(false),
             }),
         })
@@ -114,6 +119,26 @@ impl AppState {
         self.inner.authenticator
     }
 
+    /// Installs how [`AppState::membership`] finds people. A second call is a `membership_already_set` conflict.
+    pub fn set_membership(&self, lookup: MembershipLookup) -> Result<()> {
+        if self.inner.membership.set(lookup).is_ok() {
+            Ok(())
+        } else {
+            Err(Error::Conflict {
+                code: "membership_already_set",
+                message: "the membership lookup is already installed".to_owned(),
+            })
+        }
+    }
+
+    /// The email and groups of `person`; empty when no lookup is installed.
+    pub async fn membership(&self, person: Uuid) -> Result<Membership> {
+        match self.inner.membership.get() {
+            Some(lookup) => lookup(self, person).await,
+            None => Ok(Membership::default()),
+        }
+    }
+
     pub fn mode(&self) -> Mode {
         if self.inner.ready.load(Ordering::Relaxed) {
             Mode::Ready
@@ -131,13 +156,16 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use std::future::ready;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
 
     use axum::Router;
+    use uuid::Uuid;
 
     use super::{AppState, Mode};
+    use crate::actor::{Membership, MembershipFuture};
     use crate::auth::setup_authenticator;
     use crate::module::{ModuleSpec, ModuleState};
     use crate::{Config, Error};
@@ -176,6 +204,34 @@ mod tests {
         assert_eq!(state.mode(), Mode::Ready);
         state.set_mode(Mode::Setup);
         assert_eq!(state.mode(), Mode::Setup);
+    }
+
+    fn lookup(_state: &AppState, person: Uuid) -> MembershipFuture<'_> {
+        Box::pin(ready(Ok(Membership {
+            email: format!("{}@example.com", person.simple()),
+            groups: vec!["/teams/ops".into()],
+        })))
+    }
+
+    #[tokio::test]
+    async fn membership_comes_from_the_installed_lookup_once() {
+        let state = state();
+        let person = Uuid::from_u128(7);
+        assert_eq!(
+            state.membership(person).await.unwrap(),
+            Membership::default()
+        );
+        state.set_membership(lookup).unwrap();
+        let found = state.membership(person).await.unwrap();
+        assert_eq!(found.email, format!("{}@example.com", person.simple()));
+        assert_eq!(found.groups, ["/teams/ops"]);
+        assert!(matches!(
+            state.set_membership(lookup),
+            Err(Error::Conflict {
+                code: "membership_already_set",
+                ..
+            })
+        ));
     }
 
     #[test]
