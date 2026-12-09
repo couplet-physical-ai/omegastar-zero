@@ -22,6 +22,8 @@ const DEFAULT_OWNER_EMAIL: &str = "chat-service@chat.invalid";
 const DEFAULT_REALM_NAME: &str = "Workspace";
 const PASSWORD_FILE: &str = "/tmp/omz-chat-owner-password";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+/// How much of a failed command's stdout and stderr its error keeps.
+const OUTPUT_TAIL: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatRole {
@@ -197,8 +199,8 @@ async fn podman_exec(podman: &str, arguments: &[&str], input: Option<&[u8]>) -> 
         } else {
             Stdio::null()
         })
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     let mut child = command.spawn().map_err(command_error_from)?;
     if let Some(input) = input {
@@ -212,7 +214,32 @@ async fn podman_exec(podman: &str, arguments: &[&str], input: Option<&[u8]>) -> 
     if output.status.success() {
         Ok(())
     } else {
-        Err(command_error())
+        Err(command_failed(
+            &output.status.to_string(),
+            &output.stdout,
+            &output.stderr,
+        ))
+    }
+}
+
+/// The last [`OUTPUT_TAIL`] bytes of a command's output, as text.
+fn tail(bytes: &[u8]) -> String {
+    let start = bytes.len().saturating_sub(OUTPUT_TAIL);
+    String::from_utf8_lossy(bytes.get(start..).unwrap_or_default())
+        .trim()
+        .to_owned()
+}
+
+fn command_failed(status: &str, stdout: &[u8], stderr: &[u8]) -> Error {
+    let (stdout, stderr) = (tail(stdout), tail(stderr));
+    tracing::error!(%status, %stdout, %stderr, "chat realm command failed");
+    Error::Domain {
+        status: StatusCode::BAD_GATEWAY,
+        code: "chat_realm_bootstrap_failed",
+        message: format!(
+            "the Zulip realm bootstrap command failed ({status})\nstdout: {stdout}\nstderr: {stderr}"
+        ),
+        hint: "Check that the chat container is running and retry bootstrap.",
     }
 }
 
@@ -254,7 +281,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{ChatRole, create_root_realm, shell_quote};
+    use omz_core::Error;
+
+    use super::{ChatRole, OUTPUT_TAIL, create_root_realm, podman_exec, shell_quote};
     use uuid::Uuid;
 
     #[test]
@@ -315,6 +344,36 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&password_file).unwrap(),
             "owner-password"
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_commands_keep_the_end_of_their_output() {
+        let directory = temp_dir().join(format!("chat-podman-{}", Uuid::now_v7()));
+        fs::create_dir(&directory).unwrap();
+        let executable = directory.join("podman");
+        let script = format!(
+            "#!/bin/sh\nprintf 'x%.0s' $(seq {OUTPUT_TAIL})\necho ' realm exists'\necho 'boom' >&2\nexit 3\n"
+        );
+        fs::write(&executable, script).unwrap();
+        let mut permissions = fs::metadata(&executable).unwrap().permissions();
+        permissions.set_mode(0o700);
+        fs::set_permissions(&executable, permissions).unwrap();
+
+        let error = podman_exec(executable.to_str().unwrap(), &["exec"], None)
+            .await
+            .unwrap_err();
+        let Error::Domain { code, message, .. } = error else {
+            panic!("a domain error: {error:?}");
+        };
+        assert_eq!(code, "chat_realm_bootstrap_failed");
+        let tail = format!("{} realm exists", "x".repeat(OUTPUT_TAIL - 14));
+        assert_eq!(
+            message,
+            format!(
+                "the Zulip realm bootstrap command failed (exit status: 3)\nstdout: {tail}\nstderr: boom"
+            )
         );
         fs::remove_dir_all(directory).unwrap();
     }
