@@ -54,7 +54,11 @@ pub fn spec() -> ModuleSpec {
         name: "Setup",
         default_enabled: true,
         migrator: Some(&MIGRATOR),
-        routes: |_state| SETUP.get().map_or_else(Router::new, |setup| api::router(setup.clone())),
+        routes: |_state| {
+            SETUP
+                .get()
+                .map_or_else(Router::new, |setup| api::router(setup.clone()))
+        },
         openapi: api::SetupApi::openapi,
     }
 }
@@ -79,7 +83,10 @@ impl Prepared {
 
 /// Completes `config` with the bundled services and generated credentials (saved to `config_path`),
 /// finds the server's addresses and prepares its certificate for them.
-pub async fn prepare(mut config: Config, config_path: &Path) -> Result<(Config, Prepared), SetupError> {
+pub async fn prepare(
+    mut config: Config,
+    config_path: &Path,
+) -> Result<(Config, Prepared), SetupError> {
     install_crypto_provider();
     serverfile::complete(&mut config, config_path)?;
     let public = PublicIp::from_env(env::var(PUBLIC_IP_ENV).ok().as_deref());
@@ -110,7 +117,11 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     let setup = Setup::new(Parts {
         app: app.clone(),
         config_path: prepared.config_path,
-        address: prepared.hosts.first().copied().unwrap_or(IpAddr::from([127, 0, 0, 1])),
+        address: prepared
+            .hosts
+            .first()
+            .copied()
+            .unwrap_or(IpAddr::from([127, 0, 0, 1])),
         pairing_code: code.encode(),
         tls: prepared.tls,
         saved: machine::load(app).await,

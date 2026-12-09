@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use axum::http::StatusCode;
 use omz_core::Error;
 use rustls::pki_types::pem::Error as PemError;
-use toml::de::Error as TomlError;
 use tokio::time::error::Elapsed;
+use toml::de::Error as TomlError;
 
 use crate::state::StepId;
 
@@ -208,11 +208,17 @@ mod tests {
                 "database_no_create",
             ),
             (
-                SetupError::WrongStep { step: StepId::Admin },
+                SetupError::WrongStep {
+                    step: StepId::Admin,
+                },
                 StatusCode::CONFLICT,
                 "setup_step_not_expected",
             ),
-            (SetupError::NotRoot, StatusCode::INTERNAL_SERVER_ERROR, "setup_failed"),
+            (
+                SetupError::NotRoot,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "setup_failed",
+            ),
             (
                 SetupError::Core(Error::NotReady),
                 StatusCode::SERVICE_UNAVAILABLE,

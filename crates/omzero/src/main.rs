@@ -1,5 +1,9 @@
 //! `omzero`: the Omegastar Zero daemon, installer and client in one command.
 
+mod install;
+mod pair;
+mod status;
+
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -32,10 +36,10 @@ enum Command {
     /// Print the version
     Version,
     /// Install the server on this machine
-    Install,
-    /// Pair with a server using the code it prints during setup
+    Install(install::Args),
+    /// Print the pairing code of the server on this machine
     Pair,
-    /// Show the state of the paired server
+    /// Show the service and setup state of the server on this machine
     Status,
     /// Bridge the server's MCP endpoint to stdio
     Mcp,
@@ -68,14 +72,15 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Serve { config } => {
+            let path = config;
             let config =
-                Config::load(&config).with_context(|| format!("loading {}", config.display()))?;
-            omz_server::serve(config).await?;
+                Config::load(&path).with_context(|| format!("loading {}", path.display()))?;
+            omz_server::serve(config, &path).await?;
         }
         Command::Version => println!("omzero {}", env!("CARGO_PKG_VERSION")),
-        Command::Install => return Err(NotImplemented("install").into()),
-        Command::Pair => return Err(NotImplemented("pair").into()),
-        Command::Status => return Err(NotImplemented("status").into()),
+        Command::Install(args) => install::run(args).await?,
+        Command::Pair => pair::run()?,
+        Command::Status => status::run().await?,
         Command::Mcp => return Err(NotImplemented("mcp").into()),
     }
     Ok(())

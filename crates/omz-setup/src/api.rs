@@ -11,11 +11,11 @@ use omz_core::{Actor, Db, Error, Mode};
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 
-use crate::{SetupError, peers};
 use crate::database::{self, Dsn};
 use crate::machine::{Setup, Start};
 use crate::serverfile::save_database_url;
 use crate::state::{Need, SetupState, StepId};
+use crate::{SetupError, peers};
 
 #[derive(OpenApi)]
 #[openapi(paths(state, events, database, domain, sso, admin, retry))]
@@ -279,11 +279,17 @@ fn check_admin(input: &AdminInput) -> Result<(), SetupError> {
         return Err(invalid("invalid_name", "the name is empty"));
     }
     let email = input.email.trim();
-    if email.split_once('@').is_none_or(|(user, host)| user.is_empty() || !host.contains('.')) {
+    if email
+        .split_once('@')
+        .is_none_or(|(user, host)| user.is_empty() || !host.contains('.'))
+    {
         return Err(invalid("invalid_email", "the email address is not valid"));
     }
     if input.password.chars().count() < 8 {
-        return Err(invalid("weak_password", "the password needs at least 8 characters"));
+        return Err(invalid(
+            "weak_password",
+            "the password needs at least 8 characters",
+        ));
     }
     Ok(())
 }

@@ -9,7 +9,7 @@ use omz_core::Config;
 use omz_core::crypto::crypto_provider;
 use rcgen::CertifiedKey as Generated;
 use rustls::ServerConfig;
-use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -91,10 +91,8 @@ impl CertResolver {
         let domain_name = domain.to_owned();
         let task = tokio::spawn(async move {
             while let Some(event) = state.next().await {
-                match event {
-                    Ok(ok) => info!(domain = %domain_name, event = ?ok, "certificate"),
-                    Err(error) => warn!(domain = %domain_name, %error, "certificate request failed"),
-                }
+                let failure = event.as_ref().err().map(ToString::to_string);
+                info!(domain = %domain_name, event = ?event.ok(), error = failure, "certificate");
             }
         });
         self.set_acme(domain, resolver, Some(task));
@@ -157,11 +155,13 @@ pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, Se
     load(&cert, &key)
 }
 
-fn load(cert: &Path, key: &Path) -> Result<ServerTls, SetupError> {
-    let pem_error = |path: &Path| {
-        let path = path.to_owned();
-        move |source| SetupError::Pem { path, source }
-    };
+fn pem_error(path: &Path) -> impl FnOnce(PemError) -> SetupError + use<> {
+    let path = path.to_owned();
+    move |source| SetupError::Pem { path, source }
+}
+
+/// The certificate chain in `cert` and the fingerprint of its leaf.
+fn read_chain(cert: &Path) -> Result<(Vec<CertificateDer<'static>>, String), SetupError> {
     let chain = CertificateDer::pem_file_iter(cert)
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(pem_error(cert))?;
@@ -169,6 +169,20 @@ fn load(cert: &Path, key: &Path) -> Result<ServerTls, SetupError> {
         path: cert.to_owned(),
     })?;
     let fingerprint = hex::encode(Sha256::digest(leaf));
+    Ok((chain, fingerprint))
+}
+
+/// The fingerprint clients pin for the server on this machine: of `tls_cert`, or of the self-signed certificate.
+pub fn fingerprint(config: &Config) -> Result<String, SetupError> {
+    let cert = config
+        .tls_cert
+        .clone()
+        .unwrap_or_else(|| config.data_dir.join("tls").join("cert.pem"));
+    read_chain(&cert).map(|(_, fingerprint)| fingerprint)
+}
+
+fn load(cert: &Path, key: &Path) -> Result<ServerTls, SetupError> {
+    let (chain, fingerprint) = read_chain(cert)?;
     let key = PrivateKeyDer::from_pem_file(key).map_err(pem_error(key))?;
     let signing = crypto_provider().key_provider.load_private_key(key)?;
     let own = Arc::new(CertifiedKey::new(chain, signing));
@@ -200,7 +214,7 @@ mod tests {
     use rustls_acme::caches::NoCache;
     use sha2::{Digest, Sha256};
 
-    use super::{load_or_create, names};
+    use super::{fingerprint, load_or_create, names};
     use crate::SetupError;
     use crate::client::pinned_tls_config;
 
@@ -260,7 +274,10 @@ mod tests {
     #[test]
     fn names_cover_addresses_loopback_and_domain_once() {
         assert_eq!(
-            names(&[ip("203.0.113.7"), ip("127.0.0.1")], Some("work.example.com")),
+            names(
+                &[ip("203.0.113.7"), ip("127.0.0.1")],
+                Some("work.example.com")
+            ),
             ["127.0.0.1", "203.0.113.7", "localhost", "work.example.com"]
         );
         assert_eq!(names(&[], None), ["127.0.0.1", "localhost"]);
@@ -273,11 +290,18 @@ mod tests {
         let first = load_or_create(&config(dir.path()), &first_names).unwrap();
         let again = load_or_create(&config(dir.path()), &first_names).unwrap();
         assert_eq!(first.fingerprint, again.fingerprint);
-        assert_eq!(first.fingerprint, hex::encode(Sha256::digest(leaf(dir.path()))));
+        assert_eq!(fingerprint(&config(dir.path())).unwrap(), first.fingerprint);
+        assert_eq!(
+            first.fingerprint,
+            hex::encode(Sha256::digest(leaf(dir.path())))
+        );
         assert!(contains(&leaf(dir.path()), &[203, 0, 113, 7]));
         assert!(contains(&leaf(dir.path()), &[10, 0, 0, 5]));
         assert!(contains(&leaf(dir.path()), b"localhost"));
-        let mode = fs::metadata(dir.path().join("tls/key.pem")).unwrap().permissions().mode();
+        let mode = fs::metadata(dir.path().join("tls/key.pem"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
 
         let moved = names(&[ip("198.51.100.9"), ip("10.0.0.5")], None);
@@ -298,7 +322,10 @@ mod tests {
             ..config(elsewhere.path())
         };
         let other_names = names(&[ip("203.0.113.7")], None);
-        assert_eq!(load_or_create(&config, &other_names).unwrap().fingerprint, own.fingerprint);
+        assert_eq!(
+            load_or_create(&config, &other_names).unwrap().fingerprint,
+            own.fingerprint
+        );
         assert!(!elsewhere.path().join("tls").exists());
     }
 
@@ -312,7 +339,10 @@ mod tests {
             tls_key: Some(empty.clone()),
             ..config(dir.path())
         };
-        assert!(matches!(load_or_create(&missing, &[]), Err(SetupError::Pem { .. })));
+        assert!(matches!(
+            load_or_create(&missing, &[]),
+            Err(SetupError::Pem { .. })
+        ));
         let no_cert = Config {
             tls_cert: Some(empty.clone()),
             tls_key: Some(empty),
@@ -331,7 +361,10 @@ mod tests {
             tls_key: Some(two.path().join("tls/key.pem")),
             ..config(dir.path())
         };
-        assert!(matches!(load_or_create(&mixed, &[]), Err(SetupError::Tls(_))));
+        assert!(matches!(
+            load_or_create(&mixed, &[]),
+            Err(SetupError::Tls(_))
+        ));
     }
 
     #[test]
@@ -344,16 +377,43 @@ mod tests {
             [b"h2".to_vec(), b"http/1.1".to_vec(), b"acme-tls/1".to_vec()]
         );
         let fp = &tls.fingerprint;
-        assert!(handshake(Arc::clone(&server), fp, "work.example.com", &[b"h2"]));
-        assert!(!handshake(Arc::clone(&server), &"0".repeat(64), "localhost", &[]));
-        assert!(handshake(Arc::clone(&server), fp, "work.example.com", &[b"acme-tls/1"]));
+        assert!(handshake(
+            Arc::clone(&server),
+            fp,
+            "work.example.com",
+            &[b"h2"]
+        ));
+        assert!(!handshake(
+            Arc::clone(&server),
+            &"0".repeat(64),
+            "localhost",
+            &[]
+        ));
+        assert!(handshake(
+            Arc::clone(&server),
+            fp,
+            "work.example.com",
+            &[b"acme-tls/1"]
+        ));
 
-        let state = AcmeConfig::new_with_provider(["work.example.com"], Arc::new(crypto_provider()))
-            .cache(NoCache::<io::Error, io::Error>::default())
-            .state();
-        tls.resolver().set_acme("work.example.com", state.resolver(), None);
-        assert!(handshake(Arc::clone(&server), fp, "work.example.com", &[b"http/1.1"]));
+        let state =
+            AcmeConfig::new_with_provider(["work.example.com"], Arc::new(crypto_provider()))
+                .cache(NoCache::<io::Error, io::Error>::default())
+                .state();
+        tls.resolver()
+            .set_acme("work.example.com", state.resolver(), None);
+        assert!(handshake(
+            Arc::clone(&server),
+            fp,
+            "work.example.com",
+            &[b"http/1.1"]
+        ));
         assert!(handshake(Arc::clone(&server), fp, "other.example.com", &[]));
-        assert!(!handshake(Arc::clone(&server), fp, "work.example.com", &[b"acme-tls/1"]));
+        assert!(!handshake(
+            Arc::clone(&server),
+            fp,
+            "work.example.com",
+            &[b"acme-tls/1"]
+        ));
     }
 }

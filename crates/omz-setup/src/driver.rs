@@ -8,12 +8,12 @@ use tracing::info;
 
 use crate::machine::{Setup, Start};
 use crate::podman::{PullProgress, exists, is_root, layer_sizes, pull_api, pull_cli};
+use crate::serverfile::save_domain;
 use crate::services::{
     IMAGES, Recreate, Service, start_keycloak, start_vaultwarden, start_zulip, wait_healthy,
 };
 use crate::state::{Status, StepId};
 use crate::{SetupError, peers};
-use crate::serverfile::save_domain;
 
 /// Settings key the chat module reads Zulip's `EXTERNAL_HOST` from.
 pub const CHAT_EXTERNAL_HOST: &str = "chat.external_host";
@@ -23,11 +23,23 @@ pub(crate) fn runnable(status: impl Fn(StepId) -> Status, domain: Option<&str>) 
     let done = |id| status(id) == Status::Done;
     let ready = [
         (StepId::Images, true),
-        (StepId::Keycloak, done(StepId::Database) && done(StepId::Images)),
-        (StepId::Vaultwarden, done(StepId::Database) && done(StepId::Images)),
-        (StepId::Zulip, done(StepId::Database) && done(StepId::Images)),
+        (
+            StepId::Keycloak,
+            done(StepId::Database) && done(StepId::Images),
+        ),
+        (
+            StepId::Vaultwarden,
+            done(StepId::Database) && done(StepId::Images),
+        ),
+        (
+            StepId::Zulip,
+            done(StepId::Database) && done(StepId::Images),
+        ),
         (StepId::Identity, done(StepId::Keycloak)),
-        (StepId::Passwords, done(StepId::Vaultwarden) && done(StepId::Identity)),
+        (
+            StepId::Passwords,
+            done(StepId::Vaultwarden) && done(StepId::Identity),
+        ),
         (StepId::Chat, done(StepId::Zulip) && done(StepId::Identity)),
         (
             StepId::Domain,
@@ -110,7 +122,10 @@ async fn images(setup: Setup) -> Result<String, SetupError> {
         return Ok("all images present".to_owned());
     }
     let count = plans.len();
-    let total: u64 = plans.iter().map(|(_, sizes)| sizes.values().sum::<u64>()).sum();
+    let total: u64 = plans
+        .iter()
+        .map(|(_, sizes)| sizes.values().sum::<u64>())
+        .sum();
     let mut finished = 0;
     for (image, sizes) in plans {
         finished += pull(&setup, image, sizes, finished, total).await?;
@@ -135,7 +150,11 @@ async fn pull(
             megabytes(progress.fetched()),
             megabytes(progress.total())
         );
-        setup.progress(StepId::Images, percent(before + progress.fetched(), total), &detail);
+        setup.progress(
+            StepId::Images,
+            percent(before + progress.fetched(), total),
+            &detail,
+        );
     };
     report(&progress);
     let pulled = pull_api(image, |event| {
@@ -264,8 +283,14 @@ mod tests {
     #[test]
     fn images_pull_before_the_database_is_known() {
         assert_eq!(runnable(statuses(&[]), None), [StepId::Images]);
-        assert_eq!(runnable(statuses(&[StepId::Images]), None), Vec::<StepId>::new());
-        assert_eq!(runnable(statuses(&[StepId::Database]), None), [StepId::Images]);
+        assert_eq!(
+            runnable(statuses(&[StepId::Images]), None),
+            Vec::<StepId>::new()
+        );
+        assert_eq!(
+            runnable(statuses(&[StepId::Database]), None),
+            [StepId::Images]
+        );
     }
 
     #[test]
@@ -275,12 +300,26 @@ mod tests {
             runnable(statuses(&base), None),
             [StepId::Keycloak, StepId::Vaultwarden, StepId::Zulip]
         );
-        let kc = [&base[..], &[StepId::Keycloak, StepId::Vaultwarden, StepId::Zulip]].concat();
+        let kc = [
+            &base[..],
+            &[StepId::Keycloak, StepId::Vaultwarden, StepId::Zulip],
+        ]
+        .concat();
         assert_eq!(runnable(statuses(&kc), None), [StepId::Identity]);
         let identity = [&kc[..], &[StepId::Identity]].concat();
-        assert_eq!(runnable(statuses(&identity), None), [StepId::Passwords, StepId::Chat]);
-        let only_vault = [&base[..], &[StepId::Keycloak, StepId::Vaultwarden, StepId::Identity]].concat();
-        assert_eq!(runnable(statuses(&only_vault), None), [StepId::Zulip, StepId::Passwords]);
+        assert_eq!(
+            runnable(statuses(&identity), None),
+            [StepId::Passwords, StepId::Chat]
+        );
+        let only_vault = [
+            &base[..],
+            &[StepId::Keycloak, StepId::Vaultwarden, StepId::Identity],
+        ]
+        .concat();
+        assert_eq!(
+            runnable(statuses(&only_vault), None),
+            [StepId::Zulip, StepId::Passwords]
+        );
     }
 
     #[test]
@@ -296,9 +335,22 @@ mod tests {
             StepId::Chat,
         ];
         assert_eq!(runnable(statuses(&all), None), []);
-        assert_eq!(runnable(statuses(&all), Some("work.example.com")), [StepId::Domain]);
-        assert!(runnable(statuses(&all[..7]), Some("work.example.com")).iter().all(|id| *id != StepId::Domain));
-        let failed = |id| if id == StepId::Images { Status::Failed } else { Status::Pending };
+        assert_eq!(
+            runnable(statuses(&all), Some("work.example.com")),
+            [StepId::Domain]
+        );
+        assert!(
+            runnable(statuses(&all[..7]), Some("work.example.com"))
+                .iter()
+                .all(|id| *id != StepId::Domain)
+        );
+        let failed = |id| {
+            if id == StepId::Images {
+                Status::Failed
+            } else {
+                Status::Pending
+            }
+        };
         assert_eq!(runnable(failed, None), []);
     }
 
@@ -310,7 +362,10 @@ mod tests {
         assert_eq!(megabytes(0), 0);
         assert_eq!(megabytes(1), 1);
         assert_eq!(megabytes(974_000_000), 974);
-        assert_eq!(short_name("docker.io/zulip/docker-zulip:11.6-0"), "docker-zulip");
+        assert_eq!(
+            short_name("docker.io/zulip/docker-zulip:11.6-0"),
+            "docker-zulip"
+        );
         assert_eq!(short_name("redis"), "redis");
     }
 }

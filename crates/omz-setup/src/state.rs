@@ -226,8 +226,7 @@ mod tests {
 
     #[test]
     fn a_fresh_server_asks_for_the_database_while_images_download() {
-        let state =
-            SetupState::from_steps(steps(&[], &[(StepId::Images, Status::Running)]));
+        let state = SetupState::from_steps(steps(&[], &[(StepId::Images, Status::Running)]));
         assert_eq!(state.phase, Phase::Images);
         assert_eq!(state.needs, Some(Need::Database));
         assert!(!state.done);
@@ -252,11 +251,7 @@ mod tests {
         assert_eq!(state.phase, Phase::Services);
         assert_eq!(state.needs, None);
         let one_left = steps(
-            &[
-                &[StepId::Images, StepId::Database][..],
-                &SERVICES[..5],
-            ]
-            .concat(),
+            &[&[StepId::Images, StepId::Database][..], &SERVICES[..5]].concat(),
             &[],
         );
         assert_eq!(SetupState::from_steps(one_left).needs, None);
@@ -268,7 +263,11 @@ mod tests {
         let cases = [
             (vec![], Some(Need::Domain), Phase::Domain),
             (vec![StepId::Domain], Some(Need::Sso), Phase::Sso),
-            (vec![StepId::Domain, StepId::Sso], Some(Need::Admin), Phase::Admin),
+            (
+                vec![StepId::Domain, StepId::Sso],
+                Some(Need::Admin),
+                Phase::Admin,
+            ),
             (
                 vec![StepId::Domain, StepId::Sso, StepId::Admin],
                 None,

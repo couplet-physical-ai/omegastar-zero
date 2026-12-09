@@ -26,3 +26,9 @@ A pairing code is the prefix `OMZ1-` followed by the unpadded base64url encoding
 4. Store the working address, the fingerprint and the token in the [profile file](profile.md).
 
 The token stops working once setup completes. After that, clients authenticate with a session or an API key.
+
+## Where to find it
+
+- The server writes the code to `pairing.txt` in its data directory (mode 0600) at every start while setup runs, and logs it.
+- `sudo omzero pair` on the server prints it, and `sudo omzero install` prints it with the progress.
+- The install page link puts the token in the URL fragment, which browsers never send: `https://<h[0]>:<p>/install#t=<t>`.

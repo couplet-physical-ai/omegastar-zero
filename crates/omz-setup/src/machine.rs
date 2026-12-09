@@ -1,7 +1,7 @@
 //! The setup state machine: step statuses, their persistence, and change notifications.
 
-use std::net::IpAddr;
 use std::fs;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -45,8 +45,17 @@ impl Saved {
                 id.label().clone_into(&mut step.label);
                 let interrupted = step.status == Status::Running;
                 let retried = step.status == Status::Failed
-                    && matches!(id, StepId::Images | StepId::Keycloak | StepId::Vaultwarden
-                        | StepId::Zulip | StepId::Identity | StepId::Passwords | StepId::Chat | StepId::Domain);
+                    && matches!(
+                        id,
+                        StepId::Images
+                            | StepId::Keycloak
+                            | StepId::Vaultwarden
+                            | StepId::Zulip
+                            | StepId::Identity
+                            | StepId::Passwords
+                            | StepId::Chat
+                            | StepId::Domain
+                    );
                 let lost_database = *id == StepId::Database && database == Database::Missing;
                 if interrupted || retried || lost_database {
                     step.status = Status::Pending;
@@ -115,7 +124,11 @@ impl Setup {
             .database_url
             .as_ref()
             .and_then(|url| Dsn::parse(url.expose()).ok());
-        let domain = parts.saved.domain.clone().or_else(|| parts.app.config().domain.clone());
+        let domain = parts
+            .saved
+            .domain
+            .clone()
+            .or_else(|| parts.app.config().domain.clone());
         let state = SetupState::from_steps(parts.saved.steps.clone());
         Self {
             inner: Arc::new(Inner {
@@ -177,7 +190,11 @@ impl Setup {
 
     pub(crate) fn public(&self) -> Public {
         let domain = self.inner.domain.borrow().clone();
-        Public::new(domain.as_deref(), self.inner.address, self.app().config().listen.port())
+        Public::new(
+            domain.as_deref(),
+            self.inner.address,
+            self.app().config().listen.port(),
+        )
     }
 
     pub(crate) fn set_dsn(&self, dsn: Dsn) {
@@ -192,10 +209,20 @@ impl Setup {
             message: format!("{what} is not configured yet"),
         };
         Ok(ServiceEnv {
-            dsn: lock(&self.inner.dsn).clone().ok_or(missing("the database"))?,
+            dsn: lock(&self.inner.dsn)
+                .clone()
+                .ok_or(missing("the database"))?,
             secrets: Secrets::load_or_create(&config.data_dir)?,
-            keycloak_admin: config.keycloak.admin_password.clone().ok_or(missing("keycloak.admin_password"))?,
-            vault_token: config.vault.admin_password.clone().ok_or(missing("vault.admin_password"))?,
+            keycloak_admin: config
+                .keycloak
+                .admin_password
+                .clone()
+                .ok_or(missing("keycloak.admin_password"))?,
+            vault_token: config
+                .vault
+                .admin_password
+                .clone()
+                .ok_or(missing("vault.admin_password"))?,
             public: self.public(),
         })
     }
@@ -306,7 +333,9 @@ impl Setup {
         let file = self.app().config().data_dir.join(STATE_FILE);
         let in_file = save_file(&file, &saved);
         let in_db = match self.app().db() {
-            Ok(db) => settings::set(db.pool(), STATE_KEY, &saved).await.map_err(SetupError::from),
+            Ok(db) => settings::set(db.pool(), STATE_KEY, &saved)
+                .await
+                .map_err(SetupError::from),
             Err(_not_ready) => Ok(()),
         };
         for error in [in_file.err(), in_db.err()].into_iter().flatten() {

@@ -43,7 +43,10 @@ impl PairingCode {
     }
 
     pub fn decode(code: &str) -> Result<Self, PairingError> {
-        let body = code.trim().strip_prefix(PREFIX).ok_or(PairingError::Prefix)?;
+        let body = code
+            .trim()
+            .strip_prefix(PREFIX)
+            .ok_or(PairingError::Prefix)?;
         let code: Self = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body)?)?;
         if code.v == 1 {
             Ok(code)
@@ -107,7 +110,10 @@ mod tests {
             r#"{"v":1,"h":["203.0.113.7","10.0.0.5"],"p":7443,"t":"tok","f":"ab12"}"#
         );
         assert!(!encoded.contains('='));
-        assert_eq!(PairingCode::decode(&format!(" {encoded}\n")).unwrap(), code());
+        assert_eq!(
+            PairingCode::decode(&format!(" {encoded}\n")).unwrap(),
+            code()
+        );
     }
 
     #[test]
@@ -134,8 +140,14 @@ mod tests {
 
     #[test]
     fn install_url_uses_the_first_host_and_hides_the_token_in_the_fragment() {
-        assert_eq!(code().install_url(), "https://203.0.113.7:7443/install#t=tok");
-        let none = PairingCode { h: Vec::new(), ..code() };
+        assert_eq!(
+            code().install_url(),
+            "https://203.0.113.7:7443/install#t=tok"
+        );
+        let none = PairingCode {
+            h: Vec::new(),
+            ..code()
+        };
         assert_eq!(none.install_url(), "https://127.0.0.1:7443/install#t=tok");
     }
 
@@ -144,7 +156,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         save(dir.path(), &code()).unwrap();
         let file = dir.path().join("pairing.txt");
-        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(load(dir.path()).unwrap(), code());
         fs::write(&file, "nope").unwrap();
         assert!(load(dir.path()).is_err());

@@ -33,7 +33,11 @@ pub const VAULTWARDEN_CONTAINER: &str = "omz-vaultwarden";
 /// The Zulip server container, which the chat module runs `manage.py` in.
 pub const ZULIP_CONTAINER: &str = "omz-zulip";
 pub const ZULIP_POD: &str = "omz-chat";
-const ZULIP_CACHES: [&str; 3] = ["omz-zulip-redis", "omz-zulip-memcached", "omz-zulip-rabbitmq"];
+const ZULIP_CACHES: [&str; 3] = [
+    "omz-zulip-redis",
+    "omz-zulip-memcached",
+    "omz-zulip-rabbitmq",
+];
 
 const KEYCLOAK_HEALTH: &str = "http://127.0.0.1:9180/kc/health/ready";
 const VAULTWARDEN_HEALTH: &str = "http://127.0.0.1:8280/vault/alive";
@@ -84,7 +88,13 @@ fn env_args(pairs: &[(&str, &str)]) -> Vec<String> {
         .collect()
 }
 
-fn container(name: &str, extra: &[&str], env: &[(&str, &str)], image: &str, command: &[&str]) -> Vec<String> {
+fn container(
+    name: &str,
+    extra: &[&str],
+    env: &[(&str, &str)],
+    image: &str,
+    command: &[&str],
+) -> Vec<String> {
     let mut args: Vec<String> = ["run", "-d", "--name", name, "--restart", "always"]
         .iter()
         .chain(extra)
@@ -134,7 +144,14 @@ pub(crate) fn vaultwarden_args(env: &ServiceEnv) -> Vec<String> {
     let domain = format!("{}/vault", env.public.base_url);
     container(
         VAULTWARDEN_CONTAINER,
-        &["--network", "host", "--memory", "512m", "-v", "omz-vault-data:/data"],
+        &[
+            "--network",
+            "host",
+            "--memory",
+            "512m",
+            "-v",
+            "omz-vault-data:/data",
+        ],
         &[
             ("DATABASE_URL", &database),
             ("DATABASE_MAX_CONNS", "5"),
@@ -162,9 +179,18 @@ const SMALL_IN_POD: [&str; 4] = ["--pod", ZULIP_POD, "--memory", "256m"];
 pub(crate) fn zulip_commands(env: &ServiceEnv) -> Vec<Vec<String>> {
     let secrets = &env.secrets;
     vec![
-        ["pod", "create", "--name", ZULIP_POD, "--hostname", ZULIP_POD, "-p", "127.0.0.1:8380:80"]
-            .map(str::to_owned)
-            .to_vec(),
+        [
+            "pod",
+            "create",
+            "--name",
+            ZULIP_POD,
+            "--hostname",
+            ZULIP_POD,
+            "-p",
+            "127.0.0.1:8380:80",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
         container(
             "omz-zulip-redis",
             &SMALL_IN_POD,
@@ -262,7 +288,11 @@ async fn ensure_volume(name: &str) -> Result<(), SetupError> {
 
 /// Starts a host-network container unless it already runs and may be kept.
 #[cfg_attr(test, mutants::skip)]
-async fn start_container(name: &str, args: &[String], recreate: Recreate) -> Result<(), SetupError> {
+async fn start_container(
+    name: &str,
+    args: &[String],
+    recreate: Recreate,
+) -> Result<(), SetupError> {
     if recreate == Recreate::IfStopped && running(name).await {
         return Ok(());
     }
@@ -277,7 +307,10 @@ pub(crate) async fn start_keycloak(env: &ServiceEnv, recreate: Recreate) -> Resu
 }
 
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn start_vaultwarden(env: &ServiceEnv, recreate: Recreate) -> Result<(), SetupError> {
+pub(crate) async fn start_vaultwarden(
+    env: &ServiceEnv,
+    recreate: Recreate,
+) -> Result<(), SetupError> {
     ensure_volume("omz-vault-data").await?;
     start_container(VAULTWARDEN_CONTAINER, &vaultwarden_args(env), recreate).await
 }
@@ -287,7 +320,11 @@ pub(crate) async fn start_zulip(env: &ServiceEnv, recreate: Recreate) -> Result<
     if recreate == Recreate::IfStopped && pod_running().await {
         return Ok(());
     }
-    run(&["pod", "rm", "--force", "--ignore", ZULIP_POD], COMMAND_LIMIT).await?;
+    run(
+        &["pod", "rm", "--force", "--ignore", ZULIP_POD],
+        COMMAND_LIMIT,
+    )
+    .await?;
     ensure_volume("omz-zulip-data").await?;
     info!(pod = ZULIP_POD, "starting");
     for args in zulip_commands(env) {
@@ -342,7 +379,10 @@ impl Service {
 /// Polls the service's loopback health URL until it answers 2xx.
 /// Gives up after 15 minutes with the container's last log lines.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn wait_healthy(http: &reqwest::Client, service: Service) -> Result<(), SetupError> {
+pub(crate) async fn wait_healthy(
+    http: &reqwest::Client,
+    service: Service,
+) -> Result<(), SetupError> {
     let started = Instant::now();
     loop {
         let answer = http
@@ -351,7 +391,11 @@ pub(crate) async fn wait_healthy(http: &reqwest::Client, service: Service) -> Re
             .send()
             .await;
         if answer.is_ok_and(|response| response.status().is_success()) {
-            info!(service = service.name(), seconds = started.elapsed().as_secs(), "healthy");
+            info!(
+                service = service.name(),
+                seconds = started.elapsed().as_secs(),
+                "healthy"
+            );
             return Ok(());
         }
         if started.elapsed() > HEALTH_LIMIT {
@@ -364,7 +408,6 @@ pub(crate) async fn wait_healthy(http: &reqwest::Client, service: Service) -> Re
         sleep(Duration::from_secs(2)).await;
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -400,7 +443,11 @@ mod tests {
         assert_eq!(ip.host, "203.0.113.7:7443");
         let v6 = Public::new(None, "2001:db8::1".parse().unwrap(), 7443);
         assert_eq!(v6.host, "[2001:db8::1]:7443");
-        let domain = Public::new(Some("work.example.com"), "203.0.113.7".parse().unwrap(), 7443);
+        let domain = Public::new(
+            Some("work.example.com"),
+            "203.0.113.7".parse().unwrap(),
+            7443,
+        );
         assert_eq!(domain.base_url, "https://work.example.com");
         assert_eq!(domain.host, "work.example.com");
     }
@@ -408,7 +455,10 @@ mod tests {
     #[test]
     fn keycloak_uses_its_schema_on_loopback() {
         let args = keycloak_args(&env(None));
-        assert_eq!(&args[..6], ["run", "-d", "--name", "omz-keycloak", "--restart", "always"]);
+        assert_eq!(
+            &args[..6],
+            ["run", "-d", "--name", "omz-keycloak", "--restart", "always"]
+        );
         for wanted in [
             "KC_DB_URL=jdbc:postgresql://10.0.0.9:5432/omz",
             "KC_DB_USERNAME=omz",
@@ -420,7 +470,10 @@ mod tests {
         ] {
             assert!(has(&args, wanted), "{wanted}");
         }
-        assert_eq!(&args[args.len() - 2..], ["quay.io/keycloak/keycloak:26.8.2", "start"]);
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["quay.io/keycloak/keycloak:26.8.2", "start"]
+        );
     }
 
     #[test]
@@ -435,7 +488,10 @@ mod tests {
         assert!(has(&args, "omz-vault-data:/data"));
         let domain = vaultwarden_args(&env(Some("work.example.com")));
         assert!(has(&domain, "DOMAIN=https://work.example.com/vault"));
-        assert_eq!(domain.last().map(String::as_str), Some("docker.io/vaultwarden/server:1.37.5"));
+        assert_eq!(
+            domain.last().map(String::as_str),
+            Some("docker.io/vaultwarden/server:1.37.5")
+        );
     }
 
     #[test]

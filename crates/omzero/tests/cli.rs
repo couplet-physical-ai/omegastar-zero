@@ -31,15 +31,13 @@ mod tests {
 
     #[test]
     fn unfinished_commands_exit_2_with_a_clear_error() {
-        for command in ["install", "pair", "status", "mcp"] {
-            let output = omzero(&[command]);
-            assert_eq!(output.status.code(), Some(2), "{command}");
-            let stderr = String::from_utf8(output.stderr).unwrap();
-            assert!(
-                stderr.contains(&format!("`omzero {command}` is not yet implemented")),
-                "{stderr}"
-            );
-        }
+        let output = omzero(&["mcp"]);
+        assert_eq!(output.status.code(), Some(2));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("`omzero mcp` is not yet implemented"),
+            "{stderr}"
+        );
     }
 
     #[test]
@@ -113,6 +111,7 @@ mod tests {
             Command::new(env!("CARGO_BIN_EXE_omzero"))
                 .args(["serve", "--config", config.to_str().unwrap()])
                 .env_remove("OMZ_DATABASE_URL")
+                .env("OMZ_PUBLIC_IP", "none")
                 .env("RUST_LOG", "info")
                 .stderr(Stdio::piped())
                 .spawn()

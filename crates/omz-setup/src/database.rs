@@ -144,7 +144,11 @@ pub(crate) async fn prepare(dsn: &Dsn) -> Result<String, SetupError> {
     .fetch_one(&mut conn)
     .await
     .map_err(SetupError::DatabaseConnect)?;
-    let version = version.split_whitespace().next().unwrap_or_default().to_owned();
+    let version = version
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
     if version_num < MIN_VERSION {
         return Err(SetupError::DatabaseCheck {
             code: "database_too_old",
@@ -188,15 +192,19 @@ mod tests {
 
     #[test]
     fn parses_and_reshapes_the_connection_string() {
-        let dsn = Dsn::parse(" postgres://omz%40x:p%2Fw%3Ad@db.internal:6543/omz_db?sslmode=require ")
-            .unwrap();
+        let dsn =
+            Dsn::parse(" postgres://omz%40x:p%2Fw%3Ad@db.internal:6543/omz_db?sslmode=require ")
+                .unwrap();
         assert_eq!(dsn.host, "db.internal");
         assert_eq!(dsn.port, 6543);
         assert_eq!(dsn.user, "omz@x");
         assert_eq!(dsn.password, "p/w:d");
         assert_eq!(dsn.database, "omz_db");
         assert_eq!(dsn.sslmode.as_deref(), Some("require"));
-        assert_eq!(dsn.jdbc_url(), "jdbc:postgresql://db.internal:6543/omz_db?sslmode=require");
+        assert_eq!(
+            dsn.jdbc_url(),
+            "jdbc:postgresql://db.internal:6543/omz_db?sslmode=require"
+        );
         assert_eq!(
             dsn.vaultwarden_url(),
             "postgresql://omz%40x:p%2Fw%3Ad@db.internal:6543/omz_db?options=-c%20search_path%3Dvault&sslmode=require"
@@ -215,7 +223,10 @@ mod tests {
 
     #[test]
     fn rejects_incomplete_strings() {
-        assert!(matches!(Dsn::parse("nope"), Err(SetupError::DatabaseUrlSyntax(_))));
+        assert!(matches!(
+            Dsn::parse("nope"),
+            Err(SetupError::DatabaseUrlSyntax(_))
+        ));
         for (text, reason) in [
             ("mysql://u:p@h/db", "the scheme must be postgres://"),
             ("postgres:///db", "no host"),
@@ -260,7 +271,10 @@ mod tests {
             format!("CREATE DATABASE {database}"),
             format!("CREATE ROLE {role} LOGIN PASSWORD 'pw'"),
         ] {
-            sqlx::query(AssertSqlSafe(statement)).execute(&admin).await.unwrap();
+            sqlx::query(AssertSqlSafe(statement))
+                .execute(&admin)
+                .await
+                .unwrap();
         }
 
         let owner = Dsn::parse(&url_for(&base, None, &database)).unwrap();
@@ -279,7 +293,13 @@ mod tests {
         let guest = Dsn::parse(&url_for(&base, Some((&role, "pw")), &database)).unwrap();
         let refused = prepare(&guest).await;
         assert!(
-            matches!(refused, Err(SetupError::DatabaseCheck { code: "database_no_create", .. })),
+            matches!(
+                refused,
+                Err(SetupError::DatabaseCheck {
+                    code: "database_no_create",
+                    ..
+                })
+            ),
             "{refused:?}"
         );
 
@@ -287,13 +307,19 @@ mod tests {
             format!("DROP DATABASE {database} WITH (FORCE)"),
             format!("DROP ROLE {role}"),
         ] {
-            sqlx::query(AssertSqlSafe(statement)).execute(&admin).await.unwrap();
+            sqlx::query(AssertSqlSafe(statement))
+                .execute(&admin)
+                .await
+                .unwrap();
         }
     }
 
     #[tokio::test]
     async fn unreachable_servers_fail_fast() {
         let dsn = Dsn::parse("postgres://u:p@127.0.0.1:1/omz").unwrap();
-        assert!(matches!(prepare(&dsn).await, Err(SetupError::DatabaseConnect(_))));
+        assert!(matches!(
+            prepare(&dsn).await,
+            Err(SetupError::DatabaseConnect(_))
+        ));
     }
 }

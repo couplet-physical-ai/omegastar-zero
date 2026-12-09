@@ -32,49 +32,75 @@ A request without credentials is anonymous. Credentials that do not check out ge
 
 ## Setup
 
-These endpoints exist in setup mode and require `Authorization: Setup <token>`.
+`GET /api/setup/state` and `GET /api/setup/events` answer anyone while the server is in setup mode, so an install page or terminal can show progress. With `Authorization: Setup <token>` the answer also carries `pairing_code`. Every `POST` needs the token. Once setup completes, the token stops working and the `POST` endpoints answer `409 setup_complete`.
 
 ### `GET /api/setup/state`
 
 ```json
 {
-  "phase": "services",
+  "phase": "images",
   "steps": [
-    {"id": "images", "label": "Download service images", "status": "running", "progress": 40, "detail": "keycloak 2 of 3 layers"}
+    {"id": "images", "label": "Download service images", "status": "running", "progress": 40, "detail": "docker-zulip 412 of 974 MB"},
+    {"id": "database", "label": "Connect the database", "status": "pending", "progress": 0, "detail": ""}
   ],
   "needs": "database",
-  "done": false
+  "done": false,
+  "pairing_code": "OMZ1-…"
 }
 ```
 
-- `steps[].status` is one of `pending`, `running`, `done` or `failed`.
-- `steps[].progress` runs from 0 to 100.
-- `needs` names the input the server waits for: `database`, `domain`, `sso`, `admin`, or `null` when it waits for nothing.
-- `done` turns `true` once setup has finished.
+- `steps` always lists these ids, in this order: `images`, `database`, `keycloak`, `vaultwarden`, `zulip`, `identity`, `passwords`, `chat`, `domain`, `sso`, `admin`.
+- `steps[].status` is one of `pending`, `running`, `done` or `failed`. A failed step's `detail` holds the error. A skipped step is `done` with the detail `skipped`.
+- `steps[].progress` runs from 0 to 100 and moves only when work moves: bytes downloaded for `images`, 50 once a container runs and 100 once it is healthy for the services.
+- `phase` is the phase of the first step that is not done: `images`, `database`, `services`, `bootstrap`, `domain`, `sso`, `admin`, or `done`.
+- `needs` names the input the server waits for: `database`, `domain`, `sso`, `admin`, or `null` when it waits for nothing. The images download while the server waits for the database. `domain`, `sso` and `admin` are asked in that order once every service is up and bootstrapped.
+- `done` turns `true` once the first admin exists.
+- `pairing_code` is present only for requests with the setup token.
 
 ### `GET /api/setup/events`
 
-A server-sent event stream. Each event carries the same object as `GET /api/setup/state`, sent whenever it changes.
+A server-sent event stream. The first event carries the current state; each later event carries the same object as `GET /api/setup/state`, sent whenever it changes.
 
 ### `POST /api/setup/database`
 
-Body `{"url": "postgres://user:password@host:5432/db"}`. The server checks the connection, creates its schemas and runs migrations. The services then start on that database.
+Body `{"url": "postgres://user:password@host:5432/db"}`. The server connects (10 second limit), checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer, creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60. The services then start on that database.
+
+Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`.
 
 ### `POST /api/setup/domain`
 
-Body `{"domain": "work.example.com"}`, or `{"domain": null}` to keep using the address and the pinned certificate. A domain turns on certificates from a public CA, which Google sign-in requires.
+Body `{"domain": "work.example.com"}`, or `{"domain": null}` to keep using the address and the pinned certificate. With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt (TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server). Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
 
 ### `POST /api/setup/sso`
 
-Body `{"google": {"client_id": "…", "client_secret": "…"}}`, or `{"google": null}` to skip single sign-on for now.
+Body `{"google": {"client_id": "…", "client_secret": "…"}}`, or `{"google": null}` to skip single sign-on for now. Google needs a domain: `400 domain_required` without one.
 
 ### `POST /api/setup/admin`
 
-Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}`. Creates the first admin and completes setup. The answer is `{"api_key": "omz_live_…", "session": "…"}`.
+Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}` with a password of at least 8 characters. Creates the first admin and completes setup. The answer is `{"api_key": "omz_k_…", "session": "omz_s_…"}`. Errors: `400 invalid_name`, `400 invalid_email`, `400 weak_password`.
 
 ### `POST /api/setup/retry`
 
-Body `{"step": "<step id>"}`. Runs a failed step again.
+Body `{"step": "<step id>"}`. Runs a failed step again; an input step waits for its input again. `409 step_not_failed` when the step has not failed.
+
+Every `POST` answers `409 setup_step_not_expected` when the server does not wait for that input now.
+
+## Runtime layout
+
+What setup builds on the server, for modules that work with the bundled services:
+
+| Container | Image | Listens |
+|-----------|-------|---------|
+| `omz-keycloak` | `quay.io/keycloak/keycloak:26.8.2` | `127.0.0.1:8180` under `/kc`, health on `127.0.0.1:9180` |
+| `omz-vaultwarden` | `docker.io/vaultwarden/server:1.37.5` | `127.0.0.1:8280` under `/vault` |
+| `omz-zulip` in pod `omz-chat`, with `omz-zulip-redis`, `omz-zulip-memcached`, `omz-zulip-rabbitmq` | `docker.io/zulip/docker-zulip:11.6-0` | `127.0.0.1:8380` |
+
+- Containers run under rootful podman with `--restart always`; `podman-restart.service` brings them back after a reboot.
+- The chat module runs `manage.py` with `podman exec omz-zulip …`.
+- The setting `chat.external_host` holds Zulip's `EXTERNAL_HOST`: `<address>:<port>`, or the domain once one is set. It is written whenever the Zulip container is created.
+- `server.toml` gets `[keycloak] url, admin_user, admin_password` (the master realm admin), `[vault] url, admin_password` (the Vaultwarden admin token) and `[zulip] url`.
+- `data_dir` holds `tls/` (the self-signed pair, made again when the server's addresses change), `acme/` (Let's Encrypt account and certificates), `secrets.json` (the caches' passwords and Zulip's secret key), `setup.json` (setup progress until the database exists, then also the setting `setup.state`) and `pairing.txt` (the pairing code, mode 0600, removed when setup completes).
+- The server finds its public address from `OMZ_PUBLIC_IP` (`none` skips it), else by asking `https://api.ipify.org` with a 5 second limit; its own non-loopback IPv4 addresses follow.
 
 ## Modules
 

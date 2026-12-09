@@ -4,7 +4,6 @@
 
 mod api;
 pub mod modules;
-mod tls;
 
 use std::io;
 use std::net::SocketAddr;
@@ -20,12 +19,12 @@ use axum::routing::{any, get, patch};
 use axum_server::Handle;
 use axum_server::tls_rustls::RustlsConfig;
 use omz_core::{AppState, Config, Db, Error};
+use omz_setup::SetupError;
 use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::sync::watch;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
-use tracing::info;
-
-pub use tls::TlsError;
+use tracing::{info, warn};
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 
@@ -33,8 +32,8 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 pub enum ServeError {
     #[error(transparent)]
     Core(#[from] Error),
-    #[error("TLS setup failed")]
-    Tls(#[from] TlsError),
+    #[error("setup failed")]
+    Setup(#[from] SetupError),
     #[error("cannot listen for shutdown signals")]
     Signals(#[source] io::Error),
     #[error("cannot serve on {addr}")]
@@ -82,7 +81,9 @@ pub fn router(state: AppState) -> Router {
         app = app.merge(omz_mcp::routes(state.clone(), inner).route_layer(gate));
     }
     app = match &state.config().web_dir {
-        Some(dir) => app.fallback_service(web_app(dir)),
+        Some(dir) => app
+            .nest_service("/install", web_app(&dir.join("install")))
+            .fallback_service(web_app(dir)),
         None => app.fallback(api::no_route),
     };
     app.layer(from_fn_with_state(state, authenticate))
@@ -90,20 +91,51 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Serves HTTPS on `config.listen` until SIGINT or SIGTERM, then drains connections.
-pub async fn serve(config: Config) -> Result<(), ServeError> {
+/// Setup completes `config` and saves what it adds to `config_path`. Once a domain is set, also serves on 443.
+pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError> {
     let listen = config.listen;
-    let tls = tls::load_or_create(&config)?;
+    let (config, prepared) = omz_setup::prepare(config, config_path).await?;
+    let tls = RustlsConfig::from_config(prepared.server_config()?);
+    let fingerprint = prepared.fingerprint().to_owned();
     let handle = drain_on_signal().map_err(ServeError::Signals)?;
     let state = boot(config).await?;
-    info!(%listen, fingerprint = %tls.fingerprint, mode = ?state.mode(), "serving");
-    axum_server::bind_rustls(listen, RustlsConfig::from_config(tls.config))
+    let setup = omz_setup::start(&state, prepared).await?;
+    info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
+    let app = router(state);
+    tokio::spawn(serve_domain(
+        setup.domain(),
+        app.clone(),
+        tls.clone(),
+        handle.clone(),
+    ));
+    axum_server::bind_rustls(listen, tls)
         .handle(handle)
-        .serve(router(state).into_make_service())
+        .serve(app.into_make_service())
         .await
         .map_err(|source| ServeError::Listen {
             addr: listen,
             source,
         })
+}
+
+/// Serves on port 443 too once the server has a domain: browsers and Let's Encrypt connect there.
+async fn serve_domain(
+    mut domain: watch::Receiver<Option<String>>,
+    app: Router,
+    tls: RustlsConfig,
+    handle: Handle<SocketAddr>,
+) {
+    if domain.wait_for(Option::is_some).await.is_err() {
+        return;
+    }
+    let addr = SocketAddr::from(([0, 0, 0, 0], 443));
+    let served = axum_server::bind_rustls(addr, tls)
+        .handle(handle)
+        .serve(app.into_make_service())
+        .await;
+    if let Err(error) = served {
+        warn!(%error, %addr, "cannot serve the domain");
+    }
 }
 
 fn drain_on_signal() -> io::Result<Handle<SocketAddr>> {

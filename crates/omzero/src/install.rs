@@ -1,0 +1,431 @@
+//! `omzero install`: puts the server on this Ubuntu machine and follows the setup progress.
+
+use std::collections::HashMap;
+use std::env::{self, consts::ARCH};
+use std::fs;
+use std::io::{self, BufRead, IsTerminal, Write};
+use std::net::IpAddr;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use omz_core::Config;
+use omz_setup::client::{ClientError, fetch_state, health, pinned_client};
+use omz_setup::pairing::{self, PairingCode};
+use omz_setup::serverfile;
+use omz_setup::state::{Need, SetupState, Status, StepId};
+use tokio::time::{Instant, sleep};
+
+const BIN: &str = "/usr/local/bin/omzero";
+const ETC: &str = "/etc/omegastar-zero";
+const UNIT_FILE: &str = "/etc/systemd/system/omegastar-zero.service";
+const UNIT: &str = "omegastar-zero.service";
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct Args {
+    /// Public IP address clients reach this server at; skips looking it up
+    #[arg(long)]
+    public_ip: Option<IpAddr>,
+    /// HTTPS port of the server [default: 7443]
+    #[arg(long)]
+    port: Option<u16>,
+    /// Install without asking for confirmation
+    #[arg(long)]
+    yes: bool,
+    /// Follow the progress of the server on this machine without installing anything
+    #[arg(long)]
+    watch: bool,
+}
+
+pub(crate) async fn run(args: Args) -> Result<()> {
+    require_root()?;
+    let config_path = PathBuf::from(ETC).join("server.toml");
+    if !args.watch {
+        check_platform(
+            &fs::read_to_string("/etc/os-release").unwrap_or_default(),
+            ARCH,
+        )?;
+        confirm(&args)?;
+        install(&args, &config_path)?;
+    }
+    let config = Config::load(&config_path).context("reading the server config")?;
+    follow(&config.data_dir).await
+}
+
+fn require_root() -> Result<()> {
+    let uid = fs::metadata("/proc/self").map_or(u32::MAX, |meta| meta.uid());
+    if uid == 0 {
+        Ok(())
+    } else {
+        bail!("run this as root: sudo omzero install")
+    }
+}
+
+/// Accepts Ubuntu 24.04 on `x86_64` only, which the bundled chat server needs.
+pub(crate) fn check_platform(os_release: &str, arch: &str) -> Result<()> {
+    let field = |key: &str| {
+        os_release
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .map(|value| value.trim_matches('"').to_owned())
+            .unwrap_or_default()
+    };
+    if field("ID") == "ubuntu" && field("VERSION_ID") == "24.04" && arch == "x86_64" {
+        return Ok(());
+    }
+    let name = Some(field("PRETTY_NAME"))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "an unknown system".to_owned());
+    bail!(
+        "omzero install supports Ubuntu 24.04 on x86_64 only; this machine runs {name} on {arch}. \
+         Create an Ubuntu 24.04 x86_64 server and run the installer there."
+    )
+}
+
+fn confirm(args: &Args) -> Result<()> {
+    if args.yes {
+        return Ok(());
+    }
+    if !io::stdin().is_terminal() {
+        bail!("pass --yes to install without a prompt");
+    }
+    print!(
+        "This installs podman and the omegastar-zero service on this machine and starts it. Continue? [y/N] "
+    );
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer)?;
+    if matches!(answer.trim(), "y" | "Y" | "yes") {
+        Ok(())
+    } else {
+        bail!("cancelled")
+    }
+}
+
+/// Runs `program` with a time limit, failing on a non-zero exit.
+fn sh(program: &str, args: &[&str], seconds: u32) -> Result<()> {
+    let status = Command::new("timeout")
+        .args(["--kill-after=10", &seconds.to_string(), program])
+        .args(args)
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .stdin(Stdio::null())
+        .status()
+        .with_context(|| format!("running {program}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        bail!("`{program} {}` failed ({status})", args.join(" "))
+    }
+}
+
+fn has_podman() -> bool {
+    Command::new("podman")
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+fn step(text: &str) {
+    println!("==> {text}");
+}
+
+fn install(args: &Args, config_path: &Path) -> Result<()> {
+    if has_podman() {
+        step("podman is installed");
+    } else {
+        step("Installing podman");
+        let lock = "DPkg::Lock::Timeout=300";
+        sh("apt-get", &["-o", lock, "-y", "-q", "update"], 900)?;
+        sh(
+            "apt-get",
+            &["-o", lock, "-y", "-q", "install", "podman", "uidmap"],
+            1800,
+        )?;
+    }
+    sh(
+        "systemctl",
+        &["enable", "--now", "podman.socket", "podman-restart.service"],
+        120,
+    )?;
+    step("Installing the omzero binary");
+    let mut changed = copy_binary()?;
+    for dir in [ETC, "/var/lib/omegastar-zero"] {
+        fs::create_dir_all(dir).with_context(|| format!("creating {dir}"))?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let before = fs::read_to_string(config_path).unwrap_or_default();
+    serverfile::init(config_path, args.port).context("writing server.toml")?;
+    changed |= before != fs::read_to_string(config_path).unwrap_or_default();
+    if let Some(ip) = args.public_ip {
+        changed |= write_if_changed(
+            &PathBuf::from(ETC).join("env"),
+            &format!("OMZ_PUBLIC_IP={ip}\n"),
+            0o600,
+        )?;
+    }
+    changed |= write_if_changed(Path::new(UNIT_FILE), &unit(config_path), 0o644)?;
+    step("Starting the omegastar-zero service");
+    sh("systemctl", &["daemon-reload"], 120)?;
+    sh("systemctl", &["enable", UNIT], 120)?;
+    let action = if changed { "restart" } else { "start" };
+    sh("systemctl", &[action, UNIT], 120)
+}
+
+/// Copies the running executable to `/usr/local/bin/omzero`; true when it was different.
+fn copy_binary() -> Result<bool> {
+    let current = env::current_exe().context("finding this executable")?;
+    let bytes = fs::read(&current).with_context(|| format!("reading {}", current.display()))?;
+    if fs::read(BIN).is_ok_and(|installed| installed == bytes) {
+        return Ok(false);
+    }
+    let partial = format!("{BIN}.new");
+    fs::write(&partial, &bytes).with_context(|| format!("writing {partial}"))?;
+    fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
+    fs::rename(&partial, BIN).with_context(|| format!("installing {BIN}"))?;
+    Ok(true)
+}
+
+fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
+    if fs::read_to_string(path).is_ok_and(|old| old == contents) {
+        return Ok(false);
+    }
+    fs::write(path, contents).with_context(|| format!("writing {}", path.display()))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    Ok(true)
+}
+
+pub(crate) fn unit(config_path: &Path) -> String {
+    format!(
+        "[Unit]\n\
+         Description=Omegastar Zero server\n\
+         Wants=network-online.target podman.socket\n\
+         After=network-online.target podman.socket\n\
+         \n\
+         [Service]\n\
+         EnvironmentFile=-{ETC}/env\n\
+         ExecStart={BIN} serve --config {}\n\
+         Restart=always\n\
+         RestartSec=2\n\
+         LimitNOFILE=65536\n\
+         \n\
+         [Install]\n\
+         WantedBy=multi-user.target\n",
+        config_path.display()
+    )
+}
+
+async fn wait_for_code(data_dir: &Path) -> Result<PairingCode> {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        match pairing::load(data_dir) {
+            Ok(code) => return Ok(code),
+            Err(error) if Instant::now() > deadline => {
+                return Err(error).context(
+                    "the server wrote no pairing code; see `journalctl -u omegastar-zero`, or `omzero status` if setup is complete",
+                );
+            }
+            Err(_) => sleep(Duration::from_millis(500)).await,
+        }
+    }
+}
+
+/// Prints the setup progress of the server on this machine until setup completes.
+async fn follow(data_dir: &Path) -> Result<()> {
+    let code = wait_for_code(data_dir).await?;
+    let base = format!("https://127.0.0.1:{}", code.p);
+    let client = pinned_client(&code.f)?;
+    println!();
+    println!("Pairing code: {}", code.encode());
+    println!("In a browser:  {}", code.install_url());
+    println!();
+    let mut printer = Printer::default();
+    loop {
+        match fetch_state(&client, &base, Some(&code.t)).await {
+            Ok(state) => {
+                for line in printer.lines(&state) {
+                    println!("{line}");
+                }
+                if state.done {
+                    return Ok(());
+                }
+            }
+            Err(ClientError::Status { status: 401, .. })
+                if health(&client, &base)
+                    .await
+                    .is_ok_and(|h| h.mode == "ready") =>
+            {
+                println!("Setup is complete.");
+                return Ok(());
+            }
+            Err(error) => {
+                if let Some(line) = printer.waiting(&format!("{error:#}")) {
+                    println!("{line}");
+                }
+            }
+        }
+        sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// Turns successive progress objects into lines: one per status change, and every 10 % of a running step.
+#[derive(Debug, Default)]
+pub(crate) struct Printer {
+    seen: HashMap<StepId, (Status, u8)>,
+    needs: Option<Need>,
+    error: Option<String>,
+}
+
+impl Printer {
+    pub(crate) fn lines(&mut self, state: &SetupState) -> Vec<String> {
+        self.error = None;
+        let mut lines = Vec::new();
+        for step in &state.steps {
+            let bucket = if step.status == Status::Running {
+                step.progress / 10
+            } else {
+                0
+            };
+            if step.status == Status::Pending
+                || self.seen.insert(step.id, (step.status, bucket)) == Some((step.status, bucket))
+            {
+                continue;
+            }
+            let word = match step.status {
+                Status::Pending => "pending",
+                Status::Running => "running",
+                Status::Done => "done",
+                Status::Failed => "failed",
+            };
+            let mut line = format!("[{word}] {}", step.label);
+            if step.status == Status::Running && step.progress > 0 {
+                line = format!("{line} {}%", step.progress);
+            }
+            if !step.detail.is_empty() {
+                line = format!("{line}: {}", step.detail);
+            }
+            lines.push(line);
+        }
+        if self.needs != state.needs {
+            self.needs = state.needs;
+            lines.extend(state.needs.map(waiting_for));
+        }
+        lines
+    }
+
+    /// A line for a failed request, once per distinct message.
+    pub(crate) fn waiting(&mut self, error: &str) -> Option<String> {
+        if self.error.as_deref() == Some(error) {
+            return None;
+        }
+        self.error = Some(error.to_owned());
+        Some(format!("Waiting for the server: {error}"))
+    }
+}
+
+fn waiting_for(need: Need) -> String {
+    let what = match need {
+        Need::Database => "the PostgreSQL connection string",
+        Need::Domain => "a domain, or the choice to skip it",
+        Need::Sso => "Google sign-in settings, or the choice to skip them",
+        Need::Admin => "the first admin account",
+    };
+    format!("Waiting for {what}: continue in the app with the pairing code above.")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use omz_setup::state::{SetupState, Status, Step, StepId};
+
+    use super::{Printer, check_platform, unit};
+
+    #[test]
+    fn only_ubuntu_24_04_on_x86_64_is_accepted() {
+        let ubuntu = "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nID=ubuntu\nVERSION_ID=\"24.04\"\n";
+        assert!(check_platform(ubuntu, "x86_64").is_ok());
+        let arm = check_platform(ubuntu, "aarch64").unwrap_err().to_string();
+        assert!(arm.contains("Ubuntu 24.04.5 LTS on aarch64"), "{arm}");
+        let old = ubuntu.replace("24.04", "22.04");
+        assert!(check_platform(&old, "x86_64").is_err());
+        let debian = "ID=debian\nVERSION_ID=\"24.04\"\n";
+        let message = check_platform(debian, "x86_64").unwrap_err().to_string();
+        assert!(message.contains("an unknown system on x86_64"), "{message}");
+    }
+
+    #[test]
+    fn the_unit_restarts_the_daemon_with_its_config() {
+        let text = unit(Path::new("/etc/omegastar-zero/server.toml"));
+        assert!(text.contains(
+            "ExecStart=/usr/local/bin/omzero serve --config /etc/omegastar-zero/server.toml\n"
+        ));
+        assert!(text.contains("Restart=always\n"));
+        assert!(text.contains("EnvironmentFile=-/etc/omegastar-zero/env\n"));
+        assert!(text.contains("WantedBy=multi-user.target\n"));
+    }
+
+    fn state(images: (Status, u8, &str), database: Status) -> SetupState {
+        let mut steps: Vec<Step> = [StepId::Images, StepId::Database].map(Step::new).to_vec();
+        steps[0].status = images.0;
+        steps[0].progress = images.1;
+        images.2.clone_into(&mut steps[0].detail);
+        steps[1].status = database;
+        SetupState::from_steps(steps)
+    }
+
+    #[test]
+    fn printer_reports_changes_once() {
+        let mut printer = Printer::default();
+        let first = printer.lines(&state(
+            (Status::Running, 3, "redis 1 of 40 MB"),
+            Status::Pending,
+        ));
+        assert_eq!(
+            first,
+            [
+                "[running] Download service images 3%: redis 1 of 40 MB",
+                "Waiting for the PostgreSQL connection string: continue in the app with the pairing code above."
+            ]
+        );
+        assert_eq!(
+            printer.lines(&state(
+                (Status::Running, 7, "redis 3 of 40 MB"),
+                Status::Pending
+            )),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            printer.lines(&state((Status::Running, 12, "zulip"), Status::Pending)),
+            ["[running] Download service images 12%: zulip"]
+        );
+        assert_eq!(
+            printer.lines(&state((Status::Done, 100, "6 images"), Status::Running)),
+            [
+                "[done] Download service images: 6 images",
+                "[running] Connect the database"
+            ]
+        );
+        assert_eq!(
+            printer.lines(&state((Status::Done, 100, "6 images"), Status::Failed)),
+            [
+                "[failed] Connect the database",
+                "Waiting for the PostgreSQL connection string: continue in the app with the pairing code above."
+            ]
+        );
+    }
+
+    #[test]
+    fn printer_repeats_no_error() {
+        let mut printer = Printer::default();
+        assert_eq!(
+            printer.waiting("refused").as_deref(),
+            Some("Waiting for the server: refused")
+        );
+        assert_eq!(printer.waiting("refused"), None);
+        assert!(printer.waiting("timeout").is_some());
+        printer.lines(&state((Status::Pending, 0, ""), Status::Pending));
+        assert!(printer.waiting("timeout").is_some());
+    }
+}

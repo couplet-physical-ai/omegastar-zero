@@ -85,7 +85,13 @@ pub(crate) fn complete(config: &mut Config, path: &Path) -> Result<(), SetupErro
         added.push((None, "setup_token", token));
     }
     let services: [(&str, &mut Service, &str, Option<&str>, usize); 3] = [
-        ("keycloak", &mut config.keycloak, KEYCLOAK_URL, Some(KEYCLOAK_ADMIN), 24),
+        (
+            "keycloak",
+            &mut config.keycloak,
+            KEYCLOAK_URL,
+            Some(KEYCLOAK_ADMIN),
+            24,
+        ),
         ("vault", &mut config.vault, VAULT_URL, None, 32),
         ("zulip", &mut config.zulip, ZULIP_URL, None, 0),
     ];
@@ -172,21 +178,33 @@ mod tests {
     use omz_core::config::Secret;
 
     use super::{
-        KEYCLOAK_URL, Secrets, VAULT_URL, ZULIP_URL, complete, init, save_database_url,
-        save_domain,
+        KEYCLOAK_URL, Secrets, VAULT_URL, ZULIP_URL, complete, init, save_database_url, save_domain,
     };
 
     #[test]
     fn complete_fills_and_saves_only_what_is_missing() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("server.toml");
-        fs::write(&path, "listen = \"0.0.0.0:7443\"\n[vault]\nadmin_password = \"mine\"\n").unwrap();
+        fs::write(
+            &path,
+            "listen = \"0.0.0.0:7443\"\n[vault]\nadmin_password = \"mine\"\n",
+        )
+        .unwrap();
         let mut config = Config::load(&path).unwrap();
         complete(&mut config, &path).unwrap();
 
         assert_eq!(config.keycloak.url.as_deref(), Some(KEYCLOAK_URL));
         assert_eq!(config.keycloak.admin_user.as_deref(), Some("admin"));
-        assert_eq!(config.keycloak.admin_password.as_ref().unwrap().expose().len(), 48);
+        assert_eq!(
+            config
+                .keycloak
+                .admin_password
+                .as_ref()
+                .unwrap()
+                .expose()
+                .len(),
+            48
+        );
         assert_eq!(config.vault.url.as_deref(), Some(VAULT_URL));
         assert_eq!(config.vault.admin_password, Some(Secret::new("mine")));
         assert_eq!(config.zulip.url.as_deref(), Some(ZULIP_URL));
@@ -196,7 +214,10 @@ mod tests {
 
         let reloaded = Config::load(&path).unwrap();
         assert_eq!(reloaded, config);
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
 
         let mut again = reloaded.clone();
         complete(&mut again, &path).unwrap();
@@ -227,7 +248,10 @@ mod tests {
         save_database_url(&path, "postgres://u:p@db/omz").unwrap();
         save_domain(&path, "work.example.com").unwrap();
         let config = Config::load(&path).unwrap();
-        assert_eq!(config.database_url, Some(Secret::new("postgres://u:p@db/omz")));
+        assert_eq!(
+            config.database_url,
+            Some(Secret::new("postgres://u:p@db/omz"))
+        );
         assert_eq!(config.domain.as_deref(), Some("work.example.com"));
         assert_eq!(config.keycloak.url.as_deref(), Some("http://kc"));
         fs::write(&path, "not = [toml").unwrap();

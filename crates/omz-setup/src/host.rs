@@ -74,7 +74,10 @@ fn merge(public: Option<IpAddr>, interfaces: Vec<IpAddr>) -> Vec<IpAddr> {
 #[cfg_attr(test, mutants::skip)]
 async fn lookup() -> Option<IpAddr> {
     let answer = fetch_public_ip().await;
-    let ip = answer.as_deref().ok().and_then(|text| text.trim().parse().ok());
+    let ip = answer
+        .as_deref()
+        .ok()
+        .and_then(|text| text.trim().parse().ok());
     info!(public_ip = ?ip, answer = ?answer, "looked up the public IP");
     ip
 }
@@ -87,7 +90,9 @@ async fn fetch_public_ip() -> Result<String, reqwest::Error> {
 
 #[cfg_attr(test, mutants::skip)]
 async fn interface_addresses() -> io::Result<String> {
-    let run = Command::new("ip").args(["-j", "-4", "addr", "show"]).output();
+    let run = Command::new("ip")
+        .args(["-j", "-4", "addr", "show"])
+        .output();
     let output = timeout(Duration::from_secs(5), run).await??;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -157,7 +162,10 @@ mod tests {
     #[test]
     fn public_comes_first_without_duplicates() {
         assert_eq!(
-            merge(Some(ip("203.0.113.7")), vec![ip("10.0.0.5"), ip("203.0.113.7")]),
+            merge(
+                Some(ip("203.0.113.7")),
+                vec![ip("10.0.0.5"), ip("203.0.113.7")]
+            ),
             [ip("203.0.113.7"), ip("10.0.0.5")]
         );
         assert_eq!(merge(None, vec![ip("10.0.0.5")]), [ip("10.0.0.5")]);

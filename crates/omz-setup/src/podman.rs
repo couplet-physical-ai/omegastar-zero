@@ -31,7 +31,10 @@ fn label(args: &[&str]) -> String {
 
 #[cfg_attr(test, mutants::skip)]
 async fn output(args: &[&str], limit: Duration) -> Result<Output, SetupError> {
-    let run = Command::new("podman").args(args).kill_on_drop(true).output();
+    let run = Command::new("podman")
+        .args(args)
+        .kill_on_drop(true)
+        .output();
     match timeout(limit, run).await {
         Ok(result) => result.map_err(|source| SetupError::Spawn {
             command: label(args),
@@ -79,9 +82,12 @@ pub(crate) async fn exists(kind: &str, name: &str) -> Result<bool, SetupError> {
 }
 
 pub(crate) async fn running(container: &str) -> bool {
-    run(&["inspect", "--format", "{{.State.Running}}", container], SHORT)
-        .await
-        .is_ok_and(|state| state == "true")
+    run(
+        &["inspect", "--format", "{{.State.Running}}", container],
+        SHORT,
+    )
+    .await
+    .is_ok_and(|state| state == "true")
 }
 
 pub(crate) async fn logs(container: &str) -> String {
@@ -185,10 +191,12 @@ pub(crate) async fn layer_sizes(reference: &str) -> HashMap<String, u64> {
     };
     match inspect(reference.to_owned()).await {
         Parsed::Layers(sizes) => sizes,
-        Parsed::Platform(digest) => match inspect(format!("{}@{digest}", repository(reference))).await {
-            Parsed::Layers(sizes) => sizes,
-            Parsed::Platform(_) | Parsed::Unknown => HashMap::new(),
-        },
+        Parsed::Platform(digest) => {
+            match inspect(format!("{}@{digest}", repository(reference))).await {
+                Parsed::Layers(sizes) => sizes,
+                Parsed::Platform(_) | Parsed::Unknown => HashMap::new(),
+            }
+        }
         Parsed::Unknown => HashMap::new(),
     }
 }
@@ -309,14 +317,18 @@ pub(crate) async fn pull_api(
 }
 
 pub(crate) async fn pull_cli(reference: &str) -> Result<(), SetupError> {
-    run(&["pull", "--quiet", reference], CLI_PULL).await.map(drop)
+    run(&["pull", "--quiet", reference], CLI_PULL)
+        .await
+        .map(drop)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
-    use super::{Parsed, PullEvent, PullProgress, label, layer_id, parse_manifest, repository, tail};
+    use super::{
+        Parsed, PullEvent, PullProgress, label, layer_id, parse_manifest, repository, tail,
+    };
 
     #[test]
     fn errors_name_only_the_subcommand() {
@@ -350,16 +362,31 @@ mod tests {
           {"digest":"sha256:arm","platform":{"architecture":"arm64","os":"linux"}},
           {"digest":"sha256:amd","platform":{"architecture":"amd64","os":"linux"}},
           {"digest":"sha256:unk","platform":{"architecture":"unknown","os":"unknown"}}]}"#;
-        assert_eq!(parse_manifest(json, "x86_64"), Parsed::Platform("sha256:amd".into()));
-        assert_eq!(parse_manifest(json, "aarch64"), Parsed::Platform("sha256:arm".into()));
+        assert_eq!(
+            parse_manifest(json, "x86_64"),
+            Parsed::Platform("sha256:amd".into())
+        );
+        assert_eq!(
+            parse_manifest(json, "aarch64"),
+            Parsed::Platform("sha256:arm".into())
+        );
         assert_eq!(parse_manifest(json, "riscv64"), Parsed::Unknown);
     }
 
     #[test]
     fn repository_drops_only_the_tag() {
-        assert_eq!(repository("docker.io/library/redis:alpine"), "docker.io/library/redis");
-        assert_eq!(repository("localhost:5000/omz/app"), "localhost:5000/omz/app");
-        assert_eq!(repository("quay.io/keycloak/keycloak"), "quay.io/keycloak/keycloak");
+        assert_eq!(
+            repository("docker.io/library/redis:alpine"),
+            "docker.io/library/redis"
+        );
+        assert_eq!(
+            repository("localhost:5000/omz/app"),
+            "localhost:5000/omz/app"
+        );
+        assert_eq!(
+            repository("quay.io/keycloak/keycloak"),
+            "quay.io/keycloak/keycloak"
+        );
     }
 
     fn event(line: &str) -> PullEvent {
@@ -373,7 +400,9 @@ mod tests {
             ("bbbbbbbbbbbb".to_owned(), 900),
         ]));
         assert_eq!(progress.total(), 1000);
-        progress.apply(&event(r#"{"status":"Pulling fs layer","progressDetail":{},"id":"aaaaaaaaaaaa"}"#));
+        progress.apply(&event(
+            r#"{"status":"Pulling fs layer","progressDetail":{},"id":"aaaaaaaaaaaa"}"#,
+        ));
         assert_eq!(progress.fetched(), 0);
         progress.apply(&event(
             r#"{"status":"Downloading","progressDetail":{"current":450,"total":900},"id":"bbbbbbbbbbbb"}"#,
@@ -383,11 +412,17 @@ mod tests {
             r#"{"status":"Downloading","progressDetail":{"current":300,"total":900},"id":"bbbbbbbbbbbb"}"#,
         ));
         assert_eq!(progress.fetched(), 450);
-        progress.apply(&event(r#"{"status":"Download complete","progressDetail":{},"id":"aaaaaaaaaaaa"}"#));
+        progress.apply(&event(
+            r#"{"status":"Download complete","progressDetail":{},"id":"aaaaaaaaaaaa"}"#,
+        ));
         assert_eq!(progress.fetched(), 550);
-        progress.apply(&event(r#"{"status":"Already exists","progressDetail":{},"id":"bbbbbbbbbbbb"}"#));
+        progress.apply(&event(
+            r#"{"status":"Already exists","progressDetail":{},"id":"bbbbbbbbbbbb"}"#,
+        ));
         assert_eq!(progress.fetched(), 1000);
-        progress.apply(&event(r#"{"status":"Download complete","progressDetail":{},"id":"cccccccccccc"}"#));
+        progress.apply(&event(
+            r#"{"status":"Download complete","progressDetail":{},"id":"cccccccccccc"}"#,
+        ));
         assert_eq!(progress.fetched(), 1000);
     }
 
