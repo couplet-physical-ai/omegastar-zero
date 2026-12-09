@@ -23,10 +23,15 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+axum-server.workspace = true
 mutants.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
 serde.workspace = true
 tempfile.workspace = true
+toml.workspace = true
 utoipa.workspace = true
+uuid.workspace = true
 tokio.workspace = true
 
 # The workspace lints, minus print_stdout and print_stderr: printing is this command's job.

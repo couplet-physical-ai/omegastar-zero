@@ -17,9 +17,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use client::{ApiError, Auth, Client, UsageError, request};
-use render::{Output, render};
 use omz_core::Config;
 use omz_core::config::DEFAULT_PATH;
+use render::{Output, render};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -126,7 +126,11 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let output = if cli.json { Output::Json } else { Output::Human };
+    let output = if cli.json {
+        Output::Json
+    } else {
+        Output::Human
+    };
     match cli.command {
         Command::Serve { config } => {
             let path = config;

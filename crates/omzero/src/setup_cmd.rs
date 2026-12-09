@@ -25,7 +25,7 @@ pub(crate) enum SetupCommand {
     },
     /// Give the server its PostgreSQL connection string
     Database { dsn: String },
-    /// Set the server's domain name, or keep using its address with --skip
+    /// Domain name for the server, or --skip to keep using its address
     Domain {
         #[arg(required_unless_present = "skip", conflicts_with = "skip")]
         domain: Option<String>,
@@ -81,7 +81,7 @@ pub(crate) async fn run(command: SetupCommand, output: Output) -> Result<()> {
                 (Some(client_id), Some(client_secret)) => {
                     json!({"client_id": client_id, "client_secret": client_secret})
                 }
-                (Some(_), None) => return Err(usage("--google-client-secret is required")),
+                (Some(_), None) => return Err(usage("--google-client-secret is required").into()),
                 (None, _) => Value::Null,
             };
             post("/api/setup/sso", json!({"google": google}), output).await
@@ -227,6 +227,8 @@ pub(crate) fn describe(state: &Value) -> String {
             get("label"),
             get("detail")
         )
+        .trim_end()
+        .to_owned()
     });
     [headline]
         .into_iter()
@@ -283,9 +285,9 @@ mod tests {
         assert_eq!(
             describe(&state),
             "Setup 50%, waiting for: database (omzero setup database …)\n \
-             ✓ Download images              100%  \n \
+             ✓ Download images              100%\n \
              … Database                      50%  migrating\n \
-             · Keycloak                       0%  "
+             · Keycloak                       0%"
         );
         assert_eq!(percent(&json!({"steps": []})), 0);
         assert_eq!(
@@ -295,6 +297,12 @@ mod tests {
         assert_eq!(
             describe(&json!({"steps": [], "done": true})),
             "Setup 0%, done"
+        );
+        assert_eq!(
+            describe(
+                &json!({"steps": [{"label": "Pull", "status": "failed", "progress": 5, "detail": "no space"}]})
+            ),
+            "Setup 5%\n ✗ Pull                           5%  no space"
         );
     }
 

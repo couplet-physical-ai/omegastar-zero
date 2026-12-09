@@ -82,7 +82,8 @@ pub(crate) fn data(text: &str) -> Result<Value> {
         Some(path) => fs::read_to_string(path).with_context(|| format!("reading {path}"))?,
         None => text.to_owned(),
     };
-    serde_json::from_str(&json).map_err(|error| usage(format!("--data is not JSON: {error}")))
+    Ok(serde_json::from_str(&json)
+        .map_err(|error| usage(format!("--data is not JSON: {error}")))?)
 }
 
 /// Builds the request for `op` from leftover words (path parameters in order), flags and `--data`.
@@ -111,7 +112,9 @@ pub(crate) fn build(
     if let Some(body) = body {
         args.insert(BODY.to_owned(), body);
     }
-    op.request(&args).map_err(|error| usage(error.to_string()))
+    Ok(op
+        .request(&args)
+        .map_err(|error| usage(error.to_string()))?)
 }
 
 fn typed(schema: &Value, text: &str) -> Value {
@@ -154,12 +157,11 @@ pub(crate) fn cache_file(dir: &Path, base_url: &str) -> PathBuf {
     dir.join(format!("openapi-{safe}.json"))
 }
 
+/// Written less than [`FRESH_FOR`] ago.
 fn fresh(path: &Path) -> bool {
     fs::metadata(path)
         .and_then(|m| m.modified())
-        .ok()
-        .and_then(|time| SystemTime::now().duration_since(time).ok())
-        .is_some_and(|age| age < FRESH_FOR)
+        .is_ok_and(|time| SystemTime::now().duration_since(time + FRESH_FOR).is_err())
 }
 
 async fn spec(client: &Client, refresh: Refresh) -> Result<Value> {
@@ -213,7 +215,8 @@ pub(crate) async fn run(args: &[String], default_output: Output) -> Result<()> {
             "unknown command `{}`. Commands:\n{}",
             parsed.words.join(" "),
             listing(&ops, first)
-        )));
+        ))
+        .into());
     };
     let body = parsed.data.as_deref().map(data).transpose()?;
     let request = build(
@@ -299,6 +302,11 @@ mod tests {
                 get("/api/v1/people?limit=5&include_inactive=true"),
             ),
             ("people list --search 5", get("/api/v1/people?search=5")),
+            (
+                "people list --search \"q\"",
+                get("/api/v1/people?search=%22q%22"),
+            ),
+            ("people list --limit \"q\"", get("/api/v1/people?limit=q")),
             ("x tickets get T-1", get("/api/v1/x/tickets/T-1")),
             (
                 "people photo-upload 7",

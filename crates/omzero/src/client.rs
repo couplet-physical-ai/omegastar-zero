@@ -33,11 +33,10 @@ pub(crate) struct UsageError {
     pub(crate) message: String,
 }
 
-pub(crate) fn usage(message: impl Into<String>) -> anyhow::Error {
+pub(crate) fn usage(message: impl Into<String>) -> UsageError {
     UsageError {
         message: message.into(),
     }
-    .into()
 }
 
 /// Which credential a request carries.
@@ -92,7 +91,7 @@ impl Client {
     /// Sends `request` and returns the JSON answer; `null` for an empty one.
     pub(crate) async fn send(&self, request: &ApiRequest, auth: Auth) -> Result<Value> {
         let method = Method::from_bytes(request.method.as_bytes())
-            .map_err(|_bad| usage(format!("unknown HTTP method {}", request.method)))?;
+            .map_err(|error| usage(format!("{error}: {}", request.method)))?;
         let url = format!("{}{}", self.base, request.uri);
         let mut builder = self
             .http

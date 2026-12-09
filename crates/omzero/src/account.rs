@@ -117,7 +117,7 @@ pub(crate) fn profile(command: ProfileCommand) -> Result<()> {
         }
         ProfileCommand::Use { name } => {
             if !profiles.profiles.contains_key(&name) {
-                return Err(usage(format!("no profile named {name}")));
+                return Err(usage(format!("no profile named {name}")).into());
             }
             profiles.current = Some(name);
             profiles.save()?;
@@ -141,7 +141,7 @@ pub(crate) fn profile(command: ProfileCommand) -> Result<()> {
         }
         ProfileCommand::Remove { name } => {
             if profiles.profiles.remove(&name).is_none() {
-                return Err(usage(format!("no profile named {name}")));
+                return Err(usage(format!("no profile named {name}")).into());
             }
             if profiles.current.as_deref() == Some(name.as_str()) {
                 profiles.current = None;

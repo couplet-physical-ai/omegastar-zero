@@ -59,6 +59,8 @@ fn fields<'a>(entries: impl Iterator<Item = (&'a String, &'a Value)>) -> String 
             Value::Object(_) | Value::Array(_) => format!("{key:width$}  {value}"),
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
                 format!("{key:width$}  {}", cell(value))
+                    .trim_end()
+                    .to_owned()
             }
         })
         .collect::<Vec<_>>()
@@ -139,6 +141,10 @@ mod tests {
                 "id         7\nlong_name  multi line\ntags       [\"a\"]".to_owned(),
             ),
             (json!({"n": long}), format!("n  {}…", "x".repeat(47))),
+            (
+                json!({"n": "y".repeat(48)}),
+                format!("n  {}", "y".repeat(48)),
+            ),
             (json!("plain"), "plain".to_owned()),
             (json!(true), "true".to_owned()),
             (json!(null), String::new()),
