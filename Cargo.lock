@@ -3304,6 +3304,7 @@ dependencies = [
  "omz-chat",
  "omz-core",
  "omz-identity",
+ "omz-people",
  "omz-vault",
  "percent-encoding",
  "rcgen 0.14.12",

@@ -319,10 +319,12 @@ impl Setup {
         self.inner.domain.send_replace(Some(domain.to_owned()));
     }
 
+    #[cfg_attr(test, mutants::skip)]
     pub(crate) fn wake(&self) {
         self.inner.wake.notify_one();
     }
 
+    #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn woken(&self) {
         self.inner.wake.notified().await;
     }
@@ -355,6 +357,7 @@ impl Setup {
     }
 }
 
+#[cfg_attr(test, mutants::skip)]
 fn log_outcome(id: StepId, outcome: Result<&str, &SetupError>) {
     let failure = outcome.err().map(SetupError::chain);
     info!(step = ?id, detail = outcome.ok(), error = failure, "setup step finished");

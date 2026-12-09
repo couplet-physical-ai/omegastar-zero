@@ -12,10 +12,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use omz_core::Config;
-use omz_setup::client::{ClientError, fetch_state, health, pinned_client};
+use omz_setup::client::{fetch_state, health, pinned_client};
 use omz_setup::pairing::{self, PairingCode};
 use omz_setup::serverfile;
 use omz_setup::state::{Need, SetupState, Status, StepId};
+use omz_setup::tls::fingerprint;
 use tokio::time::{Instant, sleep};
 
 const BIN: &str = "/usr/local/bin/omzero";
@@ -51,7 +52,7 @@ pub(crate) async fn run(args: Args) -> Result<()> {
         install(&args, &config_path)?;
     }
     let config = Config::load(&config_path).context("reading the server config")?;
-    follow(&config.data_dir).await
+    follow(&config).await
 }
 
 fn require_root() -> Result<()> {
@@ -169,8 +170,16 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
     step("Starting the omegastar-zero service");
     sh("systemctl", &["daemon-reload"], 120)?;
     sh("systemctl", &["enable", UNIT], 120)?;
-    let action = if changed { "restart" } else { "start" };
-    sh("systemctl", &[action, UNIT], 120)
+    if !changed {
+        return sh("systemctl", &["start", UNIT], 120);
+    }
+    let stale = pairing::path(&Config::load(config_path)?.data_dir);
+    if let Err(error) = fs::remove_file(&stale)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(error).with_context(|| format!("removing {}", stale.display()));
+    }
+    sh("systemctl", &["restart", UNIT], 120)
 }
 
 /// Copies the running executable to `/usr/local/bin/omzero`; true when it was different.
@@ -216,14 +225,30 @@ pub(crate) fn unit(config_path: &Path) -> String {
     )
 }
 
-async fn wait_for_code(data_dir: &Path) -> Result<PairingCode> {
-    let deadline = Instant::now() + Duration::from_secs(90);
+/// Whether the server on this machine answers in ready mode, judged by its own certificate.
+async fn is_ready(config: &Config) -> bool {
+    let base = format!("https://127.0.0.1:{}", config.listen.port());
+    let Ok(pinned) = fingerprint(config) else {
+        return false;
+    };
+    let Ok(client) = pinned_client(&pinned) else {
+        return false;
+    };
+    health(&client, &base)
+        .await
+        .is_ok_and(|health| health.mode == "ready")
+}
+
+/// The pairing code once the server wrote it; `None` when setup is already complete.
+async fn wait_for_code(config: &Config) -> Result<Option<PairingCode>> {
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
-        match pairing::load(data_dir) {
-            Ok(code) => return Ok(code),
+        match pairing::load(&config.data_dir) {
+            Ok(code) => return Ok(Some(code)),
+            Err(_) if is_ready(config).await => return Ok(None),
             Err(error) if Instant::now() > deadline => {
                 return Err(error).context(
-                    "the server wrote no pairing code; see `journalctl -u omegastar-zero`, or `omzero status` if setup is complete",
+                    "the server wrote no pairing code; see `journalctl -u omegastar-zero`",
                 );
             }
             Err(_) => sleep(Duration::from_millis(500)).await,
@@ -232,8 +257,11 @@ async fn wait_for_code(data_dir: &Path) -> Result<PairingCode> {
 }
 
 /// Prints the setup progress of the server on this machine until setup completes.
-async fn follow(data_dir: &Path) -> Result<()> {
-    let code = wait_for_code(data_dir).await?;
+async fn follow(config: &Config) -> Result<()> {
+    let Some(code) = wait_for_code(config).await? else {
+        println!("Setup is complete. Sign in with the app.");
+        return Ok(());
+    };
     let base = format!("https://127.0.0.1:{}", code.p);
     let client = pinned_client(&code.f)?;
     println!();
@@ -242,22 +270,15 @@ async fn follow(data_dir: &Path) -> Result<()> {
     println!();
     let mut printer = Printer::default();
     loop {
-        match fetch_state(&client, &base, Some(&code.t)).await {
+        match fetch_state(&client, &base, None).await {
             Ok(state) => {
                 for line in printer.lines(&state) {
                     println!("{line}");
                 }
                 if state.done {
+                    println!("Setup is complete. Sign in with the app.");
                     return Ok(());
                 }
-            }
-            Err(ClientError::Status { status: 401, .. })
-                if health(&client, &base)
-                    .await
-                    .is_ok_and(|h| h.mode == "ready") =>
-            {
-                println!("Setup is complete.");
-                return Ok(());
             }
             Err(error) => {
                 if let Some(line) = printer.waiting(&format!("{error:#}")) {

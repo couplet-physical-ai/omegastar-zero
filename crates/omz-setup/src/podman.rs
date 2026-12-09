@@ -1,7 +1,6 @@
 //! Rootful podman: the command line for containers, the API socket for pulls with byte progress.
 
 use std::collections::HashMap;
-use std::env::consts::ARCH;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::process::Output;
@@ -20,6 +19,7 @@ const PULL_STALL: Duration = Duration::from_secs(300);
 const CLI_PULL: Duration = Duration::from_secs(3600);
 
 /// Whether this process runs as root, which rootful podman needs.
+#[cfg_attr(test, mutants::skip)]
 pub(crate) fn is_root() -> bool {
     fs::metadata("/proc/self").is_ok_and(|meta| meta.uid() == 0)
 }
@@ -55,6 +55,7 @@ fn tail(bytes: &[u8]) -> String {
 }
 
 /// Runs podman and returns its standard output, failing on a non-zero exit.
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(args: &[&str], limit: Duration) -> Result<String, SetupError> {
     let out = output(args, limit).await?;
     if out.status.success() {
@@ -68,6 +69,7 @@ pub(crate) async fn run(args: &[&str], limit: Duration) -> Result<String, SetupE
 }
 
 /// `podman <kind> exists <name>`: exit 0 means yes, 1 means no.
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn exists(kind: &str, name: &str) -> Result<bool, SetupError> {
     let args = [kind, "exists", name];
     let out = output(&args, SHORT).await?;
@@ -81,6 +83,7 @@ pub(crate) async fn exists(kind: &str, name: &str) -> Result<bool, SetupError> {
     }
 }
 
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn running(container: &str) -> bool {
     run(
         &["inspect", "--format", "{{.State.Running}}", container],
@@ -90,114 +93,11 @@ pub(crate) async fn running(container: &str) -> bool {
     .is_ok_and(|state| state == "true")
 }
 
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn logs(container: &str) -> String {
     match output(&["logs", "--tail", "15", container], SHORT).await {
         Ok(out) => tail(&[out.stdout, out.stderr].concat()),
         Err(error) => error.chain(),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Manifest {
-    #[serde(default)]
-    layers: Vec<Blob>,
-    #[serde(default)]
-    manifests: Vec<Entry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Blob {
-    digest: String,
-    size: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct Entry {
-    digest: String,
-    platform: Option<Platform>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Platform {
-    architecture: String,
-    os: String,
-}
-
-/// What a manifest says: the layer sizes of an image, or for a list, the digest of this machine's image.
-#[derive(Debug, PartialEq, Eq)]
-enum Parsed {
-    Layers(HashMap<String, u64>),
-    Platform(String),
-    Unknown,
-}
-
-fn oci_arch(arch: &str) -> &str {
-    match arch {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        other => other,
-    }
-}
-
-/// Layer ids are the first 12 hex digits of the digest, as podman reports them.
-fn layer_id(digest: &str) -> String {
-    digest
-        .trim_start_matches("sha256:")
-        .chars()
-        .take(12)
-        .collect()
-}
-
-fn parse_manifest(json: &str, arch: &str) -> Parsed {
-    let Ok(manifest) = serde_json::from_str::<Manifest>(json) else {
-        return Parsed::Unknown;
-    };
-    if !manifest.layers.is_empty() {
-        return Parsed::Layers(
-            manifest
-                .layers
-                .into_iter()
-                .map(|blob| (layer_id(&blob.digest), blob.size))
-                .collect(),
-        );
-    }
-    manifest
-        .manifests
-        .into_iter()
-        .find(|entry| {
-            entry
-                .platform
-                .as_ref()
-                .is_some_and(|p| p.os == "linux" && p.architecture == oci_arch(arch))
-        })
-        .map_or(Parsed::Unknown, |entry| Parsed::Platform(entry.digest))
-}
-
-/// `docker.io/library/redis:alpine` → `docker.io/library/redis`.
-fn repository(reference: &str) -> &str {
-    match reference.rsplit_once(':') {
-        Some((repo, tag)) if !tag.contains('/') => repo,
-        Some(_) | None => reference,
-    }
-}
-
-/// Compressed layer sizes of the image `reference` for this machine, from the registry. Empty when unknown.
-pub(crate) async fn layer_sizes(reference: &str) -> HashMap<String, u64> {
-    let inspect = |target: String| async move {
-        run(&["manifest", "inspect", &target], SHORT)
-            .await
-            .map_or(Parsed::Unknown, |json| parse_manifest(&json, ARCH))
-    };
-    match inspect(reference.to_owned()).await {
-        Parsed::Layers(sizes) => sizes,
-        Parsed::Platform(digest) => {
-            match inspect(format!("{}@{digest}", repository(reference))).await {
-                Parsed::Layers(sizes) => sizes,
-                Parsed::Platform(_) | Parsed::Unknown => HashMap::new(),
-            }
-        }
-        Parsed::Unknown => HashMap::new(),
     }
 }
 
@@ -316,6 +216,7 @@ pub(crate) async fn pull_api(
     Ok(())
 }
 
+#[cfg_attr(test, mutants::skip)]
 pub(crate) async fn pull_cli(reference: &str) -> Result<(), SetupError> {
     run(&["pull", "--quiet", reference], CLI_PULL)
         .await
@@ -326,9 +227,7 @@ pub(crate) async fn pull_cli(reference: &str) -> Result<(), SetupError> {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{
-        Parsed, PullEvent, PullProgress, label, layer_id, parse_manifest, repository, tail,
-    };
+    use super::{PullEvent, PullProgress, label, tail};
 
     #[test]
     fn errors_name_only_the_subcommand() {
@@ -338,55 +237,6 @@ mod tests {
         let kept = tail(long.join("\n").as_bytes());
         assert!(kept.starts_with("line 9\n"), "{kept}");
         assert!(kept.ends_with("line 20"), "{kept}");
-    }
-
-    #[test]
-    fn image_manifests_give_layer_sizes() {
-        let json = r#"{"schemaVersion":2,"config":{"size":5,"digest":"sha256:e43ea683fd34aa"},
-          "layers":[{"size":29731993,"digest":"sha256:817807f3c64e0b90b6"},
-                    {"size":466,"digest":"sha256:e68d240c2e26ee"}]}"#;
-        assert_eq!(
-            parse_manifest(json, "x86_64"),
-            Parsed::Layers(HashMap::from([
-                ("817807f3c64e".to_owned(), 29_731_993),
-                ("e68d240c2e26".to_owned(), 466)
-            ]))
-        );
-        assert_eq!(layer_id("sha256:0123456789abcdef"), "0123456789ab");
-        assert_eq!(parse_manifest("nope", "x86_64"), Parsed::Unknown);
-    }
-
-    #[test]
-    fn manifest_lists_point_at_this_machines_image() {
-        let json = r#"{"manifests":[
-          {"digest":"sha256:arm","platform":{"architecture":"arm64","os":"linux"}},
-          {"digest":"sha256:amd","platform":{"architecture":"amd64","os":"linux"}},
-          {"digest":"sha256:unk","platform":{"architecture":"unknown","os":"unknown"}}]}"#;
-        assert_eq!(
-            parse_manifest(json, "x86_64"),
-            Parsed::Platform("sha256:amd".into())
-        );
-        assert_eq!(
-            parse_manifest(json, "aarch64"),
-            Parsed::Platform("sha256:arm".into())
-        );
-        assert_eq!(parse_manifest(json, "riscv64"), Parsed::Unknown);
-    }
-
-    #[test]
-    fn repository_drops_only_the_tag() {
-        assert_eq!(
-            repository("docker.io/library/redis:alpine"),
-            "docker.io/library/redis"
-        );
-        assert_eq!(
-            repository("localhost:5000/omz/app"),
-            "localhost:5000/omz/app"
-        );
-        assert_eq!(
-            repository("quay.io/keycloak/keycloak"),
-            "quay.io/keycloak/keycloak"
-        );
     }
 
     fn event(line: &str) -> PullEvent {

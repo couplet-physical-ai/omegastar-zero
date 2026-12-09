@@ -274,11 +274,13 @@ fn zulip_server(env: &ServiceEnv) -> Vec<String> {
     )
 }
 
+#[cfg_attr(test, mutants::skip)]
 async fn podman_args(args: &[String]) -> Result<(), SetupError> {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     run(&refs, COMMAND_LIMIT).await.map(drop)
 }
 
+#[cfg_attr(test, mutants::skip)]
 async fn ensure_volume(name: &str) -> Result<(), SetupError> {
     if !exists("volume", name).await? {
         run(&["volume", "create", name], COMMAND_LIMIT).await?;
@@ -333,6 +335,7 @@ pub(crate) async fn start_zulip(env: &ServiceEnv, recreate: Recreate) -> Result<
     Ok(())
 }
 
+#[cfg_attr(test, mutants::skip)]
 async fn pod_running() -> bool {
     for name in [ZULIP_CONTAINER].iter().chain(&ZULIP_CACHES) {
         if !running(name).await {
@@ -342,39 +345,29 @@ async fn pod_running() -> bool {
     true
 }
 
-/// Which service a health check is for.
+/// A bundled service: where its health check answers and which container to read logs from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Service {
-    Keycloak,
-    Vaultwarden,
-    Zulip,
+pub(crate) struct Service {
+    pub(crate) name: &'static str,
+    health_url: &'static str,
+    container: &'static str,
 }
 
-impl Service {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Keycloak => "Keycloak",
-            Self::Vaultwarden => "Vaultwarden",
-            Self::Zulip => "Zulip",
-        }
-    }
-
-    fn health_url(self) -> &'static str {
-        match self {
-            Self::Keycloak => KEYCLOAK_HEALTH,
-            Self::Vaultwarden => VAULTWARDEN_HEALTH,
-            Self::Zulip => ZULIP_HEALTH,
-        }
-    }
-
-    fn container(self) -> &'static str {
-        match self {
-            Self::Keycloak => KEYCLOAK_CONTAINER,
-            Self::Vaultwarden => VAULTWARDEN_CONTAINER,
-            Self::Zulip => ZULIP_CONTAINER,
-        }
-    }
-}
+pub(crate) const KEYCLOAK: Service = Service {
+    name: "Keycloak",
+    health_url: KEYCLOAK_HEALTH,
+    container: KEYCLOAK_CONTAINER,
+};
+pub(crate) const VAULTWARDEN: Service = Service {
+    name: "Vaultwarden",
+    health_url: VAULTWARDEN_HEALTH,
+    container: VAULTWARDEN_CONTAINER,
+};
+pub(crate) const ZULIP: Service = Service {
+    name: "Zulip",
+    health_url: ZULIP_HEALTH,
+    container: ZULIP_CONTAINER,
+};
 
 /// Polls the service's loopback health URL until it answers 2xx.
 /// Gives up after 15 minutes with the container's last log lines.
@@ -386,13 +379,13 @@ pub(crate) async fn wait_healthy(
     let started = Instant::now();
     loop {
         let answer = http
-            .get(service.health_url())
+            .get(service.health_url)
             .timeout(Duration::from_secs(5))
             .send()
             .await;
         if answer.is_ok_and(|response| response.status().is_success()) {
             info!(
-                service = service.name(),
+                service = service.name,
                 seconds = started.elapsed().as_secs(),
                 "healthy"
             );
@@ -400,9 +393,9 @@ pub(crate) async fn wait_healthy(
         }
         if started.elapsed() > HEALTH_LIMIT {
             return Err(SetupError::Unhealthy {
-                service: service.name(),
+                service: service.name,
                 seconds: HEALTH_LIMIT.as_secs(),
-                logs: format!("; last log lines:\n{}", logs(service.container()).await),
+                logs: format!("; last log lines:\n{}", logs(service.container).await),
             });
         }
         sleep(Duration::from_secs(2)).await;

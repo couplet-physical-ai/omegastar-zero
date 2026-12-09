@@ -11,6 +11,7 @@ mod machine;
 pub mod pairing;
 mod peers;
 mod podman;
+mod registry;
 pub mod serverfile;
 pub mod services;
 pub mod state;

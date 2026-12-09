@@ -300,7 +300,8 @@ async fn create_admin(setup: &Setup, input: &AdminInput) -> Result<AdminCreated,
         input.name.trim(),
         &input.email.trim().to_ascii_lowercase(),
         &input.password,
-    )?;
+    )
+    .await?;
     setup.complete().await?;
     Ok(AdminCreated {
         api_key: keys.api_key,

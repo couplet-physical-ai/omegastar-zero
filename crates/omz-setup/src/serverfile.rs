@@ -38,9 +38,6 @@ fn set(table: &mut Table, section: Option<&str>, key: &str, value: Value) {
             let entry = table
                 .entry(name)
                 .or_insert_with(|| Value::Table(Table::new()));
-            if !entry.is_table() {
-                *entry = Value::Table(Table::new());
-            }
             let Some(inner) = entry.as_table_mut() else {
                 return;
             };

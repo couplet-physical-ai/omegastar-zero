@@ -7,10 +7,12 @@ use omz_core::{Error, settings};
 use tracing::info;
 
 use crate::machine::{Setup, Start};
-use crate::podman::{PullProgress, exists, is_root, layer_sizes, pull_api, pull_cli};
+use crate::podman::{PullProgress, exists, is_root, pull_api, pull_cli};
+use crate::registry::layer_sizes;
 use crate::serverfile::save_domain;
 use crate::services::{
-    IMAGES, Recreate, Service, start_keycloak, start_vaultwarden, start_zulip, wait_healthy,
+    IMAGES, KEYCLOAK, Recreate, Service, VAULTWARDEN, ZULIP, start_keycloak, start_vaultwarden,
+    start_zulip, wait_healthy,
 };
 use crate::state::{Status, StepId};
 use crate::{SetupError, peers};
@@ -172,27 +174,32 @@ async fn pull(
 }
 
 #[cfg_attr(test, mutants::skip)]
-async fn start(setup: &Setup, service: Service, recreate: Recreate) -> Result<(), SetupError> {
+async fn start(
+    setup: &Setup,
+    step: StepId,
+    service: Service,
+    recreate: Recreate,
+) -> Result<(), SetupError> {
     let env = setup.service_env()?;
-    match service {
-        Service::Keycloak => start_keycloak(&env, recreate).await?,
-        Service::Vaultwarden => start_vaultwarden(&env, recreate).await?,
-        Service::Zulip => start_zulip(&env, recreate).await?,
+    match step {
+        StepId::Keycloak => start_keycloak(&env, recreate).await?,
+        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await?,
+        StepId::Zulip => start_zulip(&env, recreate).await?,
+        StepId::Images
+        | StepId::Database
+        | StepId::Identity
+        | StepId::Passwords
+        | StepId::Chat
+        | StepId::Domain
+        | StepId::Sso
+        | StepId::Admin => return Ok(()),
     }
-    setup.progress(service_step(service), 50, "waiting for the health check");
+    setup.progress(step, 50, "waiting for the health check");
     wait_healthy(setup.app().http(), service).await?;
-    if service == Service::Zulip {
+    if step == StepId::Zulip {
         zulip_started(setup, &env.public.host).await?;
     }
     Ok(())
-}
-
-fn service_step(service: Service) -> StepId {
-    match service {
-        Service::Keycloak => StepId::Keycloak,
-        Service::Vaultwarden => StepId::Vaultwarden,
-        Service::Zulip => StepId::Zulip,
-    }
 }
 
 /// Zulip's first migration sets the role's default `search_path`; undo it so the role's other users keep theirs.
@@ -209,19 +216,25 @@ async fn zulip_started(setup: &Setup, external_host: &str) -> Result<(), SetupEr
 
 #[cfg_attr(test, mutants::skip)]
 async fn keycloak(setup: Setup) -> Result<String, SetupError> {
-    start(&setup, Service::Keycloak, Recreate::IfStopped).await?;
+    start(&setup, StepId::Keycloak, KEYCLOAK, Recreate::IfStopped).await?;
     Ok("healthy on 127.0.0.1:8180".to_owned())
 }
 
 #[cfg_attr(test, mutants::skip)]
 async fn vaultwarden(setup: Setup) -> Result<String, SetupError> {
-    start(&setup, Service::Vaultwarden, Recreate::IfStopped).await?;
+    start(
+        &setup,
+        StepId::Vaultwarden,
+        VAULTWARDEN,
+        Recreate::IfStopped,
+    )
+    .await?;
     Ok("healthy on 127.0.0.1:8280".to_owned())
 }
 
 #[cfg_attr(test, mutants::skip)]
 async fn zulip(setup: Setup) -> Result<String, SetupError> {
-    start(&setup, Service::Zulip, Recreate::IfStopped).await?;
+    start(&setup, StepId::Zulip, ZULIP, Recreate::IfStopped).await?;
     Ok("healthy on 127.0.0.1:8380".to_owned())
 }
 
@@ -258,9 +271,9 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
     let url = setup.public().base_url;
     peers::set_public_url(setup.app(), &url).await?;
     setup.progress(StepId::Domain, 30, "restarting Vaultwarden");
-    start(&setup, Service::Vaultwarden, Recreate::Always).await?;
+    start(&setup, StepId::Vaultwarden, VAULTWARDEN, Recreate::Always).await?;
     setup.progress(StepId::Domain, 60, "restarting Zulip");
-    start(&setup, Service::Zulip, Recreate::Always).await?;
+    start(&setup, StepId::Zulip, ZULIP, Recreate::Always).await?;
     Ok(format!("{url}; certificate requested from Let's Encrypt"))
 }
 

@@ -4,6 +4,7 @@ use std::io;
 use std::net::IpAddr;
 use std::time::Duration;
 
+use omz_core::crypto::install_crypto_provider;
 use serde::Deserialize;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -84,6 +85,7 @@ async fn lookup() -> Option<IpAddr> {
 
 #[cfg_attr(test, mutants::skip)]
 async fn fetch_public_ip() -> Result<String, reqwest::Error> {
+    install_crypto_provider();
     let client = reqwest::Client::builder().timeout(LOOKUP_TIMEOUT).build()?;
     client.get(LOOKUP_URL).send().await?.text().await
 }

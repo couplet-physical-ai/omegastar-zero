@@ -16,6 +16,7 @@ hex.workspace = true
 omz-chat.workspace = true
 omz-core.workspace = true
 omz-identity.workspace = true
+omz-people.workspace = true
 omz-vault.workspace = true
 percent-encoding.workspace = true
 rcgen.workspace = true
