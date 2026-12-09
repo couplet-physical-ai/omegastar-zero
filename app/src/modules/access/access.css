@@ -1,0 +1,488 @@
+.access-page {
+  width: 100%;
+}
+
+.access-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-4);
+  color: var(--text-2);
+}
+
+.access-page-loading {
+  min-height: 180px;
+}
+
+.access-load-error {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 100px;
+  color: var(--text-2);
+}
+
+.access-panel {
+  padding-top: var(--s-5);
+}
+
+.access-roles-layout,
+.access-people-layout,
+.access-groups-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.82fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: var(--s-6);
+}
+
+.access-list-panel,
+.access-detail-panel {
+  min-width: 0;
+}
+
+.access-list-panel {
+  padding-right: var(--s-5);
+  border-right: var(--hair) solid var(--hairline);
+}
+
+.access-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.access-section-head,
+.access-subsection-head,
+.access-bulk__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.access-section-head {
+  min-height: 36px;
+  margin-bottom: var(--s-4);
+}
+
+.access-section-head h2,
+.access-subsection-head h3,
+.access-bulk__head h3 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.access-section-head p,
+.access-subsection-head p,
+.access-bulk__head p {
+  margin: var(--s-1) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.access-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.access-role-list,
+.access-group-tree,
+.access-member-list,
+.access-member-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-role-list > li {
+  border-bottom: var(--hair) solid var(--hairline);
+}
+
+.access-role-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s-3);
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.access-role-item:hover {
+  background: var(--hover);
+}
+
+.access-role-item[aria-current="true"] {
+  background: var(--active);
+}
+
+.access-role-item__name {
+  font-weight: var(--fw-medium);
+}
+
+.access-role-item__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.access-role-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.access-matrix-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.access-matrix,
+.access-permission-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs);
+}
+
+.access-matrix th,
+.access-matrix td,
+.access-permission-list th,
+.access-permission-list td {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: var(--hair) solid var(--hairline);
+  text-align: left;
+}
+
+.access-matrix thead th,
+.access-permission-list thead th {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+
+.access-matrix tbody th,
+.access-permission-list tbody th {
+  font-weight: var(--fw-medium);
+}
+
+.access-matrix td {
+  width: 78px;
+  text-align: center;
+}
+
+.access-matrix-check {
+  justify-content: center;
+}
+
+.access-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+.access-inline-error,
+.access-muted,
+.access-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.access-bulk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+  padding: var(--s-3) 0;
+  border-top: var(--hair) solid var(--hairline);
+  border-bottom: var(--hair) solid var(--hairline);
+}
+
+.access-bulk__head {
+  align-items: center;
+}
+
+.access-role-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3) var(--s-5);
+}
+
+.access-role-options--inline {
+  gap: var(--s-2) var(--s-4);
+}
+
+.access-people-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.access-people-tools .ui-search,
+.access-member-search .ui-search {
+  width: min(320px, 100%);
+}
+
+.access-person-select {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.access-person-select > span,
+.access-member-list small,
+.access-member-results small {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.access-person-select[aria-pressed="true"] strong {
+  color: var(--accent);
+}
+
+.access-person-roles,
+.access-effective,
+.access-group-members {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.access-effective {
+  padding-top: var(--s-4);
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.access-subsection-head {
+  align-items: center;
+}
+
+.access-effective .access-permission-list th:first-child {
+  width: 30%;
+}
+
+.access-permission-list td:last-child {
+  overflow-wrap: anywhere;
+}
+
+.access-group-path {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.access-group-tree > li + li {
+  margin-top: var(--s-1);
+}
+
+.access-group-tree ul {
+  margin: var(--s-1) 0 var(--s-2) var(--s-4);
+  padding: 0 0 0 var(--s-3);
+  list-style: none;
+}
+
+.access-group-branch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.access-group-item {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 40px;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.access-group-item:hover {
+  background: var(--hover);
+}
+
+.access-group-item[aria-current="true"] {
+  background: var(--active);
+  font-weight: var(--fw-medium);
+}
+
+.access-group-caret {
+  width: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.access-member-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 36px;
+}
+
+.access-member-results {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + var(--s-1));
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: 240px;
+  padding: var(--s-1);
+  overflow-y: auto;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.access-member-results li,
+.access-member-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 44px;
+  padding: var(--s-2);
+}
+
+.access-member-results li + li,
+.access-member-list li + li {
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.access-member-results li > span,
+.access-member-list__person {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.access-member-results li > span strong,
+.access-member-list__person strong {
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-medium);
+}
+
+.access-member-list li > .ui-status {
+  flex: none;
+}
+
+.access-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100px;
+  color: var(--muted);
+}
+
+.access-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 980px) {
+  .access-roles-layout,
+  .access-people-layout,
+  .access-groups-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-5);
+  }
+
+  .access-list-panel {
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .access-section-head,
+  .access-subsection-head {
+    align-items: flex-start;
+  }
+
+  .access-section-head > .ui-btn {
+    flex: none;
+  }
+
+  .access-panel {
+    padding-top: var(--s-4);
+  }
+
+  .access-people-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .access-people-tools .ui-search,
+  .access-member-search .ui-search {
+    width: 100%;
+  }
+
+  .access-matrix th,
+  .access-matrix td,
+  .access-permission-list th,
+  .access-permission-list td {
+    padding: var(--s-2);
+  }
+
+  .access-matrix td {
+    width: 54px;
+  }
+
+  .access-member-list li {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .access-member-list li > .access-member-list__person {
+    flex-basis: calc(100% - 120px);
+  }
+
+  .access-member-list li > .ui-status {
+    align-self: center;
+  }
+
+  .access-member-list li > .ui-btn {
+    margin-left: auto;
+  }
+}
