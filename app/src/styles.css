@@ -682,7 +682,7 @@ a.sidebar__space-title:hover {
   }
 
   .sidebar__link {
-    flex: none;
+    flex: 1 0 64px;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
