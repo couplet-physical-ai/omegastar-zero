@@ -64,21 +64,43 @@ async function tick(scope: Locator | Page, label: string): Promise<void> {
 test("setup wizard, when the server is in setup mode", async ({ page, request }) => {
   const health = await (await request.get("/healthz")).json();
   test.skip(health.mode !== "setup", "the server is already set up");
+  test.setTimeout(2_400_000);
   await page.goto("/");
   await page.getByLabel("Pairing code").fill(env("OMZ_E2E_PAIRING_CODE"));
   await shot(page, "setup-pair");
   await page.getByRole("button", { name: "Connect" }).click();
-  await page.getByLabel("Connection string").fill(env("OMZ_E2E_DSN"));
-  await page.getByRole("button", { name: "Connect" }).click();
-  await expect(page.getByLabel("Domain")).toBeVisible({ timeout: 1_800_000 });
-  await page.getByRole("button", { name: /Skip/ }).click();
-  await page.getByRole("button", { name: "Later" }).click();
-  await expect(page.getByText("Create the first admin")).toBeVisible();
-  await page.getByLabel("Name").fill(ADMIN.name);
-  await page.getByLabel("Email").fill(ADMIN.email);
-  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
-  await page.getByRole("button", { name: /Create/ }).click();
-  await expect(page.getByText("Your workspace is ready")).toBeVisible({ timeout: 120_000 });
+  // The wizard opens at whatever the server waits for, so a half-finished setup can be completed too.
+  const heading = (name: string) => page.getByRole("heading", { name });
+  const screens = {
+    database: heading("Connect PostgreSQL"),
+    domain: heading("Give the server a domain"),
+    sso: page.getByRole("button", { name: "Later" }),
+    admin: heading("Create the first admin"),
+    done: page.getByText("Your workspace is ready"),
+    stopped: heading("Setup stopped"),
+  };
+  for (;;) {
+    await expect(Object.values(screens).reduce((any, next) => any.or(next)).first()).toBeVisible({ timeout: 1_800_000 });
+    if (await screens.stopped.isVisible()) throw new Error(`setup stopped: ${await page.locator("main").innerText()}`);
+    if (await screens.done.isVisible()) break;
+    if (await screens.database.isVisible()) {
+      await page.getByLabel("Connection string").fill(env("OMZ_E2E_DSN"));
+      await page.getByRole("button", { name: "Connect" }).click();
+      await expect(screens.database).toBeHidden({ timeout: 120_000 });
+    } else if (await screens.domain.isVisible()) {
+      await page.getByRole("button", { name: /Skip/ }).click();
+      await expect(screens.domain).toBeHidden();
+    } else if (await screens.sso.isVisible()) {
+      await screens.sso.click();
+      await expect(screens.sso).toBeHidden();
+    } else if (await screens.admin.isVisible()) {
+      await page.getByLabel("Name").fill(ADMIN.name);
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+      await page.getByRole("button", { name: /Create/ }).click();
+      await expect(screens.done).toBeVisible({ timeout: 120_000 });
+    }
+  }
   await shot(page, "setup-done");
 });
 
