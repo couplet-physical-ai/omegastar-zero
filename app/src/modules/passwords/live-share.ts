@@ -1,5 +1,5 @@
-// Live check against a real Vaultwarden, not part of the test suite:
-// registers two people, shares an item through the Shared organization and decrypts it as the other person.
+// Live check against a real Vaultwarden, run by hand: registers two people,
+// shares an item through the Shared organization and decrypts it as the other person.
 //
 //   OMZ_VAULT_ADMIN_TOKEN=… bun src/modules/passwords/live-share.ts <vaultwarden base> [client base]
 //
