@@ -5,7 +5,7 @@ import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } fr
 import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
-import { moduleIcon, navEntries } from "./nav";
+import { moduleIcon, navEntries, visibleTo } from "./nav";
 import { Palette } from "./Palette";
 import { Link, useRouter } from "./router";
 import { useSession } from "./session";
@@ -65,7 +65,7 @@ function NotFound() {
 
 function Content({ entries }: { entries: ModuleEntry[] }) {
   const { path, navigate } = useRouter();
-  const { modules } = useSession();
+  const { modules, isAdmin } = useSession();
   const first = entries[0]?.path;
   useEffect(() => {
     if (path === "/" && first) navigate(first, { replace: true });
@@ -81,7 +81,7 @@ function Content({ entries }: { entries: ModuleEntry[] }) {
   const entry = moduleForPath(path, entries);
   if (entry) return <ModulePage entry={entry} />;
   const off = moduleForPath(path, registry);
-  if (off && modules) return <DisabledModule entry={off} />;
+  if (off && modules && visibleTo(off.id, isAdmin ? "admin" : "member")) return <DisabledModule entry={off} />;
   if (path === "/") return <Loading />;
   return <NotFound />;
 }
@@ -175,9 +175,9 @@ function isPaletteKey(event: KeyboardEvent): boolean {
 }
 
 export function Shell() {
-  const { modules } = useSession();
+  const { modules, isAdmin } = useSession();
   const { path } = useRouter();
-  const entries = useMemo(() => navEntries(registry, modules), [modules]);
+  const entries = useMemo(() => navEntries(registry, modules, isAdmin ? "admin" : "member"), [modules, isAdmin]);
   const [palette, setPalette] = useState<{ open: boolean; query: string }>({ open: false, query: "" });
   const [, setThemeRound] = useState(0);
   const toggleTheme = useCallback(() => {
