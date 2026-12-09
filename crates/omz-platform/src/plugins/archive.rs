@@ -247,6 +247,9 @@ mod tests {
         let big: [(&str, &[u8]); 1] = [("a.js", &[b'x'; 64])];
         assert!(refusal(&tgz(&big), 63).contains("max_bundle_mb"));
         assert!(unpack(&tgz(&big), 64).is_ok());
+        let pair: [(&str, &[u8]); 2] = [("a.js", &[b'x'; 60]), ("b.js", &[b'y'; 60])];
+        assert!(refusal(&tgz(&pair), 119).contains("max_bundle_mb"));
+        assert_eq!(unpack(&tgz(&pair), 120).unwrap().len(), 2);
         let dotted: [(&str, &[u8]); 1] = [("a/../b.js", b"x")];
         assert!(refusal(&zip(&dotted), 100).starts_with("bundle/a/../b.js: paths are relative"));
         let twice: [(&str, &[u8]); 2] = [("a.js", b"x"), ("a.js", b"y")];
