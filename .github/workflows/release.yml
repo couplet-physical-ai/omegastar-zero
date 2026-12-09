@@ -9,6 +9,10 @@ on:
         description: Version to stamp on the installer package (X.Y.Z). A manual run builds every asset but publishes nothing.
         required: true
         default: 0.0.0-dev
+      macos:
+        description: Also build the macOS binaries and desktop app (needs macOS runners)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +66,7 @@ jobs:
 
   macos:
     name: omzero ${{ matrix.target }}
+    if: github.event_name == 'push' || inputs.macos
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
@@ -184,6 +189,10 @@ jobs:
 
   release:
     needs: [linux, macos, web, tui, installer]
+    if: >-
+      always() && needs.linux.result == 'success' && needs.web.result == 'success' &&
+      needs.tui.result == 'success' && needs.installer.result == 'success' &&
+      (needs.macos.result == 'success' || (github.event_name != 'push' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -198,6 +207,10 @@ jobs:
           mkdir -p release web-stage
           tar -xzf artifacts/web/omegastar-zero-web.tar.gz -C web-stage
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+            if [ ! -d "artifacts/bin-$target" ] && [ "$GITHUB_EVENT_NAME" != push ]; then
+              echo "skipping $target: not built in this run"
+              continue
+            fi
             stage="stage/$target"
             mkdir -p "$stage"
             install -m 0755 "artifacts/bin-$target/omzero" "$stage/omzero"
@@ -216,7 +229,8 @@ jobs:
             esac
             tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
           done
-          cp artifacts/dmg/*.dmg artifacts/installer/*.tgz artifacts/web/omegastar-zero-web.tar.gz release/
+          if [ -d artifacts/dmg ] || [ "$GITHUB_EVENT_NAME" = push ]; then cp artifacts/dmg/*.dmg release/; fi
+          cp artifacts/installer/*.tgz artifacts/web/omegastar-zero-web.tar.gz release/
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
           cat release/SHA256SUMS
