@@ -93,3 +93,42 @@ pub(crate) async fn inputs_for(conn: &mut PgConnection, actor: &Actor) -> Result
         )
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{default_remote_name, is_plugin_id};
+
+    #[test]
+    fn plugin_ids_are_two_to_four_lowercase_parts() {
+        let long = format!("acme.{}", "b".repeat(41));
+        let longer = format!("acme.{}", "b".repeat(42));
+        let good = [
+            "acme.board",
+            "a.b",
+            "acme.b-c",
+            "acme.b.c.d",
+            "a1.2b",
+            long.as_str(),
+        ];
+        for id in good {
+            assert!(is_plugin_id(id), "{id}");
+        }
+        let bad = [
+            "acme",
+            ".board",
+            "acme.",
+            "acme.b.c.d.e",
+            "Acme.board",
+            "acme.Board",
+            "acme.-b",
+            "acme.b_c",
+            "ac-me.board",
+            "acme..b",
+            longer.as_str(),
+        ];
+        for id in bad {
+            assert!(!is_plugin_id(id), "{id}");
+        }
+        assert_eq!(default_remote_name("acme.big-board"), "acme_big_board");
+    }
+}

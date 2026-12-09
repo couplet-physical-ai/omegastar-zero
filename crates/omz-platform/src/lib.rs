@@ -241,5 +241,7 @@ mod tests {
         ] {
             assert!(schemas.get(name).is_some_and(Value::is_object), "{name}");
         }
+        let node = schemas["LayoutNode"].to_string();
+        assert!(!node.contains("#/components/schemas/LayoutNode"), "{node}");
     }
 }

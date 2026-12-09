@@ -862,3 +862,63 @@ async fn each_setting_is_stored_apart_and_caps_batches() {
     );
     temp.drop().await;
 }
+
+#[tokio::test]
+async fn queries_page_with_a_cursor_and_refuse_json_sorts() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    seeded(&app, &admin).await;
+    let query = format!("{X}/_query");
+    let first = app
+        .ok(
+            &admin,
+            "POST",
+            &query,
+            Some(json!({"where": [], "sort": "qty", "limit": 3})),
+        )
+        .await;
+    assert_eq!(names(&first), ["nut", "bolt", "bolt cap"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let rest = app
+        .ok(
+            &admin,
+            "POST",
+            &query,
+            Some(json!({"where": [], "sort": "qty", "cursor": cursor})),
+        )
+        .await;
+    assert_eq!(
+        (names(&rest), &rest["next_cursor"]),
+        (vec!["washer"], &Value::Null)
+    );
+    let spec = json!({"title": "Notes", "fields": {"body": {"type": "text"}, "data": {"type": "json"}, "tags": {"type": "array", "items": {"type": "string"}}}});
+    app.ok(
+        &admin,
+        "POST",
+        API,
+        Some(json!({"slug": "notes", "spec": spec})),
+    )
+    .await;
+    for sort in ["data", "-tags", "nope"] {
+        let body = json!({"where": [], "sort": sort});
+        let refused = app
+            .refusal(&admin, "POST", "/api/v1/x/notes/_query", body)
+            .await;
+        assert_eq!(
+            refused,
+            pair(StatusCode::BAD_REQUEST, "invalid_input"),
+            "{sort}"
+        );
+    }
+    app.ok(
+        &admin,
+        "POST",
+        "/api/v1/x/notes/_query",
+        Some(json!({"where": [], "sort": "-body"})),
+    )
+    .await;
+    temp.drop().await;
+}

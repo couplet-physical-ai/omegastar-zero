@@ -469,6 +469,72 @@ mod tests {
         serde_json::to_value(document([("parts", &spec)]).unwrap()).unwrap()
     }
 
+    fn schema_at<'a>(doc: &'a Value, path: &str, method: &str, at: &str) -> &'a Value {
+        let op = &doc["paths"][path][method];
+        let place = if at == "body" {
+            &op["requestBody"]
+        } else {
+            &op["responses"][at]
+        };
+        &place["content"]["application/json"]["schema"]
+    }
+
+    #[test]
+    fn bodies_and_answers_name_their_schemas() {
+        let doc = doc(&json!({}));
+        let (all, one) = ("/api/v1/x/parts", "/api/v1/x/parts/{id}");
+        let item = json!({"$ref": "#/components/schemas/XParts"});
+        assert_eq!(
+            schema_at(&doc, all, "post", "body"),
+            &json!({"$ref": "#/components/schemas/XPartsNew"})
+        );
+        assert_eq!(
+            doc["paths"][all]["post"]["requestBody"]["required"],
+            json!(true)
+        );
+        assert_eq!(
+            schema_at(&doc, one, "patch", "body"),
+            &json!({"$ref": "#/components/schemas/XPartsPatch"})
+        );
+        assert_eq!(schema_at(&doc, one, "get", "200"), &item);
+        let page = schema_at(&doc, all, "get", "200");
+        assert_eq!(
+            (&page["properties"]["items"]["items"], &page["required"]),
+            (&item, &json!(["items", "next_cursor"]))
+        );
+        assert_eq!(
+            schema_at(&doc, "/api/v1/x/parts/_query", "post", "200"),
+            page
+        );
+        let query = schema_at(&doc, "/api/v1/x/parts/_query", "post", "body");
+        assert_eq!(
+            query["properties"]["where"]["items"]["required"],
+            json!(["field", "op"])
+        );
+        assert_eq!(query["properties"]["limit"]["maximum"], json!(200));
+        let batch = schema_at(&doc, "/api/v1/x/parts/_batch", "post", "body");
+        let kinds = batch["properties"]["ops"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let ops: Vec<&Value> = kinds
+            .iter()
+            .map(|k| &k["properties"]["op"]["enum"][0])
+            .collect();
+        assert_eq!(ops, [&json!("create"), &json!("update"), &json!("delete")]);
+        assert_eq!(
+            kinds[0]["properties"]["data"],
+            json!({"$ref": "#/components/schemas/XPartsNew"})
+        );
+        assert_eq!(batch["required"], json!(["ops"]));
+        let results = schema_at(&doc, "/api/v1/x/parts/_batch", "post", "200");
+        let result = &results["properties"]["results"]["items"];
+        assert_eq!(
+            result["properties"]["item"]["oneOf"],
+            json!([item, {"type": "null"}])
+        );
+        assert_eq!(results["required"], json!(["results"]));
+    }
+
     #[test]
     fn every_route_has_an_operation_id() {
         let doc = doc(&json!({}));

@@ -66,7 +66,11 @@ async fn the_base_round_trips_and_its_views_name_real_apis() {
         saved["pages"]["tasks"]["sections"][0]["props"]["fields"],
         json!(["name", "qty"])
     );
-    let again = app.ok(&admin, "PUT", BASE, Some(base())).await;
+    let mut warned = base();
+    warned["warnings"] =
+        json!([{"overlay": "x", "op": 0, "code": "kind_mismatch", "target": "space"}]);
+    let again = app.ok(&admin, "PUT", BASE, Some(warned)).await;
+    assert_eq!(again["warnings"], json!([]));
     assert_eq!(app.get(&member, BASE).await, again);
     assert_eq!(again["base"], json!("stored-2"));
     let broken = |pointer: &str, value: Value| {

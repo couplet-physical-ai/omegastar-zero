@@ -11,6 +11,7 @@ use crate::plugins::model::PluginInput;
 pub const LAYOUT_SCHEMA: &str = "omegastar-layout/1";
 
 /// One node of the layout tree. Spaces hold `nav`, pages hold `sections`, sections hold `children`.
+/// The schema describes those lists as plain objects, so tools that inline `$ref`s never recurse.
 /// No-code pages are pages whose sections name a view (`os.table`, `os.form`, `os.detail`) and an API in `props`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct LayoutNode {
@@ -51,14 +52,17 @@ pub struct LayoutNode {
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     #[schema(value_type = Object)]
     pub props: Map<String, Value>,
+    /// Spaces: their nav entries, each a layout node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schema(no_recursion)]
+    #[schema(value_type = Vec<Object>)]
     pub nav: Vec<LayoutNode>,
+    /// Pages: their sections, each a layout node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schema(no_recursion)]
+    #[schema(value_type = Vec<Object>)]
     pub sections: Vec<LayoutNode>,
+    /// Sections: the sections inside them, each a layout node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schema(no_recursion)]
+    #[schema(value_type = Vec<Object>)]
     pub children: Vec<LayoutNode>,
     /// What resolution knows about the node beyond its fields.
     #[serde(skip)]
