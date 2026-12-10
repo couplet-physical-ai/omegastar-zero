@@ -421,3 +421,158 @@ fn direct_message(zulip: &Value, alert: &Value, message: &Content<'_>) -> Notifi
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{Message, Parsed, parse};
+    use crate::model::{ChatTarget, Kind, Notification};
+
+    fn stream(subtitle: &str, topic: &str, extra: &Value) -> Value {
+        let mut zulip = json!({
+            "realm_url": "https://203.0.113.7:7443", "realm_name": "Team", "user_id": 10,
+            "sender_id": 11, "sender_email": "user11@chat.omz.invalid",
+            "recipient_type": "stream", "stream": "product", "stream_id": 12,
+            "topic": topic, "message_ids": [345]
+        });
+        if let (Some(zulip), Some(extra)) = (zulip.as_object_mut(), extra.as_object()) {
+            zulip.extend(extra.clone());
+        }
+        json!({
+            "alert": {"title": format!("#product > {topic}"), "subtitle": subtitle, "body": "short"},
+            "sound": "default", "badge": 0, "custom": {"zulip": zulip}
+        })
+    }
+
+    fn gcm() -> Value {
+        json!({"sender_full_name": "Mara Okafor", "content": "Roadmap draft is up in Docs", "event": "message"})
+    }
+
+    fn message(parsed: Parsed) -> Message {
+        match parsed {
+            Parsed::Message(message) => *message,
+            other @ (Parsed::Read(_) | Parsed::Unknown) => panic!("not a message: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_stream_mention_points_at_the_topic() {
+        let parsed = message(parse(
+            &stream("Mara Okafor mentioned you:", "Q1 roadmap", &json!({})),
+            &gcm(),
+        ));
+        let expected = Notification {
+            subtitle: Some("#product > Q1 roadmap".into()),
+            thread: Some("chat:stream:12:Q1 roadmap".into()),
+            chat: Some(ChatTarget::Stream {
+                stream_id: 12,
+                topic: "Q1 roadmap".into(),
+            }),
+            data: json!({"message_id": 345, "sender_id": 11}),
+            ..Notification::new(
+                Kind::ChatMention,
+                "Mara Okafor",
+                "Roadmap draft is up in Docs",
+                "/chat/channel/12/topic/Q1%20roadmap",
+            )
+        };
+        assert_eq!(parsed.notification, expected);
+        assert_eq!(parsed.sender_id, 11);
+    }
+
+    #[test]
+    fn other_stream_pushes_are_followed_topics_unless_a_group_is_mentioned() {
+        let followed = message(parse(
+            &stream("Mara Okafor:", "a/b & c?", &json!({})),
+            &gcm(),
+        ));
+        assert_eq!(followed.notification.kind, Kind::ChatFollowed);
+        assert_eq!(
+            followed.notification.url,
+            "/chat/channel/12/topic/a%2Fb%20%26%20c%3F"
+        );
+        let group = json!({"mentioned_user_group_id": 4, "mentioned_user_group_name": "design"});
+        let mentioned = message(parse(
+            &stream("Mara Okafor mentioned @design:", "x", &group),
+            &gcm(),
+        ));
+        assert_eq!(mentioned.notification.kind, Kind::ChatMention);
+        let grouped = message(parse(&stream("Mara Okafor:", "x", &group), &gcm()));
+        assert_eq!(grouped.notification.kind, Kind::ChatMention);
+        let kept = message(parse(
+            &stream("Mara Okafor:", "it's (done)! ~*-_.", &json!({})),
+            &gcm(),
+        ));
+        assert_eq!(
+            kept.notification.url,
+            "/chat/channel/12/topic/it's%20(done)!%20~*-_."
+        );
+    }
+
+    fn direct(pm_users: Option<&str>, title: &str) -> Value {
+        let mut zulip = json!({
+            "user_id": 10, "sender_id": 11, "sender_email": "mara@example.com",
+            "recipient_type": "private", "message_ids": [77]
+        });
+        if let (Some(users), Some(zulip)) = (pm_users, zulip.as_object_mut()) {
+            zulip.insert("pm_users".into(), json!(users));
+        }
+        json!({"alert": {"title": title, "subtitle": "", "body": "hi"}, "custom": {"zulip": zulip}})
+    }
+
+    #[test]
+    fn a_direct_message_names_the_other_people() {
+        let one = message(parse(&direct(None, "Mara Okafor"), &gcm()));
+        let expected = Notification {
+            thread: Some("chat:dm:11".into()),
+            chat: Some(ChatTarget::Private {
+                recipients: vec!["mara@example.com".into()],
+                user_ids: vec![11],
+            }),
+            data: json!({"message_id": 77, "sender_id": 11}),
+            ..Notification::new(
+                Kind::ChatDirect,
+                "Mara Okafor",
+                "Roadmap draft is up in Docs",
+                "/chat/dm/11",
+            )
+        };
+        assert_eq!(one.notification, expected);
+        let group = message(parse(
+            &direct(Some("13,10,11"), "Ada, Mara Okafor, Tomas"),
+            &gcm(),
+        ));
+        assert_eq!(group.notification.url, "/chat/dm/11,13");
+        assert_eq!(group.notification.thread.as_deref(), Some("chat:dm:11,13"));
+        assert_eq!(
+            group.notification.subtitle.as_deref(),
+            Some("Ada, Mara Okafor, Tomas")
+        );
+        let ChatTarget::Private { user_ids, .. } = group.notification.chat.unwrap() else {
+            panic!("not private");
+        };
+        assert_eq!(user_ids, [11, 13]);
+    }
+
+    #[test]
+    fn without_the_fcm_payload_the_apns_alert_is_used() {
+        let only_apns = message(parse(&direct(None, "Mara Okafor"), &Value::Null));
+        assert_eq!(only_apns.notification.title, "Mara Okafor");
+        assert_eq!(only_apns.notification.body, "hi");
+    }
+
+    #[test]
+    fn removals_list_the_read_messages_and_the_rest_is_unknown() {
+        let remove = json!({"badge": 0, "custom": {"zulip": {"event": "remove", "zulip_message_ids": "3, 4,x"}}});
+        assert_eq!(parse(&remove, &Value::Null), Parsed::Read(vec![3, 4]));
+        let no_sender =
+            json!({"custom": {"zulip": {"recipient_type": "private", "message_ids": [1]}}});
+        let no_message =
+            json!({"custom": {"zulip": {"recipient_type": "private", "sender_id": 1}}});
+        let odd_kind = json!({"custom": {"zulip": {"recipient_type": "channel", "sender_id": 1, "message_ids": [1]}}});
+        for apns in [json!({}), no_sender, no_message, odd_kind] {
+            assert_eq!(parse(&apns, &gcm()), Parsed::Unknown, "{apns}");
+        }
+    }
+}

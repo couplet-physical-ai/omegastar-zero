@@ -72,6 +72,8 @@ pub(crate) struct ServiceEnv {
     pub(crate) keycloak_admin: Secret,
     pub(crate) vault_token: Secret,
     pub(crate) public: Public,
+    /// Zulip settings that make the daemon its push notification bouncer.
+    pub(crate) push: Vec<(&'static str, String)>,
 }
 
 /// Whether a running container is kept or always replaced.
@@ -242,7 +244,7 @@ fn zulip_server(env: &ServiceEnv) -> Vec<String> {
             "omz-zulip-data:/data",
         ],
         &[
-            ("DB_HOST", &env.dsn.host),
+            ("DB_HOST", env.dsn.host.as_str()),
             ("DB_HOST_PORT", &port),
             ("DB_NAME", &env.dsn.database),
             ("DB_USER", &env.dsn.user),
@@ -268,7 +270,10 @@ fn zulip_server(env: &ServiceEnv) -> Vec<String> {
             ("TRUST_GATEWAY_IP", "True"),
             ("QUEUE_WORKERS_MULTIPROCESS", "False"),
             ("AUTO_BACKUP_ENABLED", "False"),
-        ],
+        ]
+        .into_iter()
+        .chain(env.push.iter().map(|(key, value)| (*key, value.as_str())))
+        .collect::<Vec<_>>(),
         ZULIP_IMAGE,
         &[],
     )
@@ -343,6 +348,35 @@ async fn pod_running() -> bool {
         }
     }
     true
+}
+
+/// Whether a container environment, as `KEY=value` lines, already holds every `wanted` pair.
+pub(crate) fn has_env(current: &[String], wanted: &[(&str, String)]) -> bool {
+    wanted
+        .iter()
+        .all(|(key, value)| current.iter().any(|line| *line == format!("{key}={value}")))
+}
+
+/// The environment of the running Zulip container; empty when it cannot be read.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn zulip_env() -> Vec<String> {
+    let listed = run(
+        &[
+            "inspect",
+            "--format",
+            "{{json .Config.Env}}",
+            ZULIP_CONTAINER,
+        ],
+        COMMAND_LIMIT,
+    )
+    .await;
+    match listed {
+        Ok(json) => serde_json::from_str(json.trim()).unwrap_or_default(),
+        Err(error) => {
+            warn!(error = %error.chain(), "cannot read the Zulip container settings");
+            Vec::new()
+        }
+    }
 }
 
 /// Starts every container setup made that is not running, as `podman-restart.service` does at boot.
@@ -423,7 +457,7 @@ pub(crate) async fn wait_healthy(
 mod tests {
     use omz_core::config::Secret;
 
-    use super::{Public, ServiceEnv, keycloak_args, vaultwarden_args, zulip_commands};
+    use super::{Public, ServiceEnv, has_env, keycloak_args, vaultwarden_args, zulip_commands};
     use crate::database::Dsn;
     use crate::serverfile::Secrets;
 
@@ -439,6 +473,10 @@ mod tests {
             keycloak_admin: Secret::new("kcpw"),
             vault_token: Secret::new("vwtoken"),
             public: Public::new(domain, "203.0.113.7".parse().unwrap(), 7443),
+            push: vec![(
+                "SETTING_ZULIP_SERVICES_URL",
+                "http://host.containers.internal:7445".to_owned(),
+            )],
         }
     }
 
@@ -523,6 +561,7 @@ mod tests {
             "PGOPTIONS=-c search_path=zulip,public",
             "REMOTE_POSTGRES_SSLMODE=prefer",
             "AUTO_BACKUP_ENABLED=False",
+            "SETTING_ZULIP_SERVICES_URL=http://host.containers.internal:7445",
         ] {
             assert!(has(zulip, wanted), "{wanted}");
         }
@@ -534,5 +573,21 @@ mod tests {
         }
         let domain = zulip_commands(&env(Some("work.example.com")));
         assert!(has(&domain[4], "SETTING_EXTERNAL_HOST=work.example.com"));
+    }
+
+    #[test]
+    fn zulip_settings_are_current_only_when_every_pair_is_set() {
+        let wanted = [
+            ("SETTING_A", "1".to_owned()),
+            ("SECRETS_b", "two".to_owned()),
+        ];
+        let lines = |list: &[&str]| list.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+        assert!(has_env(
+            &lines(&["X=0", "SECRETS_b=two", "SETTING_A=1"]),
+            &wanted
+        ));
+        assert!(!has_env(&lines(&["SETTING_A=1"]), &wanted));
+        assert!(!has_env(&lines(&["SETTING_A=1", "SECRETS_b=old"]), &wanted));
+        assert!(has_env(&[], &[]));
     }
 }

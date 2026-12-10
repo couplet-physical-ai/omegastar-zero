@@ -9,6 +9,7 @@ use omz_people::{NewPerson, PasswordKind};
 pub(crate) use omz_chat::bootstrap as chat_bootstrap;
 pub(crate) use omz_identity::bootstrap as identity_bootstrap;
 pub(crate) use omz_identity::set_public_url;
+pub(crate) use omz_notify::bouncer::zulip_env as chat_push_env;
 pub(crate) use omz_vault::bootstrap as vault_bootstrap;
 
 /// The first admin's credentials.

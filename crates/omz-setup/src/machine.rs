@@ -224,6 +224,7 @@ impl Setup {
                 .clone()
                 .ok_or(missing("vault.admin_password"))?,
             public: self.public(),
+            push: Vec::new(),
         })
     }
 

@@ -16,6 +16,7 @@ pub mod serverfile;
 pub mod services;
 pub mod state;
 pub mod tls;
+mod upgrade;
 
 #[cfg(test)]
 mod testing;
@@ -143,6 +144,8 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     services::revive().await;
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
+    } else {
+        tokio::spawn(upgrade::run(setup.clone()));
     }
     Ok(setup)
 }

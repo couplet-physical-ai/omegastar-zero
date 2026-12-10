@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::fmt::Debug;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -117,31 +118,31 @@ impl Signer {
 
 #[derive(Debug)]
 struct Cached {
-    team_id: String,
-    key_id: String,
     issued_at: i64,
     token: String,
 }
 
-static TOKEN: Mutex<Option<Cached>> = Mutex::new(None);
+static TOKENS: LazyLock<Mutex<HashMap<(String, String), Cached>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// A provider token for `signer`, reused for 50 minutes.
 pub(crate) fn provider_token(signer: &Signer, now: i64) -> Result<String> {
-    let mut cache = TOKEN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(cached) = cache.as_ref().filter(|c| {
-        c.team_id == signer.team_id
-            && c.key_id == signer.key_id
-            && now - c.issued_at < TOKEN_LIFETIME
-    }) {
+    let mut tokens = TOKENS.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = (signer.team_id.clone(), signer.key_id.clone());
+    if let Some(cached) = tokens
+        .get(&key)
+        .filter(|cached| now - cached.issued_at < TOKEN_LIFETIME)
+    {
         return Ok(cached.token.clone());
     }
     let token = signer.token(now)?;
-    *cache = Some(Cached {
-        team_id: signer.team_id.clone(),
-        key_id: signer.key_id.clone(),
-        issued_at: now,
-        token: token.clone(),
-    });
+    tokens.insert(
+        key,
+        Cached {
+            issued_at: now,
+            token: token.clone(),
+        },
+    );
     Ok(token)
 }
 
@@ -254,5 +255,143 @@ fn bad_key(source: impl Debug) -> Error {
         code: "invalid_apns_key",
         message: "the key is not an Apple push .p8 key".to_owned(),
         hint: "Paste the whole AuthKey_XXXXXXXXXX.p8 file, including the BEGIN and END lines.",
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use base64::Engine;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    use ring::rand::SystemRandom;
+    use ring::signature::{
+        ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair,
+        UnparsedPublicKey,
+    };
+    use serde_json::{Value, json};
+
+    use super::{Outcome, Signer, gateway, outcome, provider_token};
+    use crate::model::Environment;
+
+    /// A fresh `.p8`-style PEM key and its public key.
+    pub(crate) fn p8() -> (String, Vec<u8>) {
+        let rng = SystemRandom::new();
+        let der = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der.as_ref(), &rng).unwrap();
+        let body = STANDARD.encode(der.as_ref());
+        let lines: Vec<String> = body
+            .as_bytes()
+            .chunks(64)
+            .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
+            .collect();
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            lines.join("\n")
+        );
+        (pem, pair.public_key().as_ref().to_vec())
+    }
+
+    /// Checks an ES256 provider token against `public` and returns its header and claims.
+    pub(crate) fn verify(token: &str, public: &[u8]) -> (Value, Value) {
+        let parts: Vec<&str> = token.split('.').collect();
+        assert_eq!(parts.len(), 3, "{token}");
+        let signature = URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
+        let signed = format!("{}.{}", parts[0], parts[1]);
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public)
+            .verify(signed.as_bytes(), &signature)
+            .unwrap();
+        let decode = |part: &str| -> Value {
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).unwrap()).unwrap()
+        };
+        (decode(parts[0]), decode(parts[1]))
+    }
+
+    #[test]
+    fn provider_tokens_are_es256_jwts_apple_can_verify() {
+        let (pem, public) = p8();
+        let signer = Signer::new("TEAM123456", "KEY1234567", &pem).unwrap();
+        let (header, claims) = verify(&signer.token(1_765_000_000).unwrap(), &public);
+        assert_eq!(header, json!({"alg": "ES256", "kid": "KEY1234567"}));
+        assert_eq!(claims, json!({"iss": "TEAM123456", "iat": 1_765_000_000}));
+    }
+
+    #[test]
+    fn only_p256_pkcs8_keys_are_accepted() {
+        let not_a_key = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----",
+            STANDARD.encode([7_u8; 64])
+        );
+        for pem in ["", "not base64 at all", not_a_key.as_str()] {
+            assert!(Signer::new("T", "K", pem).is_err(), "{pem}");
+        }
+    }
+
+    #[test]
+    fn provider_tokens_are_reused_for_fifty_minutes_per_key() {
+        let (pem, _) = p8();
+        let first = Signer::new("TEAMCACHE1", "KEYA", &pem).unwrap();
+        let other = Signer::new("TEAMCACHE1", "KEYB", &pem).unwrap();
+        let start = provider_token(&first, 1_000).unwrap();
+        assert_eq!(provider_token(&first, 1_000 + 2_999).unwrap(), start);
+        assert_ne!(provider_token(&other, 1_000).unwrap(), start);
+        let renewed = provider_token(&first, 1_000 + 3_000).unwrap();
+        assert_ne!(renewed, start);
+        assert_eq!(provider_token(&first, 1_000 + 3_001).unwrap(), renewed);
+    }
+
+    #[test]
+    fn devices_pick_apples_gateway_unless_overridden() {
+        assert_eq!(
+            gateway(None, Environment::Production),
+            "https://api.push.apple.com"
+        );
+        assert_eq!(
+            gateway(None, Environment::Sandbox),
+            "https://api.sandbox.push.apple.com"
+        );
+        assert_eq!(
+            gateway(Some("http://127.0.0.1:8444/"), Environment::Sandbox),
+            "http://127.0.0.1:8444"
+        );
+    }
+
+    #[test]
+    fn apples_answers_sort_into_sent_gone_and_failed() {
+        let gone = |status, reason: &str| Outcome::Gone {
+            status,
+            reason: reason.to_owned(),
+        };
+        let failed = |status, reason: &str| Outcome::Failed {
+            status: Some(status),
+            reason: reason.to_owned(),
+        };
+        let cases = [
+            (200, "", Outcome::Sent),
+            (
+                410,
+                r#"{"reason":"Unregistered"}"#,
+                gone(410, "Unregistered"),
+            ),
+            (
+                400,
+                r#"{"reason":"BadDeviceToken"}"#,
+                gone(400, "BadDeviceToken"),
+            ),
+            (
+                400,
+                r#"{"reason":"Unregistered"}"#,
+                gone(400, "Unregistered"),
+            ),
+            (400, r#"{"reason":"BadTopic"}"#, failed(400, "BadTopic")),
+            (
+                403,
+                r#"{"reason":"InvalidProviderToken"}"#,
+                failed(403, "InvalidProviderToken"),
+            ),
+            (500, "oops", failed(500, "")),
+        ];
+        for (status, body, expected) in cases {
+            assert_eq!(outcome(status, body), expected, "{status} {body}");
+        }
     }
 }

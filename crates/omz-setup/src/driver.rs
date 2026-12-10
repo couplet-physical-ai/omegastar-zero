@@ -180,7 +180,10 @@ async fn start(
     service: Service,
     recreate: Recreate,
 ) -> Result<(), SetupError> {
-    let env = setup.service_env()?;
+    let mut env = setup.service_env()?;
+    if step == StepId::Zulip {
+        env.push = peers::chat_push_env(setup.app()).await?;
+    }
     match step {
         StepId::Keycloak => start_keycloak(&env, recreate).await?,
         StepId::Vaultwarden => start_vaultwarden(&env, recreate).await?,
@@ -204,7 +207,7 @@ async fn start(
 
 /// Zulip's first migration sets the role's default `search_path`; undo it so the role's other users keep theirs.
 #[cfg_attr(test, mutants::skip)]
-async fn zulip_started(setup: &Setup, external_host: &str) -> Result<(), SetupError> {
+pub(crate) async fn zulip_started(setup: &Setup, external_host: &str) -> Result<(), SetupError> {
     let pool = setup.app().db()?.pool();
     sqlx::query("ALTER ROLE CURRENT_USER RESET search_path")
         .execute(pool)

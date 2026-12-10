@@ -3393,6 +3393,7 @@ dependencies = [
  "omz-chat",
  "omz-core",
  "omz-identity",
+ "omz-notify",
  "omz-people",
  "omz-vault",
  "percent-encoding",

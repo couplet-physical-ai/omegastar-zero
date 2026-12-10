@@ -99,6 +99,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     let handle = drain_on_signal().map_err(ServeError::Signals)?;
     let state = boot(config).await?;
     let setup = omz_setup::start(&state, prepared).await?;
+    tokio::spawn(omz_notify::serve_bouncer(state.clone()));
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
     let app = router(state);
     tokio::spawn(serve_domain(

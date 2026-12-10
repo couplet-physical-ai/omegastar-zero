@@ -45,6 +45,7 @@ use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
 pub use apns::URL_SETTING as APNS_URL_SETTING;
+pub use bouncer::serve as serve_bouncer;
 pub use model::{Category, ChatTarget, Kind, Notification};
 pub use send::send;
 
@@ -65,5 +66,7 @@ pub fn spec() -> ModuleSpec {
     }
 }
 
+#[cfg(test)]
+mod bouncer_tests;
 #[cfg(test)]
 mod tests;
