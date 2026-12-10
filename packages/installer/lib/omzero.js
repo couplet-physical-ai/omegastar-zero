@@ -111,6 +111,7 @@ export async function ensureBinary({ version, platform, arch, env, log = () => {
   if (got !== want) {
     throw new Error(`checksum mismatch for ${name}: expected ${want}, got ${got}`);
   }
+  log(`omegastar-zero: checksum verified (sha256 ${got.slice(0, 12)}…)`);
   const partial = `${dir}.partial-${process.pid}`;
   rmSync(partial, { recursive: true, force: true });
   mkdirSync(partial, { recursive: true });

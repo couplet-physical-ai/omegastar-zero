@@ -9,7 +9,7 @@ You install the server once on a Linux VM, then pair the desktop app or a browse
 - Ubuntu 24.04 on x86_64. The installer refuses other systems, because the bundled chat server image exists for x86_64 only.
 - At least 8 GB of memory and about 20 GB of free disk for the container images and chat uploads.
 - Root access over SSH.
-- Node.js, for `npx`. On a fresh Ubuntu 24.04: `sudo apt-get install -y nodejs npm`.
+- Node.js, for `npx`. On a fresh Ubuntu 24.04: `sudo apt-get update && sudo apt-get install -y nodejs npm`.
 - Outbound HTTPS to GitHub (the release), `quay.io` and `docker.io` (the service images), and `api.ipify.org` (to find the public address). With a domain, also Let's Encrypt.
 
 **A PostgreSQL database that you own**

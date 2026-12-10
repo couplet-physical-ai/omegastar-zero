@@ -13,7 +13,7 @@ You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of fre
 1. On the VM, install Node.js for `npx` and run the installer as root:
 
    ```sh
-   sudo apt-get install -y nodejs npm
+   sudo apt-get update && sudo apt-get install -y nodejs npm
    sudo npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
    ```
 

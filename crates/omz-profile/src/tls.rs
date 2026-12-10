@@ -49,7 +49,8 @@ pub fn pinned_client(fingerprint: Option<&str>) -> Result<reqwest::Client> {
 }
 
 fn pinned_config(fingerprint: &str) -> Result<ClientConfig> {
-    let pin: [u8; 32] = hex::decode(fingerprint)
+    let plain: String = fingerprint.chars().filter(|c| *c != ':').collect();
+    let pin: [u8; 32] = hex::decode(plain)
         .ok()
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or(ProfileError::Fingerprint)?;
@@ -209,6 +210,15 @@ mod tests {
         let url = format!("https://{}/healthz", server.addr);
         let good = pinned_client(Some(&server.fingerprint)).unwrap();
         assert_eq!(good.get(&url).send().await.unwrap().status(), 200);
+        let colons = server
+            .fingerprint
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| String::from_utf8_lossy(pair).to_uppercase())
+            .collect::<Vec<_>>()
+            .join(":");
+        let openssl_style = pinned_client(Some(&colons)).unwrap();
+        assert_eq!(openssl_style.get(&url).send().await.unwrap().status(), 200);
         let wrong = pinned_client(Some(&"00".repeat(32))).unwrap();
         assert!(wrong.get(&url).send().await.is_err());
         let unpinned = pinned_client(None).unwrap();
