@@ -23,6 +23,10 @@ const ICONS: Record<string, IconName> = {
   chat: "chat",
   docs: "doc",
   builder: "grid",
+  platform: "database",
+  mcp: "terminal",
+  notify: "bell",
+  services: "server",
 };
 
 export const moduleIcon = (id: string): IconName => ICONS[id] ?? "box";

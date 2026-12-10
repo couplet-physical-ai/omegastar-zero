@@ -4,7 +4,24 @@ import { api } from "../api/client";
 import { modules as registry } from "../modules/registry";
 import { REQUIRED_MODULES, type ServerModule, moduleIcon } from "../shell/nav";
 import { useSession } from "../shell/session";
-import { Button, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, List, ListItem, Spinner, StatusDot, Switch, Textarea, useToast } from "../ui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  Field,
+  GroupHeader,
+  Icon,
+  IconButton,
+  Input,
+  List,
+  ListItem,
+  Spinner,
+  StatusDot,
+  Switch,
+  Textarea,
+  useToast,
+} from "../ui";
 import { installBody } from "./services";
 
 const describe = (module: ServerModule): string => {
@@ -135,43 +152,63 @@ export function Modules() {
     }
   };
   const hosting = modules.some((module) => module.id === "services" && module.enabled);
+  const row = (module: ServerModule) => {
+    const required = REQUIRED_MODULES.has(module.id);
+    return (
+      <ListItem
+        key={module.id}
+        leading={
+          <span className="settings__module-icon">
+            <Icon name={module.kind === "service" ? "box" : moduleIcon(module.id)} size={15} />
+          </span>
+        }
+        title={module.name}
+        meta={required ? "Required" : describe(module)}
+        trailing={
+          <span className="settings__toggle">
+            <StatusDot tone={module.enabled ? "ok" : "neutral"} label={module.enabled ? "On" : "Off"} />
+            <Switch
+              checked={module.enabled}
+              label={`${module.name} enabled`}
+              disabled={required || busy === module.id}
+              onChange={(on) => void toggle(module, on)}
+            />
+            {module.kind === "service" && isAdmin ? (
+              <IconButton icon="trash" label={`Remove ${module.name}`} size="sm" onClick={() => setRemoving(module)} />
+            ) : null}
+          </span>
+        }
+      />
+    );
+  };
+  const shown = modules.filter((module) => module.id !== "setup");
+  const builtIn = shown.filter((module) => module.kind !== "service");
+  const services = shown.filter((module) => module.kind === "service");
+  const install =
+    isAdmin && hosting ? (
+      <div className="settings__actions">
+        <Button icon="plus" size="sm" onClick={() => setInstalling(true)}>
+          Install a service module
+        </Button>
+      </div>
+    ) : null;
   return (
-    <>
-      <List label="Modules">
-        {modules
-          .filter((module) => module.id !== "setup")
-          .map((module) => {
-            const required = REQUIRED_MODULES.has(module.id);
-            return (
-              <ListItem
-                key={module.id}
-                leading={<Icon name={moduleIcon(module.id)} size={18} />}
-                title={module.name}
-                meta={required ? "Required" : describe(module)}
-                trailing={
-                  <span className="settings__toggle">
-                    <StatusDot tone={module.enabled ? "ok" : "neutral"} label={module.enabled ? "On" : "Off"} />
-                    <Switch
-                      checked={module.enabled}
-                      label={`${module.name} enabled`}
-                      disabled={required || busy === module.id}
-                      onChange={(on) => void toggle(module, on)}
-                    />
-                    {module.kind === "service" && isAdmin ? (
-                      <IconButton icon="trash" label={`Remove ${module.name}`} size="sm" onClick={() => setRemoving(module)} />
-                    ) : null}
-                  </span>
-                }
-              />
-            );
-          })}
-      </List>
-      {isAdmin && hosting ? (
-        <div className="settings__actions">
-          <Button icon="plus" onClick={() => setInstalling(true)}>
-            Install a service module
-          </Button>
-        </div>
+    <div className="settings__modules">
+      <section className="settings__group">
+        <GroupHeader label="Built in" count={builtIn.length} />
+        <List label="Modules">{builtIn.map(row)}</List>
+      </section>
+      {services.length > 0 || install ? (
+        <section className="settings__group">
+          <GroupHeader label="Service modules" count={services.length} action={install} />
+          {services.length > 0 ? (
+            <List label="Service modules">{services.map(row)}</List>
+          ) : (
+            <p className="settings__group-empty">
+              None installed. A service module runs next to the server and adds its own pages, operations and permissions.
+            </p>
+          )}
+        </section>
       ) : null}
       {installing ? (
         <InstallDialog
@@ -194,6 +231,6 @@ export function Modules() {
           }}
         />
       ) : null}
-    </>
+    </div>
   );
 }

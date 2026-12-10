@@ -778,7 +778,7 @@ a.sidebar__space-title:hover {
 /* settings */
 
 .settings__panel {
-  padding-top: var(--s-5);
+  padding-top: 0;
 }
 
 .settings__note {
@@ -866,7 +866,7 @@ a.sidebar__space-title:hover {
 .settings__toggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--s-4);
+  gap: var(--s-3);
 }
 
 .settings__toggle .ui-status {
@@ -874,16 +874,81 @@ a.sidebar__space-title:hover {
 }
 
 .settings__facts {
-  max-width: 720px;
+  max-width: 760px;
   margin: 0;
+  padding: var(--s-1) var(--s-5);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
 }
 
 .settings__row {
   display: grid;
   grid-template-columns: 180px 1fr;
+  align-items: baseline;
   gap: var(--s-4);
-  padding: var(--s-3) 0;
-  border-bottom: var(--hair) solid var(--hairline);
+  min-height: var(--row-h);
+  padding: 10px 0;
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+.settings__row:last-child {
+  border-bottom: none;
+}
+
+.settings__row dd code {
+  font-size: var(--fs-sm);
+}
+
+/* Settings, Modules: grouped lists in raised panels */
+.settings__modules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+  max-width: 760px;
+}
+
+.settings__group {
+  overflow: hidden;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
+}
+
+.settings__group > .ui-group {
+  height: 40px;
+  padding: 0 var(--s-2) 0 var(--s-4);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+  border-radius: 0;
+}
+
+.settings__group .ui-list-item {
+  padding: 6px var(--s-3) 6px var(--s-4);
+}
+
+.settings__group .settings__actions {
+  padding: 0;
+}
+
+.settings__module-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.settings__group-empty {
+  margin: 0;
+  padding: var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 
 .settings__row dt {
@@ -911,6 +976,10 @@ a.sidebar__space-title:hover {
   .settings__row {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+
+  .settings__facts {
+    padding: var(--s-1) var(--s-4);
   }
 }
 
