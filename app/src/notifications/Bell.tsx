@@ -26,13 +26,13 @@ export function NotificationBell() {
   return (
     <button
       type="button"
-      className="notify-bell"
+      className="ui-btn ui-btn--icon ui-btn--ghost notify-bell"
       aria-label={label}
       title={label}
       aria-current={path === "/notifications" ? "page" : undefined}
       onClick={() => navigate("/notifications")}
     >
-      <Icon name="bell" size={18} />
+      <Icon name="bell" size={16} />
       {unread > 0 ? <span className="notify-bell__count">{countLabel(unread)}</span> : null}
     </button>
   );

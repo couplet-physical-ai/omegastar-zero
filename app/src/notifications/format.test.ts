@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { countLabel } from "./Bell";
-import { kindIcon, timeAgo } from "./format";
+import { dayGroup, groupByDay, kindIcon, timeAgo } from "./format";
 import { isClock, KINDS, testLines } from "./NotificationSettings";
 
 const at = (year: number, month: number, day: number, hour: number, minute: number, second = 0) =>
@@ -16,9 +16,14 @@ describe("timeAgo", () => {
     [at(2026, 11, 10, 14, 55), "5m"],
     [at(2026, 11, 10, 12, 0), "3h"],
     [at(2026, 11, 10, 0, 30), "14h"],
-    [at(2026, 11, 9, 23, 0), "Yesterday"],
   ])("%s is %s", (value, label) => {
     expect(timeAgo(value, now)).toBe(label);
+  });
+
+  it("gives yesterday's time of day", () => {
+    const value = at(2026, 11, 9, 23, 5);
+    expect(timeAgo(value, now)).toBe(new Date(value).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+    expect(timeAgo(value, now)).toMatch(/5/);
   });
 
   it("falls back to a date, with the year when it differs", () => {
@@ -79,5 +84,30 @@ describe("labels", () => {
       { id: "d4", name: "Device 4", ok: false, detail: "Apple called the token dead, so the server removed this device" },
       { id: "d5", name: "Device 5", ok: false, detail: "Apple push is not set up on this server" },
     ]);
+  });
+});
+
+describe("day groups", () => {
+  const now = new Date(2026, 11, 10, 15, 0, 0);
+
+  it("splits by the local calendar", () => {
+    expect(dayGroup(at(2026, 11, 10, 0, 1), now)).toBe("Today");
+    expect(dayGroup(at(2026, 11, 9, 23, 59), now)).toBe("Yesterday");
+    expect(dayGroup(at(2026, 11, 9, 0, 0), now)).toBe("Yesterday");
+    expect(dayGroup(at(2026, 11, 8, 23, 59), now)).toBe("Earlier");
+    expect(dayGroup("not a date", now)).toBe("Earlier");
+  });
+
+  it("keeps the order and leaves out empty groups", () => {
+    const items = [
+      { id: "a", created_at: at(2026, 11, 10, 14, 0) },
+      { id: "b", created_at: at(2026, 11, 1, 9, 0) },
+      { id: "c", created_at: at(2026, 11, 10, 9, 0) },
+    ];
+    expect(groupByDay(items, now).map((group) => [group.label, group.items.map((item) => item.id)])).toEqual([
+      ["Today", ["a", "c"]],
+      ["Earlier", ["b"]],
+    ]);
+    expect(groupByDay([], now)).toEqual([]);
   });
 });

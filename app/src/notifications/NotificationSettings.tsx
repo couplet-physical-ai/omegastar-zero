@@ -1,12 +1,12 @@
 import "./notifications.css";
 
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useState } from "react";
 
 import { ApiError } from "../api/client";
 import { isIos } from "../mobile/native";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
-import { Button, EmptyState, Field, Input, Select, Spinner, StatusDot, Switch, Textarea, useToast } from "../ui";
+import { Button, Card, EmptyState, Field, Input, Select, Spinner, StatusDot, Switch, Textarea, useToast } from "../ui";
 import {
   type ApnsConfig,
   type Delivery,
@@ -18,6 +18,19 @@ import {
 } from "./api";
 import { useNotifyEnabled } from "./Bell";
 import { PushSwitch } from "./PushSwitch";
+
+/** One setting: its name and a line about it on the left, its control on the right. */
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="notify-setting">
+      <span className="notify-setting__text">
+        <span className="notify-setting__label">{label}</span>
+        {hint ? <span className="notify-setting__hint">{hint}</span> : null}
+      </span>
+      {children}
+    </div>
+  );
+}
 
 export const KINDS: ReadonlyArray<{ key: PreferenceKey; label: string }> = [
   { key: "chat_direct", label: "Direct messages" },
@@ -78,48 +91,46 @@ function PreferenceList({ initial }: { initial: Preferences }) {
     quietOn && (quiet.start !== preferences.quiet_hours?.start || quiet.end !== preferences.quiet_hours?.end || quiet.tz !== preferences.quiet_hours?.tz);
   return (
     <>
-      <h2 className="notify-settings__title">Notify me about</h2>
-      <ul className="notify-kinds">
+      <Card title="Notify me about">
         {KINDS.map((kind) => (
-          <li key={kind.key} className="notify-kinds__row">
-            <span>{kind.label}</span>
+          <SettingRow key={kind.key} label={kind.label}>
             <Switch label={kind.label} checked={preferences[kind.key]} disabled={saving} onChange={(on) => void save({ ...preferences, [kind.key]: on })} />
-          </li>
+          </SettingRow>
         ))}
-      </ul>
-      <p className="settings__note">The inbox always keeps everything; these choose what reaches your phone.</p>
-      <h2 className="notify-settings__title">Quiet hours</h2>
-      <div className="notify-kinds__row">
-        <span>Hold pushes overnight</span>
-        <Switch
-          label="Quiet hours"
-          checked={quietOn}
-          disabled={saving}
-          onChange={(on) => void save({ ...preferences, quiet_hours: on ? quiet : null })}
-        />
-      </div>
-      {quietOn ? (
-        <form
-          className="notify-quiet"
-          onSubmit={(event: FormEvent) => {
-            event.preventDefault();
-            if (quietValid) void save({ ...preferences, quiet_hours: quiet });
-          }}
-        >
-          <Field label="From">
-            <Input type="time" value={quiet.start} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, start: e.target.value })} />
-          </Field>
-          <Field label="Until">
-            <Input type="time" value={quiet.end} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, end: e.target.value })} />
-          </Field>
-          <Field label="Time zone" hint="Area/City">
-            <Input value={quiet.tz} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, tz: e.target.value })} />
-          </Field>
-          <Button type="submit" disabled={!changed || !quietValid} busy={saving}>
-            Save quiet hours
-          </Button>
-        </form>
-      ) : null}
+        <p className="notify-settings__foot">The inbox keeps everything. These switches choose what reaches your phone.</p>
+      </Card>
+      <Card title="Quiet hours">
+        <SettingRow label="Hold pushes overnight" hint="They wait in the inbox and arrive when quiet hours end.">
+          <Switch
+            label="Quiet hours"
+            checked={quietOn}
+            disabled={saving}
+            onChange={(on) => void save({ ...preferences, quiet_hours: on ? quiet : null })}
+          />
+        </SettingRow>
+        {quietOn ? (
+          <form
+            className="notify-quiet"
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              if (quietValid) void save({ ...preferences, quiet_hours: quiet });
+            }}
+          >
+            <Field label="From">
+              <Input type="time" mono value={quiet.start} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, start: e.target.value })} />
+            </Field>
+            <Field label="Until">
+              <Input type="time" mono value={quiet.end} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, end: e.target.value })} />
+            </Field>
+            <Field label="Time zone" hint="Area/City">
+              <Input mono value={quiet.tz} onChange={(e: ChangeEvent<HTMLInputElement>) => setQuiet({ ...quiet, tz: e.target.value })} />
+            </Field>
+            <Button type="submit" disabled={!changed || !quietValid} busy={saving}>
+              Save quiet hours
+            </Button>
+          </form>
+        ) : null}
+      </Card>
     </>
   );
 }
@@ -233,7 +244,7 @@ function ApnsForm({ config, onSaved }: { config: ApnsConfig; onSaved: () => void
       <div className="notify-apns__status">
         {config.configured ? <StatusDot tone="ok" label="Configured: the server sends pushes" /> : <StatusDot tone="neutral" label="Not set up: notifications stay in the inbox" />}
       </div>
-      <p className="settings__note">
+      <p className="notify-settings__foot">
         From your Apple developer account: the Team ID, an APNs key (Keys → +, Apple Push Notifications service) and its Key ID, and the
         bundle ID the app was built with.
       </p>
@@ -293,8 +304,9 @@ export function NotificationSettings() {
   const admin = isAdmin || me.permissions.includes("notify:admin");
   return (
     <div className="notify-settings">
-      <h2 className="notify-settings__title">This device</h2>
-      {isIos() ? <PushSwitch /> : <p className="settings__note">Pushes go to the iPhone app; here the bell in the header shows what is new.</p>}
+      <Card title="This device">
+        {isIos() ? <PushSwitch /> : <p className="notify-settings__foot">Pushes go to the iPhone app. Here, the bell shows what is new.</p>}
+      </Card>
       {loaded.data ? (
         <PreferenceList key={JSON.stringify(loaded.data)} initial={loaded.data} />
       ) : loaded.error ? (
@@ -302,13 +314,13 @@ export function NotificationSettings() {
       ) : (
         <Spinner />
       )}
-      <h2 className="notify-settings__title">Check it works</h2>
-      <TestPush />
+      <Card title="Check it works">
+        <TestPush />
+      </Card>
       {admin ? (
-        <>
-          <h2 className="notify-settings__title">Apple push setup</h2>
+        <Card title="Apple push setup">
           <ApplePushSetup />
-        </>
+        </Card>
       ) : null}
     </div>
   );

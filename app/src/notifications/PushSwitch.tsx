@@ -30,7 +30,14 @@ export function PushSwitch({ compact = false }: { compact?: boolean }) {
   } else {
     body = (
       <>
-        {status.error ? <StatusDot tone="error" label={status.error} /> : <span>Get notified on this iPhone.</span>}
+        {status.error ? (
+          <StatusDot tone="error" label={status.error} />
+        ) : (
+          <span className="notify-push__text">
+            <span className="notify-push__title">Get notified on this iPhone</span>
+            <span className="notify-push__hint">Replies, requests and mentions arrive even when the app is closed.</span>
+          </span>
+        )}
         <Button variant="primary" icon="bell" busy={busy} onClick={() => void enable()}>
           {status.error ? "Try again" : "Turn on"}
         </Button>

@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 
 import { useRefresh } from "../mobile/pull";
 import { useRouter } from "../shell/router";
-import { Avatar, Button, EmptyState, Icon, PageHeader, Spinner, Tabs, useToast } from "../ui";
+import { Avatar, Button, Chip, Count, EmptyState, GroupHeader, Icon, PageHeader, Spinner, useToast } from "../ui";
 import { openPath } from "./actions";
 import { type InboxItem, photoPath } from "./api";
 import { useNotifyEnabled } from "./Bell";
-import { kindIcon, timeAgo } from "./format";
+import { groupByDay, kindIcon, timeAgo } from "./format";
 import { PushSwitch } from "./PushSwitch";
 import { notifyStore } from "./runtime";
 import { useInbox } from "./store";
@@ -33,22 +33,23 @@ function Row({ item, now, onOpen }: { item: InboxItem; now: Date; onOpen: (item:
         <span className="notify-row__dot" aria-label={unread ? "Unread" : undefined} />
         <span className="notify-row__lead">
           {item.actor ? (
-            <Avatar name={item.actor.name || item.actor.email} src={photoPath(item.actor.id)} size={36} />
+            <Avatar name={item.actor.name || item.actor.email} src={photoPath(item.actor.id)} size={24} />
           ) : (
             <span className="notify-row__icon">
-              <Icon name={kindIcon(item.kind)} size={18} />
+              <Icon name={kindIcon(item.kind)} size={14} />
             </span>
           )}
         </span>
         <span className="notify-row__text">
-          <span className="notify-row__top">
-            <span className="notify-row__title">{item.title}</span>
-            <time className="notify-row__time" dateTime={item.created_at}>
-              {timeAgo(item.created_at, now)}
-            </time>
+          <span className="notify-row__title">
+            {item.title}
+            {item.subtitle ? <span className="notify-row__subtitle">{item.subtitle}</span> : null}
           </span>
           {item.body ? <span className="notify-row__body">{item.body}</span> : null}
         </span>
+        <time className="notify-row__time" dateTime={item.created_at}>
+          {timeAgo(item.created_at, now)}
+        </time>
       </button>
     </li>
   );
@@ -86,21 +87,22 @@ export default function NotificationsPage() {
       <PageHeader
         title="Notifications"
         actions={
-          <Button icon="check" onClick={markAll} disabled={state.unread === 0}>
-            Mark all read
-          </Button>
+          <>
+            <span className="notify-filters" role="group" aria-label="Show">
+              <Chip pressed={filter === "all"} onClick={() => setFilter("all")}>
+                All
+              </Chip>
+              <Chip pressed={filter === "unread"} onClick={() => setFilter("unread")}>
+                Unread {state.unread > 0 ? <Count value={state.unread} /> : null}
+              </Chip>
+            </span>
+            <Button icon="check" onClick={markAll} disabled={state.unread === 0}>
+              Mark all read
+            </Button>
+          </>
         }
       />
       <PushSwitch compact />
-      <Tabs
-        tabs={[
-          { id: "all", label: "All" },
-          { id: "unread", label: state.unread > 0 ? `Unread (${state.unread})` : "Unread" },
-        ]}
-        value={filter}
-        onChange={(id) => setFilter(id === "unread" ? "unread" : "all")}
-        label="Show"
-      />
       {!state.loaded && state.loading ? (
         <div className="notify-page__state">
           <Spinner />
@@ -108,13 +110,18 @@ export default function NotificationsPage() {
       ) : state.error && !state.loaded ? (
         <EmptyState icon="bell" title="The inbox did not load" body={state.error} action={<Button onClick={() => void store.refresh()}>Try again</Button>} />
       ) : items.length === 0 ? (
-        <EmptyState icon="bell" title={filter === "unread" ? "Nothing unread" : "No notifications yet"} body="Mentions, direct messages, requests and replies show up here." />
+        <EmptyState icon="bell" title={filter === "unread" ? "Nothing unread" : "No notifications yet"} />
       ) : (
-        <ul className="notify-list" aria-label="Notifications">
-          {items.map((item) => (
-            <Row key={item.id} item={item} now={now} onOpen={open} />
-          ))}
-        </ul>
+        groupByDay(items, now).map((group) => (
+          <section key={group.label} className="notify-group" aria-label={group.label}>
+            <GroupHeader label={group.label} count={group.items.length} />
+            <ul className="notify-list">
+              {group.items.map((item) => (
+                <Row key={item.id} item={item} now={now} onOpen={open} />
+              ))}
+            </ul>
+          </section>
+        ))
       )}
       {state.nextCursor && filter === "all" ? (
         <div className="notify-page__more">
