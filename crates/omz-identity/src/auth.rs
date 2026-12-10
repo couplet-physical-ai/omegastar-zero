@@ -234,7 +234,25 @@ mod tests {
     use axum::http::{HeaderMap, HeaderValue};
     use omz_core::{Actor, AppState, Config};
 
-    use super::{actor_roles, authenticator, catalog_of, permissions};
+    use std::collections::BTreeMap;
+
+    use axum::Router;
+    use omz_core::ModuleSpec;
+    use utoipa::openapi::OpenApi;
+
+    use super::{actor_roles, authenticator, catalog, catalog_of, permissions};
+    use crate::modules::{ModuleAccess, announce, withdraw};
+
+    fn people_spec() -> ModuleSpec {
+        ModuleSpec {
+            id: "people",
+            name: "People",
+            default_enabled: true,
+            migrator: None,
+            routes: |_state| Router::new(),
+            openapi: OpenApi::default,
+        }
+    }
 
     #[tokio::test]
     async fn bearer_tokens_of_other_systems_are_anonymous() {
@@ -272,6 +290,31 @@ mod tests {
         assert_eq!(
             actor_roles(realm),
             strings(&["auditor", "member", "people:read"])
+        );
+    }
+
+    #[test]
+    fn added_modules_extend_the_catalog_once() {
+        let state = AppState::new(Config::default(), vec![people_spec()], authenticator()).unwrap();
+        announce(&ModuleAccess {
+            id: "people".into(),
+            permissions: BTreeMap::from([("people:export".into(), "Export".into())]),
+            defaults: BTreeMap::new(),
+        });
+        let all = catalog(&state);
+        withdraw("people");
+        assert_eq!(
+            all,
+            strings(&[
+                "people:read",
+                "people:write",
+                "people:admin",
+                "people:export"
+            ])
+        );
+        assert_eq!(
+            catalog(&state),
+            strings(&["people:read", "people:write", "people:admin"])
         );
     }
 

@@ -803,9 +803,10 @@ async fn holders_of_notify_send_reach_other_people_s_inboxes() {
         owner: Uuid::now_v7(),
         scopes: vec!["notify:send".into()],
     };
+    add_person(&fx, mara, "Mara Okafor").await;
     let note = json!({
-        "to": [ada, mara, ada], "title": "Mara greeted you", "body": "Hello", "url": "/p/hello",
-        "actor": mara, "data": {"greeting": 7}
+        "to": [ada, mara, ada], "title": "Mara greeted you", "subtitle": "Hello module", "body": "Hello",
+        "url": "/p/hello", "actor": mara, "data": {"greeting": 7}
     });
     let (status, error) = fx
         .post(&member(ada), "/api/v1/notify/send", note.clone())
@@ -827,6 +828,8 @@ async fn holders_of_notify_send_reach_other_people_s_inboxes() {
     assert_eq!(item["url"], "/p/hello");
     assert_eq!(item["data"]["greeting"], 7);
     assert_eq!(item["data"]["sender"], json!(module.person()));
+    assert_eq!(item["subtitle"], "Hello module");
+    assert_eq!(item["actor"]["name"], "Mara Okafor");
     assert_eq!(inbox["unread_count"], 1);
     for (bad, why) in [
         (json!({"to": [], "title": "t", "url": "/x"}), "no one"),
@@ -874,4 +877,35 @@ fn module_notifications_follow_their_own_switch() {
     assert!(!preferences.allows(Kind::Module));
     assert_eq!(Kind::Module.as_str(), "module");
     assert_eq!(Kind::Module.category(), Category::Generic);
+}
+
+#[tokio::test]
+async fn module_notifications_push_with_their_thread_and_their_own_switch() {
+    let Some(fx) = Fixture::new().await else {
+        return;
+    };
+    let person = Uuid::now_v7();
+    let ada = member(person);
+    let module = Actor::ApiKey {
+        key_id: Uuid::now_v7(),
+        owner: Uuid::now_v7(),
+        scopes: vec!["notify:send".into()],
+    };
+    let (url, seen) = mock_apple().await;
+    configure_apple(&fx, &url).await;
+    fx.post(&ada, DEVICES, device("00cc")).await;
+    let note =
+        |title: &str| json!({"to": [person], "title": title, "url": "/p/hello", "thread": "hello"});
+    fx.post(&module, "/api/v1/notify/send", note("pushed"))
+        .await;
+    let pushed = pushes_after(&seen, 1).await;
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(pushed[0].body["aps"]["thread-id"], "hello");
+    assert_eq!(pushed[0].body["aps"]["category"], "GENERIC");
+    assert_eq!(pushed[0].body["omz"]["kind"], "module");
+    fx.put(&ada, PREFERENCES, json!({"modules": false})).await;
+    fx.post(&module, "/api/v1/notify/send", note("held")).await;
+    assert_eq!(pushes_after(&seen, 2).await.len(), 1);
+    assert_eq!(fx.get(&ada, INBOX).await.1["unread_count"], 2);
+    fx.drop().await;
 }
