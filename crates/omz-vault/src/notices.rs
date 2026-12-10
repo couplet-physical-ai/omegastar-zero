@@ -279,6 +279,14 @@ mod tests {
             id
         }
 
+        /// Who caused each notification so far, and its `data`.
+        async fn sources(&self) -> Vec<(Option<Uuid>, Value)> {
+            sqlx::query_as("SELECT actor_id, data FROM omz.notify_inbox ORDER BY id")
+                .fetch_all(self.state.db().unwrap().pool())
+                .await
+                .unwrap()
+        }
+
         async fn inbox(&self) -> Vec<(Uuid, String, String, String)> {
             sqlx::query_as("SELECT person_id, kind, title, body FROM omz.notify_inbox ORDER BY id")
                 .fetch_all(self.state.db().unwrap().pool())
@@ -348,6 +356,8 @@ mod tests {
         after(&fx.state, &user(ada, "ada@example.com"), Notice::Quiet, &[]).await;
         after(&fx.state, &Actor::Setup, Notice::Registered, &[]).await;
         assert_eq!(fx.inbox().await.len(), 1);
+        let email = json!({"email": "mara@example.com"});
+        assert_eq!(fx.sources().await, [(Some(mara), email)]);
         fx.drop().await;
     }
 
@@ -385,6 +395,7 @@ mod tests {
             "Ada let you into the Shared vault.".to_owned(),
         );
         assert_eq!(fx.inbox().await, [shared]);
+        assert_eq!(fx.sources().await, [(Some(ada), json!({}))]);
         fx.drop().await;
     }
 }

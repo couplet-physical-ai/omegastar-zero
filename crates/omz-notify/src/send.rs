@@ -161,17 +161,22 @@ fn not_configured(device: Device) -> DeviceResult {
     }
 }
 
+/// Removes a device whose token Apple called dead.
+async fn forget(pool: &PgPool, device: Uuid, reason: &str) -> Result<()> {
+    info!(%device, %reason, "Apple rejected the device token; removing the device");
+    store::forget_device(pool, device).await
+}
+
 /// Records what Apple said about `device`, forgetting it when its token is dead.
 async fn settle(pool: &PgPool, device: Device, outcome: Outcome) -> Result<DeviceResult> {
     let (result, status, reason) = match outcome {
         Outcome::Sent => (Delivery::Sent, Some(200), None),
         Outcome::Gone { status, reason } => {
-            gone(device.id, &reason);
-            store::forget_device(pool, device.id).await?;
+            forget(pool, device.id, &reason).await?;
             (Delivery::Removed, Some(status), Some(reason))
         }
         Outcome::Failed { status, reason } => {
-            failed(device.id, status, &reason);
+            warn!(device = %device.id, ?status, %reason, "push failed");
             (Delivery::Failed, status, Some(reason))
         }
     };
@@ -182,12 +187,4 @@ async fn settle(pool: &PgPool, device: Device, outcome: Outcome) -> Result<Devic
         status,
         reason,
     })
-}
-
-fn gone(device: Uuid, reason: &str) {
-    info!(%device, %reason, "Apple rejected the device token; removing the device");
-}
-
-fn failed(device: Uuid, status: Option<u16>, reason: &str) {
-    warn!(%device, ?status, %reason, "push failed");
 }
