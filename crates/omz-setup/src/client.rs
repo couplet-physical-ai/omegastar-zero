@@ -1,5 +1,6 @@
 //! A client for a server whose certificate is pinned by fingerprint, and the setup progress read with it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -112,6 +113,9 @@ pub struct Health {
     pub ok: bool,
     pub version: String,
     pub mode: String,
+    /// Each bundled service's state, `up` or `starting`, once setup is complete.
+    #[serde(default)]
+    pub services: BTreeMap<String, String>,
 }
 
 pub async fn health(client: &reqwest::Client, base: &str) -> Result<Health, ClientError> {
@@ -193,7 +197,10 @@ mod tests {
         let app = Router::new()
             .route(
                 "/healthz",
-                get(|| async { Json(json!({"ok": true, "version": "1.2.3", "mode": "setup"})) }),
+                get(|| async {
+                    Json(json!({"ok": true, "version": "1.2.3", "mode": "starting",
+                        "services": {"zulip": "starting"}}))
+                }),
             )
             .route("/api/setup/state", get(state));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -207,7 +214,8 @@ mod tests {
         let expected = Health {
             ok: true,
             version: "1.2.3".into(),
-            mode: "setup".into(),
+            mode: "starting".into(),
+            services: [("zulip".to_owned(), "starting".to_owned())].into(),
         };
         assert_eq!(health(&client, &base).await.unwrap(), expected);
         let anonymous = fetch_state(&client, &base, None).await.unwrap();

@@ -1,5 +1,6 @@
 //! `omzero status`: the daemon and setup state of the server on this machine.
 
+use std::collections::BTreeMap;
 use std::process::Command;
 
 use anyhow::Result;
@@ -58,6 +59,9 @@ pub(crate) async fn run(args: Args) -> Result<()> {
         health.version
     );
     println!("mode:     {}", health.mode);
+    if let Some(line) = services_line(&health.services) {
+        println!("{line}");
+    }
     if health.mode != "setup" {
         return Ok(());
     }
@@ -81,4 +85,36 @@ pub(crate) async fn run(args: Args) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// `services: keycloak up, zulip starting`, or nothing during setup.
+fn services_line(services: &BTreeMap<String, String>) -> Option<String> {
+    if services.is_empty() {
+        return None;
+    }
+    let states: Vec<String> = services
+        .iter()
+        .map(|(name, state)| format!("{name} {state}"))
+        .collect();
+    Some(format!("services: {}", states.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::services_line;
+
+    #[test]
+    fn services_print_on_one_line() {
+        assert_eq!(services_line(&BTreeMap::new()), None);
+        let services = BTreeMap::from([
+            ("zulip".to_owned(), "starting".to_owned()),
+            ("keycloak".to_owned(), "up".to_owned()),
+        ]);
+        assert_eq!(
+            services_line(&services).as_deref(),
+            Some("services: keycloak up, zulip starting")
+        );
+    }
 }
