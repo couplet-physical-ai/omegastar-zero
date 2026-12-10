@@ -13,6 +13,10 @@ on:
         description: Also build the macOS binaries and desktop app (needs macOS runners)
         type: boolean
         default: false
+      updater:
+        description: Sign the desktop app for in-app updates and write latest.json (needs the TAURI_SIGNING_PRIVATE_KEY secret; off is the path of a fork without it)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -100,8 +104,9 @@ jobs:
         working-directory: app
         env:
           # With the updater key the build also signs Omegastar-Zero.app.tar.gz for in-app updates; without it, only the dmg.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # A manual run with updater off builds as a fork without the secret does.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ (github.event_name == 'push' || inputs.updater) && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (github.event_name == 'push' || inputs.updater) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           bun install --frozen-lockfile
           version="${REF_VERSION#v}"
