@@ -27,4 +27,4 @@ omzero api PATCH /api/v1/platform/plugins/example.tasks-board \
   --data '{"enabled": true, "audience": {"everyone": true, "people": [], "roles": [], "groups": []}}'
 ```
 
-People who see the board need `x.tasks:read` and `x.tasks:write`; admins hold both.
+People who see the board need `x.tasks:read` and `x.tasks:write`; admins hold both. The manifest lists them under `requires`, so the board reaches only people who hold both, whatever its audience; grant them under **Access**.

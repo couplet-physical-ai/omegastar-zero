@@ -1,6 +1,7 @@
 {
   "version": "0.1.0",
   "remote": { "name": "example_tasks_board", "entry": "remoteEntry.js" },
+  "requires": ["x.tasks:read", "x.tasks:write"],
   "exposes": {
     "./Board": { "kind": "page" }
   },

@@ -76,7 +76,9 @@ pub(crate) async fn inputs_for(
     let viewer = Viewer::of(state, actor, rows.iter().map(|(_, Json(a), ..)| a)).await;
     Ok(rows
         .into_iter()
-        .filter(|(_, Json(audience), ..)| audience.reaches(viewer.as_ref()))
+        .filter(|(_, Json(audience), .., Json(manifest))| {
+            audience.reaches(viewer.as_ref()) && manifest.requires.iter().all(|p| actor.can(p))
+        })
         .map(
             |(id, _, version, digest, url, Json(manifest))| PluginInput {
                 remote: PluginRemote {

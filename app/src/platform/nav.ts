@@ -2,6 +2,8 @@
 // overlays and plugins) resolved on the server's base. `usePlatformNav()` turns it into sidebar spaces.
 import { useEffect, useSyncExternalStore } from "react";
 
+import { api } from "../api/client";
+import { trimForAccess } from "./access";
 import { layoutBase, layoutInputs } from "./api";
 import { emptyLayout, inputOverlays, pluginOverlays, resolve } from "./layout";
 import { pagePath } from "./sdk";
@@ -29,11 +31,15 @@ const subscribe = (f: () => void) => {
   };
 };
 
-/** Loads the inputs and base and resolves them; failures leave an empty layout and the error. */
+/**
+ * Loads the inputs and base and resolves them, leaving out no-code pages the person may not use; failures leave an
+ * empty layout and the error.
+ */
 export async function loadPlatform(): Promise<PlatformState> {
-  const inputs = await layoutInputs();
+  const [inputs, me] = await Promise.all([layoutInputs(), api.get<{ roles: string[] }>("/api/me")]);
   const base = await layoutBase().catch(() => emptyLayout(inputs.base_version));
-  const layout = resolve(base, [...inputOverlays(inputs.overlays), ...pluginOverlays(inputs.plugins)]);
+  const resolved = resolve(base, [...inputOverlays(inputs.overlays), ...pluginOverlays(inputs.plugins)]);
+  const layout = trimForAccess(resolved, me.roles);
   return { status: "ready", layout: { ...layout, revision: inputs.revision }, plugins: inputs.plugins, error: null };
 }
 

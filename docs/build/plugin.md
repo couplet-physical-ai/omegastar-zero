@@ -58,6 +58,7 @@ The project:
 | `contributes.spaces` | Sidebar spaces: `id`, `name`, optional `icon`, `home` (a page id of this plugin) and `index`. |
 | `contributes.pages` | Pages: `id`, `title`, optional `icon`, and `component`, the expose that renders it. Their layout ids become `plugin:<plugin-id>/<page-id>`. |
 | `contributes.nav` | Nav entries: `space`, `page`, optional `label`, `icon` and `index`. |
+| `requires` | Optional. Permissions the plugin needs, such as `x.board-notes:read`. It reaches only people who hold every one of them, whatever its audience. |
 
 ## 3. The build
 

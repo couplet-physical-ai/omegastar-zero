@@ -195,6 +195,43 @@ async fn published(app: &App, admin: &Actor) -> Value {
 }
 
 #[tokio::test]
+async fn a_plugin_reaches_only_people_with_the_permissions_it_requires() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    registered(&app, &admin).await;
+    let mut needs = manifest();
+    needs["requires"] = json!(["x.tasks:read", "x.tasks:write"]);
+    let bundle = tgz(&[
+        ("omegastar-plugin.json", serde_json::to_vec(&needs).unwrap()),
+        ("remoteEntry.js", b"export const x = 1;".to_vec()),
+    ]);
+    let (status, _) = upload(&app, &admin, ("application/gzip", bundle)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let patch = json!({"enabled": true, "audience": {"everyone": true}});
+    app.ok(&admin, "PATCH", BOARD, Some(patch)).await;
+    let plugins_for = |roles: &'static [&'static str]| {
+        let app = &app;
+        async move {
+            app.get(&user(roles), "/api/v1/platform/layout").await["plugins"]
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    assert_eq!(plugins_for(&["member"]).await, 0);
+    assert_eq!(plugins_for(&["member", "x.tasks:read"]).await, 0);
+    assert_eq!(
+        plugins_for(&["member", "x.tasks:read", "x.tasks:write"]).await,
+        1
+    );
+    assert_eq!(plugins_for(&["admin"]).await, 1);
+    temp.drop().await;
+}
+
+#[tokio::test]
 async fn bundle_files_are_served_to_the_plugins_audience() {
     let Some(temp) = TempDb::create().await else {
         return;

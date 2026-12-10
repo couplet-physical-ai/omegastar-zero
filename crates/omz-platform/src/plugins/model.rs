@@ -22,6 +22,10 @@ pub struct Manifest {
     pub exposes: BTreeMap<String, Expose>,
     #[serde(default)]
     pub contributes: Contributes,
+    /// Permissions the plugin needs, such as `x.tasks:read`: people without every one of them do not get it in
+    /// their layout, so they never open a page that can only fail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
