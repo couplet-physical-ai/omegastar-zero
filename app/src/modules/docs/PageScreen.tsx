@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { useRouter } from "../../shell/router";
-import { Button, Dialog, StatusDot, Textarea } from "../../ui";
+import { Button, Dialog, Menu, type MenuEntry, StatusDot, Textarea } from "../../ui";
 import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
@@ -242,13 +242,23 @@ export function PageScreen({ pageId }: { pageId: string }) {
           <div className="docs-page-toolbar__actions">
             <Button size="sm" aria-pressed={favorite} onClick={() => void toggleFavorite()}>{favorite ? "★ Favorited" : "☆ Favorite"}</Button>
             <Button size="sm" onClick={() => setCommentsOpen((open) => !open)} aria-expanded={commentsOpen}>Comments{comments.length ? ` · ${comments.length}` : ""}</Button>
-            <Button size="sm" busy={exporting} onClick={() => void exportMarkdown()}>Markdown</Button>
-            <Button size="sm" onClick={() => navigate(`/docs/pages/${encodeURIComponent(page.id)}/history`)}>History</Button>
-            {rights.canWrite ? <>
-              <Button size="sm" onClick={() => setTemplateOpen(true)}>Save as template</Button>
-              <Button size="sm" onClick={() => setTrashOpen(true)}>Move to trash</Button>
+            <Menu
+              items={([
+                { label: exporting ? "Exporting Markdown…" : "Export as Markdown", icon: "download" as const, onSelect: () => void exportMarkdown() },
+                { label: "History", icon: "clock" as const, onSelect: () => navigate(`/docs/pages/${encodeURIComponent(page.id)}/history`) },
+                ...(rights.canWrite
+                  ? [
+                      { label: "Save as template", icon: "copy" as const, onSelect: () => setTemplateOpen(true) },
+                      { kind: "separator" as const },
+                      { label: "Move to trash", icon: "trash" as const, danger: true, onSelect: () => setTrashOpen(true) },
+                    ]
+                  : []),
+              ] satisfies MenuEntry[])}
+              renderTrigger={(props) => <Button size="sm" aria-label="More page actions" {...props}>More</Button>}
+            />
+            {rights.canWrite ? (
               <Button variant="primary" size="sm" onClick={() => setEditing((value) => !value)}>{editing ? "Done editing" : "Edit"}</Button>
-            </> : <StatusDot tone="neutral" label="Read only" />}
+            ) : <StatusDot tone="neutral" label="Read only" />}
           </div>
         </header>
         {loadError && <p className="docs-message docs-message--error" role="alert">{loadError}</p>}

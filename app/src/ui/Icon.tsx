@@ -32,6 +32,8 @@ const paths = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z",
   trash: "M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13",
   bell: "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0",
+  download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5l3 2",
 } as const;
 
 export type IconName = keyof typeof paths;
