@@ -50,6 +50,8 @@ nav:
       - Docs: modules/docs.md
       - Notifications: modules/notifications.md
       - Builder: modules/builder.md
+  - Mobile:
+      - iPhone app: mobile/ios.md
   - Agents:
       - CLI: agents/cli.md
       - MCP: agents/mcp.md

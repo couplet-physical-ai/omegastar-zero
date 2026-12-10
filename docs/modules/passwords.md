@@ -11,6 +11,8 @@ Passwords is a team password vault, backed by the bundled Vaultwarden server. It
 - **Enrolling.** Everyone added in [People](people.md) gets a vault invite. On first use, the app creates the account and asks for a master password, which cannot be recovered if it is lost.
 - **Locking.** The lock button in the vault toolbar forgets the keys until you unlock again.
 
+In the [iPhone app](../mobile/ios.md), Face ID can open the vault. Tap the shield in the vault toolbar and confirm your master password to turn it on. From then on the vault key stays in the iPhone's keychain, where only Face ID or the passcode can read it. It starts off, and a new master password turns it off again.
+
 The daemon proxies Vaultwarden at `/vault/*`, including its notification websocket, so official Bitwarden-compatible clients can also point at `https://<your-server>/vault`.
 
 ## Permissions

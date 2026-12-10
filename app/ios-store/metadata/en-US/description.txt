@@ -1,0 +1,21 @@
+Omegastar Zero is a work operating system your team runs on its own server. This app connects to that server: everything you see and send stays between your iPhone and your team's machine.
+
+Chat
+Channels, topics and direct messages, with mentions, reactions, threads and pictures. Reply straight from a notification without opening the app.
+
+Notifications
+A bell with what is new: direct messages, mentions, replies in topics you follow, access requests, comments in Docs and shared passwords. Choose what reaches your phone and set quiet hours for the night.
+
+Connections
+Ask for access to the services your team shares, and approve or deny requests right from the notification.
+
+Passwords
+Your own vault and a Shared vault for the team, encrypted on your device with your master password. Unlock it with Face ID.
+
+People
+The team directory with photos, departments, teams and the org chart.
+
+Docs
+Pages and spaces for the handbook, processes and notes, with comments and history.
+
+The app needs an Omegastar Zero server, which your team installs on a Linux machine of its own. Connect with the server's address and certificate fingerprint, then sign in with your account.

@@ -1,0 +1,77 @@
+name: ios
+
+# Builds the iPhone app for App Store Connect and, if asked, uploads it to TestFlight.
+# It runs only by hand, and only in a repository that has the signing secrets; without them it
+# stops after a notice. docs/mobile/ios.md explains each secret.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the build to TestFlight
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          TEAM_ID: ${{ secrets.OMZ_IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$TEAM_ID" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$KEY_P8" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No iOS signing secrets (OMZ_IOS_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8), so there is nothing to build. See docs/mobile/ios.md."
+          fi
+
+  build:
+    needs: secrets
+    if: needs.secrets.outputs.ready == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      OMZ_IOS_TEAM_ID: ${{ secrets.OMZ_IOS_TEAM_ID }}
+      OMZ_IOS_BUNDLE_ID: ${{ vars.OMZ_IOS_BUNDLE_ID || 'org.omegastarzero.app' }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Rust for iOS
+        run: |
+          rustup target add aarch64-apple-ios
+          rustup component add llvm-tools
+      - name: App Store Connect key
+        env:
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$key"
+          chmod 600 "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Archive and export
+        run: scripts/ios/archive.sh
+      - name: Upload to TestFlight
+        if: inputs.upload
+        run: scripts/ios/upload-testflight.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: app/src-tauri/gen/apple/build/release/export/*.ipa
+          if-no-files-found: error
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
