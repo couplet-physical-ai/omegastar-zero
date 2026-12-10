@@ -231,7 +231,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
       <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
         <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
         <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span>{rights.canWrite ? <Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button> : null}</div>
-          <PageTree pages={pages} selectedId={page.id} onOpen={(item) => navigate(`/docs/pages/${encodeURIComponent(item.id)}`)} onMove={(moves) => void moveTreePages(moves)} />
+          <PageTree pages={pages} selectedId={page.id} onOpen={(item) => navigate(`/docs/pages/${encodeURIComponent(item.id)}`)} onMove={rights.canWrite ? (moves) => void moveTreePages(moves) : undefined} />
         </div>
         <div className="docs-sidebar__bottom"><Button size="sm" onClick={() => navigate("/docs/trash")}>Trash</Button></div>
       </aside>

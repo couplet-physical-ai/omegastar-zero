@@ -58,7 +58,7 @@ export function SpaceView({ spaceKey }: { spaceKey: string }) {
       <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
         <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><span className="docs-sidebar__space">{space.name}</span><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
         <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span>{rights.canWrite ? <Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button> : null}</div>
-          <PageTree pages={pages} onOpen={(page) => navigate(`/docs/pages/${encodeURIComponent(page.id)}`)} onMove={(moves) => void move(moves)} />
+          <PageTree pages={pages} onOpen={(page) => navigate(`/docs/pages/${encodeURIComponent(page.id)}`)} onMove={rights.canWrite ? (moves) => void move(moves) : undefined} />
         </div>
         <div className="docs-sidebar__bottom"><Button size="sm" onClick={() => navigate("/docs/trash")}>Trash</Button></div>
       </aside>

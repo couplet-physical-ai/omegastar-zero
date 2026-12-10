@@ -6,7 +6,8 @@ interface PageTreeProps {
   pages: Page[];
   selectedId?: string;
   onOpen: (page: Page) => void;
-  onMove: (moves: ReturnType<typeof planPageMove>) => void;
+  /** Drag and drop to reorder; without it (people who only read the space) the tree only opens pages. */
+  onMove?: (moves: ReturnType<typeof planPageMove>) => void;
 }
 
 export function PageTree({ pages, selectedId, onOpen, onMove }: PageTreeProps) {
@@ -17,21 +18,23 @@ export function PageTree({ pages, selectedId, onOpen, onMove }: PageTreeProps) {
     event.stopPropagation();
     const id = event.dataTransfer.getData("text/plain") || draggedId.current;
     draggedId.current = "";
-    if (id) onMove(planPageMove(pages, id, targetId, placement));
+    if (id && onMove) onMove(planPageMove(pages, id, targetId, placement));
   };
 
   const renderNode = (node: PageNode, depth: number): ReactNode => (
     <li key={node.id} className="docs-tree__node">
       <div className={`docs-tree__row${node.id === selectedId ? " is-active" : ""}`} style={{ "--tree-depth": depth } as CSSProperties}
-        draggable
-        onDragStart={(event) => { draggedId.current = node.id; event.dataTransfer.setData("text/plain", node.id); event.dataTransfer.effectAllowed = "move"; }}
-        onDragEnd={() => { draggedId.current = ""; }}
-        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }}
-        onDrop={(event) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const offset = (event.clientY - bounds.top) / Math.max(bounds.height, 1);
-          drop(event, node.id, offset < 0.25 ? "before" : offset > 0.75 ? "after" : "inside");
-        }}
+        {...(onMove ? {
+          draggable: true,
+          onDragStart: (event: DragEvent) => { draggedId.current = node.id; event.dataTransfer.setData("text/plain", node.id); event.dataTransfer.effectAllowed = "move"; },
+          onDragEnd: () => { draggedId.current = ""; },
+          onDragOver: (event: DragEvent) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; },
+          onDrop: (event: DragEvent) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const offset = (event.clientY - bounds.top) / Math.max(bounds.height, 1);
+            drop(event, node.id, offset < 0.25 ? "before" : offset > 0.75 ? "after" : "inside");
+          },
+        } : {})}
       >
         <button type="button" className="docs-tree__link" aria-current={node.id === selectedId ? "page" : undefined} onClick={() => onOpen(node)} title={node.title}>
           <span className="docs-tree__glyph" aria-hidden="true">▤</span>
@@ -45,9 +48,11 @@ export function PageTree({ pages, selectedId, onOpen, onMove }: PageTreeProps) {
   return (
     <div className="docs-tree-wrap">
       {tree.length ? <ul className="docs-tree__list" aria-label="Pages">{tree.map((node) => renderNode(node, 0))}</ul> : <p className="docs-tree__empty">No pages yet.</p>}
-      <div className="docs-tree__root-drop" onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, null, "root")}>
-        <span>Drop here to move to top level</span>
-      </div>
+      {onMove ? (
+        <div className="docs-tree__root-drop" onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, null, "root")}>
+          <span>Drop here to move to top level</span>
+        </div>
+      ) : null}
     </div>
   );
 }

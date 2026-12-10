@@ -922,6 +922,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saves_without_changes_keep_the_version() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let owner = actor(Uuid::now_v7(), &["docs:read", "docs:write"]);
+        let seed = SpaceSeed {
+            key: "notes",
+            visibility: "everyone",
+            members: Vec::new(),
+            groups: Vec::new(),
+        };
+        create_space(&router, &owner, seed).await;
+        let page = |title| PageSeed {
+            space: "notes",
+            title,
+            parent: None,
+            markdown: "original",
+        };
+        let parent = id(&create_page(&router, &owner, page("Parent")).await);
+        let path = format!(
+            "/api/v1/docs/pages/{}",
+            id(&create_page(&router, &owner, page("Root")).await)
+        );
+        let base = json!({"title":"Root","parent_id":null,"version":1,"format":"markdown","content":"original"});
+        let mut expected = 1;
+        for (field, value, changes) in [
+            ("title", json!("Root"), false),
+            ("position", json!(7), true),
+            ("position", json!(7), false),
+            ("parent_id", json!(parent), true),
+            ("parent_id", json!(parent), false),
+            ("content", json!("changed"), true),
+            ("content", json!("changed"), false),
+            ("title", json!("Renamed"), true),
+            ("title", json!("Renamed"), false),
+        ] {
+            let mut save = base.clone();
+            if let Some(last) = save.as_object_mut() {
+                last.insert(field.to_owned(), value);
+                last.insert("version".to_owned(), json!(expected));
+                if expected > 1 {
+                    last.insert("position".to_owned(), json!(7));
+                }
+                if expected > 2 {
+                    last.insert("parent_id".to_owned(), json!(parent));
+                }
+                if expected > 3 {
+                    last.insert("content".to_owned(), json!("changed"));
+                }
+            }
+            let answer = send(&router, &owner, "PUT", &path, save).await;
+            assert_eq!(answer.status(), StatusCode::OK, "{field}");
+            expected += i64::from(changes);
+            assert_eq!(body(answer).await["version"], expected, "{field} {changes}");
+        }
+        drop(router);
+        test_db.close().await;
+    }
+
+    #[tokio::test]
     async fn revisions_restore_and_stale_saves_use_postgres() {
         let Some((test_db, router)) = docs_db().await else {
             return;

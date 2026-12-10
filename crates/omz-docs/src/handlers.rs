@@ -387,9 +387,19 @@ async fn page_update(
         tx.rollback().await?;
         return Ok(version_conflict(&latest).into_response());
     }
+    let position = input.position.unwrap_or(latest.position);
+    if unchanged(
+        &latest,
+        input.title.trim(),
+        input.parent_id,
+        position,
+        &content,
+    ) {
+        tx.rollback().await?;
+        return Ok(Json(latest).into_response());
+    }
     sqlx::query("INSERT INTO omz.docs_revisions (page_id, version, title, content, author_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (page_id, version) DO NOTHING")
         .bind(id).bind(latest.version).bind(&latest.title).bind(&latest.content).bind(latest.updated_by).execute(&mut *tx).await?;
-    let position = input.position.unwrap_or(latest.position);
     let updated = sqlx::query_as::<_, Page>(
         "UPDATE omz.docs_pages SET title = $2, parent_id = $3, position = $4, content = $5, plain_text = $6, \
          updated_by = $7, updated_at = now(), version = version + 1 WHERE id = $1 \
@@ -1154,6 +1164,21 @@ async fn validate_parent_change(
 async fn page_by_id(pool: &PgPool, id: Uuid) -> Result<Page> {
     sqlx::query_as::<_, Page>("SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at FROM omz.docs_pages WHERE id = $1 AND deleted_at IS NULL")
         .bind(id).fetch_optional(pool).await?.ok_or(Error::NotFound { what: "page" })
+}
+
+/// A save that changes nothing (Edit, then Done without typing) keeps the page as it is: no new
+/// version, revision or "updated by".
+fn unchanged(
+    latest: &Page,
+    title: &str,
+    parent_id: Option<Uuid>,
+    position: i64,
+    content: &Value,
+) -> bool {
+    latest.title == title
+        && latest.parent_id == parent_id
+        && latest.position == position
+        && latest.content == *content
 }
 
 async fn page_for_update(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Page> {
