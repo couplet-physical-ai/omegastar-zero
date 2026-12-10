@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-push-take-pending"
+description = "Enables the push_take_pending command without any pre-configured scope."
+commands.allow = ["push_take_pending"]
+
+[[permission]]
+identifier = "deny-push-take-pending"
+description = "Denies the push_take_pending command without any pre-configured scope."
+commands.deny = ["push_take_pending"]

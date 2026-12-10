@@ -8,7 +8,7 @@ export interface ServerModule {
 }
 
 /** Server modules with no page of their own: they run behind the scenes or live under Settings. */
-export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform"]);
+export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform", "notify"]);
 
 /** Modules that Settings may not turn off, since the app needs them to sign in. */
 export const REQUIRED_MODULES: ReadonlySet<string> = new Set(["setup", "access"]);

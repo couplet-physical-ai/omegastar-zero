@@ -1,0 +1,19 @@
+/* pull to refresh */
+
+.pull {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pull__mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.pull__mark--ready {
+  background: var(--accent);
+}

@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { PullToRefresh } from "../mobile/pull";
 import { type ModuleEntry, moduleForPath, modules as registry } from "../modules/registry";
+import { NotificationBell } from "../notifications/Bell";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
 import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
 import type { Command } from "./commands";
@@ -12,6 +14,7 @@ import { useSession } from "./session";
 import { applyTheme, effectiveTheme, storedTheme } from "./theme";
 
 const Settings = lazy(() => import("../settings/Settings"));
+const NotificationsPage = lazy(() => import("../notifications/NotificationsPage"));
 
 function ModulePage({ entry }: { entry: ModuleEntry }) {
   const Page = entry.page;
@@ -71,6 +74,13 @@ function Content({ entries }: { entries: ModuleEntry[] }) {
     if (path === "/" && first) navigate(first, { replace: true });
   }, [path, first, navigate]);
   if (isPlatformPath(path)) return <PlatformRoutes />;
+  if (path === "/notifications") {
+    return (
+      <Suspense fallback={<Loading />}>
+        <NotificationsPage />
+      </Suspense>
+    );
+  }
   if (path === "/settings" || path.startsWith("/settings/")) {
     return (
       <Suspense fallback={<Loading />}>
@@ -292,9 +302,11 @@ export function Shell() {
             }}
           />
           <div className="topbar__spacer" />
+          <NotificationBell />
           <UserMenu onTheme={toggleTheme} />
         </header>
         <main className="content" id="main" data-path={path}>
+          <PullToRefresh />
           <Content entries={entries} />
         </main>
       </div>

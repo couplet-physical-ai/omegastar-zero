@@ -10,6 +10,7 @@
     "allow-omz-probe",
     "allow-omz-request",
     "allow-omz-stream",
-    "allow-omz-stream-cancel"
+    "allow-omz-stream-cancel",
+    "native:default"
   ]
 }

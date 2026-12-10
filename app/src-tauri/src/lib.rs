@@ -156,6 +156,7 @@ pub fn smoke(
 #[cfg_attr(test, mutants::skip)]
 pub fn run() -> Result<(), tauri::Error> {
     Builder::default()
+        .plugin(tauri_plugin_native::init())
         .manage(AppState::default())
         .invoke_handler(generate_handler![
             omz_profile_load,

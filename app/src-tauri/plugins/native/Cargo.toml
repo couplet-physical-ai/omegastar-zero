@@ -1,0 +1,21 @@
+[package]
+name = "tauri-plugin-native"
+version = "0.1.0"
+description = "Phone features for the app: push notifications, a Face ID guarded keychain secret, haptics and app links"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+links = "tauri-plugin-native"
+
+[build-dependencies]
+tauri-plugin = { version = "2.7.2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2.12.4", features = [] }
+
+[dev-dependencies]
+mutants = "0.0.4"
+
+[lints]
+workspace = true

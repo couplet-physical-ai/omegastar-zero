@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-push-set-badge"
+description = "Enables the push_set_badge command without any pre-configured scope."
+commands.allow = ["push_set_badge"]
+
+[[permission]]
+identifier = "deny-push-set-badge"
+description = "Denies the push_set_badge command without any pre-configured scope."
+commands.deny = ["push_set_badge"]

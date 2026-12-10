@@ -4,6 +4,7 @@ import { api, ApiError, setSetupToken } from "./api/client";
 import { Login, type Providers } from "./auth/Login";
 import { desktop, type Health, type Profile } from "./host";
 import { InstallPage } from "./install/InstallPage";
+import { signOutNotifications } from "./notifications/runtime";
 import { webSetupToken, Wizard, type WizardHost } from "./setup/Wizard";
 import { errorText } from "./setup/screens";
 import { Logo } from "./shell/Logo";
@@ -67,6 +68,7 @@ export function App() {
   useEffect(reboot, [reboot]);
   const profile = stage.kind === "login" || stage.kind === "shell" ? stage.profile : null;
   const signOut = useCallback(async () => {
+    await signOutNotifications().catch(() => undefined);
     await api.post("/api/auth/logout").catch(() => undefined);
     if (profile) await desktop.saveProfile({ ...profile, session: null });
     reboot();

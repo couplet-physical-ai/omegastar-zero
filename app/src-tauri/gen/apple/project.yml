@@ -45,6 +45,14 @@ targets:
       path: omz-app_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [omegastarzero]
+        ITSAppUsesNonExemptEncryption: true
+        NSCameraUsageDescription: Take a profile photo.
+        NSFaceIDUsageDescription: Unlock Passwords with Face ID.
+        NSPhotoLibraryUsageDescription: Choose a profile photo or attach a picture to a message.
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -60,6 +68,8 @@ targets:
         CFBundleVersion: "0.1.0"
     entitlements:
       path: omz-app_iOS/omz-app_iOS.entitlements
+      properties:
+        aps-environment: development
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full

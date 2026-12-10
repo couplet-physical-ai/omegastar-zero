@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
+import { useRefresh } from "../mobile/pull";
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -36,5 +37,6 @@ export function useLoad<T>(load: () => Promise<T>, key: string): Loaded<T> {
   }, []);
   useEffect(() => run(key, round), [run, key, round]);
   const reload = useCallback(() => setRound((n) => n + 1), []);
+  useRefresh(reload);
   return { ...state, reload };
 }

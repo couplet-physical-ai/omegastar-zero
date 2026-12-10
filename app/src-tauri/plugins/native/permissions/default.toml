@@ -1,0 +1,21 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Every command of the phone features: app links, push notifications, the keychain secret and haptics."
+permissions = [
+  "allow-take-opened",
+  "allow-push-state",
+  "allow-push-register",
+  "allow-push-reset",
+  "allow-push-set-badge",
+  "allow-push-take-pending",
+  "allow-push-complete",
+  "allow-biometric-state",
+  "allow-secret-store",
+  "allow-secret-has",
+  "allow-secret-read",
+  "allow-secret-delete",
+  "allow-haptic",
+  "allow-register-listener",
+  "allow-remove-listener",
+]

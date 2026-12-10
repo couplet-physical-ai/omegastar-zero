@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-biometric-state"
+description = "Enables the biometric_state command without any pre-configured scope."
+commands.allow = ["biometric_state"]
+
+[[permission]]
+identifier = "deny-biometric-state"
+description = "Denies the biometric_state command without any pre-configured scope."
+commands.deny = ["biometric_state"]

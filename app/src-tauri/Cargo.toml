@@ -22,6 +22,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.4", features = [] }
+tauri-plugin-native = { path = "plugins/native" }
 thiserror.workspace = true
 
 [dev-dependencies]
