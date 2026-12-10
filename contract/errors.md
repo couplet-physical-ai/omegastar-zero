@@ -16,6 +16,7 @@ Every failed request answers with a matching HTTP status and this body:
 |--------|------|------|
 | 400 | `invalid_cursor` | The `cursor` parameter was not made by the server. |
 | 400 | `invalid_id` | A client-supplied id is not a version 7 UUID. |
+| 400 | `bad_request` | The body is not valid JSON, or the path or query does not parse. |
 | 400 | module-specific | The request failed validation; the code names the problem. |
 | 401 | `unauthorized` | Credentials are missing where required, or do not check out. |
 | 403 | `forbidden` | The caller lacks the permission named in the message. |
@@ -24,6 +25,9 @@ Every failed request answers with a matching HTTP status and this body:
 | 409 | `already_exists` | A record with the same key exists. |
 | 409 | `database_already_set` | Setup tried to attach a second database. |
 | 409 | module-specific | The record changed meanwhile, or a similar conflict. |
+| 413 | `body_too_large` | The body is over the endpoint's size limit. |
+| 415 | `unsupported_media_type` | The body is not sent as `application/json`. |
+| 422 | `invalid_body` | The JSON body misses a field, has an unknown one or a wrong type. |
 | 422 | `invalid_reference` | The request refers to a record that does not exist. |
 | 500 | `database_error` | The database failed. The server log has the cause. |
 | 500 | `migration_failed` | A schema migration failed at startup or during setup. |
@@ -31,5 +35,6 @@ Every failed request answers with a matching HTTP status and this body:
 | 502 | `upstream_error` | A bundled service such as Keycloak, Vaultwarden or Zulip failed. |
 | 503 | `not_ready` | The server has no database yet. Finish setup first. |
 | 503 | `db_busy` | Every database connection is busy. Retry in a few seconds. |
+| 503 | `chat_starting` | Zulip is still starting, as after a reboot; the answer has `Retry-After`. |
 
 Modules add their own codes, documented with their endpoints.
