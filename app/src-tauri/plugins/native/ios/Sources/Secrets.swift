@@ -102,36 +102,55 @@ extension NativePlugin {
   }
 
   /// Shows the Face ID (or passcode) prompt, then answers with the secret.
+  /// The prompt comes from evaluating the policy first.
+  /// The keychain read reuses the authenticated context, so the person is asked once.
+  /// The item's own `.userPresence` rule still guards it against any read without this context.
   @objc func secretRead(_ invoke: Invoke) {
     guard let args = try? invoke.parseArgs(AccountArgs.self) else {
       invoke.reject("account is required")
       return
     }
     let context = LAContext()
-    context.localizedReason = args.reason ?? "Unlock"
-    var query = NativePlugin.secretQuery(args.account)
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: args.reason ?? "Unlock") {
+      ok, error in
+      guard ok else {
+        let code = (error as? LAError)?.code
+        switch code {
+        case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
+          invoke.reject("Cancelled.", code: "cancelled")
+        case .authenticationFailed?:
+          invoke.reject("Face ID or the passcode did not match.", code: "auth_failed")
+        default:
+          invoke.reject(error?.localizedDescription ?? "Face ID is not available.", code: "failed")
+        }
+        return
+      }
+      NativePlugin.readSecret(args.account, context: context, invoke: invoke)
+    }
+  }
+
+  static func readSecret(_ account: String, context: LAContext, invoke: Invoke) {
+    var query = secretQuery(account)
     query[kSecReturnData as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     query[kSecUseAuthenticationContext as String] = context
-    DispatchQueue.global(qos: .userInitiated).async {
-      var result: CFTypeRef?
-      let status = SecItemCopyMatching(query as CFDictionary, &result)
-      switch status {
-      case errSecSuccess:
-        if let data = result as? Data, let secret = String(data: data, encoding: .utf8) {
-          invoke.resolve(SecretValue(secret: secret))
-        } else {
-          invoke.reject("The stored secret is unreadable.", code: "failed")
-        }
-      case errSecUserCanceled:
-        invoke.reject("Cancelled.", code: "cancelled")
-      case errSecItemNotFound:
-        invoke.reject("Nothing is stored.", code: "not_found")
-      case errSecAuthFailed:
-        invoke.reject("Face ID or the passcode did not match.", code: "auth_failed")
-      default:
-        invoke.reject(NativePlugin.keychainMessage(status), code: "failed")
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    switch status {
+    case errSecSuccess:
+      if let data = result as? Data, let secret = String(data: data, encoding: .utf8) {
+        invoke.resolve(SecretValue(secret: secret))
+      } else {
+        invoke.reject("The stored secret is unreadable.", code: "failed")
       }
+    case errSecUserCanceled:
+      invoke.reject("Cancelled.", code: "cancelled")
+    case errSecItemNotFound:
+      invoke.reject("Nothing is stored.", code: "not_found")
+    case errSecAuthFailed:
+      invoke.reject("Face ID or the passcode did not match.", code: "auth_failed")
+    default:
+      invoke.reject(keychainMessage(status), code: "failed")
     }
   }
 
