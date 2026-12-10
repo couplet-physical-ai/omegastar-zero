@@ -15,8 +15,8 @@ export const canManageSpace = (viewer: Viewer, space: Pick<Space, "created_by">)
   isDocsAdmin(viewer) || space.created_by === viewer.id;
 
 /**
- * Whether the viewer may change pages and templates in a space, as the server decides it: Docs write
- * permission, and in a members-only space also being its creator, a write member or in a write group.
+ * Whether the viewer may change pages and templates in a space, as the server decides it.
+ * It takes Docs write permission. A members-only space also needs its creator, a write member or a write group.
  * Without the access list (it failed to load) the answer is yes and the server has the last word.
  */
 export function canWriteSpace(viewer: Viewer, space: Pick<Space, "created_by">, access: SpaceAccess | null): boolean {

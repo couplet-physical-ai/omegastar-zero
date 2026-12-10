@@ -24,7 +24,7 @@ Docs is a wiki: spaces of pages with rich text, revisions, comments, attachments
 | `docs:write` | Create and edit pages, comments and templates in those spaces. |
 | `docs:admin` | See and manage every space, its access and trash. |
 
-Members get read and write. In a members-only space, `docs:write` lets a person change pages and templates only when they created the space or are listed (themselves or through a group) with write access; with read access they can still read and comment. The creator of a space and Docs admins change its access.
+Members get read and write. In a members-only space, `docs:write` changes pages and templates only for its creator and for people with write access, given to them or to a group of theirs. People with read access can still read and comment. The creator of a space and Docs admins change its access.
 
 ## For agents
 

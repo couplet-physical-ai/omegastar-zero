@@ -123,8 +123,8 @@ pub(crate) async fn space_visible(pool: &PgPool, id: Uuid, actor: &Actor) -> Res
     Ok(visible)
 }
 
-/// Allows a change in a space the actor can see: any space open to everyone, or a members-only
-/// space where the actor created it, is a write member, or holds a role listed as a write group.
+/// Allows a change in a space the actor can see. A space open to everyone allows it.
+/// A members-only space needs its creator, a write member, or a role listed as a write group.
 pub(crate) async fn require_space_write(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<()> {
     let allowed = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces s WHERE s.id = $1 AND \

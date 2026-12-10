@@ -58,8 +58,8 @@ export function navEntries(
 export const PHONE_TABS: readonly string[] = ["chat", "people", "docs", "passwords", "connections", "access"];
 
 /**
- * Splits the nav for a phone's tab bar: up to `slots` entries on the bar, chosen by `PHONE_TABS`
- * and then nav order but shown in nav order, and the rest for the "More" sheet.
+ * Splits the nav for a phone: up to `slots` entries for the tab bar and the rest for the "More" sheet.
+ * `PHONE_TABS` picks the bar first, then nav order fills it; the bar keeps nav order.
  */
 export function phoneTabs<T extends { id: string }>(entries: readonly T[], slots = 4): { bar: T[]; more: T[] } {
   const rank = (entry: T) => {
