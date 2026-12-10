@@ -493,6 +493,15 @@
     flex: none;
   }
 
+  /* a detail head with several actions puts them on their own line under the title */
+  .access-section-head:has(> .access-form-actions) {
+    flex-wrap: wrap;
+  }
+
+  .access-section-head:has(> .access-form-actions) > div:first-child {
+    flex: 1 1 100%;
+  }
+
   .access-panel {
     padding-top: var(--s-4);
   }

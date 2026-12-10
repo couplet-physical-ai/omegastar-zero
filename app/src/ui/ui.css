@@ -368,6 +368,9 @@
     padding: 10px 2px;
     border-bottom: var(--hair) solid var(--hairline-soft);
   }
+  .ui-table--cards tbody tr:last-child {
+    border-bottom: 0;
+  }
   .ui-table--cards tbody tr:hover {
     background: none;
   }
