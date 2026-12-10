@@ -1,17 +1,19 @@
 # Design system
 
-Omegastar Zero is a work tool people keep open all day, so the interface stays quiet: warm neutral surfaces, one accent, thin hairlines, and type that does most of the work. This page lists the tokens, the shared components and the rules every screen follows. Module authors, plugin authors and contributors should build from these pieces rather than adding their own colors or spacing.
+People keep Omegastar Zero open all day, so the interface stays quiet. Surfaces are warm neutrals with one accent color and thin hairlines, and type does most of the work.
 
-The tokens live in `app/src/styles/tokens.css`, the components in `app/src/ui/`, and the app shell in `app/src/styles.css`. Plugins and service-module pages get the same custom properties and `ui-*` classes at runtime.
+This page lists the tokens, the shared components and the rules every screen follows. Build modules and plugins from these pieces instead of adding colors or spacing of your own. The tokens live in `app/src/styles/tokens.css`, the components in `app/src/ui/` and the app shell in `app/src/styles.css`.
+
+Plugins and service-module pages get the same custom properties and `ui-*` classes at runtime.
 
 ## Principles
 
-- **Neutral first.** Surfaces, text and lines come from one warm grey ramp. Color is information, not decoration.
-- **One accent.** Steel marks the primary action, focus, selection, links and progress. Nothing else is blue.
-- **Hairlines, not boxes.** Edges are 1px lines of translucent ink, so they adapt to whatever surface they sit on.
-- **Numbers in mono.** Counts, ids, times, sizes and code use JetBrains Mono with aligned digits.
-- **Motion means something happened.** Things move when they open, arrive or change. Nothing loops while idle.
-- **Light and dark are equals.** The app follows the operating system until someone picks a theme in the account menu or the sidebar footer.
+- Surfaces, text and lines come from one warm grey ramp. Color carries information and nothing else.
+- Steel is the only accent. It marks the primary action, focus, selection, links and progress, and nothing else is blue.
+- Edges are 1px lines of translucent ink, so they adapt to whatever surface they sit on.
+- Counts, ids, times, sizes and code use JetBrains Mono with aligned digits.
+- Things move when they open, arrive or change. Nothing loops while the app is idle.
+- Light and dark get the same care. The app follows the operating system until someone picks a theme in the account menu or the sidebar footer.
 
 ## Color
 
@@ -56,11 +58,11 @@ Components use these names only. Each has a light and a dark value.
 | `--nav-active` | ink at 7% | paper at 7.5% | The filled pill behind the current item |
 | `--ok` `--warn` `--error` `--info` | `#2e7d4f` `#8c5f0e` `#b83a32` `#3a66a8` | `#5dbb84` `#d9a441` `#e5776c` `#7ea4de` | Status words and dots |
 
-Chart series, when a module draws one: `--viz-1` Steel, `--viz-2` Stone, `--viz-3` teal, `--viz-4` gold, `--viz-5` violet. Keep series to five, and label lines directly instead of relying on color alone.
+A module that draws a chart takes its series colors from `--viz-1` to `--viz-5`: Steel, Stone, teal, gold and violet. Label lines directly so color is never the only cue.
 
 ## Type
 
-Inter (variable, with optical sizing) for everything people read; JetBrains Mono for numbers, ids, dates and code. Both are bundled under the SIL Open Font License in `app/public/fonts` and load from the server, never from a CDN.
+Everything people read is set in Inter, the variable version with optical sizing. Numbers, ids, dates and code use JetBrains Mono. Both fonts ship under the SIL Open Font License in `app/public/fonts` and load from the server, never from a CDN.
 
 | Token | Size | Use |
 |-------|------|-----|
@@ -73,20 +75,39 @@ Inter (variable, with optical sizing) for everything people read; JetBrains Mono
 | `--fs-2xl` | 22px | Entity names, phone page titles |
 | `--fs-3xl` | 28px | Space titles in Docs |
 
-Weights are 400, 500, 600 and 650 (`--fw-bold`). Headings tighten as they grow: `--track-tight` (-0.006em) at body sizes, `--track-heading` (-0.014em) from 15px, `--track-display` (-0.022em) from 22px. Long-form text (Docs pages, profile bios) uses `--lh-prose` 1.65 within `--measure` (68ch).
+Weights are 400, 500, 600 and 650, the last one being `--fw-bold`. Headings tighten as they grow: `--track-tight` is -0.006em at body sizes, `--track-heading` is -0.014em from 15px and `--track-display` is -0.022em from 22px. Docs pages and profile bios set long text at a line height of 1.65 (`--lh-prose`) and at most 68 characters wide (`--measure`).
 
 ## Space, shape and size
 
-- Spacing is a 4px grid: `--s-1` 4px through `--s-12` 48px.
-- Radii: `--r-xs` 4px (checkboxes, inline code), `--r-sm` 6px (nav rows, small buttons), `--r` 8px (controls), `--r-md` 10px (menus), `--r-lg` 12px (cards, the content panel), `--r-xl` 16px (dialogs, sign-in), `--r-pill` for chips.
-- Controls are 36px tall (`--control-h`), 28px when small (`--control-h-sm`); page-bar buttons are 30px. Table and list rows are 40px (`--row-h`). On a phone the tab bar and the More sheet give every target at least 44px, and Connections grows its buttons and fields to 44px on touch screens.
-- The sidebar is 240px; the page bar is 52px (48px on a phone). Page content is inset by `--content-px`: 28px, 20px under 900px, 14px on a phone.
+Spacing is a 4px grid, from `--s-1` at 4px to `--s-12` at 48px.
+
+| Radius | Value | Use |
+|--------|-------|-----|
+| `--r-xs` | 4px | Checkboxes, inline code |
+| `--r-sm` | 6px | Nav rows, small buttons |
+| `--r` | 8px | Controls |
+| `--r-md` | 10px | Menus |
+| `--r-lg` | 12px | Cards, the content panel |
+| `--r-xl` | 16px | Dialogs, the sign-in card |
+| `--r-pill` | full | Chips |
+
+| Size | Value |
+|------|-------|
+| Control height, `--control-h` | 36px |
+| Small control, `--control-h-sm` | 28px |
+| Page bar buttons | 30px |
+| Table and list rows, `--row-h` | 40px |
+| Sidebar | 240px |
+| Page bar | 52px, 48px on a phone |
+| Page inset, `--content-px` | 28px, 20px under 900px, 14px on a phone |
+
+On a phone the tab bar and the More sheet give every target at least 44px. Connections also grows its buttons and fields to 44px on touch screens.
 
 ## Surfaces and elevation
 
-There are three tiers. The **canvas** (`--bg`) holds the sidebar. The **panel** (`--surface`) is the content area, inset 8px from the window with a hairline and a 12px radius. **Raised** surfaces (`--raised`) sit on the panel: cards, the detail panels in Access and Settings, menus, dialogs.
+There are three tiers. The canvas, `--bg`, holds the sidebar. The panel, `--surface`, is the content area, inset 8px from the window with a hairline and a 12px radius. Raised surfaces use `--raised` and sit on the panel: cards, the detail panels in Access and Settings, menus and dialogs.
 
-A raised card is three layers: its fill, a 1px `--hairline` border, and an inset top highlight (`--card-shadow`, which adds `--shadow-1` in light). Overlays use `--shadow-pop`. In dark, resting cards have no drop shadow; only open overlays do.
+A raised card has three layers: its fill, a 1px `--hairline` border and an inset highlight along its top edge. `--card-shadow` draws the highlight, plus `--shadow-1` in light. Overlays use `--shadow-pop`. In dark, cards at rest cast no shadow; only open overlays do.
 
 ## Motion
 
@@ -103,17 +124,19 @@ Menus drop 4px and fade in, dialogs scale from 97%, drawers slide 24px, phone sh
 
 ## The page
 
-Every module page follows the same anatomy:
+Every module page is built from the same three parts.
 
-1. **The page bar** (`PageHeader`): the title (and, in People, the trail back), an optional one-line description in muted text, and the actions on the right with the primary action last. It sticks to the top of the panel and has a hairline under it.
-2. **A tab band** (`Tabs` right after the page bar): the module's views as quiet pills, the current one filled. It joins the bar as its second band.
-3. **The content**: a toolbar (search first, then filters as labelled selects or chips), then a grouped list, a table, cards, or a list beside a raised detail panel.
+| Part | Component | Contents |
+|------|-----------|----------|
+| Page bar | `PageHeader` | The title, an optional one-line description in muted text, and the actions on the right with the primary action last. People adds the trail back to the directory. The bar sticks to the top of the panel above a hairline. |
+| Tab band | `Tabs` right after the page bar | The module's views as quiet pills, with the current one filled. It joins the bar as a second band. |
+| Content | `Toolbar`, then lists, tables or cards | Search first, then filters as labelled selects or chips. Below them sits a grouped list, a table, cards, or a list beside a raised detail panel. |
 
-A page that spaces its children with a flex `gap` sets `--stack-gap` to that gap, and the bar and the band subtract it, so the band always sits flush under the bar.
+A page that spaces its children with a flex `gap` sets `--stack-gap` to match, so the band stays flush under the bar.
 
-Spaces and pages in Docs and the channel view in Chat fill the whole panel instead: an inner list on a faint tint on the left, the content on the right, each scrolling on its own.
+Docs and Chat work differently. Their spaces, pages and channels fill the whole panel, with an inner list on a faint tint at the left and the content at the right. Each side scrolls on its own.
 
-Sign-in, setup and the server's `/install` page are the exception: one raised card on the canvas, with the product mark drawn large and faint behind it. Setup shows a step rail and the server's real progress; nothing advances unless the server reports it.
+Sign-in, setup and the server's `/install` page show one raised card on the canvas, with the product mark drawn large and faint behind it. Setup adds a step rail and shows the progress the server reports, and nothing advances until the server says so. This is the first screen a new team sees, so it gets the most room.
 
 ## Components
 
@@ -147,15 +170,15 @@ The shell adds `Logo` (the app mark) and the command palette (⌘K or Ctrl K, or
 
 ## Rules
 
-- **Status is a dot and a word.** Never a colored border, a colored left rail, an outline, or a tinted box. Errors in forms are red text under the field.
-- **Accent only where it belongs:** the primary button, focus, selection, checked controls, links, progress, unread markers. The current navigation item is a filled neutral pill, not a colored bar.
-- **Edges are hairlines.** Use `--hairline`, `--hairline-soft` or `--hairline-strong`; never a solid grey or a color.
-- **No raw values in components.** Colors, sizes, radii, shadows and durations come from tokens. If a value is missing, add a token.
-- **Numbers, ids, dates and code are mono with tabular digits.**
-- **Sentence case everywhere.** No uppercase kickers above titles, no taglines, no exclamation marks.
-- **Empty states name what is missing and offer one action.** No essays and no decoration.
-- **Motion only for real events.** Nothing animates while nothing is happening.
-- **Phones keep their layout:** the bottom tab bar with More, page titles at 22px, tables as cards, inputs at 16px so iOS does not zoom.
+- Show status with a dot and a colored word. Never use a colored border, a colored left rail, an outline or a tinted box. Form errors are red text under the field.
+- Keep the accent for the primary button, focus, selection, checked controls, links, progress and unread markers. The current navigation item is a filled neutral pill.
+- Draw edges with `--hairline`, `--hairline-soft` or `--hairline-strong`, never with a solid grey or a color.
+- Take colors, sizes, radii, shadows and durations from tokens. If a value is missing, add a token.
+- Set numbers, ids, dates and code in mono with tabular digits.
+- Write in sentence case. Leave out uppercase kickers above titles, taglines and exclamation marks.
+- Give an empty state a name for what is missing and at most one action.
+- Animate only real events. When nothing is happening, nothing moves.
+- On a phone keep the bottom tab bar with More, 22px page titles, tables as cards and 16px inputs, so iOS does not zoom.
 
 ## The mark and the icons
 
