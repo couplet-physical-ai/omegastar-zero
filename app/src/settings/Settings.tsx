@@ -2,6 +2,7 @@ import { NotificationSettings } from "../notifications/NotificationSettings";
 import { useRouter } from "../shell/router";
 import { useSession } from "../shell/session";
 import { PageHeader, Tabs } from "../ui";
+import { About } from "./About";
 import { ApiKeys } from "./ApiKeys";
 import { Modules } from "./Modules";
 import { Server } from "./Server";
@@ -11,6 +12,7 @@ const TABS = [
   { id: "notifications", label: "Notifications", admin: false },
   { id: "modules", label: "Modules", admin: true },
   { id: "server", label: "Server", admin: true },
+  { id: "about", label: "About", admin: false },
 ] as const;
 
 export default function Settings() {
@@ -24,7 +26,7 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <Tabs tabs={tabs} value={tab} onChange={(id) => navigate(`/settings/${id}`)} label="Settings sections" />
       <div className="settings__panel" role="tabpanel">
-        {tab === "keys" ? <ApiKeys /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : <Server />}
+        {tab === "keys" ? <ApiKeys /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : tab === "about" ? <About /> : <Server />}
       </div>
     </section>
   );

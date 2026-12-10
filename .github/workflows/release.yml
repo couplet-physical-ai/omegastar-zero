@@ -98,17 +98,35 @@ jobs:
       - name: Desktop app
         if: matrix.target == 'aarch64-apple-darwin'
         working-directory: app
+        env:
+          # With the updater key the build also signs Omegastar-Zero.app.tar.gz for in-app updates; without it, only the dmg.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           bun install --frozen-lockfile
-          bun run tauri build --target aarch64-apple-darwin --bundles dmg --ci
-          version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src-tauri/tauri.conf.json | head -n1)
+          version="${REF_VERSION#v}"
+          config="{\"version\":\"$version\"}"
+          bundles=dmg
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            config="{\"version\":\"$version\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
+            bundles=app,dmg
+          else
+            echo "TAURI_SIGNING_PRIVATE_KEY is not set: building the dmg without updater artifacts"
+          fi
+          bun run tauri build --target aarch64-apple-darwin --bundles "$bundles" --config "$config" --ci
           mkdir -p ../out
-          cp ../target/aarch64-apple-darwin/release/bundle/dmg/*.dmg "../out/Omegastar-Zero_${version}_aarch64.dmg"
+          bundle=../target/aarch64-apple-darwin/release/bundle
+          cp "$bundle"/dmg/*.dmg "../out/Omegastar-Zero_${version}_aarch64.dmg"
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            cp "$bundle"/macos/*.app.tar.gz ../out/Omegastar-Zero_aarch64.app.tar.gz
+            cp "$bundle"/macos/*.app.tar.gz.sig ../out/Omegastar-Zero_aarch64.app.tar.gz.sig
+          fi
+          ls -l ../out
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'aarch64-apple-darwin'
         with:
           name: dmg
-          path: out/*.dmg
+          path: out/
           if-no-files-found: error
 
   web:
@@ -230,6 +248,20 @@ jobs:
             tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
           done
           if [ -d artifacts/dmg ] || [ "$GITHUB_EVENT_NAME" = push ]; then cp artifacts/dmg/*.dmg release/; fi
+          if [ -f artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig ]; then
+            version="${REF_VERSION#v}"
+            cp artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig release/
+            jq -n \
+              --arg version "$version" \
+              --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/Omegastar-Zero_aarch64.app.tar.gz" \
+              --rawfile signature artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig \
+              '{version: $version, notes: "See the release notes on GitHub.", pub_date: $date, platforms: {"darwin-aarch64": {signature: ($signature | rtrimstr("\n")), url: $url}}}' \
+              > release/latest.json
+            cat release/latest.json
+          else
+            echo "no signed desktop update in this run: no latest.json"
+          fi
           cp artifacts/installer/*.tgz artifacts/web/omegastar-zero-web.tar.gz release/
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release

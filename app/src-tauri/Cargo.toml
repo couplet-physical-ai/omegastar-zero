@@ -25,6 +25,11 @@ tauri = { version = "2.12.4", features = [] }
 tauri-plugin-native = { path = "plugins/native" }
 thiserror.workspace = true
 
+# Desktop only: in-app updates from GitHub Releases, and a restart after one is installed.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-process = "2.4.0"
+tauri-plugin-updater = "2.14.1"
+
 [dev-dependencies]
 axum.workspace = true
 mutants = "0.0.4"

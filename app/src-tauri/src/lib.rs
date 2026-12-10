@@ -155,8 +155,12 @@ pub fn smoke(
 /// Starts the app; returns when its last window closes.
 #[cfg_attr(test, mutants::skip)]
 pub fn run() -> Result<(), tauri::Error> {
-    Builder::default()
-        .plugin(tauri_plugin_native::init())
+    let builder = Builder::default().plugin(tauri_plugin_native::init());
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+    builder
         .manage(AppState::default())
         .invoke_handler(generate_handler![
             omz_profile_load,

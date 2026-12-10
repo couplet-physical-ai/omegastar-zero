@@ -500,6 +500,17 @@ a.sidebar__space-title:hover {
   color: var(--muted);
 }
 
+.settings__update {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.settings__update-why {
+  font-size: var(--fs-sm);
+}
+
 .settings__row dd {
   min-width: 0;
   margin: 0;

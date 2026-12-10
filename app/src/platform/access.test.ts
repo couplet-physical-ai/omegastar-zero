@@ -48,7 +48,7 @@ describe("a layout trimmed to what the person may open", () => {
 
   it("drops pages, nav entries and spaces that only lead to APIs the person cannot use", () => {
     const trimmed = trimForAccess(layout(), ["member"]);
-    expect(Object.keys(trimmed.pages).sort()).toEqual(["about", "plugin:a.b/board"]);
+    expect(Object.keys(trimmed.pages).toSorted()).toEqual(["about", "plugin:a.b/board"]);
     expect(trimmed.pages.about?.sections).toEqual([note]);
     expect(trimmed.spaces.map((s) => s.id)).toEqual(["operations", "plain"]);
     expect(trimmed.spaces[0]?.nav?.map((n) => n.id)).toEqual(["about"]);
@@ -58,7 +58,7 @@ describe("a layout trimmed to what the person may open", () => {
 
   it("keeps what the person may read, and forms only for writers", () => {
     const readers = trimForAccess(layout(), ["member", "x.assets:read"]);
-    expect(Object.keys(readers.pages).sort()).toEqual(["about", "equipment", "plugin:a.b/board"]);
+    expect(Object.keys(readers.pages).toSorted()).toEqual(["about", "equipment", "plugin:a.b/board"]);
     expect(readers.spaces[0]?.home).toBe("equipment");
     expect(readers.spaces[0]?.nav?.map((n) => n.id)).toEqual(["equipment", "about"]);
     expect(readers.pages.about?.sections).toEqual(layout().pages.about?.sections);

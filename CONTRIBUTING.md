@@ -19,6 +19,17 @@ CI runs the same checks on every pull request.
 
 Set `OMZ_TEST_DATABASE_URL` to a PostgreSQL server you run natively, with a user that may create databases. For example, `postgres://postgres@127.0.0.1:5432/postgres`. The tests create and drop databases of their own.
 
+## Releases
+
+Pushing a tag `vX.Y.Z` that matches the `omzero` crate version runs `.github/workflows/release.yml`, which builds every asset and publishes the GitHub release. A manual run (`workflow_dispatch`) builds the same assets as a workflow artifact and publishes nothing.
+
+The desktop app updates itself from the latest release's `latest.json`, a signed manifest the workflow writes next to `Omegastar-Zero_aarch64.app.tar.gz`. Signing uses a Tauri updater key whose public half is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`. Maintainers keep the private half as two repository secrets:
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the private key file's contents (`bunx tauri signer generate -w updater.key` makes a pair).
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
+
+Without those secrets the workflow still builds the dmg and skips the updater files and `latest.json`. A fork that ships its own app generates its own pair and replaces the public key and the `endpoints` URL in `tauri.conf.json`.
+
 ## License
 
 By contributing you agree that your work is released under the [Apache-2.0 license](LICENSE).

@@ -44,5 +44,13 @@
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEExQkI5NTFFRkY3OUJDREUKUldUZXZIbi9IcFc3b1VKSWdLL1ZBN2FqT2N2RDR2aFJpOWplb0wwVTVYTWJCaXhCRnEwTmRnRWEK",
+      "endpoints": [
+        "https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
