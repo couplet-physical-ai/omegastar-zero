@@ -1,0 +1,566 @@
+//! Installing, updating, switching and removing a service module, from its manifest to a running,
+//! registered module.
+
+use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
+use std::ops::RangeInclusive;
+use std::time::Duration;
+
+use omz_core::{AppState, Error, ModuleState, PersonRef, Result, settings};
+use omz_identity::kc::{Enabled, KcUser, Keycloak, NewUser, PasswordKind};
+use omz_identity::{
+    ModuleAccess, PUBLIC_URL_SETTING, create_api_key, register_module, unregister_module,
+};
+use omz_platform::{
+    Audience, HostedPlugin, Manifest as PluginManifest, register_hosted, remove_hosted,
+    set_hosted_state,
+};
+use serde::Deserialize;
+use serde_json::Value;
+use tracing::warn;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::database::{self, Access};
+use crate::manifest::{Manifest, invalid};
+use crate::openapi::{filter, parse};
+use crate::runtime::{self, Fetch, healthy, wait_healthy};
+use crate::store::{self, DB_PASSWORD, MODULE_TOKEN, Row, Source, Status};
+
+/// Where services reach the server: plain HTTP on the loopback only.
+pub const INTERNAL_ADDR: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 7480));
+/// [`INTERNAL_ADDR`] as a URL.
+pub const INTERNAL_URL: &str = "http://127.0.0.1:7480";
+/// The JWKS that verifies actor tokens, under [`INTERNAL_URL`] and the public URL.
+pub const JWKS_PATH: &str = "/.well-known/jwks.json";
+/// Ports the server hands out when a manifest's port is taken or not given.
+const PORTS: RangeInclusive<u16> = 17500..=17999;
+const HEALTH_LIMIT: Duration = Duration::from_secs(120);
+const FETCH_LIMIT: Duration = Duration::from_secs(15);
+/// What a module token may do besides administering its own module.
+const TOKEN_SCOPES: [&str; 4] = ["people:read", "notify:send", "chat:read", "chat:write"];
+const NOTIFY_SEND: &str = "notify:send";
+
+/// `services.install` and `services.update`: a manifest, or where to read one.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+pub struct InstallBody {
+    /// The manifest itself.
+    #[serde(default)]
+    pub manifest: Option<Manifest>,
+    /// An `http(s)` URL of a manifest, or an image reference with `/omz-module.json` inside.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+/// Whether removing a module also deletes its data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purge {
+    Keep,
+    Data,
+}
+
+/// The plugin id of a module's UI: `service.<id>`.
+pub(crate) fn plugin_id(id: &str) -> String {
+    format!("service.{id}")
+}
+
+fn bad(code: &'static str, message: String) -> Error {
+    Error::BadRequest { code, message }
+}
+
+async fn resolve(state: &AppState, body: InstallBody) -> Result<(Manifest, Source)> {
+    match (body.manifest, body.source) {
+        (Some(manifest), None) => Ok((manifest.validated()?, Source::Inline)),
+        (None, Some(source)) if source.starts_with("https://") || source.starts_with("http://") => {
+            let text = fetch_manifest(state, &source).await?;
+            Ok((Manifest::parse(&text)?, Source::Url(source)))
+        }
+        (None, Some(image)) => {
+            let text = runtime::image_manifest(state, &image).await?;
+            Ok((Manifest::parse(&text)?, Source::Image(image)))
+        }
+        (Some(_), Some(_)) | (None, None) => Err(bad(
+            "manifest_or_source",
+            "send either manifest or source".into(),
+        )),
+    }
+}
+
+async fn fetch_manifest(state: &AppState, url: &str) -> Result<Vec<u8>> {
+    let response = state
+        .http()
+        .get(url)
+        .timeout(FETCH_LIMIT)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|source| Error::Upstream {
+            service: "manifest URL",
+            source,
+        })?;
+    Ok(response
+        .bytes()
+        .await
+        .map_err(|source| Error::Upstream {
+            service: "manifest URL",
+            source,
+        })?
+        .to_vec())
+}
+
+/// `preferred` when no module has it and it is free, else the first free port of [`PORTS`].
+pub(crate) fn pick_port(preferred: Option<u16>, taken: &[u16]) -> Option<u16> {
+    let free =
+        |port: &u16| !taken.contains(port) && TcpListener::bind(("127.0.0.1", *port)).is_ok();
+    preferred.filter(free).or_else(|| PORTS.clone().find(free))
+}
+
+/// Installs a new module from its manifest.
+/// It gets a port, a schema, secrets, an account and permissions.
+/// Then it starts, passes its health check, and its operations and UI are registered.
+pub(crate) async fn install(state: &AppState, body: InstallBody) -> Result<Row> {
+    let (manifest, source) = resolve(state, body).await?;
+    let pool = state.db()?.pool();
+    if state.module(&manifest.id).is_some() || store::find(pool, &manifest.id).await?.is_some() {
+        return Err(Error::Conflict {
+            code: "module_exists",
+            message: format!("a module with the id {} is already installed", manifest.id),
+        });
+    }
+    let port = pick_port(manifest.runtime.port, &store::ports(pool).await?).ok_or_else(|| {
+        bad(
+            "no_free_port",
+            "every port the server hands out is taken".into(),
+        )
+    })?;
+    let access = provision(state, &manifest).await?;
+    store::save(pool, &manifest, &source, port, access.as_ref()).await?;
+    bring_up(state, &manifest, Fetch::IfMissing).await?;
+    store::get(pool, &manifest.id).await
+}
+
+/// Reads the manifest again (from the body, else from where it came from) and redeploys the module.
+pub(crate) async fn update(state: &AppState, id: &str, body: InstallBody) -> Result<Row> {
+    let pool = state.db()?.pool();
+    let row = store::get(pool, id).await?;
+    let body = match (&body.manifest, &body.source, &row.source) {
+        (None, None, Source::Url(url)) => InstallBody {
+            source: Some(url.clone()),
+            manifest: None,
+        },
+        (None, None, Source::Image(image)) => InstallBody {
+            source: Some(image.clone()),
+            manifest: None,
+        },
+        (None, None, Source::Inline) => {
+            return Err(bad(
+                "manifest_or_source",
+                "this module was installed from a manifest; send the new one".into(),
+            ));
+        }
+        (Some(_) | None, Some(_) | None, _) => body,
+    };
+    let (manifest, source) = resolve(state, body).await?;
+    if manifest.id != row.id {
+        return Err(invalid(&format!("id is {}, not {}", manifest.id, row.id)));
+    }
+    let access = provision(state, &manifest).await?;
+    store::save(pool, &manifest, &source, row.port(), access.as_ref()).await?;
+    if row.enabled {
+        bring_up(state, &manifest, Fetch::Always).await?;
+    }
+    store::get(pool, id).await
+}
+
+async fn provision(state: &AppState, manifest: &Manifest) -> Result<Option<Access>> {
+    if !manifest.database {
+        return Ok(None);
+    }
+    let password = store::ensure_secret(state, &manifest.id, DB_PASSWORD).await?;
+    Ok(Some(
+        database::provision(state, &manifest.id, &password).await?,
+    ))
+}
+
+/// The rest of an install or update, recording a failure on the module before answering it.
+async fn bring_up(state: &AppState, manifest: &Manifest, fetch: Fetch) -> Result<()> {
+    let pool = state.db()?.pool();
+    store::set_status(pool, &manifest.id, Status::Installing, "").await?;
+    match deploy(state, manifest, fetch).await {
+        Ok(detail) => store::set_status(pool, &manifest.id, Status::Running, &detail).await,
+        Err(error) => {
+            store::set_status(pool, &manifest.id, Status::Failed, &error.to_string()).await?;
+            Err(error)
+        }
+    }
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn deploy(state: &AppState, manifest: &Manifest, fetch: Fetch) -> Result<String> {
+    let row = store::get(state.db()?.pool(), &manifest.id).await?;
+    register_module(state, &module_access(manifest)).await?;
+    register_module(state, &notify_send()).await?;
+    let token = module_token(state, &row).await?;
+    let vars = environment(state, &row, &token).await?;
+    runtime::deploy(state, manifest, &vars, fetch).await?;
+    wait_healthy(state, row.port(), &manifest.runtime.health, HEALTH_LIMIT).await?;
+    let mut notes = refresh_openapi(state, &row).await?;
+    if let Some(note) = register_ui(state, &row).await? {
+        notes.push(note);
+    }
+    Ok(notes.join("; "))
+}
+
+/// The module's permissions and role defaults as identity keeps them.
+pub(crate) fn module_access(manifest: &Manifest) -> ModuleAccess {
+    ModuleAccess {
+        id: manifest.id.clone(),
+        permissions: manifest.permissions.clone(),
+        defaults: manifest.roles.clone(),
+    }
+}
+
+/// `notify:send`, the permission behind `POST /api/v1/notify/send` that module tokens hold.
+pub(crate) fn notify_send() -> ModuleAccess {
+    ModuleAccess {
+        id: "notify".into(),
+        permissions: BTreeMap::from([(
+            NOTIFY_SEND.to_owned(),
+            "Send notifications to anyone (service modules)".to_owned(),
+        )]),
+        defaults: BTreeMap::new(),
+    }
+}
+
+fn service_email(id: &str) -> String {
+    format!("{id}@service.invalid")
+}
+
+/// The scopes of a module's token: its own module, then [`TOKEN_SCOPES`].
+pub(crate) fn token_scopes(id: &str) -> Vec<String> {
+    let mut scopes = vec![
+        format!("{id}:admin"),
+        format!("{id}:write"),
+        format!("{id}:read"),
+    ];
+    scopes.extend(TOKEN_SCOPES.iter().map(|s| (*s).to_owned()));
+    scopes
+}
+
+/// The module's own account and its `OMZ_MODULE_TOKEN`, made once and kept.
+#[cfg_attr(test, mutants::skip)]
+async fn module_token(state: &AppState, row: &Row) -> Result<String> {
+    let id = &row.id;
+    let kc = Keycloak::new(state).await?;
+    let user = match row.service_user {
+        Some(user) => user,
+        None => service_user(&kc, &row.manifest).await?,
+    };
+    kc.set_enabled(user, Enabled::Yes).await?;
+    let scopes = token_scopes(id);
+    kc.grant_roles(user, &scopes).await?;
+    chat_account(state, row, user).await;
+    if let (Some(_), Some(token)) = (row.token_key, store::secret(state, id, MODULE_TOKEN).await?) {
+        return Ok(token);
+    }
+    let key = create_api_key(
+        state,
+        user,
+        &format!("{} module", row.manifest.name),
+        &scopes,
+    )
+    .await?;
+    store::put_secret(state, id, MODULE_TOKEN, &key.token).await?;
+    store::set_identity(state.db()?.pool(), id, user, key.id).await?;
+    Ok(key.token)
+}
+
+/// A chat account for the module, so it can post; chat being down only costs the module that.
+#[cfg_attr(test, mutants::skip)]
+async fn chat_account(state: &AppState, row: &Row, user: Uuid) {
+    let person = PersonRef {
+        id: user,
+        email: service_email(&row.id),
+        name: row.manifest.name.clone(),
+    };
+    if let Err(error) = omz_chat::provision(state, &person, omz_chat::ChatRole::Member).await {
+        warn!(module = %row.id, %error, "the module has no chat account");
+    }
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn service_user(kc: &Keycloak, manifest: &Manifest) -> Result<Uuid> {
+    let email = service_email(&manifest.id);
+    let found: Vec<KcUser> = kc.list_users(Some(&email), 0, 5).await?;
+    if let Some(user) = found
+        .into_iter()
+        .find(|u| u.email.eq_ignore_ascii_case(&email))
+    {
+        return Ok(user.id);
+    }
+    kc.create_user(&NewUser {
+        email,
+        first_name: manifest.name.clone(),
+        last_name: "(module)".into(),
+        password: None,
+        temporary_password: PasswordKind::Permanent,
+        enabled: Enabled::Yes,
+        attributes: BTreeMap::from([("omz_service".to_owned(), vec![manifest.id.clone()])]),
+    })
+    .await
+}
+
+/// The URL people reach the server at.
+pub(crate) async fn public_url(state: &AppState) -> Result<String> {
+    let stored: Option<String> = settings::get(state.db()?.pool(), PUBLIC_URL_SETTING).await?;
+    Ok(stored
+        .or_else(|| {
+            state
+                .config()
+                .domain
+                .as_ref()
+                .map(|d| format!("https://{d}"))
+        })
+        .unwrap_or_else(|| format!("https://{}", state.config().listen)))
+}
+
+/// Every variable the service starts with.
+pub(crate) async fn environment(
+    state: &AppState,
+    row: &Row,
+    token: &str,
+) -> Result<Vec<(String, String)>> {
+    let manifest = &row.manifest;
+    let id = &manifest.id;
+    let mut vars = vec![
+        ("PORT".to_owned(), row.port().to_string()),
+        ("HOST".to_owned(), "127.0.0.1".to_owned()),
+        ("OMZ_URL".to_owned(), INTERNAL_URL.to_owned()),
+        ("OMZ_MODULE_ID".to_owned(), id.clone()),
+        ("OMZ_MODULE_TOKEN".to_owned(), token.to_owned()),
+        (
+            "OMZ_JWKS_URL".to_owned(),
+            format!("{INTERNAL_URL}{JWKS_PATH}"),
+        ),
+        ("OMZ_PUBLIC_URL".to_owned(), public_url(state).await?),
+        ("OMZ_UI_BASE".to_owned(), format!("/modules/{id}/ui/")),
+    ];
+    if let Some(access) = row.access() {
+        let password = store::ensure_secret(state, id, DB_PASSWORD).await?;
+        let url = database::service_url(&database::server_url(state)?, id, &access, &password)
+            .ok_or_else(|| {
+                bad(
+                    "no_database_host",
+                    "the server's database URL has no host".into(),
+                )
+            })?;
+        vars.push(("DATABASE_URL".to_owned(), url.to_string()));
+        vars.push(("OMZ_DB_SCHEMA".to_owned(), id.clone()));
+    }
+    for name in &manifest.secrets {
+        vars.push((name.clone(), store::ensure_secret(state, id, name).await?));
+    }
+    Ok(vars)
+}
+
+/// Reads the service's `OpenAPI` document and keeps its own operations; notes what was left out.
+pub(crate) async fn refresh_openapi(state: &AppState, row: &Row) -> Result<Vec<String>> {
+    let manifest = &row.manifest;
+    let Some(path) = &manifest.api.openapi else {
+        return Ok(Vec::new());
+    };
+    let url = format!("http://127.0.0.1:{}{path}", row.port());
+    let doc: Value = match state.http().get(&url).timeout(FETCH_LIMIT).send().await {
+        Ok(response) if response.status().is_success() => match response.json().await {
+            Ok(doc) => doc,
+            Err(error) => return Ok(vec![format!("{path} is not JSON: {error}")]),
+        },
+        Ok(response) => return Ok(vec![format!("{path} answered HTTP {}", response.status())]),
+        Err(error) => return Ok(vec![format!("cannot read {path}: {error}")]),
+    };
+    let kept = filter(&doc, &manifest.id, &manifest.name, &manifest.version);
+    let mut notes = Vec::new();
+    if let Err(error) = parse(&kept.doc) {
+        notes.push(format!("{path} cannot be merged: {error}"));
+        return Ok(notes);
+    }
+    store::set_openapi(state.db()?.pool(), &manifest.id, &kept.doc).await?;
+    if !kept.dropped.is_empty() {
+        notes.push(format!(
+            "left out of the API description (outside {} or not {}.*): {}",
+            manifest.prefix(),
+            manifest.id,
+            kept.dropped.join(", ")
+        ));
+    }
+    Ok(notes)
+}
+
+/// Registers the module's UI as the plugin `service.<id>`, read from `omegastar-plugin.json` next to its entry.
+pub(crate) async fn register_ui(state: &AppState, row: &Row) -> Result<Option<String>> {
+    let manifest = &row.manifest;
+    let Some(ui) = &manifest.ui else {
+        return Ok(None);
+    };
+    let folder = ui.plugin.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let url = format!(
+        "http://127.0.0.1:{}{folder}/omegastar-plugin.json",
+        row.port()
+    );
+    let plugin: PluginManifest = match state.http().get(&url).timeout(FETCH_LIMIT).send().await {
+        Ok(response) if response.status().is_success() => match response.json().await {
+            Ok(plugin) => plugin,
+            Err(error) => {
+                return Ok(Some(format!(
+                    "{folder}/omegastar-plugin.json is not a plugin manifest: {error}"
+                )));
+            }
+        },
+        Ok(response) => {
+            return Ok(Some(format!(
+                "{folder}/omegastar-plugin.json answered HTTP {}; the UI is not registered",
+                response.status()
+            )));
+        }
+        Err(error) => {
+            return Ok(Some(format!(
+                "cannot read {folder}/omegastar-plugin.json: {error}"
+            )));
+        }
+    };
+    let entry = ui.plugin.strip_prefix("/ui/").unwrap_or(&ui.plugin);
+    register_hosted(
+        state,
+        &HostedPlugin {
+            id: plugin_id(&manifest.id),
+            name: manifest.name.clone(),
+            description: manifest.description.clone(),
+            entry: format!("/modules/{}/ui/{entry}?v={}", manifest.id, manifest.version),
+            version: manifest.version.clone(),
+            manifest: plugin,
+            audience: Audience {
+                roles: vec![format!("{}:read", manifest.id)],
+                ..Audience::default()
+            },
+        },
+    )
+    .await?;
+    Ok(None)
+}
+
+/// Turns a module on or off: its routes, operations, UI and process.
+/// A module whose install failed has no process yet, so only its switch changes until an update deploys it.
+pub(crate) async fn set_enabled(state: &AppState, id: &str, wanted: ModuleState) -> Result<Row> {
+    let pool = state.db()?.pool();
+    let row = store::get(pool, id).await?;
+    store::set_enabled(pool, id, wanted).await?;
+    set_hosted_state(state, &plugin_id(id), wanted).await?;
+    if !matches!(row.status(), Status::Failed | Status::Installing) {
+        switch_process(state, &row, wanted).await?;
+    }
+    store::get(pool, id).await
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Result<()> {
+    let pool = state.db()?.pool();
+    let status = match wanted {
+        ModuleState::Enabled => {
+            runtime::start(&row.manifest).await?;
+            let health = &row.manifest.runtime.health;
+            match wait_healthy(state, row.port(), health, HEALTH_LIMIT).await {
+                Ok(()) => Status::Running,
+                Err(_unhealthy) => Status::Unhealthy,
+            }
+        }
+        ModuleState::Disabled => {
+            runtime::stop(&row.manifest).await?;
+            Status::Stopped
+        }
+    };
+    store::set_status(pool, &row.id, status, &row.detail).await
+}
+
+/// Removes a module: its process, UI, permissions and account; with [`Purge::Data`] also its schema,
+/// database role and secrets.
+pub(crate) async fn remove(state: &AppState, id: &str, purge: Purge) -> Result<()> {
+    let pool = state.db()?.pool();
+    let row = store::get(pool, id).await?;
+    remove_hosted(state, &plugin_id(id)).await?;
+    tear_down(state, &row).await;
+    if let Some(user) = row.service_user {
+        retire_user(state, &row, user, purge).await;
+    }
+    if purge == Purge::Data {
+        purge_data(state, &row).await?;
+    }
+    store::delete(pool, id).await
+}
+
+/// Stops and deletes the process and the module's roles; what fails is logged, the removal goes on.
+#[cfg_attr(test, mutants::skip)]
+async fn tear_down(state: &AppState, row: &Row) {
+    let stopped = runtime::remove(state, &row.manifest).await;
+    let unregistered = unregister_module(state, &row.id).await;
+    for error in [stopped, unregistered].into_iter().filter_map(Result::err) {
+        warn!(module = %row.id, %error, "part of the module could not be removed");
+    }
+}
+
+async fn purge_data(state: &AppState, row: &Row) -> Result<()> {
+    if let Some(access) = row.access() {
+        database::purge(state, &row.id, &access).await?;
+    }
+    store::purge_secrets(state.db()?.pool(), &row.id).await
+}
+
+/// Switches the module's account off, or with [`Purge::Data`] deletes it and its chat account.
+#[cfg_attr(test, mutants::skip)]
+async fn retire_user(state: &AppState, row: &Row, user: Uuid, purge: Purge) {
+    let result = async {
+        let kc = Keycloak::new(state).await?;
+        if purge == Purge::Data {
+            let person = PersonRef {
+                id: user,
+                email: service_email(&row.id),
+                name: row.manifest.name.clone(),
+            };
+            if let Err(error) = omz_chat::deactivate(state, &person).await {
+                warn!(module = %row.id, %error, "the module's chat account stays");
+            }
+            kc.delete_user(user).await
+        } else {
+            kc.set_enabled(user, Enabled::No).await
+        }
+    }
+    .await;
+    if let Err(error) = result {
+        warn!(module = %row.id, %error, "the module's account could not be retired");
+    }
+}
+
+/// Health of every enabled module, written back when it changed; operations read again once healthy.
+pub(crate) async fn check_all(state: &AppState) -> Result<()> {
+    let pool = state.db()?.pool();
+    for row in store::all(pool).await? {
+        if !row.enabled || row.status() == Status::Installing {
+            continue;
+        }
+        let url = format!(
+            "http://127.0.0.1:{}{}",
+            row.port(),
+            row.manifest.runtime.health
+        );
+        let now = match healthy(state, &url).await {
+            Ok(()) => Status::Running,
+            Err(_reason) => Status::Unhealthy,
+        };
+        if now != row.status() {
+            store::set_status(pool, &row.id, now, &row.detail).await?;
+        }
+        if now == Status::Running && row.openapi.is_none() {
+            refresh_openapi(state, &row).await?;
+        }
+    }
+    Ok(())
+}

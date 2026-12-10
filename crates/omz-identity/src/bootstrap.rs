@@ -309,12 +309,12 @@ async fn ensure_roles(kc: &Keycloak, plan: &[RolePlan]) -> Result<()> {
 
 /// Whether composites outside the plan stay, as Keycloak's own ones in the default role do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Extra {
+pub(crate) enum Extra {
     Keep,
     Remove,
 }
 
-async fn set_composites(
+pub(crate) async fn set_composites(
     kc: &Keycloak,
     role: &str,
     wanted: &[String],
@@ -518,7 +518,7 @@ fn google_rep(google: &GoogleSso) -> Value {
     })
 }
 
-fn ignore_conflict<T>(result: Result<T>) -> Result<()> {
+pub(crate) fn ignore_conflict<T>(result: Result<T>) -> Result<()> {
     match result {
         Ok(_) | Err(Error::Conflict { .. }) => Ok(()),
         Err(error) => Err(error),

@@ -110,7 +110,7 @@ curl -sk https://203.0.113.7:7443/healthz
 
 `GET /healthz` needs no credentials. `mode` is `setup` until the first admin exists. After that it is `starting` while Keycloak, Vaultwarden or Zulip does not answer yet (for a minute or so after a reboot; `services` says which), then `ready`. Chat requests made while Zulip starts answer `503 chat_starting` with a `Retry-After` header.
 
-`GET /api/modules` lists every module as `{"items": [{"id", "name", "enabled"}], "next_cursor": null}`, and `PATCH /api/modules/<id>` with `{"enabled": false}` turns one off (admin).
+`GET /api/modules` lists every module as `{"items": [{"id", "name", "enabled", "kind"}], "next_cursor": null}` (`kind` is `built_in` or `service`), and `PATCH /api/modules/<id>` with `{"enabled": false}` turns one off (admin).
 
 ## Setup API
 

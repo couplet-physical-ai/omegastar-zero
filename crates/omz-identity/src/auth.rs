@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::cache::TtlMap;
 use crate::kc::Keycloak;
+use crate::modules::added_catalog;
 use crate::store::{session_user, use_key};
 use crate::token::{Credential, Source, credential};
 
@@ -183,9 +184,15 @@ pub(crate) fn is_internal(role: &str) -> bool {
     role.starts_with("default-roles-") || role == "offline_access" || role == "uma_authorization"
 }
 
-/// Every `<module>:<level>` permission of the server's modules.
+/// Every `<module>:<level>` permission of the server's modules, then those of modules added at runtime.
 pub(crate) fn catalog(state: &AppState) -> Vec<String> {
-    catalog_of(state.modules().iter().map(|module| module.spec().id))
+    let mut all = catalog_of(state.modules().iter().map(|module| module.spec().id));
+    for permission in added_catalog() {
+        if !all.contains(&permission) {
+            all.push(permission);
+        }
+    }
+    all
 }
 
 pub(crate) fn catalog_of<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -203,7 +210,8 @@ pub(crate) fn permissions(roles: &[String], catalog: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub(crate) async fn me(state: &AppState, actor: &Actor) -> Result<Me> {
+/// The person behind `actor` with their roles (an API key's scopes) and catalog permissions.
+pub async fn me(state: &AppState, actor: &Actor) -> Result<Me> {
     let (id, roles) = match actor {
         Actor::User { id, roles, .. } => (*id, roles),
         Actor::ApiKey { owner, scopes, .. } => (*owner, scopes),

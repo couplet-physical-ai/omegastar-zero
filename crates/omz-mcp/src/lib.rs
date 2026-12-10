@@ -38,7 +38,8 @@ pub fn spec() -> ModuleSpec {
 }
 
 /// The API description served at `/api/openapi.json`: the operations of every enabled module,
-/// plus the generated config APIs while the platform module is enabled and the database is up.
+/// plus the generated config APIs while the platform module is enabled and the database is up,
+/// plus the operations of every enabled service module.
 pub async fn openapi(state: &AppState) -> OpenApi {
     let mut merged = OpenApi::new(
         Info::new("Omegastar Zero", env!("CARGO_PKG_VERSION")),
@@ -58,6 +59,7 @@ pub async fn openapi(state: &AppState) -> OpenApi {
             Err(error) => debug!(%error, "config APIs left out of the API description"),
         }
     }
+    merged.merge(omz_services::openapi(state).await);
     merged
 }
 

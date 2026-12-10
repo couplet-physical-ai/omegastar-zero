@@ -175,8 +175,8 @@ mod tests {
         assert_eq!(
             body,
             json!({"items": [
-                {"id": "test", "name": "Test", "enabled": true},
-                {"id": "off", "name": "Off", "enabled": false},
+                {"id": "test", "name": "Test", "enabled": true, "kind": "built_in"},
+                {"id": "off", "name": "Off", "enabled": false, "kind": "built_in"},
             ], "next_cursor": null})
         );
     }
@@ -316,6 +316,9 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body, json!({"id": "off", "name": "Off", "enabled": true}));
+        assert_eq!(
+            body,
+            json!({"id": "off", "name": "Off", "enabled": true, "kind": "built_in"})
+        );
     }
 }

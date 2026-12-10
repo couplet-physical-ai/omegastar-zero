@@ -31,6 +31,7 @@ pub use layout::model::{
     OverlayInput, OverlayPut, OverlayScope, Placement, SetValues,
 };
 pub use paged::Paged;
+pub use plugins::hosted::{HostedPlugin, register_hosted, remove_hosted, set_hosted_state};
 pub use plugins::model::{
     BundleUpload, ContributedNav, ContributedPage, ContributedSpace, Contributes, Expose,
     ExposeKind, MANIFEST_FILE, Manifest, ManifestRemote, PluginIngest, PluginInput, PluginPatch,

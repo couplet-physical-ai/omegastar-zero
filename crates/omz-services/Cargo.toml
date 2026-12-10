@@ -1,0 +1,42 @@
+[package]
+name = "omz-services"
+version = "0.1.0"
+description = "Omegastar Zero service modules: run, proxy and register modules written in any language"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+hex.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+omz-chat.workspace = true
+omz-core.workspace = true
+omz-identity.workspace = true
+omz-platform.workspace = true
+rand_core.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+mutants.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

@@ -197,7 +197,7 @@ mod tests {
         let modules = call_tool(&app, "list_modules", json!({})).await;
         assert_eq!(
             modules["structuredContent"]["items"][1],
-            json!({"id": "off", "name": "Off", "enabled": false})
+            json!({"id": "off", "name": "Off", "enabled": false, "kind": "built_in"})
         );
         let off = call_tool(
             &app,

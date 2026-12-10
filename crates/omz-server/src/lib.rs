@@ -73,7 +73,10 @@ pub fn router(state: AppState) -> Router {
             app = app.merge(routes.route_layer(gate));
         }
     }
-    app = app.route("/api/{*rest}", any(api::no_route));
+    app = app.route(
+        "/api/{*rest}",
+        any(omz_services::proxy).with_state(state.clone()),
+    );
     if state.module(omz_mcp::ID).is_some() {
         let inner = app
             .clone()
@@ -101,7 +104,9 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     let setup = omz_setup::start(&state, prepared).await?;
     tokio::spawn(omz_notify::serve_bouncer(state.clone()));
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
+    omz_services::start(&state);
     let app = router(state);
+    tokio::spawn(serve_internal(app.clone(), handle.clone()));
     tokio::spawn(serve_domain(
         setup.domain(),
         app.clone(),
@@ -136,6 +141,19 @@ async fn serve_domain(
         .await;
     if let Err(error) = served {
         warn!(%error, %addr, "cannot serve the domain");
+    }
+}
+
+/// Plain HTTP on the loopback for the service modules this server runs, at `omz_services::INTERNAL_URL`.
+#[cfg_attr(test, mutants::skip)]
+async fn serve_internal(app: Router, handle: Handle<SocketAddr>) {
+    let addr = omz_services::INTERNAL_ADDR;
+    let served = axum_server::bind(addr)
+        .handle(handle)
+        .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+        .await;
+    if let Err(error) = served {
+        warn!(%error, %addr, "cannot serve service modules on the loopback");
     }
 }
 

@@ -660,3 +660,73 @@ async fn a_group_audience_reaches_its_members_and_their_keys() {
     );
     temp.drop().await;
 }
+
+#[tokio::test]
+async fn hosted_plugins_register_switch_and_go() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let hosted = |version: &str| omz_platform::HostedPlugin {
+        id: "service.hello".into(),
+        name: "Hello".into(),
+        description: "A service module".into(),
+        entry: format!("/modules/hello/ui/remoteEntry.js?v={version}"),
+        version: version.into(),
+        manifest: serde_json::from_value(manifest()).unwrap(),
+        audience: omz_platform::Audience {
+            roles: vec!["hello:read".into()],
+            ..omz_platform::Audience::default()
+        },
+    };
+    omz_platform::register_hosted(&app.state, &hosted("1.0.0"))
+        .await
+        .unwrap();
+    omz_platform::register_hosted(&app.state, &hosted("1.0.0"))
+        .await
+        .unwrap();
+    omz_platform::register_hosted(&app.state, &hosted("1.1.0"))
+        .await
+        .unwrap();
+    let reader = user(&["hello:read"]);
+    let inputs = app.get(&reader, "/api/v1/platform/layout").await;
+    assert_eq!(
+        inputs["plugins"][0]["remote"]["entry"],
+        json!("/modules/hello/ui/remoteEntry.js?v=1.1.0")
+    );
+    assert_eq!(inputs["plugins"][0]["version"], json!("1.1.0"));
+    let other = user(&["people:read"]);
+    let none = app.get(&other, "/api/v1/platform/layout").await;
+    assert_eq!(none["plugins"], json!([]));
+    let admin = user(&["admin"]);
+    let listed = app
+        .get(&admin, "/api/v1/platform/plugins/service.hello")
+        .await;
+    assert_eq!(listed["enabled"], json!(true));
+    assert_eq!(listed["description"], json!("A service module"));
+    assert_eq!(listed["versions"].as_array().unwrap().len(), 2);
+    omz_platform::set_hosted_state(&app.state, "service.hello", omz_core::ModuleState::Disabled)
+        .await
+        .unwrap();
+    let off = app.get(&reader, "/api/v1/platform/layout").await;
+    assert_eq!(off["plugins"], json!([]));
+    omz_platform::set_hosted_state(&app.state, "service.hello", omz_core::ModuleState::Enabled)
+        .await
+        .unwrap();
+    let on = app.get(&reader, "/api/v1/platform/layout").await;
+    assert_eq!(on["plugins"][0]["id"], json!("service.hello"));
+    omz_platform::remove_hosted(&app.state, "service.hello")
+        .await
+        .unwrap();
+    assert_eq!(
+        app.status(
+            &admin,
+            "GET",
+            "/api/v1/platform/plugins/service.hello",
+            None
+        )
+        .await,
+        StatusCode::NOT_FOUND
+    );
+    temp.drop().await;
+}

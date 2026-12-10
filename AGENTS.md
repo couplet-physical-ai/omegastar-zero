@@ -74,7 +74,8 @@ Server code builds on `omz-core`:
 | 8000 to 8999 | `omz-docs` |
 | 9000 to 9999 | `omz-setup` |
 | 10000 to 10999 | `omz-notify` |
-| 10000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
+| 11000 to 11999 | `omz-services` |
+| 12000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
 
 ## Add a module
 

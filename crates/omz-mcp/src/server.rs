@@ -8,6 +8,7 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Request, StatusCode};
 use omz_core::AppState;
+use omz_services::AgentCall;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -257,7 +258,8 @@ async fn send(
         }
         None => Body::empty(),
     };
-    let http = builder.body(body).map_err(|error| error.to_string())?;
+    let mut http = builder.body(body).map_err(|error| error.to_string())?;
+    http.extensions_mut().insert(AgentCall);
     let Ok(response) = api.clone().oneshot(http).await;
     let status = response.status();
     let bytes = to_bytes(response.into_body(), MAX_RESPONSE)

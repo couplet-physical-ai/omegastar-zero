@@ -108,5 +108,5 @@ What setup builds on the server, for modules that work with the bundled services
 
 ## Modules
 
-- `GET /api/modules` lists every module as `{"items": [{"id", "name", "enabled"}], "next_cursor": null}`.
-- `PATCH /api/modules/<id>` with `{"enabled": true}` or `{"enabled": false}` turns a module on or off. It needs the `admin` role. The routes of a disabled module answer `404 module_disabled`.
+- `GET /api/modules` lists every module as `{"items": [{"id", "name", "enabled", "kind"}], "next_cursor": null}`. `kind` is `built_in`, or `service` for an installed [service module](../docs/build/service.md), listed after the built-in ones.
+- `PATCH /api/modules/<id>` with `{"enabled": true}` or `{"enabled": false}` turns a module on or off. It needs the `admin` role. The routes of a disabled module answer `404 module_disabled`. Turning a service module off also stops its process, its operations and its UI.

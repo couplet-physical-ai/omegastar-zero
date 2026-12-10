@@ -79,6 +79,7 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 futures-util = "0.3.34"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
+ring = "0.17.14"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rmcp = { version = "3.10.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 rustls-acme = { version = "0.15.4", default-features = false, features = ["ring", "tls12", "webpki-roots"] }
@@ -116,6 +117,7 @@ omz-setup = { path = "crates/omz-setup" }
 omz-mcp = { path = "crates/omz-mcp" }
 omz-profile = { path = "crates/omz-profile" }
 omz-server = { path = "crates/omz-server" }
+omz-services = { path = "crates/omz-services" }
 
 [profile.dev]
 debug = "line-tables-only"

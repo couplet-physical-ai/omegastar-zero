@@ -1,0 +1,1236 @@
+//! Against PostgreSQL (`OMZ_TEST_DATABASE_URL`), a fake Keycloak and a fake service on local ports.
+//! Each test makes its own database and skips when the variable is not set.
+
+use std::collections::BTreeMap;
+use std::net::TcpListener as StdListener;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use std::{env, io};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::{Path, Request, State as AxumState};
+use axum::http::{HeaderMap, Request as HttpRequest, StatusCode};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use axum::{Json, serve};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures_util::Stream;
+use futures_util::stream::poll_fn;
+use hyper::upgrade;
+use hyper_util::rt::TokioIo;
+use omz_core::config::Service;
+use omz_core::{Actor, AppState, AuthFuture, Config, Db, ModuleState, audit, module, settings};
+use omz_identity::kc::{REALM_SETTING, SECRET_SETTING};
+use ring::signature::{ED25519, UnparsedPublicKey};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPool};
+use sqlx::{AssertSqlSafe, ConnectOptions};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc::{Receiver, channel};
+use tokio::time::{Instant, sleep, timeout};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use crate::database::{Access, role_name, server_url, service_url};
+use crate::install::{self, InstallBody, Purge, pick_port};
+use crate::manifest::Manifest;
+use crate::store::{self, Source, Status};
+use crate::{AgentCall, events, runtime};
+
+struct TempDb {
+    admin: PgPool,
+    name: String,
+    url: String,
+}
+
+impl TempDb {
+    async fn create() -> Option<Self> {
+        let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
+            eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
+            return None;
+        };
+        let admin = PgPool::connect(&base).await.unwrap();
+        let name = format!("omz_ts_{}", Uuid::now_v7().simple());
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let mut url = PgConnectOptions::from_str(&base).unwrap().to_url_lossy();
+        url.set_path(&name);
+        Some(Self {
+            admin,
+            name,
+            url: url.to_string(),
+        })
+    }
+
+    async fn drop(self) {
+        sqlx::query(AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
+    }
+}
+
+async fn listen(router: Router) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { serve(listener, router).await.unwrap() });
+    port
+}
+
+const ADA: Uuid = Uuid::from_u128(0xada);
+
+/// A Keycloak that knows Ada, and nothing about roles or users beyond her.
+async fn fake_keycloak() -> String {
+    let router = Router::new()
+        .route(
+            "/kc/realms/r/protocol/openid-connect/token",
+            post(|| async { Json(json!({"access_token": "t", "expires_in": 300})) }),
+        )
+        .route(
+            "/kc/admin/realms/r/users/{id}",
+            get(|Path(id): Path<Uuid>| async move {
+                Json(json!({"id": id, "email": "ada@example.com", "firstName": "Ada", "lastName": "Lovelace", "enabled": true}))
+            }),
+        )
+        .route(
+            "/kc/admin/realms/r/users/{id}/role-mappings/realm/composite",
+            get(|| async { Json(json!([{"name": "member"}])) }),
+        );
+    format!("http://127.0.0.1:{}/kc", listen(router).await)
+}
+
+/// `Bearer user:<roles>` signs in Ada with those roles, `Bearer key:<scopes>` as her API key.
+fn authenticate<'a>(_state: &'a AppState, headers: &'a HeaderMap) -> AuthFuture<'a> {
+    let value = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    let list = |text: &str| -> Vec<String> {
+        text.split(',')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let actor = if let Some(roles) = value.strip_prefix("user:") {
+        Actor::User {
+            id: ADA,
+            email: "ada@example.com".into(),
+            roles: list(roles),
+        }
+    } else if let Some(scopes) = value.strip_prefix("key:") {
+        Actor::ApiKey {
+            key_id: Uuid::from_u128(0x6e7),
+            owner: ADA,
+            scopes: list(scopes),
+        }
+    } else {
+        Actor::Anonymous
+    };
+    Box::pin(async move { Ok(actor) })
+}
+
+async fn put_actor(
+    AxumState(state): AxumState<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    match (state.authenticator())(&state, request.headers()).await {
+        Ok(actor) => {
+            request.extensions_mut().insert(actor);
+            next.run(request).await
+        }
+        Err(error) => error.into_response(),
+    }
+}
+
+struct Harness {
+    temp: TempDb,
+    state: AppState,
+    app: Router,
+    _data: tempfile::TempDir,
+}
+
+async fn harness() -> Option<Harness> {
+    let temp = TempDb::create().await?;
+    let data = tempfile::tempdir().unwrap();
+    let config = Config {
+        keycloak: Service {
+            url: Some(fake_keycloak().await),
+            ..Service::default()
+        },
+        data_dir: data.path().to_owned(),
+        ..Config::default()
+    };
+    let specs = vec![crate::spec(), omz_platform::spec()];
+    let state = AppState::new(config, specs, authenticate).unwrap();
+    state
+        .attach_db(Db::connect(&temp.url).await.unwrap())
+        .await
+        .unwrap();
+    let pool = state.db().unwrap().pool();
+    settings::set(pool, REALM_SETTING, &"r").await.unwrap();
+    settings::set(pool, SECRET_SETTING, &"s").await.unwrap();
+    let app = (crate::spec().routes)(state.clone())
+        .route("/api/{*rest}", any(crate::proxy).with_state(state.clone()))
+        .layer(from_fn_with_state(state.clone(), put_actor));
+    Some(Harness {
+        temp,
+        state,
+        app,
+        _data: data,
+    })
+}
+
+/// What the fake service saw of the last request to `/api/v1/<id>/echo`.
+type Seen = Arc<Mutex<Vec<Value>>>;
+
+/// A service with an echo route, a public route, a slow event stream, an upgrade that echoes bytes,
+/// its UI files, its `OpenAPI` document and an event webhook.
+async fn fake_service(id: &str, seen: Seen) -> u16 {
+    let prefix = format!("/api/v1/{id}");
+    let echo = |seen: Seen| {
+        move |request: Request| async move {
+            let headers: BTreeMap<String, String> = request
+                .headers()
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.as_str().to_owned(),
+                        v.to_str().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect();
+            let body = json!({"path": request.uri().to_string(), "headers": headers});
+            seen.lock().unwrap().push(body.clone());
+            Json(body)
+        }
+    };
+    let doc = json!({
+        "openapi": "3.0.3",
+        "info": {"title": "svc", "version": "1"},
+        "paths": {
+            format!("{prefix}/echo"): {"get": {"operationId": format!("{id}.echo"), "summary": "Echo",
+                "responses": {"200": {"description": "ok"}}}},
+            "/healthz": {"get": {"operationId": "health", "responses": {"200": {"description": "ok"}}}}
+        }
+    });
+    let plugin = json!({
+        "version": "1.0.0",
+        "remote": {"name": "svc"},
+        "exposes": {"./Page": {"kind": "page"}},
+        "contributes": {"pages": [{"id": "main", "title": "Main", "component": "./Page"}]}
+    });
+    let router = Router::new()
+        .route(&format!("{prefix}/echo"), any(echo(Arc::clone(&seen))))
+        .route(
+            &format!("{prefix}/public/ping"),
+            any(echo(Arc::clone(&seen))),
+        )
+        .route("/ui/{*rest}", any(echo(Arc::clone(&seen))))
+        .route(
+            "/omz/events",
+            post(move |Json(event): Json<Value>| {
+                let seen = Arc::clone(&seen);
+                async move {
+                    seen.lock().unwrap().push(event);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        )
+        .route(&format!("{prefix}/stream"), get(stream))
+        .route(&format!("{prefix}/upgrade"), get(upgrade))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/openapi.json", get(move || async move { Json(doc) }))
+        .route(
+            "/ui/omegastar-plugin.json",
+            get(move || async move { Json(plugin) }),
+        );
+    listen(router).await
+}
+
+/// One event at once, the second after five seconds.
+async fn stream() -> Response {
+    let (sender, receiver) = channel::<Result<String, io::Error>>(2);
+    tokio::spawn(async move {
+        sender.send(Ok("data: one\n\n".into())).await.unwrap();
+        sleep(Duration::from_secs(5)).await;
+        let _closed = sender.send(Ok("data: two\n\n".into())).await;
+    });
+    let body = Body::from_stream(tokio_stream_from(receiver));
+    ([("content-type", "text/event-stream")], body).into_response()
+}
+
+fn tokio_stream_from(
+    mut receiver: Receiver<Result<String, io::Error>>,
+) -> impl Stream<Item = Result<String, io::Error>> {
+    poll_fn(move |cx| receiver.poll_recv(cx))
+}
+
+/// Answers `101` and echoes every byte back in upper case.
+async fn upgrade(mut request: Request) -> Response {
+    let upgraded = upgrade::on(&mut request);
+    tokio::spawn(async move {
+        let mut io = TokioIo::new(upgraded.await.unwrap());
+        let mut buffer = [0_u8; 64];
+        let read = io.read(&mut buffer).await.unwrap();
+        let loud = buffer[..read].to_ascii_uppercase();
+        io.write_all(&loud).await.unwrap();
+    });
+    Response::builder()
+        .status(StatusCode::SWITCHING_PROTOCOLS)
+        .header("connection", "upgrade")
+        .header("upgrade", "echo")
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn manifest(id: &str, extra: &Value) -> Manifest {
+    let mut value = json!({
+        "id": id, "name": "Svc", "version": "1.0.0",
+        "runtime": {"binary": "/nonexistent/svc", "health": "/healthz"},
+        "api": {"openapi": "/openapi.json"},
+        "public_paths": [format!("/api/v1/{id}/public/*")],
+        "ui": {"plugin": "/ui/remoteEntry.js"},
+        "permissions": {format!("{id}:greet"): "Greet"},
+        "roles": {"member": [format!("{id}:read")]},
+        "events": {"webhook": "/omz/events"}
+    });
+    for (key, item) in extra.as_object().unwrap() {
+        value[key] = item.clone();
+    }
+    serde_json::from_value(value).unwrap()
+}
+
+/// A module row pointing at `port`, as a finished install leaves it.
+async fn running(state: &AppState, manifest: &Manifest, port: u16) {
+    let pool = state.db().unwrap().pool();
+    store::save(pool, manifest, &Source::Inline, port, None)
+        .await
+        .unwrap();
+    store::set_status(pool, &manifest.id, Status::Running, "")
+        .await
+        .unwrap();
+}
+
+async fn call(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    auth: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, HeaderMap, Value) {
+    let mut request = HttpRequest::builder().method(method).uri(uri);
+    if let Some(auth) = auth {
+        request = request.header("authorization", auth);
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header("content-type", "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = app
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1 << 20).await.unwrap();
+    let value = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+    (parts.status, parts.headers, value)
+}
+
+/// Checks `token` against the server's JWKS and returns its claims.
+async fn verified(app: &Router, token: &str) -> Value {
+    let (status, _, jwks) = call(app, "GET", "/.well-known/jwks.json", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let x = URL_SAFE_NO_PAD
+        .decode(jwks["keys"][0]["x"].as_str().unwrap())
+        .unwrap();
+    let (input, signature) = token.rsplit_once('.').unwrap();
+    UnparsedPublicKey::new(&ED25519, x)
+        .verify(
+            input.as_bytes(),
+            &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+        )
+        .expect("the token verifies against the JWKS");
+    let body = input.split('.').nth(1).unwrap();
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn calls_reach_the_service_as_a_signed_actor_without_server_credentials() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let request = HttpRequest::builder()
+        .uri("/api/v1/hello/echo?x=1")
+        .header(
+            "authorization",
+            "Bearer user:member,hello:read,people:admin",
+        )
+        .header("cookie", "omz_session=abc; theme=dark")
+        .header("x-omz-actor", "forged")
+        .body(Body::empty())
+        .unwrap();
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let echoed: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(echoed["path"], "/api/v1/hello/echo?x=1");
+    let headers = &echoed["headers"];
+    assert!(headers.get("authorization").is_none());
+    assert_eq!(headers["cookie"], "theme=dark");
+    let claims = verified(&h.app, headers["x-omz-actor"].as_str().unwrap()).await;
+    assert_eq!(claims["aud"], "hello");
+    assert_eq!(claims["sub"], ADA.to_string());
+    assert_eq!(claims["email"], "ada@example.com");
+    assert_eq!(claims["name"], "Ada Lovelace");
+    assert_eq!(claims["permissions"], json!(["hello:read"]));
+    assert_eq!(claims["actor_type"], "user");
+    assert!(claims.get("key_id").is_none());
+    assert_eq!(
+        claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+        60
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn keys_and_agents_are_told_apart() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let (_, _, echoed) = call(
+        &h.app,
+        "GET",
+        "/api/v1/hello/echo",
+        Some("Bearer key:hello:admin"),
+        None,
+    )
+    .await;
+    let claims = verified(&h.app, echoed["headers"]["x-omz-actor"].as_str().unwrap()).await;
+    assert_eq!(claims["actor_type"], "api_key");
+    assert_eq!(claims["key_id"], Uuid::from_u128(0x6e7).to_string());
+    assert_eq!(
+        claims["permissions"],
+        json!(["hello:read", "hello:write", "hello:admin", "hello:greet"])
+    );
+    let mut request = HttpRequest::builder()
+        .uri("/api/v1/hello/echo")
+        .header("authorization", "Bearer key:hello:greet")
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(AgentCall);
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    let echoed: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    let claims = verified(&h.app, echoed["headers"]["x-omz-actor"].as_str().unwrap()).await;
+    assert_eq!(claims["actor_type"], "agent");
+    assert_eq!(claims["permissions"], json!(["hello:greet"]));
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn anonymous_callers_reach_public_paths_and_the_ui_only() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let (status, _, body) = call(&h.app, "GET", "/api/v1/hello/echo", None, None).await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("unauthorized"))
+    );
+    let (status, headers, body) =
+        call(&h.app, "GET", "/api/v1/hello/public/ping", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["headers"].get("x-omz-actor").is_none());
+    assert_eq!(
+        headers["x-request-id"].to_str().unwrap(),
+        body["headers"]["x-request-id"].as_str().unwrap()
+    );
+    let (status, _, body) = call(
+        &h.app,
+        "GET",
+        "/modules/hello/ui/remoteEntry.js?v=1",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["path"], "/ui/remoteEntry.js?v=1");
+    let (status, _, body) = call(
+        &h.app,
+        "GET",
+        "/api/v1/nobody/echo",
+        Some("Bearer user:admin"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found"))
+    );
+    let (status, _, _) = call(
+        &h.app,
+        "GET",
+        "/api/elsewhere",
+        Some("Bearer user:admin"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = call(
+        &h.app,
+        "GET",
+        "/modules/nobody/ui/remoteEntry.js",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn switched_off_modules_and_hosts_answer_not_found() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let pool = h.state.db().unwrap().pool();
+    store::set_enabled(pool, "hello", ModuleState::Disabled)
+        .await
+        .unwrap();
+    for uri in ["/api/v1/hello/echo", "/modules/hello/ui/remoteEntry.js"] {
+        let (status, _, body) = call(&h.app, "GET", uri, Some("Bearer user:admin"), None).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("module_disabled")),
+            "{uri}"
+        );
+    }
+    store::set_enabled(pool, "hello", ModuleState::Enabled)
+        .await
+        .unwrap();
+    module::set_state(&h.state, crate::ID, ModuleState::Disabled)
+        .await
+        .unwrap();
+    let (status, _, body) = call(
+        &h.app,
+        "GET",
+        "/api/v1/hello/echo",
+        Some("Bearer user:admin"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found"))
+    );
+    assert_eq!(
+        serde_json::to_value(crate::openapi(&h.state).await).unwrap()["paths"],
+        json!({})
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn streams_and_upgrades_pass_through_unbuffered() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let proxy = listen(h.app.clone()).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    stream
+        .write_all(b"GET /api/v1/hello/stream HTTP/1.1\r\nhost: x\r\nauthorization: Bearer user:admin\r\n\r\n")
+        .await
+        .unwrap();
+    let mut got = String::new();
+    let mut buffer = [0_u8; 1024];
+    let started = Instant::now();
+    while !got.contains("data: one") {
+        let read = timeout(Duration::from_secs(3), stream.read(&mut buffer))
+            .await
+            .unwrap()
+            .unwrap();
+        got.push_str(&String::from_utf8_lossy(&buffer[..read]));
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "the first event came before the stream ended"
+    );
+    assert!(got.contains("text/event-stream"), "{got}");
+    assert!(!got.contains("data: two"));
+    let mut socket = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    socket
+        .write_all(b"GET /api/v1/hello/upgrade HTTP/1.1\r\nhost: x\r\nconnection: upgrade\r\nupgrade: echo\r\nauthorization: Bearer user:admin\r\n\r\n")
+        .await
+        .unwrap();
+    let read = timeout(Duration::from_secs(3), socket.read(&mut buffer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&buffer[..read]).starts_with("HTTP/1.1 101"));
+    socket.write_all(b"hello").await.unwrap();
+    let read = timeout(Duration::from_secs(3), socket.read(&mut buffer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&buffer[..read], b"HELLO");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn operations_and_the_ui_register_from_the_running_service() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    let manifest = manifest("hello", &json!({}));
+    running(&h.state, &manifest, port).await;
+    let pool = h.state.db().unwrap().pool();
+    let row = store::get(pool, "hello").await.unwrap();
+    let notes = install::refresh_openapi(&h.state, &row).await.unwrap();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("GET /healthz") || notes[0].contains("/healthz"),
+        "{notes:?}"
+    );
+    let doc = serde_json::to_value(crate::openapi(&h.state).await).unwrap();
+    assert_eq!(
+        doc["paths"]["/api/v1/hello/echo"]["get"]["operationId"],
+        "hello.echo"
+    );
+    assert_eq!(install::register_ui(&h.state, &row).await.unwrap(), None);
+    let entry: String = sqlx::query_scalar(
+        "SELECT url FROM omz.platform_plugin_versions WHERE plugin_id = 'service.hello'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(entry, "/modules/hello/ui/remoteEntry.js?v=1.0.0");
+    let (_, _, listed) = call(
+        &h.app,
+        "GET",
+        "/api/v1/services/hello",
+        Some("Bearer user:admin"),
+        None,
+    )
+    .await;
+    assert_eq!(listed["operations"], json!(["hello.echo"]));
+    assert_eq!(listed["plugin"], "service.hello");
+    assert_eq!(listed["runtime"], "systemd");
+    store::set_enabled(pool, "hello", ModuleState::Disabled)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(crate::openapi(&h.state).await).unwrap()["paths"],
+        json!({})
+    );
+    let mut quiet = manifest.clone();
+    quiet.api.openapi = Some("/missing.json".into());
+    quiet.ui = None;
+    store::save(pool, &quiet, &Source::Inline, port, None)
+        .await
+        .unwrap();
+    let row = store::get(pool, "hello").await.unwrap();
+    let notes = install::refresh_openapi(&h.state, &row).await.unwrap();
+    assert!(notes[0].contains("HTTP 404"), "{notes:?}");
+    assert_eq!(install::register_ui(&h.state, &row).await.unwrap(), None);
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn health_checks_follow_the_service() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    let pool = h.state.db().unwrap().pool();
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let closed = pick_port(None, &[port]).unwrap();
+    running(&h.state, &manifest("gone", &json!({})), closed).await;
+    install::check_all(&h.state).await.unwrap();
+    assert_eq!(
+        store::get(pool, "hello").await.unwrap().status(),
+        Status::Running
+    );
+    assert!(store::get(pool, "hello").await.unwrap().openapi.is_some());
+    assert_eq!(
+        store::get(pool, "gone").await.unwrap().status(),
+        Status::Unhealthy
+    );
+    runtime::wait_healthy(&h.state, port, "/healthz", Duration::from_secs(1))
+        .await
+        .unwrap();
+    let error = runtime::wait_healthy(&h.state, closed, "/healthz", Duration::from_secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(error.body().error.code, "service_unhealthy");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn events_go_out_in_order_from_the_time_a_module_subscribes() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({"events": {"webhook": "/omz/events", "types": ["person.created", "group.member_added"]}})), port).await;
+    let pool = h.state.db().unwrap().pool();
+    let admin = Actor::User {
+        id: ADA,
+        email: "ada@example.com".into(),
+        roles: vec!["admin".into()],
+    };
+    let before = Uuid::now_v7();
+    audit::record(
+        pool,
+        &admin,
+        "people.create",
+        &format!("person:{before}"),
+        &json!({}),
+    )
+    .await
+    .unwrap();
+    events::dispatch(&h.state).await.unwrap();
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "events from before subscribing stay out"
+    );
+    let person = Uuid::now_v7();
+    let group = Uuid::now_v7();
+    audit::record(
+        pool,
+        &admin,
+        "people.update",
+        &format!("person:{person}"),
+        &json!({}),
+    )
+    .await
+    .unwrap();
+    audit::record(
+        pool,
+        &admin,
+        "people.create",
+        &format!("person:{person}"),
+        &json!({"email": "b@example.com"}),
+    )
+    .await
+    .unwrap();
+    audit::record(
+        pool,
+        &admin,
+        "access.group.member_add",
+        &format!("group:{group}"),
+        &json!({"user": person}),
+    )
+    .await
+    .unwrap();
+    events::dispatch(&h.state).await.unwrap();
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(
+        (got[0]["type"].as_str(), got[0]["person_id"].as_str()),
+        (Some("person.created"), Some(person.to_string().as_str()))
+    );
+    assert_eq!(got[1]["group_id"], group.to_string());
+    events::dispatch(&h.state).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 2, "nothing is sent twice");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn the_service_environment_names_everything_it_needs() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest(
+        "hello",
+        &json!({"database": true, "secrets": ["SIGNING_KEY"]}),
+    );
+    store::save(
+        pool,
+        &manifest,
+        &Source::Inline,
+        17555,
+        Some(&Access::Shared),
+    )
+    .await
+    .unwrap();
+    let row = store::get(pool, "hello").await.unwrap();
+    let vars: BTreeMap<String, String> = install::environment(&h.state, &row, "omz_k_tok")
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(vars["PORT"], "17555");
+    assert_eq!(vars["HOST"], "127.0.0.1");
+    assert_eq!(vars["OMZ_URL"], "http://127.0.0.1:7480");
+    assert_eq!(vars["OMZ_MODULE_ID"], "hello");
+    assert_eq!(vars["OMZ_MODULE_TOKEN"], "omz_k_tok");
+    assert_eq!(
+        vars["OMZ_JWKS_URL"],
+        "http://127.0.0.1:7480/.well-known/jwks.json"
+    );
+    assert_eq!(vars["OMZ_PUBLIC_URL"], "https://0.0.0.0:7443");
+    assert_eq!(vars["OMZ_UI_BASE"], "/modules/hello/ui/");
+    assert_eq!(vars["OMZ_DB_SCHEMA"], "hello");
+    assert!(
+        vars["DATABASE_URL"].contains("search_path%3Dhello"),
+        "{}",
+        vars["DATABASE_URL"]
+    );
+    assert_eq!(vars["SIGNING_KEY"].len(), 64);
+    let again: BTreeMap<String, String> = install::environment(&h.state, &row, "omz_k_tok")
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        again["SIGNING_KEY"], vars["SIGNING_KEY"],
+        "secrets are made once"
+    );
+    settings::set(
+        pool,
+        omz_identity::PUBLIC_URL_SETTING,
+        &"https://work.example.com",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        install::public_url(&h.state).await.unwrap(),
+        "https://work.example.com"
+    );
+    let no_db = Manifest {
+        database: false,
+        ..manifest
+    };
+    store::save(pool, &no_db, &Source::Inline, 17555, None)
+        .await
+        .unwrap();
+    let row = store::get(pool, "hello").await.unwrap();
+    let vars: BTreeMap<String, String> = install::environment(&h.state, &row, "t")
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert!(!vars.contains_key("DATABASE_URL"));
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn install_provisions_then_records_a_failed_deploy_and_purge_cleans_up() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest("zzinstall", &json!({"database": true}));
+    let body = || InstallBody {
+        manifest: Some(manifest.clone()),
+        source: None,
+    };
+    let error = install::install(&h.state, body()).await.unwrap_err();
+    let row = store::get(pool, "zzinstall").await.unwrap();
+    assert_eq!(row.status(), Status::Failed);
+    assert_eq!(row.detail, error.to_string());
+    let database: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let role = role_name("zzinstall", &database);
+    assert_eq!(row.access(), Some(Access::Own { role: role.clone() }));
+    let password = store::secret(&h.state, "zzinstall", store::DB_PASSWORD)
+        .await
+        .unwrap()
+        .unwrap();
+    let server = server_url(&h.state).unwrap();
+    let url = service_url(&server, "zzinstall", &row.access().unwrap(), &password).unwrap();
+    let own = PgPool::connect(url.as_str()).await.unwrap();
+    sqlx::query("CREATE TABLE greetings (id int)")
+        .execute(&own)
+        .await
+        .unwrap();
+    let schema: String = sqlx::query_scalar(
+        "SELECT table_schema::text FROM information_schema.tables WHERE table_name = 'greetings'",
+    )
+    .fetch_one(&own)
+    .await
+    .unwrap();
+    assert_eq!(schema, "zzinstall");
+    assert!(
+        sqlx::query("SELECT * FROM omz.settings")
+            .fetch_all(&own)
+            .await
+            .is_err(),
+        "a service cannot read the server's tables"
+    );
+    own.close().await;
+    install::remove(&h.state, "zzinstall", Purge::Data)
+        .await
+        .unwrap();
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn install_refuses_taken_ids_and_mixed_bodies() {
+    let Some(h) = harness().await else { return };
+    let manifest = manifest("zzinstall", &json!({}));
+    let body = || InstallBody {
+        manifest: Some(manifest.clone()),
+        source: None,
+    };
+    install::install(&h.state, body()).await.unwrap_err();
+    let again = install::install(&h.state, body()).await.unwrap_err();
+    assert_eq!(again.body().error.code, "module_exists");
+    let taken = InstallBody {
+        manifest: Some(Manifest {
+            id: "people".into(),
+            ..manifest.clone()
+        }),
+        source: None,
+    };
+    assert_eq!(
+        install::install(&h.state, taken)
+            .await
+            .unwrap_err()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let both = InstallBody {
+        manifest: Some(manifest.clone()),
+        source: Some("x".into()),
+    };
+    assert_eq!(
+        install::install(&h.state, both)
+            .await
+            .unwrap_err()
+            .body()
+            .error
+            .code,
+        "manifest_or_source"
+    );
+    install::remove(&h.state, "zzinstall", Purge::Data)
+        .await
+        .unwrap();
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn reinstalls_keep_data_until_purged() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest("zzinstall", &json!({"database": true}));
+    let body = || InstallBody {
+        manifest: Some(manifest.clone()),
+        source: None,
+    };
+    install::install(&h.state, body()).await.unwrap_err();
+    let database: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let role = role_name("zzinstall", &database);
+    let password = store::secret(&h.state, "zzinstall", store::DB_PASSWORD)
+        .await
+        .unwrap()
+        .unwrap();
+    let off = install::set_enabled(&h.state, "zzinstall", ModuleState::Disabled)
+        .await
+        .unwrap();
+    assert!(!off.enabled);
+    install::remove(&h.state, "zzinstall", Purge::Keep)
+        .await
+        .unwrap();
+    assert!(store::find(pool, "zzinstall").await.unwrap().is_none());
+    let kept: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'zzinstall')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(kept, "the schema stays without purge");
+    assert_eq!(
+        store::secret(&h.state, "zzinstall", store::DB_PASSWORD)
+            .await
+            .unwrap(),
+        Some(password.clone())
+    );
+    install::install(&h.state, body()).await.unwrap_err();
+    assert_eq!(
+        store::secret(&h.state, "zzinstall", store::DB_PASSWORD)
+            .await
+            .unwrap(),
+        Some(password),
+        "a reinstall keeps the data's password"
+    );
+    install::remove(&h.state, "zzinstall", Purge::Data)
+        .await
+        .unwrap();
+    let gone: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'zzinstall')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(!gone);
+    let role_left: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
+            .bind(&role)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(!role_left);
+    assert_eq!(
+        store::secret(&h.state, "zzinstall", store::DB_PASSWORD)
+            .await
+            .unwrap(),
+        None
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn update_reads_the_manifest_again_or_takes_a_new_one() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest("zzupdate", &json!({}));
+    let served = manifest.clone();
+    let source =
+        listen(Router::new().route("/omz-module.json", get(move || async move { Json(served) })))
+            .await;
+    let url = format!("http://127.0.0.1:{source}/omz-module.json");
+    let from_url = InstallBody {
+        manifest: None,
+        source: Some(url.clone()),
+    };
+    install::install(&h.state, from_url).await.unwrap_err();
+    let row = store::get(pool, "zzupdate").await.unwrap();
+    assert_eq!(row.source, Source::Url(url));
+    install::update(&h.state, "zzupdate", InstallBody::default())
+        .await
+        .unwrap_err();
+    let newer = Manifest {
+        version: "2.0.0".into(),
+        ..manifest.clone()
+    };
+    install::update(
+        &h.state,
+        "zzupdate",
+        InstallBody {
+            manifest: Some(newer),
+            source: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    let row = store::get(pool, "zzupdate").await.unwrap();
+    assert_eq!(
+        (row.manifest.version.as_str(), &row.source),
+        ("2.0.0", &Source::Inline)
+    );
+    let error = install::update(&h.state, "zzupdate", InstallBody::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.body().error.code, "manifest_or_source");
+    let other = Manifest {
+        id: "zzother".into(),
+        permissions: BTreeMap::new(),
+        roles: BTreeMap::new(),
+        public_paths: vec![],
+        ..manifest
+    };
+    let error = install::update(
+        &h.state,
+        "zzupdate",
+        InstallBody {
+            manifest: Some(other),
+            source: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.body().error.code, "invalid_manifest");
+    install::remove(&h.state, "zzupdate", Purge::Data)
+        .await
+        .unwrap();
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn operations_check_permissions_and_bodies() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let member = Some("Bearer user:member");
+    assert_eq!(
+        call(&h.app, "GET", "/api/v1/services", member, None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, _, listed) = call(
+        &h.app,
+        "GET",
+        "/api/v1/services",
+        Some("Bearer user:services:read"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listed["items"][0]["id"], "hello");
+    assert_eq!(listed["items"][0]["status"], "running");
+    assert_eq!(
+        listed["items"][0]["permissions"],
+        json!(["hello:read", "hello:write", "hello:admin", "hello:greet"])
+    );
+    for (method, uri) in [
+        ("POST", "/api/v1/services"),
+        ("PUT", "/api/v1/services/hello"),
+        ("PATCH", "/api/v1/services/hello"),
+        ("DELETE", "/api/v1/services/hello"),
+        ("GET", "/api/v1/services/hello/logs"),
+    ] {
+        let (status, _, _) = call(
+            &h.app,
+            method,
+            uri,
+            Some("Bearer user:services:read"),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn operations_refuse_bad_bodies_and_switch_and_remove_modules() {
+    let Some(h) = harness().await else { return };
+    running(&h.state, &manifest("hello", &json!({})), 17998).await;
+    let admin = Some("Bearer user:admin");
+    let (status, _, body) = call(
+        &h.app,
+        "POST",
+        "/api/v1/services",
+        admin,
+        Some(json!({"manifest": {"id": "x"}})),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_body"))
+    );
+    let (status, _, body) = call(&h.app, "POST", "/api/v1/services", admin, None).await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("manifest_or_source"))
+    );
+    let (status, _, body) = call(&h.app, "PATCH", "/api/v1/services/hello", admin, None).await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_body"))
+    );
+    let (status, _, _) = call(&h.app, "GET", "/api/v1/services/nobody", admin, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let pool = h.state.db().unwrap().pool();
+    store::set_status(pool, "hello", Status::Failed, "broken")
+        .await
+        .unwrap();
+    let (status, _, body) = call(
+        &h.app,
+        "PATCH",
+        "/api/v1/services/hello",
+        admin,
+        Some(json!({"enabled": false})),
+    )
+    .await;
+    assert_eq!((status, &body["enabled"]), (StatusCode::OK, &json!(false)));
+    let (status, _, body) = call(&h.app, "PUT", "/api/v1/services/hello", admin, None).await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("manifest_or_source"))
+    );
+    let (status, _, _) = call(
+        &h.app,
+        "DELETE",
+        "/api/v1/services/hello?purge=true",
+        admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(store::find(pool, "hello").await.unwrap().is_none());
+    assert_eq!(crate::modules(&h.state).await, Vec::new());
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn the_module_list_and_catalog_show_installed_services() {
+    let Some(h) = harness().await else { return };
+    running(&h.state, &manifest("zzlisted", &json!({})), 17999).await;
+    assert_eq!(
+        crate::modules(&h.state).await,
+        vec![crate::Listed {
+            id: "zzlisted".into(),
+            name: "Svc".into(),
+            enabled: true
+        }]
+    );
+    assert!(crate::is_service(&h.state, "zzlisted").await);
+    assert!(!crate::is_service(&h.state, "people").await);
+    let admin = Actor::User {
+        id: ADA,
+        email: "ada@example.com".into(),
+        roles: vec!["admin".into()],
+    };
+    crate::announce(&h.state).await.unwrap();
+    let held = omz_identity::me(&h.state, &admin)
+        .await
+        .unwrap()
+        .permissions;
+    assert!(held.contains(&"zzlisted:greet".to_owned()), "{held:?}");
+    assert!(held.contains(&"notify:send".to_owned()), "{held:?}");
+    omz_identity::withdraw("zzlisted");
+    let pool = h.state.db().unwrap().pool();
+    store::set_status(pool, "zzlisted", Status::Failed, "")
+        .await
+        .unwrap();
+    let listed = crate::set_state(&h.state, "zzlisted", ModuleState::Disabled)
+        .await
+        .unwrap();
+    assert_eq!(
+        listed,
+        crate::Listed {
+            id: "zzlisted".into(),
+            name: "Svc".into(),
+            enabled: false
+        }
+    );
+    h.temp.drop().await;
+}
+
+#[test]
+fn ports_prefer_the_manifest_and_skip_taken_ones() {
+    let listener = StdListener::bind("127.0.0.1:0").unwrap();
+    let busy = listener.local_addr().unwrap().port();
+    let picked = pick_port(Some(busy), &[]).unwrap();
+    assert!((17500..=17999).contains(&picked), "{picked}");
+    drop(listener);
+    assert_eq!(pick_port(Some(busy), &[]), Some(busy));
+    assert_ne!(pick_port(Some(busy), &[busy]), Some(busy));
+    assert_ne!(pick_port(None, &[picked]), Some(picked));
+}

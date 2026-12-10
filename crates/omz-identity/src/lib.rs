@@ -8,6 +8,7 @@ mod http;
 pub mod kc;
 #[cfg(test)]
 mod live_tests;
+mod modules;
 mod notices;
 #[cfg(test)]
 mod pg_tests;
@@ -23,8 +24,11 @@ use omz_core::{AppState, ModuleSpec};
 use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
-pub use auth::{Me, authenticator, forget_user, membership};
+pub use auth::{Me, authenticator, forget_user, me, membership};
 pub use bootstrap::{GoogleSso, PUBLIC_URL_SETTING, bootstrap, configure_google, set_public_url};
+pub use modules::{
+    DEFAULT_ROLES, ModuleAccess, announce, register_module, unregister_module, withdraw,
+};
 pub use store::{KeyView, NewKey, create_api_key, create_session};
 pub use token::{SESSION_COOKIE, session_cookie};
 

@@ -15,6 +15,7 @@ use crate::auth::{
 use crate::bootstrap::{BUILTIN_ROLES, CUSTOM_ATTRIBUTE};
 use crate::http::Items;
 use crate::kc::{KcGroup, KcUser, Keycloak};
+use crate::modules::description;
 use crate::notices;
 
 const READ: &str = "access:read";
@@ -31,6 +32,9 @@ pub(crate) struct PermissionView {
     id: String,
     module: String,
     level: String,
+    /// What a module's own permission allows; empty for the levels.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    description: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -142,6 +146,7 @@ pub(crate) async fn list_permissions(
                 Some(PermissionView {
                     module: module.to_owned(),
                     level: level.to_owned(),
+                    description: description(&id).unwrap_or_default(),
                     id: id.clone(),
                 })
             })

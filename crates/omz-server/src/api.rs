@@ -5,6 +5,7 @@ use axum::extract::{Path, State};
 use omz_core::actor::ADMIN;
 use omz_core::module::{self, Module};
 use omz_core::{Actor, AppState, Error, Mode, Page, Result};
+use omz_services::Listed;
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::OpenApi;
 
@@ -100,26 +101,55 @@ pub(crate) async fn healthz(State(state): State<AppState>) -> Json<Health> {
     })
 }
 
+/// Whether a module is compiled into the server or a service module installed on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Kind {
+    BuiltIn,
+    Service,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ModuleView {
-    id: &'static str,
-    name: &'static str,
+    id: String,
+    name: String,
     enabled: bool,
+    kind: Kind,
 }
 
 impl From<&Module> for ModuleView {
     fn from(module: &Module) -> Self {
         Self {
-            id: module.spec().id,
-            name: module.spec().name,
+            id: module.spec().id.to_owned(),
+            name: module.spec().name.to_owned(),
             enabled: module.state().is_enabled(),
+            kind: Kind::BuiltIn,
         }
     }
 }
 
+impl From<Listed> for ModuleView {
+    fn from(service: Listed) -> Self {
+        Self {
+            id: service.id,
+            name: service.name,
+            enabled: service.enabled,
+            kind: Kind::Service,
+        }
+    }
+}
+
+/// Built-in modules in their order, then the installed service modules.
 pub(crate) async fn list_modules(State(state): State<AppState>) -> Json<Page<ModuleView>> {
+    let mut items: Vec<ModuleView> = state.modules().iter().map(ModuleView::from).collect();
+    items.extend(
+        omz_services::modules(&state)
+            .await
+            .into_iter()
+            .map(ModuleView::from),
+    );
     Json(Page {
-        items: state.modules().iter().map(ModuleView::from).collect(),
+        items,
         next_cursor: None,
     })
 }
@@ -136,6 +166,10 @@ pub(crate) async fn set_module(
     Json(body): Json<SetModule>,
 ) -> Result<Json<ModuleView>> {
     actor.require(ADMIN)?;
+    if state.module(&id).is_none() && omz_services::is_service(&state, &id).await {
+        let service = omz_services::set_state(&state, &id, body.enabled.into()).await?;
+        return Ok(Json(service.into()));
+    }
     module::set_state(&state, &id, body.enabled.into()).await?;
     let module = state
         .module(&id)

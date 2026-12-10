@@ -466,6 +466,12 @@ impl Keycloak {
         )
     }
 
+    pub async fn delete_user(&self, id: Uuid) -> Result<()> {
+        let url = self.url(&["users", &id.to_string()])?;
+        self.send(self.http.delete(url), "user").await?;
+        Ok(())
+    }
+
     pub async fn delete_group(&self, id: Uuid) -> Result<()> {
         let url = self.url(&["groups", &id.to_string()])?;
         self.send(self.http.delete(url), "group").await?;
@@ -790,7 +796,16 @@ mod tests {
                     Json(json!({"access_token": "tok-secret-123", "expires_in": lifetime}))
                 }),
             )
-            .route("/kc/admin/realms/r/users/{id}", get(|| async { StatusCode::UNAUTHORIZED }))
+            .route(
+                "/kc/admin/realms/r/users/{id}",
+                get(|| async { StatusCode::UNAUTHORIZED }).delete(|Path(id): Path<Uuid>| async move {
+                    if id == PLATFORM {
+                        StatusCode::NO_CONTENT
+                    } else {
+                        StatusCode::NOT_FOUND
+                    }
+                }),
+            )
             .route(
                 "/kc/admin/realms/r/{kind}/{id}/role-mappings/realm",
                 get(|| async { StatusCode::NOT_FOUND }),
@@ -873,6 +888,17 @@ mod tests {
         assert!(matches!(
             kc.group_roles(Uuid::nil()).await,
             Err(Error::NotFound { what: "group" })
+        ));
+    }
+
+    #[tokio::test]
+    async fn deleting_a_user_names_a_missing_one() {
+        let state = fake_keycloak(300, Arc::new(AtomicUsize::new(0))).await;
+        let kc = Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        kc.delete_user(PLATFORM).await.unwrap();
+        assert!(matches!(
+            kc.delete_user(Uuid::nil()).await,
+            Err(Error::NotFound { what: "user" })
         ));
     }
 

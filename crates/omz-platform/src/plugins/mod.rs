@@ -2,6 +2,7 @@
 //! at `/plugins/<id>/<path>`, each turned on for an audience.
 
 pub(crate) mod archive;
+pub(crate) mod hosted;
 pub(crate) mod http;
 pub(crate) mod model;
 
