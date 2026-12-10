@@ -38,7 +38,8 @@
 
 /* inbox */
 
-.notify-page {
+/* the page bar spans the panel like every other page; the inbox keeps an 820px column */
+.notify-page > :not(.ui-page-header) {
   max-width: 820px;
 }
 

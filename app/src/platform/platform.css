@@ -1,11 +1,9 @@
 .pf-page {
+  --stack-gap: var(--s-4);
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
-  max-width: 1200px;
-}
-.pf-page .ui-page-header {
-  margin-bottom: 0;
+  gap: var(--stack-gap);
+  min-width: 0;
 }
 .pf-section {
   display: flex;

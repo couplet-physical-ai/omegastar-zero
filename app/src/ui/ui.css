@@ -201,8 +201,7 @@
   gap: var(--s-2);
   cursor: pointer;
 }
-.ui-check input,
-input[type="checkbox"].ui-checkbox {
+:where(input[type="checkbox"]) {
   display: inline-grid;
   flex: none;
   place-content: center;
@@ -213,14 +212,14 @@ input[type="checkbox"].ui-checkbox {
   border-radius: var(--r-xs);
   background: var(--surface);
   box-shadow: var(--shadow-1);
+  vertical-align: middle;
   appearance: none;
   cursor: pointer;
   transition:
     background-color var(--dur) var(--ease),
     border-color var(--dur) var(--ease);
 }
-.ui-check input::after,
-input[type="checkbox"].ui-checkbox::after {
+:where(input[type="checkbox"])::after {
   content: "";
   width: 9px;
   height: 5px;
@@ -230,17 +229,30 @@ input[type="checkbox"].ui-checkbox::after {
   transform: rotate(-45deg) scale(0);
   transition: transform var(--dur) var(--ease-enter);
 }
-.ui-check input:checked,
-input[type="checkbox"].ui-checkbox:checked {
+:where(input[type="checkbox"]):hover:not(:disabled, :checked, :indeterminate) {
+  border-color: color-mix(in srgb, var(--hairline-strong), var(--text) 20%);
+}
+:where(input[type="checkbox"]):checked,
+:where(input[type="checkbox"]):indeterminate {
   border-color: transparent;
   background: var(--accent);
 }
-.ui-check input:checked::after,
-input[type="checkbox"].ui-checkbox:checked::after {
+:where(input[type="checkbox"]):checked::after {
   transform: rotate(-45deg) scale(1);
 }
-.ui-check input:disabled {
-  opacity: 0.5;
+:where(input[type="checkbox"]):indeterminate::after {
+  width: 8px;
+  height: 0;
+  margin-top: 0;
+  border-left: 0;
+  transform: none;
+}
+:where(input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+:where(input[type="checkbox"]):disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -1000,7 +1012,8 @@ button.ui-chip:hover {
   justify-content: space-between;
   gap: var(--s-4);
   min-height: var(--topbar-h);
-  margin: calc(-1 * var(--s-6)) calc(-1 * var(--content-px)) var(--s-5);
+  /* --stack-gap: the flex gap of a page whose children are spaced by gap rather than margins */
+  margin: calc(-1 * var(--s-6)) calc(-1 * var(--content-px)) calc(var(--s-5) - var(--stack-gap, 0px));
   padding: 8px var(--content-px);
   border-bottom: var(--hair) solid var(--hairline);
   background: var(--surface);
@@ -1052,7 +1065,7 @@ button.ui-chip:hover {
     flex-wrap: wrap;
     gap: var(--s-3);
     min-height: 0;
-    margin: 0 0 var(--s-4);
+    margin: 0 0 max(0px, calc(var(--s-3) - var(--stack-gap, 0px)));
     padding: var(--s-1) 0 0;
     border-bottom: none;
     background: none;
@@ -1076,14 +1089,14 @@ button.ui-chip:hover {
 
 /* a tab strip right under the page bar becomes the bar's second band */
 .ui-page-header + .ui-tabs {
-  margin: calc(-1 * var(--s-5)) calc(-1 * var(--content-px)) var(--s-5);
+  margin: calc(-1 * var(--s-5)) calc(-1 * var(--content-px)) calc(var(--s-5) - var(--stack-gap, 0px));
   padding: 8px var(--content-px);
   border-bottom: var(--hair) solid var(--hairline-soft);
 }
 
 @media (max-width: 640px) {
   .ui-page-header + .ui-tabs {
-    margin: 0 calc(-1 * var(--content-px)) var(--s-4);
+    margin: 0 calc(-1 * var(--content-px)) max(0px, calc(var(--s-4) - var(--stack-gap, 0px)));
     padding: 0 var(--content-px) 8px;
   }
 }
