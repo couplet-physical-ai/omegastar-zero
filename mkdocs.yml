@@ -6,6 +6,11 @@ edit_uri: edit/main/docs/
 docs_dir: docs
 theme:
   name: material
+  logo: assets/images/logo.svg
+  favicon: assets/images/favicon.svg
+  font: false
+  icon:
+    repo: fontawesome/brands/github
   features:
     - navigation.sections
     - navigation.top
@@ -15,18 +20,20 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: white
-      accent: blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: black
-      accent: blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Light mode
+extra_css:
+  - assets/stylesheets/omz.css
 markdown_extensions:
   - tables
   - toc:
@@ -66,4 +73,5 @@ nav:
       - Conventions: api/index.md
       - Operations: api/operations.md
   - Architecture: architecture.md
+  - Design system: design.md
   - Contributing: contributing.md

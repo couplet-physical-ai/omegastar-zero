@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Omegastar Zero mark: the ring in Paper on warm graphite, the dot in Steel. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#242220"/>
+      <stop offset="1" stop-color="#0e0d0c"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="226" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="16"/>
+  <circle cx="512" cy="512" r="270" fill="none" stroke="#f4f1eb" stroke-width="96"/>
+  <circle cx="512" cy="512" r="84" fill="#5b8bd0"/>
+</svg>
