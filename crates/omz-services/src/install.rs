@@ -301,14 +301,29 @@ async fn service_user(kc: &Keycloak, manifest: &Manifest) -> Result<Uuid> {
     }
     kc.create_user(&NewUser {
         email,
-        first_name: manifest.name.clone(),
-        last_name: "(module)".into(),
+        first_name: person_name(&manifest.name),
+        last_name: "Module".into(),
         password: None,
         temporary_password: PasswordKind::Permanent,
         enabled: Enabled::Yes,
         attributes: BTreeMap::from([("omz_service".to_owned(), vec![manifest.id.clone()])]),
     })
     .await
+}
+
+/// `name` without the characters Keycloak refuses in a person's name, or the word `Service` when none are left.
+pub(crate) fn person_name(name: &str) -> String {
+    const REFUSED: &str = "<>&\"$%!#?§;*~/\\|^=[]{}()";
+    let kept: String = name
+        .chars()
+        .filter(|c| !REFUSED.contains(*c) && !c.is_control())
+        .collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if kept.is_empty() {
+        "Service".to_owned()
+    } else {
+        kept
+    }
 }
 
 /// The URL people reach the server at.
@@ -594,7 +609,15 @@ pub(crate) async fn check_all(state: &AppState) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{plugin_id, token_scopes};
+    use super::{person_name, plugin_id, token_scopes};
+
+    #[test]
+    fn module_accounts_get_names_keycloak_accepts() {
+        assert_eq!(person_name("Hello"), "Hello");
+        assert_eq!(person_name("Procure (beta) & AP!"), "Procure beta AP");
+        assert_eq!(person_name("a\u{7}b  c"), "ab c");
+        assert_eq!(person_name("(){}"), "Service");
+    }
 
     #[test]
     fn plugin_ids_fit_the_platform_s_pattern() {
