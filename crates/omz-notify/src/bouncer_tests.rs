@@ -71,6 +71,8 @@ async fn zulip_gets_stable_settings_and_only_its_credentials_pass() {
         "http://host.containers.internal:7445"
     );
     assert_eq!(value("SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS"), "True");
+    assert_eq!(value("no_proxy"), "host.containers.internal:7445");
+    assert_eq!(value("NO_PROXY"), "host.containers.internal:7445");
     assert_eq!(
         value("SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS"),
         "False"

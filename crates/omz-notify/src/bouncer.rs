@@ -75,10 +75,15 @@ async fn credentials(state: &AppState) -> Result<Credentials> {
 }
 
 /// Environment for the Zulip container that makes the daemon its push bouncer.
+/// Zulip sends its outgoing requests through an egress proxy that refuses private addresses,
+/// so `no_proxy` lets the bouncer's host and port, and nothing else, skip it.
 pub async fn zulip_env(state: &AppState) -> Result<Vec<(&'static str, String)>> {
     let credentials = credentials(state).await?;
+    let bypass = URL.trim_start_matches("http://").to_owned();
     Ok(vec![
         ("SETTING_ZULIP_SERVICES_URL", URL.to_owned()),
+        ("no_proxy", bypass.clone()),
+        ("NO_PROXY", bypass),
         (
             "SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS",
             "True".to_owned(),

@@ -24,7 +24,7 @@ Connection requests go to the connection's approvers, people and members of appr
 
 ## Chat notifications
 
-Zulip already decides when a chat message deserves a push. It pushes direct messages, mentions and replies in followed topics while you are away by its presence and idle rules. It skips messages you have read and kinds you turned off in your chat settings. The server takes Zulip's place as its push notification bouncer. Setup gives the Zulip container `ZULIP_SERVICES_URL`, pointing at the server's bouncer listener on the container bridge (`http://host.containers.internal:7445`), turns `ZULIP_SERVICE_PUSH_NOTIFICATIONS` on, and adds a server-made org id and key. Zulip decides when; the server decides how.
+Zulip already decides when a chat message deserves a push. It pushes direct messages, mentions and replies in followed topics while you are away by its presence and idle rules. It skips messages you have read and kinds you turned off in your chat settings. The server takes Zulip's place as its push notification bouncer. Setup gives the Zulip container `ZULIP_SERVICES_URL`, pointing at the server's bouncer listener on the container bridge (`http://host.containers.internal:7445`), turns `ZULIP_SERVICE_PUSH_NOTIFICATIONS` on, and adds a server-made org id and key. Zulip sends its outgoing requests through an egress proxy that refuses private addresses, so setup also sets `no_proxy` to the bouncer's host and port. Zulip decides when; the server decides how.
 
 So that Zulip offers your pushes at all, the server registers a stand-in push token for you in Zulip when you register a phone or open the app. When you read a message elsewhere, Zulip says so and the matching inbox row turns read.
 
