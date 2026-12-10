@@ -161,6 +161,23 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `docs.trash_purge` | POST | `/api/v1/docs/trash/{id}/purge` | Permanently delete a trashed page subtree |
 | `docs.trash_restore` | POST | `/api/v1/docs/trash/{id}/restore` | Restore a trashed page subtree |
 
+## Notifications
+
+| Operation | Method | Path | Summary |
+|-----------|--------|------|---------|
+| `notify.apns_clear` | DELETE | `/api/v1/notify/apns` | Remove the Apple push setup and key; pushes stop, the inbox keeps working |
+| `notify.apns_get` | GET | `/api/v1/notify/apns` | Show the Apple push setup of this server |
+| `notify.apns_set` | PUT | `/api/v1/notify/apns` | Set up Apple push delivery with your team id, key id, bundle id and .p8 key |
+| `notify.device_list` | GET | `/api/v1/notify/devices` | List the phones that receive your push notifications |
+| `notify.device_register` | POST | `/api/v1/notify/devices` | Register this phone for push notifications; registering a known token moves it to you |
+| `notify.device_remove` | DELETE | `/api/v1/notify/devices/{id}` | Stop push notifications to one of your phones, for example on sign-out |
+| `notify.events` | GET | `/api/v1/notify/events` | Stream your new notifications and unread count as server-sent events |
+| `notify.inbox` | GET | `/api/v1/notify/inbox` | List your notifications, newest first, with the unread count |
+| `notify.inbox_read` | POST | `/api/v1/notify/inbox/read` | Mark some or all of your notifications read |
+| `notify.preferences_get` | GET | `/api/v1/notify/preferences` | Show which notification kinds push to your phones, and your quiet hours |
+| `notify.preferences_set` | PUT | `/api/v1/notify/preferences` | Choose which notification kinds push to your phones, and set quiet hours |
+| `notify.test` | POST | `/api/v1/notify/test` | Send a test notification to your inbox and phones and report each phone's result |
+
 ## Builder (platform)
 
 | Operation | Method | Path | Summary |

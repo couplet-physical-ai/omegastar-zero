@@ -48,6 +48,7 @@ nav:
       - Passwords: modules/passwords.md
       - Chat: modules/chat.md
       - Docs: modules/docs.md
+      - Notifications: modules/notifications.md
       - Builder: modules/builder.md
   - Agents:
       - CLI: agents/cli.md

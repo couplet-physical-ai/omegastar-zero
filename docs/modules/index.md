@@ -10,6 +10,7 @@ A module is one part of the system: a set of server operations under its own pat
 | [Passwords](passwords.md) | `passwords` | `/api/v1/passwords`, `/vault/*` | Yes |
 | [Chat](chat.md) | `chat` | `/api/v1/chat-*`, `/api/v1/chat/*` | Yes |
 | [Docs](docs.md) | `docs` | `/api/v1/docs` | No |
+| [Notifications](notifications.md) | `notify` | `/api/v1/notify` | Yes |
 | [Builder](builder.md) | `platform` | `/api/v1/platform`, `/api/v1/x/<slug>` | Yes |
 | MCP | `mcp` | `/mcp` | Yes |
 
@@ -33,7 +34,7 @@ The built-in roles are:
 | Role | Holds |
 |------|-------|
 | `admin` | Every permission of every module, including ones added later. |
-| `member` | `people:read`, `chat:read`, `chat:write`, `passwords:read`, `passwords:write`, `docs:read`, `docs:write`, `connections:read`. |
-| `guest` | `people:read`, `chat:read`, `chat:write`. |
+| `member` | `people:read`, `chat:read`, `chat:write`, `passwords:read`, `passwords:write`, `docs:read`, `docs:write`, `connections:read`, `notify:read`, `notify:write`. |
+| `guest` | `people:read`, `chat:read`, `chat:write`, `notify:read`, `notify:write`. |
 
 Admins can create custom roles from any set of permissions in [Access](access.md). API keys carry scopes, which are a subset of their owner's roles. `omzero api GET /api/me` shows the roles and effective permissions of the caller.
