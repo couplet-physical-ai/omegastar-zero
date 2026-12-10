@@ -213,6 +213,76 @@
   background: var(--hover);
 }
 
+/* phone: each row stacks as a card of label and value pairs; the first column is the card's title */
+@media (max-width: 640px) {
+  .ui-table--cards,
+  .ui-table--cards tbody,
+  .ui-table--cards tr {
+    display: block;
+    width: 100%;
+  }
+  .ui-table--cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .ui-table--cards tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--s-2);
+    padding: var(--s-2) 0;
+    border-bottom: var(--hair) solid var(--hairline);
+  }
+  .ui-table--cards td {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: minmax(88px, 32%) minmax(0, 1fr);
+    gap: var(--s-2);
+    align-items: center;
+    height: auto;
+    padding: 2px 0;
+    border-bottom: none;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .ui-table--cards td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .ui-table--cards td:not([data-label]),
+  .ui-table--cards td.ui-cell--lead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+  }
+  .ui-table--cards td:not([data-label])::before,
+  .ui-table--cards td.ui-cell--lead::before {
+    content: none;
+  }
+  .ui-table--cards td.ui-cell--lead {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-bottom: var(--s-1);
+    font-weight: var(--fw-medium);
+  }
+  .ui-table--cards td.ui-cell--compact {
+    flex: 0 0 auto;
+    width: auto;
+  }
+  .ui-table--cards td.ui-align-right {
+    justify-content: flex-start;
+    padding-top: var(--s-1);
+  }
+  .ui-table--cards td:empty {
+    display: none;
+  }
+}
+
 .ui-list {
   margin: 0;
   padding: 0;
@@ -305,6 +375,25 @@
 }
 .ui-drawer .ui-dialog__head {
   padding-top: var(--s-5);
+}
+
+.ui-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100vw;
+  max-width: 100vw;
+  max-height: 80dvh;
+  margin: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: none;
+  border-top: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+.ui-sheet::backdrop {
+  background: var(--overlay);
 }
 
 .ui-menu {
@@ -561,6 +650,17 @@
   display: flex;
   align-items: center;
   gap: var(--s-2);
+}
+
+@media (max-width: 640px) {
+  .ui-page-header {
+    flex-wrap: wrap;
+    gap: var(--s-3);
+    margin-bottom: var(--s-4);
+  }
+  .ui-page-header__actions {
+    flex-wrap: wrap;
+  }
 }
 
 .ui-toolbar {

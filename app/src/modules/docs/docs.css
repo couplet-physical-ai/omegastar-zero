@@ -120,6 +120,7 @@
 .docs-home__search .ui-search,
 .docs-search-page__form .ui-search {
   flex: 1;
+  min-width: 0;
   max-width: 700px;
   height: 40px;
   background: var(--surface);
@@ -349,6 +350,10 @@
 .docs-sidebar__heading .ui-btn {
   min-width: 25px;
   padding: 0 5px;
+}
+
+.docs-sidebar__toggle.ui-btn {
+  display: none;
 }
 
 .docs-sidebar__bottom {
@@ -1010,24 +1015,43 @@
   }
 }
 
-@media (max-width: 650px) {
+/* phone: the page tree folds behind a "Pages" button above the page; the views reach the screen edges */
+@media (max-width: 640px) {
   .docs-space-view,
   .docs-page-view {
     display: block;
-    margin-right: -32px;
-    margin-left: -32px;
+    margin: calc(-1 * var(--s-3)) calc(-1 * (var(--s-3) + env(safe-area-inset-right))) 0
+      calc(-1 * (var(--s-3) + env(safe-area-inset-left)));
   }
   .docs-space-sidebar {
-    max-height: 230px;
     border-right: 0;
     border-bottom: 1px solid var(--hairline);
   }
+  .docs-sidebar__top {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-3);
+  }
+  .docs-sidebar__top .docs-sidebar__space {
+    flex: 1;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .docs-sidebar__toggle.ui-btn {
+    display: inline-flex;
+  }
+  .docs-space-sidebar:not(.is-tree-open) .docs-sidebar__section,
+  .docs-space-sidebar:not(.is-tree-open) .docs-sidebar__bottom {
+    display: none;
+  }
   .docs-space-sidebar .docs-sidebar__section {
-    max-height: 100px;
+    max-height: 45dvh;
   }
   .docs-space-main,
   .docs-page-main {
-    padding: 18px 18px 48px;
+    padding: var(--s-4) var(--s-3) var(--s-8);
   }
   .docs-page-toolbar {
     align-items: flex-start;

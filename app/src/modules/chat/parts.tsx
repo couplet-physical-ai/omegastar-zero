@@ -118,6 +118,7 @@ export function Modal({
 
 const PATHS: Record<string, string> = {
   close: "M4 4l8 8M12 4l-8 8",
+  back: "M10 3L5 8l5 5",
   plus: "M8 3v10M3 8h10",
   hash: "M6 2.5L5 13.5M11 2.5l-1 11M2.5 6h11M2 10h11",
   lock: "M4.5 7V5a3.5 3.5 0 017 0v2M3.5 7h9v6.5h-9z",

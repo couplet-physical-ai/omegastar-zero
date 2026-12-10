@@ -9,5 +9,5 @@ export { Icon, iconNames } from "./Icon";
 export type { IconName } from "./Icon";
 export { List, ListItem, PageHeader, Table, Tabs, Toolbar } from "./layout";
 export type { Column, Tab } from "./layout";
-export { Dialog, Drawer, Menu } from "./overlays";
+export { Dialog, Drawer, Menu, Sheet } from "./overlays";
 export type { MenuEntry } from "./overlays";

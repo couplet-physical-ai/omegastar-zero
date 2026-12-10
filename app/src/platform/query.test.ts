@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildQuery, filterFields, nextSort, opsFor, searchable, typedValue } from "./query";
+import { buildQuery, defaultColumns, filterFields, nextSort, opsFor, searchable, typedValue } from "./query";
 import type { ApiSpec } from "./types";
 
 const spec: ApiSpec = {
@@ -121,5 +121,16 @@ describe("nextSort", () => {
     expect(nextSort({ field: "a", dir: "asc" }, "a")).toEqual({ field: "a", dir: "desc" });
     expect(nextSort({ field: "a", dir: "desc" }, "a")).toBeNull();
     expect(nextSort({ field: "a", dir: "desc" }, "b")).toEqual({ field: "b", dir: "asc" });
+  });
+});
+
+describe("defaultColumns", () => {
+  it("puts the title field first and keeps the rest in order", () => {
+    expect(defaultColumns({ ...spec, title_field: "owner" }, 3)).toEqual(["owner", "title", "state"]);
+  });
+
+  it("keeps field order without a title field, or when it names no field", () => {
+    expect(defaultColumns(spec, 2)).toEqual(["title", "state"]);
+    expect(defaultColumns({ ...spec, title_field: "gone" }, 2)).toEqual(["title", "state"]);
   });
 });

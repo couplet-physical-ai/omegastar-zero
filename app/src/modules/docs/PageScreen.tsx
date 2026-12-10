@@ -6,7 +6,7 @@ import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
 import { PageTree } from "./PageTree";
-import { Author, errorMessage, formatDate, LoadingState } from "./shared";
+import { Author, errorMessage, formatDate, LoadingState, TreeToggle } from "./shared";
 import { saveTransition, type SaveEvent, type SaveMachine } from "./saveMachine";
 import { applyPageMoves, type PageMove } from "./tree";
 import type { Comment, Page, PageDraft, PageView, PersonRef, Space } from "./types";
@@ -28,6 +28,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
   const [loadedFor, setLoadedFor] = useState("");
   const loading = loadedFor !== pageId;
   const [loadError, setLoadError] = useState("");
+  const [treeOpen, setTreeOpen] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [editing, setEditing] = useState(false);
   const [favorite, setFavorite] = useState(false);
@@ -222,8 +223,8 @@ export function PageScreen({ pageId }: { pageId: string }) {
 
   return (
     <div className={`docs-module docs-page-view${commentsOpen ? " has-comments" : ""}`}>
-      <aside className="docs-space-sidebar">
-        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button></div>
+      <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
+        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
         <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span><Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button></div>
           <PageTree pages={pages} selectedId={page.id} onOpen={(item) => navigate(`/docs/pages/${encodeURIComponent(item.id)}`)} onMove={(moves) => void moveTreePages(moves)} />
         </div>

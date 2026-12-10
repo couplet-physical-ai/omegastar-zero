@@ -50,3 +50,19 @@ export function navEntries(
     .map((module) => ({ id: module.id, name: module.name, path: `/${module.id}` }));
   return [...known, ...extra];
 }
+
+/** Modules a phone keeps on its tab bar first, in this order of preference. */
+export const PHONE_TABS: readonly string[] = ["chat", "people", "docs", "passwords", "connections", "access"];
+
+/**
+ * Splits the nav for a phone's tab bar: up to `slots` entries on the bar, chosen by `PHONE_TABS`
+ * and then nav order but shown in nav order, and the rest for the "More" sheet.
+ */
+export function phoneTabs<T extends { id: string }>(entries: readonly T[], slots = 4): { bar: T[]; more: T[] } {
+  const rank = (entry: T) => {
+    const at = PHONE_TABS.indexOf(entry.id);
+    return at < 0 ? PHONE_TABS.length + entries.indexOf(entry) : at;
+  };
+  const chosen = new Set(entries.toSorted((a, b) => rank(a) - rank(b)).slice(0, slots));
+  return { bar: entries.filter((entry) => chosen.has(entry)), more: entries.filter((entry) => !chosen.has(entry)) };
+}

@@ -2,10 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 
 import { type ModuleEntry, moduleForPath, modules as registry } from "../modules/registry";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
-import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Spinner } from "../ui";
+import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
-import { moduleIcon, navEntries, visibleTo } from "./nav";
+import { moduleIcon, navEntries, phoneTabs, visibleTo } from "./nav";
 import { Palette } from "./Palette";
 import { Link, useRouter } from "./router";
 import { useSession } from "./session";
@@ -132,6 +132,62 @@ function SpaceNav({ space, path }: { space: PlatformSpace; path: string }) {
   );
 }
 
+/** A phone's bottom tab bar: four modules and a "More" sheet with the rest, the spaces and Settings. */
+function PhoneTabs({ entries, spaces, current }: { entries: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
+  const { path } = useRouter();
+  const [open, setOpen] = useState(false);
+  const { bar, more } = phoneTabs(entries);
+  const inMore =
+    (current !== undefined && more.includes(current)) ||
+    path === "/settings" ||
+    path.startsWith("/settings/") ||
+    spaces.some((space) => space.path === path || space.items.some((item) => item.path === path));
+  const close = () => setOpen(false);
+  return (
+    <>
+      <nav className="tabbar" aria-label="Modules">
+        {bar.map((entry) => (
+          <Link key={entry.id} to={entry.path} className="tabbar__link" aria-current={entry === current ? "page" : undefined}>
+            <Icon name={moduleIcon(entry.id)} />
+            <span>{entry.name}</span>
+          </Link>
+        ))}
+        <button type="button" className="tabbar__link" aria-current={inMore ? "page" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          <Icon name="more" />
+          <span>More</span>
+        </button>
+      </nav>
+      <Sheet open={open} onClose={close} title="More">
+        <nav className="tabbar-sheet" aria-label="More">
+          {more.map((entry) => (
+            <Link key={entry.id} to={entry.path} className="tabbar-sheet__link" aria-current={entry === current ? "page" : undefined} onClick={close}>
+              <Icon name={moduleIcon(entry.id)} />
+              <span>{entry.name}</span>
+            </Link>
+          ))}
+          {spaces.map((space) => (
+            <div key={space.id} className="tabbar-sheet__group">
+              <div className="tabbar-sheet__title">{space.title}</div>
+              {space.items.map((item) => (
+                <Link key={item.id} to={item.path} className="tabbar-sheet__link" aria-current={item.path === path ? "page" : undefined} onClick={close}>
+                  <Icon name={spaceIcon(item.icon)} />
+                  <span>{item.label}</span>
+                </Link>
+              ))}
+            </div>
+          ))}
+          <div className="tabbar-sheet__group">
+            <Link to="/settings" className="tabbar-sheet__link" aria-current={path.startsWith("/settings") ? "page" : undefined} onClick={close}>
+              <Icon name="settings" />
+              <span>Settings</span>
+            </Link>
+          </div>
+        </nav>
+      </Sheet>
+    </>
+  );
+}
+
 function useCommands(entries: ModuleEntry[], spaces: PlatformSpace[], toggleTheme: () => void): Command[] {
   const { navigate } = useRouter();
   const { me, isAdmin, signOut } = useSession();
@@ -242,6 +298,7 @@ export function Shell() {
           <Content entries={entries} />
         </main>
       </div>
+      <PhoneTabs entries={entries} spaces={spaces} current={current} />
       <Palette
         open={palette.open}
         initialQuery={palette.query}

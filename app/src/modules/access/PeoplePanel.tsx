@@ -192,6 +192,7 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
             rows={users}
             rowKey={(user) => user.id}
             label="People and roles"
+            phone="scroll"
             empty={<EmptyState title="No people found" body={query ? "Try a different search." : "People will appear here when accounts are added."} />}
           />
         )}

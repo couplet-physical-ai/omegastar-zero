@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import { Button, Drawer, EmptyState, IconButton, Input, SearchField, Select, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
 import { batch, createRecord, deleteRecord, listRecords, updateRecord } from "../api";
 import { fieldLabel, formatCell } from "../fields";
-import { type Filter, type Sort, DEFAULT_LIMIT, META_FIELDS, OP_LABELS, filterFields, nextSort, opsFor, searchable } from "../query";
+import { type Filter, type Sort, DEFAULT_LIMIT, META_FIELDS, OP_LABELS, defaultColumns, filterFields, nextSort, opsFor, searchable } from "../query";
 import type { ApiRecord, ApiSpec, FieldType, QueryOp } from "../types";
 import { useAsync } from "../useAsync";
 import { RecordForm } from "./RecordForm";
@@ -83,7 +83,7 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
   const noDelete = spec.rules?.no_delete === true || spec.rules?.append_only === true;
   const canDelete = remove && !noDelete;
   const canEdit = edit && spec.rules?.append_only !== true;
-  const cols = (columns && columns.length > 0 ? columns : Object.keys(spec.fields).slice(0, 6)).filter((c) => c in spec.fields);
+  const cols = (columns && columns.length > 0 ? columns : defaultColumns(spec)).filter((c) => c in spec.fields);
   const restart = <T,>(apply: (v: T) => void) => (v: T) => {
     apply(v);
     setCursors([null]);
@@ -138,6 +138,7 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
           {
             key: "_select",
             width: 32,
+            compact: true,
             header: (
               <input
                 type="checkbox"
@@ -155,6 +156,7 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
     ...cols.map((c) => ({
       key: c,
       header: header(c),
+      label: fieldLabel(c, spec.fields[c]),
       align: spec.fields[c]?.type === "integer" || spec.fields[c]?.type === "number" ? ("right" as const) : undefined,
       render: (r: ApiRecord) => <span className="pf-cell">{formatCell(spec.fields[c], r[c])}</span>,
     })),

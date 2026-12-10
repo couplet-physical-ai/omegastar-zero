@@ -71,6 +71,11 @@ export function Drawer(props: ModalProps) {
   return <Modal {...props} className="ui-drawer" />;
 }
 
+/** A modal panel that rises from the bottom edge, for a phone's extra choices. */
+export function Sheet(props: ModalProps) {
+  return <Modal {...props} className="ui-sheet" />;
+}
+
 export type MenuEntry =
   | { kind?: "item"; label: string; onSelect: () => void; icon?: IconName; danger?: boolean }
   | { kind: "separator" }

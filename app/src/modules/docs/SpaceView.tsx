@@ -4,7 +4,7 @@ import { Button, EmptyState } from "../../ui";
 import { docsApi } from "./api";
 import { CreatePageDialog } from "./CreatePageDialog";
 import { PageTree } from "./PageTree";
-import { ago, errorMessage, LoadingState } from "./shared";
+import { ago, errorMessage, LoadingState, TreeToggle } from "./shared";
 import { applyPageMoves, type PageMove } from "./tree";
 import type { Page, Space } from "./types";
 
@@ -13,6 +13,7 @@ export function SpaceView({ spaceKey }: { spaceKey: string }) {
   const [loaded, setLoaded] = useState<{ key: string; space: Space | null; pages: Page[]; error: string } | null>(null);
   const [actionError, setActionError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(false);
   const loading = loaded?.key !== spaceKey;
   const space = loading ? null : loaded.space;
   const pages = loading ? [] : loaded.pages;
@@ -49,8 +50,8 @@ export function SpaceView({ spaceKey }: { spaceKey: string }) {
 
   return (
     <div className="docs-module docs-space-view">
-      <aside className="docs-space-sidebar">
-        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><span className="docs-sidebar__space">{space.name}</span></div>
+      <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
+        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><span className="docs-sidebar__space">{space.name}</span><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
         <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span><Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button></div>
           <PageTree pages={pages} onOpen={(page) => navigate(`/docs/pages/${encodeURIComponent(page.id)}`)} onMove={(moves) => void move(moves)} />
         </div>

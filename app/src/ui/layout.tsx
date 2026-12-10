@@ -8,6 +8,10 @@ export interface Column<T> {
   render: (row: T) => ReactNode;
   width?: number | string;
   align?: "left" | "right";
+  /** Label shown next to the value when a phone stacks the row as a card; defaults to a string `header`. */
+  label?: string;
+  /** On a phone card the cell sits at the start of the next cell's line, as a row's select box does. */
+  compact?: boolean;
 }
 
 export interface TableProps<T> {
@@ -18,13 +22,26 @@ export interface TableProps<T> {
   empty?: ReactNode;
   /** Accessible name of the table. */
   label?: string;
+  /** On a phone each row stacks as a card (`cards`, the default) or the table scrolls sideways (`scroll`). */
+  phone?: "cards" | "scroll";
 }
 
-export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label }: TableProps<T>) {
+/** The label a phone shows beside a cell: the column's `label`, else its header when that is plain text. */
+export const cellLabel = <T,>(column: Column<T>): string | undefined =>
+  column.label ?? (typeof column.header === "string" ? column.header : undefined);
+
+/** The card title on a phone: the first column that is not `compact`. */
+export const leadColumn = <T,>(columns: readonly Column<T>[]): number => columns.findIndex((column) => !column.compact);
+
+const cellClass = <T,>(column: Column<T>, lead: boolean): string | undefined =>
+  cx(lead && "ui-cell--lead", column.compact && "ui-cell--compact", column.align === "right" && "ui-align-right") || undefined;
+
+export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label, phone = "cards" }: TableProps<T>) {
   if (rows.length === 0 && empty) return <>{empty}</>;
+  const lead = leadColumn(columns);
   return (
     <div className="ui-table-wrap">
-      <table className="ui-table" aria-label={label}>
+      <table className={cx("ui-table", phone === "cards" && "ui-table--cards")} aria-label={label}>
         <thead>
           <tr>
             {columns.map((column) => (
@@ -54,8 +71,8 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label }: Ta
                   : undefined
               }
             >
-              {columns.map((column) => (
-                <td key={column.key} className={column.align === "right" ? "ui-align-right" : undefined}>
+              {columns.map((column, index) => (
+                <td key={column.key} className={cellClass(column, index === lead)} data-label={cellLabel(column) || undefined}>
                   {column.render(row)}
                 </td>
               ))}

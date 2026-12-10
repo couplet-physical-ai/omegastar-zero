@@ -476,6 +476,37 @@
   white-space: nowrap;
 }
 
+/* phone: each field is a card; the four flags share one line */
+@media (max-width: 640px) {
+  .bd-fields {
+    align-items: stretch;
+  }
+  .bd-fields__table td:first-child,
+  .bd-fields__table td:nth-child(3) {
+    min-width: 0;
+  }
+  .bd-fields__table.ui-table--cards tr {
+    position: relative;
+  }
+  .bd-fields__table.ui-table--cards td.ui-cell--lead {
+    padding-right: 40px;
+  }
+  .bd-fields__table.ui-table--cards td.bd-flag {
+    flex: 0 0 auto;
+    display: inline-flex;
+    gap: var(--s-1);
+    align-items: center;
+    width: auto;
+    margin-right: var(--s-4);
+    padding-top: var(--s-1);
+  }
+  .bd-fields__table.ui-table--cards td.bd-fields__remove {
+    position: absolute;
+    top: var(--s-2);
+    right: 0;
+  }
+}
+
 @media (max-width: 1280px) {
   .bd-editor,
   .bd-layout__grid {

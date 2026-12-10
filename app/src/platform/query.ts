@@ -114,4 +114,12 @@ export function nextSort(current: Sort | null | undefined, field: string): Sort 
   return current.dir === "asc" ? { field, dir: "desc" } : null;
 }
 
+/** The columns a records table shows when a view names none: the title field first, then the others, at most `max`. */
+export function defaultColumns(spec: ApiSpec, max = 6): string[] {
+  const names = Object.keys(spec.fields);
+  const title = spec.title_field;
+  const ordered = title && title in spec.fields ? [title, ...names.filter((name) => name !== title)] : names;
+  return ordered.slice(0, max);
+}
+
 export type { ApiRecord };

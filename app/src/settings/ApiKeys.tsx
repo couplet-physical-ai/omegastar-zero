@@ -39,6 +39,67 @@ export const scopeChoices = (roles: string[], permissions: string[]): string[] =
   ...new Set([...roles.filter((role) => BUILT_IN_ROLES.has(role)), ...permissions]),
 ];
 
+/** Roles first, then permissions grouped by module: `[["Roles", [...]], ["chat", ["read", "write"]], …]`. */
+export function groupScopes(scopes: readonly string[]): [string, string[]][] {
+  const groups = new Map<string, string[]>();
+  for (const scope of scopes) {
+    const at = scope.indexOf(":");
+    const group = at < 0 ? "Roles" : scope.slice(0, at);
+    const name = at < 0 ? scope : scope.slice(at + 1);
+    groups.set(group, [...(groups.get(group) ?? []), name]);
+  }
+  const roles = groups.get("Roles");
+  groups.delete("Roles");
+  const rest = [...groups].toSorted(([a], [b]) => a.localeCompare(b));
+  return roles ? [["Roles", roles], ...rest] : rest;
+}
+
+/** The scopes a key list shows inline: roles first, at most `max`, and how many more there are. */
+export function scopePreview(scopes: readonly string[], max = 3): { shown: string[]; more: number } {
+  const ordered = [...scopes.filter((scope) => !scope.includes(":")), ...scopes.filter((scope) => scope.includes(":"))];
+  const shown = ordered.length > max + 1 ? ordered.slice(0, max) : ordered;
+  return { shown, more: ordered.length - shown.length };
+}
+
+function Scopes({ apiKey, onDetails }: { apiKey: ApiKey; onDetails: (key: ApiKey) => void }) {
+  if (!apiKey.scopes.length) return <span className="muted">none</span>;
+  const { shown, more } = scopePreview(apiKey.scopes);
+  return (
+    <span className="badges settings__key-scopes">
+      {shown.map((scope) => (
+        <Badge key={scope}>{scope}</Badge>
+      ))}
+      {more ? (
+        <button type="button" className="settings__more" onClick={() => onDetails(apiKey)} aria-label={`All ${apiKey.scopes.length} scopes of ${apiKey.name}`}>
+          +{more} more
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function ScopeDetails({ apiKey, onClose }: { apiKey: ApiKey; onClose: () => void }) {
+  return (
+    <Dialog open title={`Scopes of “${apiKey.name}”`} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <p className="settings__note">
+        {apiKey.scopes.length} {apiKey.scopes.length === 1 ? "scope" : "scopes"}. A key can do what these allow and what you can do yourself, nothing more.
+      </p>
+      <dl className="settings__scope-groups">
+        {groupScopes(apiKey.scopes).map(([group, names]) => (
+          <div key={group} className="settings__scope-group">
+            <dt>{group}</dt>
+            <dd className="badges">
+              {names.map((name) => (
+                <Badge key={name}>{name}</Badge>
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
+  );
+}
+
 function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { me } = useSession();
   const choices = scopeChoices(me.roles, me.permissions);
@@ -93,13 +154,22 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
         {choices.length > 0 ? (
           <fieldset className="settings__scopes">
             <legend className="ui-field__label">Scopes</legend>
-            {choices.map((scope) => (
-              <Checkbox
-                key={scope}
-                label={scope}
-                checked={scopes.includes(scope)}
-                onChange={(on) => setScopes((all) => (on ? [...all, scope] : all.filter((item) => item !== scope)))}
-              />
+            {groupScopes(choices).map(([group, names]) => (
+              <fieldset key={group} className="settings__scope-row">
+                <legend>{group}</legend>
+                {names.map((level) => {
+                  const scope = group === "Roles" ? level : `${group}:${level}`;
+                  return (
+                    <Checkbox
+                      key={scope}
+                      label={level}
+                      aria-label={scope}
+                      checked={scopes.includes(scope)}
+                      onChange={(on) => setScopes((all) => (on ? [...all, scope] : all.filter((item) => item !== scope)))}
+                    />
+                  );
+                })}
+              </fieldset>
             ))}
           </fieldset>
         ) : null}
@@ -112,6 +182,7 @@ export function ApiKeys() {
   const keys = useLoad(() => api.get<{ items: ApiKey[] } | ApiKey[]>("/api/keys"), "keys");
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [details, setDetails] = useState<ApiKey | null>(null);
   const toast = useToast();
   const revoke = async (key: ApiKey) => {
     try {
@@ -129,11 +200,7 @@ export function ApiKeys() {
     {
       key: "scopes",
       header: "Scopes",
-      render: (key) => (
-        <span className="badges">
-          {key.scopes.length ? key.scopes.map((scope) => <Badge key={scope}>{scope}</Badge>) : <span className="muted">none</span>}
-        </span>
-      ),
+      render: (key) => <Scopes apiKey={key} onDetails={setDetails} />,
     },
     { key: "created", header: "Created", render: (key) => <span className="muted">{formatDate(key.created_at)}</span> },
     { key: "used", header: "Last used", render: (key) => <span className="muted">{formatDate(key.last_used_at, "never")}</span> },
@@ -171,6 +238,7 @@ export function ApiKeys() {
           empty={<EmptyState icon="key" title="No API keys yet" body="Create one to use the CLI or connect an agent." />}
         />
       )}
+      {details ? <ScopeDetails apiKey={details} onClose={() => setDetails(null)} /> : null}
       {creating ? <CreateKey onClose={() => setCreating(false)} onCreated={keys.reload} /> : null}
       {revoking ? (
         <Dialog

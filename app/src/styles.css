@@ -152,6 +152,89 @@ a.sidebar__space-title:hover {
   border-top: var(--hair) solid var(--hairline);
 }
 
+/* the phone tab bar and its "More" sheet; hidden until the phone breakpoint */
+.tabbar {
+  display: none;
+}
+
+.tabbar__link {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 2px;
+  border: none;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tabbar__link span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabbar__link[aria-current="page"] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+
+.tabbar__link:focus-visible,
+.tabbar-sheet__link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.tabbar-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: var(--s-3);
+}
+
+.tabbar-sheet__group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.tabbar-sheet__title {
+  padding: var(--s-1) var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+.tabbar-sheet__link {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 44px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tabbar-sheet__link[aria-current="page"] {
+  background: var(--active);
+  font-weight: var(--fw-medium);
+}
+
 .shell__main {
   display: flex;
   flex-direction: column;
@@ -331,6 +414,65 @@ a.sidebar__space-title:hover {
   padding: 0;
 }
 
+.settings__scope-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+  padding: var(--s-1) 0;
+  border: none;
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.settings__scopes .settings__scope-row legend {
+  float: left;
+  width: 96px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.settings__key-scopes {
+  align-items: center;
+}
+
+.settings__more {
+  padding: 0 var(--s-1);
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.settings__more:hover {
+  text-decoration: underline;
+}
+
+.settings__scope-groups {
+  margin: 0;
+}
+
+.settings__scope-group {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.settings__scope-group dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.settings__scope-group dd {
+  margin: 0;
+}
+
 .settings__toggle {
   display: inline-flex;
   align-items: center;
@@ -359,7 +501,16 @@ a.sidebar__space-title:hover {
 }
 
 .settings__row dd {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .settings__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 
 /* login */
@@ -647,59 +798,17 @@ a.sidebar__space-title:hover {
   }
 
   .sidebar {
+    display: none;
+  }
+
+  .tabbar {
+    display: flex;
     grid-row: 2;
-    flex-direction: row;
-    align-items: stretch;
+    gap: 2px;
     padding: var(--s-1) calc(var(--s-1) + env(safe-area-inset-right)) calc(var(--s-1) + env(safe-area-inset-bottom))
       calc(var(--s-1) + env(safe-area-inset-left));
     border-top: var(--hair) solid var(--hairline);
-    border-right: none;
-  }
-
-  .sidebar__brand {
-    display: none;
-  }
-
-  .sidebar__nav {
-    flex-direction: row;
-    gap: 2px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .sidebar__space {
-    display: contents;
-  }
-
-  .sidebar__space-title {
-    display: none;
-  }
-
-  .sidebar__foot {
-    padding: 0 0 0 2px;
-    border-top: none;
-  }
-
-  .sidebar__link {
-    flex: 1 0 64px;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    width: 64px;
-    height: 48px;
-    padding: 0 2px;
-  }
-
-  .sidebar__link span {
-    position: static;
-    width: auto;
-    max-width: 100%;
-    height: auto;
-    overflow: hidden;
-    clip: auto;
-    font-size: 10px;
-    text-overflow: ellipsis;
+    background: var(--surface);
   }
 
   .topbar {

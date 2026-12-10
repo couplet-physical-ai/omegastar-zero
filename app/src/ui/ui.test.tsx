@@ -51,3 +51,27 @@ describe("kit markup", () => {
     expect(html).toBe("<p>Nothing yet</p>");
   });
 });
+
+describe("table cards on a phone", () => {
+  const columns = [
+    { key: "pick", header: <input type="checkbox" aria-label="Select all" />, compact: true, render: () => <input type="checkbox" /> },
+    { key: "name", header: "Name", render: (row: { name: string }) => row.name },
+    { key: "size", header: <b>Size</b>, label: "Size", align: "right" as const, render: () => "3" },
+    { key: "act", header: <span>Actions</span>, render: () => "x" },
+  ];
+
+  it("titles the card with the first full-width column and labels the rest", () => {
+    const html = renderToStaticMarkup(<Table columns={columns} rows={[{ name: "Ada" }]} rowKey={(row) => row.name} />);
+    expect(html).toContain('class="ui-table ui-table--cards"');
+    expect(html).toContain('<td class="ui-cell--compact"><input type="checkbox"/></td>');
+    expect(html).toContain('<td class="ui-cell--lead" data-label="Name">Ada</td>');
+    expect(html).toContain('<td class="ui-align-right" data-label="Size">3</td>');
+    expect(html).toContain("<td>x</td>");
+  });
+
+  it("can keep a sideways-scrolling table", () => {
+    const html = renderToStaticMarkup(<Table columns={columns} rows={[{ name: "Ada" }]} rowKey={(row) => row.name} phone="scroll" />);
+    expect(html).toContain('class="ui-table"');
+    expect(html).not.toContain("ui-table--cards");
+  });
+});

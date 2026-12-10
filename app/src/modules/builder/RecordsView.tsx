@@ -1,6 +1,7 @@
 import { ApiError } from "../../api/client";
 import { navigate } from "../../platform/PlatformRoutes";
 import { RecordTable } from "../../platform/views/RecordTable";
+import { defaultColumns } from "../../platform/query";
 import { useApiSpec } from "../../platform/views/sections";
 import { Button, EmptyState, Spinner } from "../../ui";
 import { routePath } from "./route";
@@ -20,7 +21,7 @@ export function RecordsView({ slug }: { slug: string }) {
         </Button>
         <code className="bd-code">/api/v1/x/{slug}</code>
       </div>
-      <RecordTable key={slug} slug={slug} spec={spec.data} columns={Object.keys(spec.data.fields).slice(0, 8)} />
+      <RecordTable key={slug} slug={slug} spec={spec.data} columns={defaultColumns(spec.data, 8)} />
     </div>
   );
 }

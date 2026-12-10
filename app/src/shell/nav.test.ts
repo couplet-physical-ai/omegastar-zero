@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { moduleIcon, navEntries, visibleTo } from "./nav";
+import { moduleIcon, navEntries, phoneTabs, visibleTo } from "./nav";
 
 const registry = [
   { id: "people", name: "People", path: "/people" },
@@ -56,5 +56,25 @@ describe("moduleIcon", () => {
   it("falls back to a generic glyph for plugins", () => {
     expect(moduleIcon("people")).toBe("people");
     expect(moduleIcon("assets")).toBe("box");
+  });
+});
+
+describe("phoneTabs", () => {
+  const entries = ["people", "connections", "access", "passwords", "chat", "docs", "builder", "assets"].map((id) => ({ id }));
+
+  it("keeps the preferred modules on the bar in nav order and the rest under More", () => {
+    const { bar, more } = phoneTabs(entries);
+    expect(ids(bar)).toEqual(["people", "passwords", "chat", "docs"]);
+    expect(ids(more)).toEqual(["connections", "access", "builder", "assets"]);
+  });
+
+  it("fills free slots in nav order when preferred modules are off", () => {
+    const { bar, more } = phoneTabs([{ id: "builder" }, { id: "people" }, { id: "assets" }, { id: "fleet" }, { id: "tasks" }]);
+    expect(ids(bar)).toEqual(["builder", "people", "assets", "fleet"]);
+    expect(ids(more)).toEqual(["tasks"]);
+  });
+
+  it("puts everything on the bar when it fits", () => {
+    expect(phoneTabs([{ id: "people" }, { id: "chat" }])).toEqual({ bar: [{ id: "people" }, { id: "chat" }], more: [] });
   });
 });

@@ -261,7 +261,6 @@
 
   .connections-page .ui-page-header__actions {
     width: 100%;
-    justify-content: flex-end;
   }
 
   .connections-page .ui-input,

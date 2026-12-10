@@ -139,7 +139,7 @@ function OptionsCell({ f, onChange, apis }: { f: FieldSchema; onChange: (f: Fiel
 function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChange: (s: ApiSpec) => void; apis: string[]; stored: ReadonlySet<string> }) {
   return (
     <div className="bd-fields">
-      <table className="ui-table bd-fields__table">
+      <table className="ui-table ui-table--cards bd-fields__table">
         <thead>
           <tr>
             <th scope="col">Field</th>
@@ -156,17 +156,17 @@ function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChang
         <tbody>
           {Object.entries(spec.fields).map(([name, f]) => (
             <tr key={name}>
-              <td>
+              <td className="ui-cell--lead">
                 <NameInput label="Field name" value={name} onCommit={(to) => onChange(renameField(spec, name, to, stored))} />
                 {f.from ? <span className="pf-muted pf-small bd-from">was {f.from}</span> : null}
               </td>
-              <td>
+              <td data-label="Type">
                 <Select aria-label={`${name} type`} value={f.type} onChange={(t) => onChange(setField(spec, name, setFieldType(f, t as FieldSchema["type"])))} options={FIELD_TYPES.map((t) => ({ value: t, label: t }))} />
               </td>
-              <td>
+              <td data-label="Options">
                 <OptionsCell f={f} apis={apis} onChange={(nf) => onChange(setField(spec, name, nf))} />
               </td>
-              <td>
+              <td data-label="Default">
                 <Input
                   aria-label={`${name} default`}
                   value={defaultText(f)}
@@ -174,7 +174,7 @@ function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChang
                   onChange={(e) => onChange(setField(spec, name, parseDefault(f, e.target.value)))}
                 />
               </td>
-              <td className="bd-flag">
+              <td className="bd-flag" data-label="Required">
                 <input
                   type="checkbox"
                   aria-label={`${name} required`}
@@ -187,16 +187,16 @@ function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChang
                   }}
                 />
               </td>
-              <td className="bd-flag">
+              <td className="bd-flag" data-label="Unique">
                 <input type="checkbox" aria-label={`${name} unique`} disabled={f.type === "json" || f.type === "array"} checked={isUnique(spec, name)} onChange={(e) => onChange(setUnique(spec, name, e.target.checked))} />
               </td>
-              <td className="bd-flag">
+              <td className="bd-flag" data-label="Search">
                 <input type="checkbox" aria-label={`${name} search`} disabled={!canSearch(f)} checked={(spec.search ?? []).includes(name)} onChange={(e) => onChange(setSearch(spec, name, e.target.checked))} />
               </td>
-              <td className="bd-flag">
+              <td className="bd-flag" data-label="Locked">
                 <input type="checkbox" aria-label={`${name} locked`} checked={(spec.rules?.immutable ?? []).includes(name)} onChange={(e) => onChange(setImmutable(spec, name, e.target.checked))} />
               </td>
-              <td>
+              <td className="bd-fields__remove">
                 <IconButton icon="trash" label={`Remove ${name}`} size="sm" onClick={() => onChange(removeField(spec, name))} />
               </td>
             </tr>

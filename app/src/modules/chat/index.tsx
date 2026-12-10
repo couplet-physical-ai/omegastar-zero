@@ -18,6 +18,16 @@ import { ChatContext, type ChatApi, useChatStore } from "./useChat";
 import { type Message, chatErrorMessage, zulip } from "./zulip";
 import "./chat.css";
 
+/** On a phone a conversation fills the screen; this goes back to the list. Hidden on wider screens. */
+function PhoneBack() {
+  const { navigate } = useRouter();
+  return (
+    <button type="button" className="chat-icon-btn chat-head-back" aria-label="All conversations" onClick={() => navigate("/chat")}>
+      <Icon name="back" />
+    </button>
+  );
+}
+
 export function typingText(state: ChatState, key: string): string {
   const ids = Object.keys(state.typing[key] ?? {}).map(Number);
   const names = ids.map((id) => state.users[id]?.full_name.split(" ")[0] ?? "Someone");
@@ -311,6 +321,7 @@ function Conversation({
   return (
     <>
       <header className="chat-head">
+        <PhoneBack />
         <div className="chat-head-title">
           {view.kind === "dm" ? (
             single ? (
@@ -351,13 +362,15 @@ function Conversation({
               className="ui-btn ui-btn--sm"
               onClick={() => void chat.setMuted(sub.stream_id, !sub.is_muted)}
               aria-pressed={sub.is_muted}
+              aria-label={sub.is_muted ? "Muted" : "Mute"}
             >
-              <Icon name={sub.is_muted ? "bellOff" : "bell"} size={14} /> {sub.is_muted ? "Muted" : "Mute"}
+              <Icon name={sub.is_muted ? "bellOff" : "bell"} size={14} /> <span className="chat-head-label">{sub.is_muted ? "Muted" : "Mute"}</span>
             </button>
             <button
               type="button"
               className="ui-btn ui-btn--sm"
               disabled={leaving}
+              aria-label="Leave"
               onClick={() => {
                 setLeaving(true);
                 chat
@@ -366,7 +379,7 @@ function Conversation({
                   .catch(() => setLeaving(false));
               }}
             >
-              <Icon name="leave" size={14} /> Leave
+              <Icon name="leave" size={14} /> <span className="chat-head-label">Leave</span>
             </button>
           </div>
         ) : null}
@@ -523,6 +536,7 @@ function SearchPane({
   return (
     <>
       <header className="chat-head">
+        <PhoneBack />
         <div className="chat-head-title">
           <h2>
             <Icon name="search" /> Search

@@ -1,9 +1,14 @@
 import { api } from "../../api/client";
-import { Avatar, Spinner } from "../../ui";
+import { Avatar, Button, Spinner } from "../../ui";
 import type { PersonRef } from "./types";
 
 export function errorMessage(failure: unknown): string {
   return failure instanceof Error ? failure.message : "The request could not be completed.";
+}
+
+/** On a phone the page tree sits folded above the page; this button opens it. Hidden on wider screens. */
+export function TreeToggle({ open, onToggle }: { open: boolean; onToggle: (open: boolean) => void }) {
+  return <Button size="sm" className="docs-sidebar__toggle" aria-expanded={open} onClick={() => onToggle(!open)}>{open ? "Hide pages" : "Pages"}</Button>;
 }
 
 export function LoadingState({ label = "Loading documents" }: { label?: string }) {
