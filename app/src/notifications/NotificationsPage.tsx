@@ -1,6 +1,6 @@
 import "./notifications.css";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useRefresh } from "../mobile/pull";
 import { useRouter } from "../shell/router";
@@ -15,7 +15,17 @@ import { useInbox } from "./store";
 
 type Filter = "all" | "unread";
 
-function Row({ item, onOpen }: { item: InboxItem; onOpen: (item: InboxItem) => void }) {
+/** The current time, moved on every minute so ages like "5m" stay true while the page is open. */
+function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function Row({ item, now, onOpen }: { item: InboxItem; now: Date; onOpen: (item: InboxItem) => void }) {
   const unread = !item.read_at;
   return (
     <li>
@@ -34,7 +44,7 @@ function Row({ item, onOpen }: { item: InboxItem; onOpen: (item: InboxItem) => v
           <span className="notify-row__top">
             <span className="notify-row__title">{item.title}</span>
             <time className="notify-row__time" dateTime={item.created_at}>
-              {timeAgo(item.created_at)}
+              {timeAgo(item.created_at, now)}
             </time>
           </span>
           {item.body ? <span className="notify-row__body">{item.body}</span> : null}
@@ -52,6 +62,7 @@ export default function NotificationsPage() {
   const { navigate } = useRouter();
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>("all");
+  const now = useMinute();
   useRefresh(() => store.refresh());
   if (!enabled) {
     return (
@@ -101,7 +112,7 @@ export default function NotificationsPage() {
       ) : (
         <ul className="notify-list" aria-label="Notifications">
           {items.map((item) => (
-            <Row key={item.id} item={item} onOpen={open} />
+            <Row key={item.id} item={item} now={now} onOpen={open} />
           ))}
         </ul>
       )}
