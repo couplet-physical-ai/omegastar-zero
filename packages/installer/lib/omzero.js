@@ -93,20 +93,54 @@ function untar(archive, dir) {
   });
 }
 
-export async function ensureBinary({ version, platform, arch, env, log = () => {} }) {
+export const SUM_FILE = ".archive-sha256";
+
+export function splitArgs(args) {
+  const rest = [...args];
+  let refresh = false;
+  const at = rest[0] === "--refresh" ? 0 : rest[0] === "install" ? rest.indexOf("--refresh") : -1;
+  if (at >= 0) {
+    rest.splice(at, 1);
+    refresh = true;
+  }
+  return { refresh, args: rest };
+}
+
+function readCachedSum(dir) {
+  try {
+    return readFileSync(join(dir, SUM_FILE), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+export async function ensureBinary({ version, platform, arch, env, refresh = false, log = () => {} }) {
   const dir = cacheDir(version, env);
   const binary = join(dir, "omzero");
-  if (existsSync(binary)) {
-    return binary;
-  }
   const name = `omzero-${target(platform, arch)}.tar.gz`;
   const base = releaseBase(version, env);
+  const cached = existsSync(binary) ? readCachedSum(dir) : "";
+  let sums;
+  try {
+    sums = (await fetchBytes(`${base}/SHA256SUMS`)).toString("utf8");
+  } catch (error) {
+    if (cached && !refresh) {
+      log(`omegastar-zero: could not check for a newer v${version} build (${error.message}); using the cached one`);
+      return binary;
+    }
+    throw error;
+  }
+  const want = expectedSum(sums, name);
+  if (cached === want && !refresh) {
+    return binary;
+  }
+  if (cached) {
+    log(refresh
+      ? `omegastar-zero: --refresh: downloading v${version} again`
+      : `omegastar-zero: the cached v${version} binary is not the published build; downloading it again`);
+  }
   log(`omegastar-zero: downloading ${name} (v${version})`);
-  const [archive, sums] = await Promise.all([
-    fetchBytes(`${base}/${name}`),
-    fetchBytes(`${base}/SHA256SUMS`),
-  ]);
-  const want = expectedSum(sums.toString("utf8"), name);
+  const archive = await fetchBytes(`${base}/${name}`);
   const got = createHash("sha256").update(archive).digest("hex");
   if (got !== want) {
     throw new Error(`checksum mismatch for ${name}: expected ${want}, got ${got}`);
@@ -123,6 +157,7 @@ export async function ensureBinary({ version, platform, arch, env, log = () => {
     if (!existsSync(join(partial, "omzero"))) {
       throw new Error(`${name} does not contain omzero`);
     }
+    writeFileSync(join(partial, SUM_FILE), `${got}\n`);
     rmSync(dir, { recursive: true, force: true });
     renameSync(partial, dir);
   } catch (error) {

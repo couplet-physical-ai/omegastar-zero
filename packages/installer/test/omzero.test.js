@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { cacheDir, ensureBinary, expectedSum, packageVersion, releaseBase, target } from "../lib/omzero.js";
+import { cacheDir, ensureBinary, expectedSum, packageVersion, releaseBase, splitArgs, SUM_FILE, target } from "../lib/omzero.js";
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "omzero.js");
 const VERSION = packageVersion();
@@ -125,7 +125,9 @@ test("downloads, verifies, caches and runs the binary with every argument and it
   assert.equal(first.stdout, "install\n--yes\ntwo words\n");
   assert.match(first.stderr, new RegExp(`downloading ${NAME}`));
   const dir = join(cache, "omegastar-zero", "bin", VERSION);
-  assert.deepEqual(readdirSync(dir).sort(), ["omzero", "web"]);
+  assert.deepEqual(readdirSync(dir).sort(), [SUM_FILE, "omzero", "web"]);
+  const sum = createHash("sha256").update(readFileSync(join(root, "good", NAME))).digest("hex");
+  assert.equal(readFileSync(join(dir, SUM_FILE), "utf8"), `${sum}\n`);
   assert.equal(readFileSync(join(dir, "web", "index.html"), "utf8"), "<p>app</p>");
   assert.deepEqual(readdirSync(join(cache, "omegastar-zero", "bin")), [VERSION]);
   assert.ok(hits.includes(`/good/${NAME}`) && hits.includes("/good/SHA256SUMS"));
@@ -135,7 +137,65 @@ test("downloads, verifies, caches and runs the binary with every argument and it
   assert.equal(second.status, 0, second.stderr);
   assert.equal(second.stdout, "status\n");
   assert.equal(second.stderr, "");
-  assert.deepEqual(hits, []);
+  assert.deepEqual(hits, ["/moved/SHA256SUMS", "/good/SHA256SUMS"]);
+});
+
+test("downloads again when the cached build is not the published one", async () => {
+  const cache = mkdtempSync(join(root, "cache-"));
+  const env = { XDG_CACHE_HOME: cache, OMZ_RELEASE_BASE: `${base}/good` };
+  assert.equal((await omzero(["status"], env)).status, 0);
+  const dir = join(cache, "omegastar-zero", "bin", VERSION);
+  writeFileSync(join(dir, "omzero"), "#!/bin/sh\necho stale\n");
+  writeFileSync(join(dir, SUM_FILE), `${"e".repeat(64)}\n`);
+  hits.length = 0;
+  const out = await omzero(["status"], env);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, "status\n");
+  assert.match(out.stderr, /cached v.* binary is not the published build; downloading it again/);
+  assert.deepEqual(hits, ["/good/SHA256SUMS", `/good/${NAME}`]);
+});
+
+test("a cache from before checksums were recorded is replaced", async () => {
+  const cache = mkdtempSync(join(root, "cache-"));
+  const dir = join(cache, "omegastar-zero", "bin", VERSION);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "omzero"), "#!/bin/sh\necho stale\n");
+  chmodSync(join(dir, "omzero"), 0o755);
+  const out = await omzero(["status"], { XDG_CACHE_HOME: cache, OMZ_RELEASE_BASE: `${base}/good` });
+  assert.equal(out.stdout, "status\n");
+  assert.ok(existsSync(join(dir, SUM_FILE)));
+});
+
+test("--refresh downloads again and is not passed on", async () => {
+  const cache = mkdtempSync(join(root, "cache-"));
+  const env = { XDG_CACHE_HOME: cache, OMZ_RELEASE_BASE: `${base}/good` };
+  assert.equal((await omzero(["status"], env)).status, 0);
+  hits.length = 0;
+  const out = await omzero(["install", "--refresh", "--yes"], env);
+  assert.equal(out.stdout, "install\n--yes\n");
+  assert.match(out.stderr, /--refresh: downloading v.* again/);
+  assert.deepEqual(hits, ["/good/SHA256SUMS", `/good/${NAME}`]);
+});
+
+test("uses the cached build when the release cannot be reached", async () => {
+  const cache = mkdtempSync(join(root, "cache-"));
+  assert.equal((await omzero(["status"], { XDG_CACHE_HOME: cache, OMZ_RELEASE_BASE: `${base}/good` })).status, 0);
+  const offline = { XDG_CACHE_HOME: cache, OMZ_RELEASE_BASE: `${base}/nothing` };
+  const out = await omzero(["status"], offline);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, "status\n");
+  assert.match(out.stderr, /could not check for a newer v.* build \(GET .* returned HTTP 404\); using the cached one/);
+  const refreshed = await omzero(["--refresh", "status"], offline);
+  assert.equal(refreshed.status, 1);
+  assert.match(refreshed.stderr, /returned HTTP 404/);
+});
+
+test("--refresh is the shim's only before a command or after install", () => {
+  assert.deepEqual(splitArgs(["--refresh", "status"]), { refresh: true, args: ["status"] });
+  assert.deepEqual(splitArgs(["install", "--yes", "--refresh"]), { refresh: true, args: ["install", "--yes"] });
+  assert.deepEqual(splitArgs(["people", "list", "--refresh"]), { refresh: false, args: ["people", "list", "--refresh"] });
+  assert.deepEqual(splitArgs(["install"]), { refresh: false, args: ["install"] });
+  assert.deepEqual(splitArgs([]), { refresh: false, args: [] });
 });
 
 test("refuses an archive whose checksum does not match and caches nothing", async () => {
