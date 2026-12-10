@@ -574,7 +574,7 @@ async fn access_api_checks_permissions_before_keycloak() {
         body["items"][0],
         json!({"id": "access:read", "module": "access", "level": "read"})
     );
-    assert_eq!(body["items"].as_array().unwrap().len(), 6);
+    assert_eq!(body["items"].as_array().unwrap().len(), 9);
     let user = Uuid::now_v7();
     let writes = admin_writes(user);
     for (method, uri, body) in writes {

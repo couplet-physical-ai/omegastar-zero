@@ -127,7 +127,8 @@ mod tests {
                 break status;
             }
             assert!(Instant::now() < deadline, "omzero did not stop on SIGTERM");
-            thread::sleep(Duration::from_millis(100));
+            // An async sleep lets the client's HTTP/2 connection answer the server's goodbye.
+            sleep(Duration::from_millis(100)).await;
         };
         assert!(status.success(), "{status}");
         let log = log.join().unwrap().join("\n");
