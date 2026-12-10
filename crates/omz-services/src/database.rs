@@ -64,20 +64,22 @@ pub(crate) async fn provision(state: &AppState, id: &str, password: &str) -> Res
             .bind(&role)
             .fetch_one(pool)
             .await?;
+    let may_create: bool = sqlx::query_scalar(
+        "SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !may_create {
+        run(pool, format!("CREATE SCHEMA IF NOT EXISTS {id}")).await?;
+        return Ok(Access::Shared);
+    }
     let verb = if exists { "ALTER" } else { "CREATE" };
-    match run(
+    let password = password.replace('\'', "''");
+    run(
         pool,
         format!("{verb} ROLE {role} LOGIN PASSWORD '{password}'"),
     )
-    .await
-    {
-        Ok(()) => {}
-        Err(error) if is_denied(&error) => {
-            run(pool, format!("CREATE SCHEMA IF NOT EXISTS {id}")).await?;
-            return Ok(Access::Shared);
-        }
-        Err(error) => return Err(error.into()),
-    }
+    .await?;
     run(pool, format!("GRANT {role} TO CURRENT_USER")).await?;
     run(
         pool,
@@ -94,13 +96,6 @@ pub(crate) async fn provision(state: &AppState, id: &str, password: &str) -> Res
     )
     .await?;
     Ok(Access::Own { role })
-}
-
-/// `insufficient_privilege`, as when the server's user may not create roles.
-fn is_denied(error: &sqlx::Error) -> bool {
-    error
-        .as_database_error()
-        .is_some_and(|e| e.code().as_deref() == Some("42501"))
 }
 
 /// Drops the schema with everything in it, and the role when the service had its own.
@@ -124,11 +119,12 @@ pub(crate) async fn purge(state: &AppState, id: &str, access: &Access) -> Result
 
 /// The `DATABASE_URL` of the service: the server's database, as the service's role, or as the server
 /// with `search_path` set to the schema. `None` when `server` has no host.
+/// Of the server's parameters only `sslmode` stays, since drivers send others to PostgreSQL as settings.
 pub(crate) fn service_url(server: &Url, id: &str, access: &Access, password: &str) -> Option<Url> {
     let mut url = server.clone();
     let kept: Vec<(String, String)> = server
         .query_pairs()
-        .filter(|(key, value)| key != "options" && !(key == "sslmode" && value == "prefer"))
+        .filter(|(key, value)| key == "sslmode" && !matches!(value.as_ref(), "prefer" | "allow"))
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
     url.set_query(None);
@@ -168,7 +164,7 @@ mod tests {
     #[test]
     fn own_access_swaps_the_credentials_and_keeps_tls() {
         let server = Url::parse(
-            "postgres://omz:pw@db.example.com:5432/omz?sslmode=require&options=-c%20search_path%3Domz",
+            "postgres://omz:pw@db.example.com:5432/omz?statement-cache-capacity=100&sslmode=require&application_name=omz&options=-c%20search_path%3Domz",
         )
         .unwrap();
         let own = Access::Own {
@@ -183,8 +179,10 @@ mod tests {
 
     #[test]
     fn shared_access_sets_the_search_path() {
-        let server =
-            Url::parse("postgres://omz:pw@db.example.com:5432/omz?sslmode=prefer").unwrap();
+        let server = Url::parse(
+            "postgres://omz:pw@db.example.com:5432/omz?sslmode=prefer&statement-cache-capacity=100",
+        )
+        .unwrap();
         let url = service_url(&server, "hello", &Access::Shared, "unused").unwrap();
         assert_eq!(url.username(), "omz");
         assert_eq!(url.password(), Some("pw"));
@@ -195,6 +193,12 @@ mod tests {
         assert_eq!(
             pairs,
             [("options".to_owned(), "-c search_path=hello".to_owned())]
+        );
+        let allowed = Url::parse("postgres://omz:pw@db.example.com/omz?sslmode=allow").unwrap();
+        let own = Access::Own { role: "r".into() };
+        assert_eq!(
+            service_url(&allowed, "hello", &own, "p").unwrap().query(),
+            None
         );
         let bare = Url::parse("postgres://omz:pw@db.example.com/omz").unwrap();
         let own = Access::Own { role: "r".into() };

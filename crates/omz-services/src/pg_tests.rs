@@ -36,9 +36,10 @@ use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::database::{Access, role_name, server_url, service_url};
+use crate::crypto::{decrypt, encrypt};
+use crate::database::{Access, provision, purge, role_name, server_url, service_url};
 use crate::install::{self, InstallBody, Purge, pick_port};
-use crate::manifest::Manifest;
+use crate::manifest::{Manifest, Ui};
 use crate::store::{self, Source, Status};
 use crate::{AgentCall, events, runtime};
 
@@ -163,6 +164,12 @@ struct Harness {
 
 async fn harness() -> Option<Harness> {
     let temp = TempDb::create().await?;
+    let url = temp.url.clone();
+    Some(harness_on(temp, &url).await)
+}
+
+/// The harness on `temp`, connected as `url`, which may name another user.
+async fn harness_on(temp: TempDb, url: &str) -> Harness {
     let data = tempfile::tempdir().unwrap();
     let config = Config {
         keycloak: Service {
@@ -175,7 +182,7 @@ async fn harness() -> Option<Harness> {
     let specs = vec![crate::spec(), omz_platform::spec()];
     let state = AppState::new(config, specs, authenticate).unwrap();
     state
-        .attach_db(Db::connect(&temp.url).await.unwrap())
+        .attach_db(Db::connect(url).await.unwrap())
         .await
         .unwrap();
     let pool = state.db().unwrap().pool();
@@ -184,12 +191,12 @@ async fn harness() -> Option<Harness> {
     let app = (crate::spec().routes)(state.clone())
         .route("/api/{*rest}", any(crate::proxy).with_state(state.clone()))
         .layer(from_fn_with_state(state.clone(), put_actor));
-    Some(Harness {
+    Harness {
         temp,
         state,
         app,
         _data: data,
-    })
+    }
 }
 
 /// What the fake service saw of the last request to `/api/v1/<id>/echo`.
@@ -251,6 +258,10 @@ async fn fake_service(id: &str, seen: Seen) -> u16 {
         .route(&format!("{prefix}/stream"), get(stream))
         .route(&format!("{prefix}/upgrade"), get(upgrade))
         .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/ui/text/omegastar-plugin.json",
+            get(|| async { "not json" }),
+        )
         .route("/openapi.json", get(move || async move { Json(doc) }))
         .route(
             "/ui/omegastar-plugin.json",
@@ -626,6 +637,13 @@ async fn operations_and_the_ui_register_from_the_running_service() {
     .await
     .unwrap();
     assert_eq!(entry, "/modules/hello/ui/remoteEntry.js?v=1.0.0");
+    let audience: Value =
+        sqlx::query_scalar("SELECT audience FROM omz.platform_plugins WHERE id = 'service.hello'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(audience["roles"], json!(["hello:read"]));
+    assert_eq!(audience["everyone"], json!(false));
     let (_, _, listed) = call(
         &h.app,
         "GET",
@@ -658,6 +676,37 @@ async fn operations_and_the_ui_register_from_the_running_service() {
 }
 
 #[tokio::test]
+async fn a_ui_without_a_plugin_manifest_is_left_out_with_a_reason() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    let manifest = manifest("hello", &json!({}));
+    running(&h.state, &manifest, port).await;
+    let pool = h.state.db().unwrap().pool();
+    let mut elsewhere = manifest.clone();
+    elsewhere.ui = Some(Ui {
+        plugin: "/elsewhere/remoteEntry.js".into(),
+    });
+    store::save(pool, &elsewhere, &Source::Inline, port, None)
+        .await
+        .unwrap();
+    let row = store::get(pool, "hello").await.unwrap();
+    let note = install::register_ui(&h.state, &row).await.unwrap().unwrap();
+    assert!(note.contains("answered HTTP 404"), "{note}");
+    let mut odd = manifest.clone();
+    odd.ui = Some(Ui {
+        plugin: "/ui/text/remoteEntry.js".into(),
+    });
+    store::save(pool, &odd, &Source::Inline, port, None)
+        .await
+        .unwrap();
+    let row = store::get(pool, "hello").await.unwrap();
+    let note = install::register_ui(&h.state, &row).await.unwrap().unwrap();
+    assert!(note.contains("is not a plugin manifest"), "{note}");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
 async fn health_checks_follow_the_service() {
     let Some(h) = harness().await else { return };
     let seen = Seen::default();
@@ -683,6 +732,46 @@ async fn health_checks_follow_the_service() {
         .await
         .unwrap_err();
     assert_eq!(error.body().error.code, "service_unhealthy");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn health_checks_leave_switched_off_and_installing_modules_and_known_operations_alone() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    let pool = h.state.db().unwrap().pool();
+    running(&h.state, &manifest("hello", &json!({})), port).await;
+    let known = json!({"openapi": "3.1.0", "info": {"title": "kept", "version": "1"}, "paths": {}});
+    store::set_openapi(pool, "hello", &known).await.unwrap();
+    let mut taken = vec![port];
+    for (id, status) in [
+        ("zzoff", Status::Stopped),
+        ("zzinstalling", Status::Installing),
+    ] {
+        let closed = pick_port(None, &taken).unwrap();
+        taken.push(closed);
+        running(&h.state, &manifest(id, &json!({})), closed).await;
+        store::set_status(pool, id, status, "").await.unwrap();
+    }
+    store::set_enabled(pool, "zzoff", ModuleState::Disabled)
+        .await
+        .unwrap();
+    install::check_all(&h.state).await.unwrap();
+    assert_eq!(
+        store::get(pool, "zzoff").await.unwrap().status(),
+        Status::Stopped
+    );
+    assert_eq!(
+        store::get(pool, "zzinstalling").await.unwrap().status(),
+        Status::Installing
+    );
+    let hello = store::get(pool, "hello").await.unwrap();
+    assert_eq!(
+        hello.openapi.map(|doc| doc.0),
+        Some(known),
+        "operations are read once"
+    );
     h.temp.drop().await;
 }
 
@@ -1003,6 +1092,18 @@ async fn reinstalls_keep_data_until_purged() {
 }
 
 #[tokio::test]
+async fn a_source_that_is_not_a_url_is_read_as_an_image() {
+    let Some(h) = harness().await else { return };
+    let body = InstallBody {
+        manifest: None,
+        source: Some("Not A/valid image:ref".into()),
+    };
+    let error = install::install(&h.state, body).await.unwrap_err();
+    assert_eq!(error.body().error.code, "service_runtime_failed", "{error}");
+    h.temp.drop().await;
+}
+
+#[tokio::test]
 async fn update_reads_the_manifest_again_or_takes_a_new_one() {
     let Some(h) = harness().await else { return };
     let pool = h.state.db().unwrap().pool();
@@ -1302,4 +1403,169 @@ fn ports_prefer_the_manifest_and_skip_taken_ones() {
     assert_eq!(pick_port(Some(busy), &[]), Some(busy));
     assert_ne!(pick_port(Some(busy), &[busy]), Some(busy));
     assert_ne!(pick_port(None, &[picked]), Some(picked));
+}
+
+#[tokio::test]
+async fn without_createrole_a_module_shares_the_server_s_user_in_its_own_schema() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let user = format!("{}_plain", temp.name);
+    for sql in [
+        format!("CREATE ROLE {user} LOGIN PASSWORD 'pw' NOCREATEROLE"),
+        format!("ALTER DATABASE {} OWNER TO {user}", temp.name),
+    ] {
+        sqlx::query(AssertSqlSafe(sql))
+            .execute(&temp.admin)
+            .await
+            .unwrap();
+    }
+    let mut plain = PgConnectOptions::from_str(&temp.url)
+        .unwrap()
+        .to_url_lossy();
+    plain.set_username(&user).unwrap();
+    plain.set_password(Some("pw")).unwrap();
+    let h = harness_on(temp, plain.as_str()).await;
+    let pool = h.state.db().unwrap().pool();
+    let access = provision(&h.state, "zzshared", "unused").await.unwrap();
+    assert_eq!(access, Access::Shared);
+    let schema: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'zzshared')")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(schema);
+    let server = server_url(&h.state).unwrap();
+    let url = service_url(&server, "zzshared", &access, "unused").unwrap();
+    assert_eq!(url.username(), user);
+    let shared = PgPool::connect(url.as_str()).await.unwrap();
+    sqlx::query("CREATE TABLE notes (id int)")
+        .execute(&shared)
+        .await
+        .unwrap();
+    let placed: String = sqlx::query_scalar(
+        "SELECT table_schema::text FROM information_schema.tables WHERE table_name = 'notes'",
+    )
+    .fetch_one(&shared)
+    .await
+    .unwrap();
+    assert_eq!(placed, "zzshared");
+    shared.close().await;
+    purge(&h.state, "zzshared", &access).await.unwrap();
+    let state = h.state.clone();
+    drop(state);
+    let admin = h.temp.admin.clone();
+    h.temp.drop().await;
+    sqlx::query(AssertSqlSafe(format!("DROP ROLE {user}")))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_quote_in_a_password_stays_inside_it() {
+    let Some(h) = harness().await else { return };
+    let access = provision(&h.state, "zzquote", "it's").await.unwrap();
+    let server = server_url(&h.state).unwrap();
+    let url = service_url(&server, "zzquote", &access, "it's").unwrap();
+    PgPool::connect(url.as_str()).await.unwrap().close().await;
+    purge(&h.state, "zzquote", &access).await.unwrap();
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn each_server_seals_secrets_with_its_own_key() {
+    let (Some(one), Some(two)) = (harness().await, harness().await) else {
+        return;
+    };
+    let sealed = encrypt(&one.state, b"top secret").await.unwrap();
+    assert_eq!(decrypt(&one.state, &sealed).await.unwrap(), b"top secret");
+    assert!(decrypt(&two.state, &sealed).await.is_err());
+    assert_ne!(encrypt(&one.state, b"top secret").await.unwrap(), sealed);
+    one.temp.drop().await;
+    two.temp.drop().await;
+}
+
+#[tokio::test]
+async fn only_running_enabled_subscribers_get_events() {
+    let Some(h) = harness().await else { return };
+    let subscribed = json!({"events": {"webhook": "/omz/events"}});
+    let pool = h.state.db().unwrap().pool();
+    let mut heard = Vec::new();
+    for (id, extra) in [
+        ("zzoff", &subscribed),
+        ("zzfailed", &subscribed),
+        ("zzquiet", &json!({"events": null})),
+        ("zzon", &subscribed),
+    ] {
+        let seen = Seen::default();
+        let port = fake_service(id, Arc::clone(&seen)).await;
+        running(&h.state, &manifest(id, extra), port).await;
+        heard.push((id, seen));
+    }
+    store::set_enabled(pool, "zzoff", ModuleState::Disabled)
+        .await
+        .unwrap();
+    store::set_status(pool, "zzfailed", Status::Failed, "")
+        .await
+        .unwrap();
+    events::dispatch(&h.state).await.unwrap();
+    let admin = Actor::User {
+        id: ADA,
+        email: "ada@example.com".into(),
+        roles: vec!["admin".into()],
+    };
+    let person = format!("person:{}", Uuid::now_v7());
+    audit::record(pool, &admin, "people.create", &person, &json!({}))
+        .await
+        .unwrap();
+    events::dispatch(&h.state).await.unwrap();
+    for (id, seen) in heard {
+        let wanted = usize::from(id == "zzon");
+        assert_eq!(seen.lock().unwrap().len(), wanted, "{id}");
+        let cursor = store::get(pool, id).await.unwrap().events_cursor;
+        assert_eq!(cursor.is_some(), id == "zzon", "{id}");
+    }
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn the_background_work_delivers_events_by_itself() {
+    let Some(h) = harness().await else { return };
+    let seen = Seen::default();
+    let port = fake_service("hello", Arc::clone(&seen)).await;
+    running(
+        &h.state,
+        &manifest("hello", &json!({"events": {"webhook": "/omz/events"}})),
+        port,
+    )
+    .await;
+    let pool = h.state.db().unwrap().pool();
+    events::dispatch(&h.state).await.unwrap();
+    let admin = Actor::User {
+        id: ADA,
+        email: "ada@example.com".into(),
+        roles: vec!["admin".into()],
+    };
+    let person = Uuid::now_v7();
+    audit::record(
+        pool,
+        &admin,
+        "people.deactivate",
+        &format!("person:{person}"),
+        &json!({}),
+    )
+    .await
+    .unwrap();
+    crate::start(&h.state);
+    for _ in 0..100 {
+        if !seen.lock().unwrap().is_empty() {
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["type"], "person.deactivated");
+    h.temp.drop().await;
 }

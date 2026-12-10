@@ -16,6 +16,7 @@ use crate::manifest::Manifest;
 use crate::runtime::{self, Kind};
 use crate::store::{self, Row, Source, Status};
 use crate::token::signer;
+use tokio::spawn;
 
 const READ: &str = "services:read";
 const ADMIN: &str = "services:admin";
@@ -139,6 +140,18 @@ pub(crate) async fn get(
     Ok(Json(store::get(state.db()?.pool(), &id).await?.into()))
 }
 
+/// Runs `work` in a task of its own, so a caller who hangs up never leaves a module half installed.
+async fn to_the_end<T: Send + 'static>(
+    work: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    spawn(work).await.map_err(|error| Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "service_task_failed",
+        message: format!("the change stopped: {error}"),
+        hint: "services.get shows where the module was left.",
+    })?
+}
+
 #[utoipa::path(post, path = "/api/v1/services", tag = "services", operation_id = "services.install",
     summary = "Install a service module from its manifest, a manifest URL or an image (admin)",
     request_body = InstallBody, responses((status = 201, body = ServiceView)))]
@@ -148,7 +161,8 @@ pub(crate) async fn install(
     bytes: Bytes,
 ) -> Result<(StatusCode, Json<ServiceView>)> {
     actor.require(ADMIN)?;
-    let row = install::install(&state, body(&bytes)?).await?;
+    let wanted = body(&bytes)?;
+    let row = to_the_end(async move { install::install(&state, wanted).await }).await?;
     Ok((StatusCode::CREATED, Json(row.into())))
 }
 
@@ -163,9 +177,9 @@ pub(crate) async fn update(
     bytes: Bytes,
 ) -> Result<Json<ServiceView>> {
     actor.require(ADMIN)?;
-    Ok(Json(
-        install::update(&state, &id, body(&bytes)?).await?.into(),
-    ))
+    let wanted = body(&bytes)?;
+    let row = to_the_end(async move { install::update(&state, &id, wanted).await }).await?;
+    Ok(Json(row.into()))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -191,7 +205,8 @@ pub(crate) async fn set_enabled(
         });
     }
     let wanted: SetState = body(&bytes)?;
-    let row = install::set_enabled(&state, &id, ModuleState::from(wanted.enabled)).await?;
+    let wanted = ModuleState::from(wanted.enabled);
+    let row = to_the_end(async move { install::set_enabled(&state, &id, wanted).await }).await?;
     Ok(Json(row.into()))
 }
 
@@ -218,7 +233,7 @@ pub(crate) async fn remove(
     } else {
         Purge::Keep
     };
-    install::remove(&state, &id, purge).await?;
+    to_the_end(async move { install::remove(&state, &id, purge).await }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -241,11 +256,10 @@ pub(crate) async fn secret_set(
 ) -> Result<Json<ServiceView>> {
     actor.require(ADMIN)?;
     let wanted: SecretValue = body(&bytes)?;
-    Ok(Json(
-        install::set_secret(&state, &id, &name, &wanted.value)
-            .await?
-            .into(),
-    ))
+    let row =
+        to_the_end(async move { install::set_secret(&state, &id, &name, &wanted.value).await })
+            .await?;
+    Ok(Json(row.into()))
 }
 
 #[derive(Debug, Deserialize)]

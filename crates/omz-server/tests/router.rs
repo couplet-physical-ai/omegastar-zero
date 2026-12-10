@@ -417,7 +417,7 @@ mod tests {
         let db = Db::connect(&url).await.unwrap();
         state.attach_db(db).await.unwrap();
         let (status, body) = call(
-            router(state),
+            router(state.clone()),
             Method::PATCH,
             "/api/modules/off",
             Some("Bearer admin"),
@@ -428,6 +428,61 @@ mod tests {
         assert_eq!(
             body,
             json!({"id": "off", "name": "Off", "enabled": true, "kind": "built_in"})
+        );
+        let (status, body) = call(
+            router(state.clone()),
+            Method::PATCH,
+            "/api/modules/nope",
+            Some("Bearer admin"),
+        )
+        .await;
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            (status, &body["error"]["message"]),
+            (StatusCode::NOT_FOUND, &json!("module not found"))
+        );
+        service_modules_switch_like_built_in_ones(&state).await;
+    }
+
+    /// A service module row, as an install that failed at its deploy leaves it, switched off and listed.
+    async fn service_modules_switch_like_built_in_ones(state: &AppState) {
+        let id = format!(
+            "zz{}",
+            Uuid::now_v7().simple().to_string().get(20..).unwrap()
+        );
+        let manifest = json!({"id": id, "name": "Probe", "version": "1",
+            "runtime": {"binary": "/nonexistent/probe"}});
+        let pool = state.db().unwrap().pool();
+        sqlx::query(
+            "INSERT INTO omz.services_modules (id, name, version, manifest, source, port, status) \
+             VALUES ($1, 'Probe', '1', $2, '{\"kind\": \"inline\"}', \
+             (SELECT COALESCE(max(port), 17000) + 1 FROM omz.services_modules), 'failed')",
+        )
+        .bind(&id)
+        .bind(&manifest)
+        .execute(pool)
+        .await
+        .unwrap();
+        let uri = format!("/api/modules/{id}");
+        let (status, body) = call(
+            router(state.clone()),
+            Method::PATCH,
+            &uri,
+            Some("Bearer admin"),
+        )
+        .await;
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        sqlx::query("DELETE FROM omz.services_modules WHERE id = $1")
+            .bind(&id)
+            .execute(pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            (status, body),
+            (
+                StatusCode::OK,
+                json!({"id": id, "name": "Probe", "enabled": true, "kind": "service"})
+            )
         );
     }
 }

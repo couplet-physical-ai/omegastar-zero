@@ -10,18 +10,20 @@ SERVICE_MANIFEST=$OMZ_E2E_SERVICE
 SERVICE_ID=$(jq -r .id "$SERVICE_MANIFEST")
 [[ "$SERVICE_ID" == hello ]] || die "the service checks are written for the hello-service example, not $SERVICE_ID"
 SERVICE_VERSION=$(jq -r .version "$SERVICE_MANIFEST")
+# Installing waits up to 90 seconds for the module's health check, so these calls get more time than omz's.
+modules() { OMZ_PROFILE=e2e-admin timeout 300 "$OMZERO" --json modules "$@"; }
 admin_inbox_before=$(omz e2e-admin api GET /api/v1/notify/inbox | jq '[.items[] | select(.kind == "module")] | length')
 
 # A module left over from an earlier run goes first, data and all.
 if [[ "$(status_of "$ADMIN_KEY" GET "/api/v1/services/$SERVICE_ID")" == "200" ]]; then
-  check "remove the module an earlier run left" omz e2e-admin modules remove "$SERVICE_ID" --purge
+  check "remove the module an earlier run left" modules remove "$SERVICE_ID" --purge
 fi
 
-installed=$(omz e2e-admin modules install "$SERVICE_MANIFEST")
+installed=$(modules install "$SERVICE_MANIFEST")
 expect "omzero modules install runs it" ".status == \"running\" and .version == \"$SERVICE_VERSION\"" "$installed"
 expect "its operations are merged" '.operations == ["hello.greetings_create", "hello.greetings_list"]' "$installed"
 expect "it has a schema and a role of its own" '.schema == "hello" and (.db_role | startswith("omz_svc_hello_"))' "$installed"
-expect "it is listed" '[.items[] | select(.id == "hello" and .enabled)] | length == 1' "$(omz e2e-admin modules list)"
+expect "it is listed" '[.items[] | select(.id == "hello" and .enabled)] | length == 1' "$(modules list)"
 expect "/api/modules lists it as a service" '[.items[] | select(.id == "hello" and .kind == "service")] | length == 1' "$(omz e2e-admin api GET /api/modules)"
 expect "/api/openapi.json has its operations" '[.paths[][]?.operationId? // empty] | index("hello.greetings_create") != null' \
   "$(json_http "$ADMIN_KEY" GET /api/openapi.json)"
@@ -64,7 +66,7 @@ events_arrive() {
   person=$(omz e2e-admin api POST /api/v1/people --data "$body" | jq -r '.id // empty')
   [[ -n "$person" ]] || return 1
   for _ in $(seq 1 20); do
-    omz e2e-admin modules logs hello --lines 100 | jq -r .text | grep -q "event person.created person=$person" && return 0
+    modules logs hello --lines 100 | jq -r .text | grep -q "event person.created person=$person" && return 0
     sleep 3
   done
   echo "no event for $person in the service's log"
@@ -72,28 +74,28 @@ events_arrive() {
 }
 check "events reach the service" events_arrive
 
-check "omzero modules disable" omz e2e-admin modules disable hello
+check "omzero modules disable" modules disable hello
 expect "a disabled module answers 404 module_disabled" '.error.code == "module_disabled"' "$(json_http "$ADMIN_KEY" GET /api/v1/hello/greetings)"
 expect "its tools are gone" '[.result.tools[].name] | index("hello_greetings_list") == null' \
   "$(mcp '{"jsonrpc": "2.0", "id": 6, "method": "tools/list", "params": {}}')"
 expect "its page is gone" '.pages | has("plugin:service.hello/greetings") | not' "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout/resolved)"
-check "omzero modules enable" omz e2e-admin modules enable hello
+check "omzero modules enable" modules enable hello
 expect "it answers again" 'tostring == "200"' "$(status_of "$ADMIN_KEY" GET /api/v1/hello/greetings)"
 
 newer=$(mktemp)
 jq '.version = "0.1.1"' "$SERVICE_MANIFEST" >"$newer"
-expect "omzero modules update redeploys a new version" '.version == "0.1.1" and .status == "running"' "$(omz e2e-admin modules update hello "$newer")"
+expect "omzero modules update redeploys a new version" '.version == "0.1.1" and .status == "running"' "$(modules update hello "$newer")"
 expect "the UI entry follows the version" '[.plugins[] | select(.id == "service.hello") | .remote.entry] == ["/modules/hello/ui/remoteEntry.js?v=0.1.1"]' \
   "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout)"
 rm -f "$newer"
 
-check "omzero modules remove keeps the data" omz e2e-admin modules remove hello
+check "omzero modules remove keeps the data" modules remove hello
 expect "a removed module answers 404" 'tostring == "404"' "$(status_of "$ADMIN_KEY" GET /api/v1/hello/greetings)"
-check "install it again" omz e2e-admin modules install "$SERVICE_MANIFEST"
+check "install it again" modules install "$SERVICE_MANIFEST"
 expect "the greetings are still there" "[.items[] | select(.message | test(\"run $RUN\"))] | length == 1" "$(omz e2e-admin hello greetings-list)"
-check "omzero modules remove --purge" omz e2e-admin modules remove hello --purge
-check "install it once more" omz e2e-admin modules install "$SERVICE_MANIFEST"
+check "omzero modules remove --purge" modules remove hello --purge
+check "install it once more" modules install "$SERVICE_MANIFEST"
 expect "after a purge it starts empty" '.items == []' "$(omz e2e-admin hello greetings-list)"
 if [[ -z "${OMZ_E2E_KEEP_SERVICE:-}" ]]; then
-  check "remove it for good" omz e2e-admin modules remove hello --purge
+  check "remove it for good" modules remove hello --purge
 fi

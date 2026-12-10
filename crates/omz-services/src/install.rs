@@ -36,7 +36,7 @@ pub const INTERNAL_URL: &str = "http://127.0.0.1:7480";
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
 /// Ports the server hands out when a manifest's port is taken or not given.
 const PORTS: RangeInclusive<u16> = 17500..=17999;
-const HEALTH_LIMIT: Duration = Duration::from_secs(120);
+const HEALTH_LIMIT: Duration = Duration::from_secs(90);
 const FETCH_LIMIT: Duration = Duration::from_secs(15);
 /// What a module token may do besides administering its own module.
 const TOKEN_SCOPES: [&str; 4] = ["people:read", "notify:send", "chat:read", "chat:write"];
@@ -609,7 +609,12 @@ pub(crate) async fn check_all(state: &AppState) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{person_name, plugin_id, token_scopes};
+    use super::{person_name, plugin_id, service_email, token_scopes};
+
+    #[test]
+    fn module_accounts_live_under_a_domain_that_never_receives_mail() {
+        assert_eq!(service_email("hello"), "hello@service.invalid");
+    }
 
     #[test]
     fn module_accounts_get_names_keycloak_accepts() {

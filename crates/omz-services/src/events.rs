@@ -141,11 +141,8 @@ async fn post(state: &AppState, row: &Row, event: &Event) -> Result<bool> {
         .send()
         .await
         .map(|response| response.status());
-    let accepted = sent.as_ref().is_ok_and(StatusCode::is_success);
-    if !accepted {
-        debug!(module = %row.id, answer = ?sent, "event webhook did not take the event");
-    }
-    Ok(accepted)
+    debug!(module = %row.id, answer = ?sent, "event posted");
+    Ok(sent.as_ref().is_ok_and(StatusCode::is_success))
 }
 
 #[cfg(test)]
