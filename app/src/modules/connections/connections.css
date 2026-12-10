@@ -4,25 +4,41 @@
   gap: var(--s-4);
 }
 
-.connections-page .ui-btn {
-  min-height: 44px;
-  height: auto;
-  padding-block: var(--s-2);
+/* the page bar's own margins place the tab band; the column gap must not add to them */
+@media (min-width: 641px) {
+  .connections-page > .ui-page-header {
+    margin-bottom: calc(var(--s-5) - var(--s-4));
+  }
+
+  .connections-page > .ui-page-header + .ui-tabs {
+    margin-top: calc(-1 * var(--s-5));
+    margin-bottom: calc(var(--s-5) - var(--s-4));
+  }
 }
 
-.connections-page .ui-btn--sm {
-  min-height: 44px;
+@media (max-width: 640px) {
+  .connections-page > .ui-page-header {
+    margin-bottom: 0;
+  }
+
+  .connections-page > .ui-page-header + .ui-tabs {
+    margin-bottom: 0;
+  }
 }
 
-.connections-page .ui-tab {
-  min-height: 44px;
-  height: auto;
-}
+/* touch screens get 44px targets */
+@media (pointer: coarse) {
+  .connections-page .ui-btn,
+  .connections-page .ui-btn--sm,
+  .connections-page .ui-input,
+  .connections-page .ui-select {
+    min-height: 44px;
+    height: auto;
+  }
 
-.connections-page .ui-input,
-.connections-page .ui-select {
-  min-height: 44px;
-  height: auto;
+  .connections-page .ui-btn {
+    padding-block: var(--s-2);
+  }
 }
 
 .connections-page .ui-textarea {
@@ -47,21 +63,21 @@
 
 .connections-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   gap: var(--s-3);
 }
 
 .connection-card {
   display: flex;
   min-width: 0;
-  min-height: 190px;
   flex-direction: column;
   justify-content: space-between;
   gap: var(--s-4);
-  padding: var(--s-4);
+  padding: var(--s-4) var(--s-4) var(--s-3);
   border: var(--hair) solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
 }
 
 .connection-card-title {
@@ -75,7 +91,8 @@
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
+  letter-spacing: var(--track-tight);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-tight);
   text-wrap: balance;
@@ -83,9 +100,8 @@
 
 .connection-description {
   display: -webkit-box;
-  min-height: 40px;
   overflow: hidden;
-  margin: var(--s-2) 0 var(--s-3);
+  margin: var(--s-1) 0 var(--s-4);
   color: var(--muted);
   line-height: var(--lh);
   -webkit-box-orient: vertical;
@@ -95,8 +111,10 @@
 .connection-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2) var(--s-4);
+  gap: var(--s-2) var(--s-6);
   margin: 0;
+  padding-top: var(--s-3);
+  border-top: var(--hair) solid var(--hairline-soft);
 }
 
 .connection-meta div {
@@ -130,6 +148,13 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--s-2);
+}
+
+.connection-card-actions .ui-btn:not(.ui-btn--primary) {
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
 }
 
 .connections-row-actions {
@@ -199,15 +224,16 @@
 .connections-howto {
   display: grid;
   gap: var(--s-3);
-  margin-top: var(--s-4);
-  padding-top: var(--s-4);
-  border-top: var(--hair) solid var(--hairline);
+  margin-top: var(--s-6);
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--hairline-soft);
 }
 
 .connections-howto h2 {
   margin: 0;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-tight);
 }
 
 .connections-examples {
@@ -229,11 +255,12 @@
   margin: 0;
   padding: var(--s-3);
   border: var(--hair) solid var(--hairline);
-  border-radius: var(--r);
+  border-radius: var(--r-md);
   background: var(--surface-2);
+  color: var(--text-2);
   font-family: var(--mono);
   font-size: var(--fs-sm);
-  line-height: var(--lh);
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -249,19 +276,13 @@
 }
 
 .connections-number {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 @media (max-width: 740px) {
-  .connections-page .ui-page-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .connections-page .ui-page-header__actions {
-    width: 100%;
-  }
 
   .connections-page .ui-input,
   .connections-page .ui-select,
@@ -301,7 +322,7 @@
 }
 
 .connections-picker-results {
-  border-top: var(--hair) solid var(--hairline);
+  border-top: var(--hair) solid var(--hairline-soft);
   padding-top: var(--s-1);
 }
 
