@@ -15,7 +15,9 @@ export interface Profile {
 export interface Health {
   ok: boolean;
   version: string;
-  mode: "setup" | "ready";
+  /** `starting` once set up while a bundled service does not answer yet, e.g. after a reboot. */
+  mode: "setup" | "starting" | "ready";
+  services?: Record<string, "up" | "starting">;
 }
 
 let baseUrl = "";

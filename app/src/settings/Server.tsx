@@ -7,6 +7,7 @@ import { Spinner, StatusDot } from "../ui";
 interface Health {
   version: string;
   mode: string;
+  services?: Record<string, string>;
 }
 
 interface Providers {
@@ -63,6 +64,11 @@ export function Server() {
       </Row>
       <Row label="Version">{health.data?.version ?? "unknown"}</Row>
       <Row label="Mode">{health.data?.mode ?? "unknown"}</Row>
+      {Object.entries(health.data?.services ?? {}).map(([name, state]) => (
+        <Row key={name} label={name.charAt(0).toUpperCase() + name.slice(1)}>
+          <StatusDot tone={state === "up" ? "ok" : "neutral"} label={state === "up" ? "Up" : "Starting"} />
+        </Row>
+      ))}
     </dl>
   );
 }
