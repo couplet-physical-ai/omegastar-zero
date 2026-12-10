@@ -87,9 +87,9 @@ describe("helpers", () => {
     expect(chatErrorMessage(new ApiError(500, "x", "plain text"))).toBe("plain text");
     expect(chatErrorMessage(new ApiError(500, "x", '{"msg":""}'))).toBe('{"msg":""}');
     expect(chatErrorMessage(new Error("boom"))).toBe("boom");
-    expect(chatErrorMessage(new ApiError(503, "chat_starting", "chat is starting"))).toBe(
-      "Chat is starting… try again in a few seconds.",
-    );
+    for (const code of ["chat_starting", "service_starting"]) {
+      expect(chatErrorMessage(new ApiError(503, code, "starting"))).toBe("Chat is starting… try again in a few seconds.");
+    }
     expect(chatErrorMessage("str")).toBe("str");
   });
 });

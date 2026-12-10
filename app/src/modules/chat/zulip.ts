@@ -16,9 +16,9 @@ export function encodeParams(params: Params): Record<string, string> {
 }
 
 /** The chat server's own error text, pulled out of a proxied `{"result":"error","msg":…}` body. */
-/** Whether the server says Zulip is still starting, as right after a reboot. */
+/** Whether the server says Zulip, or the sign-in service in front of it, is still starting, as right after a reboot. */
 export function isChatStarting(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "chat_starting";
+  return error instanceof ApiError && (error.code === "chat_starting" || error.code === "service_starting");
 }
 
 export const CHAT_STARTING = "Chat is starting… try again in a few seconds.";
