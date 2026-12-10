@@ -46,8 +46,18 @@ export interface CipherJson {
   } | null;
   fields?: { type: number; name: string | null; value: string | null; linkedId?: number | null }[] | null;
   passwordHistory?: { password: string; lastUsedDate: string }[] | null;
+  attachments?: AttachmentJson[] | null;
   revisionDate?: string;
   deletedDate?: string | null;
+}
+
+/** A file on a cipher. `key` wraps the file's own key with the cipher's key; old clients left it out. */
+export interface AttachmentJson {
+  id: string;
+  fileName: string | null;
+  key?: string | null;
+  size?: string | number | null;
+  url?: string | null;
 }
 
 export interface ProfileOrganization {

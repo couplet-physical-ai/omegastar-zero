@@ -18,6 +18,8 @@ export interface PasswordsStatus {
   shared_org_id: string | null;
   in_shared: boolean;
   can_admin: boolean;
+  /** Whether this person is an owner or admin of Shared in the vault, so can let others in. */
+  shared_admin?: boolean;
 }
 
 const MIN_MASTER = 12;

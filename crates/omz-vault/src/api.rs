@@ -9,7 +9,7 @@ use serde::Serialize;
 use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as Document;
 
-use crate::admin::{Account, VaultAdmin, VaultUser, shared_org_id};
+use crate::admin::{Account, ORG_ADMIN, VaultAdmin, VaultOrg, VaultUser, shared_org_id};
 
 /// The caller's vault account and the `Shared` organization.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -23,6 +23,8 @@ pub(crate) struct Status {
     in_shared: bool,
     /// Whether the caller may create `Shared` and confirm its members.
     can_admin: bool,
+    /// Whether the caller is an owner or admin of `Shared` in the vault, and so can confirm members now.
+    shared_admin: bool,
 }
 
 /// A vault account, as admins see it when they confirm members of `Shared`.
@@ -45,7 +47,7 @@ pub(crate) struct Members {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(status, enroll, members),
+    paths(status, enroll, members, shared_admin),
     components(schemas(Status, Members, Member, Account)),
     tags((name = "passwords", description = "End-to-end encrypted password vault"))
 )]
@@ -60,6 +62,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/passwords/status", get(status))
         .route("/api/v1/passwords/enroll", post(enroll))
         .route("/api/v1/passwords/members", get(members))
+        .route("/api/v1/passwords/shared-admin", post(shared_admin))
 }
 
 fn user_email(actor: &Actor, permission: &str) -> Result<String> {
@@ -102,6 +105,9 @@ async fn account_status(
     Ok(Json(Status {
         account: own.map_or(Account::None, VaultUser::account),
         in_shared: own.is_some_and(|user| user.shared_org().is_some()),
+        shared_admin: own
+            .and_then(VaultUser::shared_org)
+            .is_some_and(VaultOrg::manages),
         shared_org_id: shared,
         can_admin: actor.can("passwords:admin"),
         email,
@@ -123,6 +129,37 @@ async fn enroll(State(state): State<AppState>, actor: Actor) -> Result<Json<Stat
     let email = user_email(&actor, "passwords:write")?;
     let admin = VaultAdmin::new(&state)?;
     admin.ensure_account(&email).await?;
+    account_status(&admin, &actor, email).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/passwords/shared-admin",
+    operation_id = "passwords.shared_admin",
+    tag = "passwords",
+    summary = "Make yourself an admin of the Shared vault so you can let people in (passwords admins already in Shared)",
+    responses(
+        (status = 200, description = "Your vault account, now an admin of Shared", body = Status),
+        (status = 409, description = "You are not in the Shared vault yet"),
+    )
+)]
+async fn shared_admin(State(state): State<AppState>, actor: Actor) -> Result<Json<Status>> {
+    let email = user_email(&actor, "passwords:admin")?;
+    let admin = VaultAdmin::new(&state)?;
+    let users = admin.users().await?;
+    let (user, org) = users
+        .iter()
+        .find(|user| user.is(&email))
+        .and_then(|user| Some((user, user.shared_org()?)))
+        .ok_or(Error::Domain {
+            status: StatusCode::CONFLICT,
+            code: "not_in_shared",
+            message: "you are not in the Shared vault yet".to_owned(),
+            hint: "An admin of Shared lets you in from Passwords; then try again.",
+        })?;
+    if !org.manages() {
+        admin.set_org_role(&user.id, &org.id, ORG_ADMIN).await?;
+    }
     account_status(&admin, &actor, email).await
 }
 

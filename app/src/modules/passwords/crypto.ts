@@ -144,6 +144,24 @@ export async function encrypt(plain: Uint8Array, key: SymmetricKey, iv: Uint8Arr
   return `2.${toBase64(iv)}|${toBase64(data)}|${toBase64(mac)}`;
 }
 
+/** Encrypts a file the way Bitwarden stores attachments: one type byte 2, then iv, mac and ciphertext. */
+export async function encryptBuffer(plain: Uint8Array, key: SymmetricKey, iv: Uint8Array = randomBytes(16)): Promise<Uint8Array> {
+  const aes = await subtle().importKey("raw", buf(key.enc), "AES-CBC", false, ["encrypt"]);
+  const data = new Uint8Array(await subtle().encrypt({ name: "AES-CBC", iv: buf(iv) }, aes, buf(plain)));
+  return concat(Uint8Array.of(2), iv, await hmac(key.mac, concat(iv, data)), data);
+}
+
+/** Decrypts what `encryptBuffer` makes, checking the MAC first. */
+export async function decryptBuffer(sealed: Uint8Array, key: SymmetricKey): Promise<Uint8Array> {
+  if (sealed[0] !== 2 || sealed.length < 1 + 16 + 32 + 16) throw new CryptoError("not an encrypted file of type 2");
+  const iv = sealed.subarray(1, 17);
+  const mac = sealed.subarray(17, 49);
+  const data = sealed.subarray(49);
+  if (!equalBytes(mac, await hmac(key.mac, concat(iv, data)))) throw new CryptoError("MAC mismatch: wrong key or damaged data");
+  const aes = await subtle().importKey("raw", buf(key.enc), "AES-CBC", false, ["decrypt"]);
+  return new Uint8Array(await subtle().decrypt({ name: "AES-CBC", iv: buf(iv) }, aes, buf(data)));
+}
+
 export const encryptText = (text: string, key: SymmetricKey): Promise<string> => encrypt(utf8(text), key);
 
 function encType(value: string): { type: number; body: string } {

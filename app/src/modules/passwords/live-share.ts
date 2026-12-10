@@ -1,5 +1,6 @@
-// Live check against a real Vaultwarden, run by hand: registers two people,
-// shares an item through the Shared organization and decrypts it as the other person.
+// Live check against a real Vaultwarden, run by hand: registers four people, shares an item with a file through the
+// Shared organization and decrypts both as another person, and checks that a member made an admin of Shared (what
+// POST /api/v1/passwords/shared-admin does for passwords admins) can let a fourth person in.
 //
 //   OMZ_VAULT_ADMIN_TOKEN=… bun src/modules/passwords/live-share.ts <vaultwarden base> [client base]
 //
@@ -7,6 +8,7 @@
 // [client base] is where everything else goes, e.g. the server's proxy https://host:7443/vault (default: the first).
 
 import { type Http, VaultApi } from "./bitwarden";
+import { SymmetricKey, decryptBuffer, encrypt, encryptBuffer, encryptText } from "./crypto";
 import { SHARED_ORG, VaultSession, emptyItem } from "./vault";
 
 declare const process: { argv: string[]; env: Record<string, string | undefined>; exitCode?: number };
@@ -42,9 +44,9 @@ async function admin(): Promise<(method: string, path: string, body?: unknown) =
 }
 
 const run = Date.now().toString(36);
-const people = ["alice", "bob"].map((name) => ({ name, email: `${name}-${run}@example.com`, password: `${name} correct horse ${run}` }));
-const [alice, bob] = people;
-if (!alice || !bob) throw new Error("unreachable");
+const people = ["alice", "bob", "carol", "dave"].map((name) => ({ name, email: `${name}-${run}@example.com`, password: `${name} correct horse ${run}` }));
+const [alice, bob, carol, dave] = people;
+if (!alice || !bob || !carol || !dave) throw new Error("unreachable");
 
 const adminCall = await admin();
 log("admin sign-in", "ok");
@@ -76,7 +78,30 @@ data = await a.sync();
 const personal = data.items.find((item) => item.name === secret.name);
 if (!personal?.id) throw new Error("personal item missing after sync");
 log("alice saved a personal login", { id: personal.id, organizationId: personal.organizationId });
-await a.share(personal, orgId, [collection.id]);
+
+const authHeader = viaProxy ? "X-Vault-Authorization" : "Authorization";
+const vaultCall = (session: VaultSession, method: string, path: string, init: { body?: BodyInit; json?: unknown } = {}) =>
+  fetch(`${clientBase}${path}`, {
+    method,
+    headers: { [authHeader]: `Bearer ${session.api.accessToken ?? ""}`, ...(init.json === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: init.json === undefined ? init.body : JSON.stringify(init.json),
+  });
+const fileText = `router backup ${run}`;
+const fileKey = SymmetricKey.generate();
+const sealedFile = await encryptBuffer(new TextEncoder().encode(fileText), fileKey);
+const personalKey = a.keyFor(null);
+const slot = (await (
+  await vaultCall(a, "POST", `/api/ciphers/${personal.id}/attachment/v2`, {
+    json: { key: await encrypt(fileKey.bytes(), personalKey), fileName: await encryptText("backup.txt", personalKey), fileSize: sealedFile.length, adminRequest: false },
+  })
+).json()) as { attachmentId: string };
+const form = new FormData();
+form.append("data", new Blob([new Uint8Array(sealedFile)]), "backup.txt");
+const uploaded = await vaultCall(a, "POST", `/api/ciphers/${personal.id}/attachment/${slot.attachmentId}`, { body: form });
+log("alice attached a file to it", uploaded.status);
+const withFile = (await a.sync()).items.find((item) => item.id === personal.id);
+if (!withFile?.attachments[0]?.key) throw new Error("the attachment did not come back with its key");
+await a.share(withFile, orgId, [collection.id]);
 log("alice moved it to Shared", "ok");
 
 const confirmed = await a.admit(orgId, [bob.email], [collection.id]);
@@ -90,6 +115,36 @@ const same = got && got.username === secret.username && got.password === secret.
 log("bob decrypted alice's shared login", same ? `ok (password ${got.password.slice(0, 7)}…)` : "MISMATCH");
 const leaked = bobs.items.some((item) => item.name.startsWith("Alice private"));
 log("bob cannot see alice's personal note", leaked ? "LEAKED" : "ok");
+
+let fileOk = false;
+const bobFile = got?.attachments[0];
+if (got?.id && bobFile?.key) {
+  const link = (await (await vaultCall(b, "GET", `/api/ciphers/${got.id}/attachment/${bobFile.id}`)).json()) as { url: string };
+  const bytes = new Uint8Array(await (await fetch(link.url)).arrayBuffer());
+  const opened = new TextDecoder().decode(await decryptBuffer(bytes, SymmetricKey.fromBytes(bobFile.key)));
+  fileOk = opened === fileText && bobFile.fileName === "backup.txt";
+}
+log("bob opened the file moved to Shared", fileOk ? `ok (${bobFile?.fileName})` : "FAILED");
+
+await a.admit(orgId, [carol.email], [collection.id]);
+const c = await VaultSession.unlock(clientApi(), carol.email, carol.password, device);
+await c.sync();
+await c.api.invite(orgId, [dave.email], [collection.id]).catch(() => undefined);
+const blocked = await c.admit(orgId, [dave.email], [collection.id]).then(
+  () => "allowed",
+  (error: unknown) => `refused (${error instanceof Error ? error.message : String(error)})`,
+);
+log("carol as a plain member of Shared confirms dave", blocked);
+const carolId = ((await adminCall("GET", "/users").then((r) => r.json())) as { id: string; email: string }[]).find((u) => u.email === carol.email)?.id;
+const promoted = await adminCall("POST", "/users/org_type", { user_type: "1", user_uuid: carolId, org_uuid: orgId });
+log("the server makes carol an admin of Shared", promoted.status);
+await c.sync();
+const confirmedByCarol = await c.admit(orgId, [dave.email], [collection.id]);
+const d = await VaultSession.unlock(clientApi(), dave.email, dave.password, device);
+const daves = await d.sync();
+const daveGot = daves.items.find((item) => item.name === secret.name);
+const adminConfirmOk = confirmedByCarol === 1 && daveGot?.password === secret.password;
+log("carol, now an admin, let dave in; dave decrypts", adminConfirmOk ? "ok" : `FAILED (confirmed ${confirmedByCarol})`);
 
 const notified = await new Promise<string>((resolve) => {
   const url = `${clientBase.replace(/^http/, "ws")}/notifications/hub?access_token=${b.api.accessToken ?? ""}`;
@@ -112,11 +167,10 @@ const notified = await new Promise<string>((resolve) => {
 log(`bob's live notifications${viaProxy ? " via proxy WebSocket" : ""}`, notified);
 
 const users = (await adminCall("GET", "/users").then((r) => r.json())) as { id: string; email: string; organizations: { id: string }[] }[];
-const ours = users.filter((u) => /^(alice|bob)-[a-z0-9]+@example\.com$/.test(u.email));
+const ours = users.filter((u) => /^(alice|bob|carol|dave)-[a-z0-9]+@example\.com$/.test(u.email));
 const orgs = new Set([orgId, ...ours.flatMap((u) => u.organizations.map((org) => org.id))]);
 for (const org of orgs) await adminCall("POST", `/organizations/${org}/delete`);
 for (const user of ours) await adminCall("POST", `/users/${user.id}/delete`);
 log("cleanup", `${ours.length} test users and ${orgs.size} organizations deleted`);
-a.lock();
-b.lock();
-if (!same || leaked || !notified.startsWith("ok")) process.exitCode = 1;
+for (const session of [a, b, c, d]) session.lock();
+if (!same || leaked || !notified.startsWith("ok") || !fileOk || !adminConfirmOk || blocked === "allowed") process.exitCode = 1;

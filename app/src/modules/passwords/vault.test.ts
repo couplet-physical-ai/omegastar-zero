@@ -5,8 +5,13 @@ import {
   CryptoError,
   type Kdf,
   SymmetricKey,
+  decrypt,
+  decryptBuffer,
+  decryptText,
   deriveMasterKey,
   encrypt,
+  encryptBuffer,
+  randomBytes,
   generateKeyPair,
   rsaDecrypt,
   rsaEncrypt,
@@ -192,6 +197,67 @@ describe("the Bitwarden API client", () => {
   it("reads the user id from an access token", () => {
     expect(tokenSubject(jwt({ sub: USER_ID, name: "ü" }))).toBe(USER_ID);
     expect(() => tokenSubject(jwt({ name: "x" }))).toThrow(/no user/);
+  });
+});
+
+describe("files and an item's own key", () => {
+  const fileKey = randomBytes(64);
+  const withFile: Item = { ...emptyItem("login"), id: "c1", name: "Router", password: "pw", attachments: [{ id: "a1", fileName: "config.txt", key: fileKey, size: "12" }] };
+  type Sealed = Record<string, { fileName: string; key: string }>;
+  const asCipher = (body: Record<string, unknown>): CipherJson => ({
+    ...(body as unknown as CipherJson),
+    id: "c1",
+    attachments: Object.entries((body.attachments2 ?? {}) as Sealed).map(([id, file]) => ({ id, ...file, size: "12" })),
+  });
+
+  it("keeps an item's own key and seals its files with it when saved", async () => {
+    const owner = SymmetricKey.generate();
+    const own = SymmetricKey.generate();
+    const item = { ...withFile, cipherKey: own };
+    const body = await encryptItem(item, owner, USER_ID);
+    expect(toBase64(await decrypt(body.key as string, owner))).toBe(toBase64(own.bytes()));
+    expect(await decryptText(body.name as string, own)).toBe("Router");
+    const sealed = (body.attachments2 as Sealed).a1;
+    expect(toBase64(await decrypt(sealed?.key ?? "", own))).toBe(toBase64(fileKey));
+    expect(await decryptText(sealed?.fileName ?? "", own)).toBe("config.txt");
+    const back = await decryptCipher({ ...asCipher(body), key: body.key as string }, owner);
+    expect(back).toEqual({ ...item, revisionDate: null });
+  });
+
+  it("moving an item to Shared seals its files' keys with the organization key, so members open them", async () => {
+    const owner = await generateKeyPair();
+    const orgKey = SymmetricKey.generate();
+    let shared: { cipher: Record<string, unknown>; collectionIds: string[] } | null = null;
+    const { http } = fakeVault({
+      "PUT /api/ciphers/c1/share": (call) => {
+        shared = JSON.parse(call.body ?? "{}");
+        return { body: {} };
+      },
+    });
+    const session = await sessionWithOrg(http, owner.privateKey, await rsaEncrypt(orgKey.bytes(), owner.publicKey));
+    const file = await encryptBuffer(new TextEncoder().encode("secret file"), SymmetricKey.fromBytes(fileKey));
+    await session.share(withFile, "org", ["col"]);
+    const sent = shared as unknown as { cipher: Record<string, unknown>; collectionIds: string[] };
+    expect(sent.collectionIds).toEqual(["col"]);
+    const opened = await decryptCipher({ ...asCipher(sent.cipher), organizationId: "org" }, orgKey);
+    expect(opened.name).toBe("Router");
+    expect(opened.attachments[0]?.fileName).toBe("config.txt");
+    const memberFileKey = SymmetricKey.fromBytes(opened.attachments[0]?.key ?? new Uint8Array());
+    expect(new TextDecoder().decode(await decryptBuffer(file, memberFileKey))).toBe("secret file");
+    await expect(decryptBuffer(file, SymmetricKey.generate())).rejects.toThrow(CryptoError);
+  });
+
+  it("refuses to move an old-format file it cannot seal again, and keeps one when an item key covers it", async () => {
+    const owner = await generateKeyPair();
+    const orgKey = SymmetricKey.generate();
+    const { http, calls } = fakeVault({ "PUT /api/ciphers/c1/share": () => ({ body: {} }) });
+    const session = await sessionWithOrg(http, owner.privateKey, await rsaEncrypt(orgKey.bytes(), owner.publicKey));
+    const legacy = { ...withFile, attachments: [{ id: "a0", fileName: "old.bin", key: null, size: "1" }] };
+    await expect(session.share(legacy, "org", [])).rejects.toThrow(/old format/);
+    expect(calls.some((call) => call.path.endsWith("/share"))).toBe(false);
+    await session.share({ ...legacy, cipherKey: SymmetricKey.generate() }, "org", []);
+    const sent = JSON.parse(calls.find((call) => call.path.endsWith("/share"))?.body ?? "{}") as { cipher: Record<string, unknown> };
+    expect(sent.cipher.attachments2).toEqual({});
   });
 });
 

@@ -101,6 +101,34 @@ mod tests {
         Json(json!({ "id": id })).into_response()
     }
 
+    async fn org_type(
+        State(mock): State<Mock>,
+        headers: HeaderMap,
+        Json(body): Json<Value>,
+    ) -> Response {
+        if !signed_in(&mock, &headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let mut vault = mock.lock().unwrap();
+        vault.calls.push(format!(
+            "org_type {} {} {}",
+            body["user_uuid"].as_str().unwrap(),
+            body["org_uuid"].as_str().unwrap(),
+            body["user_type"].as_str().unwrap()
+        ));
+        let role: i64 = body["user_type"].as_str().unwrap().parse().unwrap();
+        for u in &mut vault.users {
+            if u["id"] == body["user_uuid"] {
+                for org in u["organizations"].as_array_mut().unwrap() {
+                    if org["id"] == body["org_uuid"] {
+                        org["type"] = json!(role);
+                    }
+                }
+            }
+        }
+        StatusCode::OK.into_response()
+    }
+
     async fn switch(
         State(mock): State<Mock>,
         headers: HeaderMap,
@@ -184,6 +212,7 @@ mod tests {
             .route("/vault/admin", post(login))
             .route("/vault/admin/users", route_get(list_users))
             .route("/vault/admin/invite", post(invite))
+            .route("/vault/admin/users/org_type", post(org_type))
             .route("/vault/admin/users/{id}/{action}", post(switch))
             .route("/vault/notifications/hub", route_get(hub))
             .fallback(echo)
@@ -390,7 +419,7 @@ mod tests {
         assert_eq!(
             ada,
             json!({ "email": "Ada@example.com", "account": "registered", "shared_org_id": "org-1",
-                    "in_shared": true, "can_admin": false })
+                    "in_shared": true, "can_admin": false, "shared_admin": false })
         );
         let (_, bo) = get(
             &base,
@@ -449,6 +478,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn passwords_admins_in_shared_become_its_admins() {
+        let (base, mock) = server(vec![
+            user("a", "ada@example.com", 0, &[("org-1", "Shared")]),
+            user("i", "ivy@example.com", 0, &[]),
+        ])
+        .await;
+        let client = reqwest::Client::new();
+        let url = format!("{base}/api/v1/passwords/shared-admin");
+        let (status, _) = call(
+            client.post(&url),
+            Some("user:ada@example.com passwords:write"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, body) = call(
+            client.post(&url),
+            Some("user:ivy@example.com passwords:admin"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "not_in_shared");
+        let ada = Some("user:Ada@example.com passwords:read passwords:admin");
+        let (_, before) = get(&base, "/api/v1/passwords/status", ada).await;
+        assert_eq!(before["shared_admin"], false);
+        let (status, body) = call(client.post(&url), ada).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["shared_admin"], true);
+        assert_eq!(body["in_shared"], true);
+        let (status, again) = call(client.post(&url), ada).await;
+        assert_eq!(
+            (status, again["shared_admin"].clone()),
+            (StatusCode::OK, json!(true))
+        );
+        let promotions: Vec<String> = calls(&mock)
+            .into_iter()
+            .filter(|c| c.starts_with("org_type"))
+            .collect();
+        assert_eq!(promotions, ["org_type a org-1 1"]);
+    }
+
+    #[tokio::test]
     async fn members_lists_vault_accounts_for_admins() {
         let (base, _mock) = server(vec![
             user("z", "zed@example.com", 0, &[]),
@@ -489,7 +559,12 @@ mod tests {
         ids.sort();
         assert_eq!(
             ids,
-            ["passwords.enroll", "passwords.members", "passwords.status"]
+            [
+                "passwords.enroll",
+                "passwords.members",
+                "passwords.shared_admin",
+                "passwords.status"
+            ]
         );
     }
 

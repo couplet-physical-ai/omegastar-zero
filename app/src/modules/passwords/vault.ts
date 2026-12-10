@@ -39,7 +39,19 @@ export interface Field {
   linkedId: number | null;
 }
 
-/** A decrypted vault item. Fields Passwords does not edit (TOTP, custom fields, history) ride along unchanged. */
+/** A file on an item, with its name and its own key decrypted. A `key` of null is an old-format file sealed with the item's key. */
+export interface Attachment {
+  id: string;
+  fileName: string;
+  key: Uint8Array | null;
+  size: string;
+}
+
+/**
+ * A decrypted vault item. Fields Passwords does not edit (TOTP, custom fields, history, attachments) ride along unchanged.
+ * `cipherKey` is the item's own key when another client gave it one; its fields and files are sealed with it, and only it
+ * is rewrapped when the item changes hands.
+ */
 export interface Item {
   id: string | null;
   kind: ItemKind;
@@ -54,6 +66,8 @@ export interface Item {
   totp: string;
   fields: Field[];
   history: { password: string; lastUsedDate: string }[];
+  attachments: Attachment[];
+  cipherKey: SymmetricKey | null;
   revisionDate: string | null;
 }
 
@@ -94,6 +108,8 @@ export function emptyItem(kind: ItemKind = "login", organizationId: string | nul
     totp: "",
     fields: [],
     history: [],
+    attachments: [],
+    cipherKey: null,
     revisionDate: null,
   };
 }
@@ -105,7 +121,8 @@ const seal = async (value: string, key: SymmetricKey): Promise<string | null> =>
 
 /** Decrypts one cipher with the key of its owner (the user key, or its organization's key). */
 export async function decryptCipher(cipher: CipherJson, ownerKey: SymmetricKey): Promise<Item> {
-  const key = cipher.key ? SymmetricKey.fromBytes(await decrypt(cipher.key, ownerKey)) : ownerKey;
+  const cipherKey = cipher.key ? SymmetricKey.fromBytes(await decrypt(cipher.key, ownerKey)) : null;
+  const key = cipherKey ?? ownerKey;
   const login = cipher.login ?? null;
   const uris = await Promise.all((login?.uris ?? []).map((entry) => maybe(entry.uri, key)));
   return {
@@ -134,15 +151,36 @@ export async function decryptCipher(cipher: CipherJson, ownerKey: SymmetricKey):
         lastUsedDate: entry.lastUsedDate,
       })),
     ),
+    attachments: await Promise.all(
+      (cipher.attachments ?? []).map(async (file) => ({
+        id: file.id,
+        fileName: await maybe(file.fileName, key),
+        key: file.key ? await decrypt(file.key, key) : null,
+        size: String(file.size ?? ""),
+      })),
+    ),
+    cipherKey,
     revisionDate: cipher.revisionDate ?? null,
   };
 }
 
+/** Each file's name and own key sealed again with `key`; old-format files without a key of their own stay as stored. */
+async function sealAttachments(attachments: Attachment[], key: SymmetricKey): Promise<Record<string, { fileName: string; key: string }>> {
+  const sealed: Record<string, { fileName: string; key: string }> = {};
+  for (const file of attachments) {
+    if (!file.key) continue;
+    sealed[file.id] = { fileName: await encryptText(file.fileName, key), key: await encrypt(file.key, key) };
+  }
+  return sealed;
+}
+
 /**
- * Encrypts an item for the Bitwarden API with `key`, the user key or the key of `item.organizationId`.
- * `encryptedFor` is the id of the user whose keys did it, which Vaultwarden checks.
+ * Encrypts an item for the Bitwarden API. `ownerKey` is the user key or the key of `item.organizationId`; the fields are
+ * sealed with the item's own key when it has one (wrapped with `ownerKey`), else with `ownerKey`. Files keep their
+ * contents and get their names and keys sealed again. `encryptedFor` is the id of the user whose keys did it.
  */
-export async function encryptItem(item: Item, key: SymmetricKey, encryptedFor: string): Promise<Record<string, unknown>> {
+export async function encryptItem(item: Item, ownerKey: SymmetricKey, encryptedFor: string): Promise<Record<string, unknown>> {
+  const key = item.cipherKey ?? ownerKey;
   const login =
     item.kind === "login"
       ? {
@@ -173,6 +211,8 @@ export async function encryptItem(item: Item, key: SymmetricKey, encryptedFor: s
     passwordHistory: await Promise.all(
       item.history.map(async (entry) => ({ password: await encryptText(entry.password, key), lastUsedDate: entry.lastUsedDate })),
     ),
+    key: item.cipherKey ? await encrypt(item.cipherKey.bytes(), ownerKey) : null,
+    attachments2: item.attachments.length > 0 ? await sealAttachments(item.attachments, key) : null,
     lastKnownRevisionDate: item.revisionDate,
     encryptedFor,
   };
@@ -307,9 +347,15 @@ export class VaultSession {
     if (item.id) await this.api.deleteCipher(item.id);
   }
 
-  /** Moves a personal item into an organization: it is re-encrypted with the organization's key. */
+  /**
+   * Moves a personal item into an organization: its fields, and its files' names and keys, are sealed with the
+   * organization's key (or its own key is rewrapped with it). Files keep their contents, which their own keys seal.
+   */
   async share(item: Item, organizationId: string, collectionIds: string[]): Promise<void> {
     if (!item.id) throw new Error("save the item before sharing it");
+    if (!item.cipherKey && item.attachments.some((file) => !file.key)) {
+      throw new Error("This item has a file in an old format that cannot be moved. Download it, delete it from the item and attach it again first.");
+    }
     const moved = { ...item, organizationId, collectionIds };
     const body = await encryptItem(moved, this.keyFor(organizationId), this.userId);
     await this.api.shareCipher(item.id, { ...body, id: item.id }, collectionIds);

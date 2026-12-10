@@ -51,6 +51,19 @@ pub(crate) struct VaultUser {
 pub(crate) struct VaultOrg {
     pub(crate) id: String,
     pub(crate) name: String,
+    /// The member's role: 0 owner, 1 admin, 2 user, 3 manager.
+    #[serde(rename = "type", default)]
+    pub(crate) role: Option<i64>,
+}
+
+/// Vaultwarden's membership type for an organization admin, who may invite and confirm members.
+pub(crate) const ORG_ADMIN: i64 = 1;
+
+impl VaultOrg {
+    /// Whether the member may confirm others: an owner or an admin.
+    pub(crate) fn manages(&self) -> bool {
+        matches!(self.role, Some(0 | ORG_ADMIN))
+    }
 }
 
 impl VaultUser {
@@ -178,6 +191,15 @@ impl<'a> VaultAdmin<'a> {
             .map(drop)
     }
 
+    /// Sets `user`'s role in organization `org`, as the admin page's role menu does.
+    pub(crate) async fn set_org_role(&self, user: &str, org: &str, role: i64) -> Result<()> {
+        let url = format!("{}/admin/users/org_type", self.base);
+        let body = json!({ "user_type": role.to_string(), "user_uuid": user, "org_uuid": org });
+        self.send(|http| http.post(&url).json(&body))
+            .await
+            .map(drop)
+    }
+
     async fn switch(&self, user: &VaultUser, to: Switch) -> Result<()> {
         let action = match to {
             Switch::Enable => "enable",
@@ -266,5 +288,28 @@ pub async fn deactivate(state: &AppState, person: &PersonRef) -> Result<()> {
             admin.switch(&user, Switch::Disable).await
         }
         Some(_) | None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VaultOrg;
+
+    #[test]
+    fn owners_and_admins_manage_an_organization() {
+        let org = |role| VaultOrg {
+            id: "o".into(),
+            name: "Shared".into(),
+            role,
+        };
+        for (role, manages) in [
+            (Some(0), true),
+            (Some(1), true),
+            (Some(2), false),
+            (Some(3), false),
+            (None, false),
+        ] {
+            assert_eq!(org(role).manages(), manages, "{role:?}");
+        }
     }
 }

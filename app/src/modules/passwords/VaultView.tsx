@@ -62,7 +62,10 @@ async function waitingEmails(vault: VaultSession): Promise<string[]> {
     .map((member) => member.email);
 }
 
-/** Syncs the vault. The first admin to unlock creates the Shared organization; owners see who waits to join it. */
+/**
+ * Syncs the vault. The first admin to unlock creates the Shared organization. A passwords admin who is a plain member of
+ * Shared becomes an admin of it (they already hold its key), so any of them can let waiting people in.
+ */
 async function loadVault(
   vault: VaultSession,
   status: PasswordsStatus,
@@ -77,6 +80,11 @@ async function loadVault(
     shared = data.organizations.find((org) => org.name === SHARED_ORG);
     onStatusChange();
     toast({ message: "Created the Shared vault", tone: "ok" });
+  }
+  if (status.can_admin && shared && !canManage(shared)) {
+    await api.post<PasswordsStatus>("/api/v1/passwords/shared-admin");
+    data = await vault.sync();
+    shared = data.organizations.find((org) => org.name === SHARED_ORG);
   }
   const waiting = status.can_admin && canManage(shared) ? await waitingEmails(vault) : [];
   return { data, waiting };
