@@ -4,6 +4,7 @@ mod access;
 mod api;
 mod crypto;
 mod errors;
+mod notices;
 mod proxy;
 mod rows;
 mod types;

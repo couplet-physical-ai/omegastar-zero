@@ -3,6 +3,7 @@
 
 mod admin;
 mod api;
+mod notices;
 mod proxy;
 
 use axum::Router;

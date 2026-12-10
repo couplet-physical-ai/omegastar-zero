@@ -14,6 +14,7 @@ base64.workspace = true
 chrono.workspace = true
 omz-core.workspace = true
 omz-identity.workspace = true
+omz-notify.workspace = true
 rand_core.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true

@@ -1774,3 +1774,234 @@ async fn proxy_does_not_retry_once_the_upstream_has_answered() {
     drop(state);
     temp.drop().await;
 }
+
+/// A Keycloak that lists `admins` for the `admin` role, `leads` for `connections:admin` and `members` for every group.
+async fn directory_keycloak(admins: Vec<Uuid>, leads: Vec<Uuid>, members: Vec<Uuid>) -> Config {
+    let users = |ids: &[Uuid]| -> Value {
+        ids.iter()
+            .map(|id| json!({"id": id, "email": format!("{id}@example.test"), "enabled": true}))
+            .collect()
+    };
+    let (admins, leads, members) = (users(&admins), users(&leads), users(&members));
+    let router = Router::new()
+        .route(
+            "/realms/master/protocol/openid-connect/token",
+            post(|| async { Json(json!({"access_token": "mock-token", "expires_in": 300})) }),
+        )
+        .route(
+            "/admin/realms/omz/roles/{role}/users",
+            get(move |Path(role): Path<String>| {
+                let found = if role == "admin" {
+                    admins.clone()
+                } else {
+                    leads.clone()
+                };
+                async move { Json(found) }
+            }),
+        )
+        .route(
+            "/admin/realms/omz/groups/{id}/members",
+            get(move || {
+                let found = members.clone();
+                async move { Json(found) }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { serve(listener, router).await.unwrap() });
+    Config {
+        keycloak: Service {
+            url: Some(format!("http://{address}")),
+            admin_user: Some("mock-admin".to_owned()),
+            admin_password: Some(Secret::new("mock-password")),
+        },
+        ..Config::default()
+    }
+}
+
+async fn with_notifications(url: &str, config: Config) -> AppState {
+    let state = AppState::new(
+        config,
+        vec![spec(), omz_notify::spec()],
+        setup_authenticator,
+    )
+    .unwrap();
+    state
+        .attach_db(Db::connect(url).await.unwrap())
+        .await
+        .unwrap();
+    state
+}
+
+/// Every notification so far as (person, kind, title, subtitle, body).
+async fn notices(state: &AppState) -> Vec<(Uuid, String, String, Option<String>, String)> {
+    sqlx::query_as(
+        "SELECT person_id, kind, title, subtitle, body FROM omz.notify_inbox ORDER BY id",
+    )
+    .fetch_all(state.db().unwrap().pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn requests_without_approvers_go_to_the_admins() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let (ada, carl, mara) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let config = directory_keycloak(vec![ada, mara], vec![ada, carl], Vec::new()).await;
+    let state = with_notifications(&temp.url, config).await;
+    let slug = create_connection(&state, "https://files.example.test", "none").await;
+    let response = request_access(
+        &state,
+        user(mara, &["connections:read"]),
+        &slug,
+        "read",
+        "Quarterly report",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let request_id = json_response(response).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut people: Vec<Uuid> = notices(&state).await.iter().map(|row| row.0).collect();
+    people.sort_unstable();
+    let mut expected = vec![ada, carl];
+    expected.sort_unstable();
+    assert_eq!(people, expected);
+    let (_, kind, title, subtitle, body) = notices(&state).await.remove(0);
+    assert_eq!(
+        (
+            kind.as_str(),
+            title.as_str(),
+            subtitle.as_deref(),
+            body.as_str()
+        ),
+        (
+            "connections.request",
+            "Someone asks for access",
+            Some("files service · read access"),
+            "Quarterly report"
+        )
+    );
+    let data: Value = sqlx::query_scalar("SELECT data FROM omz.notify_inbox LIMIT 1")
+        .fetch_one(state.db().unwrap().pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        data,
+        json!({"request_id": request_id, "connection": slug, "level": "read"})
+    );
+    drop(state);
+    let unreachable = with_notifications(&temp.url, Config::default()).await;
+    let response = request_access(
+        &unreachable,
+        user(mara, &["connections:read"]),
+        &slug,
+        "read",
+        "Again",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(notices(&unreachable).await.len(), 2);
+    drop(unreachable);
+    temp.drop().await;
+}
+
+async fn new_request(state: &AppState, actor: Actor, slug: &str, reason: &str) -> String {
+    let response = request_access(state, actor, slug, "write", reason).await;
+    json_response(response).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn notified(state: &AppState) -> Vec<Uuid> {
+    let mut people: Vec<Uuid> = notices(state).await.iter().map(|row| row.0).collect();
+    people.sort_unstable();
+    people
+}
+
+#[tokio::test]
+async fn approvers_hear_of_requests_and_requesters_of_decisions() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let (ada, lead, member, mara) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let config = directory_keycloak(vec![ada], Vec::new(), vec![member, mara]).await;
+    let state = with_notifications(&temp.url, config).await;
+    let slug = create_connection(&state, "https://files.example.test", "none").await;
+    let admin = user(ada, &["admin"]);
+    let path = format!("/api/v1/connections/{slug}/approvers");
+    let body = json!({"people": [lead, mara], "groups": [Uuid::now_v7()]});
+    assert_eq!(
+        send_json(&state, admin.clone(), Method::PUT, &path, body)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let requester = user(mara, &["connections:read"]);
+    let id = new_request(&state, requester.clone(), &slug, "Uploads").await;
+    let mut expected = vec![lead, member];
+    expected.sort_unstable();
+    assert_eq!(notified(&state).await, expected);
+    let approve = format!("/api/v1/connections/requests/{id}/approve");
+    let approved = send_json(
+        &state,
+        admin.clone(),
+        Method::POST,
+        &approve,
+        json!({"level": "read"}),
+    )
+    .await;
+    assert_eq!(approved.status(), StatusCode::OK);
+    let last = notices(&state).await.pop().unwrap();
+    let body = "Someone approved your read access.";
+    assert_eq!(
+        last,
+        (
+            mara,
+            "connections.approved".into(),
+            "Access to files service approved".into(),
+            None,
+            body.into()
+        )
+    );
+    let second = new_request(&state, requester, &slug, "More").await;
+    cache_groups_for_test(lead, Vec::new()).await;
+    let deny = format!("/api/v1/connections/requests/{second}/deny");
+    assert_eq!(
+        send_empty(
+            &state,
+            user(lead, &["connections:read"]),
+            Method::POST,
+            deny
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let last = notices(&state).await.pop().unwrap();
+    assert_eq!(
+        (last.0, last.1.as_str(), last.2.as_str()),
+        (mara, "connections.denied", "Access to files service denied")
+    );
+    let own = new_request(&state, admin.clone(), &slug, "Mine").await;
+    let before = notices(&state).await.len();
+    let deny_own = format!("/api/v1/connections/requests/{own}/deny");
+    assert_eq!(
+        send_empty(&state, admin, Method::POST, deny_own)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(notices(&state).await.len(), before);
+    drop(state);
+    temp.drop().await;
+}

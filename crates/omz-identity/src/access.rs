@@ -15,6 +15,7 @@ use crate::auth::{
 use crate::bootstrap::{BUILTIN_ROLES, CUSTOM_ATTRIBUTE};
 use crate::http::Items;
 use crate::kc::{KcGroup, KcUser, Keycloak};
+use crate::notices;
 
 const READ: &str = "access:read";
 const ADMIN: &str = "access:admin";
@@ -488,6 +489,7 @@ pub(crate) async fn set_user_roles(
     kc.grant_roles(id, &grant).await?;
     kc.revoke_roles(id, &revoke).await?;
     forget_user(id);
+    notices::roles_granted(&state, &actor, id, &grant).await;
     record(
         &state,
         &actor,

@@ -62,6 +62,24 @@ pub async fn send(state: &AppState, person: Uuid, notification: Notification) ->
     }
 }
 
+/// The name People shows for `person`, else their email, else "Someone", for notification titles.
+pub async fn name_of(state: &AppState, person: Uuid) -> String {
+    if let Ok(db) = state.db()
+        && let Some(found) = store::person(db.pool(), person).await
+    {
+        return found.name;
+    }
+    match state.membership(person).await {
+        Ok(membership) if !membership.email.is_empty() => membership.email,
+        Ok(_) | Err(_) => "Someone".to_owned(),
+    }
+}
+
+/// The person People lists with `email`, matched without regard to case.
+pub async fn person_by_email(state: &AppState, email: &str) -> Option<Uuid> {
+    store::person_by_email(state.db().ok()?.pool(), email).await
+}
+
 /// Writes the inbox row and publishes it and the new unread count; returns both.
 pub(crate) async fn record(
     state: &AppState,

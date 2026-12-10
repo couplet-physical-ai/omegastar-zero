@@ -8,6 +8,7 @@ mod http;
 pub mod kc;
 #[cfg(test)]
 mod live_tests;
+mod notices;
 #[cfg(test)]
 mod pg_tests;
 mod proxy;

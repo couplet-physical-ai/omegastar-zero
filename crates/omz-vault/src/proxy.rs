@@ -25,6 +25,8 @@ use tokio::net::TcpStream;
 use tokio::time::{error::Elapsed, timeout};
 use tracing::{debug, warn};
 
+use crate::notices::{self, Notice};
+
 /// The path prefix of the proxy, kept when forwarding because Vaultwarden runs with `DOMAIN=https://<host>/vault`.
 const PREFIX: &str = "/vault";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -195,6 +197,8 @@ fn denied(status: StatusCode, code: &'static str, message: &str, hint: &'static 
 }
 
 async fn proxy(State(state): State<AppState>, actor: Actor, request: Request) -> Response {
+    let notice = Notice::of(request.method(), request.uri().path());
+    let before = notices::before(&state, notice).await;
     let request = match gate(request.method(), request.uri().path()) {
         Gate::Forward => request,
         Gate::Hidden => {
@@ -219,7 +223,12 @@ async fn proxy(State(state): State<AppState>, actor: Actor, request: Request) ->
         },
     };
     match forward(&state, request).await {
-        Ok(response) => response,
+        Ok(response) => {
+            if response.status().is_success() {
+                notices::after(&state, &actor, notice, &before).await;
+            }
+            response
+        }
         Err(error) => error.into_response(),
     }
 }

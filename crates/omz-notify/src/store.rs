@@ -282,3 +282,18 @@ pub(crate) async fn person(pool: &PgPool, id: Uuid) -> Option<PersonRef> {
         }
     }
 }
+
+pub(crate) async fn person_by_email(pool: &PgPool, email: &str) -> Option<Uuid> {
+    let found: Result<Option<Uuid>, sqlx::Error> =
+        sqlx::query_scalar("SELECT id FROM omz.people WHERE lower(email) = lower($1)")
+            .bind(email.trim())
+            .fetch_optional(pool)
+            .await;
+    match found {
+        Ok(id) => id,
+        Err(error) => {
+            debug!(%error, "cannot look a person up by email");
+            None
+        }
+    }
+}

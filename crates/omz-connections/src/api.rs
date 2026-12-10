@@ -16,6 +16,7 @@ use crate::errors::{
     invalid_database_value, invalid_reason, invalid_secret, invalid_status, no_secret_auth,
     request_decided,
 };
+use crate::notices;
 use crate::proxy::{proxy_path, proxy_root, proxy_tool};
 use crate::rows::{CallRow, ConnectionRow, GrantRow, RequestRow};
 use crate::types::{
@@ -436,6 +437,7 @@ pub(crate) async fn create_request(
     )
     .await?;
     transaction.commit().await?;
+    notices::requested(&state, &row).await;
     Ok((
         StatusCode::CREATED,
         Json(request_data(row, RequestVisibility::Requester)?),
@@ -556,6 +558,7 @@ pub(crate) async fn approve_request(
     )
     .await?;
     transaction.commit().await?;
+    notices::decided(&state, &updated_request, decider).await;
     Ok(Json(request_data(
         updated_request,
         RequestVisibility::Approver,
@@ -608,6 +611,7 @@ pub(crate) async fn deny_request(
     )
     .await?;
     transaction.commit().await?;
+    notices::decided(&state, &updated_request, decider).await;
     Ok(Json(request_data(
         updated_request,
         RequestVisibility::Approver,

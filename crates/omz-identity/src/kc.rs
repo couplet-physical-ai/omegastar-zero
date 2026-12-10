@@ -492,6 +492,15 @@ impl Keycloak {
         self.get_json(url, "group").await
     }
 
+    /// Users who hold realm role `role` directly, not through a group or another role.
+    pub async fn role_users(&self, role: &str) -> Result<Vec<KcUser>> {
+        let mut url = self.url(&["roles", role, "users"])?;
+        url.query_pairs_mut()
+            .append_pair("briefRepresentation", "false")
+            .append_pair("max", "10000");
+        self.get_json(url, "role").await
+    }
+
     /// The groups the user is a direct member of.
     pub async fn user_groups(&self, user: Uuid) -> Result<Vec<KcGroup>> {
         let mut url = self.url(&["users", &user.to_string(), "groups"])?;
@@ -796,6 +805,18 @@ mod tests {
                 }),
             )
             .route(
+                "/kc/admin/realms/r/roles/{role}/users",
+                get(|Path(role): Path<String>| async move {
+                    if role == "connections:admin" {
+                        Ok(Json(json!([
+                            {"id": PLATFORM, "email": "mara@example.com", "firstName": "Mara", "enabled": true},
+                        ])))
+                    } else {
+                        Err(StatusCode::NOT_FOUND)
+                    }
+                }),
+            )
+            .route(
                 "/kc/admin/realms/r/groups/{id}/children",
                 get(|Path(id): Path<Uuid>| async move {
                     if id == TEAMS {
@@ -882,6 +903,19 @@ mod tests {
                 group(PLATFORM, "platform", "/teams/platform", Some(TEAMS)),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn role_holders_are_listed_by_role_name() {
+        let state = fake_keycloak(300, Arc::new(AtomicUsize::new(0))).await;
+        let kc = Keycloak::service(&state, "r".into(), "s").await.unwrap();
+        let holders = kc.role_users("connections:admin").await.unwrap();
+        let found: Vec<(Uuid, &str)> = holders.iter().map(|u| (u.id, u.email.as_str())).collect();
+        assert_eq!(found, [(PLATFORM, "mara@example.com")]);
+        assert!(matches!(
+            kc.role_users("nobody").await,
+            Err(Error::NotFound { what: "role" })
+        ));
     }
 
     #[test]

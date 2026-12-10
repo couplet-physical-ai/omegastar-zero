@@ -47,7 +47,7 @@ use utoipa::OpenApi;
 pub use apns::URL_SETTING as APNS_URL_SETTING;
 pub use bouncer::serve as serve_bouncer;
 pub use model::{Category, ChatTarget, Kind, Notification};
-pub use send::send;
+pub use send::{name_of, person_by_email, send};
 
 /// Module id, also the prefix of its permissions.
 pub const ID: &str = "notify";

@@ -74,7 +74,12 @@ fn people() -> ModuleSpec {
 
 /// A state with the Access module and a People module, attached to `db`.
 pub(crate) async fn state(config: Config, db: &TempDb) -> AppState {
-    let state = AppState::new(config, vec![spec(), people()], authenticator()).unwrap();
+    let state = AppState::new(
+        config,
+        vec![spec(), people(), omz_notify::spec()],
+        authenticator(),
+    )
+    .unwrap();
     state
         .attach_db(Db::connect(&db.url).await.unwrap())
         .await

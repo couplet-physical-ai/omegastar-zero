@@ -1,4 +1,5 @@
 use std::env;
+use std::future::ready;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use chrono::{Timelike, Utc};
 use futures_util::{Stream, StreamExt};
+use omz_core::actor::{Membership, MembershipFuture};
 use omz_core::auth::setup_authenticator;
 use omz_core::module::{self, ModuleState};
 use omz_core::{Actor, AppState, Config, Db, settings};
@@ -26,7 +28,7 @@ use uuid::Uuid;
 
 use crate::apns::tests::{p8, verify};
 use crate::model::{Kind, Notification};
-use crate::{APNS_URL_SETTING, send, spec};
+use crate::{APNS_URL_SETTING, name_of, person_by_email, send, spec};
 
 fn operation_ids(doc: &OpenApi) -> Vec<String> {
     doc.paths
@@ -744,4 +746,39 @@ async fn preferences_and_quiet_hours_keep_pushes_in_the_inbox() {
     assert_eq!(pushes_after(&seen, before + 1).await.len(), before);
     assert_eq!(fx.get(&ada, INBOX).await.1["unread_count"], 4);
     fx.drop().await;
+}
+
+#[tokio::test]
+async fn people_are_found_by_email_and_named_by_people() {
+    let Some(fx) = Fixture::new().await else {
+        return;
+    };
+    let mara = Uuid::now_v7();
+    add_person(&fx, mara, "Mara Okafor").await;
+    assert_eq!(
+        person_by_email(&fx.state, " MARA.okafor@example.com ").await,
+        Some(mara)
+    );
+    assert_eq!(person_by_email(&fx.state, "nobody@example.com").await, None);
+    assert_eq!(name_of(&fx.state, mara).await, "Mara Okafor");
+    assert_eq!(name_of(&fx.state, Uuid::now_v7()).await, "Someone");
+    sqlx::query("DROP TABLE omz.people")
+        .execute(fx.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        person_by_email(&fx.state, "mara.okafor@example.com").await,
+        None
+    );
+    assert_eq!(name_of(&fx.state, mara).await, "Someone");
+    fx.state.set_membership(directory).unwrap();
+    assert_eq!(name_of(&fx.state, mara).await, "mara@example.com");
+    fx.drop().await;
+}
+
+fn directory(_state: &AppState, _person: Uuid) -> MembershipFuture<'_> {
+    Box::pin(ready(Ok(Membership {
+        email: "mara@example.com".into(),
+        groups: Vec::new(),
+    })))
 }
