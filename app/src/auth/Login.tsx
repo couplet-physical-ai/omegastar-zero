@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 
 import { api } from "../api/client";
 import { errorText } from "../setup/screens";
-import { Logo } from "../shell/Logo";
+import { Logo, MarkBackdrop } from "../shell/Logo";
 import { Button, Field, Input } from "../ui";
 
 export interface Providers {
@@ -18,6 +18,15 @@ export interface LoginProps {
   onSwitchServer?: () => void;
   /** Where Google sign-in starts; null hides the button. */
   googleUrl: string | null;
+}
+
+/** The server this sign-in goes to, so nobody signs in to the wrong one. */
+function serverHost(): string {
+  try {
+    return new URL(api.url("/"), window.location.href).host;
+  } catch {
+    return window.location.host;
+  }
 }
 
 export function Login({ providers, onSignedIn, onSwitchServer, googleUrl }: LoginProps) {
@@ -39,12 +48,16 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl }: Logi
   };
   const google = providers.google && googleUrl;
   return (
-    <div className="login">
+    <div className="login moment">
+      <MarkBackdrop />
       <div className="login__card">
         <div className="login__brand">
-          <Logo size={28} />
+          <span className="moment__tile">
+            <Logo size={22} />
+          </span>
         </div>
         <h1 className="login__title">Sign in to Omegastar Zero</h1>
+        <p className="login__server">{serverHost()}</p>
         {google ? (
           <Button className="login__wide" icon="globe" onClick={() => window.location.assign(googleUrl)}>
             Continue with Google

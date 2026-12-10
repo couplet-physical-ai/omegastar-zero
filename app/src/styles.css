@@ -914,6 +914,47 @@ a.sidebar__space-title:hover {
   }
 }
 
+/* sign-in, setup and /install: one raised card on the quiet canvas, the product mark large and faint behind it */
+
+.moment {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.moment__mark {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: min(980px, 160vw);
+  height: min(980px, 160vw);
+  color: var(--text);
+  opacity: 0.03;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.moment__tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--shadow-2);
+  color: var(--surface);
+}
+
+.moment__tile--small {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
 /* login */
 
 .login {
@@ -921,6 +962,7 @@ a.sidebar__space-title:hover {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: var(--s-6);
 }
 
@@ -928,24 +970,38 @@ a.sidebar__space-title:hover {
   display: flex;
   flex-direction: column;
   gap: var(--s-4);
-  width: min(360px, 100%);
+  width: min(400px, 100%);
+  padding: var(--s-8);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-xl);
+  background: var(--raised);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-2);
 }
 
 .login__brand {
   display: flex;
   justify-content: center;
+  margin-bottom: var(--s-1);
 }
 
 .login__title {
   margin: 0 0 var(--s-2);
   font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-heading);
+  text-align: center;
+}
+
+.login__server {
+  margin: -14px 0 var(--s-2);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
   text-align: center;
 }
 
 .login__wide {
   width: 100%;
-  height: 36px;
 }
 
 .login__or {
@@ -975,32 +1031,43 @@ a.sidebar__space-title:hover {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: var(--s-5) var(--s-8) var(--s-10);
 }
 
 .wizard__brand {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: 10px;
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-tight);
 }
 
 .wizard__body {
   display: grid;
-  grid-template-columns: minmax(0, 560px);
+  grid-template-columns: minmax(0, 600px);
   justify-content: center;
-  gap: var(--s-10);
-  margin-top: 10vh;
+  align-items: start;
+  gap: var(--s-6);
+  margin-top: 9vh;
 }
 
 .wizard__body--split {
-  grid-template-columns: minmax(0, 560px) minmax(260px, 340px);
-  align-items: start;
+  grid-template-columns: minmax(0, 600px) minmax(280px, 340px);
 }
 
 .wizard__main {
   min-width: 0;
+  padding: var(--s-8);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-xl);
+  background: var(--raised);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-2);
+}
+
+.wizard__main > form {
+  display: block;
 }
 
 .wizard__head {
@@ -1010,22 +1077,30 @@ a.sidebar__space-title:hover {
 .wizard__step {
   margin: 0 0 var(--s-2);
   color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-kicker);
+  text-transform: uppercase;
+}
+
+.rail ~ .wizard__head .wizard__step,
+.rail ~ form .wizard__step,
+.rail ~ * .wizard__step {
+  display: none;
 }
 
 .wizard__title {
   margin: 0;
   font-size: var(--fs-2xl);
   font-weight: var(--fw-semibold);
-  letter-spacing: -0.015em;
+  letter-spacing: var(--track-heading);
 }
 
 .wizard__lead {
   margin-top: var(--s-3);
   color: var(--text-2);
   font-size: var(--fs-md);
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .wizard__lead p,
@@ -1033,7 +1108,12 @@ a.sidebar__space-title:hover {
   margin: 0;
   color: var(--text-2);
   font-size: var(--fs-md);
-  line-height: 1.55;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.wizard__lead p + p {
+  margin-top: var(--s-2);
 }
 
 .wizard__actions {
@@ -1041,10 +1121,8 @@ a.sidebar__space-title:hover {
   justify-content: flex-end;
   gap: var(--s-2);
   margin-top: var(--s-6);
-}
-
-.wizard__actions .ui-btn {
-  height: 34px;
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--hairline-soft);
 }
 
 .wizard__waiting {
@@ -1053,10 +1131,61 @@ a.sidebar__space-title:hover {
   gap: var(--s-3);
 }
 
+/* the step rail across the top of the setup card */
+
+.rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: calc(-1 * var(--s-2)) 0 var(--s-6);
+  padding: 0 0 var(--s-4);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+  list-style: none;
+  counter-reset: rail;
+}
+
+.rail__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.rail__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.rail__step--done {
+  color: var(--muted);
+}
+
+.rail__step--done .rail__mark {
+  border-color: transparent;
+  background: var(--text-2);
+  color: var(--surface);
+}
+
+.rail__step--current {
+  color: var(--text);
+}
+
+.rail__step--current .rail__mark {
+  border-color: var(--accent-mark);
+  background: radial-gradient(circle, var(--accent-mark) 0 3px, transparent 3.5px);
+}
+
 .attempts {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
+  gap: 0;
   margin: var(--s-4) 0 0;
   padding: 0;
   list-style: none;
@@ -1067,13 +1196,21 @@ a.sidebar__space-title:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
+  min-height: 34px;
+  border-top: var(--hair) solid var(--hairline-soft);
+}
+
+.attempts code {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
 .progress {
-  padding: var(--s-4);
+  padding: var(--s-5);
   border: var(--hair) solid var(--hairline);
-  border-radius: var(--r-lg);
-  background: var(--surface);
+  border-radius: var(--r-xl);
+  background: color-mix(in srgb, var(--raised), var(--bg) 35%);
+  box-shadow: inset 0 1px 0 var(--edge);
 }
 
 .progress__head {
@@ -1083,24 +1220,30 @@ a.sidebar__space-title:hover {
   margin-bottom: var(--s-3);
 }
 
+.progress__head .ui-status {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .progress__title {
   margin: 0;
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-tight);
 }
 
 .bar {
   height: 4px;
   overflow: hidden;
   border-radius: var(--r-pill);
-  background: var(--surface-3);
+  background: var(--active);
 }
 
 .bar__fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
-  transition: width 300ms var(--ease);
+  background: var(--accent-mark);
+  transition: width var(--dur-slow) var(--ease);
 }
 
 .steps {
@@ -1115,13 +1258,14 @@ a.sidebar__space-title:hover {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: var(--s-2) 0;
-  border-top: var(--hair) solid var(--hairline);
+  padding: 9px 0;
+  border-top: var(--hair) solid var(--hairline-soft);
 }
 
 .steps__item--child {
   padding: 2px 0 2px var(--s-4);
   border-top: none;
+  color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
@@ -1134,6 +1278,10 @@ a.sidebar__space-title:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--s-2);
+}
+
+.steps__line .ui-status {
+  font-variant-numeric: tabular-nums;
 }
 
 .steps__label {
@@ -1158,7 +1306,7 @@ a.sidebar__space-title:hover {
   .wizard__body,
   .wizard__body--split {
     grid-template-columns: minmax(0, 1fr);
-    margin-top: var(--s-8);
+    margin-top: var(--s-6);
   }
 
   .shell {
@@ -1277,6 +1425,22 @@ a.sidebar__space-title:hover {
   .wizard__body,
   .wizard__body--split {
     margin-top: var(--s-4);
+  }
+
+  .wizard__main,
+  .login__card {
+    padding: var(--s-5);
+  }
+
+  .rail {
+    flex-wrap: nowrap;
+    gap: 14px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .rail__step {
+    flex: none;
   }
 
   .login {

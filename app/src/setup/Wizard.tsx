@@ -2,8 +2,8 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 
 import { api, ApiError, setSetupToken } from "../api/client";
 import { desktop, type Profile } from "../host";
-import { Logo } from "../shell/Logo";
-import { Button, Field, Input, StatusDot, Textarea } from "../ui";
+import { Logo, MarkBackdrop } from "../shell/Logo";
+import { Button, Field, Icon, Input, StatusDot, Textarea } from "../ui";
 import { decodePairingCode, fingerprintFrom, serverAddress, serverUrl, setupTokenFrom } from "./pairing";
 import { ProgressPanel } from "./ProgressPanel";
 import {
@@ -18,7 +18,7 @@ import {
   SsoScreen,
   WorkingScreen,
 } from "./screens";
-import { asSetupState, screenFor, type SetupState, stalledOn } from "./state";
+import { asSetupState, type Screen, screenFor, type SetupState, stalledOn } from "./state";
 
 export type WizardHost = { kind: "web" } | { kind: "desktop"; profile: Profile | null };
 
@@ -208,6 +208,37 @@ function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBac
   );
 }
 
+const RAIL: ReadonlyArray<{ id: Screen; label: string }> = [
+  { id: "deploy", label: "Deploy" },
+  { id: "pair", label: "Pair" },
+  { id: "database", label: "Database" },
+  { id: "domain", label: "Domain" },
+  { id: "sso", label: "Sign-in" },
+  { id: "admin", label: "Admin" },
+];
+
+/** Where setup stands: the steps passed, the one on screen and the ones still ahead. */
+function StepRail({ desktopHost, at }: { desktopHost: boolean; at: number }) {
+  const steps = RAIL.filter((step) => desktopHost || step.id !== "deploy");
+  const offset = desktopHost ? 0 : 1;
+  return (
+    <ol className="rail" aria-label="Setup steps">
+      {steps.map((step, index) => {
+        const position = index + offset;
+        const state = position < at ? "done" : position === at ? "current" : "ahead";
+        return (
+          <li key={step.id} className={`rail__step rail__step--${state}`} aria-current={state === "current" ? "step" : undefined}>
+            <span className="rail__mark" aria-hidden="true">
+              {state === "done" ? <Icon name="check" size={10} /> : null}
+            </span>
+            <span>{step.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function useSetupEvents(active: boolean, onUnauthorized: () => void): SetupState | null {
   const [state, setState] = useState<SetupState | null>(null);
   useEffect(() => {
@@ -263,14 +294,24 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
     setCreated(result);
   };
   const screen = created ? "done" : paired ? (state ? screenFor(state) : "working") : start;
+  const railAt = RAIL.findIndex((step) => step.id === screen);
+  const [reached, setReached] = useState(0);
+  useEffect(() => {
+    if (railAt > reached) setReached(railAt);
+  }, [railAt, reached]);
+  const at = screen === "done" ? RAIL.length : screen === "working" ? Math.max(reached + 1, 2) : railAt;
   return (
-    <div className="wizard">
+    <div className="wizard moment">
+      <MarkBackdrop />
       <div className="wizard__brand">
-        <Logo />
+        <span className="moment__tile moment__tile--small">
+          <Logo size={14} />
+        </span>
         <span>Omegastar Zero</span>
       </div>
       <div className={paired ? "wizard__body wizard__body--split" : "wizard__body"}>
         <main className="wizard__main">
+          {screen === "connect" ? null : <StepRail desktopHost={host.kind === "desktop"} at={at} />}
           {screen === "deploy" ? <DeployScreen onNext={() => setStart("pair")} onConnect={host.kind === "desktop" ? () => setStart("connect") : undefined} /> : null}
           {screen === "connect" ? <ConnectScreen onConnected={onFinished} onBack={() => setStart("deploy")} /> : null}
           {screen === "pair" ? (

@@ -5,7 +5,7 @@ import type { Health } from "../host";
 import { ProgressPanel } from "../setup/ProgressPanel";
 import { ScreenHead } from "../setup/screens";
 import { asSetupState, type SetupState, stalledOn } from "../setup/state";
-import { Logo } from "../shell/Logo";
+import { Logo, MarkBackdrop } from "../shell/Logo";
 import { Button, CopyButton, StatusDot } from "../ui";
 import "./install.css";
 
@@ -59,9 +59,12 @@ export function InstallPage() {
   const finished = ready || Boolean(state?.done);
   const stalled = state ? stalledOn(state.steps) : null;
   return (
-    <div className="wizard">
+    <div className="wizard moment">
+      <MarkBackdrop />
       <div className="wizard__brand">
-        <Logo />
+        <span className="moment__tile moment__tile--small">
+          <Logo size={14} />
+        </span>
         <span>Omegastar Zero</span>
       </div>
       <div className="wizard__body wizard__body--split">
