@@ -4,6 +4,7 @@
 
 mod api;
 pub mod modules;
+mod rejections;
 
 use std::io;
 use std::net::SocketAddr;
@@ -13,7 +14,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
-use axum::middleware::{Next, from_fn_with_state};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, patch};
 use axum_server::Handle;
@@ -89,6 +90,7 @@ pub fn router(state: AppState) -> Router {
         None => app.fallback(api::no_route),
     };
     app.layer(from_fn_with_state(state, authenticate))
+        .layer(from_fn(rejections::json_rejections))
         .layer(TraceLayer::new_for_http())
 }
 

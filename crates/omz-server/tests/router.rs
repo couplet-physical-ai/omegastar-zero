@@ -7,10 +7,10 @@ mod tests {
     use std::path::PathBuf;
     use utoipa::openapi::OpenApi;
 
-    use axum::Router;
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderMap, Method, Request, StatusCode, header};
-    use axum::routing::get;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
     use omz_core::auth::{AuthFuture, setup_authenticator};
     use omz_core::config::Secret;
     use omz_core::module::{ModuleSpec, ModuleState};
@@ -21,9 +21,35 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
+    #[derive(serde::Deserialize)]
+    struct Named {
+        #[expect(
+            dead_code,
+            reason = "only parsed, to make axum reject bodies without it"
+        )]
+        name: String,
+    }
+
     fn routes(state: AppState) -> Router {
         Router::new()
             .route("/api/v1/test/ping", get(|| async { "pong" }))
+            .route(
+                "/api/v1/test/named",
+                post(|Json(_named): Json<Named>| async { "ok" }),
+            )
+            .route(
+                "/api/v1/test/plain",
+                get(|| async {
+                    (
+                        StatusCode::NOT_FOUND,
+                        "Failed to deserialize the JSON body, says upstream",
+                    )
+                }),
+            )
+            .route(
+                "/api/v1/test/upstream",
+                get(|| async { (StatusCode::BAD_REQUEST, "upstream says no") }),
+            )
             .route(
                 "/api/v1/test/whoami",
                 get(|actor: Actor| async move { actor.kind() }),
@@ -166,6 +192,89 @@ mod tests {
         );
         let body = ready_health(Config::default()).await;
         assert_eq!(body["mode"], json!("ready"));
+    }
+
+    async fn send(
+        app: Router,
+        uri: &str,
+        kind: Option<&str>,
+        body: &str,
+    ) -> (StatusCode, String, String) {
+        let mut request = Request::builder().method(Method::POST).uri(uri);
+        if let Some(kind) = kind {
+            request = request.header(header::CONTENT_TYPE, kind);
+        }
+        let response = app
+            .oneshot(request.body(Body::from(body.to_owned())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let kind = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|v| v.to_str().unwrap().to_owned())
+            .unwrap_or_default();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, kind, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn bad_request_bodies_answer_the_json_error_shape() {
+        let json = Some("application/json");
+        let (status, kind, body) =
+            send(app(Config::default()), "/api/v1/test/named", json, "{}").await;
+        assert_eq!(
+            (status, kind.as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, "application/json")
+        );
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"]["code"], json!("invalid_body"));
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("missing field `name`"),
+            "{body}"
+        );
+        assert_eq!(
+            body["error"]["hint"],
+            json!("Check the request against the API reference.")
+        );
+        let (status, _, body) =
+            send(app(Config::default()), "/api/v1/test/named", json, "{nope").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
+            json!("bad_request")
+        );
+        let (status, _, body) =
+            send(app(Config::default()), "/api/v1/test/named", None, "{}").await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
+            json!("unsupported_media_type")
+        );
+    }
+
+    #[tokio::test]
+    async fn other_plain_text_answers_pass_unchanged() {
+        for uri in ["/api/v1/test/upstream", "/api/v1/test/ping"] {
+            let (status, body) = call(app(Config::default()), Method::GET, uri, None).await;
+            let text = String::from_utf8(body).unwrap();
+            assert!(
+                text == "upstream says no" || text == "pong",
+                "{uri}: {status} {text}"
+            );
+        }
+        let (status, body) = call(
+            app(Config::default()),
+            Method::GET,
+            "/api/v1/test/plain",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(String::from_utf8(body).unwrap().starts_with("{\"error\""));
     }
 
     #[tokio::test]
