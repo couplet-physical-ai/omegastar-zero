@@ -168,12 +168,8 @@ async fn load(state: &AppState) -> Result<Signer> {
     let kept: StoredKey = settings::get(pool, KEY_SETTING)
         .await?
         .ok_or_else(|| key_error("the key was not stored"))?;
-    if kept.kid == signer.kid {
-        Ok(signer)
-    } else {
-        let sealed = STANDARD.decode(kept.sealed).map_err(key_error)?;
-        Signer::from_pkcs8(&decrypt(state, &sealed).await?)
-    }
+    let sealed = STANDARD.decode(kept.sealed).map_err(key_error)?;
+    Signer::from_pkcs8(&decrypt(state, &sealed).await?)
 }
 
 fn key_error(source: impl Debug) -> Error {

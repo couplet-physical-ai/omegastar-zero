@@ -41,6 +41,7 @@ use crate::database::{Access, provision, purge, role_name, server_url, service_u
 use crate::install::{self, InstallBody, Purge, pick_port};
 use crate::manifest::{Manifest, Ui};
 use crate::store::{self, Source, Status};
+use crate::token::signer;
 use crate::{AgentCall, events, runtime};
 
 struct TempDb {
@@ -1599,4 +1600,39 @@ async fn the_background_work_delivers_events_by_itself() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0]["type"], "person.deactivated");
     h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn the_store_keeps_ports_and_the_module_s_identity() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    assert_eq!(store::ports(pool).await.unwrap(), Vec::<u16>::new());
+    for (id, port) in [("zzone", 17_501), ("zztwo", 17_502)] {
+        store::save(pool, &manifest(id, &json!({})), &Source::Inline, port, None)
+            .await
+            .unwrap();
+    }
+    let mut ports = store::ports(pool).await.unwrap();
+    ports.sort_unstable();
+    assert_eq!(ports, [17_501, 17_502]);
+    let (user, key) = (Uuid::now_v7(), Uuid::now_v7());
+    store::set_identity(pool, "zzone", user, key).await.unwrap();
+    let row = store::get(pool, "zzone").await.unwrap();
+    assert_eq!((row.service_user, row.token_key), (Some(user), Some(key)));
+    assert_eq!(store::get(pool, "zztwo").await.unwrap().service_user, None);
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn one_signing_key_per_database_whoever_makes_it_first() {
+    let (Some(one), Some(two)) = (harness().await, harness().await) else {
+        return;
+    };
+    let first = signer(&one.state).await.unwrap().jwks();
+    let other = signer(&two.state).await.unwrap().jwks();
+    assert_ne!(first, other);
+    let (status, _, served) = call(&one.app, "GET", "/.well-known/jwks.json", None, None).await;
+    assert_eq!((status, served), (StatusCode::OK, first));
+    one.temp.drop().await;
+    two.temp.drop().await;
 }
