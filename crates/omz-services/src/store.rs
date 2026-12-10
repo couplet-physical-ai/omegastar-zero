@@ -306,3 +306,22 @@ pub(crate) async fn purge_secrets(conn: impl PgExecutor<'_>, module: &str) -> Re
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Status;
+
+    #[test]
+    fn statuses_read_back_as_written() {
+        for status in [
+            Status::Installing,
+            Status::Running,
+            Status::Unhealthy,
+            Status::Stopped,
+            Status::Failed,
+        ] {
+            assert_eq!(Status::parse(status.as_str()), status);
+        }
+        assert_eq!(Status::parse("unknown"), Status::Failed);
+    }
+}

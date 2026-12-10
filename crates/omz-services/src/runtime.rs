@@ -465,7 +465,27 @@ pub(crate) async fn healthy(state: &AppState, url: &str) -> Result<(), String> {
 mod tests {
     use std::path::Path;
 
-    use super::{env_text, run_args, unit_text};
+    use super::{env_path, env_text, run_args, tail, unit, unit_text};
+
+    #[test]
+    fn each_module_has_its_unit_and_env_file() {
+        assert_eq!(unit("hello"), "omz-svc-hello.service");
+        assert_eq!(
+            env_path(Path::new("/var/lib/omz"), "hello"),
+            Path::new("/var/lib/omz/services/hello/env")
+        );
+    }
+
+    #[test]
+    fn errors_keep_the_last_ten_lines_of_output() {
+        let output = (1..=12)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let kept = tail(output.as_bytes());
+        assert!(kept.starts_with("line 3"), "{kept}");
+        assert!(kept.ends_with("line 12"), "{kept}");
+    }
 
     #[test]
     fn env_files_hold_one_variable_per_line_and_skip_line_breaks() {

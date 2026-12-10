@@ -750,6 +750,19 @@ async fn health_checks_follow_the_service() {
         .await
         .unwrap_err();
     assert_eq!(error.body().error.code, "service_unhealthy");
+    let missing = format!("http://127.0.0.1:{port}/missing");
+    let answer = runtime::healthy(&h.state, &missing).await.unwrap_err();
+    assert!(answer.starts_with("HTTP 404"), "{answer}");
+    let late = pick_port(None, &[port, closed]).unwrap();
+    tokio::spawn(async move {
+        sleep(Duration::from_millis(1200)).await;
+        let listener = TcpListener::bind(("127.0.0.1", late)).await.unwrap();
+        let app = Router::new().route("/healthz", get(|| async { "ok" }));
+        serve(listener, app).await.unwrap();
+    });
+    runtime::wait_healthy(&h.state, late, "/healthz", Duration::from_secs(10))
+        .await
+        .unwrap();
     h.temp.drop().await;
 }
 

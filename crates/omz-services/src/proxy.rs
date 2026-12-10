@@ -366,10 +366,36 @@ async fn splice(downstream: OnUpgrade, upstream: OnUpgrade) -> Result<(), Tunnel
 mod tests {
     use std::net::SocketAddr;
 
-    use axum::http::{HeaderMap, HeaderName};
+    use std::io;
+
+    use axum::http::{HeaderMap, HeaderName, Request, StatusCode};
+    use axum::response::IntoResponse;
     use serde_json::json;
 
-    use super::{module_permissions, service_headers};
+    use super::{ProxyError, module_permissions, service_headers};
+
+    #[test]
+    fn proxy_failures_answer_with_the_side_that_failed() {
+        let down = ProxyError::Connect {
+            port: 17500,
+            source: io::Error::other("refused"),
+        };
+        assert_eq!(down.into_response().status(), StatusCode::BAD_GATEWAY);
+        let bad = Request::builder()
+            .method("NOT A METHOD")
+            .body(())
+            .unwrap_err();
+        let bad = ProxyError::Request(bad);
+        assert_eq!(bad.into_response().status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn every_x_omz_and_x_forwarded_header_from_outside_is_dropped() {
+        let headers = incoming(&[("x-omz-module", "forged"), ("x-forwarded-port", "1")]);
+        let out = service_headers(&headers, 17500, None, None).unwrap();
+        assert!(out.get("x-omz-module").is_none());
+        assert!(out.get("x-forwarded-port").is_none());
+    }
     use crate::manifest::Manifest;
 
     fn manifest() -> Manifest {
