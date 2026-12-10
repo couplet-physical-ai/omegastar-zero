@@ -10,10 +10,11 @@ The documentation lives in [`docs/`](docs/index.md): install, modules, agents, b
 
 You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk, and a PostgreSQL 14+ database the VM can reach. Open port 7443 on the VM.
 
-1. On the VM, as root, run the installer:
+1. On the VM, install Node.js for `npx` and run the installer as root:
 
    ```sh
-   npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
+   sudo apt-get install -y nodejs npm
+   sudo npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
    ```
 
    It installs podman, the `omzero` binary, `/etc/omegastar-zero/server.toml` and the `omegastar-zero.service` unit, then starts the daemon in setup mode. The terminal shows each step, a pairing code and a browser link of the form `https://<vm-address>:7443/install#t=…`.
