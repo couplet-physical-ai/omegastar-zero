@@ -5,6 +5,7 @@ mod bridge;
 mod client;
 mod dynamic;
 mod install;
+mod modules_cmd;
 mod pair;
 mod render;
 mod setup_cmd;
@@ -94,6 +95,11 @@ enum Command {
     Setup {
         #[command(subcommand)]
         command: setup_cmd::SetupCommand,
+    },
+    /// Install, list, update, switch and remove service modules
+    Modules {
+        #[command(subcommand)]
+        command: modules_cmd::ModulesCommand,
     },
     /// Send one request to the API, e.g. `omzero api GET /api/modules`
     Api {
@@ -209,6 +215,7 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("{text}");
             }
         }
+        Command::Modules { command } => modules_cmd::run(command, output).await?,
         Command::Dynamic(args) => dynamic::run(&args, output).await?,
     }
     Ok(())

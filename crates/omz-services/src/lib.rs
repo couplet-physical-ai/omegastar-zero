@@ -23,7 +23,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
 use axum::Router;
-use axum::routing::{any, get};
+use axum::routing::{any, get, put};
 use omz_core::{AppState, ModuleSpec, ModuleState, Result};
 use serde::Serialize;
 use sqlx::migrate::Migrator;
@@ -60,6 +60,7 @@ pub struct AgentCall;
         http::update,
         http::set_enabled,
         http::remove,
+        http::secret_set,
         http::logs,
     ),
     tags((name = "services", description = "Service modules: install, update, switch and remove modules that run next to the server"))
@@ -88,6 +89,10 @@ fn routes(state: AppState) -> Router {
                 .delete(http::remove),
         )
         .route("/api/v1/services/{id}/logs", get(http::logs))
+        .route(
+            "/api/v1/services/{id}/secrets/{name}",
+            put(http::secret_set),
+        )
         .route(JWKS_PATH, get(http::jwks))
         .route("/modules/{id}/ui/{*rest}", any(proxy::ui))
         .with_state(state)

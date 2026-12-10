@@ -1,0 +1,43 @@
+// The service SDK of Omegastar Zero: who is calling, what they may do, and the module's own client.
+export {
+  ACTOR_HEADER,
+  type Actor,
+  type ActorClaims,
+  type ActorType,
+  type HeaderSource,
+  ISSUER,
+  type JsonWebKeySet,
+  type VerifyOptions,
+  actorHeader,
+  actorOf,
+  clearJwksCache,
+  configure,
+  errorBody,
+  hasPermission,
+  refusal,
+  verifyActor,
+  verifyToken,
+} from "./actor";
+export {
+  type ChatMessage,
+  type ClientOptions,
+  type Notification,
+  OmzClient,
+  OmzError,
+  type Page,
+  type PeopleQuery,
+  type Person,
+  type ProxyCall,
+  type Query,
+  omz,
+  withQuery,
+} from "./client";
+export {
+  type ExpressRequestLike,
+  type ExpressResponseLike,
+  type GuardOptions,
+  type HonoContextLike,
+  type OmzVariables,
+  omzExpress,
+  omzHono,
+} from "./middleware";

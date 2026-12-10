@@ -1,0 +1,23 @@
+{
+  "name": "omz-hello-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A service module example: Bun, Hono, its own table, two operations, a plugin page and a notification.",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build:ui": "(cd ../../packages/sdk && bun install --frozen-lockfile && bun run build) && cd ui && bun install --frozen-lockfile && bun run build",
+    "build": "bun run build:ui && bun scripts/build.ts",
+    "image": "bun run build && podman build -t localhost/omz-hello-service:0.1.0 -f Containerfile ."
+  },
+  "dependencies": {
+    "@omegastar-zero/service-sdk": "file:../../packages/service-sdk",
+    "hono": "^4.11.4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,7 @@
+# The image the manifest names: the single executable from `bun run build`, and the manifest at /omz-module.json
+# so `omzero modules install <image>` can read it.
+FROM docker.io/library/debian:bookworm-slim
+COPY dist/hello-service /usr/local/bin/hello-service
+COPY omz-module.json /omz-module.json
+USER 65534:65534
+ENTRYPOINT ["/usr/local/bin/hello-service"]

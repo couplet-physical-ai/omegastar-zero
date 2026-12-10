@@ -1179,6 +1179,75 @@ async fn operations_refuse_bad_bodies_and_switch_and_remove_modules() {
 }
 
 #[tokio::test]
+async fn declared_secrets_can_be_replaced() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest("hello", &json!({"secrets": ["SIGNING_KEY"]}));
+    store::save(pool, &manifest, &Source::Inline, 17990, None)
+        .await
+        .unwrap();
+    store::set_status(pool, "hello", Status::Failed, "")
+        .await
+        .unwrap();
+    let admin = Some("Bearer user:admin");
+    let uri = "/api/v1/services/hello/secrets/SIGNING_KEY";
+    let (status, _, _) = call(
+        &h.app,
+        "PUT",
+        uri,
+        Some("Bearer user:services:read"),
+        Some(json!({"value": "x"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, view) =
+        call(&h.app, "PUT", uri, admin, Some(json!({"value": "old-key"}))).await;
+    assert_eq!((status, &view["id"]), (StatusCode::OK, &json!("hello")));
+    assert_eq!(
+        store::secret(&h.state, "hello", "SIGNING_KEY")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("old-key")
+    );
+    for (uri, body, code) in [
+        (
+            "/api/v1/services/hello/secrets/OTHER",
+            json!({"value": "x"}),
+            "unknown_secret",
+        ),
+        (uri, json!({"value": ""}), "invalid_secret"),
+        (uri, json!({"value": "a\nb"}), "invalid_secret"),
+    ] {
+        let (status, _, body) = call(&h.app, "PUT", uri, admin, Some(body)).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some(code))
+        );
+    }
+    store::set_status(pool, "hello", Status::Running, "")
+        .await
+        .unwrap();
+    let error = install::set_secret(&h.state, "hello", "SIGNING_KEY", "new-key")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        store::get(pool, "hello").await.unwrap().status(),
+        Status::Failed,
+        "{error}"
+    );
+    assert_eq!(
+        store::secret(&h.state, "hello", "SIGNING_KEY")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("new-key"),
+        "the value is kept even when the restart fails"
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
 async fn the_module_list_and_catalog_show_installed_services() {
     let Some(h) = harness().await else { return };
     running(&h.state, &manifest("zzlisted", &json!({})), 17999).await;

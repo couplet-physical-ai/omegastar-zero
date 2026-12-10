@@ -1,12 +1,13 @@
 # Build a module
 
-There are three ways to add to Omegastar Zero. Pick the lightest one that does the job.
+There are four ways to add to Omegastar Zero. Pick the lightest one that does the job.
 
 | Way | You write | Runs | Good for |
 |-----|-----------|------|----------|
 | [Config API](config-api.md) | A JSON spec, no code | In the server, as a generated table and REST API | Records with typed fields, rules and status flows: assets, requests, inventory, contacts. |
 | [Frontend plugin](plugin.md) | React and TypeScript | In the app, loaded at runtime | A custom screen over config APIs and the built-in modules: boards, dashboards, wizards. |
 | [Rust module](rust.md) | A Rust crate and an app page | In the server, compiled in | Logic the generated API cannot express: calls to other systems, background work, custom storage. |
+| [Service module](service.md) | A program in any language, with a manifest | Next to the server, as a container or a binary it supervises | An app you already have, or one with its own stack: it keeps its code and tables and takes sign-in, people, permissions, MCP, the CLI and notifications from the server. |
 
 They combine well. A common shape is a config API for the data and a plugin for the screen; the [Tasks board example](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/examples/tasks-board) is exactly that.
 
@@ -15,7 +16,8 @@ They combine well. A common shape is a config API for the data and a plugin for 
 Whatever you build appears in `/api/openapi.json`:
 
 - a config API adds `x.<slug>.list`, `.get`, `.create`, `.update`, `.delete`, `.query` and `.batch`;
-- a Rust module adds the operations it describes with `#[utoipa::path]`.
+- a Rust module adds the operations it describes with `#[utoipa::path]`;
+- a service module adds the `<id>.*` operations of its own OpenAPI document.
 
 The MCP server makes each operation a tool and the CLI makes each one a command, with no client release. An operation with a clear `operation_id`, a one-line `summary` and typed request and response schemas is one an agent can use correctly on the first try.
 

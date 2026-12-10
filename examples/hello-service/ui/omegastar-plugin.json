@@ -1,0 +1,13 @@
+{
+  "version": "0.1.0",
+  "remote": { "name": "omz_hello_service", "entry": "remoteEntry.js" },
+  "requires": ["hello:read"],
+  "exposes": {
+    "./Greetings": { "kind": "page" }
+  },
+  "contributes": {
+    "spaces": [{ "id": "hello", "name": "Hello", "home": "greetings" }],
+    "pages": [{ "id": "greetings", "title": "Greetings", "component": "./Greetings" }],
+    "nav": [{ "space": "hello", "page": "greetings", "label": "Greetings" }]
+  }
+}

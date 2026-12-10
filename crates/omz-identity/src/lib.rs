@@ -29,7 +29,7 @@ pub use bootstrap::{GoogleSso, PUBLIC_URL_SETTING, bootstrap, configure_google, 
 pub use modules::{
     DEFAULT_ROLES, ModuleAccess, announce, register_module, unregister_module, withdraw,
 };
-pub use store::{KeyView, NewKey, create_api_key, create_session};
+pub use store::{KeyView, NewKey, create_api_key, create_session, revoke_keys};
 pub use token::{SESSION_COOKIE, session_cookie};
 
 /// Migrations of this crate, versions 3000 to 3999.

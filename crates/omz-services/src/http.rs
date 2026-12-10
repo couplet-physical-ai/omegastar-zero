@@ -222,6 +222,32 @@ pub(crate) async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A new value for a declared secret.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub(crate) struct SecretValue {
+    value: String,
+}
+
+#[utoipa::path(put, path = "/api/v1/services/{id}/secrets/{name}", tag = "services",
+    operation_id = "services.secret_set",
+    summary = "Set one of a service module's declared secrets and restart it with the value (admin)",
+    params(("id" = String, Path, description = "Module id"), ("name" = String, Path, description = "Secret name")),
+    request_body = SecretValue, responses((status = 200, body = ServiceView)))]
+pub(crate) async fn secret_set(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, name)): Path<(String, String)>,
+    bytes: Bytes,
+) -> Result<Json<ServiceView>> {
+    actor.require(ADMIN)?;
+    let wanted: SecretValue = body(&bytes)?;
+    Ok(Json(
+        install::set_secret(&state, &id, &name, &wanted.value)
+            .await?
+            .into(),
+    ))
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct LogQuery {
     lines: Option<u32>,

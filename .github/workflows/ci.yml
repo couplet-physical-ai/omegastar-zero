@@ -73,6 +73,21 @@ jobs:
       - run: bun run test
       - run: bun run build
 
+  service-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: packages/service-sdk
+        working-directory: packages/service-sdk
+        run: bun install --frozen-lockfile && bun run typecheck && bun test && bun run build
+      - name: examples/hello-service
+        working-directory: examples/hello-service
+        run: bun install --frozen-lockfile && bun run typecheck && bun test && bun run build
+
   scrub:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

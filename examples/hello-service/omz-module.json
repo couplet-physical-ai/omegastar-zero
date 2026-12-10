@@ -1,0 +1,19 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "0.1.0",
+  "description": "Send a greeting to a colleague; they get a notification. A service module example.",
+  "runtime": {
+    "image": "localhost/omz-hello-service:0.1.0",
+    "port": 3000,
+    "health": "/healthz"
+  },
+  "api": { "prefix": "/api/v1/hello", "openapi": "/openapi.json" },
+  "public_paths": ["/api/v1/hello/ping"],
+  "ui": { "plugin": "/ui/remoteEntry.js" },
+  "permissions": { "hello:greet": "Send greetings to people" },
+  "roles": { "member": ["hello:read"] },
+  "database": true,
+  "secrets": ["HELLO_SIGNING_KEY"],
+  "events": { "webhook": "/omz/events", "types": ["person.created", "person.deactivated"] }
+}

@@ -127,6 +127,17 @@ pub(crate) async fn delete_key(pool: &PgPool, id: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Revokes every API key of `owner`, as when a service module goes away, and returns how many there were.
+pub async fn revoke_keys(state: &AppState, owner: Uuid) -> Result<u64> {
+    Ok(
+        sqlx::query("DELETE FROM omz.access_api_keys WHERE owner = $1")
+            .bind(owner)
+            .execute(state.db()?.pool())
+            .await?
+            .rows_affected(),
+    )
+}
+
 /// Remembers the PKCE verifier of a browser sign-in for ten minutes.
 pub(crate) async fn save_login_state(
     pool: &PgPool,

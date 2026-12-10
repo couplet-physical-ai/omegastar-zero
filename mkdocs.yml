@@ -61,6 +61,7 @@ nav:
       - Config API (no code): build/config-api.md
       - Frontend plugin: build/plugin.md
       - Plugin SDK: build/sdk.md
+      - Service module (any language): build/service.md
   - API reference:
       - Conventions: api/index.md
       - Operations: api/operations.md

@@ -8,7 +8,9 @@ use uuid::Uuid;
 use crate::bootstrap::GOOGLE_SETTING;
 use crate::kc::Enabled;
 use crate::testing::{TempDb, app, call, remember, state};
-use crate::{PUBLIC_URL_SETTING, authenticator, create_api_key, create_session, set_public_url};
+use crate::{
+    PUBLIC_URL_SETTING, authenticator, create_api_key, create_session, revoke_keys, set_public_url,
+};
 
 fn header(name: HeaderName, value: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -269,6 +271,41 @@ async fn api_keys_use_scopes_their_owner_still_holds() {
         authenticator()(&state, &header(AUTHORIZATION, &bearer)).await,
         Err(Error::Unauthorized)
     ));
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn revoking_an_owner_s_keys_stops_them_all() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    let (owner, other) = (Uuid::now_v7(), Uuid::now_v7());
+    remember(owner, &["member"], Enabled::Yes);
+    remember(other, &["member"], Enabled::Yes);
+    let scopes = ["member".to_owned()];
+    let first = create_api_key(&state, owner, "a", &scopes).await.unwrap();
+    let second = create_api_key(&state, owner, "b", &scopes).await.unwrap();
+    let kept = create_api_key(&state, other, "c", &scopes).await.unwrap();
+    assert_eq!(revoke_keys(&state, owner).await.unwrap(), 2);
+    assert_eq!(revoke_keys(&state, owner).await.unwrap(), 0);
+    for (token, status) in [
+        (&first.token, StatusCode::UNAUTHORIZED),
+        (&second.token, StatusCode::UNAUTHORIZED),
+        (&kept.token, StatusCode::OK),
+    ] {
+        let bearer = format!("Bearer {token}");
+        let (got, _, _) = call(
+            &app,
+            Method::GET,
+            "/api/me",
+            &[("authorization", &bearer)],
+            None,
+        )
+        .await;
+        assert_eq!(got, status);
+    }
     db.drop().await;
 }
 

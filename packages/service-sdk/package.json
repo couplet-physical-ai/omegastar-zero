@@ -1,0 +1,49 @@
+{
+  "name": "@omegastar-zero/service-sdk",
+  "version": "0.1.0",
+  "description": "Build an Omegastar Zero service module in TypeScript: verify the signed caller, check permissions, call the server as the module, and test it all locally.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/couplet-physical-ai/omegastar-zero.git",
+    "directory": "packages/service-sdk"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "bun": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test",
+    "prepack": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/express": "^5.0.6",
+    "express": "^5.2.1",
+    "hono": "^4.11.4",
+    "typescript": "^7.0.2"
+  }
+}

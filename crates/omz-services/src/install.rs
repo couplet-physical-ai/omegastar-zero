@@ -9,7 +9,8 @@ use std::time::Duration;
 use omz_core::{AppState, Error, ModuleState, PersonRef, Result, settings};
 use omz_identity::kc::{Enabled, KcUser, Keycloak, NewUser, PasswordKind};
 use omz_identity::{
-    ModuleAccess, PUBLIC_URL_SETTING, create_api_key, register_module, unregister_module,
+    ModuleAccess, PUBLIC_URL_SETTING, create_api_key, register_module, revoke_keys,
+    unregister_module,
 };
 use omz_platform::{
     Audience, HostedPlugin, Manifest as PluginManifest, register_hosted, remove_hosted,
@@ -59,9 +60,9 @@ pub enum Purge {
     Data,
 }
 
-/// The plugin id of a module's UI: `service.<id>`.
+/// The plugin id of a module's UI: `service.<id>`, with `-` for `_` since plugin ids have no `_`.
 pub(crate) fn plugin_id(id: &str) -> String {
-    format!("service.{id}")
+    format!("service.{}", id.replace('_', "-"))
 }
 
 fn bad(code: &'static str, message: String) -> Error {
@@ -448,6 +449,30 @@ pub(crate) async fn register_ui(state: &AppState, row: &Row) -> Result<Option<St
     Ok(None)
 }
 
+/// Stores a new value for the declared secret `name` and redeploys a running module so it starts with it.
+/// A stopped or failed module gets the value at its next start or update.
+pub(crate) async fn set_secret(state: &AppState, id: &str, name: &str, value: &str) -> Result<Row> {
+    let pool = state.db()?.pool();
+    let row = store::get(pool, id).await?;
+    if !row.manifest.secrets.iter().any(|s| s == name) {
+        return Err(bad(
+            "unknown_secret",
+            format!("{id} declares no secret {name}; its manifest lists the secrets"),
+        ));
+    }
+    if value.is_empty() || value.contains(['\n', '\r']) {
+        return Err(bad(
+            "invalid_secret",
+            "a secret is one line of text, not empty".into(),
+        ));
+    }
+    store::put_secret(state, id, name, value).await?;
+    if row.enabled && matches!(row.status(), Status::Running | Status::Unhealthy) {
+        bring_up(state, &row.manifest, Fetch::IfMissing).await?;
+    }
+    store::get(pool, id).await
+}
+
 /// Turns a module on or off: its routes, operations, UI and process.
 /// A module whose install failed has no process yet, so only its switch changes until an update deploys it.
 pub(crate) async fn set_enabled(state: &AppState, id: &str, wanted: ModuleState) -> Result<Row> {
@@ -514,10 +539,12 @@ async fn purge_data(state: &AppState, row: &Row) -> Result<()> {
     store::purge_secrets(state.db()?.pool(), &row.id).await
 }
 
-/// Switches the module's account off, or with [`Purge::Data`] deletes it and its chat account.
+/// Revokes the module's token and switches its account off, or with [`Purge::Data`] deletes the account
+/// and its chat account.
 #[cfg_attr(test, mutants::skip)]
 async fn retire_user(state: &AppState, row: &Row, user: Uuid, purge: Purge) {
     let result = async {
+        revoke_keys(state, user).await?;
         let kc = Keycloak::new(state).await?;
         if purge == Purge::Data {
             let person = PersonRef {
@@ -563,4 +590,31 @@ pub(crate) async fn check_all(state: &AppState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{plugin_id, token_scopes};
+
+    #[test]
+    fn plugin_ids_fit_the_platform_s_pattern() {
+        assert_eq!(plugin_id("hello"), "service.hello");
+        assert_eq!(plugin_id("open_procure"), "service.open-procure");
+    }
+
+    #[test]
+    fn module_tokens_hold_their_module_and_the_shared_services() {
+        assert_eq!(
+            token_scopes("hello"),
+            [
+                "hello:admin",
+                "hello:write",
+                "hello:read",
+                "people:read",
+                "notify:send",
+                "chat:read",
+                "chat:write"
+            ]
+        );
+    }
 }

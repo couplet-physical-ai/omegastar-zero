@@ -36,10 +36,23 @@ The script reads the server's pairing code over `ssh` with `sudo omzero pair`, u
 | `OMZ_E2E_ADMIN_NAME` | First admin's name | `Ada Example` |
 | `OMZ_E2E_UPSTREAM` | Public HTTP echo service for the Connections checks | `https://httpbin.org` |
 | `OMZ_E2E_PLUGIN` | A built plugin bundle (`.tar.gz`) to register, such as `examples/tasks-board` | none, plugin checks skipped |
+| `OMZ_E2E_SERVICE` | A service module manifest to install and check, `examples/hello-service/omz-module.json`, whose image or binary the server has (see below) | none, service checks skipped |
+| `OMZ_E2E_KEEP_SERVICE` | Leave the service module installed at the end | removed with its data |
 | `OMZ_E2E_PORT` | HTTPS port | `7443` |
 | `OMZ_E2E_STATE` | Where the run keeps its profiles and passwords | `tests/e2e/.state` |
 
 The run keeps its `omzero` profiles in the state directory, so it never changes your own. Every run makes its own people, roles and records with a run number in their names, so you can run it again against the same server.
+
+## Service modules
+
+With `OMZ_E2E_SERVICE` the run also installs the [Hello service](../../examples/hello-service/README.md) with `omzero modules install`. It checks the service's operations over the API, the CLI and MCP, and the caller the service sees in each case (`user`, `api_key`, `agent`). A member who lacks `hello:greet` must get 403, and the person greeted must get a notification. Then it checks events, switching the module off and on, an update, and that its data stays after a remove and goes with `--purge`. Build its image on the server first:
+
+```sh
+cd examples/hello-service && bun install && bun run build
+scp dist/hello-service Containerfile omz-module.json ubuntu@203.0.113.10:hello/
+ssh ubuntu@203.0.113.10 'cd hello && mkdir -p dist && mv hello-service dist/ && sudo podman build -t localhost/omz-hello-service:0.1.0 -f Containerfile .'
+OMZ_E2E_SERVICE=examples/hello-service/omz-module.json tests/e2e/run.sh 203.0.113.10 'postgres://…'
+```
 
 ## Run the UI suite
 

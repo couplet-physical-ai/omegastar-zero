@@ -466,5 +466,10 @@ stdio=$( (
 ) | OMZ_PROFILE=e2e-admin timeout 30 "$OMZERO" mcp 2>/dev/null | grep '"id":2' | head -n 1)
 expect "omzero mcp speaks MCP over stdio" '.result.tools | length > 10' "$stdio"
 
+if [[ -n "${OMZ_E2E_SERVICE:-}" ]]; then
+  # shellcheck source=tests/e2e/services.sh
+  source "$HERE/services.sh"
+fi
+
 summary
 [[ "$FAILURES" -eq 0 ]]

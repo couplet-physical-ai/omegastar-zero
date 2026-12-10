@@ -188,6 +188,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `services.list` | GET | `/api/v1/services` | List installed service modules with their status |
 | `services.logs` | GET | `/api/v1/services/{id}/logs` | Read the last lines a service module wrote (admin) |
 | `services.remove` | DELETE | `/api/v1/services/{id}` | Remove a service module; with purge=true also drop its schema, database role and secrets (admin) |
+| `services.secret_set` | PUT | `/api/v1/services/{id}/secrets/{name}` | Set one of a service module's declared secrets and restart it with the value (admin) |
 | `services.set_enabled` | PATCH | `/api/v1/services/{id}` | Turn a service module on or off, as Settings, Modules does (admin) |
 | `services.update` | PUT | `/api/v1/services/{id}` | Update a service module: a new manifest, or its source read again, then a redeploy (admin) |
 
