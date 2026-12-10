@@ -548,3 +548,29 @@ test("builder: a config API with fields, records, and a no-code page in the side
   await shot(page, "builder-page");
   await context.close();
 });
+
+test("service module: its page in the app, a greeting, and Settings → Modules", async ({ browser }) => {
+  const { context, page } = await signIn(browser, ADMIN);
+  const modules = (await (await page.request.get("/api/modules")).json()) as { items: Array<{ id: string; kind?: string }> };
+  test.skip(!modules.items.some((m) => m.id === "hello" && m.kind === "service"), "the Hello service module is not installed");
+  await page.getByRole("link", { name: "Greetings" }).click();
+  await expect(page.getByRole("heading", { name: "Greetings" })).toBeVisible();
+  await expect(page.getByText(/The Hello service sees you as .* \(user\)/)).toBeVisible();
+  const message = `Thanks for the review, run ${RUN}`;
+  await page.getByLabel("Who to greet").selectOption({ index: 1 });
+  await page.getByLabel("Message").fill(message);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText(message)).toBeVisible();
+  await shot(page, "service-greetings");
+
+  await page.goto("/settings/modules");
+  const row = page.getByRole("listitem").filter({ hasText: "Hello" });
+  await expect(row.getByText("Service module")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install a service module" })).toBeVisible();
+  await shot(page, "service-settings-modules");
+  await page.getByRole("button", { name: "Install a service module" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Manifest URL or image")).toBeVisible();
+  await shot(page, "service-install-dialog");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await context.close();
+});

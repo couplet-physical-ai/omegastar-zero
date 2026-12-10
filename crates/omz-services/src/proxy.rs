@@ -450,14 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn an_upgrade_header_without_connection_upgrade_is_dropped() {
+        let headers = incoming(&[("upgrade", "h2c"), ("connection", "keep-alive")]);
+        let out = service_headers(&headers, 17500, None, None).unwrap();
+        assert!(out.get("upgrade").is_none());
+        assert!(out.get("connection").is_none());
+        let headers = incoming(&[("connection", "upgrade")]);
+        let out = service_headers(&headers, 17500, None, None).unwrap();
+        assert!(out.get("connection").is_none());
+    }
+
+    #[test]
     fn anonymous_calls_carry_no_actor_and_keep_their_request_id() {
         let headers = incoming(&[
             ("cookie", "omz_session=abc"),
             ("x-request-id", "req-1"),
             ("upgrade", "websocket"),
             ("connection", "Upgrade"),
+            ("te", "trailers"),
         ]);
         let out = service_headers(&headers, 17500, None, None).unwrap();
+        assert!(out.get("te").is_none());
         assert!(out.get("x-omz-actor").is_none());
         assert!(out.get("cookie").is_none());
         assert!(out.get("x-forwarded-for").is_none());

@@ -540,6 +540,24 @@ async fn switched_off_modules_and_hosts_answer_not_found() {
     store::set_enabled(pool, "hello", ModuleState::Enabled)
         .await
         .unwrap();
+    let mut headless = manifest("hello", &json!({}));
+    headless.ui = None;
+    store::save(pool, &headless, &Source::Inline, port, None)
+        .await
+        .unwrap();
+    let (status, _, body) = call(
+        &h.app,
+        "GET",
+        "/modules/hello/ui/remoteEntry.js",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found")),
+        "a module without a UI serves none"
+    );
     module::set_state(&h.state, crate::ID, ModuleState::Disabled)
         .await
         .unwrap();
