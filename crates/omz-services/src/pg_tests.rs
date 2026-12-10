@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::net::TcpListener as StdListener;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 use std::{env, io};
 
@@ -31,6 +32,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Builder as RuntimeBuilder;
 use tokio::sync::mpsc::{Receiver, channel};
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
@@ -44,10 +46,67 @@ use crate::store::{self, Source, Status};
 use crate::token::signer;
 use crate::{AgentCall, events, runtime};
 
+/// A database of its own for one test.
+/// `drop().await` removes it with the module roles made in it.
+/// When a test panics first, `Drop` does it.
+/// So failing tests and mutation runs leave nothing behind on the PostgreSQL server.
 struct TempDb {
     admin: PgPool,
+    base: String,
     name: String,
     url: String,
+    removed: bool,
+}
+
+/// Drops `name` and every role a test made for it.
+/// Module roles carry the database's tag, and the shared-credentials test adds `<name>_plain`.
+async fn remove_database(admin: &PgPool, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    )))
+    .execute(admin)
+    .await?;
+    let tag = role_name("x", name).replacen("omz_svc_x", "", 1);
+    let roles: Vec<String> = sqlx::query_scalar(
+        "SELECT rolname::text FROM pg_roles \
+         WHERE (starts_with(rolname, 'omz_svc_') AND right(rolname, 7) = $1) OR rolname = $2",
+    )
+    .bind(&tag)
+    .bind(format!("{name}_plain"))
+    .fetch_all(admin)
+    .await?;
+    for role in roles {
+        sqlx::query(AssertSqlSafe(format!("DROP ROLE IF EXISTS {role}")))
+            .execute(admin)
+            .await?;
+    }
+    Ok(())
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        if self.removed {
+            return;
+        }
+        let (base, name) = (self.base.clone(), self.name.clone());
+        // The test's runtime may be unwinding, so the cleanup gets a thread and a runtime of its own.
+        let cleanup = thread::spawn(move || {
+            let Ok(runtime) = RuntimeBuilder::new_current_thread().enable_all().build() else {
+                return;
+            };
+            runtime.block_on(async move {
+                if let Ok(admin) = PgPool::connect(&base).await {
+                    if let Err(error) = remove_database(&admin, &name).await {
+                        eprintln!("left {name} behind: {error}");
+                    }
+                    admin.close().await;
+                }
+            });
+        });
+        if cleanup.join().is_err() {
+            eprintln!("the cleanup of {} stopped", self.name);
+        }
+    }
 }
 
 impl TempDb {
@@ -66,19 +125,16 @@ impl TempDb {
         url.set_path(&name);
         Some(Self {
             admin,
+            base,
             name,
             url: url.to_string(),
+            removed: false,
         })
     }
 
-    async fn drop(self) {
-        sqlx::query(AssertSqlSafe(format!(
-            "DROP DATABASE {} WITH (FORCE)",
-            self.name
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
+    async fn drop(mut self) {
+        remove_database(&self.admin, &self.name).await.unwrap();
+        self.removed = true;
     }
 }
 
@@ -1484,14 +1540,16 @@ async fn without_createrole_a_module_shares_the_server_s_user_in_its_own_schema(
     assert_eq!(placed, "zzshared");
     shared.close().await;
     purge(&h.state, "zzshared", &access).await.unwrap();
-    let state = h.state.clone();
-    drop(state);
-    let admin = h.temp.admin.clone();
     h.temp.drop().await;
-    sqlx::query(AssertSqlSafe(format!("DROP ROLE {user}")))
-        .execute(&admin)
+    let admin = PgPool::connect(&env::var("OMZ_TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_roles WHERE rolname = $1")
+        .bind(&user)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "the test's own role goes with its database");
 }
 
 #[tokio::test]
@@ -1635,4 +1693,28 @@ async fn one_signing_key_per_database_whoever_makes_it_first() {
     assert_eq!((status, served), (StatusCode::OK, first));
     one.temp.drop().await;
     two.temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_test_that_stops_early_leaves_no_database_or_role_behind() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let role = role_name("zzleft", &temp.name);
+    sqlx::query(AssertSqlSafe(format!("CREATE ROLE {role}")))
+        .execute(&temp.admin)
+        .await
+        .unwrap();
+    let (admin, name) = (temp.admin.clone(), temp.name.clone());
+    drop(temp);
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM pg_database WHERE datname = $1), \
+         (SELECT count(*) FROM pg_roles WHERE rolname = $2)",
+    )
+    .bind(&name)
+    .bind(&role)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0));
 }
