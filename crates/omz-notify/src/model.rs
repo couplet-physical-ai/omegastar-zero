@@ -33,6 +33,9 @@ pub enum Kind {
     AccessRole,
     #[serde(rename = "notify.test")]
     Test,
+    /// From a service module, through `notify.send`.
+    #[serde(rename = "module")]
+    Module,
 }
 
 impl Kind {
@@ -50,6 +53,7 @@ impl Kind {
             Self::DocsMention => "docs.mention",
             Self::AccessRole => "access.role",
             Self::Test => "notify.test",
+            Self::Module => "module",
         }
     }
 
@@ -65,7 +69,8 @@ impl Kind {
             | Self::DocsComment
             | Self::DocsMention
             | Self::AccessRole
-            | Self::Test => Category::Generic,
+            | Self::Test
+            | Self::Module => Category::Generic,
         }
     }
 }
@@ -241,6 +246,8 @@ pub struct Preferences {
     pub docs: bool,
     pub passwords: bool,
     pub access: bool,
+    /// Notifications from service modules.
+    pub modules: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
 }
@@ -255,6 +262,7 @@ impl Default for Preferences {
             docs: true,
             passwords: true,
             access: true,
+            modules: true,
             quiet_hours: None,
         }
     }
@@ -273,6 +281,7 @@ impl Preferences {
             Kind::PasswordsWaiting | Kind::PasswordsShared => self.passwords,
             Kind::DocsComment | Kind::DocsMention => self.docs,
             Kind::AccessRole => self.access,
+            Kind::Module => self.modules,
             Kind::Test => true,
         }
     }

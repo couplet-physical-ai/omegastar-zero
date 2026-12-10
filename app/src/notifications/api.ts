@@ -66,6 +66,7 @@ export interface Preferences {
   docs: boolean;
   passwords: boolean;
   access: boolean;
+  modules: boolean;
   quiet_hours?: QuietHours | null;
 }
 

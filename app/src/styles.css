@@ -883,3 +883,9 @@ a.sidebar__space-title:hover {
     visibility: visible;
   }
 }
+
+.settings__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--s-4) 0;
+}

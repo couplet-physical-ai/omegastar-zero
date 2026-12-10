@@ -27,7 +27,7 @@ use utoipa::openapi::OpenApi;
 use uuid::Uuid;
 
 use crate::apns::tests::{p8, verify};
-use crate::model::{Kind, Notification};
+use crate::model::{Category, Kind, Notification, Preferences};
 use crate::{APNS_URL_SETTING, name_of, person_by_email, send, spec};
 
 fn operation_ids(doc: &OpenApi) -> Vec<String> {
@@ -65,6 +65,7 @@ fn every_operation_is_described_for_agents() {
             "notify.inbox_read",
             "notify.preferences_get",
             "notify.preferences_set",
+            "notify.send",
             "notify.test",
         ]
     );
@@ -452,7 +453,7 @@ async fn the_event_stream_starts_with_the_count_then_carries_each_change() {
 fn everything() -> Value {
     json!({
         "chat_direct": true, "chat_mention": true, "chat_followed": true, "connections": true,
-        "docs": true, "passwords": true, "access": true
+        "docs": true, "passwords": true, "access": true, "modules": true
     })
 }
 
@@ -465,7 +466,7 @@ async fn preferences_default_to_everything_and_quiet_hours_are_checked() {
     assert_eq!(fx.get(&ada, PREFERENCES).await.1, everything());
     let chosen = json!({
         "chat_direct": true, "chat_mention": false, "chat_followed": true, "connections": true,
-        "docs": false, "passwords": true, "access": true,
+        "docs": false, "passwords": true, "access": true, "modules": false,
         "quiet_hours": {"start": "22:00", "end": "07:00", "tz": "Europe/Berlin"}
     });
     let (status, saved) = fx.put(&ada, PREFERENCES, chosen.clone()).await;
@@ -781,4 +782,88 @@ fn directory(_state: &AppState, _person: Uuid) -> MembershipFuture<'_> {
         email: "mara@example.com".into(),
         groups: Vec::new(),
     })))
+}
+
+#[tokio::test]
+async fn holders_of_notify_send_reach_other_people_s_inboxes() {
+    let Some(fx) = Fixture::new().await else {
+        return;
+    };
+    let (ada, mara) = (Uuid::now_v7(), Uuid::now_v7());
+    let module = Actor::ApiKey {
+        key_id: Uuid::now_v7(),
+        owner: Uuid::now_v7(),
+        scopes: vec!["notify:send".into()],
+    };
+    let note = json!({
+        "to": [ada, mara, ada], "title": "Mara greeted you", "body": "Hello", "url": "/p/hello",
+        "actor": mara, "data": {"greeting": 7}
+    });
+    let (status, error) = fx
+        .post(&member(ada), "/api/v1/notify/send", note.clone())
+        .await;
+    assert_eq!(
+        (status, &error["error"]["code"]),
+        (StatusCode::FORBIDDEN, &json!("forbidden"))
+    );
+    let (status, sent) = fx.post(&module, "/api/v1/notify/send", note).await;
+    assert_eq!(status, StatusCode::OK);
+    let people: Vec<&str> = field(&sent["items"], "person_id");
+    let mut expected = vec![ada.to_string(), mara.to_string()];
+    expected.sort();
+    assert_eq!(people, expected);
+    let (_, inbox) = fx.get(&member(ada), INBOX).await;
+    let item = &inbox["items"][0];
+    assert_eq!(item["kind"], "module");
+    assert_eq!(item["title"], "Mara greeted you");
+    assert_eq!(item["url"], "/p/hello");
+    assert_eq!(item["data"]["greeting"], 7);
+    assert_eq!(item["data"]["sender"], json!(module.person()));
+    assert_eq!(inbox["unread_count"], 1);
+    for (bad, why) in [
+        (json!({"to": [], "title": "t", "url": "/x"}), "no one"),
+        (json!({"to": [ada], "title": " ", "url": "/x"}), "no title"),
+        (
+            json!({"to": [ada], "title": "t", "url": "https://elsewhere"}),
+            "not an app path",
+        ),
+    ] {
+        let (status, error) = fx.post(&module, "/api/v1/notify/send", bad).await;
+        assert_eq!(
+            (status, &error["error"]["code"]),
+            (StatusCode::BAD_REQUEST, &json!("invalid_notification")),
+            "{why}"
+        );
+    }
+    let crowd: Vec<Uuid> = (0..101).map(|_| Uuid::now_v7()).collect();
+    let (status, _) = fx
+        .post(
+            &module,
+            "/api/v1/notify/send",
+            json!({"to": crowd, "title": "t", "url": "/x"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, sent) = fx
+        .post(
+            &module,
+            "/api/v1/notify/send",
+            json!({"to": [mara], "title": "t", "url": "/x", "data": "plain"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, inbox) = fx.get(&member(mara), INBOX).await;
+    assert_eq!(inbox["items"][0]["id"], sent["items"][0]["id"]);
+    assert_eq!(inbox["items"][0]["data"]["value"], "plain");
+    fx.drop().await;
+}
+
+#[test]
+fn module_notifications_follow_their_own_switch() {
+    let mut preferences = Preferences::default();
+    assert!(preferences.allows(Kind::Module));
+    preferences.modules = false;
+    assert!(!preferences.allows(Kind::Module));
+    assert_eq!(Kind::Module.as_str(), "module");
+    assert_eq!(Kind::Module.category(), Category::Generic);
 }

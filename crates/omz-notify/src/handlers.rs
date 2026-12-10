@@ -19,7 +19,7 @@ use crate::model::{
 };
 use crate::send::{self, Delivery, DeviceResult};
 use crate::store::{self, Filter, NewDevice, Selection};
-use crate::{chat, crypto, quiet};
+use crate::{chat, crypto, quiet, service};
 
 pub(crate) const READ: &str = "notify:read";
 pub(crate) const WRITE: &str = "notify:write";
@@ -30,7 +30,7 @@ const TOKEN_LIMIT: usize = 200;
 #[openapi(
     paths(
         register_device, list_devices, remove_device, inbox, mark_read, events,
-        get_preferences, set_preferences, get_apns, set_apns, clear_apns, test
+        get_preferences, set_preferences, get_apns, set_apns, clear_apns, test, service::send_to
     ),
     components(schemas(
         RegisterDevice, Device, DeviceList, Platform, Environment, InboxItem, InboxPage, ReadInput,
@@ -60,6 +60,7 @@ pub(crate) fn routes(state: AppState) -> Router {
             get(get_apns).put(set_apns).delete(clear_apns),
         )
         .route("/api/v1/notify/test", post(test))
+        .route("/api/v1/notify/send", post(service::send_to))
         .with_state(state)
 }
 

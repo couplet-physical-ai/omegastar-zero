@@ -5,10 +5,12 @@ export interface ServerModule {
   id: string;
   name: string;
   enabled: boolean;
+  /** `service` for a service module, whose pages come in as a plugin under `/p/`. */
+  kind?: "built_in" | "service";
 }
 
 /** Server modules with no page of their own: they run behind the scenes or live under Settings. */
-export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform", "notify"]);
+export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform", "notify", "services"]);
 
 /** Modules that Settings may not turn off, since the app needs them to sign in. */
 export const REQUIRED_MODULES: ReadonlySet<string> = new Set(["setup", "access"]);
@@ -32,8 +34,9 @@ export const visibleTo = (entry: ModuleEntry, viewer: Viewer): boolean => viewer
 
 /**
  * The sidebar: registry entries in their order, then server modules the registry does not know
- * (plugins), each kept only while the server says its module is enabled. Admin-only pages are left
- * out for members. Without a server list every visible registry entry shows.
+ * (plugins), each kept only while the server says its module is enabled. Service modules are left out:
+ * their pages arrive through the layout as plugin pages. Admin-only pages are left out for members.
+ * Without a server list every visible registry entry shows.
  */
 export function navEntries(
   registry: readonly ModuleEntry[],
@@ -45,7 +48,7 @@ export function navEntries(
   const byId = new Map(server.map((module) => [module.id, module]));
   const known = visible.filter((entry) => byId.get(entry.server ?? entry.id)?.enabled ?? false);
   const extra = server
-    .filter((module) => module.enabled && !SYSTEM_MODULES.has(module.id))
+    .filter((module) => module.enabled && !SYSTEM_MODULES.has(module.id) && module.kind !== "service")
     .filter((module) => !registry.some((entry) => entry.id === module.id))
     .map((module) => ({ id: module.id, name: module.name, path: `/${module.id}` }));
   return [...known, ...extra];

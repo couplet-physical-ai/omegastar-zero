@@ -25,6 +25,8 @@ describe("navEntries", () => {
       { id: "mcp", name: "MCP", enabled: true },
       { id: "assets", name: "Assets", enabled: true },
       { id: "fleet", name: "Fleet", enabled: false },
+      { id: "services", name: "Service modules", enabled: true, kind: "built_in" as const },
+      { id: "hello", name: "Hello", enabled: true, kind: "service" as const },
     ];
     expect(navEntries(registry, server, "member")).toEqual([
       registry[0],

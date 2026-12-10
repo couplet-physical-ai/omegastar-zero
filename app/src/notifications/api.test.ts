@@ -61,7 +61,7 @@ describe("notifyApi", () => {
     await notifyApi.markRead({ ids: ["n1"] });
     await notifyApi.markRead({ all: true });
     await notifyApi.preferences();
-    await notifyApi.savePreferences({ chat_direct: false, chat_mention: true, chat_followed: true, connections: true, docs: true, passwords: true, access: true, quiet_hours: null });
+    await notifyApi.savePreferences({ chat_direct: false, chat_mention: true, chat_followed: true, connections: true, docs: true, passwords: true, access: true, modules: true, quiet_hours: null });
     await notifyApi.apns();
     await notifyApi.saveApns({ team_id: "T", key_id: "K", bundle_id: "B", environment: "production" });
     await notifyApi.clearApns();

@@ -23,6 +23,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   docs: true,
   passwords: true,
   access: true,
+  modules: true,
   quiet_hours: null,
 };
 

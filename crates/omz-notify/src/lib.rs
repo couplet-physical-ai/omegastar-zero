@@ -38,6 +38,7 @@ pub mod model;
 mod payload;
 mod quiet;
 mod send;
+mod service;
 mod store;
 
 use omz_core::ModuleSpec;

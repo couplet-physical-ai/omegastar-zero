@@ -4,17 +4,112 @@ import { api } from "../api/client";
 import { modules as registry } from "../modules/registry";
 import { REQUIRED_MODULES, type ServerModule, moduleIcon } from "../shell/nav";
 import { useSession } from "../shell/session";
-import { Button, EmptyState, Icon, List, ListItem, Spinner, StatusDot, Switch, useToast } from "../ui";
+import { Button, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, List, ListItem, Spinner, StatusDot, Switch, Textarea, useToast } from "../ui";
+import { installBody } from "./services";
 
 const describe = (module: ServerModule): string => {
   if (module.id === "platform") return "Custom data, APIs and layout";
   if (module.id === "mcp") return "Agent access over MCP at /mcp";
+  if (module.id === "services") return "Runs service modules next to the server";
+  if (module.kind === "service") return "Service module";
   return registry.some((entry) => entry.id === module.id) ? "Built in" : "Plugin";
 };
 
+const reason = (failure: unknown): string => (failure instanceof Error ? failure.message : "");
+
+/** Installs a service module from a manifest URL, an image reference or a pasted `omz-module.json`. */
+function InstallDialog({ onClose, onDone }: { onClose: () => void; onDone: (name: string) => void }) {
+  const [source, setSource] = useState("");
+  const [manifest, setManifest] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    const body = installBody(source, manifest);
+    if ("error" in body) {
+      setError(body.error);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const made = await api.post<{ name: string }>("/api/v1/services", body.body);
+      onDone(made.name);
+    } catch (failure) {
+      setError(reason(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      wide
+      title="Install a service module"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
+            {busy ? "Installing…" : "Install"}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Manifest URL or image" hint="An https URL of omz-module.json, or an image with /omz-module.json inside">
+        <Input mono value={source} onChange={(event) => setSource(event.target.value)} placeholder="ghcr.io/org/app:1.0.0" />
+      </Field>
+      <Field label="Or paste omz-module.json" error={error || undefined}>
+        <Textarea rows={8} value={manifest} onChange={(event) => setManifest(event.target.value)} spellCheck={false} />
+      </Field>
+    </Dialog>
+  );
+}
+
+/** Asks before removing a service module, and whether its data goes too. */
+function RemoveDialog({ module, onClose, onDone }: { module: ServerModule; onClose: () => void; onDone: () => void }) {
+  const [purge, setPurge] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.del(`/api/v1/services/${encodeURIComponent(module.id)}${purge ? "?purge=true" : ""}`);
+      onDone();
+    } catch (failure) {
+      toast({ message: `Could not remove ${module.name}`, hint: reason(failure), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      title={`Remove ${module.name}?`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void remove()} disabled={busy}>
+            {busy ? "Removing…" : "Remove"}
+          </Button>
+        </>
+      }
+    >
+      <p>The module stops and its pages, operations and permissions go away.</p>
+      <Checkbox label="Also delete its data (its database schema and secrets)" checked={purge} onChange={setPurge} />
+    </Dialog>
+  );
+}
+
 export function Modules() {
-  const { modules, reloadModules } = useSession();
+  const { modules, reloadModules, isAdmin } = useSession();
   const [busy, setBusy] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [removing, setRemoving] = useState<ServerModule | null>(null);
   const toast = useToast();
   if (!modules) {
     return (
@@ -33,37 +128,71 @@ export function Modules() {
       await reloadModules();
       toast({ message: `${module.name} turned ${enabled ? "on" : "off"}`, tone: "ok" });
     } catch (failure) {
-      toast({ message: `Could not change ${module.name}`, hint: failure instanceof Error ? failure.message : "", tone: "error" });
+      toast({ message: `Could not change ${module.name}`, hint: reason(failure), tone: "error" });
     } finally {
       setBusy(null);
     }
   };
+  const hosting = modules.some((module) => module.id === "services" && module.enabled);
   return (
-    <List label="Modules">
-      {modules
-        .filter((module) => module.id !== "setup")
-        .map((module) => {
-          const required = REQUIRED_MODULES.has(module.id);
-          return (
-            <ListItem
-              key={module.id}
-              leading={<Icon name={moduleIcon(module.id)} size={18} />}
-              title={module.name}
-              meta={required ? "Required" : describe(module)}
-              trailing={
-                <span className="settings__toggle">
-                  <StatusDot tone={module.enabled ? "ok" : "neutral"} label={module.enabled ? "On" : "Off"} />
-                  <Switch
-                    checked={module.enabled}
-                    label={`${module.name} enabled`}
-                    disabled={required || busy === module.id}
-                    onChange={(on) => void toggle(module, on)}
-                  />
-                </span>
-              }
-            />
-          );
-        })}
-    </List>
+    <>
+      <List label="Modules">
+        {modules
+          .filter((module) => module.id !== "setup")
+          .map((module) => {
+            const required = REQUIRED_MODULES.has(module.id);
+            return (
+              <ListItem
+                key={module.id}
+                leading={<Icon name={moduleIcon(module.id)} size={18} />}
+                title={module.name}
+                meta={required ? "Required" : describe(module)}
+                trailing={
+                  <span className="settings__toggle">
+                    <StatusDot tone={module.enabled ? "ok" : "neutral"} label={module.enabled ? "On" : "Off"} />
+                    <Switch
+                      checked={module.enabled}
+                      label={`${module.name} enabled`}
+                      disabled={required || busy === module.id}
+                      onChange={(on) => void toggle(module, on)}
+                    />
+                    {module.kind === "service" && isAdmin ? (
+                      <IconButton icon="trash" label={`Remove ${module.name}`} size="sm" onClick={() => setRemoving(module)} />
+                    ) : null}
+                  </span>
+                }
+              />
+            );
+          })}
+      </List>
+      {isAdmin && hosting ? (
+        <div className="settings__actions">
+          <Button icon="plus" onClick={() => setInstalling(true)}>
+            Install a service module
+          </Button>
+        </div>
+      ) : null}
+      {installing ? (
+        <InstallDialog
+          onClose={() => setInstalling(false)}
+          onDone={(name) => {
+            setInstalling(false);
+            toast({ message: `${name} installed`, tone: "ok" });
+            void reloadModules();
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <RemoveDialog
+          module={removing}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            toast({ message: `${removing.name} removed`, tone: "ok" });
+            setRemoving(null);
+            void reloadModules();
+          }}
+        />
+      ) : null}
+    </>
   );
 }
