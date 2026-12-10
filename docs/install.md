@@ -159,6 +159,10 @@ In the [Google Cloud console](https://console.cloud.google.com/):
    with your domain in place of `<domain>`, for example `https://work.example.com/kc/realms/omz/broker/google/endpoint`.
 6. Create the client and copy its **Client ID** and **Client secret** into the setup screen.
 
+The client ID and secret are all the server needs: it registers Google with Keycloak itself, with the scopes `openid profile email` and the redirect URI above. You do not enable any Google API or set up anything in Keycloak. A **Sign in with Google** button then appears on the sign-in page; it sends people to Google and back through `https://<domain>/kc/…`.
+
+A free wildcard DNS name such as `203-0-113-7.sslip.io` (your address with dashes) works as the domain for a trial: it resolves to that address, and Let's Encrypt issues a certificate for it.
+
 ```sh
 OMZ_GOOGLE_CLIENT_SECRET='…' omzero setup sso --google-client-id '1234-abc.apps.googleusercontent.com'
 # or
