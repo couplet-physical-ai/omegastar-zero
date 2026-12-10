@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
 use anyhow::{Context, Result};
-use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Part, Required, operations};
+use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Part, Payload, Required, operations};
 use serde_json::{Map, Value};
 
 use crate::client::{Auth, Client, request, usage};
@@ -102,6 +102,32 @@ pub(crate) fn file_part(text: &str) -> Result<Part> {
         .file_name()
         .map_or_else(|| path.into(), |name| name.to_string_lossy());
     Ok(Part::file(field, &name, None, data))
+}
+
+/// `omzero api`: a JSON body from `--data`, or a multipart form from `--file` and `--field`.
+pub(crate) fn raw(
+    method: &str,
+    path: &str,
+    data: Option<&str>,
+    files: &[String],
+    fields: &[String],
+) -> Result<ApiRequest> {
+    if files.is_empty() && fields.is_empty() {
+        return Ok(request(method, path, data.map(self::data).transpose()?));
+    }
+    let mut parts = Vec::new();
+    for text in fields {
+        let (name, value) = text
+            .split_once('=')
+            .ok_or_else(|| usage(format!("--field takes <name>=<value>, not {text}")))?;
+        parts.push(Part::text(name, value));
+    }
+    for text in files {
+        parts.push(file_part(text)?);
+    }
+    let mut api = request(method, path, None);
+    api.body = Some(Payload::Form(parts));
+    Ok(api)
 }
 
 /// Builds the request for `op` from leftover words (path parameters in order), flags and `--data`.
@@ -333,7 +359,7 @@ mod tests {
     use omz_mcp::ops::{ApiRequest, Part, Payload, operations};
     use serde_json::{Value, json};
 
-    use super::{Parsed, Refresh, build, cache_file, find, parse, usage_of};
+    use super::{Parsed, Refresh, build, cache_file, find, parse, raw, usage_of};
     use crate::client::UsageError;
     use crate::render::Output;
 
@@ -565,5 +591,40 @@ mod tests {
             "docs attachment upload <id>\n  Upload a page attachment\n  POST /api/v1/docs/pages/{id}/attachments\n  \
              --file file=@<path>  upload a file\n  --note <string>\n  --pinned <boolean>"
         );
+    }
+
+    #[test]
+    fn api_sends_json_or_a_form_with_files_and_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logo.png");
+        fs::write(&path, b"png").unwrap();
+        let json = raw("post", "/api/v1/x", Some(r#"{"a":1}"#), &[], &[]).unwrap();
+        assert_eq!(json.method, "POST");
+        assert_eq!(json.uri, "/api/v1/x");
+        assert_eq!(json.body, Some(Payload::Json(json!({"a": 1}))));
+        assert_eq!(raw("GET", "/h", None, &[], &[]).unwrap().body, None);
+        let form = raw(
+            "PUT",
+            "/api/v1/people/1/photo",
+            None,
+            &[format!("file=@{}", path.display())],
+            &["note=a=b".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(form.method, "PUT");
+        assert_eq!(
+            form.body,
+            Some(Payload::Form(vec![
+                Part::text("note", "a=b"),
+                Part::file("file", "logo.png", None, b"png".to_vec()),
+            ]))
+        );
+        let bad = raw("POST", "/x", None, &[], &["novalue".to_owned()]).unwrap_err();
+        assert!(
+            bad.to_string().contains("--field takes <name>=<value>"),
+            "{bad}"
+        );
+        assert!(raw("POST", "/x", None, &["file".to_owned()], &[]).is_err());
+        assert!(raw("POST", "/x", Some("{nope"), &[], &[]).is_err());
     }
 }

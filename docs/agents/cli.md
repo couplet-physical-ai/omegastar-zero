@@ -127,7 +127,11 @@ omzero api GET /api/me
 omzero api GET '/api/v1/people?q=ada'
 omzero api PATCH /api/modules/docs --data '{"enabled": true}'
 omzero api POST /api/v1/platform/apis --data @assets.json
+omzero api POST /api/v1/people/<id>/photo --file file=@me.jpg
+omzero api POST /api/v1/chat/user_uploads --file file=@plan.pdf
 ```
+
+`--file <field>=@<path>` sends a multipart form with that file, as the generated upload commands do; repeat it for more files, and add text fields with `--field <name>=<value>`. `--data` cannot be combined with them.
 
 ## Credentials the CLI sends
 

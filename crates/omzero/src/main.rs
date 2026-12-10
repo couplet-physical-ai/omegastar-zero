@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use client::{ApiError, Auth, Client, UsageError, request};
+use client::{ApiError, Auth, Client, UsageError};
 use omz_core::Config;
 use omz_core::config::DEFAULT_PATH;
 use render::{Output, render};
@@ -87,8 +87,14 @@ enum Command {
         method: String,
         path: String,
         /// JSON body, or @file to read it from a file
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["file", "field"])]
         data: Option<String>,
+        /// Send a multipart form with this file: `<field>=@<path>`; repeat for more files
+        #[arg(long, value_name = "FIELD=@PATH")]
+        file: Vec<String>,
+        /// A text field of the multipart form: `<name>=<value>`; repeat for more
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
     },
     /// Any API operation: `omzero <tag> <op> [--<param> value]... [--data json|@file]`
     #[command(external_subcommand)]
@@ -164,11 +170,15 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Profile { command } => account::profile(command)?,
         Command::Setup { command } => setup_cmd::run(command, output).await?,
-        Command::Api { method, path, data } => {
-            let body = data.as_deref().map(dynamic::data).transpose()?;
-            let answer = Client::from_env()?
-                .send(&request(&method, &path, body), Auth::Best)
-                .await?;
+        Command::Api {
+            method,
+            path,
+            data,
+            file,
+            field,
+        } => {
+            let api = dynamic::raw(&method, &path, data.as_deref(), &file, &field)?;
+            let answer = Client::from_env()?.send(&api, Auth::Best).await?;
             let text = render(&answer, output);
             if !text.is_empty() {
                 println!("{text}");
