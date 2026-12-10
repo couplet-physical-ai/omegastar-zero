@@ -73,6 +73,9 @@ struct Answer {
 }
 
 const HINT_RETRY: &str = "Retry. If it keeps failing, check the server log.";
+/// For a bundled service that does not answer yet, as for a minute after a reboot.
+pub const HINT_STARTING: &str =
+    "The service is still starting, as after a restart; retry in a few seconds.";
 
 impl Error {
     pub fn status(&self) -> StatusCode {
@@ -125,6 +128,11 @@ impl Error {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "not_ready",
                 "Finish setup in the app, then retry.",
+            ),
+            Self::Upstream { source, .. } if source.is_connect() || source.is_timeout() => own(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_starting",
+                HINT_STARTING,
             ),
             Self::Upstream { .. } => own(StatusCode::BAD_GATEWAY, "upstream_error", HINT_RETRY),
             Self::Db(source) => db_answer(source),
@@ -203,6 +211,8 @@ impl IntoResponse for Error {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use axum::body::to_bytes;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
@@ -210,6 +220,7 @@ mod tests {
     use sqlx::migrate::MigrateError;
 
     use super::Error;
+    use crate::crypto::crypto_provider;
 
     async fn answer(error: Error) -> (StatusCode, Value) {
         let response = error.into_response();
@@ -306,6 +317,42 @@ mod tests {
                 "short and stout",
             ),
         ]
+    }
+
+    #[tokio::test]
+    async fn a_service_that_does_not_answer_yet_is_starting() {
+        drop(crypto_provider().install_default());
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let refused = reqwest::Client::new()
+            .get(format!("http://{closed}/"))
+            .send()
+            .await
+            .unwrap_err();
+        let (status, body) = answer(Error::Upstream {
+            service: "keycloak",
+            source: refused,
+        })
+        .await;
+        assert_eq!(status.as_u16(), 503);
+        assert_eq!(body["error"]["code"], json!("service_starting"));
+        assert_eq!(body["error"]["message"], json!("keycloak request failed"));
+        let bad = reqwest::Client::new()
+            .get("http://[::1")
+            .send()
+            .await
+            .unwrap_err();
+        let (status, body) = answer(Error::Upstream {
+            service: "zulip",
+            source: bad,
+        })
+        .await;
+        assert_eq!(
+            (status.as_u16(), body["error"]["code"].clone()),
+            (502, json!("upstream_error"))
+        );
     }
 
     #[tokio::test]

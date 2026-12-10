@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use axum::http::StatusCode;
 use axum::http::header::LOCATION;
 use omz_core::config::Secret;
+use omz_core::error::HINT_STARTING;
 use omz_core::{AppState, Error, Result, settings};
 use reqwest::{Client, Method, RequestBuilder, Response, Url};
 use serde::de::DeserializeOwned;
@@ -688,6 +689,16 @@ pub(crate) fn status_error(status: StatusCode, what: &'static str, body: &str) -
             code: "rejected",
             message: keycloak_message(body).unwrap_or_else(|| format!("invalid {what}")),
         },
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
+            Error::Domain {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "service_starting",
+                message: format!(
+                    "Keycloak is starting (it answered {status} for a {what} request)"
+                ),
+                hint: HINT_STARTING,
+            }
+        }
         _ => Error::Domain {
             status: StatusCode::BAD_GATEWAY,
             code: "keycloak_error",
@@ -1052,6 +1063,23 @@ mod tests {
                     }
                 ),
                 "{status} {what} {body}"
+            );
+        }
+        for status in [
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            assert!(
+                matches!(
+                    status_error(status, "user", ""),
+                    Error::Domain {
+                        status: StatusCode::SERVICE_UNAVAILABLE,
+                        code: "service_starting",
+                        ..
+                    }
+                ),
+                "{status}"
             );
         }
     }

@@ -5,8 +5,8 @@
 use axum::Json;
 use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::Request;
-use axum::http::StatusCode;
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
+use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use omz_core::error::{ErrorBody, ErrorDetail};
@@ -59,10 +59,19 @@ fn is_plain_text(response: &Response) -> bool {
         .is_some_and(|value| value.starts_with("text/plain"))
 }
 
-/// Rewrites plain-text rejections of `/api/` requests as JSON errors; other answers pass unchanged.
+/// Seconds a client waits before retrying a 503: a service starting, a busy database.
+const RETRY_SECONDS: u16 = 5;
+
+/// Rewrites plain-text rejections of `/api/` requests as JSON errors, and adds `Retry-After` to a 503;
+/// other answers pass unchanged.
 pub(crate) async fn json_rejections(request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/api/");
-    let response = next.run(request).await;
+    let mut response = next.run(request).await;
+    if api && response.status() == StatusCode::SERVICE_UNAVAILABLE {
+        response
+            .headers_mut()
+            .insert(RETRY_AFTER, HeaderValue::from(RETRY_SECONDS));
+    }
     let small = response
         .body()
         .size_hint()
@@ -86,7 +95,7 @@ pub(crate) async fn json_rejections(request: Request, next: Next) -> Response {
 mod tests {
     use axum::http::StatusCode;
 
-    use super::{MAX_TEXT, as_error};
+    use super::as_error;
 
     #[test]
     fn rejections_get_a_code_for_their_status() {
@@ -103,6 +112,5 @@ mod tests {
         }
         assert!(as_error(StatusCode::INTERNAL_SERVER_ERROR, text).is_none());
         assert!(as_error(StatusCode::BAD_REQUEST, "upstream says no").is_none());
-        assert!(MAX_TEXT >= 1024);
     }
 }

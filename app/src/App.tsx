@@ -18,13 +18,23 @@ type Stage =
   | { kind: "setup"; host: WizardHost }
   | { kind: "login"; providers: Providers; profile: Profile | null }
   | { kind: "shell"; me: Me; profile: Profile | null }
-  | { kind: "offline"; message: string };
+  | { kind: "offline"; message: string }
+  | { kind: "starting" };
+
+/** How often the app looks again while the server is starting. */
+const STARTING_RETRY_MS = 3000;
+
+/** Sign-in needs Keycloak: while it is starting (after a reboot), the app waits instead of failing. */
+export function signInStarting(health: Health): boolean {
+  return health.mode === "starting" && health.services?.keycloak === "starting";
+}
 
 async function signedIn(profile: Profile | null): Promise<Stage> {
   try {
     const me = await api.get<Me>("/api/me");
     return { kind: "shell", me, profile };
   } catch (failure) {
+    if (failure instanceof ApiError && failure.code === "service_starting") return { kind: "starting" };
     if (!(failure instanceof ApiError) || failure.status !== 401) throw failure;
     const providers = await api.get<Providers>("/api/auth/providers").catch(() => ({ password: true, google: false }));
     return { kind: "login", providers, profile };
@@ -41,6 +51,7 @@ export async function boot(): Promise<Stage> {
       setSetupToken(profile.setup_token);
       return { kind: "setup", host: { kind: "desktop", profile } };
     }
+    if (signInStarting(health)) return { kind: "starting" };
     return signedIn(profile);
   }
   const health = await api.get<Health>("/healthz");
@@ -48,6 +59,7 @@ export async function boot(): Promise<Stage> {
     setSetupToken(webSetupToken());
     return { kind: "setup", host: { kind: "web" } };
   }
+  if (signInStarting(health)) return { kind: "starting" };
   return signedIn(null);
 }
 
@@ -66,6 +78,11 @@ export function App() {
     boot().then(setStage, (failure: unknown) => setStage({ kind: "offline", message: errorText(failure) }));
   }, []);
   useEffect(reboot, [reboot]);
+  useEffect(() => {
+    if (stage.kind !== "starting") return undefined;
+    const timer = setTimeout(reboot, STARTING_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [stage, reboot]);
   const profile = stage.kind === "login" || stage.kind === "shell" ? stage.profile : null;
   const signOut = useCallback(async () => {
     await signOutNotifications().catch(() => undefined);
@@ -79,6 +96,12 @@ export function App() {
       return (
         <Centered>
           <Spinner />
+        </Centered>
+      );
+    case "starting":
+      return (
+        <Centered>
+          <p className="boot__note">The server is starting…</p>
         </Centered>
       );
     case "offline":

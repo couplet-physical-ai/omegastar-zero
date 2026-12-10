@@ -369,6 +369,11 @@ a.sidebar__space-title:hover {
   color: var(--text);
 }
 
+.boot__note {
+  margin: 0;
+  color: var(--muted);
+}
+
 /* command palette */
 
 .palette {
