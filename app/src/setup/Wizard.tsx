@@ -296,9 +296,7 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
   const screen = created ? "done" : paired ? (state ? screenFor(state) : "working") : start;
   const railAt = RAIL.findIndex((step) => step.id === screen);
   const [reached, setReached] = useState(0);
-  useEffect(() => {
-    if (railAt > reached) setReached(railAt);
-  }, [railAt, reached]);
+  if (railAt > reached) setReached(railAt);
   const at = screen === "done" ? RAIL.length : screen === "working" ? Math.max(reached + 1, 2) : railAt;
   return (
     <div className="wizard moment">
