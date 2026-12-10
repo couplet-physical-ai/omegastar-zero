@@ -602,6 +602,33 @@ async fn access_api_checks_permissions_before_keycloak() {
 }
 
 #[tokio::test]
+async fn people_readers_may_list_groups_but_nothing_else_in_access() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let state = state(Config::default(), &db).await;
+    let app = app(&state);
+    for (roles, groups) in [
+        (&["member", "people:read"][..], true),
+        (&["member"][..], false),
+    ] {
+        let person = Uuid::now_v7();
+        remember(person, roles, Enabled::Yes);
+        let session = format!("Bearer {}", create_session(&state, person).await.unwrap());
+        let auth = [("authorization", session.as_str())];
+        let (status, _, body) = call(&app, Method::GET, "/api/v1/access/groups", &auth, None).await;
+        assert_eq!(status == StatusCode::FORBIDDEN, !groups, "{roles:?} {body}");
+        let (status, _, body) = call(&app, Method::GET, "/api/v1/access/users", &auth, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{roles:?}");
+        assert_eq!(
+            body["error"]["message"],
+            json!("missing permission access:read")
+        );
+    }
+    db.drop().await;
+}
+
+#[tokio::test]
 async fn public_urls_are_http_and_stored_without_a_trailing_slash() {
     let Some(db) = TempDb::create().await else {
         return;

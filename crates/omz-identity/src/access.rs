@@ -18,6 +18,8 @@ use crate::kc::{KcGroup, KcUser, Keycloak};
 
 const READ: &str = "access:read";
 const ADMIN: &str = "access:admin";
+/// Group names are directory data: whoever reads People may list them, e.g. to pick approvers.
+const PEOPLE_READ: &str = "people:read";
 const MEMBER: &str = "member";
 const DEFAULT_PAGE: u32 = 50;
 const MAX_PAGE: u32 = 200;
@@ -557,14 +559,16 @@ pub(crate) async fn list_users(
 
 #[utoipa::path(
     get, path = "/api/v1/access/groups", operation_id = "access.groups_list", tag = "access",
-    summary = "List groups (teams and departments) by path",
+    summary = "List groups (teams and departments) by path; anyone who can read People may, to pick them",
     responses((status = 200, body = Items<KcGroup>))
 )]
 pub(crate) async fn list_groups(
     State(state): State<AppState>,
     actor: Actor,
 ) -> Result<Json<Items<KcGroup>>> {
-    actor.require(READ)?;
+    if !actor.can(READ) {
+        actor.require(PEOPLE_READ)?;
+    }
     Ok(Items::all(
         Keycloak::new(&state).await?.list_groups().await?,
     ))
