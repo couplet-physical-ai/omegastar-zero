@@ -12,9 +12,11 @@ utoipa.workspace = true
 axum = { workspace = true, features = ["multipart"] }
 chrono.workspace = true
 omz-core.workspace = true
+omz-notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

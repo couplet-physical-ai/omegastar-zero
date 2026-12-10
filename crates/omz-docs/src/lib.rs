@@ -3,6 +3,7 @@
 mod handlers;
 mod markdown;
 pub mod model;
+mod notices;
 #[cfg(test)]
 mod pg_tests;
 mod store;

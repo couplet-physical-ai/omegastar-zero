@@ -3207,11 +3207,13 @@ dependencies = [
  "axum",
  "chrono",
  "omz-core",
+ "omz-notify",
  "serde",
  "serde_json",
  "sqlx",
  "tokio",
  "tower",
+ "tracing",
  "utoipa",
  "uuid",
 ]

@@ -21,6 +21,7 @@ use crate::model::{
     SpaceAccess, SpaceAccessWrite, SpaceDetailsWrite, SpaceGroup, SpaceMember, SpaceWrite,
     Template, TemplatePatch, TemplateUse, TemplateWrite, Visibility,
 };
+use crate::notices;
 use crate::store::{self, PageStatus};
 
 pub(crate) fn routes(state: AppState) -> Router {
@@ -319,6 +320,7 @@ async fn page_create(
     )
     .await?;
     tx.commit().await?;
+    notices::page_saved(&state, person, &page, "").await;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -403,6 +405,7 @@ async fn page_update(
     )
     .await?;
     tx.commit().await?;
+    notices::page_saved(&state, person, &updated, &latest.plain_text).await;
     Ok(Json(updated).into_response())
 }
 
@@ -580,6 +583,7 @@ async fn comment_create(
     )
     .await?;
     tx.commit().await?;
+    notices::commented(&state, &comment).await;
     comment.author = store::people(state.db()?.pool(), [person])
         .await?
         .remove(&person);
