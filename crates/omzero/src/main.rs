@@ -57,13 +57,22 @@ enum Command {
         #[command(subcommand)]
         action: Option<McpAction>,
     },
-    /// Sign in with email and password and save a profile with a new personal API key
+    /// Sign in with email and password and save a profile with a new personal API key,
+    /// e.g. `omzero login https://203.0.113.7:7443 --email you@example.com`
+    #[command(group(clap::ArgGroup::new("server").required(true).args(["target", "url"])))]
     Login {
+        /// The server's URL, or a pairing code (`OMZ1-…`) that also pins its certificate
+        target: Option<String>,
+        /// The server's URL (the same as the first argument)
         #[arg(long)]
-        url: String,
-        /// Pinned SHA-256 of the server certificate, for servers without a public certificate
+        url: Option<String>,
+        /// Pinned SHA-256 of the server certificate; without it, a certificate no trusted
+        /// authority signed is shown for confirmation
         #[arg(long)]
         fingerprint: Option<String>,
+        /// Trust the certificate shown without asking
+        #[arg(long)]
+        yes: bool,
         #[arg(long)]
         email: String,
         #[arg(long, env = "OMZ_PASSWORD", hide_env_values = true)]
@@ -153,12 +162,24 @@ async fn run(cli: Cli) -> Result<()> {
             action: Some(McpAction::Config),
         } => print!("{}", bridge::config()?),
         Command::Login {
+            target,
             url,
             fingerprint,
+            yes,
             email,
             password,
             profile,
         } => {
+            let (url, fingerprint) = account::server(
+                target.or(url).unwrap_or_default(),
+                fingerprint,
+                if yes {
+                    account::Trust::Yes
+                } else {
+                    account::Trust::Ask
+                },
+            )
+            .await?;
             account::login(account::Login {
                 url,
                 fingerprint,

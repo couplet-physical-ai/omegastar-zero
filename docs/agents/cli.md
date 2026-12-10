@@ -41,14 +41,17 @@ Exit codes are `0` on success, `2` for a usage mistake such as an unknown comman
 ## Sign in and profiles
 
 ```sh
-OMZ_PASSWORD='…' omzero login --url https://work.example.com --email ada@example.com
+OMZ_PASSWORD='…' omzero login https://work.example.com --email ada@example.com
 ```
 
-For a server without a domain, add the certificate fingerprint, which `sudo omzero status` prints on the VM:
+A server without a domain has a certificate no trusted authority signed. `login` then prints its SHA-256 fingerprint and asks whether to trust it; compare it with the fingerprint `sudo omzero status` prints on the VM. Without a terminal, pass `--yes` to trust it, or give the fingerprint you already know (plain hex or openssl's colon form) and nothing is asked:
 
 ```sh
-OMZ_PASSWORD='…' omzero login --url https://203.0.113.7:7443 --fingerprint 3f9a…e1 --email ada@example.com --profile lab
+OMZ_PASSWORD='…' omzero login https://203.0.113.7:7443 --email ada@example.com --profile lab
+OMZ_PASSWORD='…' omzero login https://203.0.113.7:7443 --fingerprint 3f9a…e1 --email ada@example.com --profile lab
 ```
+
+A pairing code (`OMZ1-…`, from `sudo omzero pair` while setup runs) also works in place of the URL: it names the server and pins its certificate. `--url <URL>` is the same as the first argument.
 
 `login` creates a personal API key named after the server and saves it in a profile. The profile is named after the server's host unless you pass `--profile`, and it becomes the current one. `omzero setup admin` does the same for the first admin.
 

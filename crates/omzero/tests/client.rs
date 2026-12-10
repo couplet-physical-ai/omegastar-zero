@@ -810,6 +810,126 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn login_by_url_shows_the_certificate_and_pins_it_once_trusted() {
+        let f = fixture().await;
+        let code: PairingCode = tls_server("tok").parse().unwrap();
+        let url = format!("https://127.0.0.1:{}", code.port);
+        let args = |extra: &[&str]| {
+            let mut all = vec![
+                "login".to_owned(),
+                url.clone(),
+                "--email".into(),
+                "ada@example.com".into(),
+                "--password".into(),
+                "pw".into(),
+            ];
+            all.extend(extra.iter().map(|word| (*word).to_owned()));
+            all
+        };
+        let refused = f
+            .run(
+                &args(&[]).iter().map(String::as_str).collect::<Vec<_>>(),
+                Env::File,
+                None,
+            )
+            .await;
+        assert_eq!(refused.status.code(), Some(2), "{}", err(&refused));
+        let shown = code
+            .fingerprint
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| String::from_utf8_lossy(pair).to_uppercase())
+            .collect::<Vec<_>>()
+            .join(":");
+        assert!(
+            err(&refused).contains(&format!("SHA-256 fingerprint: {shown}")),
+            "{}",
+            err(&refused)
+        );
+        assert!(err(&refused).contains("pass --yes"), "{}", err(&refused));
+        assert!(!f.profiles().exists());
+
+        let trusted = f
+            .run(
+                &args(&["--yes"])
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+                Env::File,
+                None,
+            )
+            .await;
+        assert!(trusted.status.success(), "{}", err(&trusted));
+        let saved = read_profiles(&f.profiles());
+        assert_eq!(saved["profiles"]["127.0.0.1"]["url"], json!(url));
+        assert_eq!(
+            saved["profiles"]["127.0.0.1"]["fingerprint"],
+            json!(code.fingerprint)
+        );
+        assert_eq!(
+            saved["profiles"]["127.0.0.1"]["api_key"],
+            json!("omz_k_test")
+        );
+
+        let wrong_pin = f
+            .run(
+                &args(&["--fingerprint", &"00".repeat(32), "--profile", "x"])
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+                Env::File,
+                None,
+            )
+            .await;
+        assert_eq!(wrong_pin.status.code(), Some(1), "{}", err(&wrong_pin));
+    }
+
+    #[tokio::test]
+    async fn login_with_a_pairing_code_pins_its_certificate() {
+        let f = fixture().await;
+        let text = tls_server("tok");
+        let code: PairingCode = text.parse().unwrap();
+        let login = f
+            .run(
+                &[
+                    "login",
+                    &text,
+                    "--email",
+                    "ada@example.com",
+                    "--password",
+                    "pw",
+                ],
+                Env::File,
+                None,
+            )
+            .await;
+        assert!(login.status.success(), "{}", err(&login));
+        let saved = read_profiles(&f.profiles());
+        let profile = &saved["profiles"]["127.0.0.1"];
+        assert_eq!(
+            profile["url"],
+            json!(format!("https://127.0.0.1:{}", code.port))
+        );
+        assert_eq!(profile["fingerprint"], json!(code.fingerprint));
+        let bad = f
+            .run(
+                &["login", "OMZ1-!!", "--email", "a@b.c", "--password", "pw"],
+                Env::File,
+                None,
+            )
+            .await;
+        assert_eq!(bad.status.code(), Some(2), "{}", err(&bad));
+        let none = f
+            .run(
+                &["login", "--email", "a@b.c", "--password", "pw"],
+                Env::File,
+                None,
+            )
+            .await;
+        assert_eq!(none.status.code(), Some(2), "{}", err(&none));
+    }
+
+    #[tokio::test]
     async fn setup_pair_saves_the_pinned_server() {
         let f = fixture().await;
         let code = tls_server("tok");

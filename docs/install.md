@@ -183,10 +183,10 @@ The CLI saves the key in its profile. Setup is complete, the setup token stops w
 - **CLI:**
 
   ```sh
-  omzero login --url https://203.0.113.7:7443 --fingerprint ab12… --email ada@example.com
+  omzero login https://203.0.113.7:7443 --email ada@example.com
   ```
 
-  It prompts nothing: give the password with `--password` or `OMZ_PASSWORD`. Leave out `--fingerprint` for a server with a domain. See [CLI](agents/cli.md).
+  Give the password with `--password` or `OMZ_PASSWORD`. Without a domain, it shows the server's certificate fingerprint and asks whether to trust it; `--yes` trusts it without asking, and `--fingerprint ab12…` pins one you already know. See [CLI](agents/cli.md).
 
 ## Upgrade
 

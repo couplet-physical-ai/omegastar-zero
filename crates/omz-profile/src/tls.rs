@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -115,6 +115,103 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
+/// What a server's certificate is, seen before trusting it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Certificate {
+    /// A certificate the system's trusted roots accept: nothing to pin.
+    Trusted,
+    /// Any other certificate, with the SHA-256 of its leaf to show and pin.
+    Untrusted { fingerprint: String },
+}
+
+/// Connects to `url`'s `/healthz` and reports its certificate, without trusting it for anything else.
+pub async fn probe_certificate(url: &str) -> Result<Certificate> {
+    let health = format!("{}/healthz", url.trim_end_matches('/'));
+    let trusted = pinned_client(None)?
+        .get(&health)
+        .timeout(PROBE_TIMEOUT)
+        .send()
+        .await;
+    if trusted.is_ok() {
+        return Ok(Certificate::Trusted);
+    }
+    let seen = Arc::new(Mutex::new(None));
+    let provider = provider();
+    let verifier = Capture {
+        seen: Arc::clone(&seen),
+        algorithms: provider.signature_verification_algorithms,
+    };
+    let mut config = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let client = reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .tls_backend_preconfigured(config)
+        .build()
+        .map_err(ProfileError::Client)?;
+    let answer = client.get(&health).timeout(PROBE_TIMEOUT).send().await;
+    let leaf = seen.lock().ok().and_then(|mut slot| slot.take());
+    match (leaf, answer) {
+        (Some(der), _) => Ok(Certificate::Untrusted {
+            fingerprint: fingerprint_of(&der),
+        }),
+        (None, Err(error)) => Err(ProfileError::Unreachable {
+            tried: format!("{url} ({error})"),
+        }),
+        (None, Ok(_)) => Err(ProfileError::Unreachable {
+            tried: format!("{url} (no certificate)"),
+        }),
+    }
+}
+
+/// Accepts any certificate and keeps the leaf, for `probe_certificate` only.
+#[derive(Debug)]
+struct Capture {
+    seen: Arc<Mutex<Option<Vec<u8>>>>,
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for Capture {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if let Ok(mut slot) = self.seen.lock() {
+            *slot = Some(end_entity.to_vec());
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(message, cert, dss, &self.algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, cert, dss, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
 /// A server reached through a pairing code.
 #[derive(Debug, Clone)]
 pub struct Connected {
@@ -157,7 +254,7 @@ mod tests {
     use rustls::ServerConfig;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    use super::{connect, fingerprint_of, pinned_client, provider};
+    use super::{Certificate, connect, fingerprint_of, pinned_client, probe_certificate, provider};
     use crate::{PairingCode, ProfileError};
 
     struct Server {
@@ -262,5 +359,27 @@ mod tests {
         };
         assert!(tried.contains("https://127.0.0.2:"), "{tried}");
         assert!(tried.contains("; https://127.0.0.1:"), "{tried}");
+    }
+
+    #[tokio::test]
+    async fn probing_shows_the_fingerprint_of_an_untrusted_certificate() {
+        let server = server();
+        let url = format!("https://{}/", server.addr);
+        assert_eq!(
+            probe_certificate(&url).await.unwrap(),
+            Certificate::Untrusted {
+                fingerprint: server.fingerprint.clone()
+            }
+        );
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let Err(ProfileError::Unreachable { tried }) =
+            probe_certificate(&format!("https://{closed}")).await
+        else {
+            panic!("expected Unreachable");
+        };
+        assert!(tried.starts_with(&format!("https://{closed} (")), "{tried}");
     }
 }

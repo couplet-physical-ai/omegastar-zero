@@ -42,7 +42,7 @@ The full guide, with the Google setup, upgrades, uninstalling and troubleshootin
 
 ```sh
 bun add -g https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz
-OMZ_PASSWORD='…' omzero login --url https://work.example.com --email ada@example.com
+OMZ_PASSWORD='…' omzero login https://work.example.com --email ada@example.com
 omzero people list --q ada
 omzero mcp config        # MCP client snippets
 ```

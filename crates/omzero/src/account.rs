@@ -1,8 +1,13 @@
 //! `omzero login` and `omzero profile …`.
 
-use anyhow::{Context, Result};
+use std::io::{self, BufRead, IsTerminal, Write};
+
+use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use omz_profile::{Overrides, Profile, Profiles, Secret};
+use omz_profile::{
+    Certificate, Overrides, PREFIX, PairingCode, Profile, Profiles, Secret, connect,
+    probe_certificate,
+};
 use serde_json::{Value, json};
 
 use crate::client::{Auth, Client, request, usage};
@@ -36,6 +41,75 @@ fn short(secret: Option<&Secret>) -> String {
         let shown: String = s.expose().chars().take(10).collect();
         format!("{shown}…")
     })
+}
+
+/// Whether to trust a certificate that no trusted authority signed without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trust {
+    Yes,
+    Ask,
+}
+
+/// The URL and pin for `login`: from a pairing code, the given fingerprint, or the server's
+/// certificate after confirmation.
+pub(crate) async fn server(
+    target: String,
+    fingerprint: Option<String>,
+    trust: Trust,
+) -> Result<(String, Option<String>)> {
+    if target.trim().starts_with(PREFIX) {
+        let code: PairingCode = target.parse().map_err(|error| usage(format!("{error}")))?;
+        let connected = connect(&code).await?;
+        return Ok((connected.url, Some(code.fingerprint)));
+    }
+    let url = target.trim_end_matches('/').to_owned();
+    if fingerprint.is_some() || !url.starts_with("https://") {
+        return Ok((url, fingerprint));
+    }
+    match probe_certificate(&url).await? {
+        Certificate::Trusted => Ok((url, None)),
+        Certificate::Untrusted { fingerprint } => {
+            eprintln!(
+                "{url} presents a certificate no trusted authority signed.\n\
+                 SHA-256 fingerprint: {}\n\
+                 Compare it with the fingerprint `sudo omzero status` prints on the server.",
+                colons(&fingerprint)
+            );
+            confirm(trust)?;
+            Ok((url, Some(fingerprint)))
+        }
+    }
+}
+
+/// `ab12…` as `AB:12:…`, the way openssl prints fingerprints.
+pub(crate) fn colons(hex: &str) -> String {
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).to_uppercase())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+#[cfg_attr(test, mutants::skip)]
+fn confirm(trust: Trust) -> Result<()> {
+    if trust == Trust::Yes {
+        return Ok(());
+    }
+    if !io::stdin().is_terminal() {
+        return Err(usage(
+            "pass --yes to trust this certificate, or --fingerprint <sha256> to pin it",
+        )
+        .into());
+    }
+    eprint!("Trust this certificate and pin it in the profile? [y/N] ");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer)?;
+    if matches!(answer.trim(), "y" | "Y" | "yes") {
+        Ok(())
+    } else {
+        bail!("cancelled")
+    }
 }
 
 pub(crate) struct Login {
@@ -154,7 +228,13 @@ pub(crate) fn profile(command: ProfileCommand) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::host_of;
+    use super::{colons, host_of};
+
+    #[test]
+    fn fingerprints_print_like_openssl() {
+        assert_eq!(colons("ab12cd"), "AB:12:CD");
+        assert_eq!(colons(""), "");
+    }
 
     #[test]
     fn hosts_of_urls() {
