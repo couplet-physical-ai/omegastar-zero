@@ -1,5 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#1b1c1f"/>
-  <circle cx="512" cy="512" r="250" fill="none" stroke="#f2f2f3" stroke-width="80"/>
-  <circle cx="512" cy="512" r="70" fill="#f2f2f3"/>
+  <!-- Omegastar Zero desktop icon: the ring-and-dot mark in Paper on a warm graphite tile, the dot in Steel. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#242220"/>
+      <stop offset="1" stop-color="#0e0d0c"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <circle cx="512" cy="512" r="201" fill="none" stroke="#f4f1eb" stroke-width="64"/>
+  <circle cx="512" cy="512" r="58" fill="#5b8bd0"/>
 </svg>

@@ -306,9 +306,7 @@ export function Shell() {
       <aside className="sidebar">
         <div className="sidebar__head">
           <Link to="/" className="sidebar__brand" aria-label="Omegastar Zero, home">
-            <span className="sidebar__mark">
-              <Logo size={14} />
-            </span>
+            <Logo size={24} />
             <span className="sidebar__brand-text">
               <span className="sidebar__brand-name">Omegastar Zero</span>
               <span className="sidebar__brand-host">{serverHost()}</span>

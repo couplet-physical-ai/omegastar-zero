@@ -52,9 +52,7 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl }: Logi
       <MarkBackdrop />
       <div className="login__card">
         <div className="login__brand">
-          <span className="moment__tile">
-            <Logo size={22} />
-          </span>
+          <Logo size={48} />
         </div>
         <h1 className="login__title">Sign in to Omegastar Zero</h1>
         <p className="login__server">{serverHost()}</p>

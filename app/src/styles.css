@@ -215,19 +215,6 @@ input[type="radio"] {
   outline-offset: -2px;
 }
 
-.sidebar__mark {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  color: var(--surface);
-}
-
 .sidebar__brand-text {
   display: flex;
   flex-direction: column;
@@ -1005,23 +992,13 @@ a.sidebar__space-title:hover {
   pointer-events: none;
 }
 
-.moment__tile {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--shadow-2);
-  color: var(--surface);
+.logo {
+  flex: none;
+  border-radius: 23%;
 }
 
-.moment__tile--small {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+.login__brand .logo {
+  box-shadow: var(--shadow-2);
 }
 
 /* login */

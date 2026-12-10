@@ -62,9 +62,7 @@ export function InstallPage() {
     <div className="wizard moment">
       <MarkBackdrop />
       <div className="wizard__brand">
-        <span className="moment__tile moment__tile--small">
-          <Logo size={14} />
-        </span>
+        <Logo size={26} />
         <span>Omegastar Zero</span>
       </div>
       <div className="wizard__body wizard__body--split">
