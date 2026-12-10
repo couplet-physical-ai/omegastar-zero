@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use omz_setup::client::{fetch_state, health, pinned_client};
 use omz_setup::pairing;
 use omz_setup::state::Status;
@@ -11,6 +11,10 @@ use omz_setup::tls::fingerprint;
 
 use crate::install::{View, follow, require_root};
 use crate::pair::config;
+
+/// Why `omzero status` fails on a machine without the server, and what to use there instead.
+const NOT_HERE: &str = "no Omegastar Zero server is installed on this machine. Run `sudo omzero status` on the server, \
+or `omzero setup status` here for a server you paired with";
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Args {
@@ -49,7 +53,7 @@ pub(crate) async fn run(args: Args) -> Result<()> {
     let code = pairing::load(&config.data_dir).ok();
     let pinned = match &code {
         Some(code) => code.f.clone(),
-        None => fingerprint(&config)?,
+        None => fingerprint(&config).context(NOT_HERE)?,
     };
     let base = format!("https://127.0.0.1:{}", config.listen.port());
     let client = pinned_client(&pinned)?;
