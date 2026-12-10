@@ -563,6 +563,10 @@ test("service module: its page in the app, a greeting, and Settings → Modules"
   await expect(page.getByText(message)).toBeVisible();
   await shot(page, "service-greetings");
 
+  await page.goto("/notifications");
+  await expect(page.getByRole("list", { name: "Notifications" }).getByText(/says hello/).first()).toBeVisible();
+  await shot(page, "service-notification");
+
   await page.goto("/settings/modules");
   const row = page.getByRole("listitem").filter({ hasText: "Hello" });
   await expect(row.getByText("Service module")).toBeVisible();

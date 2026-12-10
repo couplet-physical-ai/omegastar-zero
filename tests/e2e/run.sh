@@ -242,7 +242,7 @@ MEMBER_ID=$(jq -r '.id // empty' <<<"$person")
 expect "the directory finds the person" "[.items[] | select(.id == \"$MEMBER_ID\")] | length == 1" "$(omz e2e-admin people list --q "$RUN")"
 expect "teams come as a list page" '(.items | type) == "array" and has("next_cursor")' "$(omz e2e-admin api GET /api/v1/people/teams)"
 expect "departments come as a list page" "[.items[] | select(.id == \"$DEPT_ID\")] | length == 1" "$(omz e2e-admin api GET /api/v1/people/departments)"
-expect "the team lists the person" "[.items[] | select(.id == \"$MEMBER_ID\")] | length == 1 and .next_cursor == null" "$(omz e2e-admin api GET "/api/v1/people/teams/$TEAM_ID/members")"
+expect "the team lists the person" "([.items[] | select(.id == \"$MEMBER_ID\")] | length == 1) and .next_cursor == null" "$(omz e2e-admin api GET "/api/v1/people/teams/$TEAM_ID/members")"
 expect "the org chart puts the person under the admin" "[.. | objects | select(.person?.id? == \"$ADMIN_ID\") | .. | objects | select(.id? == \"$MEMBER_ID\")] | length >= 1" "$(omz e2e-admin api GET /api/v1/people/org-chart)"
 photo="$STATE/photo.png"
 printf '%s' "$PHOTO_PNG" | openssl base64 -d -A >"$photo"
