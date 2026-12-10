@@ -17,6 +17,7 @@ Notifications gives every person an inbox, a live stream of what lands in it, an
 | `docs.mention` | Someone wrote `@you` in a page or a comment | Docs |
 | `access.role` | An admin gave you a role | Access |
 | `notify.test` | You pressed **Send a test notification** | Notifications |
+| `module` | A [service module](../build/service.md) told you something, through `notify.send` | Service modules |
 
 In Docs, `@name` is the part of a person's email before the `@`, so `@mara` reaches `mara@example.com`; `@mara@example.com` works too. People only hear about pages in spaces they can read.
 
@@ -52,7 +53,7 @@ An inbox item looks like this:
 
 ## Preferences and quiet hours
 
-Each person chooses which kinds push to their phones; all are on by default. Quiet hours keep pushes in the inbox during a daily window, read in the window's own time zone. A window whose end comes before its start runs over midnight.
+Each person chooses which kinds push to their phones; all are on by default. There is a switch for each of `chat_direct`, `chat_mention`, `chat_followed`, `connections`, `docs`, `passwords` and `access`, and `modules` covers every service module. Quiet hours keep pushes in the inbox during a daily window, read in the window's own time zone. A window whose end comes before its start runs over midnight.
 
 ```sh
 omzero notify preferences-set --data '{"chat_followed": false, "docs": true,
@@ -102,6 +103,7 @@ The app reads Apple's `aps` and the server's own `omz` object:
 | `notify:read` | Read your own inbox, devices, preferences and live events. |
 | `notify:write` | Register and remove your phones, mark notifications read, change your preferences and send yourself a test notification. |
 | `notify:admin` | Set up Apple push delivery. |
+| `notify:send` | Send notifications to anyone with `notify.send`. Every service module's token holds it; admins hold it too. |
 
 Members and guests get `notify:read` and `notify:write`. Everyone only ever sees their own inbox and phones.
 
@@ -121,3 +123,4 @@ Members and guests get `notify:read` and `notify:write`. Everyone only ever sees
 | `notify.apns_set` | PUT | `/api/v1/notify/apns` | Set up Apple push |
 | `notify.apns_clear` | DELETE | `/api/v1/notify/apns` | Remove it |
 | `notify.test` | POST | `/api/v1/notify/test` | Send yourself a test notification and get each phone's result |
+| `notify.send` | POST | `/api/v1/notify/send` | Notify up to 100 people by id (`notify:send`) |

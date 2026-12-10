@@ -2,7 +2,7 @@
 
 Every operation the built-in modules serve, by module. The operation id is also the MCP tool name (with `_` for `.`) and the CLI command (with spaces for `.`). This list was generated from `/api/openapi.json` of version 0.1.0; your server's own `/api/openapi.json` is always the current truth, and it also lists the operations of your config APIs.
 
-Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /api/modules/{id}` and `GET /api/openapi.json`, and every config API `<slug>` adds the operations shown in [Config API](../build/config-api.md#the-generated-api).
+Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /api/modules/{id}`, `GET /api/openapi.json` and `GET /.well-known/jwks.json`, and every config API `<slug>` adds the operations shown in [Config API](../build/config-api.md#the-generated-api).
 
 ## Setup
 
@@ -176,7 +176,22 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `notify.inbox_read` | POST | `/api/v1/notify/inbox/read` | Mark some or all of your notifications read |
 | `notify.preferences_get` | GET | `/api/v1/notify/preferences` | Show which notification kinds push to your phones, and your quiet hours |
 | `notify.preferences_set` | PUT | `/api/v1/notify/preferences` | Choose which notification kinds push to your phones, and set quiet hours |
+| `notify.send` | POST | `/api/v1/notify/send` | Send a notification to people's inboxes and phones (notify:send, which service modules hold) |
 | `notify.test` | POST | `/api/v1/notify/test` | Send a test notification to your inbox and phones and report each phone's result |
+
+## Service modules
+
+| Operation | Method | Path | Summary |
+|-----------|--------|------|---------|
+| `services.get` | GET | `/api/v1/services/{id}` | Get one service module |
+| `services.install` | POST | `/api/v1/services` | Install a service module from its manifest, a manifest URL or an image (admin) |
+| `services.list` | GET | `/api/v1/services` | List installed service modules with their status |
+| `services.logs` | GET | `/api/v1/services/{id}/logs` | Read the last lines a service module wrote (admin) |
+| `services.remove` | DELETE | `/api/v1/services/{id}` | Remove a service module; with purge=true also drop its schema, database role and secrets (admin) |
+| `services.set_enabled` | PATCH | `/api/v1/services/{id}` | Turn a service module on or off, as Settings, Modules does (admin) |
+| `services.update` | PUT | `/api/v1/services/{id}` | Update a service module: a new manifest, or its source read again, then a redeploy (admin) |
+
+Each installed service module adds its own operations, with ids `<module>.<name>`; see [Service modules](../build/service.md).
 
 ## Builder (platform)
 
