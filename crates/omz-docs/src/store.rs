@@ -100,6 +100,14 @@ pub(crate) async fn page_space(
 }
 
 pub(crate) async fn space_id(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<()> {
+    if space_visible(pool, id, actor).await? {
+        Ok(())
+    } else {
+        Err(Error::NotFound { what: "space" })
+    }
+}
+
+pub(crate) async fn space_visible(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<bool> {
     let visible = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces s WHERE s.id = $1 AND \
          (s.visibility = 'everyone' OR s.created_by = $2 OR $4 OR \
@@ -112,11 +120,55 @@ pub(crate) async fn space_id(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<(
     .bind(actor.can("admin") || actor.can("docs:admin"))
     .fetch_one(pool)
     .await?;
-    if visible {
+    Ok(visible)
+}
+
+/// Allows a change in a space the actor can see: any space open to everyone, or a members-only
+/// space where the actor created it, is a write member, or holds a role listed as a write group.
+pub(crate) async fn require_space_write(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<()> {
+    let allowed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces s WHERE s.id = $1 AND \
+         (s.visibility = 'everyone' OR s.created_by = $2 OR $4 OR \
+          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $2 AND m.level = 'write') OR \
+          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3) AND g.level = 'write')))",
+    )
+    .bind(id)
+    .bind(actor.person())
+    .bind(role_keys(actor))
+    .bind(is_docs_admin(actor))
+    .fetch_one(pool)
+    .await?;
+    if allowed {
         Ok(())
     } else {
-        Err(Error::NotFound { what: "space" })
+        Err(Error::Domain {
+            status: StatusCode::FORBIDDEN,
+            code: "docs_read_only",
+            message: "you can read this space but not change it".to_owned(),
+            hint: "Ask a Docs admin or the space's creator for write access.",
+        })
     }
+}
+
+/// Allows changing who may use a space: Docs admins and the space's creator.
+pub(crate) async fn require_space_manager(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<()> {
+    if is_docs_admin(actor) {
+        return Ok(());
+    }
+    let creator =
+        sqlx::query_scalar::<_, Uuid>("SELECT created_by FROM omz.docs_spaces WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
+    if actor.person() == Some(creator) {
+        Ok(())
+    } else {
+        require_admin(actor)
+    }
+}
+
+pub(crate) fn is_docs_admin(actor: &Actor) -> bool {
+    actor.can("admin") || actor.can("docs:admin")
 }
 
 pub(crate) fn format_content(format: Format, content: Value) -> Result<(Value, String)> {

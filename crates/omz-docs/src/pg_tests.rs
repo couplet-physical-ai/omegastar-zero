@@ -1180,4 +1180,381 @@ mod tests {
         drop(router);
         test_db.close().await;
     }
+    async fn status_of(
+        router: &axum::Router,
+        who: &omz_core::Actor,
+        method: &str,
+        uri: &str,
+        body: Value,
+    ) -> StatusCode {
+        request_status(router, who, method, uri, body).await
+    }
+
+    struct Crew {
+        reader_id: Uuid,
+        owner: omz_core::Actor,
+        reader: omz_core::Actor,
+        writer: omz_core::Actor,
+        editor: omz_core::Actor,
+        viewer: omz_core::Actor,
+        outsider: omz_core::Actor,
+    }
+
+    const PLAN_PAGES: &str = "/api/v1/docs/spaces/plans/pages";
+    const PLAN_TEMPLATES: &str = "/api/v1/docs/spaces/plans/templates";
+    const PLAN_ACCESS: &str = "/api/v1/docs/spaces/plans/access";
+
+    fn new_plan() -> Value {
+        json!({"title":"Draft","parent_id":null,"content":"plan"})
+    }
+
+    async fn plans_space(router: &axum::Router, test_db: &TestDb) -> Crew {
+        let (reader_id, writer_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query("INSERT INTO omz.people (id, email, name) VALUES ($1, 'reed@example.org', 'Reed Reader')")
+            .bind(reader_id)
+            .execute(test_db.db.pool())
+            .await
+            .unwrap();
+        let crew = Crew {
+            reader_id,
+            owner: actor(Uuid::now_v7(), &["docs:write"]),
+            reader: actor(reader_id, &["docs:write"]),
+            writer: actor(writer_id, &["docs:write"]),
+            editor: actor(Uuid::now_v7(), &["docs:write", "editors"]),
+            viewer: actor(Uuid::now_v7(), &["docs:write", "viewers"]),
+            outsider: actor(Uuid::now_v7(), &["docs:write"]),
+        };
+        let members = json!([{"person_id":reader_id,"level":"read"}, writer_id]);
+        let groups = json!([{"key":"viewers","level":"read"},{"key":"editors"}]);
+        let space = json!({"key":"plans","name":"Plans","visibility":"members","icon":null,"members":members,"groups":groups});
+        let created = send(router, &crew.owner, "POST", "/api/v1/docs/spaces", space).await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let access = get(router, &crew.reader, PLAN_ACCESS).await;
+        assert_eq!(access["visibility"], "members");
+        let mut listed = access["members"].as_array().unwrap().clone();
+        listed.sort_by_key(|member| member["level"].as_str().unwrap().to_owned());
+        assert_eq!(listed[0]["person_id"], reader_id.to_string());
+        assert_eq!(listed[0]["level"], "read");
+        assert_eq!(listed[0]["person"]["name"], "Reed Reader");
+        assert_eq!(listed[1]["person_id"], writer_id.to_string());
+        assert_eq!(listed[1]["level"], "write");
+        assert_eq!(listed[1]["person"], Value::Null);
+        assert_eq!(
+            access["groups"],
+            json!([{"key":"editors","level":"write"},{"key":"viewers","level":"read"}])
+        );
+        assert_eq!(
+            status_of(router, &crew.outsider, "GET", PLAN_ACCESS, Value::Null).await,
+            StatusCode::NOT_FOUND
+        );
+        crew
+    }
+
+    type Case<'a> = (&'a omz_core::Actor, &'a str, String, Value, StatusCode);
+
+    /// Sends each request in order and checks its status.
+    async fn expect_statuses(router: &axum::Router, cases: Vec<Case<'_>>) {
+        for (who, method, uri, body, want) in cases {
+            let got = status_of(router, who, method, &uri, body).await;
+            assert_eq!(got, want, "{method} {uri}");
+        }
+    }
+
+    async fn verify_page_levels(router: &axum::Router, crew: &Crew) -> Uuid {
+        let denied = send(router, &crew.viewer, "POST", PLAN_PAGES, new_plan()).await;
+        assert_eq!(body(denied).await["error"]["code"], "docs_read_only");
+        let admins = [
+            actor(Uuid::now_v7(), &["admin"]),
+            actor(Uuid::now_v7(), &["docs:admin"]),
+        ];
+        let mut cases: Vec<Case<'_>> = vec![(
+            &crew.reader,
+            "POST",
+            PLAN_PAGES.to_owned(),
+            new_plan(),
+            StatusCode::FORBIDDEN,
+        )];
+        for who in [
+            &crew.writer,
+            &crew.editor,
+            &crew.owner,
+            &admins[0],
+            &admins[1],
+        ] {
+            cases.push((
+                who,
+                "POST",
+                PLAN_PAGES.to_owned(),
+                new_plan(),
+                StatusCode::CREATED,
+            ));
+        }
+        expect_statuses(router, cases).await;
+        let seed = PageSeed {
+            space: "plans",
+            title: "Kept",
+            parent: None,
+            markdown: "kept",
+        };
+        let page_id = id(&create_page(router, &crew.writer, seed).await);
+        let page = format!("/api/v1/docs/pages/{page_id}");
+        let save = json!({"title":"Kept","parent_id":null,"version":1,"format":"markdown","content":"changed"});
+        let reader = &crew.reader;
+        let forbidden = StatusCode::FORBIDDEN;
+        expect_statuses(
+            router,
+            vec![
+                (reader, "PUT", page.clone(), save.clone(), forbidden),
+                (reader, "DELETE", page.clone(), Value::Null, forbidden),
+                (
+                    reader,
+                    "POST",
+                    format!("{page}/move"),
+                    json!({"parent_id":null,"position":5}),
+                    forbidden,
+                ),
+                (
+                    reader,
+                    "POST",
+                    format!("{page}/revisions/1/restore"),
+                    Value::Null,
+                    forbidden,
+                ),
+                (
+                    reader,
+                    "PATCH",
+                    "/api/v1/docs/spaces/plans".to_owned(),
+                    json!({"name":"Mine","description":"","icon":null}),
+                    forbidden,
+                ),
+                (reader, "GET", page.clone(), Value::Null, StatusCode::OK),
+                (&crew.writer, "PUT", page.clone(), save, StatusCode::OK),
+            ],
+        )
+        .await;
+        let upload = send_multipart(router, reader, &format!("{page}/attachments")).await;
+        assert_eq!(upload.status(), forbidden);
+        page_id
+    }
+
+    async fn verify_template_levels(router: &axum::Router, crew: &Crew, page_id: Uuid) -> String {
+        let (reader, writer, outsider) = (&crew.reader, &crew.writer, &crew.outsider);
+        let seed = json!({"page_id":page_id,"title":"Plan template"});
+        expect_statuses(
+            router,
+            vec![(
+                reader,
+                "POST",
+                PLAN_TEMPLATES.to_owned(),
+                seed.clone(),
+                StatusCode::FORBIDDEN,
+            )],
+        )
+        .await;
+        let template = body(send(router, writer, "POST", PLAN_TEMPLATES, seed).await).await;
+        let path = format!("/api/v1/docs/templates/{}", id(&template));
+        let use_it = json!({"title":"From template","parent_id":null});
+        let rename = json!({"title":"Renamed"});
+        expect_statuses(
+            router,
+            vec![
+                (
+                    reader,
+                    "POST",
+                    format!("{path}/pages"),
+                    use_it.clone(),
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    writer,
+                    "POST",
+                    format!("{path}/pages"),
+                    use_it,
+                    StatusCode::CREATED,
+                ),
+                (
+                    reader,
+                    "PATCH",
+                    path.clone(),
+                    rename.clone(),
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    outsider,
+                    "PATCH",
+                    path.clone(),
+                    rename,
+                    StatusCode::NOT_FOUND,
+                ),
+                (
+                    writer,
+                    "PATCH",
+                    path.clone(),
+                    json!({"title":"  "}),
+                    StatusCode::BAD_REQUEST,
+                ),
+            ],
+        )
+        .await;
+        let both = json!({"title":" Renamed ","description":"Use it for plans"});
+        let renamed = body(send(router, writer, "PATCH", &path, both).await).await;
+        assert_eq!(
+            (&renamed["title"], &renamed["description"]),
+            (&json!("Renamed"), &json!("Use it for plans"))
+        );
+        path
+    }
+
+    async fn verify_template_delete(router: &axum::Router, crew: &Crew, path: String) {
+        let (reader, writer, outsider) = (&crew.reader, &crew.writer, &crew.outsider);
+        let kept = body(
+            send(
+                router,
+                writer,
+                "PATCH",
+                &path,
+                json!({"description":"Only this"}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            (&kept["title"], &kept["description"]),
+            (&json!("Renamed"), &json!("Only this"))
+        );
+        expect_statuses(
+            router,
+            vec![
+                (
+                    reader,
+                    "DELETE",
+                    path.clone(),
+                    Value::Null,
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    outsider,
+                    "DELETE",
+                    path.clone(),
+                    Value::Null,
+                    StatusCode::NOT_FOUND,
+                ),
+                (
+                    writer,
+                    "DELETE",
+                    path.clone(),
+                    Value::Null,
+                    StatusCode::NO_CONTENT,
+                ),
+                (writer, "DELETE", path, Value::Null, StatusCode::NOT_FOUND),
+            ],
+        )
+        .await;
+        assert_eq!(items(get(router, writer, PLAN_TEMPLATES).await), json!([]));
+    }
+
+    async fn verify_access_changes(router: &axum::Router, crew: &Crew) {
+        let reader_id = crew.reader_id;
+        let promote = json!({"visibility":"members","members":[{"person_id":reader_id,"level":"write"}],"groups":["viewers"]});
+        expect_statuses(
+            router,
+            vec![
+                (
+                    &crew.writer,
+                    "PUT",
+                    PLAN_ACCESS.to_owned(),
+                    promote.clone(),
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    &crew.owner,
+                    "PUT",
+                    PLAN_ACCESS.to_owned(),
+                    promote,
+                    StatusCode::OK,
+                ),
+                (
+                    &crew.reader,
+                    "POST",
+                    PLAN_PAGES.to_owned(),
+                    new_plan(),
+                    StatusCode::CREATED,
+                ),
+                (
+                    &crew.writer,
+                    "GET",
+                    PLAN_ACCESS.to_owned(),
+                    Value::Null,
+                    StatusCode::NOT_FOUND,
+                ),
+            ],
+        )
+        .await;
+        let reed = json!({"id":reader_id,"email":"reed@example.org","name":"Reed Reader"});
+        let access = get(router, &crew.owner, PLAN_ACCESS).await;
+        let want = json!({"visibility":"members","members":[{"person_id":reader_id,"level":"write","person":reed}],"groups":[{"key":"viewers","level":"write"}]});
+        assert_eq!(access, want);
+        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
+        expect_statuses(
+            router,
+            vec![
+                (
+                    &admin,
+                    "PUT",
+                    PLAN_ACCESS.to_owned(),
+                    json!({"visibility":"everyone"}),
+                    StatusCode::OK,
+                ),
+                (
+                    &crew.outsider,
+                    "POST",
+                    PLAN_PAGES.to_owned(),
+                    new_plan(),
+                    StatusCode::CREATED,
+                ),
+            ],
+        )
+        .await;
+        let open = json!({"visibility":"everyone","members":[],"groups":[]});
+        assert_eq!(get(router, &crew.outsider, PLAN_ACCESS).await, open);
+    }
+
+    #[tokio::test]
+    async fn space_access_levels_let_members_read_or_write() {
+        let Some((test_db, router)) = docs_db().await else {
+            return;
+        };
+        let crew = plans_space(&router, &test_db).await;
+        let page_id = verify_page_levels(&router, &crew).await;
+        let template = verify_template_levels(&router, &crew, page_id).await;
+        verify_template_delete(&router, &crew, template).await;
+        verify_access_changes(&router, &crew).await;
+        drop(router);
+        test_db.close().await;
+    }
+
+    #[test]
+    fn access_levels_read_their_words_and_default_to_write() {
+        use crate::model::{AccessLevel, GroupWrite, MemberWrite, Visibility};
+
+        assert_eq!(AccessLevel::parse("read"), AccessLevel::Read);
+        assert_eq!(AccessLevel::parse("write"), AccessLevel::Write);
+        assert_eq!(
+            (AccessLevel::Read.as_str(), AccessLevel::Write.as_str()),
+            ("read", "write")
+        );
+        assert_eq!(Visibility::parse("members"), Visibility::Members);
+        assert_eq!(Visibility::parse("everyone"), Visibility::Everyone);
+        let person = Uuid::now_v7();
+        let member: MemberWrite = serde_json::from_value(json!(person)).unwrap();
+        assert_eq!(member.parts(), (person, AccessLevel::Write));
+        let member: MemberWrite =
+            serde_json::from_value(json!({"person_id":person,"level":"read"})).unwrap();
+        assert_eq!(member.parts(), (person, AccessLevel::Read));
+        let group: GroupWrite = serde_json::from_value(json!("ops")).unwrap();
+        assert_eq!(group.parts(), ("ops", AccessLevel::Write));
+        let group: GroupWrite =
+            serde_json::from_value(json!({"key":"ops","level":"read"})).unwrap();
+        assert_eq!(group.parts(), ("ops", AccessLevel::Read));
+    }
 }

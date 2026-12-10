@@ -147,11 +147,14 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `docs.revision_restore` | POST | `/api/v1/docs/pages/{id}/revisions/{version}/restore` | Restore a saved page revision |
 | `docs.revisions_list` | GET | `/api/v1/docs/pages/{id}/revisions` | List a page's versions, the current one first and marked current |
 | `docs.search` | GET | `/api/v1/docs/search` | Search visible pages by title and plain text, best match first |
+| `docs.space_access_get` | GET | `/api/v1/docs/spaces/{key}/access` | Show who may open a space and whether each member or group may change it |
 | `docs.space_access_update` | PUT | `/api/v1/docs/spaces/{key}/access` | Set a space's visibility and member lists |
 | `docs.space_create` | POST | `/api/v1/docs/spaces` | Create a Docs space |
 | `docs.space_update` | PATCH | `/api/v1/docs/spaces/{key}` | Update a space's name, description, or icon |
 | `docs.spaces_list` | GET | `/api/v1/docs/spaces` | List spaces visible to the caller |
 | `docs.template_create` | POST | `/api/v1/docs/spaces/{key}/templates` | Create a space template from a page |
+| `docs.template_delete` | DELETE | `/api/v1/docs/templates/{id}` | Delete a template; pages made from it stay |
+| `docs.template_update` | PATCH | `/api/v1/docs/templates/{id}` | Rename a template or change its description |
 | `docs.template_use` | POST | `/api/v1/docs/templates/{id}/pages` | Create a page from a template |
 | `docs.templates_list` | GET | `/api/v1/docs/spaces/{key}/templates` | List templates in a visible space |
 | `docs.trash_list` | GET | `/api/v1/docs/trash` | List trashed pages in visible spaces |

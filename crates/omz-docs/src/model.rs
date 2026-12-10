@@ -31,12 +31,119 @@ pub enum Visibility {
 }
 
 impl Visibility {
+    pub(crate) fn parse(visibility: &str) -> Self {
+        if visibility == "members" {
+            Self::Members
+        } else {
+            Self::Everyone
+        }
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Everyone => "everyone",
             Self::Members => "members",
         }
     }
+}
+
+/// What a member or group may do in a members-only space.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessLevel {
+    Read,
+    #[default]
+    Write,
+}
+
+impl AccessLevel {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+        }
+    }
+
+    pub(crate) fn parse(level: &str) -> Self {
+        if level == "read" {
+            Self::Read
+        } else {
+            Self::Write
+        }
+    }
+}
+
+/// A person given access to a space: a bare id means write access.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum MemberWrite {
+    Id(Uuid),
+    Level {
+        person_id: Uuid,
+        #[serde(default)]
+        level: AccessLevel,
+    },
+}
+
+impl MemberWrite {
+    pub(crate) fn parts(&self) -> (Uuid, AccessLevel) {
+        match self {
+            Self::Id(id) => (*id, AccessLevel::Write),
+            Self::Level { person_id, level } => (*person_id, *level),
+        }
+    }
+}
+
+/// A group (an identity role name) given access to a space: a bare key means write access.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum GroupWrite {
+    Key(String),
+    Level {
+        key: String,
+        #[serde(default)]
+        level: AccessLevel,
+    },
+}
+
+impl GroupWrite {
+    pub(crate) fn parts(&self) -> (&str, AccessLevel) {
+        match self {
+            Self::Key(key) => (key.as_str(), AccessLevel::Write),
+            Self::Level { key, level } => (key.as_str(), *level),
+        }
+    }
+}
+
+/// Who may open a space and what they may do there.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SpaceAccess {
+    pub visibility: Visibility,
+    pub members: Vec<SpaceMember>,
+    pub groups: Vec<SpaceGroup>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SpaceMember {
+    pub person_id: Uuid,
+    pub level: AccessLevel,
+    /// The person from People, when People knows the id.
+    #[schema(value_type = Option<PersonRefSchema>)]
+    pub person: Option<PersonRef>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SpaceGroup {
+    pub key: String,
+    pub level: AccessLevel,
+}
+
+/// A template's new title and description.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TemplatePatch {
+    pub title: Option<String>,
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, FromRow)]
@@ -62,10 +169,10 @@ pub struct SpaceWrite {
     pub icon: Option<String>,
     pub visibility: Visibility,
     #[serde(default)]
-    pub members: Vec<Uuid>,
+    pub members: Vec<MemberWrite>,
     /// Identity role names used as group membership for this space.
     #[serde(default)]
-    pub groups: Vec<String>,
+    pub groups: Vec<GroupWrite>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -81,10 +188,10 @@ pub struct SpaceDetailsWrite {
 pub struct SpaceAccessWrite {
     pub visibility: Visibility,
     #[serde(default)]
-    pub members: Vec<Uuid>,
+    pub members: Vec<MemberWrite>,
     /// Identity role names used as group membership for this space.
     #[serde(default)]
-    pub groups: Vec<String>,
+    pub groups: Vec<GroupWrite>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, FromRow)]

@@ -15,10 +15,11 @@ use uuid::Uuid;
 
 use crate::markdown;
 use crate::model::{
-    Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite, ContentInput, Format,
-    Items, MovePage, Page, PageQuery, PageView, PageWrite, PersonRefSchema, RecentPage, Revision,
-    SearchHit, SearchPage, SearchQuery, Space, SpaceAccessWrite, SpaceDetailsWrite, SpaceWrite,
-    Template, TemplateUse, TemplateWrite,
+    AccessLevel, Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite,
+    ContentInput, Format, GroupWrite, Items, MemberWrite, MovePage, Page, PageQuery, PageView,
+    PageWrite, PersonRefSchema, RecentPage, Revision, SearchHit, SearchPage, SearchQuery, Space,
+    SpaceAccess, SpaceAccessWrite, SpaceDetailsWrite, SpaceGroup, SpaceMember, SpaceWrite,
+    Template, TemplatePatch, TemplateUse, TemplateWrite, Visibility,
 };
 use crate::store::{self, PageStatus};
 
@@ -26,7 +27,10 @@ pub(crate) fn routes(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/docs/spaces", get(spaces).post(space_create))
         .route("/api/v1/docs/spaces/{key}", patch(space_update))
-        .route("/api/v1/docs/spaces/{key}/access", put(space_access))
+        .route(
+            "/api/v1/docs/spaces/{key}/access",
+            get(space_access_get).put(space_access),
+        )
         .route(
             "/api/v1/docs/spaces/{key}/pages",
             get(page_list).post(page_create),
@@ -69,6 +73,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route("/api/v1/docs/trash/{id}/restore", post(trash_restore))
         .route("/api/v1/docs/trash/{id}/purge", post(trash_purge))
         .route("/api/v1/docs/templates/{id}/pages", post(template_use))
+        .route(
+            "/api/v1/docs/templates/{id}",
+            patch(template_patch).delete(template_delete),
+        )
         .layer(DefaultBodyLimit::max(
             store::MAX_ATTACHMENT_BYTES.saturating_add(1024),
         ))
@@ -81,12 +89,14 @@ pub(crate) fn routes(state: AppState) -> Router {
         spaces, space_create, space_update, space_access, page_list, page_create, page_get, page_update, page_trash,
         page_move, revisions, revision_restore, comments, comment_create, comment_resolve,
         favorite_add, favorite_remove, attachment_upload, attachment_get, search, recent, favorites,
-        trash_list, trash_restore, trash_purge, template_list, template_create, template_use
+        trash_list, trash_restore, trash_purge, template_list, template_create, template_use,
+        space_access_get, template_patch, template_delete
     ),
     components(schemas(
         Space, SpaceWrite, SpaceAccessWrite, SpaceDetailsWrite, Page, PageWrite, PageView, ContentInput, Format, MovePage,
         Revision, Comment, CommentWrite, CommentResolve, SearchHit, SearchPage, PersonRefSchema, RecentPage, Template,
-        TemplateWrite, TemplateUse, Attachment, AttachmentUploadForm
+        TemplateWrite, TemplateUse, Attachment, AttachmentUploadForm, AccessLevel, MemberWrite, GroupWrite,
+        SpaceAccess, SpaceMember, SpaceGroup, TemplatePatch
     )),
     tags((name = "docs", description = "Spaces, pages, revisions, comments, and search"))
 )]
@@ -158,6 +168,7 @@ async fn space_update(
     store::require_write(&actor)?;
     validate_space_details(&input)?;
     let id = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
+    store::require_space_write(state.db()?.pool(), id, &actor).await?;
     let mut tx = state.db()?.pool().begin().await?;
     let space = sqlx::query_as::<_, Space>(
         "UPDATE omz.docs_spaces SET name = $2, description = $3, icon = $4, updated_at = now() WHERE id = $1 \
@@ -181,6 +192,49 @@ async fn space_update(
     Ok(Json(space))
 }
 
+#[utoipa::path(get, path = "/api/v1/docs/spaces/{key}/access", operation_id = "docs.space_access_get", tag = "docs", summary = "Show who may open a space and whether each member or group may change it", params(("key" = String, Path)), responses((status = 200, body = SpaceAccess)))]
+async fn space_access_get(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(key): Path<String>,
+) -> Result<Json<SpaceAccess>> {
+    store::require_read(&actor)?;
+    let pool = state.db()?.pool();
+    let id = store::space_by_key(pool, &key, &actor).await?;
+    let visibility =
+        sqlx::query_scalar::<_, String>("SELECT visibility FROM omz.docs_spaces WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
+    let members = sqlx::query_as::<_, (Uuid, String)>("SELECT person_id, level FROM omz.docs_space_members WHERE space_id = $1 ORDER BY person_id")
+        .bind(id).fetch_all(pool).await?;
+    let groups = sqlx::query_as::<_, (String, String)>(
+        "SELECT group_key, level FROM omz.docs_space_groups WHERE space_id = $1 ORDER BY group_key",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let mut people = store::people(pool, members.iter().map(|(person, _)| *person)).await?;
+    Ok(Json(SpaceAccess {
+        visibility: Visibility::parse(&visibility),
+        members: members
+            .into_iter()
+            .map(|(person_id, level)| SpaceMember {
+                person_id,
+                level: AccessLevel::parse(&level),
+                person: people.remove(&person_id),
+            })
+            .collect(),
+        groups: groups
+            .into_iter()
+            .map(|(key, level)| SpaceGroup {
+                key,
+                level: AccessLevel::parse(&level),
+            })
+            .collect(),
+    }))
+}
+
 #[utoipa::path(put, path = "/api/v1/docs/spaces/{key}/access", operation_id = "docs.space_access_update", tag = "docs", summary = "Set a space's visibility and member lists", params(("key" = String, Path)), request_body = SpaceAccessWrite, responses((status = 200, body = Space)))]
 async fn space_access(
     State(state): State<AppState>,
@@ -188,12 +242,8 @@ async fn space_access(
     Path(key): Path<String>,
     Json(input): Json<SpaceAccessWrite>,
 ) -> Result<Json<Space>> {
-    store::require_admin(&actor)?;
-    let id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM omz.docs_spaces WHERE key = $1")
-        .bind(&key)
-        .fetch_optional(state.db()?.pool())
-        .await?
-        .ok_or(Error::NotFound { what: "space" })?;
+    let id = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
+    store::require_space_manager(state.db()?.pool(), id, &actor).await?;
     let mut tx = state.db()?.pool().begin().await?;
     sqlx::query("UPDATE omz.docs_spaces SET visibility = $2, updated_at = now() WHERE id = $1")
         .bind(id)
@@ -243,6 +293,7 @@ async fn page_create(
     store::validate_title(&input.title)?;
     let pool = state.db()?.pool();
     let space_id = store::space_by_key(pool, &key, &actor).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     validate_parent(pool, space_id, input.parent_id).await?;
     let (format, input_content) = input.content.into_parts(input.format);
     let (content, text) = store::format_content(format, input_content)?;
@@ -319,6 +370,7 @@ async fn page_update(
     let person = store::person_id(&actor)?;
     let pool = state.db()?.pool();
     let space_id = store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     let version = input.version.ok_or_else(|| Error::BadRequest {
         code: "version_required",
         message: "version is required for a page save".to_owned(),
@@ -363,6 +415,7 @@ async fn page_trash(
     store::require_write(&actor)?;
     let pool = state.db()?.pool();
     let space_id = store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     sqlx::query(
         "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_pages WHERE id = $1 UNION ALL \
@@ -394,6 +447,7 @@ async fn page_move(
     store::require_write(&actor)?;
     let pool = state.db()?.pool();
     let space_id = store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     validate_parent_change(pool, id, space_id, input.parent_id).await?;
     let mut tx = pool.begin().await?;
     sqlx::query(
@@ -454,7 +508,8 @@ async fn revision_restore(
     store::require_write(&actor)?;
     let person = store::person_id(&actor)?;
     let pool = state.db()?.pool();
-    store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    let space_id = store::page_space(pool, id, &actor, PageStatus::Current).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     let current = page_for_update(&mut tx, id).await?;
     let revision = sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_revisions WHERE page_id = $1 AND version = $2")
@@ -689,6 +744,7 @@ async fn trash_restore(
     store::require_write(&actor)?;
     let pool = state.db()?.pool();
     let space_id = store::page_space(pool, id, &actor, PageStatus::Trash).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     let changed = sqlx::query(
         "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_pages WHERE id = $1 UNION ALL \
@@ -775,6 +831,7 @@ async fn template_create(
     store::validate_title(&input.title)?;
     let pool = state.db()?.pool();
     let space_id = store::space_by_key(pool, &key, &actor).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
     store::page_space(pool, input.page_id, &actor, PageStatus::Current).await?;
     let page = page_by_id(pool, input.page_id).await?;
     if page.space_id != space_id {
@@ -816,6 +873,7 @@ async fn template_use(
     let template = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_templates WHERE id = $1")
         .bind(id).fetch_optional(pool).await?.ok_or(Error::NotFound { what: "template" })?;
     store::space_id(pool, template.space_id, &actor).await?;
+    store::require_space_write(pool, template.space_id, &actor).await?;
     validate_parent(pool, template.space_id, input.parent_id).await?;
     let position = sqlx::query_scalar::<_, i64>("SELECT coalesce(max(position), 0) + 1024 FROM omz.docs_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL")
         .bind(template.space_id).bind(input.parent_id).fetch_one(pool).await?;
@@ -839,6 +897,83 @@ async fn template_use(
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
+#[utoipa::path(patch, path = "/api/v1/docs/templates/{id}", operation_id = "docs.template_update", tag = "docs", summary = "Rename a template or change its description", params(("id" = Uuid, Path)), request_body = TemplatePatch, responses((status = 200, body = Template)))]
+async fn template_patch(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+    Json(input): Json<TemplatePatch>,
+) -> Result<Json<Template>> {
+    store::require_write(&actor)?;
+    if let Some(title) = &input.title {
+        store::validate_title(title)?;
+    }
+    let pool = state.db()?.pool();
+    let space_id = template_space(pool, id, &actor).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
+    let mut tx = pool.begin().await?;
+    let template = sqlx::query_as::<_, Template>(
+        "UPDATE omz.docs_templates SET title = coalesce($2, title), description = coalesce($3, description) WHERE id = $1 \
+         RETURNING id, space_id, title, description, content, created_by, created_at",
+    )
+    .bind(id)
+    .bind(input.title.as_deref().map(str::trim))
+    .bind(input.description.as_deref().map(str::trim))
+    .fetch_one(&mut *tx)
+    .await?;
+    audit_tx(
+        &mut tx,
+        &actor,
+        "docs.template_update",
+        &format!("template:{id}"),
+        &json!({"title":template.title}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(template))
+}
+
+#[utoipa::path(delete, path = "/api/v1/docs/templates/{id}", operation_id = "docs.template_delete", tag = "docs", summary = "Delete a template; pages made from it stay", params(("id" = Uuid, Path)), responses((status = 204)))]
+async fn template_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    store::require_write(&actor)?;
+    let pool = state.db()?.pool();
+    let space_id = template_space(pool, id, &actor).await?;
+    store::require_space_write(pool, space_id, &actor).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM omz.docs_templates WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit_tx(
+        &mut tx,
+        &actor,
+        "docs.template_delete",
+        &format!("template:{id}"),
+        &json!({"space_id":space_id}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The space of a template the actor can see.
+async fn template_space(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<Uuid> {
+    let space_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM omz.docs_templates WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or(Error::NotFound { what: "template" })?;
+    if store::space_visible(pool, space_id, actor).await? {
+        Ok(space_id)
+    } else {
+        Err(Error::NotFound { what: "template" })
+    }
+}
 
 #[utoipa::path(post, path = "/api/v1/docs/pages/{id}/attachments", operation_id = "docs.attachment_upload", tag = "docs", summary = "Upload a page attachment up to 20 MiB", params(("id" = Uuid, Path)), request_body(content = AttachmentUploadForm, content_type = "multipart/form-data"), responses((status = 201, body = Attachment)))]
 async fn attachment_upload(
@@ -849,7 +984,8 @@ async fn attachment_upload(
 ) -> Result<(StatusCode, Json<Attachment>)> {
     store::require_write(&actor)?;
     let person = store::person_id(&actor)?;
-    store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
+    let space_id = store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
+    store::require_space_write(state.db()?.pool(), space_id, &actor).await?;
     let (uploaded_name, content_type, body) = read_attachment(&mut multipart).await?;
     validate_attachment_size(body.len())?;
     let file_name = safe_file_name(&uploaded_name)?;
@@ -947,23 +1083,25 @@ async fn favorite_change(
 async fn insert_space_access(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
-    members: &[Uuid],
-    groups: &[String],
+    members: &[MemberWrite],
+    groups: &[GroupWrite],
 ) -> Result<()> {
     for member in members {
-        sqlx::query("INSERT INTO omz.docs_space_members (space_id, person_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(id).bind(member).execute(&mut **tx).await?;
+        let (person, level) = member.parts();
+        sqlx::query("INSERT INTO omz.docs_space_members (space_id, person_id, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, person_id) DO UPDATE SET level = EXCLUDED.level")
+            .bind(id).bind(person).bind(level.as_str()).execute(&mut **tx).await?;
     }
     for group in groups {
-        let key = group.trim();
+        let (key, level) = group.parts();
+        let key = key.trim();
         if key.is_empty() || key.len() > 200 {
             return Err(Error::BadRequest {
                 code: "invalid_group",
                 message: "group keys must contain 1 to 200 characters".to_owned(),
             });
         }
-        sqlx::query("INSERT INTO omz.docs_space_groups (space_id, group_key) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(id).bind(key).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO omz.docs_space_groups (space_id, group_key, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, group_key) DO UPDATE SET level = EXCLUDED.level")
+            .bind(id).bind(key).bind(level.as_str()).execute(&mut **tx).await?;
     }
     Ok(())
 }
