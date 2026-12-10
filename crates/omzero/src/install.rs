@@ -83,7 +83,7 @@ pub(crate) fn require_root() -> Result<()> {
     if uid == 0 {
         Ok(())
     } else {
-        bail!("run this as root: sudo omzero install")
+        bail!("the installer needs root: run it again with sudo")
     }
 }
 

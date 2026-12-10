@@ -357,9 +357,9 @@ export default function ConnectionsPage() {
           </div>
           <div>
             <h3>omzero</h3>
-            <pre>omzero connections proxy --slug &lt;slug&gt; --method GET --path /v1/items</pre>
+            <pre>omzero connections proxy path &lt;slug&gt; v1/items</pre>
           </div>
-          <p>MCP tool: <code>connections.proxy</code></p>
+          <p>MCP tool: <code>connections_proxy</code></p>
         </div>
       </section>
 

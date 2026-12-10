@@ -5,7 +5,7 @@ import { Button, CopyField, Field, Input, Spinner, StatusDot } from "../ui";
 import type { SetupStep } from "./state";
 
 export const INSTALL_COMMAND =
-  "npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install";
+  "sudo npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install";
 
 export function ScreenHead({ step, title, children }: { step?: string; title: string; children?: ReactNode }) {
   return (
@@ -51,7 +51,7 @@ export function DeployScreen({ onNext, onConnect }: { onNext: () => void; onConn
       </ScreenHead>
       <div className="stack">
         <CopyField text="ssh you@your-vm" label="SSH command" />
-        <p className="wizard__text">Then run the installer. It sets up the server and prints a pairing code when it is ready.</p>
+        <p className="wizard__text">Then run the installer as root. It sets up the server and prints a pairing code when it is ready.</p>
         <CopyField text={INSTALL_COMMAND} label="Install command" />
       </div>
       <div className="wizard__actions">

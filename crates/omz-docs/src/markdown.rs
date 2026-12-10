@@ -98,8 +98,31 @@ fn paragraph(lines: &[&str], cursor: &mut usize) -> Value {
         }
         *cursor = (*cursor).saturating_add(1);
     }
-    let text = lines.get(start..*cursor).unwrap_or_default().join(" ");
-    json!({"type":"paragraph","content":inline(&text)})
+    let mut content = Vec::new();
+    let mut text = String::new();
+    for line in lines.get(start..*cursor).unwrap_or_default() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        if let Some(kept) = line.strip_suffix("  ") {
+            text.push_str(kept.trim_end());
+            content.extend(inline(&text));
+            content.push(json!({"type":"hardBreak"}));
+            text.clear();
+        } else {
+            text.push_str(line);
+        }
+    }
+    let ends_in_break = content
+        .last()
+        .and_then(|node| node.get("type"))
+        .and_then(Value::as_str)
+        == Some("hardBreak");
+    if ends_in_break && text.is_empty() {
+        content.pop();
+    }
+    content.extend(inline(&text));
+    json!({"type":"paragraph","content":content})
 }
 
 fn code_block(lines: &[&str], cursor: &mut usize) -> Value {
@@ -732,6 +755,23 @@ mod tests {
     fn markdown_export_keeps_hard_breaks() {
         let document = json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"line"},{"type":"hardBreak"},{"type":"text","text":"next"}]}]});
         assert_eq!(to_markdown(&document), "line  \nnext");
+        assert_eq!(from_markdown("line  \nnext"), document);
+    }
+
+    #[test]
+    fn markdown_import_reads_hard_breaks_inside_paragraphs_only() {
+        let document = from_markdown("one\ntwo   \nthree  \nfour\nfive  ");
+        assert_eq!(
+            document["content"][0]["content"],
+            json!([
+                {"type":"text","text":"one two"},
+                {"type":"hardBreak"},
+                {"type":"text","text":"three"},
+                {"type":"hardBreak"},
+                {"type":"text","text":"four five"}
+            ])
+        );
+        assert_eq!(to_markdown(&document), "one two  \nthree  \nfour five");
     }
 
     #[test]

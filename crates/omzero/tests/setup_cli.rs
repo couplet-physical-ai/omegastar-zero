@@ -66,7 +66,7 @@ mod tests {
             let output = omzero(args, &config);
             assert_eq!(output.status.code(), Some(1), "{args:?}");
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("run this as root"),
+                String::from_utf8_lossy(&output.stderr).contains("the installer needs root"),
                 "{args:?}"
             );
         }
