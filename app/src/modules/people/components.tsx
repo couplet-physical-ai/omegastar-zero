@@ -66,8 +66,8 @@ export function PersonStatus({ active }: { active: boolean }) {
 }
 
 /**
- * The page bar: "People", then the page's own title after a chevron when it is a page of its own
- * (a profile, the add form); the tabs under the bar name the other pages.
+ * The page bar says "People", then the page's own title after a chevron on a page of its own (a profile, the add form).
+ * The tabs under the bar name the other pages.
  */
 export function PageHeader({
   title,
