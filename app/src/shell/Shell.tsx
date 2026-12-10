@@ -4,7 +4,8 @@ import { PullToRefresh } from "../mobile/pull";
 import { type ModuleEntry, moduleForPath, modules as registry } from "../modules/registry";
 import { NotificationBell } from "../notifications/Bell";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
-import { Avatar, Button, EmptyState, Icon, type IconName, iconNames, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
+import { api } from "../api/client";
+import { Avatar, Button, EmptyState, Icon, IconButton, type IconName, iconNames, Kbd, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
 import { moduleIcon, navEntries, phoneTabs, visibleTo } from "./nav";
@@ -12,6 +13,7 @@ import { Palette } from "./Palette";
 import { Link, useRouter } from "./router";
 import { useSession } from "./session";
 import { applyTheme, effectiveTheme, storedTheme } from "./theme";
+import { useMedia } from "./useMedia";
 
 const Settings = lazy(() => import("../settings/Settings"));
 const NotificationsPage = lazy(() => import("../notifications/NotificationsPage"));
@@ -112,27 +114,52 @@ function UserMenu({ onTheme }: { onTheme: () => void }) {
       items={items}
       renderTrigger={(props) => (
         <button type="button" className="topbar__user" aria-label={`Account: ${me.name}`} {...props}>
-          <Avatar name={me.name || me.email} src={me.photo_url} size={26} />
+          <Avatar name={me.name || me.email} src={me.photo_url} size={24} />
         </button>
       )}
     />
   );
 }
 
+/** The server this app talks to, as the workspace line under the product name. */
+function serverHost(): string {
+  try {
+    return new URL(api.url("/"), window.location.href).host;
+  } catch {
+    return window.location.host;
+  }
+}
+
+const COLLAPSED_KEY = "omz.sidebar.collapsed";
+
+function collapsedSpaces(): Set<string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 const spaceIcon = (icon: string | undefined): IconName =>
   iconNames.find((name) => name === icon) ?? "doc";
 
-function SpaceNav({ space, path }: { space: PlatformSpace; path: string }) {
+function SpaceNav({ space, path, collapsed, onToggle }: { space: PlatformSpace; path: string; collapsed: boolean; onToggle: () => void }) {
   return (
     <div className="sidebar__space">
-      {space.path ? (
-        <Link to={space.path} className="sidebar__space-title">
-          {space.title}
-        </Link>
-      ) : (
-        <div className="sidebar__space-title">{space.title}</div>
-      )}
-      {space.items.map((item) => (
+      <div className="sidebar__space-head">
+        <button type="button" className="sidebar__space-toggle" aria-expanded={!collapsed} aria-label={`${collapsed ? "Show" : "Hide"} ${space.title}`} onClick={onToggle}>
+          <Icon name={collapsed ? "chevronRight" : "chevronDown"} size={12} />
+        </button>
+        {space.path ? (
+          <Link to={space.path} className="sidebar__space-title">
+            {space.title}
+          </Link>
+        ) : (
+          <span className="sidebar__space-title">{space.title}</span>
+        )}
+      </div>
+      {collapsed ? null : space.items.map((item) => (
         <Link key={item.id} to={item.path} className="sidebar__link" aria-current={item.path === path ? "page" : undefined}>
           <Icon name={spaceIcon(item.icon)} />
           <span>{item.label}</span>
@@ -263,22 +290,52 @@ export function Shell() {
   }, []);
   const current = moduleForPath(path, entries);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const phone = useMedia("(max-width: 640px)");
+  const [collapsed, setCollapsed] = useState(collapsedSpaces);
+  const toggleSpace = (id: string) =>
+    setCollapsed((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  const openPalette = () => setPalette({ open: true, query: "" });
+  const dark = effectiveTheme(storedTheme()) === "dark";
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link to="/" className="sidebar__brand">
-          <Logo />
-          <span>Omegastar Zero</span>
-        </Link>
+        <div className="sidebar__head">
+          <Link to="/" className="sidebar__brand" aria-label="Omegastar Zero, home">
+            <span className="sidebar__mark">
+              <Logo size={14} />
+            </span>
+            <span className="sidebar__brand-text">
+              <span className="sidebar__brand-name">Omegastar Zero</span>
+              <span className="sidebar__brand-host">{serverHost()}</span>
+            </span>
+          </Link>
+          {phone ? null : <NotificationBell />}
+          {phone ? null : <UserMenu onTheme={toggleTheme} />}
+        </div>
+        <button type="button" className="sidebar__search" onClick={openPalette} aria-label="Search or jump to">
+          <Icon name="search" />
+          <span>Search</span>
+          <span className="sidebar__keys">
+            <Kbd>{mac ? "⌘" : "Ctrl"}</Kbd>
+            <Kbd>K</Kbd>
+          </span>
+        </button>
         <nav className="sidebar__nav" aria-label="Modules">
-          {entries.map((entry) => (
-            <Link key={entry.id} to={entry.path} className="sidebar__link" aria-current={entry === current ? "page" : undefined}>
-              <Icon name={moduleIcon(entry.id)} />
-              <span>{entry.name}</span>
-            </Link>
-          ))}
+          <div className="sidebar__group">
+            {entries.map((entry) => (
+              <Link key={entry.id} to={entry.path} className="sidebar__link" aria-current={entry === current ? "page" : undefined}>
+                <Icon name={moduleIcon(entry.id)} />
+                <span>{entry.name}</span>
+              </Link>
+            ))}
+          </div>
           {spaces.map((space) => (
-            <SpaceNav key={space.id} space={space} path={path} />
+            <SpaceNav key={space.id} space={space} path={path} collapsed={collapsed.has(space.id)} onToggle={() => toggleSpace(space.id)} />
           ))}
         </nav>
         <div className="sidebar__foot">
@@ -286,25 +343,26 @@ export function Shell() {
             <Icon name="settings" />
             <span>Settings</span>
           </Link>
+          <IconButton icon={dark ? "sun" : "moon"} label={dark ? "Switch to light theme" : "Switch to dark theme"} size="sm" onClick={toggleTheme} />
         </div>
       </aside>
       <div className="shell__main">
-        <header className="topbar">
-          <SearchField
-            className="topbar__search"
-            value=""
-            placeholder="Search or jump to…"
-            shortcut={mac ? "⌘K" : "Ctrl K"}
-            onChange={(query) => setPalette({ open: true, query })}
-            onFocus={(event) => {
-              event.currentTarget.blur();
-              setPalette({ open: true, query: "" });
-            }}
-          />
-          <div className="topbar__spacer" />
-          <NotificationBell />
-          <UserMenu onTheme={toggleTheme} />
-        </header>
+        {phone ? (
+          <header className="topbar">
+            <SearchField
+              className="topbar__search"
+              value=""
+              placeholder="Search or jump to…"
+              onChange={(query) => setPalette({ open: true, query })}
+              onFocus={(event) => {
+                event.currentTarget.blur();
+                openPalette();
+              }}
+            />
+            <NotificationBell />
+            <UserMenu onTheme={toggleTheme} />
+          </header>
+        ) : null}
         <main className="content" id="main" data-path={path}>
           <PullToRefresh />
           <Content entries={entries} />

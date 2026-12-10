@@ -1073,6 +1073,20 @@ button.ui-chip:hover {
   }
 }
 
+/* a tab strip right under the page bar becomes the bar's second band */
+.ui-page-header + .ui-tabs {
+  margin: calc(-1 * var(--s-5)) calc(-1 * var(--content-px)) var(--s-5);
+  padding: 8px var(--content-px);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+@media (max-width: 640px) {
+  .ui-page-header + .ui-tabs {
+    margin: 0 calc(-1 * var(--content-px)) var(--s-4);
+    padding: 0 var(--content-px) 8px;
+  }
+}
+
 .ui-toolbar {
   display: flex;
   flex-wrap: wrap;

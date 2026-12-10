@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { Icon } from "../ui";
+import { Icon, Kbd } from "../ui";
 import { type Command, rank } from "./commands";
 
 export interface PaletteProps {
@@ -85,7 +85,7 @@ function PaletteBody({ initialQuery, commands, onClose }: Omit<PaletteProps, "op
           }}
           onKeyDown={onKeyDown}
         />
-        <kbd className="ui-kbd">Esc</kbd>
+        <Kbd>Esc</Kbd>
       </div>
       <ul className="palette__list" role="listbox" id={id} ref={list} aria-label="Commands">
         {results.length === 0 ? <li className="palette__empty">No matches</li> : null}
@@ -105,11 +105,29 @@ function PaletteBody({ initialQuery, commands, onClose }: Omit<PaletteProps, "op
               >
                 <Icon name={command.icon} />
                 <span>{command.title}</span>
+                <span className="palette__hint" aria-hidden="true">
+                  <Kbd>↵</Kbd>
+                </span>
               </div>
             </li>
           );
         })}
       </ul>
+      <div className="palette__foot" aria-hidden="true">
+        <span>
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd>
+          to move
+        </span>
+        <span>
+          <Kbd>↵</Kbd>
+          to open
+        </span>
+        <span>
+          <Kbd>Esc</Kbd>
+          to close
+        </span>
+      </div>
     </div>
   );
 }
