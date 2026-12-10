@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useState, type FormEvent } from "react";
 
 import { ApiError, api } from "../../api/client";
+import { haptic } from "../../mobile/native";
 import {
   Button,
   Dialog,
@@ -260,6 +261,7 @@ export default function ConnectionsPage() {
       } else {
         await api.post(`${root}/requests/${request.id}/deny`, {});
       }
+      haptic(decision === "approve" ? "success" : "warning");
       toast({ message: decision === "approve" ? "Request approved" : "Request denied", tone: "ok" });
       await refresh();
     } catch (failure) {

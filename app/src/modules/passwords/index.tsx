@@ -6,9 +6,10 @@ import { ApiError, api } from "../../api/client";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
 import { Button, EmptyState, Field, Input, PageHeader, Spinner } from "../../ui";
+import { BiometricUnlockButton } from "./BiometricControls";
 import { VaultError } from "./bitwarden";
 import { deviceId, newVaultApi, setVault, useVault } from "./session";
-import { VaultSession, WrongPasswordError } from "./vault";
+import { type UnlockKey, VaultSession, WrongPasswordError } from "./vault";
 import { VaultView } from "./VaultView";
 
 /** What `GET /api/v1/passwords/status` answers. */
@@ -33,6 +34,10 @@ function problem(error: unknown): string {
 
 async function unlock(email: string, password: string): Promise<void> {
   setVault(await VaultSession.unlock(newVaultApi(), email, password, { deviceId: deviceId(), deviceName: DEVICE_NAME }));
+}
+
+async function unlockWithKey(email: string, key: UnlockKey): Promise<void> {
+  setVault(await VaultSession.unlockWithKey(newVaultApi(), email, key, { deviceId: deviceId(), deviceName: DEVICE_NAME }));
 }
 
 function SetupForm({ status, onDone }: { status: PasswordsStatus; onDone: () => void }) {
@@ -105,6 +110,7 @@ function UnlockForm({ email }: { email: string }) {
       }}
     >
       <h2>Unlock your vault</h2>
+      <BiometricUnlockButton email={email} onKey={(key) => unlockWithKey(email, key)} />
       <p className="pw-muted">Enter the master password for {email}.</p>
       <Field label="Master password" error={error ?? undefined}>
         <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />

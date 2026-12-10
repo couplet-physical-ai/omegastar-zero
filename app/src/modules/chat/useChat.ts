@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 
+import { haptic } from "../../mobile/native";
 import { type LinkStatus, startEventLoop } from "./events";
 import { buildNarrow, type SearchLookup, type View, viewKey } from "./narrow";
 import { type Action, type ChatState, initialState, reducer } from "./reducer";
@@ -165,6 +166,7 @@ export function useChatStore(): ChatApi {
           await zulip.post("/messages", { type: "direct", to: target.userIds, content });
         }
         lastTyping.current.delete(JSON.stringify(target));
+        haptic("light");
       },
       async edit(id, content) {
         await zulip.patch(`/messages/${id}`, { content });

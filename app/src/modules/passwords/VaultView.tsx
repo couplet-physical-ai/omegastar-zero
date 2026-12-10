@@ -16,6 +16,7 @@ import {
   Toolbar,
   useToast,
 } from "../../ui";
+import { BiometricSwitch } from "./BiometricControls";
 import { ItemDetail } from "./ItemDetail";
 import { GeneratorDialog, ItemEditor } from "./ItemEditor";
 import type { PasswordsStatus } from "./index";
@@ -180,6 +181,7 @@ export function VaultView({
         actions={
           <>
             <IconButton icon="key" label="Password generator" onClick={() => setGenerator(true)} />
+            <BiometricSwitch email={vault.email} />
             <IconButton icon="lock" label="Lock the vault" onClick={lockVault} />
             <Button variant="primary" icon="plus" onClick={newItem} disabled={scope === "shared" && !shared}>
               New item

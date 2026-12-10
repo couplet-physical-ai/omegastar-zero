@@ -250,6 +250,12 @@ export class WrongPasswordError extends Error {
   }
 }
 
+/** What unlocks a vault without the master password: the master key (base64) and the hash the server checks. */
+export interface UnlockKey {
+  masterKey: string;
+  hash: string;
+}
+
 export interface UnlockOptions {
   deviceId: string;
   deviceName: string;
@@ -276,10 +282,20 @@ export class VaultSession {
     await api.register(await makeRegistration(email, name, password, await api.prelogin(email)));
   }
 
+  /** The master key and the server hash for `password`: enough to unlock later without it. */
+  static async unlockKey(api: VaultApi, email: string, password: string): Promise<UnlockKey> {
+    const masterKey = await deriveMasterKey(password, email, await api.prelogin(email));
+    return { masterKey: toBase64(masterKey), hash: await masterPasswordHash(masterKey, password) };
+  }
+
   static async unlock(api: VaultApi, email: string, password: string, options: UnlockOptions): Promise<VaultSession> {
-    const kdf = await api.prelogin(email);
-    const masterKey = await deriveMasterKey(password, email, kdf);
-    const hash = await masterPasswordHash(masterKey, password);
+    return VaultSession.unlockWithKey(api, email, await VaultSession.unlockKey(api, email, password), options);
+  }
+
+  /** Unlocks with a key kept from an earlier unlock, e.g. in the keychain behind Face ID. */
+  static async unlockWithKey(api: VaultApi, email: string, key: UnlockKey, options: UnlockOptions): Promise<VaultSession> {
+    const masterKey = fromBase64(key.masterKey);
+    const hash = key.hash;
     let tokens;
     try {
       tokens = await api.login(normalizeEmail(email), hash, options.deviceId, options.deviceName);
