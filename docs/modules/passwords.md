@@ -7,7 +7,7 @@ Passwords is a team password vault, backed by the bundled Vaultwarden server. It
 ## What it does
 
 - **Your vault.** Logins, notes and other items, with search and a password generator.
-- **Shared vault.** One organization, *Shared*, for items the whole team uses. The first admin to unlock their vault creates it, and admins admit each new member once that person has set up their vault.
+- **Shared vault.** One organization, *Shared*, for items the whole team uses. The first admin to unlock their vault creates it, and admins admit each new member once that person has set up their vault. Admitting someone wraps the Shared key for them; any person with `passwords:admin` who is already in Shared becomes an admin of it the next time they open Passwords, so they can admit people too. Moving an item into Shared seals it, and the keys of its attached files, with the Shared key, so members can open the files as well.
 - **Enrolling.** Everyone added in [People](people.md) gets a vault invite. On first use, the app creates the account and asks for a master password, which cannot be recovered if it is lost.
 - **Locking.** The lock button in the vault toolbar forgets the keys until you unlock again.
 
@@ -19,6 +19,6 @@ The daemon proxies Vaultwarden at `/vault/*`, including its notification websock
 |------------|--------|
 | `passwords:read` | See your vault account state and the Shared vault. |
 | `passwords:write` | Create your vault account invite. |
-| `passwords:admin` | List every vault account and whether it is in the Shared vault. |
+| `passwords:admin` | List every vault account and whether it is in the Shared vault, and become an admin of Shared to admit members. |
 
 Members get read and write.
