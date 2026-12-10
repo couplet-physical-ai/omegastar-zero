@@ -1,4 +1,5 @@
 import { useMemo, useRef, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { Icon } from "../../ui";
 import { buildPageTree, planPageMove, type DropPlacement, type PageNode } from "./tree";
 import type { Page } from "./types";
 
@@ -37,7 +38,7 @@ export function PageTree({ pages, selectedId, onOpen, onMove }: PageTreeProps) {
         } : {})}
       >
         <button type="button" className="docs-tree__link" aria-current={node.id === selectedId ? "page" : undefined} onClick={() => onOpen(node)} title={node.title}>
-          <span className="docs-tree__glyph" aria-hidden="true">▤</span>
+          <span className="docs-tree__glyph" aria-hidden="true"><Icon name="doc" size={13} /></span>
           <span>{node.title || "Untitled page"}</span>
         </button>
       </div>

@@ -38,6 +38,7 @@ const paths = {
   chevronLeft: "M15 6l-6 6 6 6",
   filter: "M4 6h16M7 12h10M10 18h4",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -47,7 +47,7 @@ export function History({ pageId }: { pageId: string }) {
   return (
     <div className="docs-module docs-history-page">
       <div className="docs-breadcrumb"><button type="button" onClick={() => navigate("/docs")}>Docs</button><span>/</span><button type="button" onClick={() => navigate(`/docs/pages/${encodeURIComponent(page.id)}`)}>{page.title}</button><span>/</span><span>History</span></div>
-      <header className="docs-page-header"><div><div className="docs-eyebrow">PAGE HISTORY</div><h1>History</h1><p>Review saved versions of “{page.title}”.</p></div></header>
+      <header className="docs-page-header"><div><h1>History</h1><p>Review saved versions of “{page.title}”.</p></div></header>
       {error && <p className="docs-message docs-message--error" role="alert">{error}</p>}
       <div className="docs-history-layout">
         <aside className="docs-history-list" aria-label="Page revisions">

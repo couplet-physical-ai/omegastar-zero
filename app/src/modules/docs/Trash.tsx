@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
-import { Button, EmptyState, StatusDot } from "../../ui";
+import { Button, EmptyState, Icon, StatusDot } from "../../ui";
 import { canWriteSpace } from "./access";
 import { docsApi } from "./api";
 import { errorMessage, formatDate, LoadingState } from "./shared";
@@ -67,10 +67,10 @@ export function Trash() {
   return (
     <div className="docs-module docs-trash-page">
       <div className="docs-breadcrumb"><button type="button" onClick={() => navigate("/docs")}>Docs</button><span>/</span><span>Trash</span></div>
-      <header className="docs-page-header"><div><div className="docs-eyebrow">RECYCLE BIN</div><h1>Trash</h1><p>Restore pages or remove them permanently.</p></div></header>
+      <header className="docs-page-header"><div><h1>Trash</h1><p>Restore pages or remove them permanently.</p></div></header>
       {error && <div className="docs-message docs-message--error" role="alert">{error}<Button size="sm" onClick={() => setRound((n) => n + 1)}>Retry</Button></div>}
       {loading ? <LoadingState /> : pages.length ? <div className="docs-trash-list">{pages.map((page) => <div className="docs-trash-row" key={page.id}>
-        <span className="docs-page-row__glyph">▤</span><span className="docs-page-row__main"><strong>{page.title || "Untitled page"}</strong><small>{spaces.find((space) => space.id === page.space_id)?.name ?? "Space"} · deleted {page.deleted_at ? formatDate(page.deleted_at) : "recently"}</small></span>
+        <span className="docs-page-row__glyph" aria-hidden="true"><Icon name="doc" size={14} /></span><span className="docs-page-row__main"><strong>{page.title || "Untitled page"}</strong><small>{spaces.find((space) => space.id === page.space_id)?.name ?? "Space"} · deleted {page.deleted_at ? formatDate(page.deleted_at) : "recently"}</small></span>
         {canChangeTrashed(me, page, spaces, access) ? <><Button size="sm" busy={busyId === page.id} onClick={() => void restore(page)}>Restore</Button><Button size="sm" variant="danger" disabled={busyId === page.id} onClick={() => void purge(page)}>Delete permanently</Button></> : <StatusDot tone="neutral" label="Read only" />}
       </div>)}</div> : <EmptyState title="Trash is empty" body="Pages you remove from a space will appear here." />}
     </div>

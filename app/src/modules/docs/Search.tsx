@@ -44,7 +44,7 @@ export function Search({ initialQuery }: { initialQuery: string }) {
   return (
     <div className="docs-module docs-search-page">
       <div className="docs-breadcrumb"><button type="button" onClick={() => navigate("/docs")}>Docs</button><span>/</span><span>Search</span></div>
-      <header className="docs-page-header"><div><div className="docs-eyebrow">SEARCH</div><h1>Find a page</h1><p>Search titles and page content.</p></div></header>
+      <header className="docs-page-header"><div><h1>Find a page</h1><p>Search titles and page content.</p></div></header>
       <form className="docs-search-page__form" onSubmit={submit}><SearchField value={query} onChange={setQuery} placeholder="Search pages" aria-label="Search pages" autoFocus /><Button type="submit" variant="primary">Search</Button></form>
       {loading ? <LoadingState label="Searching" /> : error ? <div className="docs-message docs-message--error" role="alert">{error}<Button size="sm" onClick={() => setRound((value) => value + 1)}>Retry</Button></div> : !initialQuery ? <EmptyState title="Search your docs" body="Enter a word or phrase to find pages across your spaces." /> : hits.length ? (
         <div className="docs-search-results" aria-label={`${hits.length} search results`}>

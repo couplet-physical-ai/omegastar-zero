@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { useRouter } from "../../shell/router";
-import { Button, Dialog, Menu, type MenuEntry, StatusDot, Textarea } from "../../ui";
+import { Button, Dialog, Icon, Menu, type MenuEntry, StatusDot, Textarea } from "../../ui";
 import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
@@ -229,18 +229,18 @@ export function PageScreen({ pageId }: { pageId: string }) {
   return (
     <div className={`docs-module docs-page-view${commentsOpen ? " has-comments" : ""}`}>
       <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
-        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
-        <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span>{rights.canWrite ? <Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button> : null}</div>
+        <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}><Icon name="chevronLeft" size={12} />All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
+        <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span>{rights.canWrite ? <Button size="sm" variant="ghost" className="ui-btn--icon" icon="plus" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)} /> : null}</div>
           <PageTree pages={pages} selectedId={page.id} onOpen={(item) => navigate(`/docs/pages/${encodeURIComponent(item.id)}`)} onMove={rights.canWrite ? (moves) => void moveTreePages(moves) : undefined} />
         </div>
-        <div className="docs-sidebar__bottom"><Button size="sm" onClick={() => navigate("/docs/trash")}>Trash</Button></div>
+        <div className="docs-sidebar__bottom"><Button size="sm" variant="ghost" icon="trash" onClick={() => navigate("/docs/trash")}>Trash</Button></div>
       </aside>
       <main className="docs-page-main">
         <div className="docs-breadcrumb"><button type="button" onClick={() => navigate("/docs")}>Docs</button><span>/</span><button type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><span>/</span><span>{page.title}</span></div>
         <header className="docs-page-toolbar">
           <StatusDot tone={statusTone} label={saveStatus} />
           <div className="docs-page-toolbar__actions">
-            <Button size="sm" aria-pressed={favorite} onClick={() => void toggleFavorite()}>{favorite ? "★ Favorited" : "☆ Favorite"}</Button>
+            <Button size="sm" variant="ghost" icon="star" className="docs-favorite" aria-pressed={favorite} onClick={() => void toggleFavorite()}>{favorite ? "Favorited" : "Favorite"}</Button>
             <Button size="sm" onClick={() => setCommentsOpen((open) => !open)} aria-expanded={commentsOpen}>Comments{comments.length ? ` · ${comments.length}` : ""}</Button>
             <Menu
               items={([
