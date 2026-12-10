@@ -1,0 +1,12 @@
+# Known test fixtures, not secrets: published Bitwarden known-answer vectors,
+# the install TUI's replay token and a WebSocket handshake example.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "test fixtures"
+paths = [
+  '''app/src/modules/passwords/fixtures/vectors\.json''',
+  '''packages/install-tui/dev/demo\.ts''',
+  '''crates/omz-vault/tests/vault\.rs''',
+]
