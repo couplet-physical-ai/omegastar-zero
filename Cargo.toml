@@ -111,6 +111,7 @@ omz-connections = { path = "crates/omz-connections" }
 omz-vault = { path = "crates/omz-vault" }
 omz-chat = { path = "crates/omz-chat" }
 omz-docs = { path = "crates/omz-docs" }
+omz-notify = { path = "crates/omz-notify" }
 omz-setup = { path = "crates/omz-setup" }
 omz-mcp = { path = "crates/omz-mcp" }
 omz-profile = { path = "crates/omz-profile" }

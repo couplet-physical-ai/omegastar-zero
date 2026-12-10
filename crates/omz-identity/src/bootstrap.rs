@@ -19,7 +19,7 @@ pub(crate) const GOOGLE_SETTING: &str = "access.google";
 pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
 pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
 pub(crate) const CALLBACK_PATH: &str = "/api/auth/callback";
-const MEMBER_ROLES: [&str; 8] = [
+const MEMBER_ROLES: [&str; 10] = [
     "people:read",
     "chat:read",
     "chat:write",
@@ -28,8 +28,16 @@ const MEMBER_ROLES: [&str; 8] = [
     "docs:read",
     "docs:write",
     "connections:read",
+    "notify:read",
+    "notify:write",
 ];
-const GUEST_ROLES: [&str; 3] = ["people:read", "chat:read", "chat:write"];
+const GUEST_ROLES: [&str; 5] = [
+    "people:read",
+    "chat:read",
+    "chat:write",
+    "notify:read",
+    "notify:write",
+];
 const GROUP_ROOTS: [&str; 2] = ["teams", "departments"];
 const ADMIN_SCOPE: &str = "kc-admin-api";
 const GOOGLE: &str = "google";
@@ -598,6 +606,7 @@ mod tests {
             "passwords",
             "chat",
             "docs",
+            "notify",
             "platform",
         ];
         let plan = role_plan(&ids);
@@ -618,12 +627,20 @@ mod tests {
                 "chat:read",
                 "chat:write",
                 "docs:read",
-                "docs:write"
+                "docs:write",
+                "notify:read",
+                "notify:write"
             ]
         );
         assert_eq!(
             composites("guest"),
-            ["people:read", "chat:read", "chat:write"]
+            [
+                "people:read",
+                "chat:read",
+                "chat:write",
+                "notify:read",
+                "notify:write"
+            ]
         );
         assert_eq!(composites("admin").len(), ids.len());
         let partial = role_plan(&["docs", "access"]);

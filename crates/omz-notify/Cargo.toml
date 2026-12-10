@@ -1,0 +1,40 @@
+[package]
+name = "omz-notify"
+version = "0.1.0"
+description = "Omegastar Zero Notifications module: inbox, live events and Apple push delivery"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+# Time zones for quiet hours; already in the dependency tree.
+jiff = "1.1.1"
+omz-chat.workspace = true
+omz-core.workspace = true
+percent-encoding.workspace = true
+# Apple push only speaks HTTP/2.
+reqwest = { workspace = true, features = ["http2", "form"] }
+# ES256 signing of the APNs provider token; already in the tree through rustls.
+ring = "0.17.14"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

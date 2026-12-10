@@ -11,6 +11,7 @@ pub fn all() -> Vec<ModuleSpec> {
         omz_vault::spec(),
         omz_chat::spec(),
         omz_docs::spec(),
+        omz_notify::spec(),
         omz_mcp::spec(),
     ]
 }
