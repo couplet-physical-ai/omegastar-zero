@@ -84,6 +84,33 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label, phon
   );
 }
 
+/** A panel: a raised surface with a hairline edge; an optional head carries a title and actions. */
+export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("ui-card", className)}>
+      {title || actions ? (
+        <div className="ui-card__head">
+          {title ? <h2 className="ui-card__title">{title}</h2> : null}
+          {actions}
+        </div>
+      ) : null}
+      <div className="ui-card__body">{children}</div>
+    </section>
+  );
+}
+
+/** The header row of a group in a grouped list: a label, its count and an optional action. */
+export function GroupHeader({ label, count, action }: { label: ReactNode; count?: number; action?: ReactNode }) {
+  return (
+    <div className="ui-group">
+      <span>{label}</span>
+      {count === undefined ? null : <span className="ui-group__count">{count}</span>}
+      <span className="ui-group__spacer" />
+      {action}
+    </div>
+  );
+}
+
 export function List({ children, label }: { children: ReactNode; label?: string }) {
   return (
     <ul className="ui-list" aria-label={label}>

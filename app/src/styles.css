@@ -3,10 +3,13 @@
 :root {
   font-family: var(--font);
   font-size: var(--fs);
+  font-feature-settings: "cv11", "ss03";
+  font-optical-sizing: auto;
   line-height: var(--lh);
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
@@ -16,21 +19,54 @@
 
 body {
   margin: 0;
+  background: var(--bg);
 }
 
 h1,
 h2,
 h3 {
   line-height: var(--lh-tight);
+  letter-spacing: var(--track-heading);
+  text-wrap: balance;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--mono);
 }
 
 code {
-  font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.9em;
 }
 
 a {
-  color: var(--accent);
+  color: var(--link);
+  text-decoration-color: color-mix(in srgb, currentColor, transparent 60%);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+:focus-visible {
+  outline-color: var(--focus);
+}
+
+* {
+  scrollbar-color: var(--hairline-strong) transparent;
+  scrollbar-width: thin;
 }
 
 .muted {
@@ -39,6 +75,13 @@ a {
 
 .strong {
   font-weight: var(--fw-medium);
+}
+
+.mono,
+.num {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
 }
 
 .stack {
@@ -82,7 +125,7 @@ a {
   gap: 1px;
   margin: 0;
   padding: var(--s-1) 0 0;
-  border-top: var(--hair) solid var(--hairline);
+  border-top: var(--hair) solid var(--hairline-soft);
   list-style: none;
 }
 
@@ -92,9 +135,10 @@ a {
   align-items: center;
   gap: var(--s-2);
   width: 100%;
-  padding: var(--s-1);
+  min-height: 36px;
+  padding: var(--s-1) 6px;
   border: 0;
-  border-radius: var(--r);
+  border-radius: var(--r-sm);
   background: none;
   color: inherit;
   font: inherit;
@@ -104,6 +148,7 @@ a {
 
 .person-input__results button:hover,
 .person-input__results button:focus-visible {
+  outline: none;
   background: var(--hover);
 }
 
@@ -340,7 +385,7 @@ a.sidebar__space-title:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--s-6) var(--s-8) var(--s-10);
+  padding: var(--s-6) var(--content-px) var(--s-10);
 }
 
 .page {

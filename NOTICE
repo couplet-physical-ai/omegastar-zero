@@ -1,2 +1,7 @@
 Omegastar Zero
 Copyright 2026 The Omegastar Zero Authors
+
+This product bundles the following fonts in app/public/fonts,
+each under the SIL Open Font License 1.1 (license texts alongside the files):
+- Inter, Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

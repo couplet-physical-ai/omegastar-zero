@@ -27,8 +27,54 @@ export function StatusDot({ tone, label }: { tone: Tone; label?: ReactNode }) {
   );
 }
 
-export function Badge({ children }: { children: ReactNode }) {
-  return <span className="ui-badge">{children}</span>;
+export function Badge({ children, tone }: { children: ReactNode; tone?: Tone }) {
+  return (
+    <span className="ui-badge">
+      {tone ? <span className={`ui-dot ui-tone--${tone}`} aria-hidden="true" /> : null}
+      {children}
+    </span>
+  );
+}
+
+/** A quiet filter chip; `pressed` marks it as on. */
+export function Chip({
+  children,
+  pressed,
+  onClick,
+  icon,
+}: {
+  children: ReactNode;
+  pressed?: boolean;
+  onClick?: () => void;
+  icon?: IconName;
+}) {
+  const inner = (
+    <>
+      {icon ? <Icon name={icon} size={13} /> : null}
+      {children}
+    </>
+  );
+  if (!onClick) return <span className="ui-chip">{inner}</span>;
+  return (
+    <button type="button" className="ui-chip" aria-pressed={pressed} onClick={onClick}>
+      {inner}
+    </button>
+  );
+}
+
+/** A keyboard key, as in a shortcut hint. */
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="ui-kbd">{children}</kbd>;
+}
+
+/** A placeholder block while content loads; it shimmers only inside an `aria-busy` region. */
+export function Skeleton({ width = "100%", height = 12 }: { width?: number | string; height?: number | string }) {
+  return <span className="ui-skeleton" aria-hidden="true" style={{ width, height }} />;
+}
+
+/** A count beside a label, in mono with aligned digits. */
+export function Count({ value }: { value: number }) {
+  return <span className="ui-count">{value}</span>;
 }
 
 export function initials(name: string): string {
@@ -66,7 +112,7 @@ export function EmptyState({ title, body, icon, action }: EmptyStateProps) {
     <div className="ui-empty">
       {icon ? (
         <span className="ui-empty__icon">
-          <Icon name={icon} size={28} />
+          <Icon name={icon} size={20} />
         </span>
       ) : null}
       <p className="ui-empty__title">{title}</p>
