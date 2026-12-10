@@ -1,6 +1,6 @@
 {
   "name": "omegastar-zero",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The omzero command: downloads the matching Omegastar Zero release binary and runs it",
   "license": "Apache-2.0",
   "repository": {

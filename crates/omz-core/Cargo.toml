@@ -1,6 +1,6 @@
 [package]
 name = "omz-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "Shared foundation for Omegastar Zero: config, state, database, errors, auth context and the module contract"
 license = "Apache-2.0"
 publish = false

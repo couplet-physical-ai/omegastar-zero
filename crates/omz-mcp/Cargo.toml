@@ -1,6 +1,6 @@
 [package]
 name = "omz-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Omegastar Zero MCP module: every API operation as an MCP tool"
 license = "Apache-2.0"
 publish = false

@@ -1,6 +1,6 @@
 [package]
 name = "omz-services"
-version = "0.1.0"
+version = "0.1.1"
 description = "Omegastar Zero service modules: run, proxy and register modules written in any language"
 license = "Apache-2.0"
 publish = false
