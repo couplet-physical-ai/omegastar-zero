@@ -77,7 +77,7 @@ pub(crate) async fn json_rejections(request: Request, next: Next) -> Response {
         .size_hint()
         .exact()
         .is_some_and(|size| usize::try_from(size).is_ok_and(|size| size <= MAX_TEXT));
-    if !api || !small || !response.status().is_client_error() || !is_plain_text(&response) {
+    if !api || !small || !is_plain_text(&response) {
         return response;
     }
     let (parts, body) = response.into_parts();
@@ -93,9 +93,89 @@ pub(crate) async fn json_rejections(request: Request, next: Next) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
+    use axum::http::{Request, StatusCode};
+    use axum::middleware::from_fn;
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
+    use tower::ServiceExt;
 
-    use super::as_error;
+    use super::{as_error, json_rejections};
+
+    const REJECTED: &str =
+        "Failed to deserialize the JSON body into the target type: missing field `name`";
+
+    fn answer(status: StatusCode, kind: &'static str) -> Response {
+        (status, [(CONTENT_TYPE, kind)], REJECTED).into_response()
+    }
+
+    fn app() -> Router {
+        let plain = "text/plain; charset=utf-8";
+        Router::new()
+            .route(
+                "/api/plain",
+                get(move || async move { answer(StatusCode::UNPROCESSABLE_ENTITY, plain) }),
+            )
+            .route(
+                "/other/plain",
+                get(move || async move { answer(StatusCode::UNPROCESSABLE_ENTITY, plain) }),
+            )
+            .route(
+                "/api/html",
+                get(|| async { answer(StatusCode::UNPROCESSABLE_ENTITY, "text/html") }),
+            )
+            .route(
+                "/api/server",
+                get(move || async move { answer(StatusCode::INTERNAL_SERVER_ERROR, plain) }),
+            )
+            .route(
+                "/api/busy",
+                get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+            )
+            .route(
+                "/other/busy",
+                get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+            )
+            .route("/api/ok", get(|| async { "fine" }))
+            .layer(from_fn(json_rejections))
+    }
+
+    async fn call(uri: &str) -> (StatusCode, Option<String>, String) {
+        let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let response = app().oneshot(request).await.unwrap();
+        let retry = response
+            .headers()
+            .get(RETRY_AFTER)
+            .map(|v| v.to_str().unwrap().to_owned());
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        (status, retry, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn only_plain_text_client_errors_under_api_become_json() {
+        let (status, _, body) = call("/api/plain").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            body.starts_with(r#"{"error":{"code":"invalid_body""#),
+            "{body}"
+        );
+        for uri in ["/other/plain", "/api/html", "/api/server"] {
+            assert_eq!(call(uri).await.2, REJECTED, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn api_503s_carry_retry_after() {
+        assert_eq!(call("/api/busy").await.1.as_deref(), Some("5"));
+        assert_eq!(call("/other/busy").await.1, None);
+        assert_eq!(
+            call("/api/ok").await,
+            (StatusCode::OK, None, "fine".to_owned())
+        );
+    }
 
     #[test]
     fn rejections_get_a_code_for_their_status() {
