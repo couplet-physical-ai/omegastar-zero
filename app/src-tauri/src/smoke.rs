@@ -5,7 +5,7 @@ use base64::engine::general_purpose::STANDARD;
 use omz_profile::{Profile, Secret};
 use serde_json::{Value, json};
 
-use crate::server::{AppError, RequestIn, Server, probe};
+use crate::server::{AppError, RequestIn, Server};
 
 /// An account to sign in with during the smoke check.
 #[derive(Debug, Clone, Copy)]
@@ -54,15 +54,15 @@ pub(crate) async fn check(
     fingerprint: &str,
     login: Option<Login<'_>>,
 ) -> Result<Vec<String>, AppError> {
-    let health = probe(url, fingerprint).await?;
-    let mut lines = vec![format!("healthz {health}")];
-    let Some(login) = login else {
-        return Ok(lines);
-    };
     let mut profile = Profile {
         url: url.to_owned(),
         fingerprint: Some(fingerprint.to_owned()).filter(|f| !f.is_empty()),
         ..Profile::default()
+    };
+    let health = call(&Server::new(&profile)?, "GET", "/healthz", None).await?;
+    let mut lines = vec![format!("healthz {health}")];
+    let Some(login) = login else {
+        return Ok(lines);
     };
     let answer = call(
         &Server::new(&profile)?,
@@ -168,6 +168,13 @@ mod tests {
             lines[1..],
             ["signed in as Ada <ada@example.com>", "modules people chat"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_malformed_fingerprint_is_refused_before_any_request() {
+        let url = serve().await;
+        let error = check(&url, "not-hex", None).await.unwrap_err();
+        assert!(matches!(error, AppError::Profile(_)), "{error}");
     }
 
     #[tokio::test]

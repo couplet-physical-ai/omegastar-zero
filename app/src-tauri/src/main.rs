@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use omz_app::Login;
 
-/// `--smoke <url> <fingerprint>` checks the pinned connection (and signs in when `OMZ_SMOKE_EMAIL` and
-/// `OMZ_SMOKE_PASSWORD` are set) instead of opening a window.
+/// `--smoke <url> <fingerprint>` checks the pinned connection instead of opening a window.
+/// With `OMZ_SMOKE_EMAIL` and `OMZ_SMOKE_PASSWORD` set it also signs in.
 #[cfg_attr(test, mutants::skip)]
 #[expect(
     clippy::print_stdout,

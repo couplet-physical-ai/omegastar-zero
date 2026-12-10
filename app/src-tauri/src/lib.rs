@@ -49,6 +49,7 @@ fn profile_path(_app: &AppHandle) -> Result<PathBuf, AppError> {
 }
 
 #[cfg(mobile)]
+#[cfg_attr(test, mutants::skip)]
 fn profile_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(app.path().app_config_dir()?.join("profiles.toml"))
 }
@@ -169,6 +170,7 @@ pub fn run() -> Result<(), tauri::Error> {
 
 /// The phone entry point; a failed start leaves nothing to show, so the app ends.
 #[cfg(mobile)]
+#[cfg_attr(test, mutants::skip)]
 #[tauri::mobile_entry_point]
 fn mobile_main() {
     if run().is_err() {
@@ -182,6 +184,12 @@ mod tests {
 
     use super::AppState;
     use crate::server::{AppError, Server};
+
+    #[test]
+    fn a_failed_smoke_check_reports_the_cause() {
+        let error = super::smoke("http://127.0.0.1:1", "", None).unwrap_err();
+        assert!(error.starts_with("the request failed: "), "{error}");
+    }
 
     #[test]
     fn the_server_follows_the_last_profile_set() {

@@ -10,8 +10,8 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    // The web view hears about the status bar but not the navigation bar or the keyboard, so the app
-    // keeps clear of all of them here and the page sees no insets.
+    // The web view is told the status bar inset but not the navigation bar or keyboard ones.
+    // So the app pads for all of them here, and the page sees no insets.
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val bars = insets.getInsets(
