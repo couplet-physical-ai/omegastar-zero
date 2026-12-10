@@ -137,6 +137,18 @@ From a notification you can reply to a chat message without opening the app, mar
 
 To unlock Passwords with Face ID, unlock your vault once with the master password, tap the shield in the vault toolbar and confirm. The vault key then lives in the iPhone's keychain, readable only after Face ID or the passcode; it never leaves the device. A new master password turns Face ID unlock off.
 
+## Screenshots
+
+`scripts/ios/screenshots.sh` takes the whole screenshot set in one go against a running server, for an App Store listing or a review. It builds the app and installs it fresh on a simulator. Then it walks through sign-in, People, Chat, Docs, the notification permission, a banner, Settings → Notifications, Passwords with Face ID, the dark theme and the Home Screen badge. It needs [Maestro](https://maestro.dev) besides Xcode.
+
+```sh
+export OMZ_SHOT_FINGERPRINT=<the server's certificate fingerprint>
+export OMZ_SHOT_EMAIL=you@example.com OMZ_SHOT_PASSWORD=… OMZ_SHOT_VAULT=<Passwords master password>
+scripts/ios/screenshots.sh https://your-server:7443 ~/omz-shots
+```
+
+The PNGs come out numbered in the order above, at the simulator's full resolution, with the status bar at 9:41. The App Store's 6.9-inch size is 1320 × 2868, which an iPhone 17 Pro Max simulator gives; pick it with `OMZ_IOS_SIM_UDID`. Run the script from the Mac's own session or boot the simulator there first: a simulator booted over SSH only renders black screenshots.
+
 ## Build in GitHub Actions
 
 `.github/workflows/ios.yml` builds and exports the app on a macOS runner, and uploads it to TestFlight when you ask. It only runs by hand (**Actions → ios → Run workflow**), and without the secrets below it stops with a notice instead of failing.

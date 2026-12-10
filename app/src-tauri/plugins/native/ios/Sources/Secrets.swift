@@ -101,10 +101,10 @@ extension NativePlugin {
       StoredSecret(stored: status == errSecSuccess || status == errSecInteractionNotAllowed))
   }
 
-  /// Shows the Face ID (or passcode) prompt, then answers with the secret.
-  /// The prompt comes from evaluating the policy first.
-  /// The keychain read reuses the authenticated context, so the person is asked once.
-  /// The item's own `.userPresence` rule still guards it against any read without this context.
+  /// Shows the Face ID or passcode prompt, then answers with the secret.
+  /// The policy check raises the prompt.
+  /// The keychain read reuses its authenticated context, so nobody is asked twice;
+  /// a read without that context meets the item's `.userPresence` rule and fails.
   @objc func secretRead(_ invoke: Invoke) {
     guard let args = try? invoke.parseArgs(AccountArgs.self) else {
       invoke.reject("account is required")

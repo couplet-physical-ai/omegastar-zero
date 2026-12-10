@@ -1,0 +1,19 @@
+{
+  "aps": {
+    "alert": {
+      "title": "Mara Okafor",
+      "subtitle": "#general > Release",
+      "body": "@Ada Lindqvist the release notes draft is ready for a look."
+    },
+    "badge": 1,
+    "category": "CHAT_MESSAGE",
+    "mutable-content": 1,
+    "sound": "default",
+    "thread-id": "chat:stream:3:Release"
+  },
+  "omz": {
+    "chat": { "stream_id": 3, "topic": "Release", "type": "stream" },
+    "kind": "chat.mention",
+    "url": "/chat/channel/3/topic/Release"
+  }
+}

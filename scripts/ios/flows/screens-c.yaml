@@ -1,0 +1,21 @@
+# The dark theme, then the Home Screen badge. Shots: 16-18.
+appId: ${APP_ID}
+---
+- tapOn: "Account:.*"
+- tapOn: "Switch theme"
+- tapOn: "Notifications.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 16-notifications-dark
+- tapOn: "Chat"
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: 17-chat-dark
+- tapOn: "Account:.*"
+- tapOn: "Switch theme"
+- waitForAnimationToEnd:
+    timeout: 2000
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 18-home-badge

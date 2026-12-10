@@ -25,6 +25,8 @@ export function BiometricUnlockButton({ email, onKey }: { email: string; onKey: 
       if (!bio) return;
       setBusy(true);
       setError(null);
+      // The system prompt takes the screen; a focused password field would also raise the keyboard.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const outcome = await bio.read(email, "Unlock Passwords");
       if (outcome.kind === "key") {
         try {

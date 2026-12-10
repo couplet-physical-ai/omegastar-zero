@@ -1,0 +1,49 @@
+# Opens the omegastarzero:// link the script sent, then Passwords and turning on Face ID unlock.
+# Ends on the Face ID prompt. Shots: 10-13.
+appId: ${APP_ID}
+---
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Notify me about"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 10-settings-notifications
+- tapOn: "Passwords"
+- extendedWaitUntil:
+    visible: "Master password"
+    timeout: 30000
+- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: 11-passwords-locked
+- tapOn: "Master password"
+- inputText: ${MAESTRO_OMZ_VAULT}
+- hideKeyboard
+- tapOn:
+    text: "Unlock"
+    index: 0
+- extendedWaitUntil:
+    visible: "New item"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 12-passwords
+- tapOn: "Face ID unlock: off"
+- extendedWaitUntil:
+    visible: "Unlock with Face ID"
+    timeout: 10000
+- tapOn:
+    text: "Master password"
+    index: 0
+- inputText: ${MAESTRO_OMZ_VAULT}
+- takeScreenshot: 13-face-id-setup
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Face ID unlock: on"
+    timeout: 60000
+- tapOn: "Lock the vault"
+- waitForAnimationToEnd:
+    timeout: 3000
