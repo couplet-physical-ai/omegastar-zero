@@ -465,10 +465,14 @@
 .ui-tabs {
   display: flex;
   gap: var(--s-4);
+  overflow-x: auto;
   border-bottom: var(--hair) solid var(--hairline);
+  scrollbar-width: none;
 }
 .ui-tab {
   position: relative;
+  flex: none;
+  white-space: nowrap;
   height: 36px;
   padding: 0 2px;
   border: none;
@@ -488,7 +492,7 @@
   content: "";
   position: absolute;
   right: 0;
-  bottom: -1px;
+  bottom: 0;
   left: 0;
   height: 2px;
   background: var(--text);

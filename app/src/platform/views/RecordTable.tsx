@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { ApiError } from "../../api/client";
+import { PersonChip } from "../../shared/people";
 import { Button, Drawer, EmptyState, IconButton, Input, SearchField, Select, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
 import { batch, createRecord, deleteRecord, listRecords, updateRecord } from "../api";
 import { fieldLabel, formatCell } from "../fields";
@@ -158,7 +159,12 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
       header: header(c),
       label: fieldLabel(c, spec.fields[c]),
       align: spec.fields[c]?.type === "integer" || spec.fields[c]?.type === "number" ? ("right" as const) : undefined,
-      render: (r: ApiRecord) => <span className="pf-cell">{formatCell(spec.fields[c], r[c])}</span>,
+      render: (r: ApiRecord) =>
+        spec.fields[c]?.type === "person" && typeof r[c] === "string" && r[c] ? (
+          <PersonChip id={r[c]} />
+        ) : (
+          <span className="pf-cell">{formatCell(spec.fields[c], r[c])}</span>
+        ),
     })),
   ];
   return (

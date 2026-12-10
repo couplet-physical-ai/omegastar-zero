@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { ApiError } from "../../api/client";
+import { PersonInput } from "../../shared/people";
 import { Button, Checkbox, Field, Input, Select, Textarea } from "../../ui";
 import { type FormField, type FormMode, type RawValues, formFields, initialValues, parseForm } from "../fields";
 import type { Collection } from "../types";
@@ -35,6 +36,7 @@ function Control({ field, value, onChange, id }: { field: FormField; value: RawV
         />
       );
     default: {
+      if (field.refTo === "person") return <PersonInput id={id} value={text} label={field.label} onChange={onChange} />;
       const type = field.input === "datetime" ? "datetime-local" : field.input;
       return (
         <Input

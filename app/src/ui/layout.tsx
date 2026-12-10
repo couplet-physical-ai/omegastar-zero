@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
 import { cx } from "./controls";
 
@@ -127,6 +127,12 @@ export interface TabsProps {
 /** A tab strip; arrow keys move between tabs. Render the active panel yourself below it. */
 export function Tabs({ tabs, value, onChange, label }: TabsProps) {
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = ref.current;
+    const tab = strip?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(value)}"]`);
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    strip.scrollLeft = Math.max(0, tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2);
+  }, [value]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     const at = tabs.findIndex((tab) => tab.id === value);

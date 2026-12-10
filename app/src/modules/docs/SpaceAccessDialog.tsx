@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import { Avatar, Button, Drawer, IconButton, Input, SearchField, Select } from "../../ui";
+import { PersonInput, lookupPerson } from "../../shared/people";
+import { Avatar, Button, Drawer, IconButton, Input, Select } from "../../ui";
 import { LEVEL_LABELS, withGroup, withMember } from "./access";
 import { docsApi } from "./api";
 import { errorMessage, LoadingState } from "./shared";
-import type { AccessLevel, PersonRef, Space, SpaceAccess } from "./types";
+import type { AccessLevel, Space, SpaceAccess } from "./types";
 
 const LEVELS = (["read", "write"] as const).map((value) => ({ value, label: LEVEL_LABELS[value] }));
 
@@ -12,46 +13,6 @@ const photo = (id: string) => `/api/v1/people/${encodeURIComponent(id)}/photo`;
 
 function LevelSelect({ value, label, onChange }: { value: AccessLevel; label: string; onChange: (level: AccessLevel) => void }) {
   return <Select aria-label={label} value={value} onChange={(next) => onChange(next === "read" ? "read" : "write")} options={LEVELS} />;
-}
-
-/** Finds people in the directory by name or email and adds the one picked. */
-function PersonSearch({ onPick, exclude }: { onPick: (person: PersonRef) => void; exclude: ReadonlySet<string> }) {
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<PersonRef[]>([]);
-  useEffect(() => {
-    const q = query.trim();
-    if (!q) return undefined;
-    let live = true;
-    const timer = setTimeout(() => {
-      api.get<{ items: PersonRef[] }>("/api/v1/people", { q, active: true, limit: 8 }).then(
-        (page) => live && setFound(page.items),
-        () => live && setFound([]),
-      );
-    }, 200);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [query]);
-  const shown = query.trim() ? found.filter((person) => !exclude.has(person.id)) : [];
-  return (
-    <div className="docs-access__search">
-      <SearchField value={query} onChange={setQuery} placeholder="Add a person by name or email" label="Add a person" />
-      {shown.length ? (
-        <ul className="docs-access__results" role="listbox" aria-label="People found">
-          {shown.map((person) => (
-            <li key={person.id}>
-              <button type="button" role="option" aria-selected={false} onClick={() => { onPick(person); setQuery(""); }}>
-                <Avatar name={person.name || person.email} src={photo(person.id)} size={22} />
-                <span>{person.name || person.email}</span>
-                <small>{person.email}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
 }
 
 /** Adds a group: a role picked from Access, or typed when the role list is not available to this person. */
@@ -152,7 +113,15 @@ export function SpaceAccessDialog({ space, onClose, onSaved }: { space: Space; o
                     })}
                   </ul>
                 ) : <p className="docs-help">Nobody is listed yet.</p>}
-                <PersonSearch exclude={new Set(access.members.map((member) => member.person_id))} onPick={(person) => setAccess(withMember(access, { person_id: person.id, level: "write", person }))} />
+                <PersonInput
+                  value=""
+                  label="Add a person"
+                  exclude={new Set(access.members.map((member) => member.person_id))}
+                  onChange={(id) => {
+                    if (!id || access.members.some((member) => member.person_id === id)) return;
+                    void lookupPerson(id).then((person) => setAccess((current) => current && withMember(current, { person_id: id, level: "write", person: person && { id: person.id, name: person.name, email: person.email } })));
+                  }}
+                />
               </section>
               <section className="docs-access__section" aria-label="Groups">
                 <h3>Groups</h3>

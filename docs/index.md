@@ -34,6 +34,8 @@ See [CLI](agents/cli.md) and [MCP](agents/mcp.md).
 
 ## A look around
 
+These screens are from the web app in a browser; the desktop app shows the same pages in its own window.
+
 ![Org chart](assets/screens/people-org-chart.png)
 
 ![Connections catalogue](assets/screens/connections.png)

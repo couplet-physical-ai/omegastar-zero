@@ -279,19 +279,6 @@
   }
 }
 
-.connections-person {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-}
-
-.connections-person > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .connections-picker {
   display: grid;
   gap: var(--s-2);

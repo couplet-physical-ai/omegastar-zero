@@ -52,6 +52,65 @@ a {
   gap: var(--s-2);
 }
 
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.person-chip > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-input,
+.person-input__chosen {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.person-input__chosen {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+.person-input__results {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: var(--s-1) 0 0;
+  border-top: var(--hair) solid var(--hairline);
+  list-style: none;
+}
+
+.person-input__results button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-1);
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.person-input__results button:hover,
+.person-input__results button:focus-visible {
+  background: var(--hover);
+}
+
+.person-input__results small {
+  color: var(--muted);
+}
+
 .badges {
   display: inline-flex;
   flex-wrap: wrap;
@@ -830,6 +889,7 @@ a.sidebar__space-title:hover {
   .topbar__search {
     flex: 1;
     width: auto;
+    min-width: 0;
   }
 
   .topbar__search .ui-kbd,
