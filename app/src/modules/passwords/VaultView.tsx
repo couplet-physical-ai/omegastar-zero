@@ -5,6 +5,7 @@ import { useLoad } from "../../shell/useLoad";
 import {
   Button,
   EmptyState,
+  Icon,
   IconButton,
   PageHeader,
   SearchField,
@@ -251,8 +252,13 @@ export function VaultView({
               header: "Name",
               render: (item) => (
                 <span className="pw-name">
-                  <span>{item.name}</span>
-                  {item.kind === "note" ? <span className="pw-muted">Secure note</span> : null}
+                  <span className="pw-item-icon" aria-hidden="true">
+                    {item.kind === "note" ? <Icon name="doc" size={14} /> : (item.name.trim()[0] ?? "?").toUpperCase()}
+                  </span>
+                  <span className="pw-name__text">
+                    <span>{item.name}</span>
+                    {item.kind === "note" ? <span className="pw-muted">Secure note</span> : null}
+                  </span>
                 </span>
               ),
             },

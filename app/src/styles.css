@@ -1455,8 +1455,7 @@ a.sidebar__space-title:hover {
     min-width: 0;
   }
 
-  .topbar__search .ui-kbd,
-  .topbar__spacer {
+  .topbar__search .ui-kbd {
     display: none;
   }
 
