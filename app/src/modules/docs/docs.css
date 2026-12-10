@@ -1015,6 +1015,179 @@
   }
 }
 
+.docs-space-main__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.docs-space-main__note {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  font-size: var(--fs-sm);
+}
+
+.docs-access {
+  display: grid;
+  gap: var(--s-5);
+}
+
+.docs-access__visibility {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.docs-access__visibility legend,
+.docs-access__section h3 {
+  margin: 0 0 var(--s-2);
+  padding: 0;
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+
+.docs-access__visibility label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  cursor: pointer;
+}
+
+.docs-access__visibility input {
+  margin-top: 3px;
+}
+
+.docs-access__visibility span,
+.docs-access__who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.docs-access__visibility small,
+.docs-access__who small,
+.docs-access__results small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.docs-access__section {
+  display: grid;
+  gap: var(--s-2);
+  padding-top: var(--s-4);
+  border-top: var(--hair) solid var(--hairline);
+}
+
+.docs-access__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-access__list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) 0;
+  border-bottom: var(--hair) solid var(--hairline);
+}
+
+.docs-access__list li:not(:has(.ui-avatar)) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.docs-access__who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docs-access__search {
+  position: relative;
+}
+
+.docs-access__results {
+  display: grid;
+  margin: var(--s-1) 0 0;
+  padding: var(--s-1);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface);
+  list-style: none;
+}
+
+.docs-access__results button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.docs-access__results button:hover,
+.docs-access__results button:focus-visible {
+  background: var(--hover);
+}
+
+.docs-access__typed {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.docs-templates {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-bottom: var(--hair) solid var(--hairline);
+}
+
+.docs-template.is-editing {
+  display: block;
+}
+
+.docs-template__main {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.docs-template__main small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.docs-template__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
 /* phone: the page tree folds behind a "Pages" button above the page; the views reach the screen edges */
 @media (max-width: 640px) {
   .docs-space-view,

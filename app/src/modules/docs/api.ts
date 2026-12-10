@@ -1,5 +1,5 @@
 import { api } from "../../api/client";
-import type { Attachment, Comment, DocContent, Page, PageDraft, PageView, RecentPage, Revision, SearchPage, Space, Template } from "./types";
+import type { Attachment, Comment, DocContent, Page, PageDraft, PageView, RecentPage, Revision, SearchPage, Space, SpaceAccess, Template } from "./types";
 
 const root = "/api/v1/docs";
 const idPath = (id: string) => encodeURIComponent(id);
@@ -40,6 +40,17 @@ export const docsApi = {
   resolveComment: (pageId: string, commentId: string, resolved: boolean) =>
     api.put<void>(`${root}/pages/${idPath(pageId)}/comments/${idPath(commentId)}`, { resolved }),
   templates: (key: string) => list<Template>(`${root}/spaces/${keyPath(key)}/templates`),
+  saveTemplate: (key: string, input: { page_id: string; title: string; description: string }) =>
+    api.post<Template>(`${root}/spaces/${keyPath(key)}/templates`, input),
+  updateTemplate: (id: string, input: { title: string; description: string }) => api.patch<Template>(`${root}/templates/${idPath(id)}`, input),
+  deleteTemplate: (id: string) => api.del<void>(`${root}/templates/${idPath(id)}`),
+  access: (key: string) => api.get<SpaceAccess>(`${root}/spaces/${keyPath(key)}/access`),
+  setAccess: (key: string, access: SpaceAccess) =>
+    api.put<Space>(`${root}/spaces/${keyPath(key)}/access`, {
+      visibility: access.visibility,
+      members: access.members.map(({ person_id, level }) => ({ person_id, level })),
+      groups: access.groups.map(({ key: group, level }) => ({ key: group, level })),
+    }),
   createFromTemplate: (id: string, title: string, parent_id: string | null) =>
     api.post<Page>(`${root}/templates/${idPath(id)}/pages`, { title, parent_id }),
   trash: () => list<Page>(`${root}/trash`),

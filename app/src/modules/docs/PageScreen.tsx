@@ -6,6 +6,8 @@ import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
 import { PageTree } from "./PageTree";
+import { SaveTemplateDialog } from "./TemplatesDialog";
+import { useSpaceAccess } from "./useSpaceAccess";
 import { Author, errorMessage, formatDate, LoadingState, TreeToggle } from "./shared";
 import { saveTransition, type SaveEvent, type SaveMachine } from "./saveMachine";
 import { applyPageMoves, type PageMove } from "./tree";
@@ -29,6 +31,8 @@ export function PageScreen({ pageId }: { pageId: string }) {
   const loading = loadedFor !== pageId;
   const [loadError, setLoadError] = useState("");
   const [treeOpen, setTreeOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const [saveError, setSaveError] = useState("");
   const [editing, setEditing] = useState(false);
   const [favorite, setFavorite] = useState(false);
@@ -43,6 +47,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const saving = useRef(false);
+  const rights = useSpaceAccess(space);
 
   const dispatch = useCallback((event: SaveEvent) => {
     setMachine((current) => {
@@ -225,7 +230,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
     <div className={`docs-module docs-page-view${commentsOpen ? " has-comments" : ""}`}>
       <aside className={`docs-space-sidebar${treeOpen ? " is-tree-open" : ""}`}>
         <div className="docs-sidebar__top"><button type="button" onClick={() => navigate("/docs")}>‹ All spaces</button><button className="docs-sidebar__space" type="button" onClick={() => navigate(`/docs/spaces/${encodeURIComponent(space.key)}`)}>{space.name}</button><TreeToggle open={treeOpen} onToggle={setTreeOpen} /></div>
-        <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span><Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button></div>
+        <div className="docs-sidebar__section"><div className="docs-sidebar__heading"><span>Pages</span>{rights.canWrite ? <Button size="sm" aria-label="Create page" title="Create page" onClick={() => setCreateOpen(true)}>＋</Button> : null}</div>
           <PageTree pages={pages} selectedId={page.id} onOpen={(item) => navigate(`/docs/pages/${encodeURIComponent(item.id)}`)} onMove={(moves) => void moveTreePages(moves)} />
         </div>
         <div className="docs-sidebar__bottom"><Button size="sm" onClick={() => navigate("/docs/trash")}>Trash</Button></div>
@@ -239,11 +244,16 @@ export function PageScreen({ pageId }: { pageId: string }) {
             <Button size="sm" onClick={() => setCommentsOpen((open) => !open)} aria-expanded={commentsOpen}>Comments{comments.length ? ` · ${comments.length}` : ""}</Button>
             <Button size="sm" busy={exporting} onClick={() => void exportMarkdown()}>Markdown</Button>
             <Button size="sm" onClick={() => navigate(`/docs/pages/${encodeURIComponent(page.id)}/history`)}>History</Button>
-            <Button size="sm" onClick={() => setTrashOpen(true)}>Move to trash</Button>
-            <Button variant="primary" size="sm" onClick={() => setEditing((value) => !value)}>{editing ? "Done editing" : "Edit"}</Button>
+            {rights.canWrite ? <>
+              <Button size="sm" onClick={() => setTemplateOpen(true)}>Save as template</Button>
+              <Button size="sm" onClick={() => setTrashOpen(true)}>Move to trash</Button>
+              <Button variant="primary" size="sm" onClick={() => setEditing((value) => !value)}>{editing ? "Done editing" : "Edit"}</Button>
+            </> : <StatusDot tone="neutral" label="Read only" />}
           </div>
         </header>
         {loadError && <p className="docs-message docs-message--error" role="alert">{loadError}</p>}
+        {notice && <p className="docs-message" role="status">{notice}</p>}
+        {templateOpen && <SaveTemplateDialog space={space} pageId={page.id} pageTitle={page.title} onClose={() => setTemplateOpen(false)} onSaved={(template) => { setTemplateOpen(false); setNotice(`Saved “${template.title}” as a template of ${space.name}.`); }} />}
         {saveError && <div className="docs-message docs-message--error" role="alert">{saveError}<Button size="sm" onClick={() => { setSaveError(""); dispatch({ type: "retry" }); }}>Retry save</Button></div>}
         <article className="docs-page-content">
           {editing ? <input className="docs-page-title-input" aria-label="Page title" value={draft.title} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} /> : <h1>{page.title || "Untitled page"}</h1>}

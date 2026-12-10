@@ -98,6 +98,26 @@ export interface Template {
   created_at: string;
 }
 
+export type AccessLevel = "read" | "write";
+
+export interface SpaceMember {
+  person_id: string;
+  level: AccessLevel;
+  person?: PersonRef | null;
+}
+
+export interface SpaceGroup {
+  key: string;
+  level: AccessLevel;
+}
+
+/** Who may open a space; in a members-only space each member or group reads or also writes. */
+export interface SpaceAccess {
+  visibility: Space["visibility"];
+  members: SpaceMember[];
+  groups: SpaceGroup[];
+}
+
 export interface Attachment {
   id: string;
   page_id: string;
