@@ -40,6 +40,7 @@ pub(crate) struct Member {
 pub(crate) struct Members {
     shared_org_id: Option<String>,
     items: Vec<Member>,
+    next_cursor: Option<String>,
 }
 
 #[derive(OpenApi)]
@@ -150,5 +151,6 @@ async fn members(State(state): State<AppState>, actor: Actor) -> Result<Json<Mem
     Ok(Json(Members {
         shared_org_id: shared_org_id(&users),
         items,
+        next_cursor: None,
     }))
 }

@@ -4,12 +4,14 @@ import type { Attachment, Comment, DocContent, Page, PageDraft, PageView, Recent
 const root = "/api/v1/docs";
 const idPath = (id: string) => encodeURIComponent(id);
 const keyPath = (key: string) => encodeURIComponent(key);
+/** Every list answers `{items, next_cursor}`; these docs lists come whole. */
+const list = async <T,>(path: string) => (await api.get<{ items: T[] }>(path)).items;
 
 export const docsApi = {
-  spaces: () => api.get<Space[]>(`${root}/spaces`),
+  spaces: () => list<Space>(`${root}/spaces`),
   createSpace: (input: { key: string; name: string; description: string; visibility: Space["visibility"]; members: string[]; groups: string[] }) =>
     api.post<Space>(`${root}/spaces`, { ...input, icon: null }),
-  pages: (key: string) => api.get<Page[]>(`${root}/spaces/${keyPath(key)}/pages`),
+  pages: (key: string) => list<Page>(`${root}/spaces/${keyPath(key)}/pages`),
   page: (id: string) => api.get<PageView>(`${root}/pages/${idPath(id)}`),
   markdown: (id: string) => api.get<PageView>(`${root}/pages/${idPath(id)}`, { format: "markdown" }),
   createPage: (key: string, input: { title: string; parent_id: string | null; content: DocContent }) =>
@@ -26,21 +28,21 @@ export const docsApi = {
   movePage: (id: string, parent_id: string | null, position: number) =>
     api.post<void>(`${root}/pages/${idPath(id)}/move`, { parent_id, position }),
   trashPage: (id: string) => api.del<void>(`${root}/pages/${idPath(id)}`),
-  recent: () => api.get<RecentPage[]>(`${root}/me/recent`),
-  favorites: () => api.get<RecentPage[]>(`${root}/me/favorites`),
+  recent: () => list<RecentPage>(`${root}/me/recent`),
+  favorites: () => list<RecentPage>(`${root}/me/favorites`),
   favorite: (id: string, enabled: boolean) =>
     enabled ? api.put<void>(`${root}/pages/${idPath(id)}/favorite`) : api.del<void>(`${root}/pages/${idPath(id)}/favorite`),
   search: (q: string, cursor?: string) => api.get<SearchPage>(`${root}/search`, cursor ? { q, cursor } : { q }),
-  revisions: (id: string) => api.get<Revision[]>(`${root}/pages/${idPath(id)}/revisions`),
+  revisions: (id: string) => list<Revision>(`${root}/pages/${idPath(id)}/revisions`),
   restoreRevision: (id: string, version: number) => api.post<Page>(`${root}/pages/${idPath(id)}/revisions/${version}/restore`),
-  comments: (id: string) => api.get<Comment[]>(`${root}/pages/${idPath(id)}/comments`),
+  comments: (id: string) => list<Comment>(`${root}/pages/${idPath(id)}/comments`),
   createComment: (id: string, body: string) => api.post<Comment>(`${root}/pages/${idPath(id)}/comments`, { body, anchor_text: null }),
   resolveComment: (pageId: string, commentId: string, resolved: boolean) =>
     api.put<void>(`${root}/pages/${idPath(pageId)}/comments/${idPath(commentId)}`, { resolved }),
-  templates: (key: string) => api.get<Template[]>(`${root}/spaces/${keyPath(key)}/templates`),
+  templates: (key: string) => list<Template>(`${root}/spaces/${keyPath(key)}/templates`),
   createFromTemplate: (id: string, title: string, parent_id: string | null) =>
     api.post<Page>(`${root}/templates/${idPath(id)}/pages`, { title, parent_id }),
-  trash: () => api.get<Page[]>(`${root}/trash`),
+  trash: () => list<Page>(`${root}/trash`),
   restoreTrash: (id: string) => api.post<void>(`${root}/trash/${idPath(id)}/restore`),
   purgeTrash: (id: string) => api.post<void>(`${root}/trash/${idPath(id)}/purge`),
   upload: (pageId: string, file: File) => api.upload<Attachment>(`${root}/pages/${idPath(pageId)}/attachments`, file),

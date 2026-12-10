@@ -22,6 +22,7 @@ use super::model::{
 use crate::audience::{Audience, Viewer};
 use crate::body::Body;
 use crate::error::{invalid_input, invalid_spec, signed_in};
+use crate::paged::Paged;
 use crate::settings;
 
 const ADMIN: &str = "platform:admin";
@@ -109,11 +110,11 @@ async fn row(conn: impl PgExecutor<'_>, id: &str) -> Result<PluginRow> {
 
 #[utoipa::path(get, path = "/api/v1/platform/plugins", tag = "platform", operation_id = "platform.plugins.list",
     summary = "List plugins: all of them for admins, the enabled ones that reach the caller for others",
-    responses((status = 200, body = Vec<PluginSummary>)))]
+    responses((status = 200, body = Paged<PluginSummary>)))]
 pub(crate) async fn list(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Vec<PluginSummary>>> {
+) -> Result<Json<Paged<PluginSummary>>> {
     signed_in(&actor)?;
     let mut conn = state.db()?.pool().acquire().await?;
     let rows = sqlx::query_as::<_, PluginRow>(sqlx::AssertSqlSafe(format!("{PLUGIN} ORDER BY id")))
@@ -127,7 +128,7 @@ pub(crate) async fn list(
     {
         out.push(summary(&mut conn, plugin).await?);
     }
-    Ok(Json(out))
+    Ok(Json(Paged::all(out)))
 }
 
 #[utoipa::path(get, path = "/api/v1/platform/plugins/{id}", tag = "platform", operation_id = "platform.plugins.get",

@@ -74,6 +74,7 @@ Every failure has a matching HTTP status and one body shape:
 | 502 | `upstream_error` | Keycloak, Vaultwarden or Zulip failed. |
 | 503 | `not_ready` | The server has no database yet. Finish setup first. |
 | 503 | `db_busy` | Every database connection is busy. Retry in a few seconds. |
+| 503 | `chat_starting` | Zulip is still starting, as after a reboot. Retry after the `Retry-After` seconds. |
 
 ## Pagination
 
@@ -93,7 +94,7 @@ omzero api GET '/api/v1/people?limit=100'
 omzero api GET '/api/v1/people?limit=100&cursor=eyJ0IjoiMjAyNi0xMi0wOVQ…'
 ```
 
-Some small collections are not paged. Roles, groups and API keys answer `{"items": […]}` with no cursor, and teams, Docs spaces and access requests answer a plain array. Each operation's response schema in `/api/openapi.json` says which.
+Every list has this shape. Some small collections, such as roles, groups, API keys, Docs spaces, page trees, revisions and comments, and the org chart, come whole in one answer: they ignore `limit` and `cursor`, and their `next_cursor` is always `null`.
 
 ## Ids and times
 

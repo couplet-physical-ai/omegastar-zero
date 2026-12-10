@@ -241,7 +241,15 @@ impl GroupPage {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TeamMembers {
     pub team_id: Uuid,
-    pub members: Vec<Person>,
+    pub items: Vec<Person>,
+    pub next_cursor: Option<String>,
+}
+
+/// The roots of the org chart; the whole tree comes in one answer.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OrgChart {
+    pub items: Vec<OrgNode>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

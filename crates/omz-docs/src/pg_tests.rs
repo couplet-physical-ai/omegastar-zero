@@ -158,6 +158,12 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    /// The items of a whole list, which has no next page.
+    fn items(mut list: Value) -> Value {
+        assert_eq!(list["next_cursor"], Value::Null, "{list}");
+        list["items"].take()
+    }
+
     async fn search_count(router: &axum::Router, actor: &omz_core::Actor, query: &str) -> usize {
         body(send(router, actor, "GET", query, Value::Null).await).await["items"]
             .as_array()
@@ -278,8 +284,9 @@ mod tests {
         .await;
         assert_eq!(access.status(), StatusCode::OK);
         assert_eq!(body(access).await["visibility"], "members");
-        let spaces =
-            body(send(router, &admin, "GET", "/api/v1/docs/spaces", Value::Null).await).await;
+        let spaces = items(
+            body(send(router, &admin, "GET", "/api/v1/docs/spaces", Value::Null).await).await,
+        );
         assert_eq!(spaces.as_array().unwrap().len(), 1);
         assert_eq!(spaces[0]["key"], "notes");
         verify_admin_page_list(router, &admin).await;
@@ -362,8 +369,9 @@ mod tests {
         let path = format!("/api/v1/docs/pages/{page_id}?format=markdown");
         let page = body(send(router, owner, "GET", &path, Value::Null).await).await;
         assert!(page["markdown"].as_str().is_some());
-        let recent =
-            body(send(router, owner, "GET", "/api/v1/docs/me/recent", Value::Null).await).await;
+        let recent = items(
+            body(send(router, owner, "GET", "/api/v1/docs/me/recent", Value::Null).await).await,
+        );
         assert_eq!(recent.as_array().unwrap().len(), 1);
         assert_eq!(recent[0]["id"], page_id.to_string());
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
@@ -375,8 +383,9 @@ mod tests {
             Value::Null,
         )
         .await;
-        let admin_recent =
-            body(send(router, &admin, "GET", "/api/v1/docs/me/recent", Value::Null).await).await;
+        let admin_recent = items(
+            body(send(router, &admin, "GET", "/api/v1/docs/me/recent", Value::Null).await).await,
+        );
         assert_eq!(admin_recent.as_array().unwrap().len(), 1);
         assert_eq!(admin_recent[0]["id"], page_id.to_string());
     }
@@ -424,7 +433,7 @@ mod tests {
         )
         .await;
         assert_eq!(resolved.status(), StatusCode::NO_CONTENT);
-        let comments = body(send(router, owner, "GET", &path, Value::Null).await).await;
+        let comments = items(body(send(router, owner, "GET", &path, Value::Null).await).await);
         assert!(comments.as_array().unwrap().iter().any(|item| {
             item["id"] == comment_id.to_string() && item["resolved"].as_bool().unwrap_or_default()
         }));
@@ -434,34 +443,38 @@ mod tests {
         let path = format!("/api/v1/docs/pages/{page_id}/favorite");
         let favorite = send(router, owner, "PUT", &path, Value::Null).await;
         assert_eq!(favorite.status(), StatusCode::NO_CONTENT);
-        let favorites = body(
-            send(
-                router,
-                owner,
-                "GET",
-                "/api/v1/docs/me/favorites",
-                Value::Null,
+        let favorites = items(
+            body(
+                send(
+                    router,
+                    owner,
+                    "GET",
+                    "/api/v1/docs/me/favorites",
+                    Value::Null,
+                )
+                .await,
             )
             .await,
-        )
-        .await;
+        );
         assert_eq!(favorites.as_array().unwrap().len(), 1);
         let removed = send(router, owner, "DELETE", &path, Value::Null).await;
         assert_eq!(removed.status(), StatusCode::NO_CONTENT);
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         let admin_favorite = send(router, &admin, "PUT", &path, Value::Null).await;
         assert_eq!(admin_favorite.status(), StatusCode::NO_CONTENT);
-        let admin_favorites = body(
-            send(
-                router,
-                &admin,
-                "GET",
-                "/api/v1/docs/me/favorites",
-                Value::Null,
+        let admin_favorites = items(
+            body(
+                send(
+                    router,
+                    &admin,
+                    "GET",
+                    "/api/v1/docs/me/favorites",
+                    Value::Null,
+                )
+                .await,
             )
             .await,
-        )
-        .await;
+        );
         assert_eq!(admin_favorites.as_array().unwrap().len(), 1);
     }
 
@@ -477,17 +490,19 @@ mod tests {
             .await,
         )
         .await;
-        let templates = body(
-            send(
-                router,
-                owner,
-                "GET",
-                "/api/v1/docs/spaces/notes/templates",
-                Value::Null,
+        let templates = items(
+            body(
+                send(
+                    router,
+                    owner,
+                    "GET",
+                    "/api/v1/docs/spaces/notes/templates",
+                    Value::Null,
+                )
+                .await,
             )
             .await,
-        )
-        .await;
+        );
         assert_eq!(templates.as_array().unwrap().len(), 1);
         assert_eq!(templates[0]["id"], template["id"]);
         let outsider = actor(Uuid::now_v7(), &["docs:write"]);
@@ -556,7 +571,8 @@ mod tests {
         )
         .await;
         assert_eq!(trashed.status(), StatusCode::NO_CONTENT);
-        let trash = body(send(router, owner, "GET", "/api/v1/docs/trash", Value::Null).await).await;
+        let trash =
+            items(body(send(router, owner, "GET", "/api/v1/docs/trash", Value::Null).await).await);
         assert!(
             trash
                 .as_array()
@@ -596,7 +612,7 @@ mod tests {
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         let admin = actor(Uuid::now_v7(), &["docs:admin"]);
         let trashed =
-            body(send(router, &admin, "GET", "/api/v1/docs/trash", Value::Null).await).await;
+            items(body(send(router, &admin, "GET", "/api/v1/docs/trash", Value::Null).await).await);
         assert!(
             trashed
                 .as_array()
@@ -886,17 +902,19 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
-        let tree = body(
-            send(
-                &router,
-                &owner,
-                "GET",
-                "/api/v1/docs/spaces/notes/pages",
-                Value::Null,
+        let tree = items(
+            body(
+                send(
+                    &router,
+                    &owner,
+                    "GET",
+                    "/api/v1/docs/spaces/notes/pages",
+                    Value::Null,
+                )
+                .await,
             )
             .await,
-        )
-        .await;
+        );
         assert_eq!(tree[0]["id"], child["id"]);
         assert_eq!(tree[0]["parent_id"], Value::Null);
         drop(router);
@@ -935,17 +953,19 @@ mod tests {
         let path = format!("/api/v1/docs/pages/{page_id}");
         let updated = send(&router, &owner, "PUT", &path, json!({"title":"Root v2","parent_id":null,"version":1,"format":"markdown","content":"updated"})).await;
         assert_eq!(updated.status(), StatusCode::OK);
-        let revisions = body(
-            send(
-                &router,
-                &owner,
-                "GET",
-                &format!("{path}/revisions"),
-                Value::Null,
+        let revisions = items(
+            body(
+                send(
+                    &router,
+                    &owner,
+                    "GET",
+                    &format!("{path}/revisions"),
+                    Value::Null,
+                )
+                .await,
             )
             .await,
-        )
-        .await;
+        );
         assert_eq!(revisions.as_array().unwrap().len(), 2);
         assert_eq!(revisions[0]["title"], "Root v2");
         assert_eq!(revisions[0]["version"], 2);
@@ -1096,7 +1116,7 @@ mod tests {
             get(&router, &writer, &path).await["last_editor"],
             Value::Null
         );
-        let revisions = get(&router, &writer, &format!("{path}/revisions")).await;
+        let revisions = items(get(&router, &writer, &format!("{path}/revisions")).await);
         assert_eq!(revisions[0]["author"], Value::Null);
         assert_eq!(revisions[1]["author"], wren);
         let restore = format!("{path}/revisions/1/restore");
@@ -1110,7 +1130,7 @@ mod tests {
         let created = body(send(&router, &writer, "POST", &comments, comment.clone()).await).await;
         assert_eq!(created["author"], wren);
         send(&router, &stranger, "POST", &comments, comment).await;
-        let listed = get(&router, &writer, &comments).await;
+        let listed = items(get(&router, &writer, &comments).await);
         assert_eq!(listed[0]["author"], wren);
         assert_eq!(listed[1]["author"], Value::Null);
         drop(router);

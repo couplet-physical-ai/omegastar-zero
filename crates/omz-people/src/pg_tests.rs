@@ -591,8 +591,9 @@ mod tests {
     async fn check_team_members(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
         let path = format!("/api/v1/people/teams/{TEST_TEAM_ID}/members");
         let members = json_body(get(router, actor, &path).await).await;
-        assert_eq!(members["members"].as_array().unwrap().len(), 1);
-        assert_eq!(members["members"][0]["id"], alice_id.to_string());
+        assert_eq!(members["items"].as_array().unwrap().len(), 1);
+        assert_eq!(members["items"][0]["id"], alice_id.to_string());
+        assert_eq!(members["next_cursor"], Value::Null);
     }
 
     async fn check_team_filtered_people(router: &Router, actor: &omz_core::Actor, alice_id: Uuid) {
@@ -1025,7 +1026,8 @@ mod tests {
     ) {
         let response = get(router, actor, "/api/v1/people/org-chart").await;
         let chart = json_body(response).await;
-        let roots = chart.as_array().unwrap();
+        assert_eq!(chart["next_cursor"], Value::Null);
+        let roots = chart["items"].as_array().unwrap();
         let alice = roots
             .iter()
             .find(|node| node["person"]["id"] == alice_id.to_string())

@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::groups;
 use crate::model::{
     CreatePerson, DepartmentWrite, GroupMetadataUpdate, GroupPage, GroupSummary, ListParams,
-    OrgNode, Person, PersonPage, PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite,
+    OrgChart, OrgNode, Person, PersonPage, PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite,
     UpdatePerson,
 };
 use crate::org::build_org_chart;
@@ -89,7 +89,7 @@ impl ListParams {
     ),
     components(schemas(
         CreatePerson, UpdatePerson, Person, PersonPage, OrgNode, DepartmentWrite,
-        GroupMetadataUpdate, TeamWrite, GroupSummary, GroupPage, TeamMembers, PhotoMetadata,
+        GroupMetadataUpdate, TeamWrite, GroupSummary, GroupPage, TeamMembers, OrgChart, PhotoMetadata,
         PhotoUploadForm
     )),
     tags((name = "people", description = "People directory, teams, departments, and reporting lines"))
@@ -488,13 +488,16 @@ async fn direct_reports(
     operation_id = "people.org_chart",
     tag = "people",
     summary = "Get the active people tree from manager links",
-    responses((status = 200, description = "Org chart roots", body = [OrgNode]))
+    responses((status = 200, description = "Org chart roots", body = OrgChart))
 )]
-async fn org_chart(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<OrgNode>>> {
+async fn org_chart(State(state): State<AppState>, actor: Actor) -> Result<Json<OrgChart>> {
     actor.require("people:read")?;
     let mut people = store::all(state.db()?.pool()).await?;
     groups::sync_team_ids(&state, &mut people).await?;
-    Ok(Json(build_org_chart(people)))
+    Ok(Json(OrgChart {
+        items: build_org_chart(people),
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(
@@ -748,7 +751,11 @@ async fn team_members(
     actor.require("people:read")?;
     let mut members = groups::team_members(&state, team_id).await?;
     groups::sync_team_ids(&state, &mut members).await?;
-    Ok(Json(TeamMembers { team_id, members }))
+    Ok(Json(TeamMembers {
+        team_id,
+        items: members,
+        next_cursor: None,
+    }))
 }
 
 #[utoipa::path(

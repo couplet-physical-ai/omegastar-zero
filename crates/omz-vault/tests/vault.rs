@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             body,
-            json!({ "shared_org_id": "org-1", "items": [
+            json!({ "shared_org_id": "org-1", "next_cursor": null, "items": [
                 { "id": "a", "email": "ada@example.com", "name": "a", "account": "registered", "in_shared": true },
                 { "id": "i", "email": "ivy@example.com", "name": "i", "account": "invited", "in_shared": false },
                 { "id": "z", "email": "zed@example.com", "name": "z", "account": "registered", "in_shared": false },

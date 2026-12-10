@@ -242,7 +242,7 @@ MEMBER_ID=$(jq -r '.id // empty' <<<"$person")
 expect "the directory finds the person" "[.items[] | select(.id == \"$MEMBER_ID\")] | length == 1" "$(omz e2e-admin people list --q "$RUN")"
 expect "teams come as a list page" '(.items | type) == "array" and has("next_cursor")' "$(omz e2e-admin api GET /api/v1/people/teams)"
 expect "departments come as a list page" "[.items[] | select(.id == \"$DEPT_ID\")] | length == 1" "$(omz e2e-admin api GET /api/v1/people/departments)"
-expect "the team lists the person" "[.members[] | select(.id == \"$MEMBER_ID\")] | length == 1" "$(omz e2e-admin api GET "/api/v1/people/teams/$TEAM_ID/members")"
+expect "the team lists the person" "[.items[] | select(.id == \"$MEMBER_ID\")] | length == 1 and .next_cursor == null" "$(omz e2e-admin api GET "/api/v1/people/teams/$TEAM_ID/members")"
 expect "the org chart puts the person under the admin" "[.. | objects | select(.person?.id? == \"$ADMIN_ID\") | .. | objects | select(.id? == \"$MEMBER_ID\")] | length >= 1" "$(omz e2e-admin api GET /api/v1/people/org-chart)"
 photo="$STATE/photo.png"
 printf '%s' "$PHOTO_PNG" | openssl base64 -d -A >"$photo"
@@ -363,9 +363,9 @@ PAGE_ID=$(jq -r '(.page // .).id // empty' <<<"$page")
 updated=$(omz e2e-admin api PUT "/api/v1/docs/pages/$PAGE_ID" --data "$(jq -n --arg r "$RUN" '{title: "Onboarding", format: "markdown", version: 1, content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general\n- Create an API key")}')")
 expect "edit the page" '.version == 2' "$(jq '.page // .' <<<"$updated")"
 expect "a stale edit is refused" 'tostring == "409"' "$(status_of "$ADMIN_KEY" PUT "/api/v1/docs/pages/$PAGE_ID" '{"title": "Onboarding", "format": "markdown", "version": 1, "content": "stale"}')"
-expect "the history lists the current version first, then version 1" '.[0].current and .[0].version == 2 and (.[0].author.name | length > 0) and (.[1].current | not) and .[1].version == 1' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
+expect "the history lists the current version first, then version 1" '.next_cursor == null and (.items | .[0].current and .[0].version == 2 and (.[0].author.name | length > 0) and (.[1].current | not) and .[1].version == 1)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
 check "comment on the page" omz e2e-member api POST "/api/v1/docs/pages/$PAGE_ID/comments" --data '{"body": "Can we add the on-call rota?"}'
-expect "comments name their author" 'length > 0 and all(.[]; .author.name | length > 0)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/comments")"
+expect "comments name their author" '.items | length > 0 and all(.[]; .author.name | length > 0)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/comments")"
 expect "search finds the page" "has(\"next_cursor\") and ([.items[] | select(.id == \"$PAGE_ID\")] | length == 1)" "$(omz e2e-member docs search --q "$RUN")"
 TRICKY=$'- Monday: planning\n- a: b: c\n- key:value\n- \\- \\[ \\] task: x\n\n\\# Heading: sub\n\n**bold**: text and http://x.y'
 tricky=$(omz e2e-admin api POST "/api/v1/docs/spaces/$SPACE/pages" --data "$(jq -n --arg c "$TRICKY" '{title: "Tricky text", format: "markdown", content: $c}')")

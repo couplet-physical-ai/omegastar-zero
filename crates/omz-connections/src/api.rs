@@ -90,6 +90,7 @@ pub(crate) async fn list_connections(
     }
     Ok(Json(ConnectionCatalog {
         items,
+        next_cursor: None,
         can_admin: actor.can("connections:admin"),
     }))
 }

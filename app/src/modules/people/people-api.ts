@@ -65,8 +65,8 @@ export const peopleApi = {
   photoUrl(id: string): string {
     return api.url(`${personPath(id)}/photo`);
   },
-  orgChart(): Promise<OrgNode[]> {
-    return api.get<OrgNode[]>(`${ROOT}/org-chart`);
+  async orgChart(): Promise<OrgNode[]> {
+    return (await api.get<Page<OrgNode>>(`${ROOT}/org-chart`)).items;
   },
   async listTeams(): Promise<Team[]> {
     return (await api.get<Page<Team>>(groupPath("teams"))).items;
@@ -85,8 +85,8 @@ export const peopleApi = {
   },
   async members(kind: "teams" | "departments", id: string): Promise<Person[]> {
     if (kind === "teams") {
-      const result = await api.get<{ members: Person[] }>(`${groupPath(kind, id)}/members`);
-      return result.members;
+      const result = await api.get<Page<Person>>(`${groupPath(kind, id)}/members`);
+      return result.items;
     }
     const filters = { search: "", team: "", department: id, manager: "" };
     const firstPage = await peopleApi.list(filters);

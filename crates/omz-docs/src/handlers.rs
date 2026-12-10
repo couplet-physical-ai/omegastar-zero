@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::markdown;
 use crate::model::{
     Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite, ContentInput, Format,
-    MovePage, Page, PageQuery, PageView, PageWrite, PersonRefSchema, RecentPage, Revision,
+    Items, MovePage, Page, PageQuery, PageView, PageWrite, PersonRefSchema, RecentPage, Revision,
     SearchHit, SearchPage, SearchQuery, Space, SpaceAccessWrite, SpaceDetailsWrite, SpaceWrite,
     Template, TemplateUse, TemplateWrite,
 };
@@ -92,8 +92,8 @@ pub(crate) fn routes(state: AppState) -> Router {
 )]
 pub(crate) struct ApiDoc;
 
-#[utoipa::path(get, path = "/api/v1/docs/spaces", operation_id = "docs.spaces_list", tag = "docs", summary = "List spaces visible to the caller", responses((status = 200, body = [Space])))]
-async fn spaces(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<Space>>> {
+#[utoipa::path(get, path = "/api/v1/docs/spaces", operation_id = "docs.spaces_list", tag = "docs", summary = "List spaces visible to the caller", responses((status = 200, body = Items<Space>)))]
+async fn spaces(State(state): State<AppState>, actor: Actor) -> Result<Json<Items<Space>>> {
     store::require_read(&actor)?;
     let rows = sqlx::query_as::<_, Space>(
         "SELECT s.id, s.key, s.name, s.description, s.icon, s.visibility, s.created_by, s.created_at, s.updated_at \
@@ -107,7 +107,7 @@ async fn spaces(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<
     .bind(actor.can("admin") || actor.can("docs:admin"))
     .fetch_all(state.db()?.pool())
     .await?;
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/spaces", operation_id = "docs.space_create", tag = "docs", summary = "Create a Docs space", request_body = SpaceWrite, responses((status = 201, body = Space)))]
@@ -216,19 +216,19 @@ async fn space_access(
     Ok(Json(space))
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/spaces/{key}/pages", operation_id = "docs.page_list", tag = "docs", summary = "List the ordered page tree of a space", params(("key" = String, Path)), responses((status = 200, body = [Page])))]
+#[utoipa::path(get, path = "/api/v1/docs/spaces/{key}/pages", operation_id = "docs.page_list", tag = "docs", summary = "List the ordered page tree of a space", params(("key" = String, Path)), responses((status = 200, body = Items<Page>)))]
 async fn page_list(
     State(state): State<AppState>,
     actor: Actor,
     Path(key): Path<String>,
-) -> Result<Json<Vec<Page>>> {
+) -> Result<Json<Items<Page>>> {
     store::require_read(&actor)?;
     let space = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
     let pages = sqlx::query_as::<_, Page>(
         "SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at \
          FROM omz.docs_pages WHERE space_id = $1 AND deleted_at IS NULL ORDER BY parent_id NULLS FIRST, position, id",
     ).bind(space).fetch_all(state.db()?.pool()).await?;
-    Ok(Json(pages))
+    Ok(Json(Items::all(pages)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/spaces/{key}/pages", operation_id = "docs.page_create", tag = "docs", summary = "Create a page from ProseMirror JSON or Markdown", params(("key" = String, Path)), request_body = PageWrite, responses((status = 201, body = Page)))]
@@ -416,12 +416,12 @@ async fn page_move(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.revisions_list", tag = "docs", summary = "List a page's versions, the current one first and marked current", params(("id" = Uuid, Path)), responses((status = 200, body = [Revision])))]
+#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.revisions_list", tag = "docs", summary = "List a page's versions, the current one first and marked current", params(("id" = Uuid, Path)), responses((status = 200, body = Items<Revision>)))]
 async fn revisions(
     State(state): State<AppState>,
     actor: Actor,
     Path(id): Path<Uuid>,
-) -> Result<Json<Vec<Revision>>> {
+) -> Result<Json<Items<Revision>>> {
     store::require_read(&actor)?;
     let pool = state.db()?.pool();
     store::page_space(pool, id, &actor, PageStatus::Current).await?;
@@ -442,7 +442,7 @@ async fn revisions(
     for row in &mut rows {
         row.author = people.get(&row.author_id).cloned();
     }
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/pages/{id}/revisions/{version}/restore", operation_id = "docs.revision_restore", tag = "docs", summary = "Restore a saved page revision", params(("id" = Uuid, Path), ("version" = i32, Path)), responses((status = 200, body = Page)))]
@@ -480,12 +480,12 @@ async fn revision_restore(
     Ok(Json(page))
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/comments", operation_id = "docs.comments_list", tag = "docs", summary = "List comments on a page", params(("id" = Uuid, Path)), responses((status = 200, body = [Comment])))]
+#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/comments", operation_id = "docs.comments_list", tag = "docs", summary = "List comments on a page", params(("id" = Uuid, Path)), responses((status = 200, body = Items<Comment>)))]
 async fn comments(
     State(state): State<AppState>,
     actor: Actor,
     Path(id): Path<Uuid>,
-) -> Result<Json<Vec<Comment>>> {
+) -> Result<Json<Items<Comment>>> {
     store::require_read(&actor)?;
     store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
     let pool = state.db()?.pool();
@@ -495,7 +495,7 @@ async fn comments(
     for row in &mut rows {
         row.author = people.get(&row.author_id).cloned();
     }
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/pages/{id}/comments", operation_id = "docs.comment_create", tag = "docs", summary = "Add a page comment", params(("id" = Uuid, Path)), request_body = CommentWrite, responses((status = 201, body = Comment)))]
@@ -584,8 +584,8 @@ async fn favorite_remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/me/recent", operation_id = "docs.recent_list", tag = "docs", summary = "List recently viewed pages", responses((status = 200, body = [RecentPage])))]
-async fn recent(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<RecentPage>>> {
+#[utoipa::path(get, path = "/api/v1/docs/me/recent", operation_id = "docs.recent_list", tag = "docs", summary = "List recently viewed pages", responses((status = 200, body = Items<RecentPage>)))]
+async fn recent(State(state): State<AppState>, actor: Actor) -> Result<Json<Items<RecentPage>>> {
     store::require_read(&actor)?;
     let person = store::person_id(&actor)?;
     let rows = sqlx::query_as::<_, RecentPage>(
@@ -597,11 +597,11 @@ async fn recent(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<
          ORDER BY r.viewed_at DESC LIMIT 100",
     ).bind(person).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/me/favorites", operation_id = "docs.favorites_list", tag = "docs", summary = "List favorite pages", responses((status = 200, body = [RecentPage])))]
-async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<RecentPage>>> {
+#[utoipa::path(get, path = "/api/v1/docs/me/favorites", operation_id = "docs.favorites_list", tag = "docs", summary = "List favorite pages", responses((status = 200, body = Items<RecentPage>)))]
+async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<Items<RecentPage>>> {
     store::require_read(&actor)?;
     let person = store::person_id(&actor)?;
     let rows = sqlx::query_as::<_, RecentPage>(
@@ -613,7 +613,7 @@ async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<V
          ORDER BY f.created_at DESC LIMIT 100",
     ).bind(person).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/search", operation_id = "docs.search", tag = "docs", summary = "Search visible pages by title and plain text, best match first", params(SearchQuery), responses((status = 200, body = SearchPage)))]
@@ -665,8 +665,8 @@ async fn search(
     }))
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/trash", operation_id = "docs.trash_list", tag = "docs", summary = "List trashed pages in visible spaces", responses((status = 200, body = [Page])))]
-async fn trash_list(State(state): State<AppState>, actor: Actor) -> Result<Json<Vec<Page>>> {
+#[utoipa::path(get, path = "/api/v1/docs/trash", operation_id = "docs.trash_list", tag = "docs", summary = "List trashed pages in visible spaces", responses((status = 200, body = Items<Page>)))]
+async fn trash_list(State(state): State<AppState>, actor: Actor) -> Result<Json<Items<Page>>> {
     store::require_read(&actor)?;
     let rows = sqlx::query_as::<_, Page>(
         "SELECT p.id, p.space_id, p.parent_id, p.position, p.title, p.content, p.plain_text, p.created_by, p.updated_by, p.updated_at, p.version, p.deleted_at \
@@ -677,7 +677,7 @@ async fn trash_list(State(state): State<AppState>, actor: Actor) -> Result<Json<
          ORDER BY p.deleted_at DESC, p.id",
     ).bind(actor.person()).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/trash/{id}/restore", operation_id = "docs.trash_restore", tag = "docs", summary = "Restore a trashed page subtree", params(("id" = Uuid, Path)), responses((status = 204)))]
@@ -750,17 +750,17 @@ async fn trash_purge(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/spaces/{key}/templates", operation_id = "docs.templates_list", tag = "docs", summary = "List templates in a visible space", params(("key" = String, Path)), responses((status = 200, body = [Template])))]
+#[utoipa::path(get, path = "/api/v1/docs/spaces/{key}/templates", operation_id = "docs.templates_list", tag = "docs", summary = "List templates in a visible space", params(("key" = String, Path)), responses((status = 200, body = Items<Template>)))]
 async fn template_list(
     State(state): State<AppState>,
     actor: Actor,
     Path(key): Path<String>,
-) -> Result<Json<Vec<Template>>> {
+) -> Result<Json<Items<Template>>> {
     store::require_read(&actor)?;
     let space_id = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
     let rows = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_templates WHERE space_id = $1 ORDER BY created_at, id")
         .bind(space_id).fetch_all(state.db()?.pool()).await?;
-    Ok(Json(rows))
+    Ok(Json(Items::all(rows)))
 }
 
 #[utoipa::path(post, path = "/api/v1/docs/spaces/{key}/templates", operation_id = "docs.template_create", tag = "docs", summary = "Create a space template from a page", params(("key" = String, Path)), request_body = TemplateWrite, responses((status = 201, body = Template)))]

@@ -186,7 +186,8 @@ async fn overlays_are_saved_and_listed_in_order() {
     }
     let reader = user(&["platform:read"]);
     let listed = app.get(&reader, OVERLAYS).await;
-    let slugs: Vec<&str> = listed
+    assert_eq!(listed["next_cursor"], json!(null));
+    let slugs: Vec<&str> = listed["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -277,7 +278,10 @@ async fn bad_overlays_are_refused() {
         )
         .await;
     assert_eq!(denied, StatusCode::FORBIDDEN);
-    assert_eq!(app.get(&admin, OVERLAYS).await, json!([]));
+    assert_eq!(
+        app.get(&admin, OVERLAYS).await,
+        json!({"items": [], "next_cursor": null})
+    );
     assert_eq!(
         app.actions("platform/layout/overlays/%").await,
         Vec::<String>::new()
@@ -337,7 +341,13 @@ async fn a_persons_own_overlay_is_theirs_to_edit() {
         app.status(&admin, "DELETE", &uri, None).await,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(app.get(&admin, OVERLAYS).await.as_array().unwrap().len(), 3);
+    assert_eq!(
+        app.get(&admin, OVERLAYS).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let bad = json!({"ops": [{"op": "add", "parent": "page:tasks", "node": {"id": "f", "component": "os.record", "props": {}}}]});
     assert_eq!(
         app.refusal(&builder, "PUT", ME, bad).await,

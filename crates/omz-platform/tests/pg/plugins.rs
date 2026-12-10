@@ -297,20 +297,24 @@ async fn enabled_plugins_join_the_layout_of_people_they_reach() {
         app.get(&member, "/api/v1/platform/layout").await["plugins"],
         json!([])
     );
-    assert_eq!(app.get(&member, PLUGINS).await, json!([]));
+    assert_eq!(
+        app.get(&member, PLUGINS).await,
+        json!({"items": [], "next_cursor": null})
+    );
     assert_eq!(
         app.status(&member, "GET", BOARD, None).await,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        app.get(&builder, PLUGINS).await[0]["id"],
+        app.get(&builder, PLUGINS).await["items"][0]["id"],
         json!("acme.board")
     );
     assert_eq!(
         app.get(&builder, BOARD).await["current_version"],
         json!("1.0.0")
     );
-    assert_eq!(app.get(&admin, PLUGINS).await.as_array().unwrap().len(), 1);
+    let all = app.get(&admin, PLUGINS).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 1);
     let renamed = json!({"remote": {"entry": "x/remote.js"}, "exposes": {}});
     let bundle = tgz(&[
         (
@@ -595,7 +599,7 @@ async fn a_group_audience_reaches_its_members_and_their_keys() {
     app.ok(&admin, "PATCH", BOARD, Some(patch)).await;
     for actor in [ada(), ada_key()] {
         let listed = app.get(&actor, PLUGINS).await;
-        assert_eq!(listed[0]["id"], json!("acme.board"), "{actor:?}");
+        assert_eq!(listed["items"][0]["id"], json!("acme.board"), "{actor:?}");
         assert_eq!(app.status(&actor, "GET", BOARD, None).await, StatusCode::OK);
         assert_eq!(
             file_status(&app, &actor, "remoteEntry.js").await,
@@ -605,7 +609,10 @@ async fn a_group_audience_reaches_its_members_and_their_keys() {
         assert_eq!(inputs["plugins"][0]["id"], json!("acme.board"), "{actor:?}");
     }
     let builder = user(&["builder"]);
-    assert_eq!(app.get(&builder, PLUGINS).await, json!([]));
+    assert_eq!(
+        app.get(&builder, PLUGINS).await,
+        json!({"items": [], "next_cursor": null})
+    );
     assert_eq!(
         app.status(&builder, "GET", BOARD, None).await,
         StatusCode::NOT_FOUND

@@ -19,6 +19,7 @@ use crate::apis::spec::ApiSpec;
 use crate::audience::Viewer;
 use crate::body::Body;
 use crate::error::{invalid_spec, signed_in};
+use crate::paged::Paged;
 use crate::plugins;
 
 const OVERLAY: &str = "SELECT slug, name, scope, audience, priority, enabled, locked, ops, revision, updated_at \
@@ -271,18 +272,18 @@ pub(crate) async fn put_base(
 }
 
 #[utoipa::path(get, path = "/api/v1/platform/layout/overlays", tag = "platform", operation_id = "platform.layout.overlays",
-    summary = "List the org and audience overlays", responses((status = 200, body = Vec<Overlay>)))]
+    summary = "List the org and audience overlays", responses((status = 200, body = Paged<Overlay>)))]
 pub(crate) async fn list_overlays(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Vec<Overlay>>> {
+) -> Result<Json<Paged<Overlay>>> {
     actor.require("platform:read")?;
     let rows = sqlx::query_as::<_, Overlay>(sqlx::AssertSqlSafe(format!(
         "{OVERLAY} WHERE scope <> 'person' ORDER BY scope = 'audience', priority, slug"
     )))
     .fetch_all(state.db()?.pool())
     .await?;
-    Ok(Json(rows))
+    Ok(Json(Paged::all(rows)))
 }
 
 async fn shared_overlay(conn: impl PgExecutor<'_>, slug: &str) -> Result<Overlay> {

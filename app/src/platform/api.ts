@@ -62,13 +62,13 @@ export const batch = (slug: string, ops: BatchOp[], note?: string) =>
 export const layoutInputs = () => api.get<LayoutInputs>(`${BASE}/layout`);
 export const layoutResolved = () => api.get<Layout>(`${BASE}/layout/resolved`);
 export const layoutBase = () => api.get<Layout>(`${BASE}/layout/base`);
-export const listOverlays = () => api.get<Overlay[]>(`${BASE}/layout/overlays`);
+export const listOverlays = async () => (await api.get<{ items: Overlay[] }>(`${BASE}/layout/overlays`)).items;
 export const getOverlay = (slug: string) => api.get<Overlay>(`${BASE}/layout/overlays/${enc(slug)}`);
 export const putOverlay = (slug: string, body: OverlayPut) => api.put<Overlay>(`${BASE}/layout/overlays/${enc(slug)}`, body);
 export const deleteOverlay = (slug: string) => api.del<void>(`${BASE}/layout/overlays/${enc(slug)}`);
 
 
-export const listPlugins = () => api.get<PluginSummary[]>(`${BASE}/plugins`);
+export const listPlugins = async () => (await api.get<{ items: PluginSummary[] }>(`${BASE}/plugins`)).items;
 export const getPlugin = (id: string) => api.get<PluginSummary>(`${BASE}/plugins/${enc(id)}`);
 export const putPlugin = (id: string, meta: PluginPut) => api.put<PluginSummary>(`${BASE}/plugins/${enc(id)}`, meta);
 export const patchPlugin = (id: string, patch: PluginPatch) => api.patch<PluginSummary>(`${BASE}/plugins/${enc(id)}`, patch);

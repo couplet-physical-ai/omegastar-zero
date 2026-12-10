@@ -73,6 +73,8 @@ pub(crate) struct ConnectionSummary {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct ConnectionCatalog {
     pub(crate) items: Vec<ConnectionSummary>,
+    /// The whole catalogue comes in one answer, so this is always null.
+    pub(crate) next_cursor: Option<String>,
     pub(crate) can_admin: bool,
 }
 
