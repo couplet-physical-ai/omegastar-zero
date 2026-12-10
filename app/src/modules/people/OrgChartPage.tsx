@@ -33,7 +33,8 @@ export function OrgChartPage() {
   const tree = buildOrgTree(people.filter((person) => person.active !== false));
   return (
     <div className="people-content">
-      <PageHeader title="Org chart" description="Explore reporting lines. Select a person to expand or collapse their reports." />
+      <PageHeader title="Org chart" />
+      <p className="people-hint">Select a person to show or hide their reports.</p>
       {tree.length === 0 ? <p className="people-muted">No reporting relationships to show.</p> : (
         <div className="people-org-chart" aria-label="Company org chart">
           <ul className="people-org-roots">{tree.map((node) => <OrgBranch key={node.person.id} node={node} depth={0} />)}</ul>

@@ -168,7 +168,6 @@ export function GroupsPage({ kind }: { kind: Kind }) {
     <div className="people-content people-groups-content">
       <PageHeader
         title={title}
-        description={canWrite ? `Manage ${title.toLowerCase()}, leads and members.` : `View ${title.toLowerCase()} and their members.`}
         action={canWrite ? <Button type="button" variant="primary" className="people-button people-button--primary" onClick={startNew}>Add {kind === "teams" ? "team" : "department"}</Button> : undefined}
       />
       {error ? <p className="people-inline-error" role="alert">{error}<button type="button" className="people-text-button" onClick={() => window.location.reload()}>Reload</button></p> : null}

@@ -125,7 +125,6 @@ export function EditProfilePage() {
     <div className="people-content people-edit-content">
       <PageHeader
         title="Edit my profile"
-        description="Keep your contact details and status up to date."
         action={<PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>}
       />
       <form className="people-form" onSubmit={(event) => void save(event)}>

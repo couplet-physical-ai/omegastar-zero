@@ -119,7 +119,7 @@ export function AdminPage() {
 
   if (!canWrite) return (
     <div className="people-content people-admin-content">
-      <PageHeader title="Add person" action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
+      <PageHeader crumb title="Add person" action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
       <p className="people-muted" role="status">People write permission is required to add a person.</p>
     </div>
   );
@@ -128,7 +128,7 @@ export function AdminPage() {
 
   return (
     <div className="people-content people-admin-content">
-      <PageHeader title="Add person" description="Create a profile and assign the right access." action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
+      <PageHeader crumb title="Add person" action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>} />
       {createdPerson ? (
         <section className="people-created" aria-labelledby="created-title">
           <h2 id="created-title">{createdPerson.name} was added</h2>

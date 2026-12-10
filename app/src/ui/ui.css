@@ -992,7 +992,8 @@ button.ui-chip:hover {
 
 .ui-page-header {
   position: sticky;
-  top: 0;
+  /* sticky offsets count from the scroller's content box; this pins the bar to its padding edge */
+  top: calc(-1 * var(--s-6));
   z-index: var(--z-sticky);
   display: flex;
   align-items: center;

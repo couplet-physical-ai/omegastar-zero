@@ -86,18 +86,22 @@ export function ProfilePage({ id }: { id: string }) {
   return (
     <div className="people-content">
       <PageHeader
+        crumb
         title={person.name}
-        description={person.title || "Profile"}
         action={<PeopleLink to="/people" className="ui-btn people-button people-button--secondary">Back to directory</PeopleLink>}
       />
       <section className="people-profile" aria-label={`${person.name} profile`}>
         <aside className="people-profile-identity">
           <PersonAvatar id={person.id} name={person.name} size="profile" />
-          <h2>{person.name}</h2>
-          {person.title ? <p className="people-profile-title">{person.title}</p> : null}
-          <PersonStatus active={active} />
-          {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
-          {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
+          <div className="people-profile-name">
+            <h2>{person.name}</h2>
+            {person.title ? <p className="people-profile-title">{person.title}</p> : null}
+            <PersonStatus active={active} />
+          </div>
+          <div className="people-profile-actions">
+            {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
+            {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
+          </div>
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
         </aside>
         <div className="people-profile-details">

@@ -34,6 +34,10 @@ const paths = {
   bell: "M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Zm4 4a2 2 0 0 0 4 0",
   download: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5l3 2",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  chevronLeft: "M15 6l-6 6 6 6",
+  filter: "M4 6h16M7 12h10M10 18h4",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6",
 } as const;
 
 export type IconName = keyof typeof paths;

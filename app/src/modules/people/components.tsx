@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import { Avatar, Button, EmptyState as UiEmptyState, PageHeader as UiPageHeader, Spinner, StatusDot } from "../../ui";
+import { Avatar, Button, EmptyState as UiEmptyState, Icon, PageHeader as UiPageHeader, Spinner, StatusDot } from "../../ui";
 import { peopleApi } from "./people-api";
 
 export type Navigate = (path: string) => void;
@@ -57,7 +57,7 @@ export function PersonAvatar({
   name: string;
   size?: "small" | "medium" | "large" | "profile";
 }) {
-  const pixels = size === "small" ? 34 : size === "large" ? 52 : size === "profile" ? 112 : 42;
+  const pixels = size === "small" ? 24 : size === "large" ? 40 : size === "profile" ? 72 : 32;
   return <span className={`people-avatar people-avatar--${size}`}><Avatar name={name} src={peopleApi.photoUrl(id)} size={pixels} /></span>;
 }
 
@@ -65,16 +65,34 @@ export function PersonStatus({ active }: { active: boolean }) {
   return <StatusDot tone={active ? "ok" : "neutral"} label={active ? "Active" : "Inactive"} />;
 }
 
+/**
+ * The page bar: "People", then the page's own title after a chevron when it is a page of its own
+ * (a profile, the add form); the tabs under the bar name the other pages.
+ */
 export function PageHeader({
   title,
   description,
   action,
+  crumb = false,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  crumb?: boolean;
 }) {
-  return <UiPageHeader title={title} description={description} actions={action} />;
+  const heading = crumb ? (
+    <span className="people-crumbs">
+      <PeopleLink to="/people">People</PeopleLink>
+      <Icon name="chevronRight" size={12} />
+      <span>{title}</span>
+    </span>
+  ) : (
+    <span className="people-crumbs">
+      <span>People</span>
+      <span className="ui-visually-hidden">: {title}</span>
+    </span>
+  );
+  return <UiPageHeader title={heading} description={description} actions={action} />;
 }
 
 export function EmptyState({ title, body, action }: { title: ReactNode; body?: ReactNode; action?: ReactNode }) {

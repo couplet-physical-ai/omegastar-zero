@@ -120,7 +120,6 @@ export function DirectoryPage() {
     <div className="people-content">
       <PageHeader
         title="Directory"
-        description="Find people, teams and reporting lines."
         action={canWrite ? <PeopleLink to="/people/new" className="ui-btn ui-btn--primary people-button people-button--primary">Add person</PeopleLink> : undefined}
       />
       <section className="people-directory" aria-label="People directory">
@@ -137,8 +136,8 @@ export function DirectoryPage() {
           <label className="people-filter"><span>Department</span><Select value={filters.department} onChange={(value) => updateFilter("department", value)} options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({ value: department.id, label: department.name }))]} /></label>
           <label className="people-filter"><span>Manager</span><Select value={filters.manager} onChange={(value) => updateFilter("manager", value)} options={[{ value: "", label: "All managers" }, ...managerOptions.map((person) => ({ value: person.id, label: person.name }))]} /></label>
           <div className="people-view-toggle" role="group" aria-label="Directory layout">
-            <Button variant={view === "grid" ? "default" : "ghost"} aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={18} /><span className="sr-only">Grid view</span></Button>
-            <Button variant={view === "list" ? "default" : "ghost"} aria-pressed={view === "list"} onClick={() => setView("list")}><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14" /></svg><span className="sr-only">List view</span></Button>
+            <Button variant="ghost" size="sm" aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={15} /><span className="sr-only">Grid view</span></Button>
+            <Button variant="ghost" size="sm" aria-pressed={view === "list"} onClick={() => setView("list")}><Icon name="list" size={15} /><span className="sr-only">List view</span></Button>
           </div>
         </div>
         <div className="people-result-line" aria-live="polite">
