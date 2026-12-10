@@ -4,9 +4,11 @@ import { countLabel } from "./Bell";
 import { kindIcon, timeAgo } from "./format";
 import { isClock, KINDS, testLines } from "./NotificationSettings";
 
+const at = (year: number, month: number, day: number, hour: number, minute: number, second = 0) =>
+  new Date(year, month, day, hour, minute, second).toISOString();
+
 describe("timeAgo", () => {
   const now = new Date(2026, 11, 10, 15, 0, 0);
-  const at = (year: number, month: number, day: number, hour: number, minute: number, second = 0) => new Date(year, month, day, hour, minute, second).toISOString();
 
   it.each([
     [at(2026, 11, 10, 14, 59, 30), "now"],
