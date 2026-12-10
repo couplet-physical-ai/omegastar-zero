@@ -15,13 +15,14 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: "Master password"
     timeout: 30000
-- hideKeyboard
+# The password field takes the focus; tapping the heading closes the keyboard (hideKeyboard cannot here).
+- tapOn: "Unlock your vault"
 - waitForAnimationToEnd:
     timeout: 2000
 - takeScreenshot: 11-passwords-locked
 - tapOn: "Master password"
 - inputText: ${MAESTRO_OMZ_VAULT}
-- hideKeyboard
+- tapOn: "Unlock your vault"
 - tapOn:
     text: "Unlock"
     index: 0
@@ -39,8 +40,12 @@ appId: ${APP_ID}
     text: "Master password"
     index: 0
 - inputText: ${MAESTRO_OMZ_VAULT}
+# Close the keyboard first: with it up the page sits shifted under the status bar.
+- tapOn: "Unlock with Face ID"
+- waitForAnimationToEnd:
+    timeout: 2000
 - takeScreenshot: 13-face-id-setup
-- pressKey: Enter
+- tapOn: "Turn on"
 - extendedWaitUntil:
     visible: "Face ID unlock: on"
     timeout: 60000

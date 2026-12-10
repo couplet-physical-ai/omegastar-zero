@@ -36,7 +36,9 @@ export function followDynamicType(): void {
   if (!isIos()) return;
   const probe = document.createElement("span");
   probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;font:-apple-system-body";
+  // Pinned to the top corner. Below the full-height root it made the page one line taller.
+  // iOS then left the page scrolled by that line once the keyboard closed.
+  probe.style.cssText = "position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;font:-apple-system-body";
   probe.textContent = "A";
   document.body.append(probe);
   const root = getComputedStyle(document.documentElement);

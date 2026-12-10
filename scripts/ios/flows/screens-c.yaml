@@ -1,4 +1,4 @@
-# The dark theme, then the Home Screen badge. Shots: 16-18.
+# The dark theme, then back to the Home Screen for the badge shot. Shots: 16-17.
 appId: ${APP_ID}
 ---
 - tapOn: "Account:.*"
@@ -18,4 +18,3 @@ appId: ${APP_ID}
 - pressKey: Home
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: 18-home-badge

@@ -99,7 +99,8 @@ sim install "$app"
 flow screens-a
 # A notification while the app is open shows as a banner.
 sim push "$IOS_BUNDLE_ID" "$IOS_ROOT/scripts/ios/sample-push.json"
-[[ "$DRY_RUN" == 1 ]] || sleep 2
+# Right after the permission flow the banner can take a few seconds to come in; it stays about six.
+[[ "$DRY_RUN" == 1 ]] || sleep 4
 shot 09-banner
 # The app's own link scheme opens a screen; iOS asks before it hands the link over, and screens-b answers.
 sim openurl "omegastarzero://settings/notifications"
@@ -115,5 +116,7 @@ sim spawn notifyutil -p com.apple.BiometricKit_Sim.pearl.match
 shot 15-face-id-unlocked
 
 flow screens-c
+# Taken after Maestro is done, so its driver app is gone from the Home Screen.
+shot 18-home-badge
 sim status_bar clear
 say "screenshots in $out"

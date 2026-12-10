@@ -140,7 +140,7 @@ To unlock Passwords with Face ID:
 1. Unlock your vault once with the master password.
 2. Tap the shield in the vault toolbar and confirm.
 
-The vault key then lives in the iPhone's keychain, readable only after Face ID or the passcode. It never leaves the device. A new master password turns Face ID unlock off.
+The vault key then lives in the iPhone's keychain and never leaves the device. A new master password turns Face ID unlock off.
 
 ## Screenshots
 
