@@ -846,15 +846,6 @@ async fn holders_of_notify_send_reach_other_people_s_inboxes() {
             "{why}"
         );
     }
-    let crowd: Vec<Uuid> = (0..101).map(|_| Uuid::now_v7()).collect();
-    let (status, _) = fx
-        .post(
-            &module,
-            "/api/v1/notify/send",
-            json!({"to": crowd, "title": "t", "url": "/x"}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, sent) = fx
         .post(
             &module,
@@ -907,5 +898,37 @@ async fn module_notifications_push_with_their_thread_and_their_own_switch() {
     fx.post(&module, "/api/v1/notify/send", note("held")).await;
     assert_eq!(pushes_after(&seen, 2).await.len(), 1);
     assert_eq!(fx.get(&ada, INBOX).await.1["unread_count"], 2);
+    fx.drop().await;
+}
+
+#[tokio::test]
+async fn notify_send_takes_up_to_a_hundred_people() {
+    let Some(fx) = Fixture::new().await else {
+        return;
+    };
+    let module = Actor::ApiKey {
+        key_id: Uuid::now_v7(),
+        owner: Uuid::now_v7(),
+        scopes: vec!["notify:send".into()],
+    };
+    let crowd: Vec<Uuid> = (0..101).map(|_| Uuid::now_v7()).collect();
+    let (status, _) = fx
+        .post(
+            &module,
+            "/api/v1/notify/send",
+            json!({"to": crowd, "title": "t", "url": "/x"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let hundred = &crowd[..100];
+    let (status, sent) = fx
+        .post(
+            &module,
+            "/api/v1/notify/send",
+            json!({"to": hundred, "title": "t", "url": "/x"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["items"].as_array().map(Vec::len), Some(100));
     fx.drop().await;
 }

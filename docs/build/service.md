@@ -92,10 +92,10 @@ Installing runs these steps and stops at the first failure, which `services.get`
 2. Pick a port, create the schema and role, and generate the secrets.
 3. Register the permissions and role defaults in Keycloak, and create the module's own account and token.
 4. Pull the image or download the binary, write the environment file and start the module.
-5. Wait up to two minutes for `runtime.health` to answer 2xx.
+5. Wait up to 90 seconds for `runtime.health` to answer 2xx.
 6. Read the OpenAPI document and the UI's `omegastar-plugin.json`. What was left out of the document is listed in `detail`.
 
-Every step runs again safely, so `update` fixes a failed install. The server checks each enabled module's health every 30 seconds; a module that stops answering shows `status: unhealthy` until it answers again.
+Every step runs again safely, so `update` fixes a failed install. A change runs to the end even when the caller hangs up, so a dropped connection never leaves a module half installed. The server checks each enabled module's health every 30 seconds; a module that stops answering shows `status: unhealthy` until it answers again.
 
 ## What the module gets
 
@@ -111,11 +111,11 @@ Every step runs again safely, so `update` fixes a failed install. The server che
 | `OMZ_JWKS_URL` | `http://127.0.0.1:7480/.well-known/jwks.json`, the key set that verifies `X-Omz-Actor`. |
 | `OMZ_PUBLIC_URL` | The URL people reach the server at, for links in mail and the like. |
 | `OMZ_UI_BASE` | `/modules/<id>/ui/`, where the app loads the module's UI files. |
-| `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema. |
+| `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema. Of the server's URL parameters only `sslmode` stays. |
 | `OMZ_DB_SCHEMA` | With `database: true`: the schema name, the same as the id. |
 | each of `secrets` | Its generated value. |
 
-The role owns its schema and can reach nothing else: not the server's tables, not other modules' schemas. When the server's database user may not create roles, the module gets the server's own credentials with `options=-c search_path=<id>` instead, and `services.get` shows `db_role: null`.
+The role owns its schema and can reach nothing else: not the server's tables, not other modules' schemas. When the server's database user has neither `CREATEROLE` nor superuser, the module gets the server's own credentials with `options=-c search_path=<id>` instead, and `services.get` shows `db_role: null`.
 
 ### Runtime
 
