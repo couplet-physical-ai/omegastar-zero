@@ -135,7 +135,12 @@ It validates the `.ipa`, then uploads it with `xcrun altool`. After Apple proces
 
 From a notification you can reply to a chat message without opening the app, mark it read, or approve and deny a connection request. Tapping it opens the conversation, page or request. The badge shows your unread count. Signing out removes the device from the server.
 
-To unlock Passwords with Face ID, unlock your vault once with the master password, tap the shield in the vault toolbar and confirm. The vault key then lives in the iPhone's keychain, readable only after Face ID or the passcode; it never leaves the device. A new master password turns Face ID unlock off.
+To unlock Passwords with Face ID:
+
+1. Unlock your vault once with the master password.
+2. Tap the shield in the vault toolbar and confirm.
+
+The vault key then lives in the iPhone's keychain, readable only after Face ID or the passcode. It never leaves the device. A new master password turns Face ID unlock off.
 
 ## Screenshots
 
