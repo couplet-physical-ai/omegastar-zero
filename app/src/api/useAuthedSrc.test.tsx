@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Avatar } from "../ui";
 import { useTransport } from "./client";
@@ -82,6 +82,61 @@ describe("Avatar with useAuthedSrc", () => {
     const host = await render(<Avatar name="Ada" src="https://cdn.test/a.png" />);
     expect(host.querySelector("img")?.getAttribute("src")).toBe("https://cdn.test/a.png");
     expect(asked).toEqual([]);
+  });
+
+  it("tries a failed photo again until one try works", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      let fails = 2;
+      useTransport({
+        request: () => Promise.reject(new Error("unused")),
+        stream: () => () => undefined,
+        url: (path) => `https://server.test${path}`,
+        blobUrl: (path) => {
+          asked.push(path);
+          if (fails > 0) {
+            fails -= 1;
+            return Promise.reject(new Error("503"));
+          }
+          return Promise.resolve("blob:photo-3");
+        },
+      });
+      const host = await render(<Avatar name="Ada Lovelace" src="/chat/user_avatars/3.png" />);
+      expect(host.textContent).toBe("AL");
+      await act(async () => vi.advanceTimersByTime(999));
+      expect(asked).toHaveLength(1);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(asked).toHaveLength(2);
+      expect(host.querySelector("img")).toBeNull();
+      await act(async () => vi.advanceTimersByTime(3000));
+      expect(asked).toHaveLength(3);
+      expect(host.querySelector("img")?.getAttribute("src")).toBe("blob:photo-3");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops trying after the last wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      useTransport({
+        request: () => Promise.reject(new Error("unused")),
+        stream: () => () => undefined,
+        url: (path) => `https://server.test${path}`,
+        blobUrl: (path) => {
+          asked.push(path);
+          return Promise.reject(new Error("404"));
+        },
+      });
+      const host = await render(<Avatar name="Ada Lovelace" src="/chat/user_avatars/4.png" />);
+      for (const wait of [1000, 3000, 10000, 60_000]) await act(async () => vi.advanceTimersByTimeAsync(wait));
+      expect(asked).toHaveLength(4);
+      expect(host.textContent).toBe("AL");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back to initials without a photo", async () => {
