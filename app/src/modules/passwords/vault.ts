@@ -175,9 +175,10 @@ async function sealAttachments(attachments: Attachment[], key: SymmetricKey): Pr
 }
 
 /**
- * Encrypts an item for the Bitwarden API. `ownerKey` is the user key or the key of `item.organizationId`; the fields are
- * sealed with the item's own key when it has one (wrapped with `ownerKey`), else with `ownerKey`. Files keep their
- * contents and get their names and keys sealed again. `encryptedFor` is the id of the user whose keys did it.
+ * Encrypts an item for the Bitwarden API. `ownerKey` is the user key or the key of `item.organizationId`.
+ * The fields are sealed with the item's own key when it has one (wrapped with `ownerKey`), else with `ownerKey`.
+ * Files keep their contents and get their names and keys sealed again.
+ * `encryptedFor` is the id of the user whose keys did it.
  */
 export async function encryptItem(item: Item, ownerKey: SymmetricKey, encryptedFor: string): Promise<Record<string, unknown>> {
   const key = item.cipherKey ?? ownerKey;
@@ -364,8 +365,9 @@ export class VaultSession {
   }
 
   /**
-   * Moves a personal item into an organization: its fields, and its files' names and keys, are sealed with the
-   * organization's key (or its own key is rewrapped with it). Files keep their contents, which their own keys seal.
+   * Moves a personal item into an organization.
+   * Its fields, and its files' names and keys, are sealed with the organization's key (or its own key is rewrapped).
+   * Files keep their contents, which their own keys seal.
    */
   async share(item: Item, organizationId: string, collectionIds: string[]): Promise<void> {
     if (!item.id) throw new Error("save the item before sharing it");

@@ -64,8 +64,9 @@ async function waitingEmails(vault: VaultSession): Promise<string[]> {
 }
 
 /**
- * Syncs the vault. The first admin to unlock creates the Shared organization. A passwords admin who is a plain member of
- * Shared becomes an admin of it (they already hold its key), so any of them can let waiting people in.
+ * Syncs the vault. The first admin to unlock creates the Shared organization.
+ * A passwords admin who is a plain member of Shared becomes an admin of it, since they already hold its key.
+ * So any of them can let waiting people in.
  */
 async function loadVault(
   vault: VaultSession,

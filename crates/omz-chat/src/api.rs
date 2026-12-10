@@ -159,8 +159,8 @@ pub(super) fn starting() -> Error {
     }
 }
 
-/// A request to Zulip that got no answer: Zulip is starting when it refused the connection or
-/// timed out.
+/// A request to Zulip that got no answer.
+/// Zulip is starting when it refused the connection or timed out.
 pub(super) fn upstream(source: reqwest::Error) -> Error {
     if source.is_connect() || source.is_timeout() {
         tracing::info!(error = %source, "chat is not answering yet");

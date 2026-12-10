@@ -14,7 +14,7 @@ The records view lists, filters, sorts, edits and deletes records of any config 
 
 ## Layout and pages
 
-The app's navigation is a layout: spaces in the sidebar, nav entries in each space, and pages. Admins edit the base layout and **overlays** that apply to an audience (everyone, listed people or roles). Each person can also keep their own overlay. A no-code page is a stack of sections, such as a table or form bound to a config API. People see a table or detail section only with `x.<api>:read` and a form only with `x.<api>:write`; a page left with no sections, and the nav entries that lead to it, are left out of their sidebar.
+The app's navigation is a layout: spaces in the sidebar, nav entries in each space, and pages. Admins edit the base layout and **overlays** that apply to an audience (everyone, listed people or roles). Each person can also keep their own overlay. A no-code page is a stack of sections, such as a table or form bound to a config API. People see a table or detail section only with `x.<api>:read`, and a form only with `x.<api>:write`. A page left with no sections is left out of their sidebar, with the nav entries that lead to it.
 
 ## Plugins
 

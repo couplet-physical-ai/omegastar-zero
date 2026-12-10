@@ -1,6 +1,7 @@
-// Live check against a real Vaultwarden, run by hand: registers four people, shares an item with a file through the
-// Shared organization and decrypts both as another person, and checks that a member made an admin of Shared (what
-// POST /api/v1/passwords/shared-admin does for passwords admins) can let a fourth person in.
+// Live check against a real Vaultwarden, run by hand. It registers four people.
+// It shares an item with a file through the Shared organization, and decrypts both as another person.
+// Then a member made an admin of Shared lets a fourth person in.
+// (POST /api/v1/passwords/shared-admin makes passwords admins admins of Shared.)
 //
 //   OMZ_VAULT_ADMIN_TOKEN=… bun src/modules/passwords/live-share.ts <vaultwarden base> [client base]
 //

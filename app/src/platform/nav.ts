@@ -32,8 +32,8 @@ const subscribe = (f: () => void) => {
 };
 
 /**
- * Loads the inputs and base and resolves them, leaving out no-code pages the person may not use; failures leave an
- * empty layout and the error.
+ * Loads the inputs and base and resolves them, leaving out no-code pages the person may not use.
+ * Failures leave an empty layout and the error.
  */
 export async function loadPlatform(): Promise<PlatformState> {
   const [inputs, me] = await Promise.all([layoutInputs(), api.get<{ roles: string[] }>("/api/me")]);

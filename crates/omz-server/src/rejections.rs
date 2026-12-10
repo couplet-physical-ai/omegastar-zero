@@ -1,6 +1,6 @@
-//! Request rejections from axum's extractors (a body that is not the expected JSON, a wrong content
-//! type, a bad path or query) come as plain text. This turns them into the JSON error shape every
-//! other API error has.
+//! Request rejections from axum's extractors come as plain text.
+//! Examples are a body that is not the expected JSON, a wrong content type, a bad path or query.
+//! This turns them into the JSON error shape every other API error has.
 
 use axum::Json;
 use axum::body::{Body, HttpBody, to_bytes};

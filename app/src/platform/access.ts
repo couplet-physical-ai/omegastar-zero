@@ -1,6 +1,6 @@
-// Leaves out of a person's layout what they could only open to a "missing permission" error: no-code sections
-// whose API they may not read (or, for forms, write), pages left with nothing, and the nav entries and spaces
-// that only led there.
+// Leaves out of a person's layout what they could only open to a "missing permission" error.
+// That is no-code sections whose API they may not read (or, for forms, write), and pages left with nothing.
+// The nav entries and spaces that only led there go too.
 import type { Layout, LayoutNode } from "./types";
 
 /** Whether `roles` (the signed-in person's) grant `permission`; `admin` grants every one. */

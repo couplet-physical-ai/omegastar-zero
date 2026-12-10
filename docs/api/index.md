@@ -94,7 +94,7 @@ omzero api GET '/api/v1/people?limit=100'
 omzero api GET '/api/v1/people?limit=100&cursor=eyJ0IjoiMjAyNi0xMi0wOVQ…'
 ```
 
-Every list has this shape. Some small collections, such as roles, groups, API keys, Docs spaces, page trees, revisions and comments, and the org chart, come whole in one answer: they ignore `limit` and `cursor`, and their `next_cursor` is always `null`.
+Every list has this shape. Some small collections come whole in one answer: roles, groups, API keys, Docs spaces, page trees, revisions, comments and the org chart. They ignore `limit` and `cursor`, and their `next_cursor` is always `null`.
 
 ## Ids and times
 
