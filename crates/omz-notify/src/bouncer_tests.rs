@@ -1,3 +1,6 @@
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::time::Duration;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
@@ -5,10 +8,11 @@ use base64::engine::general_purpose::STANDARD;
 use omz_core::AppState;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
+use tokio::time::sleep;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::bouncer::{router, zulip_env};
+use crate::bouncer::{router, serve_at, zulip_env};
 use crate::tests::{Fixture, add_person, member, next_event, open_events, unread_event};
 
 fn basic(id: &str, key: &str) -> String {
@@ -256,5 +260,35 @@ async fn messages_read_elsewhere_clear_their_notifications() {
     );
     bounce(&fx.state, &auth, notify(&removal("345"))).await;
     assert_eq!(next_event(&mut events).await, unread_event(0));
+    fx.drop().await;
+}
+
+#[tokio::test]
+async fn the_bouncer_answers_zulip_on_its_address() {
+    let Some(fx) = Fixture::new().await else {
+        return;
+    };
+    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr: SocketAddr = free.local_addr().unwrap();
+    drop(free);
+    let server = tokio::spawn(serve_at(fx.state.clone(), addr));
+    let auth = credentials(&fx).await;
+    let url = format!("http://{addr}/api/v1/remotes/server/register");
+    let mut answer = None;
+    for _ in 0..50 {
+        let sent = reqwest::Client::new()
+            .post(&url)
+            .header("authorization", &auth)
+            .form(&[("hostname", "chat.example.com")])
+            .send()
+            .await;
+        if let Ok(response) = sent {
+            answer = Some(response.status());
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(answer, Some(StatusCode::OK));
+    server.abort();
     fx.drop().await;
 }

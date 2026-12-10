@@ -68,3 +68,14 @@ fn failed(source: impl Debug) -> Error {
         hint: "Save the Apple push key again under Settings, Notifications.",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::random;
+
+    #[test]
+    fn random_bytes_differ_each_time() {
+        let (first, second) = (random::<32>().unwrap(), random::<32>().unwrap());
+        assert_ne!(first, second);
+    }
+}

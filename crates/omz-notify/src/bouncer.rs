@@ -1,7 +1,6 @@
 //! The push bouncer API Zulip calls when it decides a person should get a push.
 //! See the crate docs for why the daemon plays this part.
 
-use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
@@ -98,32 +97,34 @@ pub async fn zulip_env(state: &AppState) -> Result<Vec<(&'static str, String)>> 
 }
 
 /// Serves the bouncer on [`LISTEN`] for as long as the server runs.
-/// The bridge appears only once a container runs, so binding is retried.
+/// Tests cannot bind the bridge address, so they run [`serve_at`] on loopback instead.
+#[cfg_attr(test, mutants::skip)]
 pub async fn serve(state: AppState) {
+    serve_at(state, LISTEN).await;
+}
+
+/// Serves the bouncer on `addr`. The bridge appears only once a container runs, so binding is retried.
+pub(crate) async fn serve_at(state: AppState, addr: SocketAddr) {
     loop {
-        if let Some(listener) = bind().await {
-            serving();
-            if let Err(error) = axum::serve(listener, router(state.clone())).await {
-                stopped(&error);
-            }
+        if let Some(listener) = listen(addr).await {
+            run(listener, state.clone()).await;
         }
         sleep(RETRY).await;
     }
 }
 
-async fn bind() -> Option<TcpListener> {
-    TcpListener::bind(LISTEN)
+async fn listen(addr: SocketAddr) -> Option<TcpListener> {
+    TcpListener::bind(addr)
         .await
-        .inspect_err(|error| debug!(%error, addr = %LISTEN, "container bridge not up yet"))
+        .inspect(|_| info!(%addr, "serving the chat push bouncer"))
+        .inspect_err(|error| debug!(%error, %addr, "container bridge not up yet"))
         .ok()
 }
 
-fn serving() {
-    info!(addr = %LISTEN, "serving the chat push bouncer");
-}
-
-fn stopped(error: &io::Error) {
-    warn!(%error, "the chat push bouncer stopped");
+async fn run(listener: TcpListener, state: AppState) {
+    if let Err(error) = axum::serve(listener, router(state)).await {
+        warn!(%error, "the chat push bouncer stopped");
+    }
 }
 
 /// The `remotes/` routes Zulip 11 calls, behind its org id and key.

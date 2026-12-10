@@ -87,6 +87,16 @@ mod tests {
             email: "ada@example.com".into(),
             roles: vec!["admin".into()],
         };
+        let pool = state.db().unwrap().pool().clone();
+        sqlx::query("CREATE TABLE omz.people (id uuid PRIMARY KEY, email text NOT NULL, name text NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO omz.people VALUES ($1, 'ada@example.com', 'Ada')")
+            .bind(ada)
+            .execute(&pool)
+            .await
+            .unwrap();
         roles_granted(&state, &admin, mara, &strings(&["default-roles-omz"])).await;
         roles_granted(&state, &admin, ada, &strings(&["editor"])).await;
         roles_granted(
@@ -110,7 +120,7 @@ mod tests {
                 (
                     mara,
                     "access.role".to_owned(),
-                    "Someone gave you the editor role.".to_owned(),
+                    "Ada gave you the editor role.".to_owned(),
                     url.clone(),
                     json!({"roles": ["editor"]})
                 ),
@@ -123,6 +133,12 @@ mod tests {
                 ),
             ]
         );
+        let actors: Vec<Option<Uuid>> =
+            sqlx::query_scalar("SELECT actor_id FROM omz.notify_inbox ORDER BY id")
+                .fetch_all(state.db().unwrap().pool())
+                .await
+                .unwrap();
+        assert_eq!(actors, [Some(ada), None]);
         drop(state);
         db.drop().await;
     }

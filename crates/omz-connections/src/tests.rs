@@ -1775,13 +1775,19 @@ async fn proxy_does_not_retry_once_the_upstream_has_answered() {
     temp.drop().await;
 }
 
-/// A Keycloak that lists `admins` for the `admin` role, `leads` for `connections:admin` and `members` for every group.
-async fn directory_keycloak(admins: Vec<Uuid>, leads: Vec<Uuid>, members: Vec<Uuid>) -> Config {
+/// A Keycloak that lists `admins` for the `admin` role, `leads` for `connections:admin`,
+/// and the members of one group; other groups are unknown.
+async fn directory_keycloak(
+    admins: Vec<Uuid>,
+    leads: Vec<Uuid>,
+    group: (Uuid, Vec<Uuid>),
+) -> Config {
     let users = |ids: &[Uuid]| -> Value {
         ids.iter()
             .map(|id| json!({"id": id, "email": format!("{id}@example.test"), "enabled": true}))
             .collect()
     };
+    let (group_id, members) = group;
     let (admins, leads, members) = (users(&admins), users(&leads), users(&members));
     let router = Router::new()
         .route(
@@ -1801,9 +1807,9 @@ async fn directory_keycloak(admins: Vec<Uuid>, leads: Vec<Uuid>, members: Vec<Uu
         )
         .route(
             "/admin/realms/omz/groups/{id}/members",
-            get(move || {
-                let found = members.clone();
-                async move { Json(found) }
+            get(move |Path(id): Path<Uuid>| {
+                let found = (id == group_id).then(|| members.clone());
+                async move { found.map(Json).ok_or(StatusCode::NOT_FOUND) }
             }),
         );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1849,7 +1855,12 @@ async fn requests_without_approvers_go_to_the_admins() {
         return;
     };
     let (ada, carl, mara) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    let config = directory_keycloak(vec![ada, mara], vec![ada, carl], Vec::new()).await;
+    let config = directory_keycloak(
+        vec![ada, mara],
+        vec![ada, carl],
+        (Uuid::now_v7(), Vec::new()),
+    )
+    .await;
     let state = with_notifications(&temp.url, config).await;
     let slug = create_connection(&state, "https://files.example.test", "none").await;
     let response = request_access(
@@ -1934,12 +1945,13 @@ async fn approvers_hear_of_requests_and_requesters_of_decisions() {
         Uuid::now_v7(),
         Uuid::now_v7(),
     );
-    let config = directory_keycloak(vec![ada], Vec::new(), vec![member, mara]).await;
+    let team = Uuid::now_v7();
+    let config = directory_keycloak(vec![ada], Vec::new(), (team, vec![member, mara])).await;
     let state = with_notifications(&temp.url, config).await;
     let slug = create_connection(&state, "https://files.example.test", "none").await;
     let admin = user(ada, &["admin"]);
     let path = format!("/api/v1/connections/{slug}/approvers");
-    let body = json!({"people": [lead, mara], "groups": [Uuid::now_v7()]});
+    let body = json!({"people": [lead, mara], "groups": [team]});
     assert_eq!(
         send_json(&state, admin.clone(), Method::PUT, &path, body)
             .await

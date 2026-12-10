@@ -269,8 +269,35 @@ pub(crate) mod tests {
     };
     use serde_json::{Value, json};
 
-    use super::{Outcome, Signer, gateway, outcome, provider_token};
+    use super::{Outcome, Signer, Stored, gateway, outcome, provider_token};
     use crate::model::Environment;
+
+    #[test]
+    fn push_is_configured_only_with_team_key_id_and_key() {
+        let full = Stored {
+            team_id: "TEAM123456".into(),
+            key_id: "KEY1234567".into(),
+            bundle_id: String::new(),
+            environment: Environment::Sandbox,
+            key: Some("sealed".into()),
+        };
+        assert!(full.configured());
+        let missing = [
+            Stored {
+                team_id: String::new(),
+                ..full.clone()
+            },
+            Stored {
+                key_id: String::new(),
+                ..full.clone()
+            },
+            Stored { key: None, ..full },
+        ];
+        for stored in missing {
+            assert!(!stored.configured(), "{stored:?}");
+            assert!(!stored.view().configured);
+        }
+    }
 
     /// A fresh `.p8`-style PEM key and its public key.
     pub(crate) fn p8() -> (String, Vec<u8>) {

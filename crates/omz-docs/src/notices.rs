@@ -251,6 +251,24 @@ mod tests {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null)
         }
 
+        /// Creates the space `team` and the page `Plan` in it with `content`.
+        async fn team_page(&self, author: &Actor, content: &str) -> Value {
+            let space = json!({"key": "team", "name": "Team", "visibility": "everyone"});
+            self.call(author, "POST", "/api/v1/docs/spaces", space)
+                .await;
+            let page = json!({"title": "Plan", "content": content});
+            self.call(author, "POST", "/api/v1/docs/spaces/team/pages", page)
+                .await
+        }
+
+        /// Who caused each notification so far, and its `data`.
+        async fn sources(&self) -> Vec<(Option<Uuid>, Value)> {
+            sqlx::query_as("SELECT actor_id, data FROM omz.notify_inbox ORDER BY id")
+                .fetch_all(self.state.db().unwrap().pool())
+                .await
+                .unwrap()
+        }
+
         /// Every notification so far as (person, kind, title, body, url).
         async fn inbox(&self) -> Vec<(Uuid, String, String, String, String)> {
             sqlx::query_as(
@@ -287,24 +305,10 @@ mod tests {
     #[tokio::test]
     async fn new_mentions_in_pages_reach_people_who_can_read_them() {
         let Some(fx) = fixture().await else { return };
-        let (_, ada) = fx.person("Ada").await;
+        let (ada_id, ada) = fx.person("Ada").await;
         let (mara, _) = fx.person("Mara").await;
         let (carl, _) = fx.person("Carl").await;
-        fx.call(
-            &ada,
-            "POST",
-            "/api/v1/docs/spaces",
-            json!({"key": "team", "name": "Team", "visibility": "everyone"}),
-        )
-        .await;
-        let page = fx
-            .call(
-                &ada,
-                "POST",
-                "/api/v1/docs/spaces/team/pages",
-                json!({"title": "Plan", "content": "Hi @mara and @ada"}),
-            )
-            .await;
+        let page = fx.team_page(&ada, "Hi @mara and @ada").await;
         let url = format!("/docs/pages/{}", page["id"].as_str().unwrap());
         assert_eq!(
             fx.inbox().await,
@@ -352,6 +356,8 @@ mod tests {
         )
         .await;
         assert_eq!(fx.inbox().await.len(), 2);
+        let source = (Some(ada_id), json!({"page_id": page["id"]}));
+        assert_eq!(fx.sources().await, [source.clone(), source]);
         fx.drop().await;
     }
 
@@ -361,21 +367,7 @@ mod tests {
         let (ada_id, ada) = fx.person("Ada").await;
         let (mara_id, mara) = fx.person("Mara").await;
         let (carl_id, carl) = fx.person("Carl").await;
-        fx.call(
-            &ada,
-            "POST",
-            "/api/v1/docs/spaces",
-            json!({"key": "team", "name": "Team", "visibility": "everyone"}),
-        )
-        .await;
-        let page = fx
-            .call(
-                &ada,
-                "POST",
-                "/api/v1/docs/spaces/team/pages",
-                json!({"title": "Plan", "content": "draft"}),
-            )
-            .await;
+        let page = fx.team_page(&ada, "draft").await;
         let id = page["id"].as_str().unwrap();
         let (comments, url) = (
             format!("/api/v1/docs/pages/{id}/comments"),
@@ -384,7 +376,8 @@ mod tests {
         fx.call(&ada, "POST", &comments, json!({"body": "my own note"}))
             .await;
         assert_eq!(fx.inbox().await, []);
-        fx.call(&mara, "POST", &comments, json!({"body": "Looks good"}))
+        let first = fx
+            .call(&mara, "POST", &comments, json!({"body": "Looks good"}))
             .await;
         assert_eq!(
             fx.inbox().await,
@@ -396,13 +389,14 @@ mod tests {
                 &url
             )]
         );
-        fx.call(
-            &carl,
-            "POST",
-            &comments,
-            json!({"body": "@mara can you check?"}),
-        )
-        .await;
+        let second = fx
+            .call(
+                &carl,
+                "POST",
+                &comments,
+                json!({"body": "@mara can you check?"}),
+            )
+            .await;
         let rows = fx.inbox().await;
         let expected = [
             row(
@@ -422,6 +416,21 @@ mod tests {
         ];
         assert_eq!(rows.get(1..), Some(&expected[..]));
         assert!(rows.iter().all(|r| r.0 != carl_id));
+        let page_id = page["id"].clone();
+        assert_eq!(
+            fx.sources().await,
+            [
+                (
+                    Some(mara_id),
+                    json!({"page_id": page_id, "comment_id": first["id"]})
+                ),
+                (Some(carl_id), json!({"page_id": page_id})),
+                (
+                    Some(carl_id),
+                    json!({"page_id": page_id, "comment_id": second["id"]})
+                ),
+            ]
+        );
         fx.drop().await;
     }
 }

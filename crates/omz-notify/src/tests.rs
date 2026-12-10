@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::http::{HeaderMap, Method, Request, StatusCode, Version};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use chrono::{Timelike, Utc};
@@ -560,9 +560,17 @@ type Inbox = Arc<Mutex<Vec<Pushed>>>;
 async fn apple(
     State(seen): State<Inbox>,
     Path(token): Path<String>,
+    version: Version,
     headers: HeaderMap,
     body: String,
 ) -> Response {
+    if version != Version::HTTP_2 {
+        return (
+            StatusCode::HTTP_VERSION_NOT_SUPPORTED,
+            "Apple only speaks HTTP/2",
+        )
+            .into_response();
+    }
     let answer = match token.get(..4) {
         Some("dead") => (StatusCode::GONE, r#"{"reason":"Unregistered"}"#).into_response(),
         Some("bad0") => (StatusCode::BAD_REQUEST, r#"{"reason":"BadDeviceToken"}"#).into_response(),

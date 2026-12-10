@@ -38,3 +38,56 @@ pub(crate) fn follow(state: &AppState, person: Uuid) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use omz_core::auth::setup_authenticator;
+    use omz_core::module::{self, ModuleState};
+    use omz_core::{AppState, Config};
+    use tokio::time::sleep;
+    use uuid::Uuid;
+
+    use super::{follow, followed, token};
+    use crate::spec;
+    use crate::tests::Fixture;
+
+    #[tokio::test]
+    async fn nobody_is_followed_while_chat_is_off() {
+        let state = AppState::new(Config::default(), vec![spec()], setup_authenticator).unwrap();
+        let person = Uuid::now_v7();
+        follow(&state, person);
+        assert!(!followed().contains(&person));
+    }
+
+    #[tokio::test]
+    async fn a_failed_registration_is_tried_again_later() {
+        let Some(fx) = Fixture::new().await else {
+            return;
+        };
+        module::set_state(&fx.state, "chat", ModuleState::Enabled)
+            .await
+            .unwrap();
+        let person = Uuid::now_v7();
+        follow(&fx.state, person);
+        assert!(followed().contains(&person), "marked before Zulip answers");
+        for _ in 0..50 {
+            if !followed().contains(&person) {
+                break;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            !followed().contains(&person),
+            "without a chat account the next call tries again"
+        );
+        fx.drop().await;
+    }
+
+    #[test]
+    fn the_stand_in_token_is_the_person_id_in_hex() {
+        let person = Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+        assert_eq!(token(person), "0123456789abcdef0123456789abcdef");
+    }
+}
