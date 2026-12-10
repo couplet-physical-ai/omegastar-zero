@@ -22,6 +22,10 @@ use omz_core::config::DEFAULT_PATH;
 use render::{Output, render};
 use tracing_subscriber::EnvFilter;
 
+/// Log filter without `RUST_LOG`. The platform certificate verifier logs every certificate it rejects,
+/// which `omzero login` expects for self-signed servers and reports itself.
+const DEFAULT_LOG: &str = "info,rustls_platform_verifier=off";
+
 #[derive(Debug, Parser)]
 #[command(
     name = "omzero",
@@ -119,7 +123,7 @@ enum McpAction {
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| DEFAULT_LOG.into()))
         .with_writer(io::stderr)
         .with_ansi(io::stderr().is_terminal())
         .init();
