@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRefresh } from "../mobile/pull";
 import { useRouter } from "../shell/router";
 import { Avatar, Button, EmptyState, Icon, PageHeader, Spinner, Tabs, useToast } from "../ui";
-import { appPath } from "./actions";
+import { openPath } from "./actions";
 import { type InboxItem, photoPath } from "./api";
 import { useNotifyEnabled } from "./Bell";
 import { kindIcon, timeAgo } from "./format";
@@ -74,8 +74,8 @@ export default function NotificationsPage() {
   }
   const open = (item: InboxItem) => {
     if (!item.read_at) void store.markRead([item.id]).catch(() => undefined);
-    const path = appPath(item.url);
-    if (path && path !== "/notifications") navigate(path);
+    const path = openPath(item.kind, item.url, item.data);
+    if (path !== "/notifications") navigate(path);
   };
   const markAll = () => {
     store.markAllRead().catch((error: unknown) => toast({ tone: "error", message: "Could not mark them read", hint: String(error) }));

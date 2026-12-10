@@ -100,6 +100,18 @@ export type Outcome =
 
 const failure = (error: unknown): Outcome => ({ ok: false, error: error instanceof Error ? error.message : String(error) });
 
+/**
+ * The app path a notification opens. A connection request opens the Requests section of Connections.
+ * Anything else opens its own link, or the inbox when the link leaves the app.
+ */
+export function openPath(kind: string | undefined, url: string | null | undefined, data: unknown): string {
+  const requestId = (data as { request_id?: unknown } | null | undefined)?.request_id;
+  if (kind === "connections.request" && typeof requestId === "string" && requestId) {
+    return `/connections?section=approvals&request=${encodeURIComponent(requestId)}`;
+  }
+  return appPath(url) ?? "/notifications";
+}
+
 /** Carries out one tap or action button. Errors come back as an outcome, never thrown. */
 export async function runAction(action: PendingAction, deps: ActionDeps): Promise<Outcome> {
   const omz = parsePayload(action.payload).omz ?? {};
@@ -110,7 +122,7 @@ export async function runAction(action: PendingAction, deps: ActionDeps): Promis
   try {
     switch (action.action) {
       case "open": {
-        deps.navigate(appPath(omz.url) ?? "/notifications");
+        deps.navigate(openPath(omz.kind, omz.url, omz.data));
         await markRead();
         return { ok: true, did: "opened" };
       }

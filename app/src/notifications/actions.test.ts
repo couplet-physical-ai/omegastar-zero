@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { PendingAction } from "../mobile/native";
-import { type ActionDeps, appPath, isChatTarget, parsePayload, runAction } from "./actions";
+import { type ActionDeps, appPath, isChatTarget, openPath, parsePayload, runAction } from "./actions";
 
 const ORIGIN = "https://work.example.com";
 
@@ -23,6 +23,19 @@ describe("appPath", () => {
       expect(appPath(url, ORIGIN)).toBeNull();
     },
   );
+});
+
+describe("openPath", () => {
+  it("opens a connection request in the Requests section", () => {
+    expect(openPath("connections.request", "/connections", { request_id: "r/9" })).toBe("/connections?section=approvals&request=r%2F9");
+  });
+
+  it("opens anything else at its link, and the inbox when the link leaves the app", () => {
+    expect(openPath("connections.request", "/connections", {})).toBe("/connections");
+    expect(openPath("connections.approved", "/connections", { request_id: "r9" })).toBe("/connections");
+    expect(openPath("chat.direct", "/chat/dm/10", null)).toBe("/chat/dm/10");
+    expect(openPath(undefined, "https://elsewhere.example.com", undefined)).toBe("/notifications");
+  });
 });
 
 describe("parsePayload", () => {
@@ -73,6 +86,7 @@ const chatPayload = JSON.stringify({
   omz: { id: "n1", kind: "chat.mention", url: "/chat/channel/12/topic/Q1%20roadmap", chat: { type: "stream", stream_id: 12, topic: "Q1 roadmap" } },
 });
 const requestPayload = JSON.stringify({ omz: { id: "n2", kind: "connections.request", url: "/connections", data: { request_id: "r9" } } });
+const docPayload = JSON.stringify({ omz: { id: "n3", kind: "docs.comment", url: "/docs/pages/4" } });
 const action = (name: string, payload: string, text: string | null = null): PendingAction => ({ id: "a", action: name, text, payload });
 
 describe("runAction", () => {
@@ -80,6 +94,13 @@ describe("runAction", () => {
     const d = deps();
     expect(await runAction(action("open", chatPayload), d)).toEqual({ ok: true, did: "opened" });
     expect(d.calls).toEqual(["go /chat/channel/12/topic/Q1%20roadmap", "read n1"]);
+  });
+
+  it("opens a request in Connections → Requests and a doc at its page", async () => {
+    const d = deps();
+    await runAction(action("open", requestPayload), d);
+    await runAction(action("open", docPayload), d);
+    expect(d.calls).toEqual(["go /connections?section=approvals&request=r9", "read n2", "go /docs/pages/4", "read n3"]);
   });
 
   it("opens the inbox when the link leaves the app", async () => {

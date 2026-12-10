@@ -26,6 +26,14 @@ type AuthKind = "bearer" | "header" | "basic" | "query" | "none";
 type TargetKind = "person" | "group";
 type Section = "catalogue" | "approvals" | "grants" | "calls";
 
+const SECTIONS: readonly Section[] = ["catalogue", "approvals", "grants", "calls"];
+
+/** The section a link asks for with `?section=`, such as a request notification's link to Requests. */
+export function linkedSection(search: string): Section | null {
+  const wanted = new URLSearchParams(search).get("section");
+  return SECTIONS.find((section) => section === wanted) ?? null;
+}
+
 interface Connection {
   id: string;
   name: string;
@@ -125,7 +133,15 @@ export default function ConnectionsPage() {
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [calls, setCalls] = useState<CallRow[]>([]);
   const [groups, setGroups] = useState<GroupRef[]>([]);
-  const [section, setSection] = useState<Section>("catalogue");
+  const [section, setSection] = useState<Section>(() => linkedSection(window.location.search) ?? "catalogue");
+  useEffect(() => {
+    const follow = () => {
+      const linked = linkedSection(window.location.search);
+      if (linked) setSection(linked);
+    };
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, []);
   const [requestDialog, dispatchRequest] = useReducer(requestDialogReducer, initialRequestDialogState);
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<ConnectionForm>(blankConnection);
