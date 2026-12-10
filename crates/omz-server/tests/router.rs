@@ -17,6 +17,7 @@ mod tests {
     use omz_core::{Actor, AppState, Authenticator, Config, Db, Mode};
     use omz_server::{boot, modules, router};
     use serde_json::{Value, json};
+    use tokio::net::TcpListener;
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -112,6 +113,59 @@ mod tests {
             body,
             json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "mode": "setup"})
         );
+    }
+
+    /// Answers 200 for the Keycloak and Vaultwarden probes, and `zulip` for Zulip's `/health`.
+    async fn services_stub(zulip: StatusCode) -> String {
+        let stub = Router::new()
+            .route("/kc/realms/master", get(|| async { "{}" }))
+            .route("/vault/alive", get(|| async { "\"now\"" }))
+            .route("/health", get(move || async move { zulip }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
+        base
+    }
+
+    async fn ready_health(config: Config) -> Value {
+        let state = AppState::new(config, specs(), setup_authenticator).unwrap();
+        state.set_mode(Mode::Ready);
+        let (status, body) = get_json(router(state), "/healthz").await;
+        assert_eq!(status, StatusCode::OK);
+        body
+    }
+
+    #[tokio::test]
+    async fn healthz_says_starting_until_every_service_answers() {
+        for (answer, mode, zulip) in [
+            (StatusCode::BAD_GATEWAY, "starting", "starting"),
+            (StatusCode::OK, "ready", "up"),
+        ] {
+            let base = services_stub(answer).await;
+            let mut config = Config::default();
+            config.keycloak.url = Some(format!("{base}/kc"));
+            config.vault.url = Some(format!("{base}/vault/"));
+            config.zulip.url = Some(base);
+            assert_eq!(
+                ready_health(config).await,
+                json!({
+                    "ok": true,
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "mode": mode,
+                    "services": {"keycloak": "up", "vaultwarden": "up", "zulip": zulip},
+                })
+            );
+        }
+        let mut down = Config::default();
+        down.keycloak.url = Some("http://127.0.0.1:9/kc".into());
+        let body = ready_health(down).await;
+        assert_eq!(body["mode"], json!("starting"));
+        assert_eq!(
+            body["services"],
+            json!({"keycloak": "starting", "vaultwarden": "up", "zulip": "up"})
+        );
+        let body = ready_health(Config::default()).await;
+        assert_eq!(body["mode"], json!("ready"));
     }
 
     #[tokio::test]

@@ -87,6 +87,9 @@ describe("helpers", () => {
     expect(chatErrorMessage(new ApiError(500, "x", "plain text"))).toBe("plain text");
     expect(chatErrorMessage(new ApiError(500, "x", '{"msg":""}'))).toBe('{"msg":""}');
     expect(chatErrorMessage(new Error("boom"))).toBe("boom");
+    expect(chatErrorMessage(new ApiError(503, "chat_starting", "chat is starting"))).toBe(
+      "Chat is starting… try again in a few seconds.",
+    );
     expect(chatErrorMessage("str")).toBe("str");
   });
 });
@@ -151,6 +154,37 @@ describe("startEventLoop", () => {
     expect(detail).toContain("reconnecting:offline");
     await vi.advanceTimersByTimeAsync(1000);
     expect(inits).toEqual(["q9"]);
+    stop();
+  });
+
+  it("waits calmly while chat is starting", async () => {
+    vi.useFakeTimers();
+    replies["POST /api/v1/chat/register"] = [
+      () => {
+        throw new ApiError(503, "chat_starting", "chat is starting");
+      },
+      () => {
+        throw new ApiError(503, "chat_starting", "chat is starting");
+      },
+      registerReply("q7"),
+    ];
+    const inits: string[] = [];
+    const statuses: string[] = [];
+    const stop = startEventLoop({
+      onInit: (d) => inits.push(d.queue_id),
+      onEvents: () => undefined,
+      onStatus: (s) => statuses.push(s),
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(statuses).toEqual(["connecting", "starting"]);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(statuses).toEqual(["connecting", "starting"]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(statuses).toEqual(["connecting", "starting", "starting"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(inits).toEqual(["q7"]);
+    expect(statuses.slice(0, 4)).toEqual(["connecting", "starting", "starting", "live"]);
+    expect(statuses).not.toContain("reconnecting");
     stop();
   });
 

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use omz_core::actor::ADMIN;
@@ -6,18 +8,95 @@ use omz_core::{Actor, AppState, Error, Mode, Page, Result};
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::OpenApi;
 
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Serialize)]
 pub(crate) struct Health {
     ok: bool,
     version: &'static str,
-    mode: Mode,
+    mode: HealthMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    services: Option<Services>,
+}
+
+/// `starting`: set up, but a bundled service does not answer yet (after a reboot, say).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HealthMode {
+    Setup,
+    Starting,
+    Ready,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ServiceStatus {
+    Up,
+    Starting,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Services {
+    keycloak: ServiceStatus,
+    vaultwarden: ServiceStatus,
+    zulip: ServiceStatus,
+}
+
+impl Services {
+    fn all_up(&self) -> bool {
+        [self.keycloak, self.vaultwarden, self.zulip]
+            .iter()
+            .all(|status| *status == ServiceStatus::Up)
+    }
+}
+
+/// Whether the service answers 2xx at `path` under its configured URL; a service without a URL
+/// counts as up.
+async fn probe(state: &AppState, base: Option<&str>, path: &str) -> ServiceStatus {
+    let Some(base) = base else {
+        return ServiceStatus::Up;
+    };
+    let url = format!("{}{path}", base.trim_end_matches('/'));
+    let answer = state.http().get(url).timeout(PROBE_TIMEOUT).send().await;
+    if answer.is_ok_and(|response| response.status().is_success()) {
+        ServiceStatus::Up
+    } else {
+        ServiceStatus::Starting
+    }
+}
+
+async fn services(state: &AppState) -> Services {
+    let config = state.config();
+    let (keycloak, vaultwarden, zulip) = tokio::join!(
+        probe(state, config.keycloak.url.as_deref(), "/realms/master"),
+        probe(state, config.vault.url.as_deref(), "/alive"),
+        probe(state, config.zulip.url.as_deref(), "/health"),
+    );
+    Services {
+        keycloak,
+        vaultwarden,
+        zulip,
+    }
 }
 
 pub(crate) async fn healthz(State(state): State<AppState>) -> Json<Health> {
+    let (mode, services) = match state.mode() {
+        Mode::Setup => (HealthMode::Setup, None),
+        Mode::Ready => {
+            let services = services(&state).await;
+            let mode = if services.all_up() {
+                HealthMode::Ready
+            } else {
+                HealthMode::Starting
+            };
+            (mode, Some(services))
+        }
+    };
     Json(Health {
         ok: true,
         version: env!("CARGO_PKG_VERSION"),
-        mode: state.mode(),
+        mode,
+        services,
     })
 }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use crate::api::{authenticated_request, unauthenticated_request};
+use crate::api::{authenticated_request, ensure_up, unauthenticated_request, upstream};
 use crate::storage::Account;
 use axum::http::{Method, StatusCode};
 use omz_core::{AppState, Error, Result};
@@ -151,6 +151,7 @@ pub(super) async fn send_form(
 }
 
 pub(super) async fn response_value(response: reqwest::Response) -> Result<(StatusCode, Value)> {
+    let response = ensure_up(response)?;
     let status = response.status();
     let bytes = response.bytes().await.map_err(upstream)?;
     let value = serde_json::from_slice(&bytes)?;
@@ -203,13 +204,6 @@ fn randomness_error(source: impl Debug) -> Error {
         code: "chat_randomness_failed",
         message: "could not create a chat account password".to_owned(),
         hint: "Check the server's operating system randomness source.",
-    }
-}
-
-fn upstream(source: reqwest::Error) -> Error {
-    Error::Upstream {
-        service: "chat",
-        source,
     }
 }
 

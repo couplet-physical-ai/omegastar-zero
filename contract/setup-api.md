@@ -25,10 +25,12 @@ A request without credentials is anonymous. Credentials that do not check out ge
 `GET /healthz` needs no credentials and answers:
 
 ```json
-{"ok": true, "version": "0.1.0", "mode": "setup"}
+{"ok": true, "version": "0.1.0", "mode": "starting", "services": {"keycloak": "up", "vaultwarden": "up", "zulip": "starting"}}
 ```
 
-`mode` is `setup` until the first admin exists, then `ready`.
+`mode` is `setup` until the first admin exists. After that it is `ready` when Keycloak, Vaultwarden and Zulip all answer their health checks, and `starting` while any of them does not, as for a minute or so after a reboot. `services` gives each one's state, `up` or `starting`; it is absent in setup mode, where the setup steps report the services.
+
+While Zulip is starting, chat requests answer `503` with the error code `chat_starting` and a `Retry-After` header instead of failing.
 
 ## Setup
 

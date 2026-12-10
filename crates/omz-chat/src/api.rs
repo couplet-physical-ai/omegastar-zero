@@ -1,8 +1,9 @@
 use std::fmt::Debug;
 use std::time::Duration;
 
-use axum::http::header::{AUTHORIZATION, COOKIE, HOST};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HOST, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use omz_core::{AppState, Error, Result, settings};
@@ -145,6 +146,57 @@ fn is_hop_header(name: &str) -> bool {
     )
 }
 
+/// Seconds a client waits before retrying while Zulip starts.
+const RETRY_SECONDS: u16 = 5;
+
+/// Zulip does not answer yet, as right after a reboot.
+pub(super) fn starting() -> Error {
+    Error::Domain {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        code: "chat_starting",
+        message: "chat is starting".to_owned(),
+        hint: "Chat is still starting; retry in a few seconds.",
+    }
+}
+
+/// A request to Zulip that got no answer: Zulip is starting when it refused the connection or
+/// timed out.
+pub(super) fn upstream(source: reqwest::Error) -> Error {
+    if source.is_connect() || source.is_timeout() {
+        tracing::info!(error = %source, "chat is not answering yet");
+        return starting();
+    }
+    Error::Upstream {
+        service: "chat",
+        source,
+    }
+}
+
+/// Fails with [`starting`] when Zulip's web server answers that its application is not up yet:
+/// a 502, 503 or 504 that is not one of Zulip's own JSON answers.
+pub(super) fn ensure_up(response: reqwest::Response) -> Result<reqwest::Response> {
+    let json = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("application/json"));
+    let gateway = matches!(response.status().as_u16(), 502..=504);
+    if gateway && !json {
+        return Err(starting());
+    }
+    Ok(response)
+}
+
+/// Adds `Retry-After` to every 503 the chat routes answer.
+pub(super) async fn retry_after(mut response: Response) -> Response {
+    if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+        response
+            .headers_mut()
+            .insert(RETRY_AFTER, HeaderValue::from(RETRY_SECONDS));
+    }
+    response
+}
+
 fn invalid_header(source: impl Debug) -> Error {
     tracing::error!(error = ?source, "invalid chat upstream header");
     Error::Domain {
@@ -176,10 +228,20 @@ fn missing_host_error() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::header::{AUTHORIZATION, CONNECTION, CONTENT_TYPE, COOKIE, HOST, TE};
-    use axum::http::{HeaderMap, HeaderValue, Method};
+    use std::net;
 
-    use super::{is_long_poll, proxy_headers};
+    use axum::Router;
+    use axum::http::header::{
+        AUTHORIZATION, CONNECTION, CONTENT_TYPE, COOKIE, HOST, RETRY_AFTER, TE,
+    };
+    use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::routing::get;
+    use omz_core::Error;
+    use omz_core::crypto::crypto_provider;
+    use tokio::net::TcpListener;
+
+    use super::{ensure_up, is_long_poll, proxy_headers, retry_after, starting, upstream};
     use crate::storage::Account;
 
     #[test]
@@ -223,5 +285,72 @@ mod tests {
         assert!(is_long_poll(&Method::GET, "/events"));
         assert!(!is_long_poll(&Method::POST, "/api/v1/events"));
         assert!(!is_long_poll(&Method::GET, "/api/v1/messages"));
+    }
+
+    fn client() -> reqwest::Client {
+        drop(crypto_provider().install_default());
+        reqwest::Client::new()
+    }
+
+    async fn answer(status: u16, content_type: &'static str) -> reqwest::Response {
+        let app = Router::new().route(
+            "/",
+            get(move || async move {
+                (
+                    StatusCode::from_u16(status).unwrap(),
+                    [(CONTENT_TYPE, content_type)],
+                    "x",
+                )
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        client().get(url).send().await.unwrap()
+    }
+
+    fn code(error: &Error) -> String {
+        error.body().error.code
+    }
+
+    #[tokio::test]
+    async fn a_zulip_still_starting_answers_chat_starting() {
+        for status in [502, 503, 504] {
+            let error = ensure_up(answer(status, "text/html").await).unwrap_err();
+            assert_eq!(code(&error), "chat_starting", "{status}");
+            assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        for (status, kind) in [
+            (502, "application/json"),
+            (500, "text/html"),
+            (200, "text/html"),
+        ] {
+            let response = ensure_up(answer(status, kind).await).unwrap();
+            assert_eq!(response.status().as_u16(), status);
+        }
+        let closed = net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let refused = client()
+            .get(format!("http://{closed}/"))
+            .send()
+            .await
+            .unwrap_err();
+        assert_eq!(code(&upstream(refused)), "chat_starting");
+        let bad = reqwest::Client::new()
+            .get("http://[::1")
+            .send()
+            .await
+            .unwrap_err();
+        assert_eq!(code(&upstream(bad)), "upstream_error");
+    }
+
+    #[tokio::test]
+    async fn every_503_carries_retry_after() {
+        let busy = retry_after(starting().into_response()).await;
+        assert_eq!(busy.headers().get(RETRY_AFTER).unwrap(), "5");
+        let other = retry_after(Error::NotFound { what: "x" }.into_response()).await;
+        assert_eq!(other.headers().get(RETRY_AFTER), None);
     }
 }

@@ -45,7 +45,7 @@ export function Sidebar(props: Props) {
         <h1>Chat</h1>
         {props.status !== "live" ? (
           <span className={`chat-link-status ${props.status}`}>
-            <span className="chat-dot" /> {props.status === "connecting" ? "Connecting" : "Reconnecting"}
+            <span className="chat-dot" /> {props.status === "connecting" ? "Connecting" : props.status === "starting" ? "Starting" : "Reconnecting"}
           </span>
         ) : null}
       </div>

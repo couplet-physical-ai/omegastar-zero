@@ -1,13 +1,16 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use crate::api::{ProxyRequest, authenticated_request, proxy_request};
+use crate::api::{
+    ProxyRequest, authenticated_request, ensure_up, proxy_request, retry_after, upstream,
+};
 use crate::storage;
 use crate::zulip::{json_response, send_form, send_json, server_realm_name};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::State;
 use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
+use axum::middleware::map_response;
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
@@ -27,6 +30,7 @@ pub(super) fn router(state: AppState) -> Router {
         .route("/api/v1/chat/{*path}", any(proxy_api))
         .route("/chat/user_uploads/{*path}", get(proxy_media))
         .route("/chat/user_avatars/{*path}", get(proxy_media))
+        .layer(map_response(retry_after))
         .with_state(state)
 }
 
@@ -268,7 +272,7 @@ async fn proxy_api(
         }
     }
     .map_err(upstream)?;
-    streamed_response(response, LocationMode::Preserve)
+    streamed_response(ensure_up(response)?, LocationMode::Preserve)
 }
 
 async fn proxy_media(
@@ -295,7 +299,7 @@ async fn proxy_media(
     .await?;
     let body = reqwest::Body::wrap_stream(body.into_data_stream());
     let response = builder.body(body).send().await.map_err(upstream)?;
-    streamed_response(response, LocationMode::RewriteMedia)
+    streamed_response(ensure_up(response)?, LocationMode::RewriteMedia)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -514,13 +518,6 @@ fn response_error(source: impl Debug) -> Error {
         code: "chat_proxy_failed",
         message: "chat response could not be streamed".to_owned(),
         hint: "Check the chat service response and retry.",
-    }
-}
-
-fn upstream(source: reqwest::Error) -> Error {
-    Error::Upstream {
-        service: "chat",
-        source,
     }
 }
 

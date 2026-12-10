@@ -119,7 +119,13 @@ export default function ChatPage() {
     return (
       <ChatContext.Provider value={chat}>
         <div className="chat chat-boot">
-          <p className="chat-muted">{chat.status === "reconnecting" ? `Can't reach chat. Retrying… ${chat.statusDetail}` : "Connecting to chat"}</p>
+          <p className="chat-muted">
+            {chat.status === "starting"
+              ? "Chat is starting…"
+              : chat.status === "reconnecting"
+                ? `Can't reach chat. Retrying… ${chat.statusDetail}`
+                : "Connecting to chat"}
+          </p>
         </div>
       </ChatContext.Provider>
     );

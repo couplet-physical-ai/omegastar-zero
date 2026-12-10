@@ -6,7 +6,9 @@ use axum::Json;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Form, Path, Query, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION, RETRY_AFTER,
+};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -235,6 +237,7 @@ async fn run_mock_zulip_round_trip(database_url: &str) -> Result<()> {
         .route("/api/v1/user_settings", post(mock_json_request))
         .route("/api/v1/fail", get(mock_zulip_error))
         .route("/api/v1/redirect", get(mock_raw_redirect))
+        .route("/api/v1/booting", get(mock_booting))
         .route(
             "/api/v1/users/{user_id}",
             patch(mock_set_role).delete(mock_deactivate_user),
@@ -585,6 +588,24 @@ async fn mock_round_trip(
     {
         return Err(live_error("the raw API proxy changed a media redirect"));
     }
+    let booting = call(
+        app.clone(),
+        actor(first),
+        Method::GET,
+        "/api/v1/chat/booting",
+        Value::Null,
+    )
+    .await;
+    if booting.status() != StatusCode::SERVICE_UNAVAILABLE
+        || booting
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            != Some("5")
+        || response_json(booting).await.pointer("/error/code") != Some(&json!("chat_starting"))
+    {
+        return Err(live_error("a starting Zulip did not answer chat_starting"));
+    }
     let event = call(
         app.clone(),
         actor(first),
@@ -930,6 +951,15 @@ async fn mock_raw_redirect(headers: HeaderMap) -> Response {
             LOCATION,
             "https://chat.example.test:7444/user_avatars/mock/avatar.png",
         )],
+    )
+        .into_response()
+}
+
+async fn mock_booting() -> Response {
+    (
+        StatusCode::BAD_GATEWAY,
+        [(CONTENT_TYPE, "text/html")],
+        "<html>502 Bad Gateway</html>",
     )
         .into_response()
 }

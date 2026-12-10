@@ -1,7 +1,7 @@
 import type { ChatEvent } from "./reducer";
-import { isBadQueue, register, type RegisterResponse, zulip } from "./zulip";
+import { isBadQueue, isChatStarting, register, type RegisterResponse, zulip } from "./zulip";
 
-export type LinkStatus = "connecting" | "live" | "reconnecting";
+export type LinkStatus = "connecting" | "live" | "reconnecting" | "starting";
 
 export interface EventLoopHandlers {
   onInit(data: RegisterResponse): void;
@@ -24,6 +24,9 @@ export function backoff(failures: number): number {
   return Math.min(30000, 1000 * 2 ** Math.max(0, failures - 1));
 }
 
+/** How often to look again while the server says chat is starting (its Retry-After). */
+export const STARTING_RETRY_MS = 5000;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -36,12 +39,13 @@ export function startEventLoop(handlers: EventLoopHandlers): () => void {
 
   const run = async () => {
     let failures = 0;
+    let starting = false;
     let lastId = -1;
     for (;;) {
       if (stopped) return;
       try {
         if (!queueId) {
-          handlers.onStatus(failures ? "reconnecting" : "connecting");
+          if (!starting) handlers.onStatus(failures ? "reconnecting" : "connecting");
           const data = await register();
           if (stopped) return;
           queueId = data.queue_id;
@@ -52,6 +56,7 @@ export function startEventLoop(handlers: EventLoopHandlers): () => void {
         const res = await zulip.get<{ events: ChatEvent[] }>("/events", { queue_id: queueId, last_event_id: lastId });
         if (stopped) return;
         failures = 0;
+        starting = false;
         lastId = lastEventId(res.events, lastId);
         const real = res.events.filter((e) => e.type !== "heartbeat");
         if (real.length) handlers.onEvents(real);
@@ -61,6 +66,12 @@ export function startEventLoop(handlers: EventLoopHandlers): () => void {
         failures += 1;
         if (isBadQueue(error)) {
           queueId = null;
+          continue;
+        }
+        starting = isChatStarting(error);
+        if (starting) {
+          handlers.onStatus("starting");
+          await sleep(STARTING_RETRY_MS);
           continue;
         }
         handlers.onStatus("reconnecting", error instanceof Error ? error.message : String(error));

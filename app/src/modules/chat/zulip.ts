@@ -16,7 +16,15 @@ export function encodeParams(params: Params): Record<string, string> {
 }
 
 /** The chat server's own error text, pulled out of a proxied `{"result":"error","msg":…}` body. */
+/** Whether the server says Zulip is still starting, as right after a reboot. */
+export function isChatStarting(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "chat_starting";
+}
+
+export const CHAT_STARTING = "Chat is starting… try again in a few seconds.";
+
 export function chatErrorMessage(error: unknown): string {
+  if (isChatStarting(error)) return CHAT_STARTING;
   if (error instanceof ApiError) {
     try {
       const body = JSON.parse(error.message) as { msg?: unknown; code?: unknown };
