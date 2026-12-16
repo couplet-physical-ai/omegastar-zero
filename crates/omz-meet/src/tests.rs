@@ -1,17 +1,24 @@
 use std::env;
+use std::fs;
 use std::net::IpAddr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use axum::body::{Body, to_bytes};
 use axum::http::header::{CONTENT_TYPE, LOCATION};
 use axum::http::{Method, Request, Response, StatusCode};
-use chrono::{Duration, Utc};
+use axum::routing::get;
+use axum::{Json, Router};
+use chrono::{DateTime, Duration, Utc};
 use omz_core::auth::setup_authenticator;
+use omz_core::config::{Runtime, RuntimeKind};
 use omz_core::{Actor, AppState, Config, Db, Error, settings};
 use omz_setup::hostnames;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
+use tokio::net::TcpListener;
 use tokio::process::Command;
 use tower::ServiceExt;
 use utoipa::openapi::OpenApi;
@@ -69,6 +76,10 @@ async fn attached(url: &str, dir: &tempfile::TempDir) -> AppState {
         data_dir: dir.path().to_owned(),
         ..Config::default()
     };
+    attached_with(url, config).await
+}
+
+async fn attached_with(url: &str, config: Config) -> AppState {
     let state = AppState::new(config, vec![spec()], setup_authenticator).unwrap();
     state
         .attach_db(Db::connect(url).await.unwrap())
@@ -619,6 +630,8 @@ async fn joining_signs_a_token_that_names_the_caller() {
     assert_eq!(claims.aud, "jitsi");
     assert_eq!(claims.sub, "meet.jitsi");
     assert_eq!(claims.exp - claims.iat, 3600);
+    let expires: DateTime<Utc> = link["expires_at"].as_str().unwrap().parse().unwrap();
+    assert!(expires > Utc::now() + Duration::minutes(59), "{expires}");
     assert_eq!(claims.context.user.id, ada_id.to_string());
     assert_eq!(
         claims.context.user.email,
@@ -1049,5 +1062,133 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
     let (_, off) = call(&state, &admin, Method::GET, "/api/v1/meet/status", None).await;
     assert_eq!(off["enabled"], false);
     assert_eq!(off["service"], "missing");
+    temp.drop().await;
+}
+
+/// Serves Jicofo's `/debug` with `debug` on a free loopback port.
+async fn fake_jicofo(debug: Value) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = Router::new().route(
+        "/debug",
+        get(move || {
+            let debug = debug.clone();
+            async move { Json(debug) }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    port
+}
+
+/// A `k3s` that applies nothing and knows one Service, `omz-meet`, with Jicofo on the loopback at `jicofo`.
+fn fake_k3s(dir: &Path, jicofo: u16) -> PathBuf {
+    let service =
+        json!({"spec": {"clusterIP": "127.0.0.1", "ports": [{"name": "jicofo", "port": jicofo}]}});
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in\n  *\" service omz-meet \"*) echo '{service}' ;;\n  *\" namespace omz \"*) echo namespace/omz ;;\n  *) cat > /dev/null ;;\nesac\n"
+    );
+    let path = dir.join("k3s");
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[tokio::test]
+async fn rooms_with_people_in_them_list_as_live() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let jicofo = fake_jicofo(json!({"focus_manager": {
+        "busy@muc.meet.jitsi": {"chat_room": {"members": {"focus": {}, "ada": {}, "bob": {}}}},
+        "empty@muc.meet.jitsi": {"chat_room": {"members": {"focus": {}}}}
+    }}))
+    .await;
+    let config = Config {
+        data_dir: dir.path().to_owned(),
+        runtime: Runtime {
+            kind: RuntimeKind::K3s,
+            k3s: Some(fake_k3s(dir.path(), jicofo)),
+            ..Runtime::default()
+        },
+        ..Config::default()
+    };
+    let state = attached_with(&temp.url, config).await;
+    let ada = user(Uuid::now_v7(), &["meet:read", "meet:write"]);
+    for slug in ["busy", "empty", "quiet"] {
+        let (status, reply) = call(
+            &state,
+            &ada,
+            Method::POST,
+            "/api/v1/meet/rooms",
+            Some(json!({"title": slug, "slug": slug})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{reply}");
+    }
+    let rooms = |page: &Value| -> Vec<(String, Value, String)> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|room| {
+                (
+                    room["slug"].as_str().unwrap().to_owned(),
+                    room["participants"].clone(),
+                    room["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let (_, before) = call(&state, &ada, Method::GET, "/api/v1/meet/rooms", None).await;
+    assert!(rooms(&before).iter().all(|(_, count, _)| count.is_null()));
+
+    turn_on(&state, "work.example.com").await;
+    let (_, all) = call(&state, &ada, Method::GET, "/api/v1/meet/rooms", None).await;
+    assert_eq!(
+        rooms(&all),
+        [
+            ("quiet".to_owned(), json!(0), "open".to_owned()),
+            ("empty".to_owned(), json!(0), "open".to_owned()),
+            ("busy".to_owned(), json!(2), "live".to_owned()),
+        ]
+    );
+    let (_, live) = call(
+        &state,
+        &ada,
+        Method::GET,
+        "/api/v1/meet/rooms?status=live",
+        None,
+    )
+    .await;
+    assert_eq!(
+        rooms(&live),
+        [("busy".to_owned(), json!(2), "live".to_owned())]
+    );
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_link_for_chat_says_whether_it_was_posted() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let state = attached(&temp.url, &dir).await;
+    let ada = user(Uuid::now_v7(), &["meet:read", "meet:write"]);
+    let post = |title: &'static str| {
+        let (state, ada) = (state.clone(), ada.clone());
+        async move {
+            let body = json!({"title": title, "chat_channel": "general"});
+            call(&state, &ada, Method::POST, "/api/v1/meet/rooms", Some(body)).await
+        }
+    };
+    let (status, early) = post("No domain yet").await;
+    assert_eq!(status, StatusCode::CREATED, "{early}");
+    assert_eq!(early["chat_posted"], false);
+    turn_on(&state, "work.example.com").await;
+    let (status, later) = post("Chat is off").await;
+    assert_eq!(status, StatusCode::CREATED, "{later}");
+    assert_eq!(later["chat_posted"], false);
     temp.drop().await;
 }
