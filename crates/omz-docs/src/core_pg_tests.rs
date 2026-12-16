@@ -1437,4 +1437,62 @@ mod tests {
         assert_eq!(keys(&list(ADA, "?kind=personal").await), ["~ada"]);
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn trash_groups_come_back_together_and_land_on_top_when_their_parent_is_gone() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let p = app.page(ADA, "ENG", "Parent", None).await;
+        let c = app.page(ADA, "ENG", "Child", Some(&json!(p))).await;
+        let g = app.page(ADA, "ENG", "Grandchild", Some(&json!(c))).await;
+        let other = app.page(ADA, "ENG", "Other", Some(&json!(p))).await;
+        let url = |id: Uuid| format!("/api/v1/docs/pages/{id}");
+        let one = app.ok(ADA, Method::DELETE, &url(other), None).await;
+        assert_eq!(one["trashed"], json!(1));
+        let group = app.ok(ADA, Method::DELETE, &url(p), None).await;
+        assert_eq!(group["trashed"], json!(3));
+        let trash = app
+            .ok(ADA, Method::GET, "/api/v1/docs/trash?space=ENG", None)
+            .await;
+        let groups: Vec<(Value, Value)> = trash["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| (i["title"].clone(), i["descendants"].clone()))
+            .collect();
+        assert_eq!(
+            groups,
+            [(json!("Parent"), json!(2)), (json!("Other"), json!(0))]
+        );
+        assert_eq!(trash["items"][0]["deleted_by"]["id"], json!(ADA));
+        let all = app.ok(ROOT, Method::GET, "/api/v1/docs/trash", None).await;
+        assert_eq!(titles(&all), ["Other", "Parent"]);
+        let (status, _) = app
+            .call(CAROL, Method::POST, &format!("{}/restore", url(p)), None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let landed = app
+            .ok(ADA, Method::POST, &format!("{}/restore", url(other)), None)
+            .await;
+        assert_eq!(landed["parent_id"], Value::Null);
+        let tree = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(top_titles(&tree), ["Overview", "Other"]);
+        app.ok(ADA, Method::POST, &format!("{}/restore", url(p)), None)
+            .await;
+        app.ok(ADA, Method::GET, &url(g), None).await;
+        app.ok(ADA, Method::DELETE, &url(c), None).await;
+        let back = app
+            .ok(ADA, Method::POST, &format!("{}/restore", url(c)), None)
+            .await;
+        assert_eq!(back["parent_id"], json!(p));
+        let trash = app
+            .ok(ADA, Method::GET, "/api/v1/docs/trash?space=ENG", None)
+            .await;
+        assert_eq!(trash["items"], json!([]));
+        app.db.close().await;
+    }
 }
