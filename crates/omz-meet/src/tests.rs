@@ -634,6 +634,39 @@ async fn joining_signs_a_token_that_names_the_caller() {
     assert_eq!(claims.context.user.id, bob_id.to_string());
     assert!(!claims.context.user.moderator);
 
+    let (status, by_name) = call(
+        &state,
+        &bob,
+        Method::POST,
+        "/api/v1/meet/rooms/planning/join",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{by_name}");
+    assert_eq!(by_name["room"], "planning");
+    assert_eq!(by_name["moderator"], false);
+    let (status, chat_call) = call(
+        &state,
+        &bob,
+        Method::POST,
+        "/api/v1/meet/rooms/123456789012345/join",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{chat_call}");
+    assert_eq!(chat_call["moderator"], true);
+    let (status, _) = call(
+        &state,
+        &bob,
+        Method::POST,
+        "/api/v1/meet/rooms/Bad%20Name/join",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let missing = format!("/api/v1/meet/rooms/{}/join", Uuid::now_v7());
+    let (status, _) = call(&state, &bob, Method::POST, &missing, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, got) = call(
         &state,
         &bob,

@@ -468,21 +468,27 @@ async fn delete_room(
 /// Join a room
 ///
 /// A personal link into the call, valid for an hour, that names you. Whoever made the room joins as moderator.
-/// Open it yourself; do not share it.
+/// Open it yourself; do not share it. Takes a room id, or a room name such as the end of a chat call link.
 #[utoipa::path(post, path = "/api/v1/meet/rooms/{id}/join", operation_id = "meet.join", tag = "meet",
-    params(("id" = Uuid, Path, description = "Room id")),
+    params(("id" = String, Path, description = "Room id or room name")),
     responses((status = 200, description = "Your link", body = JoinLink)))]
 async fn join(
     State(state): State<AppState>,
     actor: Actor,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
 ) -> Result<Json<JoinLink>> {
     actor.require(WRITE)?;
-    let row = store::get(state.db()?.pool(), id)
-        .await?
-        .ok_or_else(not_found)?;
+    let room = if let Ok(id) = Uuid::parse_str(&id) {
+        store::get(state.db()?.pool(), id)
+            .await?
+            .ok_or_else(not_found)?
+            .slug
+    } else {
+        checked_room(&id)?;
+        id
+    };
     let domain = domain_on(&state).await?;
-    Ok(Json(mint(&state, &actor, &domain, &row.slug).await?))
+    Ok(Json(mint(&state, &actor, &domain, &room).await?))
 }
 
 /// Invite people
