@@ -1158,3 +1158,39 @@ async fn a_write_answered_before_its_store_derives_once_stored() {
     live::stop(&state).await;
     kit.close().await;
 }
+
+#[tokio::test]
+async fn access_changes_close_sockets_at_once() {
+    let Some(kit) = Kit::create().await else {
+        return;
+    };
+    let server = Server::start(&kit).await;
+    let (ada, bob) = (issue(user(ADA)), issue(user(BOB)));
+    let mut a = Client::new(server.connect(kit.page, &ada, false).await);
+    let mut b = Client::new(server.connect(kit.page, &bob, false).await);
+    a.sync().await;
+    b.sync().await;
+    let mut conn = kit.pool.acquire().await.unwrap();
+    grants::replace(&mut conn, kit.acl, &[(person_key(ADA), Level::Edit)], None)
+        .await
+        .unwrap();
+    drop(conn);
+    live::recheck(&server.state, Some(&[Uuid::now_v7()])).await;
+    assert_eq!(b.close_code(Duration::from_millis(300)).await, None);
+    let began = std::time::Instant::now();
+    assert!(!live::access_changed(&server.state, &[kit.page]).await);
+    assert_eq!(b.close_code(Duration::from_secs(5)).await, Some(4403));
+    let mut conn = kit.pool.acquire().await.unwrap();
+    grants::replace(&mut conn, kit.acl, &[(person_key(ADA), Level::View)], None)
+        .await
+        .unwrap();
+    drop(conn);
+    crate::caller::forget_principals(&server.state);
+    live::recheck_people(&server.state, &[BOB]).await;
+    assert_eq!(a.close_code(Duration::from_millis(300)).await, None);
+    live::recheck_people(&server.state, &[ADA]).await;
+    assert_eq!(a.close_code(Duration::from_secs(5)).await, Some(4409));
+    assert!(began.elapsed() < live::SWEEP_EVERY);
+    server.stop().await;
+    kit.close().await;
+}

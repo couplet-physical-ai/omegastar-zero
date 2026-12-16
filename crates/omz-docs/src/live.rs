@@ -507,3 +507,35 @@ pub async fn stop(st: &AppState) {
     catchup::drain(st, catchup::DRAIN_WAIT).await;
     rooms.close_all();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::same_origin;
+
+    #[test]
+    fn origins_match_on_scheme_host_and_port() {
+        assert!(same_origin(
+            "https://Docs.Example.org",
+            "https://docs.example.org"
+        ));
+        assert!(same_origin(
+            "https://docs.example.org/wiki/",
+            "https://docs.example.org:443"
+        ));
+        assert!(!same_origin(
+            "https://docs.example.org",
+            "http://docs.example.org"
+        ));
+        assert!(!same_origin(
+            "https://docs.example.org",
+            "https://docs.example.org:8443"
+        ));
+        assert!(!same_origin(
+            "https://docs.example.org",
+            "https://evil.example"
+        ));
+        assert!(!same_origin("not a url", "https://docs.example.org"));
+        assert!(!same_origin("https://docs.example.org", "null"));
+        assert!(!same_origin("data:text/plain,x", "data:text/plain,x"));
+    }
+}
