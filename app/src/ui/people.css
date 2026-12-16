@@ -56,6 +56,10 @@
 .ui-people__input::placeholder {
   color: var(--faint);
 }
+.ui-people__empty {
+  padding: 0 4px;
+  color: var(--muted);
+}
 
 .ui-person-chip {
   display: inline-flex;

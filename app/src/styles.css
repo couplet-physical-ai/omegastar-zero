@@ -108,54 +108,6 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
-.person-input,
-.person-input__chosen {
-  display: grid;
-  gap: var(--s-1);
-}
-
-.person-input__chosen {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  min-height: var(--control-h);
-}
-
-.person-input__results {
-  display: grid;
-  gap: 1px;
-  margin: 0;
-  padding: var(--s-1) 0 0;
-  border-top: var(--hair) solid var(--hairline-soft);
-  list-style: none;
-}
-
-.person-input__results button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--s-2);
-  width: 100%;
-  min-height: 36px;
-  padding: var(--s-1) 6px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.person-input__results button:hover,
-.person-input__results button:focus-visible {
-  outline: none;
-  background: var(--hover);
-}
-
-.person-input__results small {
-  color: var(--muted);
-}
-
 .badges {
   display: inline-flex;
   flex-wrap: wrap;

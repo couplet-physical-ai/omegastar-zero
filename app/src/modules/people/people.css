@@ -211,6 +211,29 @@
   box-shadow: none;
 }
 
+/* the manager filter: the shared picker, flattened into the pill */
+.people-filter--person .ui-people {
+  flex-wrap: nowrap;
+  min-height: 30px;
+  padding: 0 4px 0 6px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.people-filter--person .ui-people:focus-within {
+  box-shadow: none;
+}
+
+.people-filter--person .ui-people__input {
+  flex: 0 1 104px;
+  min-width: 64px;
+}
+
+.people-filter--person .ui-person-chip {
+  max-width: 160px;
+}
+
 .people-view-toggle {
   display: inline-flex;
   gap: 2px;
@@ -1190,7 +1213,8 @@
     flex: 1 1 calc(50% - var(--s-2));
   }
 
-  .people-filter .ui-select {
+  .people-filter .ui-select,
+  .people-filter--person .ui-people {
     flex: 1;
     max-width: none;
   }

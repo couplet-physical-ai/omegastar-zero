@@ -284,6 +284,8 @@ export interface PeoplePickerProps {
   exclude?: ReadonlySet<string>;
   source?: PeopleSource;
   disabled?: boolean;
+  /** What a disabled picker with nobody chosen says. */
+  emptyLabel?: string;
   autoFocus?: boolean;
 }
 
@@ -316,7 +318,7 @@ function PickedPerson({ value, by, known, onRemove, disabled }: { value: string;
 }
 
 /** Chooses people from the directory and shows them as chips. */
-export function PeoplePicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, autoFocus }: PeoplePickerProps) {
+export function PeoplePicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps) {
   const [known, setKnown] = useState<ReadonlyMap<string, PersonRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const chosen = new Set([...value, ...(exclude ?? [])]);
@@ -355,6 +357,7 @@ export function PeoplePicker({ value, onChange, label, multiple = true, by = "id
           ))}
         </ul>
       )}
+      {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
       {disabled ? null : (
         <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} {...input} />
       )}
