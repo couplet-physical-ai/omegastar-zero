@@ -1,9 +1,10 @@
 """A software WebAuthn authenticator and a scripted browser for Keycloak's passkey pages.
 
-The authenticator makes ES256 discoverable credentials with "none" attestation, the way a platform
-passkey answers `navigator.credentials.create()` and `navigator.credentials.get()`. The browser is a
-`requests` session that reads the forms and script arguments Keycloak's login theme renders and posts
-what the theme's JavaScript would post.
+The authenticator makes ES256 discoverable credentials with "none" attestation,
+as a platform passkey answers `navigator.credentials.create()` and `navigator.credentials.get()`.
+The browser is a `requests` session.
+It reads the forms and script arguments that Keycloak's login theme renders,
+and posts what the theme's JavaScript would post.
 """
 
 import base64

@@ -100,9 +100,9 @@ pub async fn bootstrap(state: &AppState) -> Result<()> {
     reconfigure(state).await
 }
 
-/// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`, and
-/// turns passkeys on for its domain or off for an IP address. Before [`bootstrap`] it only stores
-/// the URL, which bootstrap then applies.
+/// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`,
+/// and turns passkeys on for its domain or off for an IP address.
+/// Before [`bootstrap`] it only stores the URL, which bootstrap then applies.
 pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
     let url = url.trim_end_matches('/');
     if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -115,9 +115,9 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
     reconfigure(state).await
 }
 
-/// Applies the current public URL and domain to Keycloak: the client's redirect URIs and web
-/// origins, the realm's frontend URL, Google sign-in's state, and the passkey policy with the domain
-/// as relying party id. Without a domain passkeys are off. Does nothing before [`bootstrap`];
+/// Applies the current public URL and domain to Keycloak.
+/// That is the client's redirect URIs and web origins, the realm's frontend URL,
+/// Google sign-in's state, and the passkey policy with the domain as relying party id. Without a domain passkeys are off. Does nothing before [`bootstrap`];
 /// can run any number of times.
 pub async fn reconfigure(state: &AppState) -> Result<()> {
     let pool = state.db()?.pool();

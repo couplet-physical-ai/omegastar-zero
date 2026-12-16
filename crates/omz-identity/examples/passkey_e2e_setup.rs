@@ -1,6 +1,8 @@
-//! Prepares a server for `tests/e2e/passkey/run.sh` without the setup wizard: attaches the database the
-//! server config names, signs in at `OMZ_E2E_PUBLIC_URL` in a Keycloak realm of its own (`OMZ_E2E_REALM`),
-//! creates the first admin (`OMZ_E2E_ADMIN_EMAIL`, `OMZ_E2E_ADMIN_PASSWORD`) and marks setup complete.
+//! Prepares a server for `tests/e2e/passkey/run.sh` without the setup wizard.
+//! It attaches the database the server config names,
+//! signs in at `OMZ_E2E_PUBLIC_URL` in a Keycloak realm of its own (`OMZ_E2E_REALM`),
+//! creates the first admin (`OMZ_E2E_ADMIN_EMAIL`, `OMZ_E2E_ADMIN_PASSWORD`),
+//! and marks setup complete.
 //!
 //! `cargo run -p omz-identity --example passkey_e2e_setup -- <server.toml>`
 

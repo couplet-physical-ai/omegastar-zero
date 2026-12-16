@@ -41,7 +41,7 @@ pub(crate) struct Passkey {
     pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) created_at: Option<DateTime<Utc>>,
-    /// Keycloak does not record when a passkey was last used, so this is null for now.
+    /// Always null: Keycloak does not record when a passkey was last used.
     pub(crate) last_used_at: Option<DateTime<Utc>>,
 }
 
@@ -209,7 +209,7 @@ impl Keycloak {
         Ok(())
     }
 
-    /// Sets the user's password; a temporary one must be changed at the next sign-in.
+    /// A temporary password must be changed at the next sign-in.
     pub(crate) async fn reset_password(
         &self,
         user: Uuid,

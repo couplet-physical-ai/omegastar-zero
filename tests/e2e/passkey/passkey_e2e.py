@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Passkeys, passwords and recovery end to end, against a running server and its Keycloak.
 
-A software authenticator stands in for the person's phone or laptop. Each step is what a person, an
-admin or an agent does: password sign-in, adding a passkey, passkey-only sign-in, dropping the password,
-renaming and deleting passkeys, a desktop-style handoff, an admin reset and the root recovery command.
-Started by run.sh, which sets the environment below; prints ok or FAIL per check and exits 1 on any FAIL.
+A software authenticator stands in for the person's phone or laptop.
+Each step is something a person, an admin or an agent does.
+They sign in with a password, add a passkey, sign in with it alone and drop the password.
+They rename and delete passkeys, sign in through a desktop-style handoff,
+and get back in after an admin reset and with the root recovery command.
+run.sh starts it with the environment below.
+It prints ok or FAIL per check and exits 1 on any FAIL.
 """
 
 import json

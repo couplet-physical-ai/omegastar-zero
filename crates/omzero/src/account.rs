@@ -142,8 +142,8 @@ pub(crate) struct LoginArgs {
     /// Your password; asked for when not given
     #[arg(long, env = "OMZ_PASSWORD", hide_env_values = true)]
     password: Option<String>,
-    /// The new password to choose when yours is temporary, as after an admin reset; asked for
-    /// when needed and not given
+    /// The new password to choose when yours is temporary, as after an admin reset;
+    /// asked for when needed and not given
     #[arg(long, env = "OMZ_NEW_PASSWORD", hide_env_values = true)]
     new_password: Option<String>,
     /// Sign in with a passkey: opens the system browser and waits until you are done there
@@ -382,8 +382,8 @@ pub(crate) async fn account(command: AccountCommand, output: Output) -> Result<(
     Ok(())
 }
 
-/// `profile` sending its app session rather than its API key, when it has one: only a session may
-/// set the first password of a passkey-only account.
+/// Only a session may give a passkey-only account its first password, so a profile with an app
+/// session sends that and not its API key.
 fn session_first(profile: Profile) -> Profile {
     if profile.session.is_some() {
         Profile {
