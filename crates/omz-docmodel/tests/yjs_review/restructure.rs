@@ -173,7 +173,7 @@ fn without(v: &Value, p: &At, t: &At) -> Value {
 
 fn reversed(v: &Value, p: &At) -> Value {
     let mut out = node(v, &p.path);
-    while let Some(k) = kids_mut(&mut out) {
+    if let Some(k) = kids_mut(&mut out) {
         k.reverse();
     }
     out
@@ -256,7 +256,7 @@ fn node_mut<'a>(v: &'a mut Value, path: &[usize]) -> &'a mut Value {
 
 fn reorder(v: &mut Value, at: Option<&At>) {
     let Some(at) = at else { return };
-    while let Some(k) = kids_mut(node_mut(v, &at.path)) {
+    if let Some(k) = kids_mut(node_mut(v, &at.path)) {
         k.reverse();
     }
 }
