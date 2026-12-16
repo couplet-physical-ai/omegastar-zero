@@ -1,7 +1,8 @@
 /**
  * Choosing and mentioning people: one search, one list and one set of keys everywhere.
  *
- * - `PeoplePicker` holds one or more people as chips, by id or by email.
+ * - `PeoplePicker` holds one or more people as chips, by id or by email. With `kinds` it holds principals
+ *   (everyone, people, departments, teams, groups, roles, agents) by their keys, the list grouped by kind.
  * - `PersonSearch` is the search field alone, for "add someone" actions.
  * - `MentionInput` is a textarea where `@` mentions people; its value stores mentions as
  *   `@[Name](person:<id>)` (see `contract/mentions.md`).
@@ -39,12 +40,18 @@ import {
 import {
   type PeopleSource,
   type PersonRef,
+  type PrincipalKind,
+  type PrincipalRef,
+  type PrincipalSource,
   PEOPLE_DEBOUNCE_MS,
+  PRINCIPAL_GROUPS,
   lookupPerson,
   lookupPersonByEmail,
   recentPeople,
   rememberPerson,
   searchPeople,
+  personPrincipal,
+  searchPrincipals,
 } from "./peopleSearch";
 import "./people.css";
 
@@ -118,7 +125,7 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
   const { people, loading, failed, recent } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current?.scrollIntoView({ block: "nearest" });
+    box.current?.scrollIntoView?.({ block: "nearest" });
   });
   const q = query.trim();
   let status: string | null = null;
@@ -175,26 +182,24 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
   );
 }
 
-interface ComboboxOptions {
-  onPick: (person: PersonRef) => void;
-  exclude?: ReadonlySet<string>;
-  source?: PeopleSource;
-  /** Keys the combobox leaves alone, such as Backspace in an empty picker. */
-  onOtherKey?: (event: KeyboardEvent<HTMLInputElement>, query: string) => void;
-}
-
-/** The search field's state and keys, shared by `PersonSearch` and `PeoplePicker`. */
-function usePeopleCombobox({ onPick, exclude, source, onOtherKey }: ComboboxOptions) {
+/** A combobox's own state: what is typed, whether the list is open, which row is highlighted. */
+function useComboboxState() {
   const listId = useId();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState({ query: "", index: 0 });
-  const results = usePeopleResults(query, { active: open, exclude, source });
-  const count = results.people.length;
+  return { listId, query, setQuery, open, setOpen, highlight, setHighlight };
+}
+
+type ComboboxState = ReturnType<typeof useComboboxState>;
+
+/** The search field's props and keys over `items`, the rows the list shows in order. */
+function comboboxParts<T>(box: ComboboxState, items: readonly T[], choose: (item: T) => void, onOtherKey?: (event: KeyboardEvent<HTMLInputElement>, query: string) => void) {
+  const { listId, query, open, highlight, setQuery, setOpen, setHighlight } = box;
+  const count = items.length;
   const active = highlight.query === query ? Math.min(highlight.index, Math.max(0, count - 1)) : 0;
-  const pick = (person: PersonRef) => {
-    rememberPerson(person);
-    onPick(person);
+  const pick = (item: T) => {
+    choose(item);
     setQuery("");
     setOpen(false);
   };
@@ -222,8 +227,8 @@ function usePeopleCombobox({ onPick, exclude, source, onOtherKey }: ComboboxOpti
     event.stopPropagation();
     if ("move" in action) setHighlight({ query, index: action.move });
     else if ("pick" in action) {
-      const person = results.people[action.pick];
-      if (person) pick(person);
+      const item = items[action.pick];
+      if (item !== undefined) pick(item);
     } else setOpen(false);
   };
   const expanded = open && (count > 0 || query.trim() !== "");
@@ -244,10 +249,29 @@ function usePeopleCombobox({ onPick, exclude, source, onOtherKey }: ComboboxOpti
     onClick: () => setOpen(true),
     onBlur: () => setOpen(false),
   };
-  const menu = expanded ? (
-    <PeopleMenu id={listId} query={query} results={results} active={active} onActive={(index) => setHighlight({ query, index })} onPick={pick} className="ui-people-menu--below" />
+  return { input, expanded, active, pick, onActive: (index: number) => setHighlight({ query, index }) };
+}
+
+interface ComboboxOptions {
+  onPick: (person: PersonRef) => void;
+  exclude?: ReadonlySet<string>;
+  source?: PeopleSource;
+  /** Keys the combobox leaves alone, such as Backspace in an empty picker. */
+  onOtherKey?: (event: KeyboardEvent<HTMLInputElement>, query: string) => void;
+}
+
+/** The people search field's state and keys, shared by `PersonSearch` and `PeoplePicker`. */
+function usePeopleCombobox({ onPick, exclude, source, onOtherKey }: ComboboxOptions) {
+  const box = useComboboxState();
+  const results = usePeopleResults(box.query, { active: box.open, exclude, source });
+  const parts = comboboxParts(box, results.people, (person: PersonRef) => {
+    rememberPerson(person);
+    onPick(person);
+  }, onOtherKey);
+  const menu = parts.expanded ? (
+    <PeopleMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} className="ui-people-menu--below" />
   ) : null;
-  return { input, menu, query };
+  return { input: parts.input, menu, query: box.query };
 }
 
 export interface PersonSearchProps {
@@ -296,6 +320,12 @@ export interface PeoplePickerProps {
   /** What a disabled picker with nobody chosen says. */
   emptyLabel?: string;
   autoFocus?: boolean;
+  /** Offer principals of these kinds instead of people: `value` then holds their keys, `by` does not apply. */
+  kinds?: readonly PrincipalKind[];
+  /** Looks principals up; the default asks `GET /api/v1/docs/principals`. */
+  principalSource?: PrincipalSource;
+  /** A short note at the end of a principal's row, such as the access it already has. */
+  note?: (principal: PrincipalRef) => ReactNode;
 }
 
 const keyOf = (person: PersonRef, by: "id" | "email") => (by === "email" ? person.email.toLowerCase() : person.id);
@@ -326,8 +356,12 @@ function PickedPerson({ value, by, known, onRemove, disabled }: { value: string;
   );
 }
 
-/** Chooses people from the directory and shows them as chips. */
-export function PeoplePicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps) {
+/** Chooses people from the directory and shows them as chips; with `kinds`, principals of those kinds. */
+export function PeoplePicker(props: PeoplePickerProps) {
+  return props.kinds ? <PrincipalPicker {...props} kinds={props.kinds} /> : <PersonPicker {...props} />;
+}
+
+function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps) {
   const [known, setKnown] = useState<ReadonlyMap<string, PersonRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const chosen = new Set([...value, ...(exclude ?? [])]);
@@ -371,6 +405,242 @@ export function PeoplePicker({ value, onChange, label, multiple = true, by = "id
         <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} {...input} />
       )}
       {menu}
+    </div>
+  );
+}
+
+export interface PrincipalResults {
+  /** In the order the list shows them: grouped by kind, each kind in the order the source gave. */
+  items: PrincipalRef[];
+  loading: boolean;
+  failed: boolean;
+}
+
+/** The principals of `kinds` to offer for `query`, a debounced search; nothing while it is empty. */
+export function usePrincipalResults(query: string, { active = true, kinds, exclude, source = searchPrincipals }: { active?: boolean; kinds: readonly PrincipalKind[]; exclude?: ReadonlySet<string>; source?: PrincipalSource }): PrincipalResults {
+  const q = query.trim();
+  const wanted = kinds.join(",");
+  const asked = `${wanted}\n${q}`;
+  const [found, setFound] = useState<{ asked: string; items: PrincipalRef[]; failed: boolean }>({ asked: "", items: [], failed: false });
+  useEffect(() => {
+    if (!active || !q) return undefined;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      source(q, wanted.split(",") as PrincipalKind[]).then(
+        (items) => live && setFound({ asked, items, failed: false }),
+        () => live && setFound({ asked, items: [], failed: true }),
+      );
+    }, PEOPLE_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [active, q, wanted, asked, source]);
+  if (!q || !active) return { items: [], loading: false, failed: false };
+  const current = found.asked === asked;
+  const seen = new Set<string>();
+  const kept = (current ? found.items : []).filter((principal) => {
+    if (seen.has(principal.key) || exclude?.has(principal.key) || !kinds.includes(principal.kind)) return false;
+    seen.add(principal.key);
+    return true;
+  });
+  const items = PRINCIPAL_GROUPS.flatMap((group) => kept.filter((principal) => principal.kind === group.kind));
+  return { items, loading: !current, failed: current && found.failed };
+}
+
+const KIND_ICON: Partial<Record<PrincipalKind, "globe" | "people" | "shield">> = {
+  everyone: "globe",
+  department: "people",
+  team: "people",
+  group: "people",
+  role: "shield",
+};
+
+const kindOfKey = (key: string): PrincipalKind => {
+  const kind = key === "everyone" ? "everyone" : key.slice(0, key.indexOf(":"));
+  return PRINCIPAL_GROUPS.find((group) => group.kind === kind)?.kind ?? "group";
+};
+
+/** A principal's avatar: a person's or agent's photo or initials, a sign for everyone, groups and roles. */
+function PrincipalMark({ principal, size }: { principal: Pick<PrincipalRef, "kind" | "label" | "photo_url">; size: number }) {
+  const icon = KIND_ICON[principal.kind];
+  if (!icon) return <Avatar name={principal.label} src={principal.photo_url ?? null} size={size} />;
+  return (
+    <span className="ui-avatar ui-principal-mark" style={{ width: size, height: size }} aria-hidden="true">
+      <Icon name={icon} size={Math.round(size * 0.55)} />
+    </span>
+  );
+}
+
+export interface PrincipalMenuProps {
+  /** The listbox id; option ids are `<id>-<index>`, group headings `<id>-<kind>`. */
+  id: string;
+  query: string;
+  results: PrincipalResults;
+  active: number;
+  onActive: (index: number) => void;
+  onPick: (principal: PrincipalRef) => void;
+  /** A short note at the end of a row. */
+  note?: (principal: PrincipalRef) => ReactNode;
+  className?: string;
+}
+
+/** The list of principals under a search field, one labelled group per kind. Rows keep the focus where it is. */
+export function PrincipalMenu({ id, query, results, active, onActive, onPick, note, className }: PrincipalMenuProps) {
+  const { items, loading, failed } = results;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  });
+  const q = query.trim();
+  let status: string | null = null;
+  if (failed) status = "Nothing could be searched. Try again in a moment.";
+  else if (!items.length && !q) status = "Type a name, an email, a team or a role.";
+  else if (!items.length && loading) status = "Searching…";
+  else if (!items.length) status = `Nothing matches “${q}”.`;
+  const groups = PRINCIPAL_GROUPS.map((group) => ({ ...group, rows: items.flatMap((principal, index) => (principal.kind === group.kind ? [{ principal, index }] : [])) })).filter((group) => group.rows.length);
+  return (
+    <div ref={box} className={cx("ui-people-menu", className)}>
+      {items.length ? (
+        <div className="ui-people-menu__list" role="listbox" id={id} aria-label="Matches" aria-busy={loading || undefined}>
+          {groups.map((group) => (
+            <div key={group.kind} role="group" aria-labelledby={`${id}-${group.kind}`} className="ui-people-menu__group">
+              <div id={`${id}-${group.kind}`} className="ui-people-menu__head" aria-hidden="true">
+                {group.title}
+              </div>
+              {group.rows.map(({ principal, index }) => {
+                const extra = note?.(principal);
+                return (
+                  <div
+                    key={principal.key}
+                    id={optionId(id, index)}
+                    role="option"
+                    aria-selected={index === active}
+                    className="ui-people-menu__option"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseMove={() => index !== active && onActive(index)}
+                    onClick={() => onPick(principal)}
+                  >
+                    <PrincipalMark principal={principal} size={26} />
+                    <span className="ui-people-menu__text">
+                      <span className="ui-people-menu__name">{principal.label}</span>
+                      {principal.detail ? <span className="ui-people-menu__detail">{principal.detail}</span> : null}
+                    </span>
+                    {extra ? <span className="ui-people-menu__note">{extra}</span> : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {status ? (
+        <div className="ui-people-menu__status" role="status">
+          {status}
+        </div>
+      ) : null}
+      <div className="ui-people-menu__keys" aria-hidden="true">
+        <span>
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd> move
+        </span>
+        <span>
+          <Kbd>↵</Kbd> pick
+        </span>
+        <span>
+          <Kbd>esc</Kbd> close
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The chip of one chosen principal: as picked here, else a person looked up by id, else its key. */
+function PickedPrincipal({ value, known, onRemove, disabled }: { value: string; known?: PrincipalRef; onRemove: () => void; disabled?: boolean }) {
+  const personId = !known && value.startsWith("person:") ? value.slice("person:".length) : null;
+  const [person, setPerson] = useState<PersonRef | null>(null);
+  useEffect(() => {
+    if (!personId) return undefined;
+    let live = true;
+    void lookupPerson(personId).then((found) => live && setPerson(found));
+    return () => {
+      live = false;
+    };
+  }, [personId]);
+  const fallback: PrincipalRef = value === "everyone" ? { key: value, kind: "everyone", label: "Everyone" } : { key: value, kind: kindOfKey(value), label: value };
+  const shown = known ?? (person ? personPrincipal(person) : fallback);
+  return (
+    <li className="ui-person-chip" title={shown.detail ?? shown.label}>
+      <PrincipalMark principal={shown} size={18} />
+      <span className="ui-person-chip__name">{shown.label}</span>
+      {disabled ? null : (
+        <button type="button" className="ui-person-chip__remove" aria-label={`Remove ${shown.label}`} onClick={onRemove}>
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** `PeoplePicker` with `kinds`: principals by key, the list grouped by kind. */
+function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
+  const [known, setKnown] = useState<ReadonlyMap<string, PrincipalRef>>(() => new Map());
+  const inputRef = useRef<HTMLInputElement>(null);
+  const box = useComboboxState();
+  const chosen = new Set([...value, ...(exclude ?? [])]);
+  const results = usePrincipalResults(box.query, { active: box.open, kinds, exclude: multiple ? chosen : exclude, source: principalSource });
+  const parts = comboboxParts(box, results.items, (principal: PrincipalRef) => {
+    setKnown((was) => new Map(was).set(principal.key, principal));
+    if (!multiple) onChange([principal.key]);
+    else if (!value.includes(principal.key)) onChange([...value, principal.key]);
+  }, (event, query) => {
+    if (event.key === "Backspace" && !query && value.length) {
+      event.preventDefault();
+      onChange(value.slice(0, -1));
+    }
+  });
+  const { expanded } = parts;
+  const { query, setOpen, setQuery } = box;
+  // In a dialog that closes on Escape: the first Escape closes the list and clears the field, here, before the dialog hears it.
+  useEffect(() => {
+    const element = inputRef.current;
+    if (!element) return undefined;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || (!expanded && !query)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      setQuery("");
+    };
+    element.addEventListener("keydown", onEscape);
+    return () => element.removeEventListener("keydown", onEscape);
+  }, [expanded, query, setOpen, setQuery]);
+  const empty = value.length === 0;
+  const hint = placeholder ?? "Add people, teams or roles";
+  return (
+    <div className={cx("ui-people", disabled && "ui-people--disabled")} onMouseDown={(event) => {
+      if (event.target === event.currentTarget) {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+    }}>
+      {empty ? null : (
+        <ul className="ui-people__chips" aria-label={multiple ? "Chosen" : "Chosen one"}>
+          {value.map((key) => (
+            <PickedPrincipal key={key} value={key} known={known.get(key)} disabled={disabled} onRemove={() => {
+              onChange(value.filter((other) => other !== key));
+              inputRef.current?.focus();
+            }} />
+          ))}
+        </ul>
+      )}
+      {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
+      {disabled ? null : (
+        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} {...parts.input} />
+      )}
+      {expanded ? (
+        <PrincipalMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} note={note} className="ui-people-menu--below" />
+      ) : null}
     </div>
   );
 }

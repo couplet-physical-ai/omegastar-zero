@@ -42,7 +42,7 @@ export interface UploadMeta {
 export interface DocsTransport {
   /** `path` is under /api/v1/docs ("/spaces"); resolves the JSON answer, rejects with a ConnectError. */
   request<T>(method: Method, path: string, body?: unknown): Promise<T>;
-  /** Attaches the bytes to the page (POST /pages/{id}/attachments, raw body). */
+  /** Attaches the bytes to the page (POST /pages/{id}/attachments, a multipart `file` part). */
   upload(page: string, bytes: Uint8Array, meta: UploadMeta): Promise<Attachment>;
   socket: SocketFactory;
   stream: StreamFactory;
@@ -270,19 +270,34 @@ function restRequest<T>(method: Method, path: string, body?: unknown): Promise<T
 
 /** 64 MiB over a slow link takes a while; JSON calls keep their 20 s. */
 const UPLOAD_MS = 180_000;
-const fileName = (name: string) => encodeURIComponent(name.slice(0, 255) || "file");
+/** A form field's filename as browsers write it: UTF-8, with `"`, CR and LF percent-encoded. */
+const fileName = (name: string) => (name.slice(0, 255) || "file").replaceAll('"', "%22").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+const headerType = (type: string) => (/^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : "application/octet-stream");
 
-/** The raw bytes through the app transport (the session cookie on the web, the profile's Bearer in the app). */
+/** `multipart/form-data` with one `file` part, the body docs.attachment_upload reads. */
+export function uploadForm(bytes: Uint8Array, meta: UploadMeta, boundary = `----omz${crypto.randomUUID().replaceAll("-", "")}`): { type: string; body: Uint8Array } {
+  const utf8 = new TextEncoder();
+  const head = utf8.encode(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName(meta.name)}"\r\nContent-Type: ${headerType(meta.type)}\r\n\r\n`);
+  const tail = utf8.encode(`\r\n--${boundary}--\r\n`);
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head, 0);
+  body.set(bytes, head.length);
+  body.set(tail, head.length + bytes.length);
+  return { type: `multipart/form-data; boundary=${boundary}`, body };
+}
+
+/** The file as a multipart form through the app transport (the session cookie on the web, the profile's Bearer in the app). */
 export function transportUpload(base: string, send = () => activeTransport().request): DocsTransport["upload"] {
   return async (page, bytes, meta) => {
     const t0 = Date.now();
-    const headers = { Accept: "application/json", "Content-Type": meta.type || "application/octet-stream", "X-Filename": fileName(meta.name) };
+    const form = uploadForm(bytes, meta);
+    const headers = { Accept: "application/json", "Content-Type": form.type };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new ConnectError({ code: "timeout", message: "The file didn't upload", hint: "Check your connection, then try again.", ms: Date.now() - t0 })), UPLOAD_MS);
     });
     try {
-      const res = await Promise.race([send()("POST", `${base}/pages/${encodeURIComponent(page)}/attachments`, headers, bytes), late]);
+      const res = await Promise.race([send()("POST", `${base}/pages/${encodeURIComponent(page)}/attachments`, headers, form.body), late]);
       const text = new TextDecoder().decode(res.body);
       let body: unknown = text;
       try {

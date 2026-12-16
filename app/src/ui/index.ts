@@ -11,8 +11,8 @@ export { Card, GroupHeader, List, ListItem, PageHeader, Table, Tabs, Toolbar } f
 export type { Column, Tab } from "./layout";
 export { Dialog, Drawer, Menu, Sheet } from "./overlays";
 export type { MenuEntry } from "./overlays";
-export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, mentionPath, menuKey, usePeopleResults } from "./people";
-export type { MentionInputProps, MentionTextProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps } from "./people";
+export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, PrincipalMenu, mentionPath, menuKey, usePeopleResults, usePrincipalResults } from "./people";
+export type { MentionInputProps, MentionTextProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps, PrincipalMenuProps, PrincipalResults } from "./people";
 export {
   extractMentions,
   findTrigger,
@@ -24,5 +24,5 @@ export {
   serializeMentions,
 } from "./mentions";
 export type { Mention, MentionKind, MentionTrigger, PlacedMention } from "./mentions";
-export { lookupPerson, lookupPersonByEmail, photoPath, rankPeople, recentPeople, rememberPerson, scorePerson, searchPeople } from "./peopleSearch";
-export type { PeopleSource, PersonRef } from "./peopleSearch";
+export { PRINCIPAL_GROUPS, lookupPerson, lookupPersonByEmail, peopleCount, personPrincipal, photoPath, rankPeople, recentPeople, rememberPerson, scorePerson, searchPeople, searchPrincipals, toPrincipalRef } from "./peopleSearch";
+export type { PeopleSource, PersonRef, PrincipalKind, PrincipalRef, PrincipalSource } from "./peopleSearch";

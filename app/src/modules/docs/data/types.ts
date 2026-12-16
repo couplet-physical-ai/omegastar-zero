@@ -42,12 +42,13 @@ export interface PageRef {
 
 export interface Me {
   person: (PersonRef & { department?: string | null; team?: string | null; title?: string | null }) | null;
-  agent: AgentRef | null;
+  agent?: AgentRef | null;
   principals: string[];
   super_admin: boolean;
   personal_space: SpaceRef | null;
   default_space_key: string | null;
-  counts: { unread_notifications: number; starred: number; spaces: number };
+  /** This server counts only stars; the other two are the in-memory server's. */
+  counts: { starred: number; unread_notifications?: number; spaces?: number };
   /** The schema the server validates writes against; newer than this bundle's = read-only until reload. */
   schema_version?: number;
   /** The server's limits (absent: none known, so nothing is checked before asking). */
@@ -551,6 +552,7 @@ export interface DocsEvent {
   tree_rev?: number;
 }
 
+/** GET /unfurl. This server sends no subtitle, image, favicon or page; they stay optional. */
 export interface LinkPreview {
   url: string;
   canonical_url: string;
@@ -558,15 +560,15 @@ export interface LinkPreview {
   provider_label: string;
   kind: string;
   title: string | null;
-  subtitle: string | null;
+  subtitle?: string | null;
   summary: string | null;
-  image: string | null;
-  favicon_url: string | null;
-  image_width: number | null;
-  image_height: number | null;
+  image?: string | null;
+  favicon_url?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
   site_name: string | null;
   fetched_at: string;
   restricted: boolean;
-  page: PageRef | null;
+  page?: PageRef | null;
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

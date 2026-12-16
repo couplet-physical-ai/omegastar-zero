@@ -45,7 +45,6 @@ export const paths = {
   principals: (q: string, kinds?: string) => `/principals${qs({ q, kinds })}`,
   /** The platform's identity route (outside /docs): any signed-in caller may read any person, active or not. */
   personById: (id: string) => `__root__/api/v1/people/${enc(id)}`,
-  notifications: (unread?: boolean) => `/notifications${qs({ unread: unread ? "true" : undefined })}`,
   labels: (q?: string, cursor?: string) => `/labels${qs({ q, cursor })}`,
   labelPages: (name: string) => `/labels/${enc(name)}/pages`,
   unfurl: (url: string) => `/unfurl${qs({ url })}`,
@@ -57,6 +56,9 @@ export const attachmentUrl = (id: string, download = false) => `/api/v1/docs/att
 export const pageFileUrl = (page: string, blob: string) => `/api/v1/docs/pages/${enc(page)}/files/${enc(blob)}`;
 
 export type DocsApi = ReturnType<typeof docsApi>;
+
+/** The print-ready HTML export is `format=print` on this server. */
+const wireFormat = (format: "markdown" | "html" | "pdf-html") => (format === "pdf-html" ? "print" : format);
 
 /** POST /templates: from Markdown/content, or from a page (`from_page_id`: edit there, admin of the target). */
 export interface NewTemplate {
@@ -209,8 +211,8 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     descendants: (id: string, depth = 1) => get<{ items: T.Descendant[]; truncated: boolean }>(paths.descendants(id, depth)),
     ancestors: (id: string) => get<{ items: T.PageRef[] }>(paths.ancestors(id)),
     backlinks: (id: string) => get<T.ListOut<T.PageSummary>>(paths.backlinks(id)),
-    exportUrl: (id: string, format: "markdown" | "html" | "pdf-html", children = false) => `/api/v1/docs/pages/${enc(id)}/export${qs({ format, children: children ? "true" : undefined })}`,
-    exportPage: (id: string, format: "markdown" | "html" | "pdf-html") => get<string>(`${paths.page(id)}/export${qs({ format })}`),
+    exportUrl: (id: string, format: "markdown" | "html" | "pdf-html", children = false) => `/api/v1/docs/pages/${enc(id)}/export${qs({ format: wireFormat(format), children: children ? "true" : undefined })}`,
+    exportPage: (id: string, format: "markdown" | "html" | "pdf-html") => get<string>(`${paths.page(id)}/export${qs({ format: wireFormat(format) })}`),
     // access
     pageAccess: (id: string) => get<T.PageAccess>(paths.pageAccess(id)),
     setPageAccess: (id: string, b: { restricted: boolean; grants?: T.GrantIn[]; force?: boolean; if_match?: string }) => put<T.PageAccess>(paths.pageAccess(id), b),
@@ -266,17 +268,10 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     quick: (q: string, space?: string, limit = 10) => get<{ items: T.QuickHit[] }>(paths.quick(q, space, limit)),
     principals: (q: string, kinds?: string) => get<{ items: T.Principal[] }>(paths.principals(q, kinds)),
     resolve: (url: string) => get<{ page: T.PageRef | null; restricted: boolean }>(paths.resolve(url)),
-    // Omega Star records, for entity links (existing routes outside /docs)
-    entities: (q: string) => t.request<{ items: { kind: string; id: string; code?: string | null; title: string; score?: number }[] }>("GET", `__root__/api/v1/search${qs({ q, limit: 10 })}`),
     /** One person by id (the platform's identity route): who a mention names, active or not. */
     person: (id: string) => t.request<T.PersonById>("GET", paths.personById(id)),
-    resolveEntity: (id: string) => t.request<{ outcome: string; entity?: { kind: string; id: string; code?: string | null; title: string } }>("GET", `__root__/api/v1/resolve${qs({ q: id })}`),
-    // notifications
-    notifications: (unread?: boolean) => get<T.NotificationList>(paths.notifications(unread)),
-    markRead: (ids: string[] | "all") => post<{ unread_count: number }>("/notifications/read", ids === "all" ? { all: true } : { ids }),
     // unfurl
     unfurl: (url: string) => get<T.LinkPreview | null>(paths.unfurl(url)),
-    signImages: (urls: string[]) => post<{ urls: Record<string, string | null> }>("/unfurl/sign", { urls }),
   };
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

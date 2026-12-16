@@ -318,6 +318,68 @@ describe("people and units by id (API.md §1, 2026-11-14)", () => {
   });
 });
 
+describe("ShareDialog: the shared principal picker", () => {
+  it("groups matches by kind with labelled groups, offers Everyone, and every option is named inside the listbox", async () => {
+    s.addSpace("ENG", "Engineering", "admin");
+    const p = s.addPage("ENG", "Roadmap");
+    openPage(p.id);
+    const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(box, { target: { value: "o" } });
+    const list = await screen.findByRole("listbox", { name: "Matches" });
+    expect(box.getAttribute("aria-controls")).toBe(list.id);
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    const groups = within(list).getAllByRole("group").map((g) => g.getAttribute("aria-label") ?? document.getElementById(g.getAttribute("aria-labelledby") ?? "")?.textContent);
+    expect(groups).toEqual(["Everyone", "People", "Departments", "Teams", "Roles"]);
+    const opts = within(list).getAllByRole("option");
+    expect(opts[0]!.textContent).toContain("Everyone in your organization");
+    for (const o of opts) {
+      expect(o.textContent?.trim()).toBeTruthy();
+      expect(o.closest('[role="listbox"]')).toBe(list);
+      expect(o.getAttribute("aria-selected")).toMatch(/^(true|false)$/);
+    }
+    expect(document.querySelectorAll('[role="option"]')).toHaveLength(opts.length);
+    expect(document.getElementById(box.getAttribute("aria-activedescendant") ?? "")).toBe(opts[0]);
+  });
+
+  it("picks a team with the keyboard, adds team:<id> at the chosen level, and focus comes back to the field", async () => {
+    s.addSpace("ENG", "Engineering", "admin");
+    const p = s.addPage("ENG", "Roadmap");
+    openPage(p.id);
+    const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(box, { target: { value: "o" } });
+    const opts = within(await screen.findByRole("listbox", { name: "Matches" })).getAllByRole("option");
+    const at = opts.findIndex((o) => o.textContent?.startsWith("Platform"));
+    expect(at).toBeGreaterThan(0);
+    for (let i = 0; i < at; i++) fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box.getAttribute("aria-activedescendant")).toBe(opts[at]!.id);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    expect(document.querySelector(".ui-person-chip")?.textContent).toContain("Platform");
+    fireEvent.change(select("Level for who you add"), { target: { value: "comment" } });
+    fireEvent.click(add);
+    expect((await findSelect("Access for Platform")).value).toBe("comment");
+    expect(share.writes.at(-1)!.body.grants).toContainEqual({ principal: "team:platform", level: "comment" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Add people, departments, teams or roles" })));
+    expect(add.disabled).toBe(true);
+  });
+
+  it("marks who already has access in the list and picks their level back up", async () => {
+    s.addSpace("ENG", "Engineering", "admin");
+    const p = s.addPage("ENG", "Roadmap");
+    share.restrict(p.id, [{ principal: ADA, level: "admin" }, { principal: "team:controls", level: "edit" }]);
+    openPage(p.id);
+    const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(box, { target: { value: "controls" } });
+    const opt = await screen.findByRole("option", { name: /^Controls/ });
+    expect(opt.textContent).toContain("Has access · Can edit");
+    fireEvent.click(opt);
+    expect(select("Level for who you add").value).toBe("edit");
+  });
+});
+
 describe("RequestAccess", () => {
   it("posts the level and the note, then says who will see it", async () => {
     s.addSpace("ENG", "Engineering", null);
