@@ -13,10 +13,12 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use omz_core::config::Access;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tracing::info;
 
 use crate::command::{Output, args, label, log_text, output, run, tail};
+use crate::rollout::{self, EndpointSlice, List, Pod, ReplicaSet, Rollout};
 use crate::spec::{Container, Probe, ServiceSpec, Target};
 use crate::{Applied, Backend, Endpoint, Health, ImageState, Policy, RuntimeError};
 
@@ -221,6 +223,65 @@ impl K3s {
         let text = self.run(&command, None).await?;
         serde_json::from_str(&text).map_err(|source| RuntimeError::Answer {
             command: label(&self.program, &command),
+            source,
+        })
+    }
+
+    /// Where the rollout of the Deployment `name` stands: done once its newest pod generation alone is ready
+    /// and its Service sends to that generation only, so a health check through the Service reaches a new pod.
+    /// When the endpoint slices cannot be read, only the pods are checked.
+    #[cfg_attr(test, mutants::skip)]
+    pub async fn rollout(&self, name: &str) -> Result<Rollout, RuntimeError> {
+        let command = self.command(
+            "get",
+            &["deployment", name, "--ignore-not-found", "-o", "json"],
+        );
+        let text = self.run(&command, None).await?;
+        let deployment: Option<rollout::Deployment> = if text.trim().is_empty() {
+            None
+        } else {
+            Some(self.parse(&command, &text)?)
+        };
+        let selector = format!("{NAME_LABEL}={name}");
+        let sets: List<ReplicaSet> = self.list("replicaset", &selector).await?;
+        let pods: List<Pod> = self.list("pod", &selector).await?;
+        let slice_selector = format!("kubernetes.io/service-name={name}");
+        let slices: Option<List<EndpointSlice>> = match self
+            .list("endpointslice", &slice_selector)
+            .await
+        {
+            Ok(slices) => Some(slices),
+            Err(error) => {
+                info!(service = name, error = %error.chain(), "cannot read the endpoint slices");
+                None
+            }
+        };
+        Ok(rollout::state(
+            deployment.as_ref(),
+            &sets.items,
+            &pods.items,
+            slices.as_ref().map(|slices| slices.items.as_slice()),
+        ))
+    }
+
+    #[cfg_attr(test, mutants::skip)]
+    async fn list<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        selector: &str,
+    ) -> Result<List<T>, RuntimeError> {
+        let command = self.command("get", &[kind, "-l", selector, "-o", "json"]);
+        let text = self.run(&command, None).await?;
+        self.parse(&command, &text)
+    }
+
+    fn parse<T: DeserializeOwned>(
+        &self,
+        command: &[String],
+        text: &str,
+    ) -> Result<T, RuntimeError> {
+        serde_json::from_str(text).map_err(|source| RuntimeError::Answer {
+            command: label(&self.program, command),
             source,
         })
     }
