@@ -1,6 +1,6 @@
 [package]
 name = "omz-meet"
-version = "0.1.1"
+version = "0.2.0"
 description = "Omegastar Zero Meetings module: video calls on the bundled Jitsi Meet"
 license = "Apache-2.0"
 publish = false
