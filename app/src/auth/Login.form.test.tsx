@@ -29,7 +29,7 @@ describe("signing in with a password", () => {
     await submit(field(host, "email"));
 
     expect(calls).toHaveLength(1);
-    expect(fieldError(field(host, "password"))).toBe("Invalid user credentials.");
+    expect(fieldError(field(host, "password"))).toBe("Invalid user credentials. Check the email and password.");
     expect(field(host, "email").value).toBe("ben@example.com");
     expect(field(host, "password").value).toBe("vane-Kq7-tulip");
     expect(storedDrafts()).toContain("ben@example.com");
