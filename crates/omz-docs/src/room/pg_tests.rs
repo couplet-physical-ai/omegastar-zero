@@ -960,3 +960,73 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
     live::stop(&state).await;
     kit.close().await;
 }
+
+#[tokio::test]
+async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
+    use crate::caller::{Caller, Origin};
+    use crate::content::{self, Format, Wrote};
+    let Some(kit) = Kit::create().await else {
+        return;
+    };
+    let server = Server::start(&kit).await;
+    let mut a = Client::new(server.connect(kit.page, &issue(user(BOB)), true).await);
+    a.sync().await;
+    let agent = Caller::resolve(&server.state, &user(ADA), Origin::Agent)
+        .await
+        .unwrap();
+    let doc = content::parse(
+        Format::Markdown,
+        serde_json::json!("# Plan\n\nserver words"),
+    )
+    .unwrap();
+    let wrote = content::write_doc(&server.state, &agent, kit.page, doc)
+        .await
+        .unwrap();
+    assert_eq!(
+        wrote,
+        Wrote {
+            content_rev: Some(1),
+            stored: true
+        }
+    );
+    assert_eq!(
+        content::stored_rev(&server.state, kit.page).await.unwrap(),
+        1
+    );
+    assert!(
+        content::stored_rev(&server.state, Uuid::now_v7())
+            .await
+            .is_err()
+    );
+    assert!(derived_text(&kit, kit.page).await.contains("server words"));
+    assert!(
+        a.pump(WAIT, |c| c.text().contains("server words")
+            && c.presence.iter().any(|p| p.contains("Agent")))
+            .await,
+        "text {:?} presence {:?}",
+        a.text(),
+        a.presence
+    );
+    let direct = Caller::resolve(&server.state, &user(BOB), Origin::Direct)
+        .await
+        .unwrap();
+    let again = content::parse(
+        Format::Markdown,
+        serde_json::json!("# Plan\n\nserver words\n\nbob adds"),
+    )
+    .unwrap();
+    let presence_before = a.presence.len();
+    let second = content::write_doc(&server.state, &direct, kit.page, again)
+        .await
+        .unwrap();
+    assert_eq!(second.content_rev, Some(2));
+    assert!(a.pump(WAIT, |c| c.text().contains("bob adds")).await);
+    assert!(
+        !a.presence[presence_before..]
+            .iter()
+            .any(|p| p.contains("Agent")),
+        "a direct writer does not show as an agent"
+    );
+    server.stop().await;
+    kit.close().await;
+}
