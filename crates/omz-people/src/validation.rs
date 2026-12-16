@@ -21,6 +21,13 @@ pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
     })
 }
 
+/// `raw` trimmed and lowercased, when it is an email address.
+pub(crate) fn normalize_email(raw: &str) -> Result<String> {
+    let email = raw.trim();
+    validate_email(email)?;
+    Ok(email.to_lowercase())
+}
+
 pub(crate) fn create_request(request: CreatePerson) -> Result<NewPerson> {
     validate_new_person(request.into())
 }

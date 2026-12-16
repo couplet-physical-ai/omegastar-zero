@@ -35,11 +35,15 @@ pub use auth::{Me, authenticator, forget_user, me, membership};
 pub use bootstrap::{
     GoogleSso, PUBLIC_URL_SETTING, bootstrap, configure_google, reconfigure, set_public_url,
 };
+pub use credentials::check_new_password;
+pub use flows::{LoginAnswer, public_origin, sign_in};
 pub use modules::{
     DEFAULT_ROLES, ModuleAccess, announce, register_module, unregister_module, withdraw,
 };
 pub use store::{KeyView, NewKey, create_api_key, create_session, revoke_keys};
-pub use token::{SESSION_COOKIE, session_cookie};
+pub use token::{
+    SESSION_COOKIE, hash as token_hash, invite_password, random_token, same_secret, session_cookie,
+};
 
 /// Migrations of this crate, versions 3000 to 3999.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");

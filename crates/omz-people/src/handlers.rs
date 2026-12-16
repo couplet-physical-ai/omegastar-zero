@@ -11,24 +11,25 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use omz_core::{Actor, AppState, Error, ListQuery, Result, audit};
 use omz_identity::kc::{Keycloak, UserPatch};
 use serde_json::{Value, json};
 use utoipa::OpenApi;
 use uuid::Uuid;
 
-use crate::groups;
 use crate::model::{
-    CreatePerson, DepartmentWrite, GroupMetadataUpdate, GroupPage, GroupSummary, ListParams,
-    OrgChart, OrgNode, Person, PersonPage, PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite,
-    UpdatePerson,
+    AcceptInvite, CreatePerson, CreatedPerson, DepartmentWrite, EmailWrite, GroupMetadataUpdate,
+    GroupPage, GroupSummary, InviteOptions, InviteState, InviteStatus, InviteToken, InviteView,
+    IssuedInvite, ListParams, OrgChart, OrgNode, Person, PersonEmail, PersonEmails, PersonPage,
+    PhotoMetadata, PhotoUploadForm, TeamMembers, TeamWrite, UpdatePerson,
 };
 use crate::org::build_org_chart;
 use crate::photo::{self, etag, initials_svg};
 use crate::service::{create_person, deactivate_person};
 use crate::store::{self, GroupTable, ListFilters};
 use crate::validation::{create_request, validate_group_name, validate_update};
+use crate::{emails, groups, invites};
 
 const PERSON_PATH: &str = "/api/v1/people";
 /// The identity user attribute `/api/me` reads to give the person a `photo_url`.
@@ -56,8 +57,23 @@ pub(crate) fn routes(state: AppState) -> Router {
             "/api/v1/people/teams/{team_id}/members/{person_id}",
             put(add_team_member).delete(remove_team_member),
         )
+        .route("/api/v1/people/invites/open", post(invite_open))
+        .route("/api/v1/people/invites/accept", post(invite_accept))
         .route("/api/v1/people/{id}", get(get_person).patch(update_person))
         .route("/api/v1/people/{id}/deactivate", post(deactivate))
+        .route(
+            "/api/v1/people/{id}/invite",
+            post(invite).delete(invite_revoke),
+        )
+        .route(
+            "/api/v1/people/{id}/emails",
+            get(emails_list).post(email_add),
+        )
+        .route("/api/v1/people/{id}/emails/{email}", delete(email_remove))
+        .route(
+            "/api/v1/people/{id}/emails/{email}/primary",
+            post(email_primary),
+        )
         .route(
             "/api/v1/people/{id}/photo",
             get(get_photo)
@@ -85,12 +101,14 @@ impl ListParams {
         delete_photo,
         direct_reports, org_chart, departments, create_department, update_department,
         delete_department, teams, create_team, update_team, delete_team, team_members,
-        add_team_member, remove_team_member
+        add_team_member, remove_team_member, invite, invite_revoke, invite_open, invite_accept,
+        emails_list, email_add, email_remove, email_primary
     ),
     components(schemas(
         CreatePerson, UpdatePerson, Person, PersonPage, OrgNode, DepartmentWrite,
         GroupMetadataUpdate, TeamWrite, GroupSummary, GroupPage, TeamMembers, OrgChart, PhotoMetadata,
-        PhotoUploadForm
+        PhotoUploadForm, CreatedPerson, InviteOptions, InviteState, InviteStatus, IssuedInvite,
+        InviteToken, InviteView, AcceptInvite, PersonEmail, PersonEmails, EmailWrite
     )),
     tags((name = "people", description = "People directory, teams, departments, and reporting lines"))
 )]
@@ -128,7 +146,7 @@ async fn list_people(
         member_ids: member_ids.as_deref(),
     };
     let mut page = store::list(state.db()?.pool(), &params.page_query(), filters).await?;
-    groups::sync_team_ids(&state, &mut page.items).await?;
+    complete(&state, &mut page.items).await?;
     Ok(Json(PersonPage {
         items: page.items,
         next_cursor: page.next_cursor,
@@ -161,15 +179,26 @@ async fn get_person(
     operation_id = "people.create",
     tag = "people",
     summary = "Create an identity account and directory profile",
+    description = "Without `password` the person is invited: the answer's `invite_link.url` is one link that signs \
+                   them in once and makes them choose a password. `invite` sets how long it works and whether \
+                   they may change the email.",
     request_body = CreatePerson,
-    responses((status = 201, description = "The created person", body = Person))
+    responses(
+        (status = 201, description = "The created person, with the invite link when invited", body = CreatedPerson),
+        (status = 409, description = "email_taken: the email is already a person's"),
+    )
 )]
 async fn create(
     State(state): State<AppState>,
     actor: Actor,
+    headers: HeaderMap,
     Json(request): Json<CreatePerson>,
-) -> Result<(StatusCode, Json<Person>)> {
+) -> Result<(StatusCode, Json<CreatedPerson>)> {
     actor.require("people:write")?;
+    let invite = invite_options(&request)?;
+    if let Some(options) = &invite {
+        invites::days(options)?;
+    }
     let new = create_request(request)?;
     let reference = create_person(&state, &new).await?;
     audit_write(
@@ -180,9 +209,33 @@ async fn create(
         &json!({"email": &reference.email}),
     )
     .await?;
+    let invite_link = match invite {
+        Some(options) => {
+            Some(invites::issue(&state, &actor, &headers, reference.id, &options).await?)
+        }
+        None => None,
+    };
     let mut person = store::find_person(state.db()?.pool(), reference.id).await?;
     sync_person_team_ids(&state, &mut person).await?;
-    Ok((StatusCode::CREATED, Json(person)))
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedPerson {
+            person,
+            invite_link,
+        }),
+    ))
+}
+
+/// The invite to make: people added without a password are invited.
+fn invite_options(request: &CreatePerson) -> Result<Option<InviteOptions>> {
+    match (&request.password, &request.invite) {
+        (Some(_), Some(_)) => Err(Error::BadRequest {
+            code: "password_or_invite",
+            message: "give a password or invite options, not both".to_owned(),
+        }),
+        (Some(_), None) => Ok(None),
+        (None, options) => Ok(Some(options.clone().unwrap_or_default())),
+    }
 }
 
 #[utoipa::path(
@@ -223,7 +276,15 @@ async fn update_person(
 }
 
 async fn sync_person_team_ids(state: &AppState, person: &mut Person) -> Result<()> {
-    groups::sync_team_ids(state, slice::from_mut(person)).await
+    complete(state, slice::from_mut(person)).await
+}
+
+/// Fills what a profile row lacks: teams from Keycloak, secondary emails and the waiting invite.
+async fn complete(state: &AppState, people: &mut [Person]) -> Result<()> {
+    groups::sync_team_ids(state, people).await?;
+    let pool = state.db()?.pool();
+    emails::fill(pool, people).await?;
+    invites::fill(pool, people).await
 }
 
 fn authorize_person_update(actor: &Actor, id: Uuid, update: &UpdatePerson) -> Result<()> {
@@ -234,7 +295,7 @@ fn authorize_person_update(actor: &Actor, id: Uuid, update: &UpdatePerson) -> Re
     }
 }
 
-fn authorize_person_photo(actor: &Actor, id: Uuid) -> Result<()> {
+fn authorize_self_or_write(actor: &Actor, id: Uuid) -> Result<()> {
     if actor.can("people:write") || actor.person() == Some(id) {
         Ok(())
     } else {
@@ -348,7 +409,7 @@ async fn upload_photo(
     Path(id): Path<Uuid>,
     mut multipart: Multipart,
 ) -> Result<Json<PhotoMetadata>> {
-    authorize_person_photo(&actor, id)?;
+    authorize_self_or_write(&actor, id)?;
     let (content_type, bytes) = read_photo(&mut multipart).await?;
     photo::validate_photo(&content_type, &bytes)?;
     let version = store_photo(&state, &actor, id, &bytes, &content_type).await?;
@@ -377,7 +438,7 @@ async fn delete_photo(
     actor: Actor,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    authorize_person_photo(&actor, id)?;
+    authorize_self_or_write(&actor, id)?;
     let mut tx = state.db()?.pool().begin().await?;
     let version = store::clear_photo(&mut tx, id).await?;
     audit::record(
@@ -473,7 +534,7 @@ async fn direct_reports(
     actor.require("people:read")?;
     store::find_person(state.db()?.pool(), id).await?;
     let mut people = store::reports(state.db()?.pool(), id).await?;
-    groups::sync_team_ids(&state, &mut people).await?;
+    complete(&state, &mut people).await?;
     Ok(Json(PersonPage {
         items: people,
         next_cursor: None,
@@ -491,7 +552,7 @@ async fn direct_reports(
 async fn org_chart(State(state): State<AppState>, actor: Actor) -> Result<Json<OrgChart>> {
     actor.require("people:read")?;
     let mut people = store::all(state.db()?.pool()).await?;
-    groups::sync_team_ids(&state, &mut people).await?;
+    complete(&state, &mut people).await?;
     Ok(Json(OrgChart {
         items: build_org_chart(people),
         next_cursor: None,
@@ -748,7 +809,7 @@ async fn team_members(
 ) -> Result<Json<TeamMembers>> {
     actor.require("people:read")?;
     let mut members = groups::team_members(&state, team_id).await?;
-    groups::sync_team_ids(&state, &mut members).await?;
+    complete(&state, &mut members).await?;
     Ok(Json(TeamMembers {
         team_id,
         items: members,
@@ -808,6 +869,213 @@ async fn remove_team_member(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A person id, or any of their emails.
+async fn resolve_person(state: &AppState, raw: &str) -> Result<Uuid> {
+    if let Ok(id) = raw.trim().parse::<Uuid>() {
+        return Ok(id);
+    }
+    let mut conn = state.db()?.pool().acquire().await?;
+    emails::owner(&mut conn, &raw.trim().to_lowercase())
+        .await?
+        .ok_or(Error::NotFound { what: "person" })
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/people/{id}/invite",
+    operation_id = "people.invite",
+    tag = "people",
+    summary = "Make a new invite link for a person who has not joined",
+    description = "Answers one link, `https://<server>/join/<token>`, that signs the person in once and makes them \
+                   choose their own password. Any earlier link of theirs stops working. The link is shown only here.",
+    params(("id" = String, Path, description = "Person id or one of their emails"), InviteOptions),
+    responses(
+        (status = 201, description = "The new link", body = IssuedInvite),
+        (status = 409, description = "already_joined or person_inactive"),
+    )
+)]
+async fn invite(
+    State(state): State<AppState>,
+    actor: Actor,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(options): Query<InviteOptions>,
+) -> Result<(StatusCode, Json<IssuedInvite>)> {
+    actor.require("people:write")?;
+    let id = resolve_person(&state, &id).await?;
+    let issued = invites::issue(&state, &actor, &headers, id, &options).await?;
+    Ok((StatusCode::CREATED, Json(issued)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/people/{id}/invite",
+    operation_id = "people.invite_revoke",
+    tag = "people",
+    summary = "Withdraw a person's waiting invite link",
+    params(("id" = String, Path, description = "Person id or one of their emails")),
+    responses((status = 204, description = "The link no longer works"), (status = 404, description = "No waiting link"))
+)]
+async fn invite_revoke(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    actor.require("people:write")?;
+    let id = resolve_person(&state, &id).await?;
+    invites::revoke(&state, &actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/people/invites/open",
+    operation_id = "people.invite_open",
+    tag = "people",
+    summary = "Read an invite link (no sign-in needed)",
+    description = "What the `/join/<token>` page shows: the person's name and email, whether they may change the \
+                   email, and the link's one-time password for `people.invite_accept`.",
+    request_body = InviteToken,
+    responses(
+        (status = 200, body = InviteView),
+        (status = 404, description = "No invite has this token"),
+        (status = 410, description = "invite_used, invite_expired or invite_revoked"),
+    )
+)]
+async fn invite_open(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<InviteToken>,
+) -> Result<Json<InviteView>> {
+    Ok(Json(invites::open(&state, &headers, &request.token).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/people/invites/accept",
+    operation_id = "people.invite_accept",
+    tag = "people",
+    summary = "Sign in with an invite link and choose a password (no sign-in needed)",
+    description = "Without `new_password` the answer is 403 `password_change_required`, as `auth.login` answers a \
+                   temporary password. With it the person's password is set, the link is used up and the answer is \
+                   a session, as `auth.login` gives.",
+    request_body = AcceptInvite,
+    responses(
+        (status = 200, description = "Signed in", body = omz_identity::LoginAnswer),
+        (status = 401, description = "The one-time password does not match the link"),
+        (status = 403, description = "password_change_required"),
+        (status = 409, description = "email_taken"),
+        (status = 410, description = "invite_used, invite_expired or invite_revoked"),
+    )
+)]
+async fn invite_accept(
+    State(state): State<AppState>,
+    Json(request): Json<AcceptInvite>,
+) -> Result<Response> {
+    invites::accept(&state, &request).await
+}
+
+async fn person_emails(state: &AppState, id: Uuid) -> Result<Json<PersonEmails>> {
+    let mut person = store::find_person(state.db()?.pool(), id).await?;
+    emails::fill(state.db()?.pool(), slice::from_mut(&mut person)).await?;
+    Ok(Json(PersonEmails::of(&person)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/people/{id}/emails",
+    operation_id = "people.emails",
+    tag = "people",
+    summary = "List a person's emails, the primary one first",
+    params(("id" = String, Path, description = "Person id or one of their emails")),
+    responses((status = 200, body = PersonEmails))
+)]
+async fn emails_list(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> Result<Json<PersonEmails>> {
+    actor.require("people:read")?;
+    let id = resolve_person(&state, &id).await?;
+    person_emails(&state, id).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/people/{id}/emails",
+    operation_id = "people.email_add",
+    tag = "people",
+    summary = "Add a secondary email that also signs in",
+    params(("id" = String, Path, description = "Person id or one of their emails")),
+    request_body = EmailWrite,
+    responses(
+        (status = 201, description = "The person's emails", body = PersonEmails),
+        (status = 409, description = "email_taken: the email is already a person's"),
+    )
+)]
+async fn email_add(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(request): Json<EmailWrite>,
+) -> Result<(StatusCode, Json<PersonEmails>)> {
+    let id = resolve_person(&state, &id).await?;
+    authorize_self_or_write(&actor, id)?;
+    emails::add(&state, &actor, id, &request.email).await?;
+    Ok((StatusCode::CREATED, person_emails(&state, id).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/people/{id}/emails/{email}",
+    operation_id = "people.email_remove",
+    tag = "people",
+    summary = "Remove a secondary email",
+    params(
+        ("id" = String, Path, description = "Person id or one of their emails"),
+        ("email" = String, Path, description = "The secondary email to remove"),
+    ),
+    responses(
+        (status = 200, description = "The person's emails", body = PersonEmails),
+        (status = 409, description = "primary_email: make another email primary first"),
+    )
+)]
+async fn email_remove(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, email)): Path<(String, String)>,
+) -> Result<Json<PersonEmails>> {
+    let id = resolve_person(&state, &id).await?;
+    authorize_self_or_write(&actor, id)?;
+    emails::remove(&state, &actor, id, &email).await?;
+    person_emails(&state, id).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/people/{id}/emails/{email}/primary",
+    operation_id = "people.email_primary",
+    tag = "people",
+    summary = "Make a secondary email the primary one",
+    description = "The primary email is the one notifications, the ERP and Sign use, and the account's username. \
+                   The old primary email stays as a secondary one.",
+    params(
+        ("id" = String, Path, description = "Person id or one of their emails"),
+        ("email" = String, Path, description = "One of the person's secondary emails"),
+    ),
+    responses((status = 200, description = "The person's emails", body = PersonEmails))
+)]
+async fn email_primary(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, email)): Path<(String, String)>,
+) -> Result<Json<PersonEmails>> {
+    let id = resolve_person(&state, &id).await?;
+    authorize_self_or_write(&actor, id)?;
+    emails::make_primary(&state, &actor, id, &email).await?;
+    person_emails(&state, id).await
 }
 
 async fn read_photo(multipart: &mut Multipart) -> Result<(String, Vec<u8>)> {

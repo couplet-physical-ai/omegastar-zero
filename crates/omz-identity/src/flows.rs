@@ -29,13 +29,13 @@ const NO_DOMAIN: &str = "no_domain";
 
 /// A new session: the token is also set as the `omz_session` cookie.
 #[derive(Debug, Serialize, ToSchema)]
-pub(crate) struct LoginAnswer {
+pub struct LoginAnswer {
     session: String,
     user: Me,
 }
 
 /// Starts a session for `user` and answers with it, as every sign-in does.
-pub(crate) async fn sign_in(state: &AppState, user: Uuid) -> Result<Response> {
+pub async fn sign_in(state: &AppState, user: Uuid) -> Result<Response> {
     let session = create_session(state, user).await?;
     forget_user(user);
     let info = user_info(state, user).await?;
@@ -120,6 +120,11 @@ pub(crate) async fn origin(state: &AppState, pool: &PgPool, headers: &HeaderMap)
             code: "no_public_url",
             message: "the server does not know its public URL".to_owned(),
         })
+}
+
+/// The URL people open the server at: its public URL, else `https://<host>` from this request.
+pub async fn public_origin(state: &AppState, headers: &HeaderMap) -> Result<String> {
+    origin(state, state.db()?.pool(), headers).await
 }
 
 fn request_origin(headers: &HeaderMap) -> Option<String> {

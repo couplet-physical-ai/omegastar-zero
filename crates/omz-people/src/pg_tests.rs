@@ -318,6 +318,7 @@ mod tests {
                 title: Some("Engineer"),
                 department_id: None,
                 manager_id,
+                joined: true,
             },
         )
         .await

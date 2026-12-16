@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::model::{Person, ProfileRow, UpdatePerson};
 
-const PROFILE_COLUMNS: &str = "id, email, name, title, department_id, manager_id, phone, location, timezone, pronouns, bio, status_text, status_emoji, start_date, provisioning_status, active, created_at, updated_at";
+const PROFILE_COLUMNS: &str = "id, email, name, title, department_id, manager_id, phone, location, timezone, pronouns, bio, status_text, status_emoji, start_date, provisioning_status, active, joined_at, created_at, updated_at";
 
 #[derive(Debug, Clone)]
 pub(crate) struct ListFilters<'a> {
@@ -53,7 +53,8 @@ pub(crate) async fn list(
     let sql = AssertSqlSafe(format!(
         "SELECT {PROFILE_COLUMNS} FROM omz.people \
          WHERE ($1::uuid IS NULL OR id > $1) \
-           AND ($2::text IS NULL OR name ILIKE $2 ESCAPE E'\\\\' OR email ILIKE $2 ESCAPE E'\\\\' OR title ILIKE $2 ESCAPE E'\\\\') \
+           AND ($2::text IS NULL OR name ILIKE $2 ESCAPE E'\\\\' OR email ILIKE $2 ESCAPE E'\\\\' OR title ILIKE $2 ESCAPE E'\\\\' \
+                OR EXISTS (SELECT 1 FROM omz.people_emails e WHERE e.person_id = omz.people.id AND e.email ILIKE $2 ESCAPE E'\\\\')) \
            AND ($3::uuid IS NULL OR department_id = $3) \
            AND ($4::uuid IS NULL OR manager_id = $4) \
            AND ($5::boolean IS NULL OR active = $5) \
@@ -92,12 +93,14 @@ pub(crate) struct ProfileInsert<'a> {
     pub title: Option<&'a str>,
     pub department_id: Option<Uuid>,
     pub manager_id: Option<Uuid>,
+    /// Added with a password, so already able to sign in; otherwise invited.
+    pub joined: bool,
 }
 
 pub(crate) async fn insert(conn: &mut PgConnection, profile: ProfileInsert<'_>) -> Result<()> {
     sqlx::query(
-        "INSERT INTO omz.people (id, email, name, title, department_id, manager_id) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO omz.people (id, email, name, title, department_id, manager_id, joined_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN now() END)",
     )
     .bind(profile.id)
     .bind(profile.email)
@@ -105,6 +108,7 @@ pub(crate) async fn insert(conn: &mut PgConnection, profile: ProfileInsert<'_>) 
     .bind(profile.title)
     .bind(profile.department_id)
     .bind(profile.manager_id)
+    .bind(profile.joined)
     .execute(&mut *conn)
     .await?;
     Ok(())

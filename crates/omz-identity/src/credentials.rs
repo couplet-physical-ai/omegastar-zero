@@ -132,7 +132,7 @@ pub(crate) fn label(raw: &str) -> Result<String> {
 }
 
 /// A new password must not be blank; Keycloak's password policy checks the rest.
-pub(crate) fn check_new_password(password: &str) -> Result<()> {
+pub fn check_new_password(password: &str) -> Result<()> {
     if password.trim().is_empty() {
         return Err(Error::BadRequest {
             code: "invalid_password",
@@ -258,7 +258,7 @@ impl Keycloak {
     }
 
     /// The id of the user whose email is exactly `email`, ignoring case.
-    pub(crate) async fn user_by_email(&self, email: &str) -> Result<Option<Uuid>> {
+    pub async fn user_by_email(&self, email: &str) -> Result<Option<Uuid>> {
         let mut url = self.url(&["users"])?;
         url.query_pairs_mut()
             .append_pair("email", email)

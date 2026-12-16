@@ -67,6 +67,7 @@ mod tests {
         Person {
             id,
             email: format!("{name}@example.org"),
+            secondary_emails: Vec::new(),
             name: name.to_owned(),
             title: None,
             department_id: None,
@@ -82,6 +83,8 @@ mod tests {
             start_date: None,
             provisioning_status: "ready".to_owned(),
             active: true,
+            joined_at: Some(Utc::now()),
+            invite: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
