@@ -218,6 +218,8 @@ Add, change or remove the domain at any time, from your computer with an admin p
 
    `check` says what is missing in plain words: no DNS record yet, a record that points somewhere else, port 443 closed. `set` runs the same check first and refuses until it passes; `--skip-checks` sets the domain anyway, for example on a private network with your own certificate. `--no-meetings` leaves Meetings off.
 
+In the app, **Settings → Server** does the same, and its Meetings switch turns Meetings on or off for the domain later. Without a domain the switch stays off.
+
 For a trial without a DNS name of your own, use `<your address with dashes>.sslip.io`, for example `203-0-113-7.sslip.io`: it resolves to that address and Let's Encrypt issues certificates for it. `check` suggests the name for your server.
 
 Apps and the CLI paired by address move to the domain on their own once its certificate is issued.

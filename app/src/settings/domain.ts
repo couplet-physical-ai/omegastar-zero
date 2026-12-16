@@ -1,4 +1,5 @@
 import type { Certificate, DomainCheck, DomainState, DomainStatus, ServiceHost } from "../api/server";
+import { MEETINGS } from "../api/server";
 import type { Tone } from "../ui/feedback";
 
 export interface Line {
@@ -27,6 +28,33 @@ export function domainStatusLine(state: Pick<DomainState, "domain" | "status" | 
 
 /** True while the server is still working on the domain and the page should look again. */
 export const settling = (status: DomainStatus): boolean => status === "checking" || status === "issuing";
+
+/** The Meetings switch: whether it is on, whether it can change now, and the sentence under it. */
+export interface MeetingsSwitch {
+  label: string;
+  on: boolean;
+  disabled: boolean;
+  detail: string;
+}
+
+/**
+ * Meetings as a switch, or null when this server has no Meetings.
+ * Without a domain the switch is off and disabled. Setting a domain turns Meetings on unless someone turned it off.
+ */
+export function meetingsSwitch(state: Pick<DomainState, "domain" | "services" | "apply">): MeetingsSwitch | null {
+  const meet = state.services.find((service) => service.id === MEETINGS);
+  if (!meet) return null;
+  if (!state.domain) {
+    return { label: meet.label, on: false, disabled: true, detail: `${meet.label} needs a domain. It turns on when you add one.` };
+  }
+  const where = `meet.${state.domain}`;
+  return {
+    label: meet.label,
+    on: meet.enabled,
+    disabled: state.apply.status === "running",
+    detail: meet.enabled ? `Video meetings at ${where}.` : `Off. Turn it on for video meetings at ${where}.`,
+  };
+}
 
 /** Each preflight result as a line: DNS, port 443, every extra host name, then the verdict. */
 export function preflightLines(check: DomainCheck): Line[] {

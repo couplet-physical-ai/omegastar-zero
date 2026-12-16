@@ -143,6 +143,8 @@ describe("reading the domain answers", () => {
       error: null,
       google: { enabled: false, redirect_uri: null },
       hostnames: [],
+      services: [],
+      apply: { status: "idle", detail: "" },
     });
   });
 
@@ -155,8 +157,16 @@ describe("reading the domain answers", () => {
       error: null,
       google: { enabled: true, redirect_uri: "https://work.example.com/kc/realms/omz/broker/google/endpoint" },
       hostnames: [{ service: "chat", prefix: "chat", url: "https://chat.work.example.com", status: "active" }],
+      apply: { status: "running", detail: "turning on Meetings" },
+      services: [{ id: "meet", label: "Meetings", enabled: true }, { label: "No id" }, { id: "x", enabled: "yes" }],
     });
     expect(state.certificate?.source).toBe("acme");
+    expect(state.apply).toEqual({ status: "running", detail: "turning on Meetings" });
+    expect(state.services).toEqual([
+      { id: "meet", label: "Meetings", enabled: true },
+      { id: "x", label: "x", enabled: false },
+    ]);
+    expect(asDomainState({ apply: { status: "later" } }).apply.status).toBe("idle");
     expect(state.hostnames[0]).toEqual({ service: "chat", prefix: "chat", url: "https://chat.work.example.com", port: null, status: "active" });
   });
 

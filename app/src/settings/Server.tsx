@@ -2,10 +2,10 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { loadProviders } from "../api/auth";
 import { api } from "../api/client";
-import { type DomainState, loadDomain } from "../api/server";
+import { type DomainState, loadDomain, setMeetings } from "../api/server";
 import { errorText } from "../setup/screens";
 import { useLoad } from "../shell/useLoad";
-import { Button, CopyField, EmptyState, GroupHeader, Icon, List, ListItem, Spinner, StatusDot } from "../ui";
+import { Button, CopyField, EmptyState, GroupHeader, Icon, List, ListItem, Spinner, StatusDot, Switch } from "../ui";
 import {
   certificateLine,
   daysLeft,
@@ -13,6 +13,7 @@ import {
   expiryTone,
   googleRedirect,
   hostLine,
+  meetingsSwitch,
   settling,
 } from "./domain";
 import { DomainDialog, RemoveDomainDialog } from "./DomainDialogs";
@@ -231,6 +232,55 @@ function GoogleGroup({ state, onOpen }: { state: DomainState; onOpen: (open: Ope
   );
 }
 
+/** Meetings: on with the domain by default, off and disabled without one. */
+function MeetingsGroup({ state, onChanged }: { state: DomainState; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const meetings = meetingsSwitch(state);
+  if (!meetings) return null;
+  const toggle = async (on: boolean) => {
+    if (!state.domain) return;
+    setBusy(true);
+    setError("");
+    try {
+      await setMeetings(state.domain, on);
+      onChanged();
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const moving = state.apply.status === "running";
+  return (
+    <section className="settings__group" aria-labelledby="server-meetings-title">
+      <GroupHeader label={<span id="server-meetings-title">Services on the domain</span>} />
+      <List label="Services on the domain">
+        <ListItem
+          leading={
+            <span className="settings__module-icon" aria-hidden="true">
+              <Icon name="globe" size={15} />
+            </span>
+          }
+          title={meetings.label}
+          meta={moving ? state.apply.detail || "Applying the change…" : meetings.detail}
+          trailing={
+            <span className="settings__toggle">
+              {moving || busy ? <Spinner size={12} label="Applying" /> : <StatusDot tone={meetings.on ? "ok" : "neutral"} label={meetings.on ? "On" : "Off"} />}
+              <Switch checked={meetings.on} label={meetings.label} disabled={meetings.disabled || busy} onChange={(on) => void toggle(on)} />
+            </span>
+          }
+        />
+      </List>
+      {error ? (
+        <p className="settings__group-empty" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function HostsGroup({ state }: { state: DomainState }) {
   if (!state.hostnames.length) return null;
   return (
@@ -276,12 +326,13 @@ export function Server() {
   const domain = useLoad(loadDomain, "server-domain");
   const [open, setOpen] = useState<Open>(null);
   const status = domain.data?.status;
+  const moving = domain.data?.apply.status === "running";
   const reload = domain.reload;
   useEffect(() => {
-    if (!status || !settling(status)) return undefined;
+    if (!moving && (!status || !settling(status))) return undefined;
     const timer = setInterval(reload, SETTLE_MS);
     return () => clearInterval(timer);
-  }, [status, reload]);
+  }, [status, moving, reload]);
   if (domain.loading && !domain.data) return <Spinner />;
   if (domain.error && !domain.data) {
     if (domain.error.status === 404 || domain.error.status === 405) return <OlderServer />;
@@ -300,6 +351,7 @@ export function Server() {
       <DomainGroup state={state} onOpen={setOpen} />
       <CertificateGroup state={state} onOpen={setOpen} />
       <GoogleGroup state={state} onOpen={setOpen} />
+      <MeetingsGroup state={state} onChanged={reload} />
       <HostsGroup state={state} />
       <StatusFacts />
       {open === "domain" ? <DomainDialog state={state} onClose={close} onSaved={done} /> : null}

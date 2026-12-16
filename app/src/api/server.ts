@@ -19,6 +19,18 @@ export interface ServiceHost {
   status: string;
 }
 
+/** A core service that needs the domain, such as Meetings (`meet`). */
+export interface DomainService {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+export type ApplyStatus = "idle" | "running" | "done" | "failed";
+
+/** The id of Meetings among the domain services. */
+export const MEETINGS = "meet";
+
 /** `GET /api/v1/server/domain` (admin). */
 export interface DomainState {
   domain: string | null;
@@ -28,6 +40,9 @@ export interface DomainState {
   error: { code: string; message: string } | null;
   google: { enabled: boolean; redirect_uri: string | null };
   hostnames: ServiceHost[];
+  services: DomainService[];
+  /** The background job that moves the services after a change. */
+  apply: { status: ApplyStatus; detail: string };
 }
 
 /** One extra name the preflight looked at, such as `chat.<domain>`. */
@@ -57,6 +72,13 @@ const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter
 
 const STATUSES: readonly DomainStatus[] = ["none", "checking", "issuing", "active", "error"];
 const SOURCES: readonly CertificateSource[] = ["self_signed", "acme", "custom"];
+const APPLY: readonly ApplyStatus[] = ["idle", "running", "done", "failed"];
+
+function asService(value: unknown): DomainService[] {
+  const raw = record(value);
+  const id = text(raw.id);
+  return id ? [{ id, label: text(raw.label) ?? id, enabled: raw.enabled === true }] : [];
+}
 
 function asCertificate(value: unknown): Certificate | null {
   if (!value || typeof value !== "object") return null;
@@ -87,6 +109,7 @@ export function asDomainState(data: unknown): DomainState {
   const status = STATUSES.find((entry) => entry === raw.status) ?? (domain ? "checking" : "none");
   const error = raw.error && typeof raw.error === "object" ? record(raw.error) : null;
   const google = record(raw.google);
+  const apply = record(raw.apply);
   return {
     domain,
     status,
@@ -95,6 +118,8 @@ export function asDomainState(data: unknown): DomainState {
     error: error ? { code: text(error.code) ?? "error", message: text(error.message) ?? "Something went wrong." } : null,
     google: { enabled: google.enabled === true, redirect_uri: text(google.redirect_uri) },
     hostnames: Array.isArray(raw.hostnames) ? raw.hostnames.flatMap(asHost) : [],
+    services: Array.isArray(raw.services) ? raw.services.flatMap(asService) : [],
+    apply: { status: APPLY.find((entry) => entry === apply.status) ?? "idle", detail: text(apply.detail) ?? "" },
   };
 }
 
@@ -127,6 +152,12 @@ export const checkDomain = (domain: string): Promise<DomainCheck> => api.post<un
 export const setDomain = (domain: string, skipChecks = false): Promise<DomainState> =>
   api.put<unknown>(DOMAIN, skipChecks ? { domain, skip_checks: true } : { domain }).then(asDomainState);
 export const removeDomain = (): Promise<unknown> => api.del(DOMAIN);
+/**
+ * Turns Meetings on or off for the current domain, with `meetings` in `server.domain.set`.
+ * Turning it off skips the preflight, which only matters for what turns on.
+ */
+export const setMeetings = (domain: string, on: boolean): Promise<DomainState> =>
+  api.put<unknown>(DOMAIN, on ? { domain, meetings: true } : { domain, meetings: false, skip_checks: true }).then(asDomainState);
 
 export const setCertificate = (certPem: string, keyPem: string): Promise<unknown> =>
   api.put("/api/v1/server/certificate", { cert_pem: certPem, key_pem: keyPem });
