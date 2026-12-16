@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::header::HOST;
 use omz_core::actor::ADMIN;
 use omz_core::module::{self, Module};
 use omz_core::{Actor, AppState, Error, Mode, Page, Result};
@@ -53,25 +54,46 @@ impl Services {
 
 /// Whether the service answers 2xx at `path` under its configured URL; a service without a URL
 /// counts as up.
-async fn probe(state: &AppState, base: Option<&str>, path: &str) -> ServiceStatus {
-    let Some(base) = base else {
+async fn probe(state: &AppState, url: Option<String>, host: Option<&str>) -> ServiceStatus {
+    let Some(url) = url else {
         return ServiceStatus::Up;
     };
-    let url = format!("{}{path}", base.trim_end_matches('/'));
-    let answer = state.http().get(url).timeout(PROBE_TIMEOUT).send().await;
-    if answer.is_ok_and(|response| response.status().is_success()) {
+    let mut request = state.http().get(url).timeout(PROBE_TIMEOUT);
+    if let Some(host) = host {
+        request = request.header(HOST, host);
+    }
+    if request
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
+    {
         ServiceStatus::Up
     } else {
         ServiceStatus::Starting
     }
 }
 
+fn under(base: Option<&str>, path: &str) -> Option<String> {
+    base.map(|base| format!("{}{path}", base.trim_end_matches('/')))
+}
+
+/// Keycloak on its health URL, the others under their configured URLs. Zulip answers 400 to a host it does not
+/// know, such as a K3s Service's cluster IP, so its probe says `localhost`.
 async fn services(state: &AppState) -> Services {
     let config = state.config();
+    let keycloak = config
+        .keycloak
+        .url
+        .as_ref()
+        .map(|_| config.keycloak_health_url());
     let (keycloak, vaultwarden, zulip) = tokio::join!(
-        probe(state, config.keycloak.url.as_deref(), "/realms/master"),
-        probe(state, config.vault.url.as_deref(), "/alive"),
-        probe(state, config.zulip.url.as_deref(), "/health"),
+        probe(state, keycloak, None),
+        probe(state, under(config.vault.url.as_deref(), "/alive"), None),
+        probe(
+            state,
+            under(config.zulip.url.as_deref(), "/health"),
+            Some("localhost")
+        ),
     );
     Services {
         keycloak,

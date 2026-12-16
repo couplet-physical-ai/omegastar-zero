@@ -9,6 +9,7 @@ use omz_runtime::{
     Applied, Backend, Container, HostAlias, Mount, Policy, Port, Probe, Runtime, ServiceSpec,
     Target, Volume, ZULIP, images,
 };
+use reqwest::header::HOST;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -435,6 +436,15 @@ impl Bundled {
             Self::Zulip => format!("{}/health", base(config.zulip.url.as_deref(), ZULIP_URL)),
         }
     }
+
+    /// The `Host` its health check sends. Zulip answers 400 to a host it does not know, such as a K3s
+    /// Service's cluster IP, and always knows `localhost`.
+    pub(crate) fn health_host(self) -> Option<&'static str> {
+        match self {
+            Self::Zulip => Some("localhost"),
+            Self::Keycloak | Self::Vaultwarden => None,
+        }
+    }
 }
 
 /// Fails unless this process may manage the services: podman needs root, K3s its credentials file.
@@ -483,7 +493,11 @@ pub(crate) async fn wait_healthy(
     let url = service.health_url(config);
     let started = Instant::now();
     loop {
-        let answer = http.get(&url).timeout(Duration::from_secs(5)).send().await;
+        let mut request = http.get(&url).timeout(Duration::from_secs(5));
+        if let Some(host) = service.health_host() {
+            request = request.header(HOST, host);
+        }
+        let answer = request.send().await;
         if answer.is_ok_and(|response| response.status().is_success()) {
             info!(
                 service = service.name(),
@@ -792,6 +806,13 @@ mod tests {
             Bundled::Keycloak.health_url(&config),
             "http://10.43.0.6:9180/kc/health/ready"
         );
+    }
+
+    #[test]
+    fn only_zulip_needs_a_host_it_knows_for_its_health_check() {
+        assert_eq!(Bundled::Zulip.health_host(), Some("localhost"));
+        assert_eq!(Bundled::Keycloak.health_host(), None);
+        assert_eq!(Bundled::Vaultwarden.health_host(), None);
     }
 
     #[test]
