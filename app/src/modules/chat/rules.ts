@@ -1,0 +1,81 @@
+// The Chat forms' field rules. omz-chat adds no checks of its own: `crates/omz-chat/src/routes.rs` (`proxy_api`,
+// `chat_send`, `permission_for`) hands every write to the chat server (Zulip), whose limits these mirror:
+// `Stream.MAX_NAME_LENGTH`, `Stream.MAX_DESCRIPTION_LENGTH`, `MAX_TOPIC_NAME_LENGTH`, `settings.MAX_MESSAGE_LENGTH` and
+// `UserStatus.MAX_STATUS_TEXT_LENGTH`. Edit profile also saves to People, whose checks are `validate_update` in
+// `crates/omz-people/src/validation.rs`. `rules.test.ts` reads the Rust files.
+import type { FormRules } from "../../ui";
+import { MAX_NAME, MAX_TITLE } from "../people/rules";
+
+export const MAX_CHANNEL_NAME = 60;
+export const MAX_CHANNEL_DESCRIPTION = 1024;
+export const MAX_TOPIC = 60;
+export const MAX_MESSAGE = 10_000;
+export const MAX_STATUS_TEXT = 60;
+export const MAX_PRONOUNS = 60;
+export const MAX_TIMEZONE = 100;
+
+/** What the proxy asks of anyone who writes to chat, creating a channel included (`permission_for`). */
+export const CHAT_WRITE = "chat:write";
+
+export interface ChannelValues {
+  name: string;
+  description: string;
+  isPrivate: boolean;
+}
+
+export const channelRules: FormRules<ChannelValues> = {
+  name: { required: true, maxLength: MAX_CHANNEL_NAME },
+  description: { maxLength: MAX_CHANNEL_DESCRIPTION },
+};
+
+/** The chat server names `subscriptions` and `invite_only`, the parameters the form sends. */
+export const channelServerFields = { subscriptions: "name", invite_only: "isPrivate" } as const;
+
+export interface ComposeValues {
+  content: string;
+  topic: string;
+}
+
+export const composeRules: FormRules<ComposeValues> = {
+  content: { label: "Message", required: true, maxLength: MAX_MESSAGE },
+  topic: { label: "Topic", maxLength: MAX_TOPIC },
+};
+
+export const editRules: FormRules<{ content: string }> = {
+  content: { label: "Message", maxLength: MAX_MESSAGE },
+};
+
+export interface NewDmValues {
+  people: number[];
+}
+
+export const newDmRules: FormRules<NewDmValues> = {
+  people: { label: "People", required: true },
+};
+
+export interface ProfileValues {
+  name: string;
+  title: string;
+  pronouns: string;
+  timezone: string;
+  statusText: string;
+  statusEmoji: string;
+}
+
+export const profileRules: FormRules<ProfileValues> = {
+  name: { label: "Full name", required: true, maxLength: MAX_NAME },
+  title: { maxLength: MAX_TITLE },
+  pronouns: { maxLength: MAX_PRONOUNS },
+  timezone: { label: "Time zone", maxLength: MAX_TIMEZONE },
+  statusText: { label: "Status", maxLength: MAX_STATUS_TEXT },
+};
+
+export const profileServerFields = { status_text: "statusText", status_emoji: "statusEmoji" } as const;
+export const profileServerCodes = {
+  invalid_name: "name",
+  invalid_title: "title",
+  invalid_pronouns: "pronouns",
+  invalid_timezone: "timezone",
+  invalid_status_text: "statusText",
+  invalid_status_emoji: "statusEmoji",
+} as const;
