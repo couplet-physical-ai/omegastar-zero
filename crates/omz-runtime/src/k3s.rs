@@ -225,6 +225,11 @@ impl K3s {
         })
     }
 
+    /// The namespace's own manifest.
+    pub fn namespace_manifest(&self) -> Value {
+        namespace(&self.namespace)
+    }
+
     /// Every manifest of `spec`: its Secret, claims, Service and Deployment.
     pub fn manifests(&self, spec: &ServiceSpec, fingerprint: &str) -> Vec<Value> {
         let mut items: Vec<Value> = secret(spec, &self.namespace).into_iter().collect();
@@ -884,6 +889,9 @@ mod tests {
         );
         let items = backend(Access::ClusterIp).manifests(&chat(), "fp");
         assert_eq!(items[1]["spec"]["storageClassName"], "local-path");
+        let own = backend(Access::ClusterIp).namespace_manifest();
+        assert_eq!(own["kind"], "Namespace");
+        assert_eq!(own["metadata"]["name"], "team");
     }
 
     #[test]

@@ -171,6 +171,11 @@ pub(crate) fn begin(action: String) -> bool {
     true
 }
 
+/// Says why the running rollout is still running, as before it tries again.
+pub(crate) fn note(detail: String) {
+    lock().detail = detail;
+}
+
 /// Records how the running rollout ended.
 pub(crate) fn finish(outcome: &Outcome) {
     let mut rollout = lock();
@@ -403,7 +408,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        HealthView, RolloutStatus, begin, bundled, container_of, finish, kind_name, rollout,
+        HealthView, RolloutStatus, begin, bundled, container_of, finish, kind_name, note, rollout,
         router, service_view,
     };
     use crate::SetupError;
@@ -492,6 +497,9 @@ mod tests {
         assert_eq!(rollout().detail, "every service is healthy");
         assert!(begin("restart zulip".into()));
         assert_eq!(rollout().detail, "");
+        note("attempt 1 failed".into());
+        assert_eq!(rollout().detail, "attempt 1 failed");
+        assert_eq!(rollout().status, RolloutStatus::Running);
         finish(&Err(SetupError::NotRoot));
         let failed = rollout();
         assert_eq!(failed.status, RolloutStatus::Failed);

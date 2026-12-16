@@ -18,19 +18,31 @@ use crate::{SetupError, peers, runtime_api};
 const ATTEMPTS: u32 = 10;
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
-/// Runs in the background; a failure is logged and tried again a few times, then on the next start.
+/// Runs in the background; a failure is logged and tried again a few times, then on the next start. The
+/// attempts show as one rollout, `start`, in `server.runtime.show`.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(setup: Setup) {
-    for attempt in 1..=ATTEMPTS {
-        match bring_up(&setup).await {
-            Ok(()) => return,
-            Err(error) => {
-                warn!(attempt, error = %error.chain(), "cannot bring the services up to date");
-            }
+    let recording =
+        may_manage(setup.app().config()).is_ok() && runtime_api::begin("start".to_owned());
+    let mut attempt = 1;
+    let outcome = loop {
+        let outcome = bring_up(&setup).await;
+        let Err(error) = &outcome else { break outcome };
+        warn!(attempt, error = %error.chain(), "cannot bring the services up to date");
+        if attempt == ATTEMPTS {
+            break outcome;
         }
-        if attempt < ATTEMPTS {
-            sleep(RETRY_AFTER).await;
+        if recording {
+            runtime_api::note(format!(
+                "attempt {attempt} failed, trying again: {}",
+                error.chain()
+            ));
         }
+        attempt += 1;
+        sleep(RETRY_AFTER).await;
+    };
+    if recording {
+        runtime_api::finish(&outcome);
     }
 }
 
@@ -38,10 +50,7 @@ pub(crate) async fn run(setup: Setup) {
 async fn bring_up(setup: &Setup) -> Result<(), SetupError> {
     let config = setup.app().config();
     if may_manage(config).is_ok() {
-        runtime_api::begin("start".to_owned());
-        let outcome = reconcile(setup).await;
-        runtime_api::finish(&outcome);
-        outcome?;
+        reconcile(setup).await?;
     } else {
         wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
     }

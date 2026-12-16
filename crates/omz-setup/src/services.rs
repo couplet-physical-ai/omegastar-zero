@@ -522,9 +522,16 @@ pub(crate) async fn wait_healthy(
 
 #[cfg(test)]
 mod tests {
+    use std::env::var_os;
+    use std::fs;
+    use std::path::Path;
+
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use omz_core::Config;
-    use omz_core::config::{RuntimeKind, Secret};
-    use omz_runtime::{Probe, ServiceSpec};
+    use omz_core::config::{Access, K3S_CONFIG, RuntimeKind, Secret};
+    use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
+    use serde_json::Value;
 
     use super::{
         Bundled, Placement, Public, ServiceEnv, chat, keycloak, may_manage, shapes, vaultwarden,
@@ -552,6 +559,105 @@ mod tests {
                 ("SECRETS_zulip_org_key", "orgkey".to_owned()),
             ],
         }
+    }
+
+    const MANIFEST_HEADER: &str = "\
+# What the server applies on K3s, in the namespace omz, rendered from the service specs.
+# The server applies these itself with `k3s kubectl apply --server-side`; see docs/k3s.md.
+# Values in angle brackets stand for the secrets setup makes, which the server sends base64-encoded
+# under `data`; 192.0.2.10 stands for the daemon's address.
+# After changing a spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-setup manifests_in_deploy
+";
+
+    fn placeholder_env() -> ServiceEnv {
+        let secret = |name: &str| format!("<{name}>");
+        ServiceEnv {
+            dsn: Dsn::parse("postgres://omz:%3Cdatabase-password%3E@db.example.com:5432/omz")
+                .unwrap(),
+            secrets: Secrets {
+                zulip_key: secret("zulip-secret-key"),
+                rabbitmq_password: secret("rabbitmq-password"),
+                redis_password: secret("redis-password"),
+                memcached_password: secret("memcached-password"),
+            },
+            keycloak_admin: Secret::new(secret("keycloak-admin-password")),
+            vault_token: Secret::new(secret("vaultwarden-admin-token")),
+            public: Public::new(None, "203.0.113.7".parse().unwrap(), 7443),
+            push: vec![
+                (
+                    "SETTING_ZULIP_SERVICES_URL",
+                    "http://host.containers.internal:7445".to_owned(),
+                ),
+                ("no_proxy", "host.containers.internal:7445".to_owned()),
+                ("NO_PROXY", "host.containers.internal:7445".to_owned()),
+                (
+                    "SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS",
+                    "True".to_owned(),
+                ),
+                (
+                    "SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS",
+                    "False".to_owned(),
+                ),
+                ("SECRETS_zulip_org_id", secret("bouncer-org-id")),
+                ("SECRETS_zulip_org_key", secret("bouncer-org-key")),
+            ],
+        }
+    }
+
+    /// Secrets as `stringData`, so the placeholders read as themselves.
+    fn readable(mut item: Value) -> Value {
+        if let Some(Value::Object(data)) = item.as_object_mut().and_then(|map| map.remove("data")) {
+            let plain: serde_json::Map<String, Value> = data
+                .into_iter()
+                .map(|(key, value)| {
+                    let bytes = STANDARD.decode(value.as_str().unwrap()).unwrap();
+                    (key, Value::String(String::from_utf8(bytes).unwrap()))
+                })
+                .collect();
+            item["stringData"] = Value::Object(plain);
+        }
+        item
+    }
+
+    fn rendered_manifests() -> String {
+        let config = k3s(Some("192.0.2.10"));
+        let cluster = K3s::new(K3sSettings {
+            program: "k3s".into(),
+            config: K3S_CONFIG.into(),
+            namespace: "omz".into(),
+            access: Access::ClusterIp,
+            node_address: [127, 0, 0, 1].into(),
+            storage_class: None,
+        });
+        let env = placeholder_env();
+        let mut items = vec![cluster.namespace_manifest()];
+        for service in Bundled::ALL {
+            let spec = service.spec(&env, &config);
+            items.extend(cluster.manifests(&spec, &spec.fingerprint()));
+        }
+        let mut text = MANIFEST_HEADER.to_owned();
+        for item in items {
+            text.push_str("---\n");
+            text.push_str(&serde_json::to_string_pretty(&readable(item)).unwrap());
+            text.push('\n');
+        }
+        text
+    }
+
+    /// `deploy/k3s/omzero.yaml` is what the server applies; JSON documents are YAML too.
+    #[test]
+    fn the_manifests_in_deploy_are_what_the_server_applies() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/k3s/omzero.yaml");
+        let rendered = rendered_manifests();
+        if var_os("OMZ_WRITE_MANIFESTS").is_some() {
+            fs::write(&path, &rendered).unwrap();
+        }
+        let checked_in = fs::read_to_string(&path).unwrap();
+        assert!(
+            checked_in == rendered,
+            "{} is out of date: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-setup manifests_in_deploy",
+            path.display()
+        );
     }
 
     fn k3s(daemon: Option<&str>) -> Config {

@@ -54,7 +54,7 @@ Only a few things live on the VM's disk:
 | Path | Holds |
 |------|-------|
 | `/etc/omegastar-zero/server.toml` | Listen address, database URL, domain, and the admin credentials of the bundled services. Mode 0600. |
-| `/etc/omegastar-zero/env` | `OMZ_PUBLIC_IP`, when the installer was given one. |
+| `/etc/omegastar-zero/env` | `OMZ_PUBLIC_IP`, when the installer was given one, and on K3s `OMZ_RUNTIME`, `OMZ_K3S_CONFIG` and `OMZ_NAMESPACE`. |
 | `/var/lib/omegastar-zero/tls/` | The self-signed certificate and key. |
 | `/var/lib/omegastar-zero/acme/` | The Let's Encrypt account and certificates. |
 | `/var/lib/omegastar-zero/secrets.json` | Passwords of the local cache containers and Zulip's secret key. |
@@ -62,18 +62,28 @@ Only a few things live on the VM's disk:
 | `/var/lib/omegastar-zero/pairing.txt` | The pairing code, while setup runs. |
 | podman volume `omz-zulip-data` | Chat uploads. |
 | podman volume `omz-vault-data` | Vaultwarden's local files. |
+| K3s volume claims `omz-zulip-data`, `omz-vault-data` | The same, on K3s, in the server's namespace. |
 
-A backup is a dump of the database plus `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volumes.
+A backup is a dump of the database plus `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volumes or volume claims.
 
 ## Bundled services
 
-Setup runs three services under rootful podman, each bound to `127.0.0.1` and started with `--restart always`; `podman-restart.service` brings them back after a reboot.
+Setup runs three services, on rootful podman by default or on [K3s](k3s.md) with `[runtime] kind = "k3s"`:
 
-| Container | Image | Listens |
-|-----------|-------|---------|
-| `omz-keycloak` | `quay.io/keycloak/keycloak` 26.x | `127.0.0.1:8180` under `/kc` |
-| `omz-vaultwarden` | `docker.io/vaultwarden/server` | `127.0.0.1:8280` under `/vault` |
-| `omz-zulip` in pod `omz-chat`, with `omz-zulip-redis`, `omz-zulip-memcached` and `omz-zulip-rabbitmq` | `docker.io/zulip/docker-zulip` 11.x | `127.0.0.1:8380` |
+| Service | Image | Podman | K3s |
+|---------|-------|--------|-----|
+| Keycloak | `quay.io/keycloak/keycloak` 26.x | container `omz-keycloak`, `127.0.0.1:8180` under `/kc`, health on `9180` | Deployment and Service `omz-keycloak` |
+| Vaultwarden | `docker.io/vaultwarden/server` | container `omz-vaultwarden`, `127.0.0.1:8280` under `/vault` | Deployment and Service `omz-vaultwarden` |
+| Zulip, with Redis, Memcached and RabbitMQ | `docker.io/zulip/docker-zulip` 11.x | pod `omz-chat`, `127.0.0.1:8380` | Deployment and Service `omz-chat`, one pod |
+
+Each service is described once, as a spec in `omz-setup`'s `services.rs`: images, arguments, plain and secret environment, volumes, ports, readiness probe, memory limit, host aliases, and the containers that share a pod and its hostname. The `omz-runtime` crate carries a spec out on either runtime through one interface: ensure (create, or replace when the spec's fingerprint changed), stop, remove, exec, logs, health and image pulls. Chat setup, upgrades and the `server.runtime.*` operations use it, so they do not know which runtime runs.
+
+- **Podman.** Containers with `--restart always` and ports published on `127.0.0.1`; `podman-restart.service` brings them back after a reboot, and the daemon starts any that stopped. Secrets go in a 0600 environment file that exists only while the container is created. The fingerprint is the label `omzero.spec`.
+- **K3s.** One Deployment per service (one replica, strategy `Recreate`, service links off), a Service, a Secret with the secret environment and volume claims on `local-path`, all in the server's namespace and applied with `k3s kubectl` server-side apply. The fingerprint is the annotation `omzero.io/spec`. The daemon finds the Services' cluster IPs, or restricted node ports, once and keeps them as the configured service URLs.
+
+The images are pinned in `omz-runtime`'s `images.rs`. When the daemon starts, and whenever the config changes, it rebuilds the specs, pulls any new image first, replaces the services whose fingerprint changed and waits until every one is healthy; data stays in the database and the volumes. `server.runtime.show` reports the last of these rollouts.
+
+Health checks use the configured URLs: `[keycloak] url`, `[vault] url` and `[zulip] url`, and `[runtime] keycloak_health_url` for Keycloak's management port. Zulip reaches the push bouncer at `host.containers.internal:7445`, which is the podman bridge gateway on podman and the daemon's node address on K3s; `[bouncer] listen` and `[bouncer] url` override both.
 
 The daemon is their only door to the outside:
 

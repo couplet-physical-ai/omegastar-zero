@@ -298,7 +298,7 @@ restart() {
   wait_ready
   for _ in $(seq 1 180); do
     api "$(session)" GET /api/v1/server/runtime |
-      jq -e '[.services[] | select(.health != "ready")] | length == 0' >/dev/null && break
+      jq -e '.rollout.status == "done" and ([.services[] | select(.health != "ready")] | length == 0)' >/dev/null && break
     sleep 5
   done
   check
