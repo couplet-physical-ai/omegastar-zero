@@ -68,6 +68,11 @@ pub fn register(hook: &'static dyn SearchHook) {
     }
 }
 
+/// The hook of `kind`, when one is registered.
+pub fn find(kind: &str) -> Option<&'static dyn SearchHook> {
+    all().into_iter().find(|hook| hook.kind() == kind)
+}
+
 /// Every registered hook, in the order they were first registered.
 pub(crate) fn all() -> Vec<&'static dyn SearchHook> {
     HOOKS.read().unwrap_or_else(PoisonError::into_inner).clone()

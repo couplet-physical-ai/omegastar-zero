@@ -360,7 +360,13 @@ mod tests {
     use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
     use serde_json::{Map, Value};
 
-    use super::{CA_FILE, Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine};
+    use omz_core::AppState;
+    use omz_core::auth::setup_authenticator;
+    use omz_mentions::hooks as mentions;
+    use omz_services::engines;
+
+    use super::{CA_FILE, Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine, start};
+    use crate::ID;
 
     fn inputs() -> Inputs {
         Inputs {
@@ -434,6 +440,18 @@ mod tests {
         assert!(
             path.contains('/') && tag.starts_with(|c: char| c.is_ascii_digit()),
             "{KANEO}"
+        );
+    }
+
+    #[tokio::test]
+    async fn start_hands_the_engine_to_services_and_tasks_to_mentions() {
+        let state =
+            AppState::new(omz_core::Config::default(), vec![], setup_authenticator).unwrap();
+        start(&state);
+        assert_eq!(engines::find(ID).map(engines::Engine::id), Some(ID));
+        assert_eq!(
+            mentions::find("task").map(mentions::SearchHook::module),
+            Some(ID)
         );
     }
 

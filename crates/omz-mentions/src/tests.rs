@@ -500,7 +500,7 @@ impl SearchHook for Notes {
     }
 
     fn readable_by(&self, actor: &Actor) -> bool {
-        actor.can("notes:read")
+        actor.can("notes:read") || actor.can("notes:write")
     }
 
     fn search<'a>(
@@ -620,8 +620,7 @@ async fn hook_hits_page_on(fx: &Fixture, all: &Actor) {
 }
 
 /// Without the permission the kind is left out, and asking for it is refused.
-/// A hook that fails leaves its kind out; the rest still comes back.
-async fn hook_refusals_and_failures(fx: &Fixture, ada: Uuid, all: &Actor) {
+async fn hook_refusals(fx: &Fixture, ada: Uuid) {
     asked();
     let reader = user(ada, &["people:read"]);
     assert_eq!(fx.labels(&reader, "q=ann").await.0, ["Ann A"]);
@@ -632,7 +631,14 @@ async fn hook_refusals_and_failures(fx: &Fixture, ada: Uuid, all: &Actor) {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let notes_only = user(ada, &["notes:read"]);
     assert_eq!(fx.labels(&notes_only, "q=one").await.0, ["Ann one"]);
-    assert_eq!(asked().len(), 1);
+    let writer = user(ada, &["notes:write"]);
+    assert_eq!(fx.labels(&writer, "q=two&kinds=note").await.0, ["Ann two"]);
+    assert_eq!(asked().len(), 2);
+}
+
+/// A hook that fails leaves its kind out; the rest still comes back. An unknown kind names the known ones.
+async fn hook_failures(fx: &Fixture, all: &Actor) {
+    asked();
     assert_eq!(fx.labels(all, "q=broken").await, (vec![], None));
     assert_eq!(asked().len(), 1);
     let (status, unknown) = fx
@@ -650,6 +656,11 @@ async fn hook_refusals_and_failures(fx: &Fixture, ada: Uuid, all: &Actor) {
 async fn a_module_hook_adds_its_kind_after_people_and_pages_as_the_caller() {
     hooks::register(&NO_NOTES);
     hooks::register(&NOTES);
+    assert_eq!(
+        hooks::find("note").map(SearchHook::permission),
+        Some("notes:read")
+    );
+    assert!(hooks::find("memo").is_none());
     let Some(fx) = Fixture::with(ModuleState::Enabled, Some(ModuleState::Enabled)).await else {
         return;
     };
@@ -659,10 +670,15 @@ async fn a_module_hook_adds_its_kind_after_people_and_pages_as_the_caller() {
     let all = user(ada, &["people:read", "docs:read", "notes:read"]);
     hook_hits_come_last(&fx, ada, &all).await;
     hook_hits_page_on(&fx, &all).await;
-    hook_refusals_and_failures(&fx, ada, &all).await;
+    hook_refusals(&fx, ada).await;
+    hook_failures(&fx, &all).await;
     fx.drop().await;
 
-    // The module turned off, or not installed, adds nothing and is not asked.
+    hook_modules_off().await;
+}
+
+/// The module turned off, or not installed, adds nothing and is not asked.
+async fn hook_modules_off() {
     for notes in [Some(ModuleState::Disabled), None] {
         let Some(fx) = Fixture::with(ModuleState::Enabled, notes).await else {
             return;
