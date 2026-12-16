@@ -1,10 +1,12 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
+import { Form, FormField, formKey, SelectField, TextField, useForm } from "../../ui";
 import { clampCrop, type CropState, sourceRect } from "./crop";
 import { EmojiPicker } from "./EmojiPicker";
 import { Avatar, EmojiGlyph, Icon, Modal, Popover } from "./parts";
 import { type ChatState, presenceOf } from "./reducer";
+import { type ProfileValues, profileRules, profileServerCodes, profileServerFields } from "./rules";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
 import { chatErrorMessage } from "./zulip";
 
@@ -132,61 +134,79 @@ export function EditProfile({
   onClose(): void;
   onStatus(text: string, emojiName: string): Promise<void>;
 }) {
-  const me = state.users[state.me];
-  const chatStatus = state.statuses[state.me];
-  const [personId, setPersonId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    name: me?.full_name ?? "",
-    title: "",
-    pronouns: "",
-    timezone: me?.timezone || new Intl.DateTimeFormat().resolvedOptions().timeZone,
-    statusText: chatStatus?.status_text ?? "",
-    statusEmoji: chatStatus?.emoji_name ?? "",
+  const [chat] = useState<ProfileValues>(() => {
+    const me = state.users[state.me];
+    const status = state.statuses[state.me];
+    return {
+      name: me?.full_name ?? "",
+      title: "",
+      pronouns: "",
+      timezone: me?.timezone || new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      statusText: status?.status_text ?? "",
+      statusEmoji: status?.emoji_name ?? "",
+    };
   });
-  const [loadError, setLoadError] = useState("");
-  const [errors, setErrors] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState<{ personId: string; initial: ProfileValues; error: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const id = personIdOf(await api.get<unknown>("/api/me"));
+      const p = await api.get<PersonProfile>(`/api/v1/people/${encodeURIComponent(id)}`);
+      if (!live) return;
+      setLoaded({
+        personId: id,
+        error: "",
+        initial: {
+          name: p.name ?? chat.name,
+          title: p.title ?? "",
+          pronouns: p.pronouns ?? "",
+          timezone: p.timezone || chat.timezone,
+          statusText: chat.statusText || (p.status_text ?? ""),
+          statusEmoji: chat.statusEmoji || (p.status_emoji ?? ""),
+        },
+      });
+    })().catch((e: unknown) => live && setLoaded({ personId: "me", initial: chat, error: chatErrorMessage(e) }));
+    return () => {
+      live = false;
+    };
+  }, [chat]);
+
+  if (!loaded) {
+    return (
+      <Modal title="Edit your profile" onClose={onClose} width={640}>
+        <p className="chat-muted">Loading your profile…</p>
+      </Modal>
+    );
+  }
+  return <ProfileForm {...loaded} state={state} rewrite={rewrite} onClose={onClose} onStatus={onStatus} />;
+}
+
+function ProfileForm({
+  personId,
+  initial,
+  error: loadError,
+  state,
+  rewrite,
+  onClose,
+  onStatus,
+}: {
+  personId: string;
+  initial: ProfileValues;
+  error: string;
+  state: ChatState;
+  rewrite: RewriteOptions;
+  onClose(): void;
+  onStatus(text: string, emojiName: string): Promise<void>;
+}) {
+  const me = state.users[state.me];
   const [picker, setPicker] = useState(false);
+  // The photo is cropped on the page and sent as an image; like any file it stays out of the draft.
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [crop, setCrop] = useState<CropState>({ zoom: 1, dx: 0, dy: 0 });
   const drag = useRef<{ x: number; y: number; crop: CropState } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const timezones = useMemo(() => zones(), []);
-
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      const who = await api.get<unknown>("/api/me");
-      const id = personIdOf(who);
-      if (!live) return;
-      setPersonId(id);
-      const p = await api.get<PersonProfile>(`/api/v1/people/${encodeURIComponent(id)}`);
-      if (!live) return;
-      setForm((f) => ({
-        ...f,
-        name: p.name ?? f.name,
-        title: p.title ?? "",
-        pronouns: p.pronouns ?? "",
-        timezone: p.timezone || f.timezone,
-        statusText: chatStatus?.status_text ?? p.status_text ?? "",
-        statusEmoji: chatStatus?.emoji_name ?? p.status_emoji ?? "",
-      }));
-    })().catch((e: unknown) => live && setLoadError(chatErrorMessage(e)));
-    return () => {
-      live = false;
-    };
-  }, [chatStatus?.status_text, chatStatus?.emoji_name]);
-
-  const pickFile = (file: File | undefined) => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.addEventListener("load", () => {
-      setImage(img);
-      setCrop({ zoom: 1, dx: 0, dy: 0 });
-    });
-    img.src = url;
-  };
 
   const croppedBlob = (): Promise<Blob | null> => {
     if (!image) return Promise.resolve(null);
@@ -198,36 +218,49 @@ export function EditProfile({
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
 
-  const save = async () => {
-    setSaving(true);
-    const failed: string[] = [];
-    const id = encodeURIComponent(personId ?? "me");
-    try {
+  const form = useForm({
+    formKey: formKey("chat", "profile", personId),
+    initial,
+    rules: profileRules,
+    serverFields: profileServerFields,
+    serverCodes: profileServerCodes,
+    onSubmit: async (values: ProfileValues) => {
+      const id = encodeURIComponent(personId);
       await api.patch(`/api/v1/people/${id}`, {
-        name: form.name.trim(),
-        title: form.title.trim(),
-        pronouns: form.pronouns.trim(),
-        timezone: form.timezone,
-        status_text: form.statusText.trim(),
-        status_emoji: form.statusEmoji,
+        name: values.name.trim(),
+        title: values.title.trim(),
+        pronouns: values.pronouns.trim(),
+        timezone: values.timezone,
+        status_text: values.statusText.trim(),
+        status_emoji: values.statusEmoji,
       });
-    } catch (e) {
-      failed.push(`Profile: ${chatErrorMessage(e)}`);
-    }
-    try {
-      const blob = await croppedBlob();
-      if (blob) await api.upload(`/api/v1/people/${id}/photo`, new File([blob], "photo.png", { type: "image/png" }), "file");
-    } catch (e) {
-      failed.push(`Photo: ${chatErrorMessage(e)}`);
-    }
-    try {
-      await onStatus(form.statusText.trim(), form.statusEmoji);
-    } catch (e) {
-      failed.push(`Status: ${chatErrorMessage(e)}`);
-    }
-    setSaving(false);
-    setErrors(failed);
-    if (!failed.length) onClose();
+      const failed: string[] = [];
+      try {
+        const blob = await croppedBlob();
+        if (blob) await api.upload(`/api/v1/people/${id}/photo`, new File([blob], "photo.png", { type: "image/png" }), "file");
+      } catch (e) {
+        failed.push(`Photo: ${chatErrorMessage(e)}`);
+      }
+      try {
+        await onStatus(values.statusText.trim(), values.statusEmoji);
+      } catch (e) {
+        failed.push(`Status: ${chatErrorMessage(e)}`);
+      }
+      if (failed.length) throw new Error(failed.join(" "));
+    },
+    onSuccess: onClose,
+  });
+  const emoji = form.field("statusEmoji");
+
+  const pickFile = (file: File | undefined) => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.addEventListener("load", () => {
+      setImage(img);
+      setCrop({ zoom: 1, dx: 0, dy: 0 });
+    });
+    img.src = url;
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -250,7 +283,8 @@ export function EditProfile({
       })()
     : undefined;
 
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const zone = form.values.timezone;
+  const zoneOptions = (timezones.includes(zone) ? timezones : [zone, ...timezones]).map((z) => ({ value: z, label: z.replace(/_/g, " ") }));
 
   return (
     <Modal
@@ -259,71 +293,57 @@ export function EditProfile({
       width={640}
       footer={
         <>
-          <button type="button" className="ui-btn" onClick={onClose}>
+          <button
+            type="button"
+            className="ui-btn"
+            disabled={form.submitting}
+            onClick={() => {
+              form.discard();
+              onClose();
+            }}
+          >
             Cancel
           </button>
-          <button type="button" className="ui-btn ui-btn--primary" disabled={saving || !form.name.trim()} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save changes"}
+          <button type="submit" form={form.id} className="ui-btn ui-btn--primary" disabled={form.submitting}>
+            {form.submitting ? "Saving…" : "Save changes"}
           </button>
         </>
       }
     >
       <div className="chat-edit-profile">
-        <div className="chat-form">
-          <label className="chat-field">
-            <span>Full name</span>
-            <input className="ui-input" value={form.name} onChange={set("name")} maxLength={100} />
-          </label>
-          <label className="chat-field">
-            <span>Title</span>
-            <input className="ui-input" value={form.title} onChange={set("title")} placeholder="e.g. Design lead" maxLength={100} />
-          </label>
-          <label className="chat-field">
-            <span>Pronouns</span>
-            <input className="ui-input" value={form.pronouns} onChange={set("pronouns")} placeholder="e.g. she/her" maxLength={40} />
-          </label>
-          <label className="chat-field">
-            <span>Time zone</span>
-            <select className="ui-input" value={form.timezone} onChange={set("timezone")}>
-              {(timezones.includes(form.timezone) ? timezones : [form.timezone, ...timezones]).map((z) => (
-                <option key={z} value={z}>
-                  {z.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="chat-field">
-            <span>Status</span>
-            <div className="chat-status-row">
-              <button type="button" className="ui-btn chat-status-emoji" onClick={() => setPicker(true)} aria-label="Status emoji">
-                {form.statusEmoji ? <EmojiGlyph name={form.statusEmoji} /> : <Icon name="smile" />}
-              </button>
-              <input className="ui-input" value={form.statusText} onChange={set("statusText")} placeholder="What's your status?" maxLength={60} />
-              {form.statusText || form.statusEmoji ? (
-                <button type="button" className="chat-icon-btn" aria-label="Clear status" onClick={() => setForm({ ...form, statusText: "", statusEmoji: "" })}>
-                  <Icon name="close" />
+        <Form form={form} className="chat-form">
+          <TextField name="name" label="Full name" />
+          <TextField name="title" label="Title" placeholder="e.g. Design lead" />
+          <TextField name="pronouns" label="Pronouns" placeholder="e.g. she/her" />
+          <SelectField name="timezone" label="Time zone" options={zoneOptions} />
+          <FormField name="statusText" label="Status">
+            {(field) => (
+              <div className="chat-status-row">
+                <button type="button" className="ui-btn chat-status-emoji" onClick={() => setPicker(true)} aria-label="Status emoji">
+                  {emoji.value ? <EmojiGlyph name={emoji.value} /> : <Icon name="smile" />}
                 </button>
-              ) : null}
-              {picker ? (
-                <EmojiPicker
-                  className="chat-status-picker"
-                  realmEmoji={state.realmEmoji}
-                  onClose={() => setPicker(false)}
-                  onPick={(name) => {
-                    setPicker(false);
-                    setForm({ ...form, statusEmoji: name });
-                  }}
-                />
-              ) : null}
-            </div>
-          </div>
+                <input {...form.input("statusText")} id={field.id} className="ui-input" placeholder="What's your status?" />
+                {field.value || emoji.value ? (
+                  <button type="button" className="chat-icon-btn" aria-label="Clear status" onClick={() => form.patch({ statusText: "", statusEmoji: "" })}>
+                    <Icon name="close" />
+                  </button>
+                ) : null}
+                {picker ? (
+                  <EmojiPicker
+                    className="chat-status-picker"
+                    realmEmoji={state.realmEmoji}
+                    onClose={() => setPicker(false)}
+                    onPick={(name) => {
+                      setPicker(false);
+                      emoji.onChange(name);
+                    }}
+                  />
+                ) : null}
+              </div>
+            )}
+          </FormField>
           {loadError ? <p className="chat-muted chat-small">Could not load your People profile: {loadError}</p> : null}
-          {errors.map((e) => (
-            <p key={e} className="chat-error-text">
-              {e}
-            </p>
-          ))}
-        </div>
+        </Form>
         <div className="chat-photo-col">
           <span className="chat-field-label">Profile photo</span>
           {image ? (
@@ -354,7 +374,7 @@ export function EditProfile({
             </>
           ) : (
             <div className="chat-photo-current">
-              <Avatar name={form.name || "?"} url={avatarUrl(me?.avatar_url, rewrite)} size={VIEWPORT / 1.5} />
+              <Avatar name={form.values.name || "?"} url={avatarUrl(me?.avatar_url, rewrite)} size={VIEWPORT / 1.5} />
             </div>
           )}
           <button type="button" className="ui-btn" onClick={() => fileRef.current?.click()}>
