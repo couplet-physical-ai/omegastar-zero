@@ -1,21 +1,26 @@
 //! Docs document model: the Tiptap schema mirror, validation, the Yjs (y-prosemirror) mapping,
-//! markdown/HTML/Confluence conversion, block ops and diffs. Pure: no IO, no async, no database.
+//! markdown/HTML/Confluence conversion, block ops and diffs, and the page access, space key, link preview
+//! and image sniffing rules. Pure: no IO, no async, no database.
+pub mod access;
 mod attrs;
 mod confluence;
 mod content;
 mod diff;
 mod html;
 mod ids;
+pub mod keys;
 mod markdown;
 mod mentions;
 mod merge;
 mod model;
+pub mod netpolicy;
 mod norm;
 mod ops;
 mod rebase;
 mod render;
 mod repair;
 mod schema;
+pub mod sniff;
 mod text;
 mod urls;
 mod validate;
