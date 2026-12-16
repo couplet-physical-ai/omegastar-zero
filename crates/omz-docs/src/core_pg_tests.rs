@@ -1065,4 +1065,70 @@ mod tests {
         assert_eq!(made["parent_id"], json!(target));
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn copies_bring_attachments_and_labels_unless_asked_not_to() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        sqlx::query(
+            "WITH f AS (INSERT INTO omz.docs_files (sha256, size_bytes, content_type, store) \
+               VALUES (sha256('x'), 1, 'text/plain', 'pg') RETURNING id), \
+             l AS (INSERT INTO omz.docs_labels (name) VALUES ('ops') RETURNING id), \
+             pa AS (INSERT INTO omz.docs_page_attachments (page_id, blob_id, filename, size_bytes) \
+               SELECT $1, id, 'x.txt', 1 FROM f) \
+             INSERT INTO omz.docs_page_labels (page_id, label_id) SELECT $1, id FROM l",
+        )
+        .bind(a)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        let uri = format!("/api/v1/docs/pages/{a}/copy");
+        let full = id(&app.ok(ADA, Method::POST, &uri, Some(json!({}))).await);
+        let bare = id(&app
+            .ok(
+                ADA,
+                Method::POST,
+                &uri,
+                Some(json!({"include_attachments": false, "include_labels": false})),
+            )
+            .await);
+        for (page, want) in [(full, 1_i64), (bare, 0)] {
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM omz.docs_page_attachments WHERE page_id = $1), \
+                        (SELECT count(*) FROM omz.docs_page_labels WHERE page_id = $1)",
+            )
+            .bind(page)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+            assert_eq!(counts, (want, want), "{page}");
+        }
+        let audits: Vec<Value> = sqlx::query_scalar(
+            "SELECT data FROM omz.audit_log WHERE action = 'docs.page_copied' ORDER BY id",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        let counts: Vec<(Value, Value, Value)> = audits
+            .iter()
+            .map(|d| {
+                (
+                    d["pages"].clone(),
+                    d["attachments"].clone(),
+                    d["labels"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                (json!(1), json!(1), json!(1)),
+                (json!(1), json!(0), json!(0))
+            ]
+        );
+        app.db.close().await;
+    }
 }
