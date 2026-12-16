@@ -500,7 +500,7 @@ async fn derive_fills_content_text_and_outline() {
     let mut a = server.connect(kit.page, &issue(user(ADA)), true).await;
     let da = Doc::new();
     a.send(update_msg(markdown_update(
-        "# Launch plan\n\nship the rooms",
+        "# Launch plan\n\nship the rooms, see [the spec](https://example.org/spec)",
     )))
     .await
     .unwrap();
@@ -529,6 +529,13 @@ async fn derive_fills_content_text_and_outline() {
     assert!(json.to_string().contains("ship the rooms"));
     assert_eq!(outline[0]["text"], "Launch plan");
     assert_eq!(outline[0]["level"], 1);
+    let links: Vec<String> =
+        sqlx::query_scalar("SELECT target FROM omz.docs_page_links WHERE from_page = $1")
+            .bind(kit.page)
+            .fetch_all(&kit.pool)
+            .await
+            .unwrap();
+    assert_eq!(links, ["url:https://example.org/spec"]);
     server.stop().await;
     kit.close().await;
 }
@@ -1205,6 +1212,16 @@ async fn access_changes_close_sockets_at_once() {
     live::recheck_people(&server.state, &[ADA]).await;
     assert_eq!(a.close_code(Duration::from_secs(5)).await, Some(4409));
     assert!(began.elapsed() < live::SWEEP_EVERY);
+    let rooms = live::rooms(&server.state).unwrap();
+    let mut evicted = false;
+    for _ in 0..50 {
+        evicted = rooms.evict_now(kit.page);
+        if evicted {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(evicted, "closed sockets leave the room");
     server.stop().await;
     kit.close().await;
 }
