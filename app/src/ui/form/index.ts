@@ -44,5 +44,5 @@ export type {
   TextAreaFieldProps,
   TextFieldProps,
 } from "./Form";
-export { holds, PermissionsProvider, useCan, useCreateEntry } from "./create";
-export type { Can, CreateEntry, CreateFormProps, Creator } from "./create";
+export { holds, mapCreator, PermissionsProvider, useCan, useCreateEntries, useCreateEntry } from "./create";
+export type { Can, CreateEntry, CreateFormProps, CreateRow, Creator } from "./create";

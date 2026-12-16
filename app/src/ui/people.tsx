@@ -26,7 +26,7 @@ import {
 
 import { cx } from "./controls";
 import { Avatar, Kbd, Spinner } from "./feedback";
-import { type CreateEntry, type Creator, useCreateEntry } from "./form/create";
+import { type CreateEntry, type CreateRow, type Creator, useCreateEntries, useCreateEntry } from "./form/create";
 import { Icon } from "./Icon";
 import {
   type Mention,
@@ -367,6 +367,11 @@ export interface PeoplePickerProps {
   note?: (principal: PrincipalRef) => ReactNode;
   /** Ends the list with "Add new person…" for people who may create one; the new person is picked. People only. */
   create?: Creator<PersonRef>;
+  /**
+   * With `kinds`: ends the list with one "Add new …" row per creator (person, department, team, role) for people who
+   * may create one; what is created is picked. Turn each module's creator into one with `mapCreator`.
+   */
+  createPrincipals?: readonly Creator<PrincipalRef>[];
   /** The field has an error: sets `aria-invalid` on the search field. */
   invalid?: boolean;
   /** Ids of the hint and error, for the search field's `aria-describedby`. */
@@ -537,10 +542,12 @@ export interface PrincipalMenuProps {
   /** A short note at the end of a row. */
   note?: (principal: PrincipalRef) => ReactNode;
   className?: string;
+  /** The "Add new …" rows at the end; the first one's index is `results.items.length`. */
+  create?: readonly { label: string; onSelect: () => void }[];
 }
 
 /** The list of principals under a search field, one labelled group per kind. Rows keep the focus where it is. */
-export function PrincipalMenu({ id, query, results, active, onActive, onPick, note, className }: PrincipalMenuProps) {
+export function PrincipalMenu({ id, query, results, active, onActive, onPick, note, className, create = [] }: PrincipalMenuProps) {
   const { items, loading, failed } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -555,7 +562,7 @@ export function PrincipalMenu({ id, query, results, active, onActive, onPick, no
   const groups = PRINCIPAL_GROUPS.map((group) => ({ ...group, rows: items.flatMap((principal, index) => (principal.kind === group.kind ? [{ principal, index }] : [])) })).filter((group) => group.rows.length);
   return (
     <div ref={box} className={cx("ui-people-menu", className)}>
-      {items.length ? (
+      {items.length || create.length ? (
         <div className="ui-people-menu__list" role="listbox" id={id} aria-label="Matches" aria-busy={loading || undefined}>
           {groups.map((group) => (
             <div key={group.kind} role="group" aria-labelledby={`${id}-${group.kind}`} className="ui-people-menu__group">
@@ -586,6 +593,26 @@ export function PrincipalMenu({ id, query, results, active, onActive, onPick, no
               })}
             </div>
           ))}
+          {create.map((row, offset) => {
+            const index = items.length + offset;
+            return (
+              <div
+                key={row.label}
+                id={optionId(id, index)}
+                role="option"
+                aria-selected={index === active}
+                className="ui-people-menu__option ui-people-menu__create"
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseMove={() => index !== active && onActive(index)}
+                onClick={row.onSelect}
+              >
+                <span className="ui-people-menu__create-mark" aria-hidden="true">
+                  <Icon name="plus" size={14} />
+                </span>
+                <span className="ui-people-menu__name">{row.label}</span>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {status ? (
@@ -637,16 +664,29 @@ function PickedPrincipal({ value, known, onRemove, disabled }: { value: string; 
 }
 
 /** `PeoplePicker` with `kinds`: principals by key, the list grouped by kind. */
-function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus, invalid, describedBy, required }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
+function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus, invalid, describedBy, required, createPrincipals }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
   const [known, setKnown] = useState<ReadonlyMap<string, PrincipalRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useComboboxState();
   const chosen = new Set([...value, ...(exclude ?? [])]);
   const results = usePrincipalResults(box.query, { active: box.open, kinds, exclude: multiple ? chosen : exclude, source: principalSource });
-  const parts = comboboxParts(box, results.items, (principal: PrincipalRef) => {
+  const take = (principal: PrincipalRef) => {
     setKnown((was) => new Map(was).set(principal.key, principal));
     if (!multiple) onChange([principal.key]);
     else if (!value.includes(principal.key)) onChange([...value, principal.key]);
+  };
+  const entries = useCreateEntries(createPrincipals, (principal) => {
+    take(principal);
+    inputRef.current?.focus();
+  });
+  const offered: CreateRow[] = entries.rows.filter((row) => row.allowed);
+  const rows: Array<PrincipalRef | CreateRow> = [...results.items, ...offered];
+  const parts = comboboxParts(box, rows, (row: PrincipalRef | CreateRow) => {
+    if ("start" in row) {
+      row.start(box.query.trim());
+      return;
+    }
+    take(row);
   }, (event, query) => {
     if (event.key === "Backspace" && !query && value.length) {
       event.preventDefault();
@@ -693,8 +733,19 @@ function PrincipalPicker({ value, onChange, label, multiple = true, id, placehol
         <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} {...parts.input} />
       )}
       {expanded ? (
-        <PrincipalMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} note={note} className="ui-people-menu--below" />
+        <PrincipalMenu
+          id={box.listId}
+          query={box.query}
+          results={results}
+          active={parts.active}
+          onActive={parts.onActive}
+          onPick={parts.pick}
+          note={note}
+          create={offered.map((row) => ({ label: row.label, onSelect: () => parts.pick(row) }))}
+          className="ui-people-menu--below"
+        />
       ) : null}
+      {entries.dialog}
     </div>
   );
 }

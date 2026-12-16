@@ -53,24 +53,39 @@ export interface CreateEntry {
   dialog: ReactNode;
 }
 
-/** The "Add new …" entry of one list: whether to show it, its words, and the dialog it opens. */
-export function useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry {
+/** One "Add new …" row of a list that creates several kinds of thing. */
+export interface CreateRow {
+  allowed: boolean;
+  label: string;
+  start: (text?: string) => void;
+}
+
+/**
+ * The "Add new …" rows of a list that holds several kinds of thing (people, departments, teams and roles in a share
+ * list): one row per creator, and the dialog of whichever row was chosen.
+ */
+export function useCreateEntries<T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode } {
   const can = useCan();
-  const [open, setOpen] = useState<{ text: string } | null>(null);
+  const [open, setOpen] = useState<{ index: number; text: string } | null>(null);
   const back = useRef<HTMLElement | null>(null);
-  const permissions = creator ? (typeof creator.permission === "string" ? [creator.permission] : creator.permission) : [];
-  const allowed = permissions.some((permission) => can(permission));
   const close = () => {
     setOpen(null);
     const target = back.current;
     back.current = null;
     if (target?.isConnected) setTimeout(() => target.focus(), 0);
   };
-  const start = (text = "") => {
-    back.current = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
-    setOpen({ text });
-  };
-  const Create = creator?.Form;
+  const rows = (creators ?? []).map((creator, index) => {
+    const permissions = typeof creator.permission === "string" ? [creator.permission] : creator.permission;
+    return {
+      allowed: permissions.some((permission) => can(permission)),
+      label: `Add new ${creator.noun}…`,
+      start: (text = "") => {
+        back.current = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+        setOpen({ index, text });
+      },
+    };
+  });
+  const Create = open ? creators?.[open.index]?.Form : undefined;
   const dialog =
     Create && open && typeof document !== "undefined"
       ? createPortal(
@@ -85,5 +100,21 @@ export function useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (c
           document.body,
         )
       : null;
-  return { allowed, label: creator ? `Add new ${creator.noun}…` : "", start, open: open !== null, dialog };
+  return { rows, open: open !== null, dialog };
+}
+
+/** The "Add new …" entry of one list: whether to show it, its words, and the dialog it opens. */
+export function useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry {
+  const { rows, open, dialog } = useCreateEntries(creator ? [creator] : undefined, onCreated);
+  const row = rows[0];
+  return { allowed: row?.allowed ?? false, label: row?.label ?? "", start: row?.start ?? (() => undefined), open, dialog };
+}
+
+/** A creator of one kind made into a creator of another, such as a department creator that hands back a share principal. */
+export function mapCreator<T, U>(creator: Creator<T>, convert: (created: T) => U): Creator<U> {
+  function Mapped({ initialText, onCreated, onClose }: CreateFormProps<U>) {
+    const Inner = creator.Form;
+    return <Inner initialText={initialText} onClose={onClose} onCreated={(created) => onCreated(convert(created))} />;
+  }
+  return { noun: creator.noun, permission: creator.permission, Form: Mapped };
 }
