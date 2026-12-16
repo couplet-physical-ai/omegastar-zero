@@ -79,9 +79,9 @@ pub(crate) struct PageQuery {
 /// The offset a cursor stands for; the server makes cursors from offsets.
 pub(crate) fn offset(cursor: Option<&str>) -> Result<usize> {
     cursor.map_or(Ok(0), |cursor| {
-        cursor.parse().map_err(|_unparsable| Error::BadRequest {
+        cursor.parse().map_err(|source| Error::BadRequest {
             code: "invalid_cursor",
-            message: "the cursor was not made by the server".to_owned(),
+            message: format!("the cursor was not made by the server: {source}"),
         })
     })
 }
