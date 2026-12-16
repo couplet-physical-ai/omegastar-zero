@@ -22,6 +22,7 @@ const ICONS: Record<string, IconName> = {
   access: "shield",
   passwords: "lock",
   chat: "chat",
+  meet: "video",
   docs: "doc",
   builder: "grid",
   platform: "database",
