@@ -1351,6 +1351,27 @@ mod tests {
             .ok(ADA, Method::GET, "/api/v1/docs/spaces/SEC/tree", None)
             .await;
         assert!(!sec.to_string().contains("Open child"), "{sec}");
+        app.space(BOB, "BOBS", None).await;
+        let bobs = app.page(BOB, "BOBS", "Bob's", None).await;
+        let to_eng = Some(json!({"space_key": "ENG", "inherit": true}));
+        let (status, body) = app.call(BOB, Method::POST, &mv(bobs), to_eng).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_access_lockout")
+        );
+        let (status, _) = app
+            .call(ADA, Method::POST, &mv(bobs), Some(json!({"inherit": true})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let kept = app
+            .ok(
+                BOB,
+                Method::POST,
+                &mv(bobs),
+                Some(json!({"space_key": "ENG"})),
+            )
+            .await;
+        assert_eq!(kept["access_pinned"], json!(true));
         let (status, _) = app
             .call(
                 BOB,
