@@ -1,5 +1,5 @@
-// Image addresses for the editor. This server has no image proxy, so an external image is never fetched through it
-// and never asked about: only same-origin paths (attachments, page files, paths a page brought) are drawn.
+// Image addresses for the editor. This server has no image proxy, so an external image is never fetched.
+// Only same-origin paths are drawn: attachments, page files and paths a page brought.
 
 const KEEP = 1000;
 
