@@ -23,6 +23,7 @@ const ICONS: Record<string, IconName> = {
   passwords: "lock",
   chat: "chat",
   docs: "doc",
+  erp: "list",
   builder: "grid",
   platform: "database",
   mcp: "terminal",
@@ -44,7 +45,7 @@ export const PRIMARY_MODULES: readonly string[] = ["tasks", "chat", "docs"];
  * Registry pages the nav keeps while the server lists no such module: the page says how to set it up.
  * Tasks arrives as a service module, so a fresh server has none.
  */
-export const SETUP_PAGES: ReadonlySet<string> = new Set(["tasks"]);
+export const SETUP_PAGES: ReadonlySet<string> = new Set(["tasks", "erp"]);
 
 /** Whether the server lists module `id` as enabled. */
 export const isEnabled = (server: readonly ServerModule[] | null, id: string): boolean =>

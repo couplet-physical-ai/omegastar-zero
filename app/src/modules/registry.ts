@@ -20,6 +20,7 @@ export const modules: readonly ModuleEntry[] = [
   { id: "tasks", name: "Tasks", path: "/tasks", page: lazy(() => import("./tasks")) },
   { id: "chat", name: "Chat", path: "/chat", page: lazy(() => import("./chat")) },
   { id: "docs", name: "Docs", path: "/docs", page: lazy(() => import("./docs")) },
+  { id: "erp", name: "ERP", path: "/erp", page: lazy(() => import("./erp")) },
   { id: "people", name: "People", path: "/people", page: lazy(() => import("./people")) },
   { id: "connections", name: "Connections", path: "/connections", page: lazy(() => import("./connections")) },
   { id: "access", name: "Access", path: "/access", page: lazy(() => import("./access")) },

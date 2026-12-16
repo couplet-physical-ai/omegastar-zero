@@ -94,7 +94,26 @@ describe("api", () => {
     useTransport(transport);
     const error = await api.get("/api/v1/people/1").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 404, code: "not_found", message: "person not found", hint: "Check the id." });
+    expect(error).toMatchObject({ status: 404, code: "not_found", message: "person not found", hint: "Check the id.", fields: {} });
+  });
+
+  it("keeps the messages of the fields that failed validation", async () => {
+    const fields = { due_date: "Due date cannot be before the bill date.", "lines.0.qty": "Enter a quantity.", odd: 3 };
+    const { transport } = fake({
+      status: 422,
+      contentType: "application/json",
+      body: encode(JSON.stringify({ error: { code: "erp_invalid", message: "Due date cannot be before the bill date.", fields } })),
+    });
+    useTransport(transport);
+    const error = await api.post("/api/v1/erp/bills", {}).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "erp_invalid",
+      fields: { due_date: "Due date cannot be before the bill date.", "lines.0.qty": "Enter a quantity." },
+    });
+    expect((error as ApiError).fields).not.toHaveProperty("odd");
+    const listed = fake({ status: 422, contentType: "application/json", body: encode(JSON.stringify({ error: { code: "x", fields: ["a"] } })) });
+    useTransport(listed.transport);
+    await expect(api.get("/x")).rejects.toMatchObject({ fields: {} });
   });
 
   it("names non-JSON failures by status", async () => {

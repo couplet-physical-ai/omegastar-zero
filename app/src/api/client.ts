@@ -6,13 +6,16 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly hint: string;
+  /** Body field name to message, for validation errors that name fields (`error.fields`). */
+  readonly fields: Readonly<Record<string, string>>;
 
-  constructor(status: number, code: string, message: string, hint = "") {
+  constructor(status: number, code: string, message: string, hint = "", fields: Record<string, string> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.hint = hint;
+    this.fields = fields;
   }
 }
 
@@ -62,15 +65,20 @@ export function parseResponse<T>(response: RawResponse): T {
   if (response.status >= 200 && response.status < 300) {
     return (text ? data : undefined) as T;
   }
-  const error = (data as { error?: { code?: string; message?: string; hint?: string } } | null)?.error;
+  const error = (data as { error?: { code?: string; message?: string; hint?: string; fields?: unknown } } | null)?.error;
   if (error && typeof error === "object") {
-    return throwError(response.status, error.code, error.message, error.hint);
+    return throwError(response.status, error.code, error.message, error.hint, fieldErrors(error.fields));
   }
   return throwError(response.status, undefined, text || undefined, undefined);
 }
 
-function throwError(status: number, code?: string, message?: string, hint?: string): never {
-  throw new ApiError(status, code ?? `http_${status}`, message ?? `Request failed (${status})`, hint ?? "");
+function fieldErrors(fields: unknown): Record<string, string> {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) return {};
+  return Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
+function throwError(status: number, code?: string, message?: string, hint?: string, fields?: Record<string, string>): never {
+  throw new ApiError(status, code ?? `http_${status}`, message ?? `Request failed (${status})`, hint ?? "", fields);
 }
 
 async function send<T>(
