@@ -162,7 +162,7 @@ fn walk<'a>(x: &[&'a str], y: &[&'a str], lcs: &[Vec<u16>]) -> Vec<Run<'a>> {
         if a == b {
             out.push(("=", *a));
             (i, j) = (i + 1, j + 1);
-        } else if at(lcs, i + 1, j) >= at(lcs, i, j + 1) {
+        } else if at(lcs, i + 1, j) == at(lcs, i, j) {
             out.push(("-", *a));
             i += 1;
         } else {

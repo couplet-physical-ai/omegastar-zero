@@ -144,6 +144,10 @@ mod tests {
             check("HTTP://AB.IO/Path", &[]).map(|safe| safe.key),
             Some("http://ab.io/Path".to_owned())
         );
+        assert_eq!(
+            check("HTTP://A.IO/Path", &[]).map(|safe| safe.key),
+            Some("http://a.io/Path".to_owned())
+        );
         let long = format!("https://example.com/{}", "a".repeat(2100));
         assert_eq!(check(&long, &[]), None);
         assert_eq!(
