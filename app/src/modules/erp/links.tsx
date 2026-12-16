@@ -3,10 +3,11 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { Link } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
-import { Button, Dialog, Icon, IconButton, type IconName, Input, Skeleton, cx, useToast } from "../../ui";
+import { Button, FormDialog, formKey, Icon, IconButton, type IconName, Skeleton, TextField, useForm, useToast, validate } from "../../ui";
 import { erpApi } from "./api";
-import { FieldBox } from "./forms";
-import { AUTOFOCUS, type LookupOption, Lookup, errorText, useDialogFocus, useReturnFocus } from "./parts";
+import { LookupField, renameFields, withChecks } from "./fields";
+import { type LookupOption, errorText, useDialogFocus, useReturnFocus } from "./parts";
+import { linkTarget } from "./rules";
 import type { DoctypeSlug, ErpLink, LinkKind } from "./types";
 
 const KIND_ICON: Record<LinkKind, IconName> = { task: "task", chat: "chat", doc: "doc" };
@@ -42,115 +43,78 @@ async function searchDocs(query: string): Promise<LookupOption[]> {
   return found.items.map((hit) => ({ id: hit.id, label: hit.label, detail: hit.detail ?? undefined }));
 }
 
+interface LinkValues {
+  kind: LinkKind;
+  doc: LookupOption | null;
+  address: string;
+  title: string;
+}
+
 function AddLink({ doctype, id, onClose, onAdded }: { doctype: DoctypeSlug; id: string; onClose: () => void; onAdded: (link: ErpLink) => void }) {
-  const [kind, setKind] = useState<LinkKind>("doc");
-  const [doc, setDoc] = useState<LookupOption | null>(null);
-  const [address, setAddress] = useState("");
-  const [title, setTitle] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   useReturnFocus();
-  useDialogFocus();
-  const save = async () => {
-    const found: Record<string, string> = {};
-    let target: string | null = null;
-    if (kind === "doc") {
-      target = doc?.id ?? null;
-      if (!target) found.target = "Choose a page.";
-    } else {
-      target = targetFromAddress(kind, address);
-      if (!target) found.target = kind === "task" ? "Paste the address of a task, such as /tasks/…" : "Paste the address of a chat topic, such as /chat/…";
-    }
-    const name = title.trim() || (kind === "doc" ? (doc?.label ?? "") : "");
-    if (!name) found.title = "Enter a title.";
-    setErrors(found);
-    setMessage(null);
-    if (Object.keys(found).length || !target) return;
-    setBusy(true);
-    try {
-      onAdded(await erpApi.addLink(doctype, id, { kind, target, title: name }));
-    } catch (error) {
-      setMessage(errorText(error));
-    } finally {
-      setBusy(false);
-    }
+  useDialogFocus('[name="kind"]:checked');
+  const form = useForm({
+    formKey: formKey("erp", "link", doctype, id),
+    initial: { kind: "doc" as LinkKind, doc: null, address: "", title: "" },
+    onSubmit: async (values: LinkValues) => {
+      const target = values.kind === "doc" ? (values.doc?.id ?? "") : (targetFromAddress(values.kind, values.address) ?? "");
+      const title = values.title.trim() || (values.kind === "doc" ? (values.doc?.label ?? "") : "");
+      // The server calls both the page and the pasted address `target`.
+      const field = values.kind === "doc" ? "doc" : "address";
+      try {
+        return await erpApi.addLink(doctype, id, { kind: values.kind, target, title });
+      } catch (error) {
+        throw renameFields(error, (name) => (name === "target" ? field : name));
+      }
+    },
+    onSuccess: (link) => onAdded(link),
+  });
+  const { kind } = form.values;
+  const checked = withChecks(form, {}, (values) =>
+    validate(
+      values,
+      values.kind === "doc"
+        ? { doc: { required: true, label: "Page" } }
+        : { address: linkTarget(values.kind, (text) => targetFromAddress(values.kind as "task" | "chat", text)), title: { required: true } },
+      form.labels,
+    ),
+  );
+  const choose = (next: LinkKind) => {
+    form.set("kind", next);
+    for (const name of ["doc", "address", "title"] as const) form.setError(name, null);
   };
   return (
-    <Dialog
-      open
-      onClose={busy ? () => undefined : onClose}
-      title={`Link to ${id}`}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" busy={busy} type="submit" form="erp-add-link">
-            Link
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="erp-add-link"
-        className="erp-form"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        {message ? (
-          <p className="erp-form-error" role="alert">
-            {message}
-          </p>
-        ) : null}
-        <fieldset className="erp-choice">
-          <legend>Link a</legend>
-          {(["doc", "task", "chat"] as const).map((value) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name="erp-link-kind"
-                checked={kind === value}
-                {...(value === "doc" ? AUTOFOCUS : {})}
-                onChange={() => {
-                  setKind(value);
-                  setErrors({});
-                }}
-              />
-              {value === "doc" ? "Docs page" : value === "task" ? "Task" : "Chat topic"}
-            </label>
-          ))}
-        </fieldset>
-        {kind === "doc" ? (
-          <FieldBox label="Page" error={errors.target}>
-            {(props) => (
-              <Lookup
-                id={props.id}
-                value={doc}
-                onChange={(option) => {
-                  setDoc(option);
-                  if (option && !title.trim()) setTitle(option.label);
-                }}
-                search={searchDocs}
-                placeholder="Search pages"
-                invalid={Boolean(props["aria-invalid"])}
-                describedBy={props["aria-describedby"]}
-              />
-            )}
-          </FieldBox>
-        ) : (
-          <FieldBox label={kind === "task" ? "Task address" : "Chat topic address"} error={errors.target} hint="Copy it from the address bar or the item's Copy link.">
-            {(props) => <Input {...props} value={address} onChange={(event) => setAddress(event.target.value)} className={cx(props["aria-invalid"] && "erp-invalid")} />}
-          </FieldBox>
-        )}
-        <FieldBox label="Title" error={errors.title}>
-          {(props) => <Input {...props} value={title} onChange={(event) => setTitle(event.target.value)} className={cx(props["aria-invalid"] && "erp-invalid")} />}
-        </FieldBox>
-      </form>
-    </Dialog>
+    <FormDialog form={checked} title={`Link to ${id}`} submit="Link" onClose={onClose} className="erp-form">
+      <fieldset className="erp-choice">
+        <legend>Link a</legend>
+        {(["doc", "task", "chat"] as const).map((value) => (
+          <label key={value}>
+            <input type="radio" name="kind" checked={kind === value} onChange={() => choose(value)} />
+            {value === "doc" ? "Docs page" : value === "task" ? "Task" : "Chat topic"}
+          </label>
+        ))}
+      </fieldset>
+      {kind === "doc" ? (
+        <LookupField
+          name="doc"
+          label="Page"
+          search={searchDocs}
+          placeholder="Search pages"
+          onPick={(option) => {
+            if (option && !form.values.title.trim()) form.set("title", option.label);
+          }}
+        />
+      ) : (
+        <TextField
+          key={kind}
+          name="address"
+          label={kind === "task" ? "Task address" : "Chat topic address"}
+          hint="Copy it from the address bar or the item's Copy link."
+          autoComplete="off"
+        />
+      )}
+      <TextField name="title" label="Title" />
+    </FormDialog>
   );
 }
 

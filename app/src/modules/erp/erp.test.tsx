@@ -10,6 +10,7 @@ import type { ServerModule } from "../../shell/nav";
 import { RouterProvider } from "../../shell/router";
 import { SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
+import { fieldError } from "../../ui/form/testing";
 import { createFakeErp, type FakeErp } from "./fake";
 import ErpPage from "./index";
 import { actionsFor } from "./detail";
@@ -133,6 +134,7 @@ beforeEach(() => {
     HTMLDialogElement.prototype.showModal = showModal;
     HTMLDialogElement.prototype.close = closeDialog;
   }
+  sessionStorage.clear();
   fake = createFakeErp({ today: new Date().toISOString().slice(0, 10) });
   useTransport(transport(fake, ERP_ON));
 });
@@ -389,6 +391,38 @@ describe("forms", () => {
     await until(() => byText(".erp-link__title", "Calder supply agreement"), "new link");
     await click(document.querySelector('[aria-label="Unlink Calder supply agreement"]') as Element);
     await until(() => !byText(".erp-link__title", "Calder supply agreement"), "unlinked");
+  });
+
+  it("checks a pasted link on the page, and keeps it with the server's reason on the field when the link fails", async () => {
+    let refused = false;
+    useTransport(
+      transport(fake, ERP_ON, (method, path) => {
+        if (method !== "POST" || !path.endsWith("/links") || refused) return null;
+        refused = true;
+        return { status: 422, body: { error: { code: "erp_invalid", message: "target: a task id", fields: { target: "a task id" } } } };
+      }),
+    );
+    await render("/erp/bills/ACC-PINV-2026-00001");
+    await click(await until(() => byText(".erp-section button", "Link"), "link button"));
+    const open = await until(dialog, "link dialog");
+    await click(open.querySelector('input[type="radio"][name="kind"]:not(:checked)') as Element);
+    const address = await until(() => open.querySelector<HTMLInputElement>('[name="address"]'), "address field");
+    const title = open.querySelector<HTMLInputElement>('[name="title"]') as HTMLInputElement;
+    await type(address, "/docs/pages/1");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => address.getAttribute("aria-invalid") === "true", "client check");
+    expect(fieldError(address)).toBe("Paste the address of a task, such as /tasks/…");
+    expect(fieldError(title)).toBe("Title is required.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
+
+    await type(address, "/tasks/t-42");
+    await type(title, "Chase the invoice");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => fieldError(address) === "A task id.", "server error on the address");
+    expect(address.value).toBe("/tasks/t-42");
+    expect(title.value).toBe("Chase the invoice");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => byText(".erp-link__title", "Chase the invoice"), "new link");
   });
 });
 

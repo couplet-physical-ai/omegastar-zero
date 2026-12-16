@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
-import { Button, Dialog, StatusDot, type Tone, cx } from "../../ui";
+import { Button, type Creator, Dialog, StatusDot, type Tone, useCreateEntry } from "../../ui";
 import type { DocState } from "./types";
 
 /** The person's locale for numbers, money and dates. */
@@ -10,12 +10,12 @@ export const locale = (): string | undefined => (typeof navigator === "undefined
 /** Marks the control a dialog focuses when it opens; see `useDialogFocus`. */
 export const AUTOFOCUS = { "data-erp-autofocus": "" } as const;
 
-/** Once a dialog opens, focuses its control marked with `AUTOFOCUS` instead of the close button. */
-export function useDialogFocus(): void {
+/** Once a dialog opens, focuses its control marked with `AUTOFOCUS` (or matching `selector`) instead of the close button. */
+export function useDialogFocus(selector = "[data-erp-autofocus]"): void {
   useEffect(() => {
-    const marked = document.querySelectorAll<HTMLElement>("dialog[open] [data-erp-autofocus]");
+    const marked = document.querySelectorAll<HTMLElement>(`dialog[open] ${selector}`);
     marked[marked.length - 1]?.focus();
-  }, []);
+  }, [selector]);
 }
 
 /** For a dialog that mounts open and unmounts to close: gives focus back to what had it before. */
@@ -147,6 +147,9 @@ export function Confirm({ title, children, confirm, back, danger = false, onConf
   );
 }
 
+/** A dialog's cancel (Escape) bubbles through React to the dialog the lookup sits in, which would close as well. */
+const KEEP_OUTER_DIALOG = { onCancel: (event: SyntheticEvent) => event.stopPropagation() };
+
 export interface LookupOption {
   id: string;
   label: string;
@@ -155,6 +158,7 @@ export interface LookupOption {
 
 export interface LookupProps {
   id: string;
+  name?: string;
   value: LookupOption | null;
   onChange: (value: LookupOption | null) => void;
   search: (query: string) => Promise<LookupOption[]>;
@@ -163,14 +167,17 @@ export interface LookupProps {
   describedBy?: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  /** Ends the list with "Add new …" for people who may create one; the created one is picked. */
+  create?: Creator<LookupOption>;
   "aria-label"?: string;
 }
 
 /**
  * A search-as-you-type picker for suppliers, customers, items and documents. The arrow keys move,
- * Enter or Tab picks, Escape closes the list and then puts back the last pick.
+ * Enter or Tab picks, Escape closes the list and then puts back the last pick. With `create`, the
+ * last entry opens a small form that adds one, starting from what was typed.
  */
-export function Lookup({ id, value, onChange, search, placeholder, invalid, describedBy, disabled, autoFocus, ...aria }: LookupProps) {
+export function Lookup({ id, name, value, onChange, search, placeholder, invalid, describedBy, disabled, autoFocus, create, ...aria }: LookupProps) {
   const [typed, setTyped] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<LookupOption[]>([]);
@@ -178,8 +185,14 @@ export function Lookup({ id, value, onChange, search, placeholder, invalid, desc
   const [loading, setLoading] = useState(false);
   const listId = useId();
   const round = useRef(0);
+  const entry = useCreateEntry(create, (created: LookupOption) => {
+    setTyped(null);
+    onChange(created);
+  });
   const shown = value?.label ?? "";
   const text = typed ?? shown;
+  const offerCreate = entry.allowed && !loading;
+  const count = options.length + (offerCreate ? 1 : 0);
 
   const show = (query: string) => {
     const mine = ++round.current;
@@ -197,6 +210,7 @@ export function Lookup({ id, value, onChange, search, placeholder, invalid, desc
         () => {
           if (mine !== round.current) return;
           setOptions([]);
+          setActive(0);
           setLoading(false);
         },
       );
@@ -215,19 +229,27 @@ export function Lookup({ id, value, onChange, search, placeholder, invalid, desc
     close();
   };
 
+  const startCreate = () => {
+    const from = (typed ?? "").trim();
+    close();
+    entry.start(from);
+  };
+
   const optionId = (index: number) => `${listId}-${index}`;
   const current = open ? options[active] : undefined;
+  const onCreate = open && offerCreate && active === options.length;
 
   return (
     <div className="erp-lookup">
       <input
         id={id}
-        className={cx("ui-input", invalid && "erp-invalid")}
+        name={name}
+        className="ui-input"
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={current ? optionId(active) : undefined}
+        aria-activedescendant={current || onCreate ? optionId(active) : undefined}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         autoComplete="off"
@@ -254,16 +276,19 @@ export function Lookup({ id, value, onChange, search, placeholder, invalid, desc
               show(typed ?? "");
               return;
             }
-            if (!options.length) return;
+            if (!count) return;
             const step = event.key === "ArrowDown" ? 1 : -1;
-            setActive((at) => (at + step + options.length) % options.length);
+            setActive((at) => (at + step + count) % count);
           } else if (event.key === "Enter") {
-            if (open && current) {
+            if (current) {
               event.preventDefault();
               pick(current);
+            } else if (onCreate) {
+              event.preventDefault();
+              startCreate();
             }
           } else if (event.key === "Tab") {
-            if (open && current && typed) pick(current);
+            if (current && typed) pick(current);
           } else if (event.key === "Escape") {
             if (open) {
               event.preventDefault();
@@ -299,8 +324,22 @@ export function Lookup({ id, value, onChange, search, placeholder, invalid, desc
               {loading ? "Searching…" : "No matches"}
             </li>
           ) : null}
+          {offerCreate ? (
+            <li
+              id={optionId(options.length)}
+              role="option"
+              aria-selected={active === options.length}
+              className="erp-lookup__option erp-lookup__create"
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActive(options.length)}
+              onClick={startCreate}
+            >
+              <span className="erp-lookup__label">{entry.label}</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
+      <span {...KEEP_OUTER_DIALOG}>{entry.dialog}</span>
     </div>
   );
 }
