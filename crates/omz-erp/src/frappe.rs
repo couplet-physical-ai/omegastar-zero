@@ -273,7 +273,9 @@ fn or(message: String, fallback: &str) -> String {
     }
 }
 
-/// The people-facing message of an `ERPNext` error: its first server message, else the exception text.
+/// The people-facing message of an `ERPNext` error: its first server message that is not a notice,
+/// else the exception text.
+/// A notice has a colour other than red, such as the orange "has no roles" beside an unrelated failure.
 pub(crate) fn message(body: &Value) -> String {
     let server = body
         .get("_server_messages")
@@ -282,6 +284,13 @@ pub(crate) fn message(body: &Value) -> String {
         .unwrap_or_default();
     let first = server.iter().find_map(|raw| {
         let parsed: Value = serde_json::from_str(raw).ok()?;
+        let notice = parsed
+            .get("indicator")
+            .and_then(Value::as_str)
+            .is_some_and(|colour| colour != "red");
+        if notice {
+            return None;
+        }
         parsed
             .get("message")
             .and_then(Value::as_str)
@@ -407,6 +416,18 @@ mod tests {
         assert_eq!(message(&Value::Null), "");
         let empty = server_messages("");
         assert_eq!(message(&empty), "");
+        let notice = json!({"message": "Newly created user ada@example.com has no roles enabled.", "indicator": "orange"});
+        let error = json!({"message": "Bad <b>rate</b>", "indicator": "red"});
+        let both = json!({
+            "_server_messages": json!([notice.to_string(), error.to_string()]).to_string(),
+            "exception": "frappe.exceptions.DuplicateEntryError: User ada@example.com exists",
+        });
+        assert_eq!(message(&both), "Bad rate");
+        let only_notice = json!({
+            "_server_messages": json!([notice.to_string()]).to_string(),
+            "exception": "frappe.exceptions.DuplicateEntryError: User ada@example.com exists",
+        });
+        assert_eq!(message(&only_notice), "User ada@example.com exists");
         assert_eq!(strip_tags("a > b"), "a > b");
     }
 

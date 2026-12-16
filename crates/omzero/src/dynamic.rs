@@ -10,7 +10,7 @@ use omz_mcp::ops::{ApiRequest, BODY, Location, Operation, Part, Payload, Require
 use serde_json::{Map, Value};
 
 use crate::client::{Auth, Client, request, usage};
-use crate::render::{Output, render};
+use crate::render::Output;
 
 const FRESH_FOR: Duration = Duration::from_secs(3600);
 
@@ -343,12 +343,10 @@ pub(crate) async fn run(args: &[String], default_output: Output) -> Result<()> {
         &parsed.flags,
         body,
     )?;
-    let answer = client.send(&request, Auth::Best).await?;
-    let text = render(&answer, parsed.output.unwrap_or(default_output));
-    if !text.is_empty() {
-        println!("{text}");
-    }
-    Ok(())
+    client
+        .send_answer(&request, Auth::Best)
+        .await?
+        .print(parsed.output.unwrap_or(default_output))
 }
 
 #[cfg(test)]

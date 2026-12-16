@@ -23,7 +23,7 @@ use clap::{Parser, Subcommand};
 use client::{ApiError, Auth, Client, UsageError};
 use omz_core::Config;
 use omz_core::config::DEFAULT_PATH;
-use render::{Output, render};
+use render::Output;
 use tracing_subscriber::EnvFilter;
 
 /// Log filter without `RUST_LOG`. The platform certificate verifier logs every certificate it rejects,
@@ -188,11 +188,10 @@ async fn run(cli: Cli) -> Result<()> {
             field,
         } => {
             let api = dynamic::raw(&method, &path, data.as_deref(), &file, &field)?;
-            let answer = Client::from_env()?.send(&api, Auth::Best).await?;
-            let text = render(&answer, output);
-            if !text.is_empty() {
-                println!("{text}");
-            }
+            Client::from_env()?
+                .send_answer(&api, Auth::Best)
+                .await?
+                .print(output)?;
         }
         Command::Modules { command } => modules_cmd::run(command, output).await?,
         Command::Server { command } => return server_cmd::run(command, output).await,

@@ -48,6 +48,13 @@ describe("the sign-in page", () => {
     expect(html).toMatch(/ui-btn--primary[^>]*type="submit"|type="submit"[^>]*ui-btn--primary/);
   });
 
+  it("puts the whole page inside one main landmark", () => {
+    const html = markup({ password: true, google: true, passkey: true });
+    expect(html.startsWith('<main class="login moment">')).toBe(true);
+    expect(html.endsWith("</main>")).toBe(true);
+    expect(html.match(/<main/g)).toHaveLength(1);
+  });
+
   it("shows Google in the desktop app even without a web start URL", () => {
     expect(markup({ password: true, google: true }, true, null)).toContain("Continue with Google");
   });

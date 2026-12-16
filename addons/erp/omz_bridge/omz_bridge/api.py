@@ -23,9 +23,24 @@ def _refuse_protected(user: str):
         frappe.throw("Refusing to act for a built-in account.", frappe.PermissionError)
 
 
-def _ensure_user(email: str, full_name: str) -> str:
+def _free_email(email: str):
+    """Moves Administrator's placeholder email aside when a person has it, so they get a user of their own."""
+    if frappe.db.get_value("User", "Administrator", "email") == email:
+        frappe.db.set_value("User", "Administrator", "email", roles.ADMINISTRATOR_EMAIL, update_modified=False)
+
+
+def _user_of(email: str) -> str | None:
+    """The user named by `email`, else the one whose email it is."""
     if frappe.db.exists("User", email):
         return email
+    return frappe.db.get_value("User", {"email": email}, "name")
+
+
+def _ensure_user(email: str, full_name: str) -> str:
+    _free_email(email)
+    found = _user_of(email)
+    if found:
+        return found
     first, _, last = (full_name or email.split("@")[0]).partition(" ")
     doc = frappe.get_doc(
         {
@@ -65,30 +80,32 @@ def provision(email: str, full_name: str = "", permissions=None):
 def revoke(email: str):
     """Makes the person's key useless: a new secret nobody holds."""
     _require_service()
-    if not frappe.db.exists("User", email):
+    user = _user_of(email)
+    if not user:
         return {"user": email, "revoked": False}
-    _refuse_protected(email)
-    doc = frappe.get_doc("User", email)
+    _refuse_protected(user)
+    doc = frappe.get_doc("User", user)
     doc.api_secret = frappe.generate_hash(length=32)
     doc.flags.ignore_permissions = True
     doc.save(ignore_permissions=True)
-    return {"user": email, "revoked": True}
+    return {"user": user, "revoked": True}
 
 
 @frappe.whitelist(methods=["POST"])
 def set_enabled(email: str, enabled=1):
     """Turns the person's user on or off; off also revokes their key."""
     _require_service()
-    if not frappe.db.exists("User", email):
+    user = _user_of(email)
+    if not user:
         return {"user": email, "enabled": None}
-    _refuse_protected(email)
-    doc = frappe.get_doc("User", email)
+    _refuse_protected(user)
+    doc = frappe.get_doc("User", user)
     doc.enabled = 1 if frappe.utils.cint(enabled) else 0
     if not doc.enabled:
         doc.api_secret = frappe.generate_hash(length=32)
     doc.flags.ignore_permissions = True
     doc.save(ignore_permissions=True)
-    return {"user": email, "enabled": bool(doc.enabled)}
+    return {"user": user, "enabled": bool(doc.enabled)}
 
 
 @frappe.whitelist(methods=["GET", "POST"])

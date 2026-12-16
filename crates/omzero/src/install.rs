@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use omz_core::Config;
@@ -26,6 +26,10 @@ const TUI_NAME: &str = "omzero-tui";
 const ETC: &str = "/etc/omegastar-zero";
 const UNIT_FILE: &str = "/etc/systemd/system/omegastar-zero.service";
 const UNIT: &str = "omegastar-zero.service";
+/// How long a fresh install waits for the pairing code: the first start may install K3s and download images.
+const FIRST_START: Duration = Duration::from_mins(15);
+/// How often the wait for the pairing code says it is still waiting.
+const PROGRESS_EVERY: Duration = Duration::from_secs(30);
 /// Where the web app from the release archive goes; the archive has it in `web/` next to the binary.
 const WEB: &str = "/usr/local/share/omegastar-zero/web";
 
@@ -88,6 +92,7 @@ pub(crate) enum View {
 pub(crate) async fn run(args: Args) -> Result<()> {
     require_root()?;
     let config_path = PathBuf::from(ETC).join("server.toml");
+    let upgrade = !args.watch && set_up_before(&config_path);
     if !args.watch {
         check_platform(
             &fs::read_to_string("/etc/os-release").unwrap_or_default(),
@@ -97,12 +102,26 @@ pub(crate) async fn run(args: Args) -> Result<()> {
         install(&args, &config_path)?;
     }
     let config = Config::load(&config_path).context("reading the server config")?;
+    if upgrade {
+        println!("{UPGRADED}");
+        return Ok(());
+    }
     let view = if args.plain {
         View::Plain
     } else {
         View::Screen
     };
     follow(&config, view).await
+}
+
+/// What an upgrade ends with: the server was set up before, so there is no pairing code to wait for.
+const UPGRADED: &str = "The server was set up before and now runs the new version. It brings its services up to date \
+in the background, which can take a while the first time: follow it with `sudo omzero status` and \
+`sudo omzero server runtime show`.";
+
+/// Whether the server at `config_path` was set up before: setup saved its database there.
+fn set_up_before(config_path: &Path) -> bool {
+    Config::load_with(config_path, |_| None).is_ok_and(|config| config.database_url.is_some())
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -382,7 +401,10 @@ async fn is_ready(config: &Config) -> bool {
 }
 
 /// The pairing code once the server wrote it; `None` when setup is already complete.
+/// Says every [`PROGRESS_EVERY`] that it is still waiting.
 async fn wait_for_code(config: &Config, limit: Duration) -> Result<Option<PairingCode>> {
+    let started = Instant::now();
+    let mut said = Duration::ZERO;
     let found = timeout(limit, async {
         loop {
             if let Ok(code) = pairing::load(&config.data_dir) {
@@ -391,20 +413,40 @@ async fn wait_for_code(config: &Config, limit: Duration) -> Result<Option<Pairin
             if is_ready(config).await {
                 return None;
             }
+            let waited = started.elapsed();
+            if waited >= said + PROGRESS_EVERY {
+                said = waited;
+                println!("{}", still_starting(waited));
+            }
             sleep(Duration::from_millis(500)).await;
         }
     })
     .await;
     match found {
         Ok(code) => Ok(code),
-        Err(elapsed) => Err(anyhow::Error::new(elapsed)
-            .context("the server wrote no pairing code; see `journalctl -u omegastar-zero`")),
+        Err(elapsed) => Err(anyhow::Error::new(elapsed).context(format!(
+            "the server wrote no pairing code in {}; see `journalctl -u omegastar-zero`",
+            minutes(limit)
+        ))),
     }
+}
+
+fn still_starting(waited: Duration) -> String {
+    format!(
+        "Waiting for the server to start ({} so far). The first start downloads the service images.",
+        minutes(waited)
+    )
+}
+
+/// `4m 05s`.
+fn minutes(time: Duration) -> String {
+    let secs = time.as_secs();
+    format!("{}m {:02}s", secs / 60, secs % 60)
 }
 
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn follow(config: &Config, view: View) -> Result<()> {
-    let Some(code) = wait_for_code(config, Duration::from_secs(120)).await? else {
+    let Some(code) = wait_for_code(config, FIRST_START).await? else {
         println!("Setup is complete. Sign in with the app.");
         return Ok(());
     };
@@ -520,8 +562,8 @@ mod tests {
     use clap::Parser;
 
     use super::{
-        Args, Printer, check_platform, install_file, install_web, remove_dir, tui_path, unit,
-        wait_for_code, write_if_changed,
+        Args, FIRST_START, Printer, UPGRADED, check_platform, install_file, install_web, minutes,
+        remove_dir, set_up_before, still_starting, tui_path, unit, wait_for_code, write_if_changed,
     };
 
     #[derive(Debug, Parser)]
@@ -659,6 +701,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_upgrade_is_a_server_with_a_database_and_waits_for_no_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.toml");
+        assert!(!set_up_before(&path));
+        fs::write(&path, "setup_token = \"tok\"\n").unwrap();
+        assert!(!set_up_before(&path));
+        fs::write(
+            &path,
+            "database_url = \"postgres://omz:pw@db.example.com/omz\"\n",
+        )
+        .unwrap();
+        assert!(set_up_before(&path));
+        fs::write(&path, "not toml [").unwrap();
+        assert!(!set_up_before(&path));
+        assert!(UPGRADED.contains("omzero server runtime show"));
+    }
+
+    #[test]
+    fn the_wait_for_the_first_start_is_long_and_says_how_long_so_far() {
+        assert_eq!(FIRST_START.as_secs(), 900);
+        assert_eq!(minutes(Duration::from_secs(245)), "4m 05s");
+        assert_eq!(minutes(Duration::from_millis(900)), "0m 00s");
+        assert_eq!(
+            still_starting(Duration::from_secs(60)),
+            "Waiting for the server to start (1m 00s so far). The first start downloads the service images."
+        );
+    }
+
     #[tokio::test]
     async fn the_pairing_code_is_awaited_for_a_limited_time() {
         let dir = tempfile::tempdir().unwrap();
@@ -667,8 +738,9 @@ mod tests {
             ..Config::default()
         };
         let none = wait_for_code(&config, Duration::from_millis(50)).await;
-        assert!(
-            none.unwrap_err().to_string().contains("no pairing code"),
+        assert_eq!(
+            none.unwrap_err().to_string(),
+            "the server wrote no pairing code in 0m 00s; see `journalctl -u omegastar-zero`",
             "times out"
         );
         let code = PairingCode {

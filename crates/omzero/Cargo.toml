@@ -42,6 +42,7 @@ toml.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 tokio.workspace = true
+zip.workspace = true
 
 # The workspace lints, minus print_stdout and print_stderr: printing is this command's job.
 [lints.rust]

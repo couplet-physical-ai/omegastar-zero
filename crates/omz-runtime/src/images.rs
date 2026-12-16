@@ -15,7 +15,7 @@ pub const JITSI_WEB: &str = "ghcr.io/jitsi/web:stable-11509-2";
 pub const COTURN: &str = "docker.io/coturn/coturn:4.7.0";
 /// The Tasks module's engine, started when the module is turned on.
 pub const KANEO: &str = "ghcr.io/usekaneo/kaneo:2.53.0";
-pub const ERP: &str = "ghcr.io/couplet-physical-ai/omz-erp:16.63.0-2";
+pub const ERP: &str = "ghcr.io/couplet-physical-ai/omz-erp:16.63.0-3";
 pub const ERP_MARIADB: &str = "docker.io/library/mariadb:11.8.10";
 
 /// Every bundled image, smallest first so most downloads finish early.

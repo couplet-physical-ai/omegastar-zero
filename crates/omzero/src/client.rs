@@ -1,4 +1,6 @@
 use std::fmt;
+use std::io::{self, IsTerminal, Write};
+use std::str;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
@@ -12,6 +14,7 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
 use crate::local;
+use crate::render::{Output, render};
 
 /// A failed API call, shown as code, message and hint; exits 1.
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +45,98 @@ pub(crate) struct UsageError {
 pub(crate) fn usage(message: impl Into<String>) -> UsageError {
     UsageError {
         message: message.into(),
+    }
+}
+
+/// Where an answer is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sink {
+    Terminal,
+    /// A file or a pipe.
+    Pipe,
+}
+
+/// An API answer: JSON (`null` when empty) or text, else the bytes of a file such as a zip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Json(Value),
+    File {
+        content_type: String,
+        bytes: Vec<u8>,
+    },
+}
+
+impl Answer {
+    /// Reads a body: JSON when it parses, text when the content type says text or none is given and it is UTF-8,
+    /// else a file kept byte for byte.
+    pub(crate) fn read(content_type: &str, bytes: &[u8]) -> Self {
+        if bytes.is_empty() {
+            return Self::Json(Value::Null);
+        }
+        if let Ok(value) = serde_json::from_slice(bytes) {
+            return Self::Json(value);
+        }
+        let kind = content_type.to_ascii_lowercase();
+        let textual = kind.is_empty()
+            || kind.starts_with("text/")
+            || ["json", "xml", "yaml", "markdown"]
+                .iter()
+                .any(|word| kind.contains(word));
+        match str::from_utf8(bytes) {
+            Ok(text) if textual => Self::Json(Value::String(text.to_owned())),
+            Ok(_) | Err(_) => Self::File {
+                content_type: content_type.to_owned(),
+                bytes: bytes.to_vec(),
+            },
+        }
+    }
+
+    /// The answer as JSON, for callers that read fields; a file becomes its lossy text.
+    pub(crate) fn into_value(self) -> Value {
+        match self {
+            Self::Json(value) => value,
+            Self::File { bytes, .. } => Value::String(String::from_utf8_lossy(&bytes).into_owned()),
+        }
+    }
+
+    /// Writes the answer to `out`: JSON and text rendered for `output`, a file as its exact bytes.
+    /// A file is refused when `out` is a terminal.
+    pub(crate) fn write(self, output: Output, out: &mut impl Write, sink: Sink) -> Result<()> {
+        match self {
+            Self::Json(value) => {
+                let text = render(&value, output);
+                if !text.is_empty() {
+                    writeln!(out, "{text}")?;
+                }
+            }
+            Self::File {
+                content_type,
+                bytes,
+            } => {
+                if sink == Sink::Terminal {
+                    return Err(usage(format!(
+                        "the answer is a file ({content_type}, {} bytes): send it to a file, as in `> export.zip`",
+                        bytes.len()
+                    ))
+                    .into());
+                }
+                out.write_all(&bytes)?;
+            }
+        }
+        out.flush()?;
+        Ok(())
+    }
+
+    /// [`Answer::write`] to standard output.
+    #[cfg_attr(test, mutants::skip)]
+    pub(crate) fn print(self, output: Output) -> Result<()> {
+        let stdout = io::stdout();
+        let sink = if stdout.is_terminal() {
+            Sink::Terminal
+        } else {
+            Sink::Pipe
+        };
+        self.write(output, &mut stdout.lock(), sink)
     }
 }
 
@@ -123,6 +218,13 @@ impl Client {
 
     /// Sends `request` and returns the JSON answer; `null` for an empty one.
     pub(crate) async fn send(&self, request: &ApiRequest, auth: Auth) -> Result<Value> {
+        self.send_answer(request, auth)
+            .await
+            .map(Answer::into_value)
+    }
+
+    /// Sends `request` and returns the answer, a file kept as bytes.
+    pub(crate) async fn send_answer(&self, request: &ApiRequest, auth: Auth) -> Result<Answer> {
         let method = Method::from_bytes(request.method.as_bytes())
             .map_err(|error| usage(format!("{error}: {}", request.method)))?;
         let url = format!("{}{}", self.base, request.uri);
@@ -154,20 +256,21 @@ impl Client {
             .get(PUBLIC_URL_HEADER)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
         let bytes = response.bytes().await.context("reading the answer")?;
-        let value: Value = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes)
-                .unwrap_or_else(|_text| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
-        };
+        let answer = Answer::read(&content_type, &bytes);
         if status.is_success() {
             if let Some(public_url) = public_url {
                 self.follow_domain(&public_url).await;
             }
-            Ok(value)
+            Ok(answer)
         } else {
-            Err(api_error(status.as_u16(), &value).into())
+            Err(api_error(status.as_u16(), &answer.into_value()).into())
         }
     }
 }
@@ -316,8 +419,88 @@ pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiReques
 #[cfg(test)]
 mod tests {
     use omz_profile::{Overrides, Profile, Profiles, Resolved, Secret};
+    use serde_json::{Value, json};
 
-    use super::{Client, follow, repin};
+    use super::{Answer, Client, Sink, follow, repin};
+    use crate::render::Output;
+
+    /// A zip archive with one stored file `a.txt`, holding bytes that are not UTF-8.
+    fn zip() -> Vec<u8> {
+        let mut bytes = b"PK\x03\x04\x14\x00\x00\x00\x00\x00".to_vec();
+        bytes.extend_from_slice(&[0xff, 0xfe, 0x9c, 0x00, 0x80]);
+        bytes.extend_from_slice(b"a.txt\xc3\x28PK\x05\x06");
+        bytes.extend_from_slice(&[0; 18]);
+        bytes
+    }
+
+    #[test]
+    fn a_file_answer_is_written_byte_for_byte() {
+        let zip = zip();
+        let answer = Answer::read("application/zip", &zip);
+        assert_eq!(
+            answer,
+            Answer::File {
+                content_type: "application/zip".into(),
+                bytes: zip.clone()
+            }
+        );
+        let mut out = Vec::new();
+        answer
+            .clone()
+            .write(Output::Human, &mut out, Sink::Pipe)
+            .unwrap();
+        assert_eq!(out, zip);
+        let refused = answer
+            .clone()
+            .write(Output::Json, &mut Vec::new(), Sink::Terminal);
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            format!(
+                "the answer is a file (application/zip, {} bytes): send it to a file, as in `> export.zip`",
+                zip.len()
+            )
+        );
+        assert!(matches!(answer.into_value(), Value::String(text) if text.contains('\u{fffd}')));
+        assert!(matches!(Answer::read("", b"\xff\xfe"), Answer::File { .. }));
+        assert!(matches!(
+            Answer::read("application/octet-stream", b"plain ascii"),
+            Answer::File { .. }
+        ));
+    }
+
+    #[test]
+    fn json_and_text_answers_print_as_before() {
+        assert_eq!(
+            Answer::read("application/zip", b""),
+            Answer::Json(Value::Null)
+        );
+        assert_eq!(
+            Answer::read("application/octet-stream", br#"{"a": 1}"#),
+            Answer::Json(json!({"a": 1}))
+        );
+        for kind in [
+            "",
+            "text/markdown; charset=utf-8",
+            "application/xml",
+            "application/problem+json",
+        ] {
+            assert_eq!(
+                Answer::read(kind, "# Café".as_bytes()),
+                Answer::Json(Value::String("# Café".into())),
+                "{kind}"
+            );
+        }
+        let mut out = Vec::new();
+        Answer::Json(json!({"a": 1}))
+            .write(Output::Json, &mut out, Sink::Terminal)
+            .unwrap();
+        assert_eq!(out, b"{\n  \"a\": 1\n}\n");
+        let mut nothing = Vec::new();
+        Answer::Json(Value::Null)
+            .write(Output::Human, &mut nothing, Sink::Terminal)
+            .unwrap();
+        assert_eq!(nothing, b"");
+    }
 
     #[test]
     fn a_saved_profile_pins_the_new_certificate_only_when_it_pinned_the_old_one() {

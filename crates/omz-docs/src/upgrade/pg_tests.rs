@@ -425,7 +425,46 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
         )
     );
 
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT omz.docs_space_key(k) FROM unnest($1::text[]) WITH ORDINALITY AS t(k, n) ORDER BY n",
+    )
+    .bind(&["eng-docs", "ops", "OPS", "engdocs", "nope"][..])
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(keys, ["ENGDOCS", "OPS", "OPS", "ENGDOCS2", "nope"]);
+
     let router = (crate::spec().routes)(state.clone());
+    let (status, by_old) = get(&router, actor(ANA), "/api/v1/docs/spaces/eng-docs").await;
+    assert_eq!(status, StatusCode::OK, "{by_old}");
+    assert_eq!(by_old["key"], "ENGDOCS");
+    let (status, tree) = get(&router, actor(ANA), "/api/v1/docs/spaces/eng-docs/tree").await;
+    assert_eq!(status, StatusCode::OK, "{tree}");
+    let (status, _) = get(&router, actor(ANA), "/api/v1/docs/spaces/no-such-key").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    sqlx::query("UPDATE omz.docs_spaces SET home_page_id = $1 WHERE id = $2")
+        .bind(P_FIRST)
+        .bind(S_ENG)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, resolved) = get(
+        &router,
+        actor(ANA),
+        "/api/v1/docs/resolve?url=%2Fapp%2Fdocs%2Feng-docs",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{resolved}");
+    assert_eq!(resolved["page"]["id"], json!(P_FIRST.to_string()));
+    assert_eq!(resolved["page"]["space_key"], "ENGDOCS");
+    let (status, unknown) = get(
+        &router,
+        actor(ANA),
+        "/api/v1/docs/resolve?url=%2Fapp%2Fdocs%2Fno-such-key",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(unknown["page"], Value::Null);
     let (status, page) = get(
         &router,
         actor(BO),

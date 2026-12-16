@@ -114,7 +114,7 @@ pub async fn begin_space(
     for _ in 0..TRIES {
         let mut tx = db::begin(state).await?;
         let space: Uuid = sqlx::query_scalar(
-            "SELECT id FROM omz.docs_spaces WHERE key = $1 AND deleted_at IS NULL",
+            "SELECT id FROM omz.docs_spaces WHERE key = omz.docs_space_key($1) AND deleted_at IS NULL",
         )
         .bind(key)
         .fetch_optional(&mut *tx)

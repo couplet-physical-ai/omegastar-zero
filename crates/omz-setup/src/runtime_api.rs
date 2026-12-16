@@ -4,6 +4,7 @@
 
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -12,6 +13,7 @@ use axum::{Json, Router};
 use omz_core::{Actor, Config, Error, Mode};
 use omz_runtime::{Backend, Health, Runtime, RuntimeError, ServiceSpec, Target};
 use serde::{Deserialize, Serialize};
+use tokio::time::sleep;
 use tracing::{info, warn};
 use utoipa::{OpenApi, ToSchema};
 
@@ -24,12 +26,15 @@ const READ: &str = "platform:read";
 const ADMIN: &str = "platform:admin";
 const DEFAULT_LOG_LINES: u32 = 200;
 const MAX_LOG_LINES: u32 = 2000;
+/// How often a waiting rollout checks whether its turn has come.
+const TURN_POLL: Duration = Duration::from_secs(1);
 
 /// The rollout running or last run in this process.
 static ROLLOUT: Mutex<Rollout> = Mutex::new(Rollout {
     status: RolloutStatus::Idle,
     action: None,
     detail: String::new(),
+    queued: Vec::new(),
 });
 
 #[derive(OpenApi)]
@@ -120,6 +125,19 @@ pub(crate) struct Rollout {
     action: Option<String>,
     /// What it did or why it failed.
     detail: String,
+    /// Rollouts asked for while this one runs, in the order they will run.
+    queued: Vec<String>,
+}
+
+/// When a rollout asked for runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// It started.
+    Now,
+    /// It waits for the rollouts before it.
+    Queued,
+    /// The same rollout already waits; this ask joins it.
+    Joined,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -163,11 +181,41 @@ pub(crate) fn begin(action: String) -> bool {
     if rollout.status == RolloutStatus::Running {
         return false;
     }
-    *rollout = Rollout {
-        status: RolloutStatus::Running,
-        action: Some(action),
-        detail: String::new(),
-    };
+    start(&mut rollout, action);
+    true
+}
+
+fn start(rollout: &mut Rollout, action: String) {
+    rollout.status = RolloutStatus::Running;
+    rollout.action = Some(action);
+    rollout.detail.clear();
+}
+
+/// Starts `action` when nothing runs or waits, else puts it at the end of the queue,
+/// unless the same rollout already waits.
+pub(crate) fn claim(action: &str) -> Turn {
+    let mut rollout = lock();
+    if rollout.status != RolloutStatus::Running && rollout.queued.is_empty() {
+        start(&mut rollout, action.to_owned());
+        return Turn::Now;
+    }
+    if rollout.queued.iter().any(|waiting| waiting == action) {
+        return Turn::Joined;
+    }
+    rollout.queued.push(action.to_owned());
+    Turn::Queued
+}
+
+/// Starts the queued `action` when it is first in the queue and nothing runs; false while it must wait.
+pub(crate) fn take_turn(action: &str) -> bool {
+    let mut rollout = lock();
+    if rollout.status == RolloutStatus::Running
+        || rollout.queued.first().map(String::as_str) != Some(action)
+    {
+        return false;
+    }
+    rollout.queued.remove(0);
+    start(&mut rollout, action.to_owned());
     true
 }
 
@@ -273,29 +321,49 @@ fn may_roll_out(setup: &Setup) -> Answer<()> {
     Ok(())
 }
 
-/// Starts `work` in the background as the rollout `action`; 409 `rollout_running` while another runs.
+/// Runs `work` in the background as the rollout `action`.
+/// While other rollouts run or wait, it waits for them and then runs.
+/// Asking again for a rollout that already waits changes nothing.
 #[cfg_attr(test, mutants::skip)]
-fn launch<F, Fut>(setup: &Setup, action: String, work: F) -> Answer<()>
+fn launch<F, Fut>(setup: &Setup, action: String, work: F)
 where
     F: FnOnce(Setup) -> Fut + Send + 'static,
     Fut: Future<Output = Outcome> + Send + 'static,
 {
-    if !begin(action.clone()) {
-        return Err(Error::Conflict {
-            code: "rollout_running",
-            message: "another rollout is running; follow it with server.runtime.show".to_owned(),
-        });
+    let turn = claim(&action);
+    if turn == Turn::Joined {
+        return;
     }
-    info!(action, "rollout started");
+    announce(&action, turn);
     let setup = setup.clone();
     tokio::spawn(async move {
+        if turn == Turn::Queued {
+            wait_turn(&action).await;
+        }
         let outcome = work(setup).await;
         if let Err(error) = &outcome {
             warn!(action, error = %error.chain(), "rollout failed");
         }
         finish(&outcome);
     });
-    Ok(())
+}
+
+fn announce(action: &str, turn: Turn) {
+    let what = if turn == Turn::Now {
+        "rollout started"
+    } else {
+        "rollout waits for the one running"
+    };
+    info!(action, "{what}");
+}
+
+/// Returns once the queued `action` has started.
+#[cfg_attr(test, mutants::skip)]
+async fn wait_turn(action: &str) {
+    while !take_turn(action) {
+        sleep(TURN_POLL).await;
+    }
+    info!(action, "rollout started");
 }
 
 #[utoipa::path(get, path = "/api/v1/server/runtime", tag = "server", operation_id = "server.runtime.show",
@@ -347,9 +415,10 @@ pub(crate) async fn logs(
     operation_id = "server.runtime.reconcile",
     summary = "Apply the current settings and pinned images to every bundled service (admin)",
     description = "Replaces only the services whose settings or images differ, pulling images first, and waits until \
-    each is healthy; data is kept. Runs in the background: follow `rollout` in server.runtime.show.",
+    each is healthy; data is kept. Runs in the background: follow `rollout` in server.runtime.show. While another \
+    rollout runs, this one waits for it and then runs; `rollout.queued` lists the waiting ones.",
     responses((status = 202, body = RuntimeView),
-        (status = 409, description = "setup_incomplete, or rollout_running while another rollout runs")))]
+        (status = 409, description = "setup_incomplete while the services are still being set up")))]
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn reconcile(
     State(setup): State<Setup>,
@@ -359,17 +428,19 @@ pub(crate) async fn reconcile(
     may_roll_out(&setup)?;
     launch(&setup, "reconcile".to_owned(), |setup| async move {
         upgrade::reconcile(&setup).await
-    })?;
+    });
     Ok((StatusCode::ACCEPTED, Json(view(setup.app().config()).await)))
 }
 
 #[utoipa::path(post, path = "/api/v1/server/runtime/services/{service}/restart", tag = "server",
     operation_id = "server.runtime.restart",
     summary = "Replace one bundled service with a fresh container or pod, keeping its data (admin)",
-    description = "Runs in the background: follow `rollout` in server.runtime.show.",
+    description = "Runs in the background: follow `rollout` in server.runtime.show. While another rollout runs, \
+    this one waits for it and then runs, so restarts asked for one after another run in that order; \
+    `rollout.queued` lists the waiting ones.",
     params(("service" = String, Path, description = "keycloak, vaultwarden or zulip")),
     responses((status = 202, body = RuntimeView),
-        (status = 409, description = "setup_incomplete, or rollout_running while another rollout runs")))]
+        (status = 409, description = "setup_incomplete while the services are still being set up")))]
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn restart(
     State(setup): State<Setup>,
@@ -382,7 +453,7 @@ pub(crate) async fn restart(
     let action = format!("restart {}", service.id());
     launch(&setup, action, move |setup| async move {
         upgrade::restart(&setup, service).await
-    })?;
+    });
     Ok((StatusCode::ACCEPTED, Json(view(setup.app().config()).await)))
 }
 
@@ -399,8 +470,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        HealthView, RolloutStatus, begin, bundled, container_of, finish, note, rollout, router,
-        service_view,
+        HealthView, RolloutStatus, Turn, begin, bundled, claim, container_of, finish, note,
+        rollout, router, service_view, take_turn,
     };
     use crate::SetupError;
     use crate::machine::{Saved, Setup};
@@ -493,6 +564,49 @@ mod tests {
         assert_eq!(failed.status, RolloutStatus::Failed);
         assert_eq!(failed.action.as_deref(), Some("restart zulip"));
         assert_eq!(failed.detail, SetupError::NotRoot.chain());
+    }
+
+    #[test]
+    fn a_rollout_asked_for_while_one_runs_is_queued_once() {
+        assert_eq!(claim("restart vaultwarden"), Turn::Now);
+        assert_eq!(rollout().action.as_deref(), Some("restart vaultwarden"));
+        assert_eq!(claim("restart zulip"), Turn::Queued);
+        assert_eq!(claim("reconcile"), Turn::Queued);
+        assert_eq!(claim("restart zulip"), Turn::Joined);
+        assert_eq!(rollout().queued, ["restart zulip", "reconcile"]);
+        assert!(!take_turn("restart zulip"), "waits while one runs");
+        assert!(!begin("start".into()));
+    }
+
+    #[test]
+    fn the_first_queued_rollout_runs_next_and_nobody_cuts_in() {
+        assert_eq!(claim("restart vaultwarden"), Turn::Now);
+        assert_eq!(claim("restart zulip"), Turn::Queued);
+        assert_eq!(claim("reconcile"), Turn::Queued);
+        finish(&Ok(()));
+        assert!(!take_turn("reconcile"), "waits for its turn");
+        assert_eq!(claim("restart keycloak"), Turn::Queued, "no cutting in");
+        assert!(take_turn("restart zulip"));
+        let running = rollout();
+        assert_eq!(running.status, RolloutStatus::Running);
+        assert_eq!(running.action.as_deref(), Some("restart zulip"));
+        assert_eq!(running.detail, "");
+        assert_eq!(running.queued, ["reconcile", "restart keycloak"]);
+    }
+
+    #[test]
+    fn queued_rollouts_drain_in_order() {
+        assert_eq!(claim("restart vaultwarden"), Turn::Now);
+        assert_eq!(claim("restart zulip"), Turn::Queued);
+        assert_eq!(claim("reconcile"), Turn::Queued);
+        for next in ["restart zulip", "reconcile"] {
+            finish(&Ok(()));
+            assert!(take_turn(next), "{next}");
+        }
+        finish(&Ok(()));
+        let none: [String; 0] = [];
+        assert_eq!(rollout().queued, none);
+        assert_eq!(claim("restart keycloak"), Turn::Now);
     }
 
     #[test]

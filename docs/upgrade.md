@@ -49,12 +49,6 @@ host  all  all  10.42.0.0/16  scram-sha-256
 internal_port = 7580
 ```
 
-**Clear the v0.1.1 service addresses.** v0.1.1 wrote where it reached its containers into `/etc/omegastar-zero/server.toml`: `url = "http://127.0.0.1:8180/kc"` under `[keycloak]`, `url = "http://127.0.0.1:8280/vault"` under `[vault]` and `url = "http://127.0.0.1:8380"` under `[zulip]`. Nothing listens there on K3s, and v0.2.0 keeps addresses that are already set, so the server would stay in `starting` for good. Delete those three `url` lines (keep the rest of the file); v0.2.0 then looks the addresses up on K3s and saves them:
-
-```sh
-sudo cp /etc/omegastar-zero/server.toml /root/server.toml.v0.1.1
-sudo sed -i -E '/^url = "http:\/\/127\.0\.0\.1:(8180|8280|8380)/d' /etc/omegastar-zero/server.toml
-```
 
 ## In an unprivileged LXC container
 
@@ -100,18 +94,18 @@ sudo omzero server runtime show      # kind k3s, the namespace, each service's h
 journalctl -u omegastar-zero -f
 ```
 
-The installer waits two minutes for the server. The first start downloads the service images and usually takes longer, so the installer may end with `error: the server wrote no pairing code … deadline has elapsed`. That is not a failure: the upgrade carries on, and the commands above follow it.
+The installer does not wait for the services: the server was set up before, so it ends once the daemon runs the new version. The first start downloads the service images and takes a while; the commands above follow it.
 
-When `sudo omzero status` says `mode: ready` and `sudo omzero server runtime show` reports every service ready, put the saved files into the new volume claims and restart the two services. A restart returns while it is still rolling out, and a second one answers `409 rollout_running` until the first is done, so wait in between:
+Wait until `sudo omzero status` says `mode: ready` and `sudo omzero server runtime show` reports every service ready. Then put the saved files into the new volume claims and restart the two services. A restart runs in the background; the second waits for the first and then runs:
 
 ```sh
 sudo k3s kubectl -n omz exec -i deployment/omz-vaultwarden -c vaultwarden -- tar -xzf - -C /data < omz-v0.1.1-vault.tgz
 sudo k3s kubectl -n omz exec -i deployment/omz-chat -c zulip -- tar -xzf - -C /data < omz-v0.1.1-chat.tgz
 sudo omzero server runtime restart vaultwarden
-until sudo omzero --json server runtime show | grep -q '"status": "done"'; do sleep 5; done
 sudo omzero server runtime restart zulip
-until sudo omzero --json server runtime show | grep -q '"status": "done"'; do sleep 5; done
 ```
+
+`sudo omzero server runtime show` reports the rollout as `done` once both have run.
 
 The images are the ones v0.1.1 pinned, so the files fit as they are. Until this step, attachments and uploaded files do not open, and people signed in to Vaultwarden are asked to sign in again.
 
@@ -127,7 +121,7 @@ The desktop app offers the update under **Settings → About**.
 
 The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts. Pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
 
-- Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key is recorded, but in v0.2.0 it does not open the space yet: use the new key, which `omzero docs spaces list` shows.
+- Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key still opens the space, in links, the API and `omzero docs`; `omzero docs spaces list` shows the new one.
 - Spaces open to everyone give everyone edit access, as v0.1 did. In members-only spaces, members and groups with read get `view`, and those with write get `edit`. The creator of each space becomes its admin.
 - v0.1 comments become page comments, and the text they quoted is kept with them.
 - The v0.1 tables stay in the database, renamed to `omz.docs_v1_*`. v0.3 drops them.
