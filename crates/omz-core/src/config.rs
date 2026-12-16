@@ -1,4 +1,4 @@
-use std::net::{AddrParseError, SocketAddr};
+use std::net::{AddrParseError, IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::{env, fmt, fs, io};
 
@@ -29,6 +29,79 @@ pub struct Config {
     pub vault: Service,
     pub zulip: Service,
     pub acme: Acme,
+    /// Where the bundled services run: podman on this machine, or a namespace of a K3s cluster.
+    pub runtime: Runtime,
+    /// The push bouncer Zulip calls, which the daemon serves.
+    pub bouncer: Bouncer,
+}
+
+/// Which container runtime runs the bundled services.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuntimeKind {
+    /// Rootful podman on the daemon's machine.
+    #[default]
+    Podman,
+    /// A namespace of a K3s cluster, through K3s's bundled `kubectl`.
+    K3s,
+}
+
+/// The K3s cluster's credentials file when `k3s_config` is unset.
+pub const K3S_CONFIG: &str = "/etc/rancher/k3s/k3s.yaml";
+/// K3s's default pod network, which Zulip trusts as proxies when `pod_network` is unset.
+pub const K3S_POD_NETWORK: &str = "10.42.0.0/16";
+/// Keycloak's readiness URL on podman, on its management port.
+pub const KEYCLOAK_HEALTH_URL: &str = "http://127.0.0.1:9180/kc/health/ready";
+/// The push bouncer's port.
+pub const BOUNCER_PORT: u16 = 7445;
+/// The podman bridge gateway, which containers reach as `host.containers.internal`.
+const PODMAN_GATEWAY: [u8; 4] = [10, 88, 0, 1];
+
+/// How the daemon reaches the services in the K3s namespace.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// The Services' cluster IPs: the daemon runs in the cluster or on a node that routes the service network.
+    #[default]
+    ClusterIp,
+    /// Node ports on `node_address`, for a daemon outside the cluster; restrict the ports with a firewall.
+    NodePort,
+}
+
+/// The `[runtime]` section.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Runtime {
+    pub kind: RuntimeKind,
+    /// K3s: the cluster's credentials file, [`K3S_CONFIG`] when unset.
+    pub k3s_config: Option<PathBuf>,
+    /// K3s: the namespace the services live in, `omz` when unset.
+    pub namespace: Option<String>,
+    /// K3s: how the daemon reaches the services.
+    pub access: Access,
+    /// K3s with `access = "node_port"`: the node address the daemon dials, `127.0.0.1` when unset.
+    pub node_address: Option<IpAddr>,
+    /// K3s: the daemon's address as pods see it, for Zulip's trusted proxies and the bouncer.
+    /// Unset means the machine's first non-virtual IPv4 address.
+    pub daemon_address: Option<IpAddr>,
+    /// K3s: the pod network, which Zulip trusts as proxies; K3s's default `10.42.0.0/16` when unset.
+    pub pod_network: Option<String>,
+    /// K3s: the storage class of the volume claims; unset uses the cluster default, `local-path` on K3s.
+    pub storage_class: Option<String>,
+    /// K3s: the `k3s` executable, `k3s` on the `PATH` when unset.
+    pub k3s: Option<PathBuf>,
+    /// Keycloak's readiness URL, on its management port; derived from the runtime when unset.
+    pub keycloak_health_url: Option<String>,
+}
+
+/// The `[bouncer]` section: the push bouncer Zulip calls.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bouncer {
+    /// The address the daemon serves the bouncer on; derived from the runtime when unset.
+    pub listen: Option<SocketAddr>,
+    /// The bouncer's URL as Zulip reaches it; derived from the runtime when unset.
+    pub url: Option<String>,
 }
 
 /// A bundled service reached over the local network, with its admin credentials.
@@ -81,6 +154,11 @@ pub enum ConfigError {
         #[source]
         source: AddrParseError,
     },
+    #[error("invalid {var}: {reason}")]
+    EnvValue {
+        var: &'static str,
+        reason: &'static str,
+    },
 }
 
 impl Default for Config {
@@ -98,6 +176,8 @@ impl Default for Config {
             vault: Service::default(),
             zulip: Service::default(),
             acme: Acme::default(),
+            runtime: Runtime::default(),
+            bouncer: Bouncer::default(),
         }
     }
 }
@@ -151,7 +231,79 @@ impl Config {
         self.vault.apply_env("VAULT", &env);
         self.zulip.apply_env("ZULIP", &env);
         self.acme.apply_env(&env);
+        self.runtime.apply_env(&env)?;
         Ok(())
+    }
+}
+
+impl Runtime {
+    fn apply_env(&mut self, env: &impl Fn(&str) -> Option<String>) -> Result<(), ConfigError> {
+        if let Some(kind) = env("OMZ_RUNTIME") {
+            self.kind = match kind.trim() {
+                "podman" => RuntimeKind::Podman,
+                "k3s" => RuntimeKind::K3s,
+                _ => {
+                    return Err(ConfigError::EnvValue {
+                        var: "OMZ_RUNTIME",
+                        reason: "use podman or k3s",
+                    });
+                }
+            };
+        }
+        set_path(&mut self.k3s_config, env("OMZ_K3S_CONFIG"));
+        set(&mut self.namespace, env("OMZ_NAMESPACE"));
+        Ok(())
+    }
+
+    /// The K3s namespace, `omz` when unset.
+    pub fn namespace(&self) -> &str {
+        self.namespace.as_deref().unwrap_or("omz")
+    }
+
+    /// The pod network, [`K3S_POD_NETWORK`] when unset.
+    pub fn pod_network(&self) -> &str {
+        self.pod_network.as_deref().unwrap_or(K3S_POD_NETWORK)
+    }
+
+    /// The K3s credentials file, [`K3S_CONFIG`] when unset.
+    pub fn k3s_config(&self) -> &Path {
+        self.k3s_config
+            .as_deref()
+            .unwrap_or_else(|| Path::new(K3S_CONFIG))
+    }
+}
+
+impl Config {
+    /// Keycloak's readiness URL: `[runtime] keycloak_health_url`, else [`KEYCLOAK_HEALTH_URL`].
+    pub fn keycloak_health_url(&self) -> String {
+        self.runtime
+            .keycloak_health_url
+            .clone()
+            .unwrap_or_else(|| KEYCLOAK_HEALTH_URL.to_owned())
+    }
+
+    /// Where the push bouncer listens: `[bouncer] listen`, else the podman bridge gateway, or on K3s the
+    /// daemon's address (every address when that is unset).
+    pub fn bouncer_listen(&self) -> SocketAddr {
+        self.bouncer.listen.unwrap_or_else(|| {
+            let ip = match self.runtime.kind {
+                RuntimeKind::Podman => IpAddr::from(PODMAN_GATEWAY),
+                RuntimeKind::K3s => self
+                    .runtime
+                    .daemon_address
+                    .unwrap_or(IpAddr::from([0, 0, 0, 0])),
+            };
+            SocketAddr::new(ip, BOUNCER_PORT)
+        })
+    }
+
+    /// The push bouncer's URL as Zulip reaches it: `[bouncer] url`, else `host.containers.internal`, which podman
+    /// provides and the K3s chat pod gets as a host alias for the daemon's address.
+    pub fn bouncer_url(&self) -> String {
+        self.bouncer
+            .url
+            .clone()
+            .unwrap_or_else(|| format!("http://host.containers.internal:{BOUNCER_PORT}"))
     }
 }
 
@@ -190,7 +342,7 @@ mod tests {
     use std::io::Write;
     use std::path::{Path, PathBuf};
 
-    use super::{Config, ConfigError, Secret};
+    use super::{Access, Config, ConfigError, RuntimeKind, Secret};
 
     fn file(text: &str) -> tempfile::NamedTempFile {
         let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -305,6 +457,117 @@ mod tests {
             Config::load(dir.path()),
             Err(ConfigError::Read { .. })
         ));
+    }
+
+    #[test]
+    fn runtime_and_bouncer_are_read_and_overridden() {
+        let file = file(
+            r#"
+            [runtime]
+            kind = "k3s"
+            k3s_config = "/srv/k3s.yaml"
+            access = "node_port"
+            node_address = "192.0.2.10"
+            daemon_address = "192.0.2.5"
+            pod_network = "10.244.0.0/16"
+            storage_class = "local-path"
+            k3s = "/usr/local/bin/k3s"
+            keycloak_health_url = "http://192.0.2.10:30900/kc/health/ready"
+            [bouncer]
+            listen = "192.0.2.5:7445"
+            url = "http://192.0.2.5:7445"
+            "#,
+        );
+        let config = Config::load_with(file.path(), env(&[])).unwrap();
+        let runtime = &config.runtime;
+        assert_eq!(runtime.kind, RuntimeKind::K3s);
+        assert_eq!(runtime.k3s_config(), Path::new("/srv/k3s.yaml"));
+        assert_eq!(runtime.access, Access::NodePort);
+        assert_eq!(runtime.namespace(), "omz");
+        assert_eq!(runtime.node_address, Some("192.0.2.10".parse().unwrap()));
+        assert_eq!(runtime.daemon_address, Some("192.0.2.5".parse().unwrap()));
+        assert_eq!(runtime.pod_network.as_deref(), Some("10.244.0.0/16"));
+        assert_eq!(runtime.storage_class.as_deref(), Some("local-path"));
+        assert_eq!(runtime.k3s, Some(PathBuf::from("/usr/local/bin/k3s")));
+        assert_eq!(
+            runtime.keycloak_health_url.as_deref(),
+            Some("http://192.0.2.10:30900/kc/health/ready")
+        );
+        assert_eq!(
+            config.bouncer.listen,
+            Some("192.0.2.5:7445".parse().unwrap())
+        );
+        assert_eq!(config.bouncer.url.as_deref(), Some("http://192.0.2.5:7445"));
+    }
+
+    #[test]
+    fn the_runtime_has_env_overrides_and_podman_defaults() {
+        let file = file("[runtime]\nkind = \"k3s\"\n");
+        let overridden = Config::load_with(
+            file.path(),
+            env(&[
+                ("OMZ_RUNTIME", "podman"),
+                ("OMZ_K3S_CONFIG", "/k"),
+                ("OMZ_NAMESPACE", "team"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(overridden.runtime.kind, RuntimeKind::Podman);
+        assert_eq!(overridden.runtime.k3s_config(), Path::new("/k"));
+        assert_eq!(overridden.runtime.namespace(), "team");
+        let back = Config::load_with(file.path(), env(&[("OMZ_RUNTIME", " k3s ")])).unwrap();
+        assert_eq!(back.runtime.kind, RuntimeKind::K3s);
+        assert_eq!(back.runtime.k3s_config(), Path::new(super::K3S_CONFIG));
+        assert_eq!(Config::default().runtime.kind, RuntimeKind::Podman);
+        assert_eq!(Config::default().runtime.access, Access::ClusterIp);
+    }
+
+    #[test]
+    fn derived_urls_and_addresses_follow_the_runtime() {
+        let mut config = Config::default();
+        assert_eq!(
+            config.keycloak_health_url(),
+            "http://127.0.0.1:9180/kc/health/ready"
+        );
+        assert_eq!(config.bouncer_listen().to_string(), "10.88.0.1:7445");
+        assert_eq!(config.bouncer_url(), "http://host.containers.internal:7445");
+        assert_eq!(config.runtime.pod_network(), "10.42.0.0/16");
+        config.runtime.kind = RuntimeKind::K3s;
+        assert_eq!(config.bouncer_listen().to_string(), "0.0.0.0:7445");
+        config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
+        assert_eq!(config.bouncer_listen().to_string(), "192.0.2.5:7445");
+        config.runtime.pod_network = Some("10.244.0.0/16".to_owned());
+        assert_eq!(config.runtime.pod_network(), "10.244.0.0/16");
+        config.runtime.keycloak_health_url = Some("http://kc/health".to_owned());
+        assert_eq!(config.keycloak_health_url(), "http://kc/health");
+        config.bouncer.listen = Some("127.0.0.1:9".parse().unwrap());
+        config.bouncer.url = Some("http://bouncer:9".to_owned());
+        assert_eq!(config.bouncer_listen().to_string(), "127.0.0.1:9");
+        assert_eq!(config.bouncer_url(), "http://bouncer:9");
+    }
+
+    #[test]
+    fn a_bad_runtime_is_an_error() {
+        let empty = file("");
+        assert!(matches!(
+            Config::load_with(empty.path(), env(&[("OMZ_RUNTIME", "docker")])),
+            Err(ConfigError::EnvValue {
+                var: "OMZ_RUNTIME",
+                ..
+            })
+        ));
+        for text in [
+            "[runtime]\nkind = \"docker\"\n",
+            "[runtime]\nkind = \"kubernetes\"\n",
+            "[runtime]\nzone = 1\n",
+            "[bouncer]\nport = 1\n",
+        ] {
+            let bad = file(text);
+            assert!(
+                matches!(Config::load(bad.path()), Err(ConfigError::Parse { .. })),
+                "{text}"
+            );
+        }
     }
 
     #[test]
