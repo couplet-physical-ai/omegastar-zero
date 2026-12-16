@@ -1,27 +1,22 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import {
   Badge,
   Button,
-  Checkbox,
   Dialog,
   EmptyState,
-  Field,
-  Input,
+  Form,
+  FormActions,
+  formKey,
   StatusDot,
+  TextField,
+  useForm,
   useToast,
 } from "../../ui";
-import {
-  levels,
-  permissionMatrix,
-  selectedPermissions,
-  setPermission,
-  type AccessRole,
-  type PermissionCatalogItem,
-  type PermissionLevel,
-  type PermissionMatrix,
-} from "./state";
+import { capitalize, PermissionsField } from "./fields";
+import { newRoleRules, roleServerCodes, type RoleValues } from "./rules";
+import { permissionMatrix, selectedPermissions, type AccessRole, type PermissionCatalogItem } from "./state";
 
 interface RolesPanelProps {
   roles: AccessRole[];
@@ -36,85 +31,40 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [matrix, setMatrix] = useState<PermissionMatrix>(() => permissionMatrix(catalog));
-  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const roleList = useMemo(
     () => roles.filter((role) => role.kind !== "permission").toSorted((a, b) => a.name.localeCompare(b.name)),
     [roles],
   );
   const selectedRole = roleList.find((role) => role.name === selectedName) ?? null;
-  const modules = [...new Set(catalog.map((permission) => permission.module))].toSorted();
 
   function beginCreate() {
     setEditing(false);
     setSelectedName(null);
-    setName("");
-    setDescription("");
-    setMatrix(permissionMatrix(catalog));
-    setError(null);
     setCreating(true);
   }
 
-  function beginEdit(role: AccessRole) {
+  function beginEdit() {
     setCreating(false);
-    setDescription(role.description);
-    setMatrix(permissionMatrix(catalog, role.permissions));
-    setError(null);
     setEditing(true);
   }
 
-  async function saveRole(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedRole) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await api.put<AccessRole>(`/api/v1/access/roles/${encodeURIComponent(selectedRole.name)}`, {
-        description: description.trim(),
-        permissions: selectedPermissions(matrix),
-      });
-      await onRolesChanged();
-      setEditing(false);
-      toast({ message: "Role updated", tone: "ok" });
-    } catch {
-      setError("The role could not be saved.");
-      onError("The role could not be saved.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const close = () => {
+    setCreating(false);
+    setEditing(false);
+  };
 
-  async function createRole(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const permissions = selectedPermissions(matrix);
-    if (!permissions.length) {
-      setError("Select at least one permission.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
+  async function saved(role: AccessRole, created: boolean) {
+    close();
     try {
-      const created = await api.post<AccessRole>("/api/v1/access/roles", {
-        name: name.trim(),
-        description: description.trim(),
-        permissions,
-      });
       await onRolesChanged();
-      setCreating(false);
-      setSelectedName(created.name);
-      toast({ message: "Role created", tone: "ok" });
     } catch {
-      setError("The role could not be created. Check the name and try again.");
-      onError("The role could not be created.");
-    } finally {
-      setSaving(false);
+      onError("The role was saved, but the role list could not be loaded again. Refresh the page.");
     }
+    setSelectedName(role.name);
+    toast({ message: created ? "Role created" : "Role updated", tone: "ok" });
   }
 
   async function deleteRole() {
@@ -179,72 +129,14 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
               </div>
               <StatusDot tone="neutral" label={editing ? "Editing" : "New role"} />
             </div>
-            <form className="access-role-form" onSubmit={(event) => void (editing ? saveRole(event) : createRole(event))}>
-              {editing ? null : <Field label="Role name" hint="Lowercase letters, numbers, dots, hyphens, and underscores.">
-                {(id) => (
-                  <Input
-                    id={id}
-                    name="role-name"
-                    required
-                    pattern="(?:[a-z0-9._]|-)+"
-                    maxLength={63}
-                    autoComplete="off"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                )}
-              </Field>}
-              <Field label="Description">
-                {(id) => (
-                  <Input
-                    id={id}
-                    name="role-description"
-                    maxLength={200}
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                  />
-                )}
-              </Field>
-              <div className="access-matrix-wrap">
-                <table className="access-matrix" aria-label="Permission matrix">
-                  <thead>
-                    <tr>
-                      <th scope="col">Module</th>
-                      {levels.map((level) => <th key={level} scope="col">{capitalize(level)}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {modules.map((module) => (
-                      <tr key={module}>
-                        <th scope="row">{capitalize(module)}</th>
-                        {levels.map((level) => {
-                          const checked = matrix[module]?.[level] ?? false;
-                          return (
-                            <td key={level}>
-                              <Checkbox
-                                className="access-matrix-check"
-                                label={<span className="access-sr-only">{`${capitalize(module)} ${level}`}</span>}
-                                checked={checked}
-                                disabled={!canAdmin}
-                                aria-label={`${capitalize(module)} ${level}`}
-                                onChange={(value) => setMatrix((current) => setPermission(current, module, level as PermissionLevel, value))}
-                              />
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {error ? <p className="access-inline-error" role="alert">{error}</p> : null}
-              {canAdmin ? (
-                <div className="access-form-actions">
-                  <Button type="button" onClick={() => { setCreating(false); setEditing(false); }}>Cancel</Button>
-                  <Button type="submit" variant="primary" busy={saving}>{editing ? "Save role" : "Create role"}</Button>
-                </div>
-              ) : null}
-            </form>
+            <RoleForm
+              key={editing && selectedRole ? selectedRole.name : "new"}
+              role={editing ? selectedRole : null}
+              catalog={catalog}
+              canAdmin={canAdmin}
+              onSaved={(role, created) => void saved(role, created)}
+              onCancel={close}
+            />
           </>
         ) : selectedRole ? (
           <>
@@ -258,7 +150,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
               </div>
               {canAdmin && selectedRole.kind === "custom" ? (
                 <div className="access-form-actions">
-                  <Button onClick={() => beginEdit(selectedRole)}>Edit permissions</Button>
+                  <Button onClick={beginEdit}>Edit permissions</Button>
                   <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete role</Button>
                 </div>
               ) : null}
@@ -293,6 +185,43 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
   );
 }
 
+interface RoleFormProps {
+  /** The custom role to edit, or null to create one. */
+  role: AccessRole | null;
+  catalog: PermissionCatalogItem[];
+  canAdmin: boolean;
+  onSaved: (role: AccessRole, created: boolean) => void;
+  onCancel: () => void;
+}
+
+function RoleForm({ role, catalog, canAdmin, onSaved, onCancel }: RoleFormProps) {
+  const form = useForm({
+    formKey: role ? formKey("access", "role-edit", role.name) : formKey("access", "role", "new"),
+    initial: {
+      name: role?.name ?? "",
+      description: role?.description ?? "",
+      permissions: role ? selectedPermissions(permissionMatrix(catalog, role.permissions)) : [],
+    },
+    rules: role ? {} : newRoleRules,
+    serverCodes: roleServerCodes,
+    onSubmit: (values: RoleValues) => {
+      const body = { description: values.description.trim(), permissions: values.permissions };
+      return role
+        ? api.put<AccessRole>(`/api/v1/access/roles/${encodeURIComponent(role.name)}`, body)
+        : api.post<AccessRole>("/api/v1/access/roles", { name: values.name.trim(), ...body });
+    },
+    onSuccess: (saved) => onSaved(saved, !role),
+  });
+  return (
+    <Form form={form} className="access-role-form" aria-label={role ? `Edit ${role.name}` : "Create a custom role"}>
+      {role ? null : <TextField name="name" label="Role name" hint="Lowercase letters, numbers, dots, hyphens, and underscores." autoComplete="off" />}
+      <TextField name="description" label="Description" autoComplete="off" />
+      <PermissionsField catalog={catalog} disabled={!canAdmin} />
+      {canAdmin ? <FormActions submit={role ? "Save role" : "Create role"} onCancel={onCancel} className="access-form-actions" /> : null}
+    </Form>
+  );
+}
+
 function PermissionList({ permissions, catalog }: { permissions: string[]; catalog: PermissionCatalogItem[] }) {
   const sorted = permissions.toSorted((a, b) => a.localeCompare(b));
   if (!sorted.length) return <EmptyState title="No permissions" body="This role does not grant module permissions." />;
@@ -314,8 +243,4 @@ function PermissionList({ permissions, catalog }: { permissions: string[]; catal
       </table>
     </div>
   );
-}
-
-function capitalize(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
