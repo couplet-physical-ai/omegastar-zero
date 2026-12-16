@@ -140,6 +140,8 @@ omzero setup domain work.example.com
 omzero setup domain --skip
 ```
 
+Live editing in Docs takes browser connections only from the server's own address: the public address setup found, or the domain. A browser that comes in another way, such as an SSH tunnel or a proxy with another name, still reads and saves pages. Its editor shows as offline.
+
 ## 6. Google sign-in (optional)
 
 Google sign-in needs a domain. Password sign-in stays available either way.
