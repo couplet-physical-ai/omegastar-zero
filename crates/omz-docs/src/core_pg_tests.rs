@@ -308,7 +308,11 @@ mod tests {
             .await;
         assert_eq!(
             (status, code(&body)),
-            (StatusCode::CONFLICT, "docs_space_key_taken")
+            (StatusCode::BAD_REQUEST, "docs_space_key_taken")
+        );
+        assert_eq!(
+            body["error"]["fields"],
+            json!({"key": "Another space uses this key"})
         );
         let (status, body) = app
             .call(
@@ -322,6 +326,7 @@ mod tests {
             (status, code(&body)),
             (StatusCode::BAD_REQUEST, "docs_space_key_invalid")
         );
+        assert!(body["error"]["fields"]["key"].is_string());
         let (status, _, etag) = app
             .raw(BOB, Method::GET, "/api/v1/docs/spaces/ENG", None)
             .await;

@@ -38,12 +38,11 @@ fn read(sent: &Value) -> Result<(Doc, Option<&str>)> {
     match sent {
         Value::String(markdown) => Ok((from_markdown(markdown), Some(markdown.as_str()))),
         Value::Object(_) => Ok((validate(sent.clone()).map_err(|e| invalid(&e))?, None)),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => {
-            Err(Error::BadRequest {
-                code: "bad_request",
-                message: "body must be Markdown text or a ProseMirror doc".to_owned(),
-            })
-        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => Err(Error::field(
+            "bad_request",
+            "body",
+            "Send Markdown text or a ProseMirror doc",
+        )),
     }
 }
 
@@ -60,10 +59,11 @@ pub fn parse(sent: &Value, people: &People) -> Result<Body> {
     subset(doc.root(), "")?;
     let text = to_text(&doc);
     if text.trim().is_empty() {
-        return Err(Error::BadRequest {
-            code: "bad_request",
-            message: "a comment needs some text".to_owned(),
-        });
+        return Err(Error::field(
+            "bad_request",
+            "body",
+            "A comment needs some text",
+        ));
     }
     let json = doc.to_json();
     if serde_json::to_vec(&json).map_or(usize::MAX, |bytes| bytes.len()) > MAX_BODY_BYTES {
