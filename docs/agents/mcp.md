@@ -72,7 +72,7 @@ The ERP's tools are named after its operations: `erp_info`, `erp_suppliers_creat
 Sign's tools are named after its operations: `sign_info`, `sign_documents_create`, `sign_recipients_set`, `sign_fields_set`, `sign_documents_send`, `sign_documents_links`, `sign_documents_get`, `sign_documents_file`, `sign_templates_use`, `sign_public_link_create`, `sign_shares_create` and the rest of `sign.*` in `/api/openapi.json`. Each call reaches the signing engine as the caller, so the audit trail names the person behind the agent. Upload a PDF through `files`, then work on the draft by its `id`:
 
 ```json
-{"name": "sign_documents_create", "arguments": {"files": [{"name": "file", "filename": "nda.pdf", "content_base64": "JVBERi0x…"}], "title": "Mutual NDA"}}
+{"name": "sign_documents_create", "arguments": {"files": [{"field": "file", "filename": "nda.pdf", "content_base64": "JVBERi0x…"}], "title": "Mutual NDA"}}
 {"name": "sign_recipients_set", "arguments": {"id": "7", "body": {"recipients": [{"name": "Bob Ray", "email": "bob@example.net", "role": "signer", "order": 1}, {"name": "Cy Lee", "email": "cy@example.net", "role": "approver", "order": 2}]}}}
 {"name": "sign_fields_set", "arguments": {"id": "7", "body": {"fields": [{"recipient_email": "bob@example.net", "type": "signature", "page": 1, "x": 10, "y": 80, "width": 30, "height": 6}, {"recipient_email": "bob@example.net", "type": "date", "page": 1, "x": 60, "y": 80, "width": 20, "height": 4}]}}}
 {"name": "sign_documents_update", "arguments": {"id": "7", "body": {"signing_order": "sequential"}}}

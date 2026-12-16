@@ -820,11 +820,17 @@ fn audit_summary(kind: &str, who: &str, data: &Value) -> String {
     }
 }
 
-/// The engine's audit log entry, in the contract's words.
-pub(crate) fn audit(value: &Value) -> AuditEntry {
+/// The engine's audit log entry, in the contract's words. An entry the engine records with only an account id,
+/// such as the document's creation, names `sender`, whose account made it.
+pub(crate) fn audit(value: &Value, sender: &Person) -> AuditEntry {
     let kind = text_or_empty(value, "type");
-    let name = text(value, "name");
-    let email = text(value, "email");
+    let by_account = value.get("userId").is_some_and(|id| !id.is_null());
+    let mut name = text(value, "name");
+    let mut email = text(value, "email");
+    if name.is_none() && email.is_none() && by_account {
+        name = Some(sender.name.clone());
+        email = Some(sender.email.clone());
+    }
     let who = name
         .clone()
         .or_else(|| email.clone())
@@ -1121,11 +1127,20 @@ mod tests {
             &json!({"type": "DOCUMENT_RECIPIENT_COMPLETED", "createdAt": "t",
             "name": "Bob", "email": "bob@example.net", "ipAddress": "203.0.113.9",
             "data": {"recipientName": "Bob Ray"}}),
+            &owner(),
         );
         assert_eq!(entry.summary, "Bob Ray completed their part");
         assert_eq!(entry.ip.as_deref(), Some("203.0.113.9"));
-        let other = audit(&json!({"type": "SOMETHING_NEW", "createdAt": "t"}));
+        let other = audit(
+            &json!({"type": "SOMETHING_NEW", "createdAt": "t"}),
+            &owner(),
+        );
         assert_eq!(other.summary, "Someone: something new");
+        let created = audit(
+            &json!({"type": "DOCUMENT_CREATED", "createdAt": "t", "userId": 3, "name": null}),
+            &owner(),
+        );
+        assert_eq!(created.summary, "Ada Lovelace created the document");
     }
 
     fn input(kind: FieldType) -> FieldInput {

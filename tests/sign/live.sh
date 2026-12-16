@@ -128,7 +128,7 @@ mcp_doc() {
   local b64 id
   b64=$(base64 -w0 "$WORK/mcp.pdf")
   mcp sign_info | jq -c '{status, public_url}'
-  id=$(mcp sign_documents_create "$(jq -cn --arg c "$b64" '{files: [{name: "file", filename: "change-order-8.pdf", content_base64: $c}], title: "Change Order 8 (MCP)"}')" | jq -r .id)
+  id=$(mcp sign_documents_create "$(jq -cn --arg c "$b64" '{files: [{field: "file", filename: "change-order-8.pdf", content_base64: $c}], title: "Change Order 8 (MCP)"}')" | jq -r .id)
   pass "uploaded document $id over MCP"
   mcp sign_recipients_set "$(jq -cn --arg id "$id" '{id: $id, body: {recipients: [{name: "Quy Lam", email: "quy@example.net", role: "signer"}, {name: "Rex Bao", email: "rex@example.net", role: "signer"}]}}')" | jq -c '[.recipients[] | .name]'
   mcp sign_fields_set "$(jq -cn --arg id "$id" '{id: $id, body: {fields: [

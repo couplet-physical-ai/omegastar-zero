@@ -897,7 +897,10 @@ async fn audit(
         .get("data")
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |entries| {
-            entries.iter().map(audit_entry).collect()
+            entries
+                .iter()
+                .map(|entry| audit_entry(entry, caller.me()))
+                .collect()
         });
     Ok(Json(List { items }))
 }
