@@ -4,9 +4,11 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.2.1
 
+To upgrade a v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v020-to-v021): run the installer again, then turn on Proxmox and set the default sidebar if you want them.
+
 ### Fixes
 
-Fixes found upgrading a v0.1.1 server to v0.2.0.
+Fixes found testing v0.2.0 upgrades and fresh installs.
 
 - Upgrade: the server no longer stays in `starting` when `server.toml` still holds the v0.1.1 service addresses (`http://127.0.0.1:8180`, `8280` and `8380`). On start it drops them, looks the services up on K3s and saves the new addresses. The upgrade guide loses the step that deleted them by hand.
 - Installer: upgrading a server that was set up before waits for no pairing code. It no longer ends with `the server wrote no pairing code … deadline has elapsed`. A fresh install waits up to 15 minutes for the first start and says every 30 seconds that it is still waiting.
@@ -31,7 +33,7 @@ Fixes found upgrading a v0.1.1 server to v0.2.0.
 
 ### Sidebar
 
-- Pressing More opens the rest of the sidebar in place, below the pinned pages, instead of a menu. Pressing it again closes it, and each person's choice is kept on the device. On a phone the tab bar shows the first four pinned pages, and More opens the full list above it.
+- Pressing More opens the rest of the sidebar in place, indented under More like a file tree, instead of a menu. Pressing it again closes it, and each person's choice is kept on the device. On a phone the tab bar shows the first four pinned pages, and More opens the full list above it.
 - Admins set the default sidebar under **Settings → Default sidebar**. They choose which modules are pinned and which wait under More, and in what order, by dragging or from the keyboard. A preview shows the result as they go. Until an admin saves one, Tasks, Chat and Docs stay pinned.
 - Everyone can arrange their own under **Settings → Sidebar**. A personal layout always beats the default, and a module it does not name goes where the default puts it. **Reset to default** drops it.
 - New `ui` module with the operations `ui.sidebar_get`, `ui.sidebar_default_get`, `ui.sidebar_default_put`, `ui.sidebar_personal_get`, `ui.sidebar_personal_put` and `ui.sidebar_personal_delete`, as `omzero ui sidebar …` commands and `ui_sidebar_*` MCP tools. Layouts are stored in `omz.ui_sidebars` (migration 16000). See [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md).

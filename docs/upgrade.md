@@ -1,8 +1,61 @@
-# Upgrade to v0.2.0
+# Upgrade
+
+## v0.2.0 to v0.2.1
+
+v0.2.1 fixes what upgrades and fresh installs of v0.2.0 ran into, and adds the Proxmox module and a sidebar that admins and people arrange. The configuration, the data and the pinned certificate stay. It takes a few minutes; an installed ERP also downloads its new image.
+
+Back up first, as for any upgrade:
+
+```sh
+pg_dump --format=custom --file=omz-v0.2.0.dump 'postgres://omz:…@db.example.com:5432/omz'
+sudo tar -czf omz-v0.2.0-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
+```
+
+Then run the installer on the server:
+
+```sh
+sudo -i
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.2.1/omegastar-zero.tgz install --yes
+omzero status                 # mode: ready, the same fingerprint as before
+omzero server runtime show    # rollout status: done
+```
+
+It replaces the binary, restarts the service and exits; a server that was set up before has no pairing code to wait for. The daemon runs the new migrations as it starts.
+
+### K3s without Traefik
+
+When the v0.2.0 installer put K3s on the machine, K3s also ran its bundled Traefik. Traefik's load balancer took ports 80 and 443 ahead of the server, so a domain never got its Let's Encrypt certificate. The installer now writes `/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml`, which turns Traefik and the load balancer off, and restarts K3s once; it prints `Restarting K3s without Traefik and its load balancer`. The running pods carry on. Afterwards `k3s kubectl get pods -A | grep traefik` lists nothing.
+
+### What changes on its own
+
+- ERP: an installed ERP moves to the image `omz-erp:16.63.0-3` when the server starts: it pulls the image, recreates the processes and migrates the books. `omzero erp admin status` names the image. The person with the email `admin@example.com` can now use the ERP.
+- Docs: a v0.1 space key opens its space again, for example `omzero docs space get eng-docs`, and an old `/app/docs/<key>` link resolves to the space's first page.
+- Restarts: `omzero server runtime restart` asked for while another rollout runs waits its turn instead of answering `409 rollout_running`; `omzero server runtime show` lists it under `rollout.queued`.
+
+### What to set up
+
+**Proxmox.** The module starts off. Turn it on, then make an enroll command:
+
+```sh
+omzero api PATCH /api/modules/proxmox --data '{"enabled": true}'
+omzero proxmox enroll-code --address 10.0.0.5    # the address the Proxmox nodes reach this server at
+```
+
+Run the `curl … | bash` line it prints as root on one node of each cluster and on each standalone host. The nodes reach the server on port 7443, and the server reaches each node on port 8006. `omzero proxmox host list` then shows the cluster with status `ok`. See [Proxmox](modules/proxmox.md).
+
+**Sidebar.** Admins choose the default sidebar under **Settings → Default sidebar**, or:
+
+```sh
+omzero ui sidebar default put --data '{"pinned": ["tasks", "chat", "docs", "proxmox"], "more": ["erp", "meet"]}'
+```
+
+Until then everyone sees Tasks, Chat and Docs pinned. People arrange their own under **Settings → Sidebar**, and a personal layout beats the default. See [Sidebar](modules/sidebar.md).
+
+## v0.1.1 to v0.2.0
 
 This page takes a server from v0.1.1 to v0.2.0. In v0.2.0 the bundled services (Keycloak, Vaultwarden and Zulip) run on a single-node [K3s](k3s.md) cluster next to the daemon, and the upgrade sets that cluster up. Plan for about half an hour, most of it image downloads. People cannot sign in while the services restart.
 
-## Before you start
+### Before you start
 
 **Back up everything.** A full backup is a dump of the database plus `/etc/omegastar-zero`, `/var/lib/omegastar-zero`, the Vaultwarden data and the chat uploads. The database alone is not enough: the two directories hold the configuration, the TLS keys and the services' local secrets.
 
@@ -50,7 +103,7 @@ internal_port = 7580
 ```
 
 
-## In an unprivileged LXC container
+### In an unprivileged LXC container
 
 The installer installs K3s when the machine has none. K3s runs in an unprivileged LXC container once the container and K3s are prepared for it. Do this before you run the installer.
 
@@ -77,7 +130,7 @@ kube-proxy-arg:
   - "conntrack-tcp-timeout-close-wait=0"
 ```
 
-## Upgrade
+### Upgrade
 
 Run the v0.2.0 installer on the server, as root:
 
@@ -115,9 +168,9 @@ Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` 
 
 The desktop app offers the update under **Settings → About**.
 
-## What changes
+### What changes
 
-### Docs
+#### Docs
 
 The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts. Pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
 
@@ -129,11 +182,11 @@ The v0.1 Docs data converts on its own in the background the first time v0.2.0 s
 
 Scripts that call the Docs API by operation id, through `omzero docs` or MCP, keep working: the v0.1 ids keep their meaning. Raw HTTP callers have new paths; the [changelog](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/CHANGELOG.md) lists them.
 
-### The pinned certificate
+#### The pinned certificate
 
 The server keeps its self-signed certificate across the upgrade, restarts and address changes, so paired apps and CLI profiles keep working without pairing again. `omzero server certificate rotate-pinned` makes a new one when you want it; every other paired client must then pair again.
 
-### New modules start off
+#### New modules start off
 
 Nothing new runs until an admin turns it on. ERP and Meetings are listed as on in `GET /api/modules`, but run nothing until the books are installed or the server has a domain:
 
@@ -144,19 +197,19 @@ Nothing new runs until an admin turns it on. ERP and Meetings are listed as on i
 | ERP | `omzero erp admin install --data '{"company": {…}}'`. Until then there are no books. |
 | Procurement | `omzero modules install procure`. |
 
-### Settings and sign-in
+#### Settings and sign-in
 
 - A domain and Google sign-in can be added, changed or removed after setup. Use `omzero server domain set <domain>` and `omzero server google set --client-id <id>`, or **Settings → Server** in the app.
 - People can change their password (`omzero account password`) and, on a server with a domain, sign in with passkeys. An admin who is locked out gets back in from the server: `sudo omzero admin reset-password ada@example.com` gives a temporary password, and `sudo omzero admin clear-passkeys ada@example.com` removes lost passkeys.
 - Services get their passwords and keys from K3s Secrets. They no longer appear on a command line.
 
-## After the upgrade
+### After the upgrade
 
 1. Sign in from the app and open a few Docs pages.
 2. `omzero docs health` (needs `docs:admin`) shows the Docs counters.
 3. Turn on the modules you want, as above.
 
-## Rollback
+### Rollback
 
 v0.2.0 changes the database schema, and v0.1.1 refuses to start on a database with migrations it does not know. Going back therefore means restoring the backup from before the upgrade:
 

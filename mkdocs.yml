@@ -51,7 +51,7 @@ nav:
   - Home: index.md
   - Install: install.md
   - K3s: k3s.md
-  - Upgrade to v0.2.0: upgrade.md
+  - Upgrade: upgrade.md
   - Modules:
       - Overview: modules/index.md
       - People: modules/people.md
