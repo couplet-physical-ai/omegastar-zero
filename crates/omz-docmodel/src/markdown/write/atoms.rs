@@ -4,6 +4,7 @@ use super::super::read::{alias_out, hidden, label_attr};
 use super::super::syntax::{self, CONTAINERS, INLINES, LEAVES};
 use super::inert::{self, attr, label};
 use crate::markdown::write::inert::AttrValue;
+use crate::mentions::person_id;
 use crate::model::Node;
 use crate::schema::{AttrSpec, AttrType, schema};
 use serde_json::Value;
@@ -70,6 +71,7 @@ pub(super) fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
                 .unwrap_or_default();
             format!(":page{}{}", label(&title), attrs(n))
         }
+        "mention" if let Some(link) = mention_link(n) => link,
         kind => {
             let Some(name) = syntax::name_of(INLINES, kind) else {
                 return String::new();
@@ -86,6 +88,17 @@ pub(super) fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
             format!(":{name}{text}{a}")
         }
     }
+}
+
+/// `@[Label](person:<uuid>)` for a mention with a person id and a one-line label (the shared mention markup), else
+/// `None` (the directive keeps the rest).
+fn mention_link(n: &Node) -> Option<String> {
+    let id = person_id(n)?;
+    let name = n.attr_str("label")?;
+    if name.trim().is_empty() || name.contains(['\n', '\r']) {
+        return None;
+    }
+    Some(format!("@{}(person:{id})", label(name)))
 }
 
 /// `$latex$` when pulldown-cmark reads it back unchanged and a renderer without math reads it as plain text, else

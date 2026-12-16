@@ -4,7 +4,7 @@
     clippy::string_slice,
     reason = "assertions slice ASCII test strings at known offsets"
 )]
-use omz_docmodel::{AttrType, Doc, Node, doc_schema};
+use omz_docmodel::{AttrType, Doc, Node, doc_schema, mention_person_id};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -57,6 +57,9 @@ fn collect(n: &Node, a: &mut Allowed) {
             a.hrefs.insert(href.to_string());
             a.urls.push(href.to_string());
         }
+    }
+    if let Some(id) = mention_person_id(n) {
+        a.hrefs.insert(format!("person:{id}"));
     }
     if n.kind == "hardBreak" || n.text.as_deref().is_some_and(|t| t.contains(['\n', '\r'])) {
         a.tags.insert("br");

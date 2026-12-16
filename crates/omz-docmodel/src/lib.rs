@@ -58,8 +58,8 @@ pub use markdown::{
     MarkdownOpts, PageTitle, from_markdown, from_markdown_noted, to_markdown, to_markdown_with,
 };
 pub use mentions::{
-    PERSON_ID_PATTERN, People, mention_addresses, mention_person_id, name_mentions,
-    normalize_mentions,
+    PERSON_ID_PATTERN, People, PersonId, mention_addresses, mention_person_id, mentions,
+    name_mentions, normalize_mentions,
 };
 pub use merge::{from_html_onto, from_markdown_onto, keep_unchanged};
 pub use model::{Doc, Heading, Mark, Node, Refs, SchemaError, SchemaErrorCode};

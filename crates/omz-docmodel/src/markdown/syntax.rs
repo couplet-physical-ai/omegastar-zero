@@ -1,5 +1,6 @@
 //! The directive grammar: `:::name{attrs}` fences, `::leaf[label]{attrs}`, `:inline[label]{attrs}`, block-id comments.
 use super::emoji;
+use crate::mentions::is_person_id;
 
 /// `key=value` pairs in source order (values unescaped).
 pub(super) type Attrs = Vec<(String, String)>;
@@ -117,6 +118,49 @@ pub(super) fn leaf(line: &str) -> Option<Dir> {
 flag! {
     /// Whether known `:shortcode:`s count as inline directives.
     pub(super) enum Shortcodes { Known, Off }
+}
+
+/// A person mention link at the start of `s`, `@[Label](person:<uuid>)` or the rich-text export's
+/// `[@Label](person:<uuid>)`; returns the `mention` it builds and its length. Other kinds stay text.
+pub(super) fn mention_link(s: &str) -> Option<(Dir, usize)> {
+    let rest = s.strip_prefix("@[").or_else(|| s.strip_prefix("[@"))?;
+    let mut label = String::new();
+    let mut escaped = false;
+    let mut close = None;
+    for (i, c) in rest.char_indices() {
+        match (escaped, c) {
+            (_, '\n' | '\r') => return None,
+            (false, '\\') => escaped = true,
+            (false, ']') => {
+                close = Some(i);
+                break;
+            }
+            (true | false, c) => {
+                escaped = false;
+                label.push(c);
+            }
+        }
+    }
+    let close = close?;
+    let target = rest.get(close + 1..)?.strip_prefix("(person:")?;
+    let id_len = target
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
+    let id = target.get(..id_len)?.to_ascii_lowercase();
+    target.get(id_len..)?.strip_prefix(')')?;
+    if label.trim().is_empty() || !is_person_id(&id) {
+        return None;
+    }
+    let used = 2 + close + 1 + "(person:".len() + id_len + 1;
+    Some((
+        Dir {
+            kind: "mention",
+            label: Some(label),
+            attrs: vec![("id".to_string(), id)],
+        },
+        used,
+    ))
 }
 
 /// An inline directive (or, when `shortcodes`, a known `:shortcode:`) at the start of `s`; returns its length.

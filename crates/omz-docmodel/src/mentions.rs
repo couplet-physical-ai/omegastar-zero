@@ -30,6 +30,24 @@ pub fn mention_person_id(n: &Node) -> Option<&str> {
     (n.kind == "mention").then(|| person_id(n)).flatten()
 }
 
+/// A person's id as People serves it.
+pub type PersonId = uuid::Uuid;
+
+/// The people `doc` mentions by id, each once, in document order: whom the Docs notifiers tell.
+pub fn mentions(doc: &Doc) -> Vec<PersonId> {
+    let mut out: Vec<PersonId> = Vec::new();
+    let mut stack = vec![doc.root()];
+    while let Some(n) = stack.pop() {
+        if let Some(id) = mention_person_id(n).and_then(|id| PersonId::parse_str(id).ok())
+            && !out.contains(&id)
+        {
+            out.push(id);
+        }
+        stack.extend(n.content.iter().rev());
+    }
+    out
+}
+
 /// The server's lookup for `mention_addresses` (keys trimmed, lower case). `ids`: the one active visible holder.
 /// `known`: addresses a visible (not set-aside) person row holds, active or not; never shown to a caller.
 #[derive(Debug, Clone, Default)]

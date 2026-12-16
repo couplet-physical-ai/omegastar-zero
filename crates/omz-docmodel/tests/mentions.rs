@@ -5,6 +5,9 @@
     reason = "test arithmetic on small generated sizes"
 )]
 #[cfg(test)]
+#[path = "mentions/markup.rs"]
+mod markup;
+#[cfg(test)]
 #[path = "mentions/shapes.rs"]
 mod shapes;
 #[cfg(test)]
@@ -152,7 +155,9 @@ mod tests {
             .unwrap_or_else(|| panic!("stamped"));
         let md = to_markdown(&stored);
         assert!(
-            md.contains(&format!("id={BEA}")) && !md.contains("email") && !md.contains("bea@"),
+            md.contains(&format!("@[Bea](person:{BEA})"))
+                && !md.contains("email")
+                && !md.contains("bea@"),
             "{md}"
         );
         for again in [
@@ -423,7 +428,7 @@ mod tests {
             to_text(&named)
         );
         assert!(
-            to_markdown(&named).contains(":mention[Ana Ruiz]"),
+            to_markdown(&named).contains("@[Ana Ruiz](person:"),
             "{}",
             to_markdown(&named)
         );

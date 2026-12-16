@@ -242,7 +242,7 @@ impl Rewriter {
         while let Some(off) = seg
             .get(from..)
             .unwrap_or_default()
-            .find(':')
+            .find([':', '@', '['])
             .filter(|_| budget > 0)
         {
             let p = from + off;
@@ -277,8 +277,12 @@ impl Rewriter {
         if escaped || in_span {
             return None;
         }
-        let (dir, len) =
-            syntax::inline(seg.get(p..).unwrap_or_default(), Shortcodes::from(!glued))?;
+        let at = seg.get(p..).unwrap_or_default();
+        let (dir, len) = if at.starts_with(':') {
+            syntax::inline(at, Shortcodes::from(!glued))?
+        } else {
+            syntax::mention_link(at)?
+        };
         (!self.ranges.code_overlaps(abs + p, abs + p + len)).then_some((dir, len))
     }
 
