@@ -78,7 +78,7 @@ sudo -i
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.2.0/omegastar-zero.tgz install --yes
 ```
 
-It verifies the download, installs single-node K3s if `k3s` is missing, replaces `/usr/local/bin/omzero` and restarts the daemon. On start, the daemon runs the new database migrations, applies Keycloak, Vaultwarden and Zulip to the namespace `omz` at the image versions this release pins, and waits until each one is healthy. Follow it with:
+It verifies the download, installs single-node K3s if `k3s` is missing, replaces `/usr/local/bin/omzero` and restarts the daemon. On start, the daemon runs the new database migrations. It then applies Keycloak, Vaultwarden and Zulip to the namespace `omz` at the image versions this release pins, and waits until each one is healthy. Follow it with:
 
 ```sh
 sudo omzero status
@@ -94,7 +94,7 @@ Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` 
 
 ### Docs
 
-The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts, and pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
+The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts. Pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
 
 - Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key still opens the space.
 - Spaces open to everyone give everyone edit access, as v0.1 did. In members-only spaces, members and groups with read get `view`, and those with write get `edit`. The creator of each space becomes its admin.
@@ -121,7 +121,7 @@ Nothing new runs until an admin turns it on:
 
 ### Settings and sign-in
 
-- A domain and Google sign-in can be added, changed or removed after setup: `omzero server domain set <domain>` and `omzero server google set --client-id <id>`, or **Settings → Server** in the app.
+- A domain and Google sign-in can be added, changed or removed after setup. Use `omzero server domain set <domain>` and `omzero server google set --client-id <id>`, or **Settings → Server** in the app.
 - People can change their password (`omzero account password`) and, on a server with a domain, sign in with passkeys. An admin who is locked out gets back in from the server: `sudo omzero admin reset-password ada@example.com` gives a temporary password, and `sudo omzero admin clear-passkeys ada@example.com` removes lost passkeys.
 - Services get their passwords and keys from K3s Secrets. They no longer appear on a command line.
 

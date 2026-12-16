@@ -168,19 +168,45 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","a
 
 Docs has 80 operations, and each one is a tool. The tools turn on with the Docs module and act as the caller, so a page the caller cannot open is a `404` for the agent too. Writes made through MCP are marked as agent calls in the audit log.
 
-Things an agent needs to know before it edits:
+### Editing by block id
 
-- **Block ids.** `docs_page_get` with `format: "markdown"` puts a `<!-- b:ID -->` marker before every top-level block and answers `content_rev`. `docs_page_ops` edits by those ids. Each op names a `block_id`: `insert_after`, `insert_before`, `replace` (with `markdown` or ProseMirror `blocks`), `replace_text` (`find` and `replace` inside one block), `set_attrs` and `delete`; `append` adds blocks at the end. A batch applies all or none. Ops on blocks nobody else is editing never conflict.
-- **`base_rev`.** Send the `content_rev` you read. `docs_page_content_put` replaces the whole page and requires it, or `overwrite: true` for a deliberate blind replace. When the page has moved on, both tools answer `409 docs_stale_rev`: read the page again and retry. A `202` with `stored: false` means the write was applied but not stored yet. Do not send it again.
-- **Personal space.** The first `docs_me_get` makes a `~name` space that only its owner sees. Every space and page tool works on it.
-- **Access.** Grants name a principal and a level: `view`, `comment`, `edit` or `admin`. Principals are `everyone`, `person:<uuid>`, `department:<uuid>`, `team:<uuid>`, `group:<uuid>` and `role:<name>`, and `docs_principals_list` finds them. `docs_space_access_update` and `docs_page_access_update` replace the whole list. Send the `etag` from the matching `_get` as `if_match`.
-- **Copy.** `docs_page_copy` refuses with `409 docs_copy_widens` when the copy would let more people read a page than before. `dry_run: true` reports `widens` without writing, and `widen: true` copies anyway.
-- **Mentions.** Write `@[Name](person:<uuid>)` in page content or a comment body. The people mentioned are notified once, and not again when the page is saved later.
-- **Pages of results.** Lists and searches take `limit` and `cursor` and answer `items` and `next_cursor`. A `null` cursor is the last page. Tree reads (`docs_page_list`, `docs_page_descendants`) answer the whole visible tree up to the limits in `docs_me_get`.
+`docs_page_get` with `format: "markdown"` puts a `<!-- b:ID -->` marker before every top-level block and answers `content_rev`. `docs_page_ops` edits by those ids. Each op names a `block_id`: `insert_after`, `insert_before`, `replace` (with `markdown` or ProseMirror `blocks`), `replace_text` (`find` and `replace` inside one block), `set_attrs` and `delete`; `append` adds blocks at the end. A batch applies all or none. Ops on blocks nobody else is editing never conflict.
+
+### `base_rev`
+
+Send the `content_rev` you read. `docs_page_content_put` replaces the whole page and requires it, or `overwrite: true` for a deliberate blind replace. When the page has moved on, both tools answer `409 docs_stale_rev`: read the page again and retry. A `202` with `stored: false` means the write was applied but not stored yet. Do not send it again.
+
+### Personal space
+
+The first `docs_me_get` makes a `~name` space that only its owner sees. Every space and page tool works on it.
+
+### Access
+
+Grants name a principal and a level: `view`, `comment`, `edit` or `admin`. Principals are `everyone`, `person:<uuid>`, `department:<uuid>`, `team:<uuid>`, `group:<uuid>` and `role:<name>`, and `docs_principals_list` finds them. `docs_space_access_update` and `docs_page_access_update` replace the whole list. Send the `etag` from the matching `_get` as `if_match`.
+
+### Copy
+
+`docs_page_copy` refuses with `409 docs_copy_widens` when the copy would let more people read a page than before. `dry_run: true` reports `widens` without writing, and `widen: true` copies anyway.
+
+### Mentions
+
+Write `@[Name](person:<uuid>)` in page content or a comment body. The people mentioned are notified once, and not again when the page is saved later.
+
+### Pages of results
+
+Lists and searches take `limit` and `cursor` and answer `items` and `next_cursor`. A `null` cursor is the last page.
+
+Tree reads (`docs_page_list`, `docs_page_descendants`) answer the whole visible tree up to the limits in `docs_me_get`.
+
+### Hints
 
 Hints follow the method. `GET` tools are read-only, `DELETE` tools are destructive and `PUT` tools are idempotent. These `POST` and `PUT` tools are marked destructive because they overwrite or delete: `docs_page_content_put`, `docs_page_ops`, `docs_revision_restore`, `docs_page_access_update`, `docs_space_access_update`, `docs_page_labels_set`, `docs_space_delete` and `docs_trash_purge`.
 
+### Routes without tools
+
 Live editing (`GET /api/v1/docs/pages/{id}/live`, a WebSocket) and `GET /api/v1/docs/quick`, an alias of `docs_quick_find`, have no tools. The Docs inbox is the server's notification inbox (`notify_inbox`). Each tool's description holds the same rules in more detail, with its error codes.
+
+### A worked sequence
 
 A worked sequence, as a person's API key:
 

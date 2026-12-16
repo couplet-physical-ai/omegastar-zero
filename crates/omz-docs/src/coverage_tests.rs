@@ -119,8 +119,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/import/map", "docs.import_map"),
 ];
 
-/// Routes the router serves on purpose without an operation id, so neither MCP nor the CLI sees them:
-/// the live WebSocket, the quick-find alias, the v0.1 attachment links and the `PUT` that answers 405.
+/// Routes served on purpose without an operation id, so neither MCP nor the CLI sees them.
+/// They are the live WebSocket, the quick-find alias, the v0.1 attachment links and the `PUT` that answers 405.
 const NOT_TOOLS: &[(&str, &str)] = &[
     ("GET", "/pages/{id}/live"),
     ("GET", "/quick"),
