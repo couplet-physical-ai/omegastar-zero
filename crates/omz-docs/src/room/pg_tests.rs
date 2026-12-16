@@ -916,15 +916,22 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
     let state = kit.state().await;
     let second = add_page(&kit, "b").await;
     let quiet = add_page(&kit, "c").await;
+    let broken = add_page(&kit, "d").await;
     store_row(&kit, kit.page, &markdown_update("first page words")).await;
     store_row(&kit, second, &markdown_update("second page words")).await;
+    store_row(&kit, broken, &[0xff, 0xff, 0xff]).await;
     let swept = crate::catchup::sweep(&state).await.unwrap();
     assert_eq!(
         swept,
         crate::catchup::Caught {
-            derived: 2,
+            derived: 3,
             ..crate::catchup::Caught::default()
         }
+    );
+    assert_eq!(
+        derived_text(&kit, broken).await,
+        "",
+        "an unreadable row does not stall the sweep"
     );
     assert!(
         derived_text(&kit, kit.page)
@@ -951,8 +958,11 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
     store_row(&kit, kit.page, &markdown_update("more words")).await;
     let none = crate::catchup::drain(&state, Duration::ZERO).await;
     assert_eq!(
-        none.derived + none.unchanged + none.failed + none.skipped,
-        none.skipped
+        none,
+        crate::catchup::Caught {
+            skipped: 1,
+            ..crate::catchup::Caught::default()
+        }
     );
     let drained = crate::catchup::drain(&state, Duration::from_secs(5)).await;
     assert_eq!(drained.failed + drained.skipped, 0, "{drained:?}");
