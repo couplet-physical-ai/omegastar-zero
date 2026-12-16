@@ -328,6 +328,7 @@ mod tests {
         held.pop();
         let got = waiter.await;
         assert!(matches!(got, Got::Permit(_)));
+        assert!(ds.longest_wait() >= SHORT);
         held.push(got);
         held.pop();
         let sweep = ds.permit(Lane::Sweep, SHORT).await;
@@ -338,5 +339,18 @@ mod tests {
         assert!(matches!(ds.permit(Lane::Sweep, SHORT).await, Got::Yield));
         drop(sweep);
         assert!(matches!(second.await, Got::Permit(_)));
+    }
+
+    #[tokio::test]
+    async fn sweeps_share_permits_while_nobody_waits() {
+        let ds = DeriveState::default();
+        let first = ds.permit(Lane::Sweep, SHORT).await;
+        assert!(matches!(first, Got::Permit(_)));
+        assert!(matches!(
+            ds.permit(Lane::Sweep, SHORT).await,
+            Got::Permit(_)
+        ));
+        assert_eq!(ds.longest_wait(), Duration::ZERO);
+        drop(first);
     }
 }
