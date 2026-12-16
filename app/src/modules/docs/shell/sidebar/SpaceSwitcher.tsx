@@ -58,15 +58,15 @@ export function SpaceSwitcher({ space, spaces, cold, mine, onOpen }: SpaceSwitch
           className={`docs-switch${s.anchor ? " open" : ""}`}
           aria-haspopup="dialog"
           aria-expanded={!!s.anchor}
-          aria-label={`${name}: switch space`}
           title="Switch space"
           onClick={(e) => {
             const el = e.currentTarget;
             s.setAnchor((a) => (a ? null : el));
           }}
         >
-          {space ? <SpaceMark icon={space.icon} name={space.name} personal={space.kind === "personal"} /> : <SpaceMark name="?" />}
+          <span aria-hidden="true">{space ? <SpaceMark icon={space.icon} name={space.name} personal={space.kind === "personal"} /> : <SpaceMark name="?" />}</span>
           <span className="tt">{name}</span>
+          <span className="docs-sr">: switch space</span>
           <ChevronsUpDown size={14} className="docs-switch-chev" aria-hidden />
         </button>
       )}

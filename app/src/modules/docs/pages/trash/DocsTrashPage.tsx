@@ -148,7 +148,7 @@ const TrashRow = memo(function TrashRow({ item, admin, space, onRestore, onDelet
           <RotateCcw aria-hidden /> Restore
         </button>
         {admin && (
-          <button type="button" className="btn ghost danger" onClick={onDelete} aria-label={`Delete ${titleOf(item.title)} forever`}>
+          <button type="button" className="btn ghost danger" onClick={onDelete} aria-label={`Delete forever: ${titleOf(item.title)}`}>
             <Trash2 aria-hidden /> Delete forever
           </button>
         )}

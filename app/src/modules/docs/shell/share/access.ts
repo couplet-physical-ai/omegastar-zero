@@ -115,7 +115,7 @@ export function denyRequest(r: T.AccessRequest): Promise<T.AccessRequest> {
   return mutate(cache, { touches: [paths.accessRequests()], apply: () => dropRequest(r.id), run: () => docs().denyRequest(r.id) });
 }
 
-// ---------- refusals in people's words ----------
+// Refusals in people's words.
 
 const KNOWN: Record<string, [string, string]> = {
   docs_acl_lockout: ["You'd lose your own access.", "Keep yourself as an admin or ask another admin."],

@@ -37,7 +37,7 @@ export function useComments(pageId: string | null) {
   return useDocsQuery<List>(pageId ? commentsKey(pageId) : null, pageId ? () => loadAll(pageId) : undefined, { maxAgeMs: 30_000 });
 }
 
-// ---------- what the panel shows ----------
+// What the panel shows.
 
 const alive = (c: Row) => !c.deleted;
 /** A deleted root stays only while a reply under it is still there. */
@@ -86,7 +86,7 @@ export function useCommentCount(pageId: string): number {
   return useMemo(() => openCount(q.data?.items ?? []), [q.data]);
 }
 
-// ---------- list edits ----------
+// List edits.
 
 function withMerged(prev: Row, next: Row): Row {
   return { ...next, replies: next.replies ?? prev.replies, reply_count: next.reply_count ?? prev.reply_count };
@@ -150,7 +150,7 @@ export function errorWords(e: unknown): string {
   return codeWords(e) ?? (x.hint || x.message || "That didn't go through. Try again.");
 }
 
-// ---------- writes ----------
+// Writes.
 
 export interface NewCommentIn {
   kind: "page" | "inline";

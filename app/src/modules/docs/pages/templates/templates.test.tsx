@@ -32,7 +32,7 @@ afterEach(() => {
   setDocsTransport(null);
 });
 
-const groups = () => screen.getAllByRole("region").map((r) => [r.querySelector("h2")!.textContent, within(r).getAllByRole("button", { name: /^Preview / }).map((b) => b.querySelector(".dv-tpl-name")!.textContent)]);
+const groups = () => screen.getAllByRole("region").map((r) => [r.querySelector("h2")!.textContent, [...r.querySelectorAll<HTMLElement>(".dv-tpl-open")].map((b) => b.querySelector(".dv-tpl-name")!.textContent)]);
 
 describe("Docs templates", () => {
   it("shows every space's templates and this space's own, by category", async () => {
@@ -48,7 +48,7 @@ describe("Docs templates", () => {
   it("previews a template, then uses it inside a parent page and opens the new page", async () => {
     const props = viewProps("docs.templates", { ds: "ENG" });
     render(<DocsTemplatesPage {...props} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Preview Meeting notes" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Meeting notes/ }));
     const panel = screen.getByRole("dialog", { name: "Meeting notes" });
     await waitFor(() => expect(within(panel).getByText("Agenda, notes, action items.", { selector: ".dv-preview *" })).toBeTruthy());
     fireEvent.click(within(panel).getByRole("button", { name: "Use template" }));
@@ -75,7 +75,7 @@ describe("Docs templates", () => {
   it("a template's page stored without its audit entry (docs_write_unaudited): said made, nothing left to send again", async () => {
     const props = viewProps("docs.templates", { ds: "ENG" });
     render(<DocsTemplatesPage {...props} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Preview Meeting notes" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Meeting notes/ }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Meeting notes" })).getByRole("button", { name: "Use template" }));
     const dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "Audit-less sync" } });
@@ -106,9 +106,9 @@ describe("Docs templates", () => {
     fireEvent.click(within(panel).getByRole("button", { name: /Delete template/ }));
     await act(async () => fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete template" })));
     await waitFor(() => expect(s.templates.some((t) => t.name === "Test report")).toBe(false));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Preview Test report" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Test report/ })).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: "Preview How-to" }));
+    fireEvent.click(screen.getByRole("button", { name: /^How-to/ }));
     expect(within(screen.getByRole("dialog", { name: "How-to" })).queryByRole("button", { name: /Delete template/ })).toBeNull();
     expect(v.superAdmin).toBe(false);
   });
@@ -118,7 +118,7 @@ describe("Docs templates", () => {
     s.personalOnMe = false;
     s.spaces.get("ENG")!.my_level = "edit";
     render(<DocsTemplatesPage {...viewProps("docs.templates", { ds: "ENG" })} />);
-    await screen.findByRole("button", { name: "Preview How-to" });
+    await screen.findByRole("button", { name: /^How-to/ });
     expect(screen.queryByRole("button", { name: /Create template/ })).toBeNull();
   });
 

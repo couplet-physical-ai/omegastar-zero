@@ -63,7 +63,7 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
     ...s.meLimits(),
   }));
 
-  // ---------- recents ----------
+  // Recents.
   s.on("GET", /^\/recent$/, (_m, _b, q) => {
     const space = q.get("space");
     const rows = q.get("edited") === "true"
@@ -74,7 +74,7 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
     return { items, next_cursor: null };
   });
 
-  // ---------- spaces ----------
+  // Spaces.
   // Another person's personal space is never listed, a super admin's list included.
   s.on("GET", /^\/spaces$/, (_m, _b, q) => {
     const all = s.listedSpaces().filter((x) => q.get("include_archived") === "true" || !x.archived_at);
@@ -116,7 +116,7 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
     return { id: sp.id, deleted_at: now() };
   });
 
-  // ---------- labels ----------
+  // Labels.
   s.on("GET", /^\/labels$/, (_m, _b, q) => {
     const counts = new Map<string, number>();
     for (const m of metas()) if (live(m)) for (const l of m.labels) counts.set(l, (counts.get(l) ?? 0) + 1);

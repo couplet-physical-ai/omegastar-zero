@@ -51,7 +51,7 @@ export function toQuery(p: SearchParams, today?: Date): SearchQuery | null {
   };
 }
 
-// ---------- recent searches ----------
+// Recent searches.
 
 /** Per person (the platform's signed-in id): another person on this computer never sees them; none before sign-in. */
 const KEY = "omega-star.docs.searches.v2.";
@@ -103,7 +103,7 @@ export function forgetSearches(person: string | null = docsOwner()) {
   }
 }
 
-// ---------- highlights ----------
+// Highlights.
 
 /** `text` cut at the highlight ranges ([start, end) in characters, as the server counts them). */
 export function runs(text: string, ranges: readonly (readonly [number, number])[]): { text: string; hit: boolean }[] {

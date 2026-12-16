@@ -97,7 +97,7 @@ function Gallery({ q, groups, space, onPreview, onUse }: {
 const TemplateCard = memo(function TemplateCard({ t, onPreview, onUse }: { t: Template; onPreview(t: Template): void; onUse(t: Template): void }) {
   return (
     <li className="dv-tpl">
-      <button type="button" className="dv-tpl-open" onClick={() => onPreview(t)} aria-label={`Preview ${t.name}`}>
+      <button type="button" className="dv-tpl-open" onClick={() => onPreview(t)}>
         <TemplateIcon icon={t.icon} />
         <span className="dv-tpl-name">
           {t.name}

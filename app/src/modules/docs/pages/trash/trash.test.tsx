@@ -84,7 +84,7 @@ describe("Docs trash", () => {
   it("admins delete forever after confirming; the space filter is a tab param", async () => {
     const { setParams } = mount({ ds: "ENG" });
     const row = await waitFor(() => within(list()).getByRole("listitem"));
-    fireEvent.click(within(row).getByRole("button", { name: "Delete Old receiver notes forever" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Delete forever: Old receiver notes" }));
     const ask = screen.getByRole("alertdialog", { name: /Delete “Old receiver notes” forever/ });
     expect(ask.textContent).toMatch(/the 1 page under it can't be brought back/);
     await act(async () => fireEvent.click(within(ask).getByRole("button", { name: "Delete forever" })));

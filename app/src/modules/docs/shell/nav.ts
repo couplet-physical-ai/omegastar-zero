@@ -42,7 +42,7 @@ export function goDocs(session: Session, call: Call, ref: PageRef): Promise<unkn
 export const isPlainClick = (e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) =>
   e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
-// ---------- the space Docs is in ----------
+// The space Docs is in.
 
 /** Per person (another person on this computer never learns the last one's space); v1 was shared and goes. */
 const SPACE_KEY = "omega-star.docs.space.v2.";
