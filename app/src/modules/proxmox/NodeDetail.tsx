@@ -4,7 +4,7 @@ import { Link } from "../../shell/router";
 import { Skeleton, StatusDot, Switch } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useHistory, useJournal, useNode, useOverview } from "./data";
-import { ago, bytes, pct, rate, ratio, uptime } from "./format";
+import { ago, bytes, known, pct, pveVersion, rate, ratio, uptime } from "./format";
 import { guestColumns } from "./Guests";
 import { alertsFor, useThresholds } from "./Overview";
 import { AlertsStrip, clusterText, LoadError, NodeStatus, Section, useNow } from "./parts";
@@ -39,7 +39,7 @@ function NodeCharts({ node }: { node: NodeDetail }) {
   const history = useHistory(`node:${node.id}`, timeframe);
   const t = useThresholds();
   const common = { history: history.data, timeframe, loading: history.isLoading, error: history.error ? errorText(history.error) : null };
-  const cores = useMemo(() => ({ value: node.cpus, label: `${node.cpus} cores` }), [node.cpus]);
+  const cores = useMemo(() => (node.cpus ? { value: node.cpus, label: `${node.cpus} cores` } : undefined), [node.cpus]);
   const cpuLine = useMemo(() => ({ value: t.cpu, label: `Alert at ${pct(t.cpu)}` }), [t.cpu]);
   return (
     <Section id="pve-node-charts" title="History" actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="History timeframe" />}>
@@ -87,7 +87,7 @@ function NowLine({ node }: { node: NodeDetail }) {
       </div>
       <p className="pve-fleet__facts">
         <span>
-          Load <span className="pve-num">{node.load.map(load).join(" / ")}</span> <span className="pve-muted">1, 5, 15 min</span>
+          Load <span className="pve-num">{node.load?.length ? node.load.map(load).join(" / ") : "–"}</span> <span className="pve-muted">1, 5, 15 min</span>
         </span>
         <span>
           Network <span className="pve-num">↓ {rate(node.net_in_bps)}</span> <span className="pve-num">↑ {rate(node.net_out_bps)}</span>
@@ -100,7 +100,7 @@ function NowLine({ node }: { node: NodeDetail }) {
   );
 }
 
-function Health({ text }: { text?: string }) {
+function Health({ text }: { text?: string | null }) {
   const word = (text ?? "").toUpperCase();
   const tone = word === "PASSED" || word === "OK" || word === "ONLINE" ? "ok" : word === "FAILED" || word === "FAULTED" || word === "UNAVAIL" ? "error" : word ? "warn" : "neutral";
   return <StatusDot tone={tone} label={text ? text[0] + text.slice(1).toLowerCase() : "Unknown"} />;
@@ -127,7 +127,7 @@ function Disks({ disks }: { disks: readonly Disk[] }) {
             SMART
           </th>
           <th scope="col" style={{ width: 160 }}>
-            Wearout
+            Wear
           </th>
         </tr>
       </thead>
@@ -148,11 +148,16 @@ function Disks({ disks }: { disks: readonly Disk[] }) {
             <td data-label="SMART">
               <Health text={disk.health} />
             </td>
-            <td data-label="Wearout" className="pve-cell--wide">
+            <td data-label="Wear" className="pve-cell--wide">
               {disk.wearout === null || disk.wearout === undefined ? (
                 <span className="pve-muted">Not reported</span>
               ) : (
-                <Meter label={`Wearout of ${disk.devpath}`} value={disk.wearout / 100} threshold={0.8} text={`${disk.wearout}%`} detail="used" />
+                <Meter
+                  label={`Wear of ${disk.devpath}`}
+                  value={Math.max(0, 100 - disk.wearout) / 100}
+                  threshold={0.8}
+                  detail={`${disk.wearout}% life left`}
+                />
               )}
             </td>
           </tr>
@@ -194,7 +199,7 @@ function Pools({ pools }: { pools: readonly ZfsPool[] }) {
               <Meter label={`Pool ${pool.name} used`} value={ratio(pool.alloc, pool.size)} threshold={t.storage} detail={`${bytes(pool.alloc)} of ${bytes(pool.size)}`} size="wide" />
             </td>
             <td className="pve-num pve-right" data-label="Fragmented">
-              {pool.frag === undefined ? "–" : `${pool.frag}%`}
+              {pool.frag === undefined || pool.frag === null ? "–" : `${pool.frag}%`}
             </td>
           </tr>
         ))}
@@ -206,7 +211,7 @@ function Pools({ pools }: { pools: readonly ZfsPool[] }) {
 
 function Journal({ node }: { node: NodeDetail }) {
   const [follow, setFollow] = useState(false);
-  const journal = useJournal(node.name, follow);
+  const journal = useJournal(node.id, follow);
   return (
     <Section
       id="pve-journal"
@@ -251,11 +256,11 @@ export function NodeView({ id }: { id: string }) {
   const alerts = alertsFor(overview.data?.alerts ?? [], detail);
   const facts = [
     clusterText(detail),
-    detail.pve_version.replace("pve-manager/", "PVE "),
-    `kernel ${detail.kernel}`,
+    detail.pve_version ? pveVersion(detail.pve_version) : null,
+    detail.kernel ? `kernel ${detail.kernel}` : null,
     detail.status === "online" ? `up ${uptime(detail.uptime_s)}` : `last seen ${ago(detail.last_seen, now)}`,
-    detail.updates_pending ? `${detail.updates_pending} updates pending` : "up to date",
-  ];
+    detail.updates_pending === null ? null : detail.updates_pending ? `${detail.updates_pending} updates pending` : "up to date",
+  ].filter((fact): fact is string => fact !== null);
   return (
     <div className="pve-stack">
       <p className="pve-headline">
@@ -291,7 +296,7 @@ export function NodeView({ id }: { id: string }) {
         <Disks disks={detail.disks} />
       </Section>
       <Section id="pve-node-tasks" title="Recent tasks">
-        <TaskList node={detail.name} limit={50} compact />
+        <TaskList node={detail.id} limit={50} compact />
       </Section>
       <Journal node={detail} />
     </div>
@@ -304,7 +309,7 @@ function GuestsOf({ node }: { node: NodeDetail }) {
   const [open, setOpen] = useState<string | null>(null);
   const t = useThresholds();
   const columns = useMemo(() => guestColumns({ node: false, open, onToggle: (id) => setOpen((old) => (old === id ? null : id)), thresholds: t }), [open, t]);
-  const busiest = useMemo(() => node.guests.toSorted((a, b) => b.cpu - a.cpu || b.mem_used - a.mem_used).slice(0, GUESTS_SHOWN), [node.guests]);
+  const busiest = useMemo(() => node.guests.toSorted((a, b) => known(b.cpu) - known(a.cpu) || known(b.mem_used) - known(a.mem_used)).slice(0, GUESTS_SHOWN), [node.guests]);
   if (!node.guests.length) return <p className="pve-muted pve-none">No guests on this node.</p>;
   const more = node.guests.length - busiest.length;
   return (

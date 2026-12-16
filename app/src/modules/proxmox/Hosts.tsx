@@ -11,8 +11,8 @@ import { LoadError, Section, useNow } from "./parts";
 import { nodePath } from "./routes";
 import type { EnrollCode, Host, PveSettings } from "./types";
 
-const hostTone = (status: string) => (status === "ok" || status === "online" ? "ok" : status === "error" || status === "unreachable" ? "error" : "warn");
-const hostWord = (status: string) => (status === "ok" ? "Connected" : status === "degraded" ? "Degraded" : status === "error" ? "Error" : status[0]?.toUpperCase() + status.slice(1));
+const hostTone = (status: string) => (status === "ok" ? "ok" : status === "unreachable" ? "error" : "neutral");
+const hostWord = (status: string) => (status === "ok" ? "Connected" : status === "unreachable" ? "Unreachable" : status === "pending" ? "Waiting for the first poll" : status);
 
 function minutesLeft(expires: string, now: number): number {
   return Math.max(0, Math.ceil((Date.parse(expires) - now) / 60000));
@@ -80,7 +80,7 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
             {added ? (
               <>
                 <StatusDot tone="ok" label={`Added ${added.nodes.join(", ") || added.name}`} />
-                {added.nodes[0] ? <Link to={nodePath(`${added.cluster ?? added.nodes[0]}/${added.nodes[0]}`)}>Open {added.nodes[0]}</Link> : null}
+                {added.nodes[0] ? <Link to={nodePath(`${added.name}/${added.nodes[0]}`)}>Open {added.nodes[0]}</Link> : null}
                 <button type="button" className="pve-link-btn" onClick={() => create.mutate()}>
                   Add another host
                 </button>
@@ -156,8 +156,10 @@ export function ManualForm({ onAdded }: { onAdded?: (host: Host) => void }) {
 
 function TestResult({ result }: { result: HostTest | Error }) {
   if (result instanceof Error) return <StatusDot tone="error" label={errorText(result)} />;
-  const good = result.ok ?? (result.status === "ok" || result.status === "online");
-  return <StatusDot tone={good ? "ok" : "error"} label={result.message ?? result.last_error ?? (good ? "Reached the host" : "Could not reach the host")} />;
+  if (!result.ok) return <StatusDot tone="error" label={result.error ?? "Could not reach the host"} />;
+  const nodes = result.nodes ?? [];
+  const where = result.cluster ? `cluster ${result.cluster}, ` : "";
+  return <StatusDot tone="ok" label={`Reached Proxmox VE ${result.version ?? ""} · ${where}${nodes.length} node${nodes.length === 1 ? "" : "s"}`.replace("VE  ·", "VE ·")} />;
 }
 
 function HostRow({ host, onRemove }: { host: Host; onRemove: (host: Host) => void }) {
@@ -182,7 +184,8 @@ function HostRow({ host, onRemove }: { host: Host; onRemove: (host: Host) => voi
             {host.nodes.length} node{host.nodes.length === 1 ? "" : "s"}: {host.nodes.join(", ")}
           </span>
           <span>seen {ago(host.last_seen, now)}</span>
-          <span>added {ago(host.added_at, now)}{host.added_by ? ` by ${host.added_by}` : ""}</span>
+          <span>added {ago(host.added_at, now)}</span>
+          {host.token_id ? <span className="pve-num">{host.token_id}</span> : null}
         </div>
         {host.last_error ? <p className="pve-host__error">{host.last_error}</p> : null}
         {result ? (

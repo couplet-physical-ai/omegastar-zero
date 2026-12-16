@@ -3,38 +3,43 @@
 export type NodeStatus = "online" | "offline" | "unknown";
 
 export interface PveNode {
-  /** `<cluster>/<node>` */
+  /** `<cluster>/<node>`; a standalone host is a cluster of one, `<node>/<node>`. */
   id: string;
   host_id: string;
   cluster: string;
   name: string;
   status: NodeStatus;
-  uptime_s: number;
+  /** Numbers are null while the node does not report them (offline, or not polled yet). */
+  uptime_s: number | null;
   /** 0..1 */
-  cpu: number;
-  cpus: number;
+  cpu: number | null;
+  cpus: number | null;
   /** 1, 5 and 15 minute load averages */
-  load: number[];
-  mem_used: number;
-  mem_total: number;
-  swap_used: number;
-  swap_total: number;
-  rootfs_used: number;
-  rootfs_total: number;
-  net_in_bps: number;
-  net_out_bps: number;
-  pve_version: string;
-  kernel: string;
-  updates_pending: number;
+  load: number[] | null;
+  mem_used: number | null;
+  mem_total: number | null;
+  swap_used: number | null;
+  swap_total: number | null;
+  rootfs_used: number | null;
+  rootfs_total: number | null;
+  net_in_bps: number | null;
+  net_out_bps: number | null;
+  pve_version: string | null;
+  kernel: string | null;
+  updates_pending: number | null;
   guests_running: number;
   guests_total: number;
-  last_seen: string;
+  last_seen: string | null;
 }
 
 export interface Cluster {
   id: string;
+  host_id?: string;
   name: string;
-  quorate: boolean;
+  /** A standalone host: a cluster of one, named after its node. */
+  standalone?: boolean;
+  /** Null while the host does not answer. */
+  quorate: boolean | null;
   nodes_total: number;
   nodes_online: number;
 }
@@ -75,7 +80,7 @@ export interface Overview {
   nodes: PveNode[];
   totals: Totals;
   alerts: Alert[];
-  updated_at: string;
+  updated_at: string | null;
 }
 
 export type GuestType = "qemu" | "lxc";
@@ -86,51 +91,57 @@ export interface Guest {
   vmid: number;
   name: string;
   type: GuestType;
+  /** The node id, `<cluster>/<node>`. */
   node: string;
   status: string;
-  cpu: number;
-  cpus: number;
-  mem_used: number;
-  mem_total: number;
-  disk_used: number;
-  disk_total: number;
-  net_in_bps: number;
-  net_out_bps: number;
-  uptime_s: number;
+  cpu: number | null;
+  cpus: number | null;
+  mem_used: number | null;
+  mem_total: number | null;
+  disk_used: number | null;
+  disk_total: number | null;
+  net_in_bps: number | null;
+  net_out_bps: number | null;
+  uptime_s: number | null;
   tags: string[];
 }
 
 export interface Storage {
+  /** `<cluster>/<node>/<storage>` */
   id: string;
+  /** The node id that sees it. Shared storage shows once per node. */
   node: string;
   name: string;
   type: string;
   shared: boolean;
-  used: number;
-  total: number;
+  used: number | null;
+  total: number | null;
   content: string[];
 }
 
 export interface Disk {
+  node?: string;
   devpath: string;
-  model?: string;
-  serial?: string;
-  type?: string;
-  size: number;
-  health?: string;
-  /** Percent of life left, as Proxmox reports it; null when the disk does not say. */
+  model?: string | null;
+  serial?: string | null;
+  type?: string | null;
+  size?: number | null;
+  /** `PASSED` or `OK`, `FAILED`, `UNKNOWN` without SMART. */
+  health?: string | null;
+  /** Percent of rated life LEFT (100 is new), for SSDs that report it. */
   wearout?: number | null;
-  used?: string;
+  used?: string | null;
 }
 
 export interface ZfsPool {
+  node?: string;
   name: string;
-  health: string;
-  size: number;
-  alloc: number;
-  free: number;
-  frag?: number;
-  dedup?: number;
+  health?: string | null;
+  size?: number | null;
+  alloc?: number | null;
+  free?: number | null;
+  frag?: number | null;
+  dedup?: number | null;
 }
 
 export interface HaEntry {
@@ -175,13 +186,14 @@ export interface History {
 
 export interface PveTask {
   upid: string;
+  /** The node id, `<cluster>/<node>`. */
   node: string;
   type: string;
   id: string;
   user: string;
   status: string;
   ok: boolean;
-  starttime: number;
+  starttime: number | null;
   endtime: number | null;
 }
 
@@ -208,7 +220,9 @@ export interface Host {
   url: string;
   cluster: string | null;
   nodes: string[];
+  token_id?: string;
   fingerprint: string | null;
+  /** `ok`, `unreachable` or `pending` */
   status: string;
   last_error: string | null;
   added_by: string | null;
@@ -221,6 +235,16 @@ export interface HostAdd {
   token_id: string;
   token_secret: string;
   fingerprint?: string;
+}
+
+/** What `POST /hosts/{id}/test` answers; it changes nothing. */
+export interface HostTest {
+  ok: boolean;
+  version?: string | null;
+  cluster?: string | null;
+  nodes?: string[];
+  error_code?: string | null;
+  error?: string | null;
 }
 
 export interface EnrollCode {

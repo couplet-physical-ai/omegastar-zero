@@ -119,7 +119,14 @@ const wave = (t: number, phase: number) => Math.sin(((t % 86400) / 86400) * Math
 const STEP: Record<Timeframe, number> = { hour: 60, day: 1800, week: 10800, month: 43200, year: 604800 };
 const POINTS = 70;
 
-function taskLog(task: PveTask): string[] {
+/** The fake keeps every number filled in; the wire types allow nulls for what a host does not report. */
+type Dense<T> = { [K in keyof T]-?: NonNullable<T[K]> };
+type FakeNode = Dense<PveNode>;
+type FakeGuest = Dense<Guest>;
+type FakeStorage = Dense<Storage>;
+type FakeTask = Omit<PveTask, "starttime"> & { starttime: number };
+
+function taskLog(task: FakeTask): string[] {
   if (task.type === "vzdump") {
     const lines = [
       `INFO: starting new backup job: vzdump --storage nfs-backup --mode snapshot --compress zstd --all 1 --mailnotification failure`,
@@ -148,14 +155,14 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
   let settings: PveSettings = structuredClone(DEFAULT_SETTINGS);
   const seeds = options.mode === "empty" ? [] : FLEET.map((seed) => ({ ...seed }));
 
-  const nodes: PveNode[] = [];
-  const guests: Guest[] = [];
-  const storage: Storage[] = [];
+  const nodes: FakeNode[] = [];
+  const guests: FakeGuest[] = [];
+  const storage: FakeStorage[] = [];
   const disks = new Map<string, Disk[]>();
   const pools = new Map<string, ZfsPool[]>();
   const hosts: Host[] = [];
   const alerts: Alert[] = [];
-  const tasks: PveTask[] = [];
+  const tasks: FakeTask[] = [];
   const codes = new Map<string, EnrollCode>();
   let vmid = 100;
 
@@ -164,7 +171,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     const memTotal = seed.memGiB * GiB;
     const id = `${seed.cluster}/${seed.name}`;
     const rootTotal = 98 * GiB;
-    const node: PveNode = {
+    const node: FakeNode = {
       id,
       host_id: `h-${seed.cluster}`,
       cluster: seed.cluster,
@@ -205,7 +212,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
         vmid,
         name: `${role}-${String(1 + (vmid % 37)).padStart(2, "0")}`,
         type,
-        node: seed.name,
+        node: id,
         status: running ? "running" : "stopped",
         cpu: running ? Math.min(1, random() ** 3 * (seed.cpu + 0.25)) : 0,
         cpus,
@@ -220,12 +227,12 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       });
     }
 
-    storage.push({ id: `${id}/local`, node: seed.name, name: "local", type: "dir", shared: false, used: node.rootfs_used, total: rootTotal, content: ["iso", "vztmpl", "backup"] });
+    storage.push({ id: `${id}/local`, node: id, name: "local", type: "dir", shared: false, used: node.rootfs_used, total: rootTotal, content: ["iso", "vztmpl", "backup"] });
     const zfsTotal = (seed.cluster === "prod" ? 7 : 3.5) * TiB;
     const zfsFill = seed.name === "pve-prod-02" ? 0.91 : 0.3 + random() * 0.45;
-    storage.push({ id: `${id}/local-zfs`, node: seed.name, name: "local-zfs", type: "zfspool", shared: false, used: Math.round(zfsTotal * zfsFill), total: zfsTotal, content: ["images", "rootdir"] });
+    storage.push({ id: `${id}/local-zfs`, node: id, name: "local-zfs", type: "zfspool", shared: false, used: Math.round(zfsTotal * zfsFill), total: zfsTotal, content: ["images", "rootdir"] });
     if (seed.name === "backup-01") {
-      storage.push({ id: `${id}/tank`, node: seed.name, name: "tank", type: "zfspool", shared: false, used: Math.round(40 * TiB * 0.63), total: 40 * TiB, content: ["backup"] });
+      storage.push({ id: `${id}/tank`, node: id, name: "tank", type: "zfspool", shared: false, used: Math.round(40 * TiB * 0.63), total: 40 * TiB, content: ["backup"] });
     }
 
     const nvme = seed.cluster === "prod" ? 4 : 2;
@@ -275,9 +282,10 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       cluster: members.length > 1 ? cluster : null,
       nodes: members.map((seed) => seed.name),
       fingerprint: Array.from({ length: 32 }, (_, i) => ((hash(cluster) >> (i % 24)) & 255).toString(16).padStart(2, "0").toUpperCase()).join(":"),
-      status: cluster === "lab" ? "degraded" : "ok",
+      status: "ok",
       last_error: cluster === "lab" ? "lab-03: no answer from https://10.20.1.13:8006 for 30 min" : null,
-      added_by: "alice@example.com",
+      token_id: "omz@pve!omz",
+      added_by: "0190a000-0000-7000-8000-000000000001",
       added_at: iso(now - 86400 * (30 + hosts.length * 9)),
       last_seen: iso(now - 3),
     });
@@ -285,7 +293,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
 
   function recount() {
     for (const node of nodes) {
-      const mine = guests.filter((guest) => guest.node === node.name && guest.id.startsWith(`${node.cluster}/`));
+      const mine = guests.filter((guest) => guest.node === node.id);
       node.guests_total = mine.length;
       node.guests_running = mine.filter((guest) => guest.status === "running").length;
     }
@@ -300,11 +308,11 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     const type = TYPES[Math.floor(random() * TYPES.length)] ?? "vzdump";
     const start = now - Math.floor(random() * 2 * 86400);
     const failed = (type === "vzdump" && node.name === "pve-prod-05" && i % 3 === 0) || random() < 0.03;
-    const guest = guests.find((g) => g.node === node.name && random() > 0.8) ?? guests[0];
+    const guest = guests.find((g) => g.node === node.id && random() > 0.8) ?? guests[0];
     const target = type === "aptupdate" || type === "zfsscrub" ? "" : String(guest?.vmid ?? "");
     tasks.push({
       upid: `UPID:${node.name}:${hex(hash(`${i}`) & 0xfffff)}:${hex(hash(`p${i}`) & 0xffffff)}:${hex(start)}:${type}:${target}:root@pam:`,
-      node: node.name,
+      node: node.id,
       type,
       id: target,
       user: type === "vzdump" ? "root@pam" : random() > 0.5 ? "alice@pve" : "root@pam",
@@ -316,22 +324,22 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
   }
   const running = nodes.find((node) => node.name === "pve-prod-01");
   if (running) {
-    tasks.push({ upid: `UPID:pve-prod-01:0003A1F2:0B1C2D3E:${(now - 340).toString(16).toUpperCase()}:vzdump::root@pam:`, node: "pve-prod-01", type: "vzdump", id: "", user: "root@pam", status: "running", ok: true, starttime: now - 340, endtime: null });
+    tasks.push({ upid: `UPID:pve-prod-01:0003A1F2:0B1C2D3E:${(now - 340).toString(16).toUpperCase()}:vzdump::root@pam:`, node: "prod/pve-prod-01", type: "vzdump", id: "", user: "root@pam", status: "running", ok: true, starttime: now - 340, endtime: null });
   }
   tasks.sort((a, b) => b.starttime - a.starttime);
 
   function rebuildAlerts() {
     alerts.length = 0;
     if (!nodes.length) return;
-    alerts.push({ id: "a-lab-03-offline", severity: "critical", kind: "node_offline", target: "node:lab/lab-03", message: "lab-03 has not answered for 30 minutes", since: iso(now - 1820) });
+    alerts.push({ id: "node_offline:node:lab/lab-03", severity: "critical", kind: "node_offline", target: "node:lab/lab-03", message: "lab-03 has not answered for 30 minutes", since: iso(now - 1820) });
     const hot = nodes.find((node) => node.name === "pve-prod-04");
     if (hot && hot.cpu >= settings.thresholds.cpu) {
-      alerts.push({ id: "a-prod-04-cpu", severity: "warning", kind: "cpu_high", target: "node:prod/pve-prod-04", message: `CPU at ${Math.round(hot.cpu * 100)}% for 12 minutes`, since: iso(now - 720) });
+      alerts.push({ id: "cpu_high:node:prod/pve-prod-04", severity: "warning", kind: "cpu_high", target: "node:prod/pve-prod-04", message: `CPU at ${Math.round(hot.cpu * 100)}% for 12 minutes`, since: iso(now - 720) });
     }
-    alerts.push({ id: "a-prod-02-zfs", severity: "warning", kind: "storage_full", target: "storage:prod/pve-prod-02/local-zfs", message: "local-zfs on pve-prod-02 is 91% full", since: iso(now - 4 * 3600) });
-    alerts.push({ id: "a-lab-02-disk", severity: "critical", kind: "disk_failing", target: "node:lab/lab-02", message: "/dev/nvme1n1 on lab-02 failed its SMART check", since: iso(now - 9 * 3600) });
-    alerts.push({ id: "a-backup-tank", severity: "warning", kind: "zfs_degraded", target: "node:backup-01/backup-01", message: "Pool tank on backup-01 is degraded", since: iso(now - 26 * 3600) });
-    alerts.push({ id: "a-prod-05-backup", severity: "warning", kind: "backup_failed", target: "node:prod/pve-prod-05", message: "Nightly backup on pve-prod-05 finished with errors", since: iso(now - 7 * 3600) });
+    alerts.push({ id: "storage_full:storage:prod/pve-prod-02/local-zfs", severity: "warning", kind: "storage_full", target: "storage:prod/pve-prod-02/local-zfs", message: "local-zfs on pve-prod-02 is 91% full", since: iso(now - 4 * 3600) });
+    alerts.push({ id: "disk_failing:disk:lab/lab-02:/dev/nvme1n1", severity: "critical", kind: "disk_failing", target: "disk:lab/lab-02:/dev/nvme1n1", message: "/dev/nvme1n1 on lab-02 failed its SMART check", since: iso(now - 9 * 3600) });
+    alerts.push({ id: "zfs_degraded:pool:backup-01/backup-01/tank", severity: "warning", kind: "zfs_degraded", target: "pool:backup-01/backup-01/tank", message: "Pool tank on backup-01 is degraded", since: iso(now - 26 * 3600) });
+    alerts.push({ id: "backup_failed:node:prod/pve-prod-05", severity: "warning", kind: "backup_failed", target: "node:prod/pve-prod-05", message: "Nightly backup on pve-prod-05 finished with errors", since: iso(now - 7 * 3600) });
   }
   rebuildAlerts();
 
@@ -340,12 +348,13 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     return names.map((name) => {
       const members = nodes.filter((node) => node.cluster === name);
       const online = members.filter((node) => node.status === "online").length;
-      return { id: name, name, quorate: online > members.length / 2, nodes_total: members.length, nodes_online: online };
+      const standalone = members.length === 1 && members[0]?.name === name;
+      return { id: name, host_id: `h-${name}`, name, standalone, quorate: standalone ? true : online > members.length / 2, nodes_total: members.length, nodes_online: online };
     });
   }
 
   function overview(): Overview {
-    const sum = (pick: (node: PveNode) => number) => nodes.reduce((total, node) => total + pick(node), 0);
+    const sum = (pick: (node: FakeNode) => number) => nodes.reduce((total, node) => total + pick(node), 0);
     const shared = storage.filter((s) => s.shared);
     return {
       clusters: clusters(),
@@ -365,7 +374,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     };
   }
 
-  function findNode(id: string): PveNode | undefined {
+  function findNode(id: string): FakeNode | undefined {
     return nodes.find((node) => node.id === id) ?? nodes.find((node) => node.name === id);
   }
 
@@ -418,7 +427,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       const store = storage.find((s) => s.id === id);
       if (!store) return null;
       const span = POINTS * step;
-      const growth = (store.name === "local-zfs" && store.node === "pve-prod-02" ? 0.18 : 0.06) * Math.min(1, span / (30 * 86400) + 0.2);
+      const growth = (store.name === "local-zfs" && store.node === "prod/pve-prod-02" ? 0.18 : 0.06) * Math.min(1, span / (30 * 86400) + 0.2);
       series.total = time.map(() => store.total);
       series.used = time.map((t, i) => Math.max(0, store.used * (1 - growth * (1 - i / (POINTS - 1))) * (1 + noise(t, 9) * 0.004)));
       return { target, timeframe, step_s: step, series };
@@ -426,10 +435,10 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     return null;
   }
 
-  function nodeDetail(node: PveNode): NodeDetail {
+  function nodeDetail(node: FakeNode): NodeDetail {
     return {
       ...node,
-      guests: guests.filter((guest) => guest.node === node.name && guest.id.startsWith(`${node.cluster}/`)),
+      guests: guests.filter((guest) => guest.node === node.id),
       storage: storage.filter((s) => s.id.startsWith(`${node.id}/`) || (s.shared && s.id.startsWith(`${node.cluster}/`))),
       disks: disks.get(node.id) ?? [],
       zfs: pools.get(node.id) ?? [],
@@ -438,7 +447,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
   }
 
 
-  function journal(node: PveNode, count: number): string[] {
+  function journal(node: FakeNode, count: number): string[] {
     const units = [
       ["pvestatd", "status update time (0.412 seconds)"],
       ["pveproxy", "worker 3121 finished"],
@@ -460,14 +469,14 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     });
   }
 
-  function filterGuests(query: URLSearchParams): Guest[] {
+  function filterGuests(query: URLSearchParams): FakeGuest[] {
     const node = query.get("node");
     const type = query.get("type");
     const status = query.get("status");
     const q = query.get("q")?.toLowerCase();
     return guests.filter(
       (guest) =>
-        (!node || guest.node === node || `${guest.id.split("/")[0]}/${guest.node}` === node) &&
+        (!node || guest.node === node) &&
         (!type || guest.type === type) &&
         (!status || guest.status === status) &&
         (!q || guest.name.toLowerCase().includes(q) || String(guest.vmid).includes(q) || guest.tags.some((tag) => tag.includes(q))),
@@ -518,7 +527,8 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       fingerprint: "4F:9A:13:C2:7E:55:0B:D1:88:2A:6C:F0:31:9E:47:B5:D2:08:61:AF:3C:E9:75:14:0D:BB:92:6E:58:C7:A3:1F",
       status: "ok",
       last_error: null,
-      added_by: "enroll script",
+      token_id: "omz@pve!omz",
+      added_by: null,
       added_at: iso(now),
       last_seen: iso(now),
     };
@@ -591,7 +601,11 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       if (method === "POST" && a && b === "test") {
         const host = hosts.find((h) => h.id === a);
         if (!host) return fail(404, "not_found", "No such host");
-        return ok(host.last_error ? { ok: false, status: host.status, message: host.last_error } : { ok: true, status: "ok", message: `Reached ${host.nodes.length} node${host.nodes.length === 1 ? "" : "s"}`, nodes: host.nodes });
+        return ok(
+          host.last_error
+            ? { ok: false, version: "8.3.5", cluster: host.cluster, nodes: host.nodes, error_code: "host_unreachable", error: host.last_error }
+            : { ok: true, version: "8.4.1", cluster: host.cluster, nodes: host.nodes, error_code: null, error: null },
+        );
       }
     }
     if (method === "POST" && head === "enroll-codes") {
@@ -599,7 +613,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       const entry: EnrollCode = {
         code,
         expires_at: iso(now + 900),
-        command: `curl -fsSL --pinnedpubkey 'sha256//Yd3pB6Xf0kq1u7m2T9cZr4hW8sLx5NvA3eJ0gQ1oKiE=' https://zero.example.com/api/v1/proxmox/enroll.sh | bash -s -- ${code}`,
+        command: `curl -fsSLk --pinnedpubkey 'sha256//Yd3pB6Xf0kq1u7m2T9cZr4hW8sLx5NvA3eJ0gQ1oKiE=' https://zero.example.com/api/v1/proxmox/enroll.sh | bash -s -- ${code}`,
       };
       codes.set(code, entry);
       return ok(entry, 201);

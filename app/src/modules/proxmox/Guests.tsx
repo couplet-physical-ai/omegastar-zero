@@ -4,7 +4,7 @@ import { Link } from "../../shell/router";
 import { Chip, IconButton, SearchField, Select, Skeleton } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useGuests, useHistory, useOverview } from "./data";
-import { bytes, pct, rate, ratio, uptime } from "./format";
+import { bytes, known, nodeName, pct, rate, ratio, uptime } from "./format";
 import { useThresholds } from "./Overview";
 import { LoadError, NodeStatus } from "./parts";
 import { nodePath } from "./routes";
@@ -26,7 +26,8 @@ const DISK: SeriesSpec[] = [
 ];
 
 export const clusterOf = (guest: Pick<Guest, "id">): string => guest.id.slice(0, guest.id.lastIndexOf("/"));
-export const guestNodeId = (guest: Guest): string => `${clusterOf(guest)}/${guest.node}`;
+/** The guest's node id; older answers named only the node. */
+export const guestNodeId = (guest: Guest): string => (guest.node.includes("/") ? guest.node : `${clusterOf(guest)}/${guest.node}`);
 const typeWord = (type: Guest["type"]) => (type === "qemu" ? "VM" : "CT");
 
 function GuestCharts({ guest }: { guest: Guest }) {
@@ -38,8 +39,11 @@ function GuestCharts({ guest }: { guest: Guest }) {
       <div className="pve-guest-more__head">
         <span className="pve-muted">
           {typeWord(guest.type)} {guest.vmid} on{" "}
-          <Link to={nodePath(guestNodeId(guest))}>{guest.node}</Link>
-          {guest.status === "running" ? ` · up ${uptime(guest.uptime_s)}` : null} · {guest.cpus} vCPU · {bytes(guest.mem_total)} memory · {bytes(guest.disk_total)} disk
+          <Link to={nodePath(guestNodeId(guest))}>{nodeName(guest.node)}</Link>
+          {guest.status === "running" ? ` · up ${uptime(guest.uptime_s)}` : null}
+          {guest.cpus ? ` · ${guest.cpus} vCPU` : null}
+          {guest.mem_total ? ` · ${bytes(guest.mem_total)} memory` : null}
+          {guest.disk_total ? ` · ${bytes(guest.disk_total)} disk` : null}
         </span>
         <TimeframeSwitch value={timeframe} onChange={setTimeframe} label={`Timeframe for ${guest.name}`} />
       </div>
@@ -100,12 +104,12 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     columns.push({
       id: "node",
       header: "Node",
-      sortBy: (guest) => guest.node,
+      sortBy: (guest) => nodeName(guest.node),
       width: 116,
       pri: 1,
       cell: (guest) => (
         <Link to={nodePath(guestNodeId(guest))} className="pve-quiet-link">
-          {guest.node}
+          {nodeName(guest.node)}
         </Link>
       ),
     });
@@ -114,11 +118,11 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "cpu",
       header: "CPU",
-      sortBy: (guest) => guest.cpu,
+      sortBy: (guest) => known(guest.cpu),
       descFirst: true,
       width: 136,
       wide: true,
-      cell: (guest) => <Meter label={`CPU of ${guest.name}`} value={guest.status === "running" ? guest.cpu : null} threshold={t.cpu} detail={`${guest.cpus} vCPU`} />,
+      cell: (guest) => <Meter label={`CPU of ${guest.name}`} value={guest.status === "running" ? guest.cpu : null} threshold={t.cpu} detail={guest.cpus ? `${guest.cpus} vCPU` : undefined} />,
     },
     {
       id: "mem",
@@ -139,12 +143,12 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
       width: 136,
       wide: true,
       pri: 2,
-      cell: (guest) => <Meter label={`Disk of ${guest.name}`} value={guest.disk_total ? ratio(guest.disk_used, guest.disk_total) : null} threshold={t.storage} detail={bytes(guest.disk_total)} />,
+      cell: (guest) => <Meter label={`Disk of ${guest.name}`} value={ratio(guest.disk_used, guest.disk_total)} threshold={t.storage} detail={bytes(guest.disk_total)} />,
     },
     {
       id: "net",
       header: "Network",
-      sortBy: (guest) => guest.net_in_bps + guest.net_out_bps,
+      sortBy: (guest) => known(guest.net_in_bps) + known(guest.net_out_bps),
       descFirst: true,
       width: 112,
       align: "right",
@@ -166,7 +170,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "uptime",
       header: "Uptime",
-      sortBy: (guest) => guest.uptime_s,
+      sortBy: (guest) => known(guest.uptime_s),
       descFirst: true,
       width: 76,
       align: "right",
@@ -178,6 +182,13 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
 }
 
 const TAG_LIMIT = 10;
+
+/** `prod / pve-1`, or just `pve-3` for a standalone host. */
+export const nodeLabel = (id: string): string => {
+  const name = nodeName(id);
+  const cluster = id.slice(0, id.lastIndexOf("/"));
+  return !cluster || cluster === name ? name : `${cluster} / ${name}`;
+};
 
 export function GuestsView() {
   const guests = useGuests();
@@ -247,7 +258,7 @@ export function GuestsView() {
             { value: "other", label: "Paused or other" },
           ]}
         />
-        <Select aria-label="Node" value={node} onChange={setNode} options={[{ value: "", label: "All nodes" }, ...nodes.map((id) => ({ value: id, label: id.replace("/", " / ") }))]} />
+        <Select aria-label="Node" value={node} onChange={setNode} options={[{ value: "", label: "All nodes" }, ...nodes.map((id) => ({ value: id, label: nodeLabel(id) }))]} />
       </div>
       {topTags.length ? (
         <ul className="pve-chips" aria-label="Tags">

@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 
 import { Chip, Drawer, SearchField, Select, Skeleton, StatusDot } from "../../ui";
 import { errorText, useOverview, useTaskLog, useTasks } from "./data";
-import { stamp, taskWord } from "./format";
+import { nodeName, stamp, taskWord } from "./format";
+import { nodeLabel } from "./Guests";
 import { LoadError, useNow } from "./parts";
 import { VirtualTable, type VColumn } from "./table";
 import type { PveTask } from "./types";
 
 const duration = (task: PveTask, now: number): string => {
+  if (task.starttime === null) return "–";
   const end = task.endtime ?? Math.floor(now / 1000);
   const s = Math.max(0, end - task.starttime);
   if (s < 60) return `${s}s`;
@@ -26,7 +28,7 @@ function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => voi
   const now = useNow(10_000);
   const log = useTaskLog(task ? { node: task.node, upid: task.upid } : null);
   return (
-    <Drawer open={task !== null} onClose={onClose} title={task ? `${taskWord(task.type)}${task.id ? ` ${task.id}` : ""} on ${task.node}` : "Task log"}>
+    <Drawer open={task !== null} onClose={onClose} title={task ? `${taskWord(task.type)}${task.id ? ` ${task.id}` : ""} on ${nodeName(task.node)}` : "Task log"}>
       {task ? (
         <div className="pve-stack pve-stack--tight">
           <dl className="pve-facts">
@@ -36,7 +38,7 @@ function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => voi
               {!task.ok && !running(task) ? <span className="pve-muted"> {task.status}</span> : null}
             </dd>
             <dt>Started</dt>
-            <dd className="pve-num">{stamp(task.starttime)}</dd>
+            <dd className="pve-num">{task.starttime === null ? "–" : stamp(task.starttime)}</dd>
             <dt>Ran for</dt>
             <dd className="pve-num">{duration(task, now)}</dd>
             <dt>By</dt>
@@ -84,14 +86,15 @@ function taskColumns(node: string | null, now: number, onOpen: (task: PveTask) =
           </button>
         ),
       },
-      ...(node ? [] : [{ id: "node", header: "Node", sortBy: (task: PveTask) => task.node, width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{task.node}</span> }]),
+      ...(node ? [] : [{ id: "node", header: "Node", sortBy: (task: PveTask) => nodeName(task.node), width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{nodeName(task.node)}</span> }]),
       { id: "user", header: "By", sortBy: (task) => task.user, width: 104, pri: 2, cell: (task) => <span className="pve-muted">{task.user}</span> },
-      { id: "start", header: "Started", sortBy: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{stamp(task.starttime)}</span> },
-      { id: "duration", header: "Took", sortBy: (task) => (task.endtime ?? now / 1000) - task.starttime, descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
+      { id: "start", header: "Started", sortBy: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{task.starttime === null ? "–" : stamp(task.starttime)}</span> },
+      { id: "duration", header: "Took", sortBy: (task) => (task.starttime === null ? null : (task.endtime ?? now / 1000) - task.starttime), descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
     ];
 }
 
 /** Tasks, newest first; failed ones say so in red and a filter shows only those. A row opens its log. */
+/** `node` and `nodes` are node ids, `<cluster>/<node>`. */
 export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: string | null; limit?: number; compact?: boolean; nodes?: readonly string[] }) {
   const [picked, setPicked] = useState("");
   const node = fixed ?? (picked || null);
@@ -126,7 +129,7 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
           Failed only <span className="pve-num">{failedCount}</span>
         </Chip>
         {nodes ? (
-          <Select aria-label="Node" value={picked} onChange={setPicked} options={[{ value: "", label: "Every node" }, ...nodes.map((name) => ({ value: name, label: name }))]} />
+          <Select aria-label="Node" value={picked} onChange={setPicked} options={[{ value: "", label: "Every node" }, ...nodes.map((id) => ({ value: id, label: nodeLabel(id) }))]} />
         ) : null}
         {!compact ? <SearchField value={query} onChange={setQuery} placeholder="Find a task, guest or user" className="pve-filters__search" /> : null}
       </div>
@@ -134,7 +137,7 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
         rows={compact ? rows.slice(0, 12) : rows}
         columns={columns}
         rowKey={(task) => task.upid}
-        label={node ? `Tasks on ${node}` : "Tasks"}
+        label={node ? `Tasks on ${nodeName(node)}` : "Tasks"}
         initialSort={[{ id: "start", desc: true }]}
         rowClass={(task) => (!task.ok && !running(task) ? "pve-row--failed" : undefined)}
         empty={<p className="pve-muted pve-none">{failed ? "No failed tasks." : "No tasks yet."}</p>}
@@ -146,7 +149,7 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
 
 export function TasksView() {
   const overview = useOverview();
-  const names = useMemo(() => [...new Set((overview.data?.nodes ?? []).map((entry) => entry.name))].toSorted(), [overview.data]);
+  const names = useMemo(() => (overview.data?.nodes ?? []).map((entry) => entry.id).toSorted(), [overview.data]);
   return (
     <>
       <h2 className="pve-sr">All tasks</h2>

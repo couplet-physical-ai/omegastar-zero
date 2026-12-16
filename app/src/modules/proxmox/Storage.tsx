@@ -4,7 +4,7 @@ import { useRouter } from "../../shell/router";
 import { Select, Skeleton } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useHistory, useStorage } from "./data";
-import { bytes, pct, ratio, TIMEFRAME_SPAN } from "./format";
+import { bytes, known, nodeName, pct, ratio, TIMEFRAME_SPAN } from "./format";
 import { useThresholds } from "./Overview";
 import { LoadError, Section } from "./parts";
 import { storagePath } from "./routes";
@@ -18,7 +18,8 @@ const GROWTH: SeriesSpec[] = [
 
 const clusterOfStorage = (storage: Storage): string => storage.id.split("/")[0] ?? "";
 
-export const storageWhere = (storage: Storage): string => (storage.shared ? `Shared in ${clusterOfStorage(storage)}` : storage.node || clusterOfStorage(storage));
+export const storageWhere = (storage: Storage): string =>
+  storage.shared ? `Shared in ${clusterOfStorage(storage)}` : storage.node ? nodeName(storage.node) : clusterOfStorage(storage);
 
 /** Days until `used` reaches `total` at the average growth across the history, or null when it is not growing. */
 export function daysToFull(history: History | undefined): number | null {
@@ -70,11 +71,11 @@ function columns(t: number, select?: { selected: string | null; onSelect: (id: s
     {
       id: "used",
       header: "Used",
-      sortBy: (s) => ratio(s.used, s.total),
+      sortBy: (s) => known(ratio(s.used, s.total)),
       descFirst: true,
       width: "42%",
       wide: true,
-      cell: (s) => <Meter size="wide" label={`${s.name} on ${storageWhere(s)} used`} value={s.total ? ratio(s.used, s.total) : null} threshold={t} detail={`${bytes(s.used)} of ${bytes(s.total)}`} />,
+      cell: (s) => <Meter size="wide" label={`${s.name} on ${storageWhere(s)} used`} value={ratio(s.used, s.total)} threshold={t} detail={`${bytes(s.used)} of ${bytes(s.total)}`} />,
     },
   ];
 }
@@ -92,7 +93,7 @@ function Growth({ storage }: { storage: Storage }) {
   const history = useHistory(`storage:${storage.id}`, timeframe);
   const t = useThresholds();
   const days = daysToFull(history.data);
-  const line = useMemo(() => ({ value: storage.total * t.storage, label: `Alert at ${pct(t.storage)}` }), [storage.total, t.storage]);
+  const line = useMemo(() => (storage.total ? { value: storage.total * t.storage, label: `Alert at ${pct(t.storage)}` } : undefined), [storage.total, t.storage]);
   return (
     <Section id="pve-growth" title={`Growth of ${storage.name}, ${storageWhere(storage)}`} actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="Growth timeframe" />}>
       <p className="pve-muted pve-growth-note" aria-live="polite">
@@ -125,7 +126,7 @@ export function StorageView({ id }: { id: string | null }) {
   const t = useThresholds();
   const [where, setWhere] = useState("");
   const all = storage.data;
-  const sorted = useMemo(() => (all ?? []).toSorted((a, b) => ratio(b.used, b.total) - ratio(a.used, a.total)), [all]);
+  const sorted = useMemo(() => (all ?? []).toSorted((a, b) => known(ratio(b.used, b.total)) - known(ratio(a.used, a.total))), [all]);
   const rows = useMemo(() => sorted.filter((s) => !where || (where === "shared" ? s.shared : clusterOfStorage(s) === where)), [sorted, where]);
   const selected = all?.find((s) => s.id === id) ?? sorted[0] ?? null;
   const clusters = useMemo(() => [...new Set((all ?? []).map(clusterOfStorage))].toSorted(), [all]);

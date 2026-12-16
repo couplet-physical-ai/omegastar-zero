@@ -36,7 +36,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** `11 nodes in 2 clusters and 2 standalone hosts`. */
 export function fleetFacts(overview: Overview): string {
-  const clusters = overview.clusters.filter((cluster) => cluster.nodes_total > 1).length;
+  const clusters = overview.clusters.filter((cluster) => !(cluster.standalone ?? cluster.nodes_total <= 1)).length;
   const alone = overview.clusters.length - clusters;
   const parts = [clusters ? `in ${plural(clusters, "cluster")}` : null, alone ? `${clusters ? "and " : ""}${plural(alone, "standalone host")}` : null].filter(Boolean);
   if (!clusters) return plural(alone, "standalone host");

@@ -4,7 +4,7 @@ import { Link } from "../../shell/router";
 import { Chip, SearchField, Select, StatusDot } from "../../ui";
 import { Meter } from "./charts";
 import { useLiveState, useSettings } from "./data";
-import { bytes, nodeName, ratio, uptime } from "./format";
+import { bytes, known, nodeName, pveVersion, ratio, uptime } from "./format";
 import { AlertsStrip, clusterText, NetCell, NodeStatus } from "./parts";
 import { nodePath } from "./routes";
 import { VirtualTable, type VColumn } from "./table";
@@ -18,16 +18,22 @@ export function useThresholds(): Thresholds {
 
 /** Alerts whose target is this node. */
 export function alertsFor(alerts: readonly Alert[], node: Pick<PveNode, "id" | "name">): Alert[] {
-  return alerts.filter((alert) => alert.target === `node:${node.id}` || alert.target.startsWith(`storage:${node.id}/`));
+  return alerts.filter(
+    (alert) =>
+      alert.target === `node:${node.id}` ||
+      alert.target.startsWith(`storage:${node.id}/`) ||
+      alert.target.startsWith(`disk:${node.id}:`) ||
+      alert.target.startsWith(`pool:${node.id}/`),
+  );
 }
 
 export function needsAttention(node: PveNode, alerts: readonly Alert[], t: Thresholds): boolean {
   return (
     node.status !== "online" ||
     alertsFor(alerts, node).length > 0 ||
-    node.cpu >= t.cpu ||
-    ratio(node.mem_used, node.mem_total) >= t.mem ||
-    ratio(node.rootfs_used, node.rootfs_total) >= t.storage
+    known(node.cpu) >= t.cpu ||
+    known(ratio(node.mem_used, node.mem_total)) >= t.mem ||
+    known(ratio(node.rootfs_used, node.rootfs_total)) >= t.storage
   );
 }
 
@@ -40,7 +46,7 @@ function AlertCount({ alerts }: { alerts: readonly Alert[] }) {
 /** The fleet in one line: CPU, memory and storage against everything enrolled, and guests running. */
 function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
   const { totals, clusters } = overview;
-  const lost = clusters.filter((cluster) => cluster.nodes_total > 1 && !cluster.quorate);
+  const lost = clusters.filter((cluster) => !cluster.standalone && cluster.nodes_total > 1 && cluster.quorate === false);
   const offline = overview.nodes.filter((node) => node.status !== "online").length;
   return (
     <section className="pve-fleet" aria-label="Whole fleet">
@@ -100,7 +106,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
           </Link>
           <span className="pve-name__sub pve-muted">
             {options.cluster !== false ? `${clusterText(node)} · ` : ""}
-            {node.status === "online" ? node.pve_version.replace("pve-manager/", "PVE ") : node.status === "offline" ? "Offline" : "Unknown"}
+            {node.status === "online" ? pveVersion(node.pve_version) : node.status === "offline" ? "Offline" : "Not answering"}
           </span>
         </span>
       ),
@@ -110,11 +116,11 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "cpu",
       header: "CPU",
-      sortBy: (node) => node.cpu,
+      sortBy: (node) => known(node.cpu),
       descFirst: true,
       width: 132,
       wide: true,
-      cell: (node) => <Meter label={`CPU of ${node.name}`} value={node.status === "online" ? node.cpu : null} threshold={t.cpu} detail={`${node.cpus} cores`} />,
+      cell: (node) => <Meter label={`CPU of ${node.name}`} value={node.status === "online" ? node.cpu : null} threshold={t.cpu} detail={node.cpus ? `${node.cpus} cores` : undefined} />,
     },
     {
       id: "mem",
@@ -138,7 +144,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       cell: (node) => (
         <Meter
           label={`Root disk of ${node.name}`}
-          value={node.rootfs_total ? ratio(node.rootfs_used, node.rootfs_total) : null}
+          value={ratio(node.rootfs_used, node.rootfs_total)}
           threshold={t.storage}
           detail={bytes(node.rootfs_total)}
         />
@@ -148,7 +154,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       id: "net",
       header: "Network, last hour",
       label: "Network",
-      sortBy: (node) => node.net_in_bps + node.net_out_bps,
+      sortBy: (node) => known(node.net_in_bps) + known(node.net_out_bps),
       descFirst: true,
       width: 184,
       pri: 1,
@@ -172,7 +178,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "uptime",
       header: "Uptime",
-      sortBy: (node) => node.uptime_s,
+      sortBy: (node) => known(node.uptime_s),
       descFirst: true,
       width: 80,
       align: "right",
@@ -182,7 +188,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "updates",
       header: "Updates",
-      sortBy: (node) => node.updates_pending,
+      sortBy: (node) => known(node.updates_pending),
       descFirst: true,
       width: 76,
       align: "right",

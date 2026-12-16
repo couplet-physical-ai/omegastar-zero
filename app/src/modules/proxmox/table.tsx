@@ -18,7 +18,7 @@ export interface VColumn<T> {
   header: string;
   cell: (row: T) => ReactNode;
   /** The value rows sort by; columns without one do not sort. */
-  sortBy?: (row: T) => number | string;
+  sortBy?: (row: T) => number | string | null;
   /** Sort the largest first on the first click, as for usage. */
   descFirst?: boolean;
   width?: number | string;
@@ -118,7 +118,7 @@ export function VirtualTable<T extends RowData>({
         return by
           ? {
               id: column.id,
-              accessorFn: (row: T) => by(row),
+              accessorFn: (row: T) => by(row) ?? -1,
               sortFn: (first !== undefined && typeof by(first) === "string" ? "alphanumeric" : "basic") as "alphanumeric" | "basic",
               sortDescFirst: column.descFirst ?? false,
               enableSorting: true,

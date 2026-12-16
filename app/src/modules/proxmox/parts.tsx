@@ -41,6 +41,19 @@ export function alertLink(target: string): { to: string | null; text: string } {
   if (kind === "node") return { to: nodePath(id), text: id.slice(id.lastIndexOf("/") + 1) };
   if (kind === "storage") return { to: storagePath(id), text: id.split("/").slice(-2).join(" / ") };
   if (kind === "guest") return { to: null, text: `guest ${id.slice(id.lastIndexOf("/") + 1)}` };
+  if (kind === "disk") {
+    // disk:<node id>:<devpath>
+    const at = id.indexOf(":");
+    const node = at < 0 ? id : id.slice(0, at);
+    return { to: nodePath(node), text: `${node.slice(node.lastIndexOf("/") + 1)} ${at < 0 ? "" : id.slice(at + 1)}`.trim() };
+  }
+  if (kind === "pool") {
+    // pool:<node id>/<pool>
+    const node = id.slice(0, id.lastIndexOf("/"));
+    return { to: nodePath(node), text: `${node.slice(node.lastIndexOf("/") + 1)} / ${id.slice(id.lastIndexOf("/") + 1)}` };
+  }
+  if (kind === "cluster") return { to: null, text: `cluster ${id}` };
+  if (kind === "host") return { to: "/settings/proxmox", text: "host settings" };
   return { to: null, text: id || target };
 }
 

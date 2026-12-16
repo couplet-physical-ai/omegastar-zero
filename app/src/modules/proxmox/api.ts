@@ -6,6 +6,7 @@ import type {
   History,
   Host,
   HostAdd,
+  HostTest,
   Lines,
   LiveEvent,
   NodeDetail,
@@ -19,16 +20,9 @@ import type {
 export const PVE_ROOT = "/api/v1/proxmox";
 const enc = encodeURIComponent;
 
-/** `POST /hosts/{id}/test` answers with the host as it is now, or a short verdict. */
-export interface HostTest {
-  ok?: boolean;
-  status?: string;
-  message?: string;
-  last_error?: string | null;
-  nodes?: string[];
-}
-
 export type HistoryTarget = `node:${string}` | `guest:${string}` | `storage:${string}`;
+
+export type { HostTest };
 
 export const pveApi = {
   overview: () => api.get<Overview>(`${PVE_ROOT}/overview`),
@@ -40,7 +34,7 @@ export const pveApi = {
   tasks: (query: { node?: string; limit?: number; errors?: boolean } = {}) =>
     api.get<PveTask[]>(`${PVE_ROOT}/tasks`, { node: query.node, limit: query.limit, errors: query.errors || undefined }),
   taskLog: (node: string, upid: string) => api.get<Lines>(`${PVE_ROOT}/tasks/${enc(node)}/${enc(upid)}/log`),
-  journal: (node: string, lines = 200) => api.get<Lines>(`${PVE_ROOT}/journal`, { node, lines }),
+  journal: (node: string | null, lines = 200) => api.get<Lines>(`${PVE_ROOT}/journal`, { node: node ?? undefined, lines }),
   alerts: () => api.get<Alert[]>(`${PVE_ROOT}/alerts`),
   settings: () => api.get<PveSettings>(`${PVE_ROOT}/settings`),
   saveSettings: (body: PveSettings) => api.put<PveSettings>(`${PVE_ROOT}/settings`, body),

@@ -27,7 +27,15 @@ export function pct(fraction: number | null | undefined): string {
   return `${Math.round(p)}%`;
 }
 
-export const ratio = (used: number, total: number): number => (total > 0 ? Math.min(1, Math.max(0, used / total)) : 0);
+/** used / total clamped to 0..1, or null when either is unknown or the total is zero. */
+export const ratio = (used: number | null | undefined, total: number | null | undefined): number | null =>
+  used === null || used === undefined || !total || total <= 0 ? null : Math.min(1, Math.max(0, used / total));
+
+/** A number for sorting: unknown sorts below everything. */
+export const known = (value: number | null | undefined): number => (value === null || value === undefined || !Number.isFinite(value) ? -1 : value);
+
+/** `PVE 8.4.1` from `pve-manager/8.4.1/…`. */
+export const pveVersion = (version: string | null | undefined): string => (version ? `PVE ${version.replace(/^pve-manager\//, "").split("/")[0]}` : "PVE");
 
 /** An uptime in its two largest units: `41d 6h`, `3h 12m`, `8m`. */
 export function uptime(seconds: number | null | undefined): string {
@@ -142,7 +150,7 @@ const TASK_WORDS: Record<string, string> = {
 
 export const taskWord = (type: string): string => TASK_WORDS[type] ?? type;
 
-/** The node's name from a `<cluster>/<node>` id. */
+/** The node's name from a `<cluster>/<node>` id; a bare name stays as it is. */
 export const nodeName = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 
 /** The node id for `name` in `cluster`. */

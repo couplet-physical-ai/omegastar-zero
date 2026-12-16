@@ -15,7 +15,7 @@ export const keys = {
   history: (target: string, timeframe: Timeframe) => ["pve", "history", target, timeframe] as const,
   tasks: (node: string | null, errors: boolean) => ["pve", "tasks", node ?? "", errors] as const,
   taskLog: (node: string, upid: string) => ["pve", "task-log", node, upid] as const,
-  journal: (node: string) => ["pve", "journal", node] as const,
+  journal: (node: string | null) => ["pve", "journal", node ?? ""] as const,
   hosts: ["pve", "hosts"] as const,
   settings: ["pve", "settings"] as const,
 };
@@ -117,8 +117,10 @@ function pushSample(samples: Map<string, Sample[]>, node: PveNode, t: number) {
   if (node.status !== "online") return;
   const list = samples.get(node.id) ?? [];
   const last = list[list.length - 1];
-  if (last && last.t >= t) list[list.length - 1] = { t, in: node.net_in_bps, out: node.net_out_bps };
-  else list.push({ t, in: node.net_in_bps, out: node.net_out_bps });
+  if (node.net_in_bps === null || node.net_out_bps === null) return;
+  const sample = { t, in: node.net_in_bps, out: node.net_out_bps };
+  if (last && last.t >= t) list[list.length - 1] = sample;
+  else list.push(sample);
   if (list.length > SAMPLE_CAP) list.splice(0, list.length - SAMPLE_CAP);
   samples.set(node.id, list);
 }
@@ -193,7 +195,7 @@ export const useTaskLog = (task: { node: string; upid: string } | null) =>
     enabled: task !== null,
   });
 
-export const useJournal = (node: string, follow: boolean) =>
+export const useJournal = (node: string | null, follow: boolean) =>
   useQuery({ queryKey: keys.journal(node), queryFn: () => pveApi.journal(node, 200), refetchInterval: follow ? 10_000 : false });
 
 export const useHosts = (poll = false) => useQuery({ queryKey: keys.hosts, queryFn: pveApi.hosts, refetchInterval: poll ? 2000 : false });
