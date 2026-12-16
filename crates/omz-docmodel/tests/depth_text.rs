@@ -2,9 +2,9 @@
 //! Text past the depth bound, through every writer: each token ends on the page or held unread in Yjs, never in
 //! neither (a writer refuses typed or stores what the reader reads or holds); validate and the reader agree at 48.
 use omz_docmodel::{
-    BlockOp, ConfluenceCtx, Doc, FRAGMENT, MAX_DEPTH, Node, OpError, PageRead, SchemaErrorCode,
-    WriteSource, apply_ops, from_confluence_storage, from_html, from_markdown, read_full,
-    repair_full, validate, write_y, write_y_checked,
+    BlockOp, Doc, FRAGMENT, MAX_DEPTH, Node, OpError, PageRead, SchemaErrorCode, WriteSource,
+    apply_ops, from_html, from_markdown, read_full, repair_full, validate, write_y,
+    write_y_checked,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -330,15 +330,7 @@ mod tests {
             &toks,
             "markdown import",
         )?;
-        imported(&from_html(&html(kinds, &toks)), &toks, "HTML import")?;
-        let storage = html(kinds, &toks)
-            .replace("<ol>", "<ul>")
-            .replace("</ol>", "</ul>");
-        imported(
-            &from_confluence_storage(&storage, &ConfluenceCtx::default()).doc,
-            &toks,
-            "Confluence import",
-        )
+        imported(&from_html(&html(kinds, &toks)), &toks, "HTML import")
     }
 
     proptest! {

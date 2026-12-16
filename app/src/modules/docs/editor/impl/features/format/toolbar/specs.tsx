@@ -26,7 +26,7 @@ export interface BlockSpec {
   run(editor: Editor): boolean;
 }
 
-/** Leave a quote first when turning its text into something else (Confluence does the same). */
+/** Leave a quote first when turning its text into something else. */
 function unquoted(editor: Editor) {
   const chain = editor.chain().focus();
   return editor.isActive("blockquote") ? chain.lift("blockquote") : chain;

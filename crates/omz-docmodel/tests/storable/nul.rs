@@ -11,9 +11,9 @@
 )]
 use super::{doc_storable, storable, storable_json};
 use omz_docmodel::{
-    BlockOp, ConfluenceCtx, FRAGMENT, HtmlOpts, NoteKind, OpError, SchemaErrorCode, apply_ops,
-    check_storable, from_confluence_storage, from_html, from_html_noted, from_markdown,
-    from_markdown_noted, read_full, render_text, to_html, validate, validate_blocks,
+    BlockOp, FRAGMENT, HtmlOpts, OpError, SchemaErrorCode, apply_ops, check_storable, from_html,
+    from_html_noted, from_markdown, from_markdown_noted, read_full, render_text, to_html, validate,
+    validate_blocks,
 };
 use serde_json::{Value, json};
 use yrs::types::xml::XmlOut;
@@ -128,38 +128,6 @@ fn markdown_and_html_readers_remove_nul() {
         doc_storable(&d).unwrap_or_else(|e| panic!("{e}: {:?}", d.to_json()));
         assert!(storable(&to_html(&d, &HtmlOpts::default())));
     }
-}
-
-#[test]
-fn confluence_removes_nul_and_notes_the_count() {
-    let body = "<p>a\u{0}b</p><ac:structured-macro ac:name=\"code\"><ac:parameter ac:name=\"title\">t\u{0}</ac:parameter>\
-        <ac:plain-text-body><![CDATA[x\u{0}y]]></ac:plain-text-body></ac:structured-macro>\
-        <ac:structured-macro ac:name=\"excerpt\"><ac:parameter ac:name=\"name\">n\u{0}</ac:parameter>\
-        <ac:rich-text-body><p>e</p></ac:rich-text-body></ac:structured-macro>\
-        <p><ac:link><ri:page ri:content-title=\"P\u{0}age\" /></ac:link></p>";
-    let ctx = ConfluenceCtx {
-        space_key: "WT".into(),
-        content_id: "1".into(),
-        ..ConfluenceCtx::default()
-    };
-    let imp = from_confluence_storage(body, &ctx);
-    storable_json(&serde_json::to_value(&imp).unwrap_or_default())
-        .unwrap_or_else(|e| panic!("{e}"));
-    doc_storable(&imp.doc).unwrap_or_else(|e| panic!("{e}"));
-    let note = imp
-        .notes
-        .iter()
-        .find(|n| n.name == "text.nul")
-        .unwrap_or_else(|| panic!("no note: {:?}", imp.notes));
-    assert_eq!(
-        (note.kind, note.detail.as_str()),
-        (
-            NoteKind::Lossy,
-            "5 U+0000 (NUL) characters were removed (they cannot be stored)"
-        )
-    );
-    let clean = from_confluence_storage("<p>ab</p>", &ctx);
-    assert!(clean.notes.iter().all(|n| n.name != "text.nul"));
 }
 
 fn any(v: Value) -> Any {

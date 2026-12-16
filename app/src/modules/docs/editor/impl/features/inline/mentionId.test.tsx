@@ -65,7 +65,7 @@ const empty = (e: Editor) => act(() => void e.commands.setContent({ type: "doc",
 describe("a mention's id", () => {
   it("paste: a uuid of any case is kept lower-case; person:<uuid>, an email, a placeholder or none store no id", async () => {
     const m = await mount();
-    const cases: [string | null, string | null][] = [[UUID, UUID], [UUID.toUpperCase(), UUID], [`person:${UUID}`, null], ["ana@example.com", null], ["cfref-12", null], [null, null]];
+    const cases: [string | null, string | null][] = [[UUID, UUID], [UUID.toUpperCase(), UUID], [`person:${UUID}`, null], ["ana@example.com", null], ["ref-12", null], [null, null]];
     for (const [id, stored] of cases) {
       empty(m.editor);
       await paste(m.editor, span(id));

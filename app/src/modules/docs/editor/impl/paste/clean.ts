@@ -1,6 +1,6 @@
 // Pasted HTML → plain semantic markup our schema parses, including Docs blocks.
-// Word, Google Docs, Slack, Confluence and web pages: styles become tags, flat lists become nested lists,
-// Confluence macros become our panels/expands/status/tasks, and every attribute we do not parse is dropped.
+// Word, Google Docs, Slack and web pages: styles become tags, flat lists become nested lists, task lists become
+// ours, and every attribute we do not parse is dropped.
 import { htmlTrim, linkAllowed, urlAllowed } from "../../../schema/url";
 import { hold, newBatch } from "./held";
 import { chosenOption, isNotText } from "./lazy";
@@ -237,73 +237,7 @@ function rebuildFlatLists(body: HTMLElement): void {
   }
 }
 
-const CONFLUENCE_PANELS: [string, string][] = [
-  ["confluence-information-macro-information", "info"],
-  ["confluence-information-macro-note", "note"],
-  ["confluence-information-macro-tip", "tip"],
-  ["confluence-information-macro-warning", "warning"],
-];
-const PANEL_KINDS = ["info", "note", "tip", "warning", "error", "success"];
-
-function panelKind(el: Element): string {
-  const typed = (el.getAttribute("data-panel-type") ?? "").toLowerCase();
-  if (PANEL_KINDS.includes(typed)) return typed;
-  return CONFLUENCE_PANELS.find(([c]) => el.classList.contains(c))?.[1] ?? "note";
-}
-
-function confluencePanels(body: HTMLElement): void {
-  for (const el of Array.from(body.querySelectorAll(".confluence-information-macro, .panel, [data-panel-type]"))) {
-    if (el.getAttribute("data-type") === "panel") continue;
-    const kind = panelKind(el);
-    const content = el.querySelector(".confluence-information-macro-body, .panelContent, [data-panel-content]") ?? el;
-    const panel = el.ownerDocument.createElement("div");
-    panel.setAttribute("data-type", "panel");
-    panel.setAttribute("data-kind", kind);
-    while (content.firstChild) panel.appendChild(content.firstChild);
-    el.replaceWith(panel);
-  }
-}
-
-function confluenceExpands(body: HTMLElement): void {
-  for (const el of Array.from(body.querySelectorAll(".expand-container"))) {
-    const title = el.querySelector(".expand-control-text")?.textContent?.trim() ?? "";
-    const content = el.querySelector(".expand-content") ?? el;
-    const expand = el.ownerDocument.createElement("div");
-    expand.setAttribute("data-type", "expand");
-    expand.setAttribute("data-title", title);
-    while (content.firstChild) expand.appendChild(content.firstChild);
-    if (!expand.firstElementChild) expand.appendChild(el.ownerDocument.createElement("p"));
-    el.replaceWith(expand);
-  }
-}
-
-const LOZENGE_TONES: [RegExp, string][] = [
-  [/success|green/, "success"],
-  [/error|removed|red/, "error"],
-  [/current|inprogress|blue/, "info"],
-  [/moved|yellow|warning/, "warning"],
-  [/new|purple/, "discovery"],
-];
-
-function confluenceStatus(body: HTMLElement): void {
-  for (const el of Array.from(body.querySelectorAll(".status-macro, .aui-lozenge"))) {
-    const cls = el.className.toLowerCase();
-    const span = el.ownerDocument.createElement("span");
-    span.setAttribute("data-type", "status");
-    span.setAttribute("data-text", (el.textContent ?? "").trim().slice(0, 64));
-    span.setAttribute("data-tone", LOZENGE_TONES.find(([re]) => re.test(cls))?.[1] ?? "neutral");
-    el.replaceWith(span);
-  }
-}
-
-function confluenceTasks(body: HTMLElement): void {
-  for (const ul of Array.from(body.querySelectorAll("ul.inline-task-list"))) {
-    ul.setAttribute("data-type", "taskList");
-    for (const li of Array.from(ul.children)) {
-      li.setAttribute("data-type", "taskItem");
-      li.setAttribute("data-checked", String(li.classList.contains("checked")));
-    }
-  }
+function taskLists(body: HTMLElement): void {
   const checkboxLists = Array.from(body.querySelectorAll("ul")).filter(
     (ul) => ul.classList.contains("contains-task-list") || Array.from(ul.children).some((li) => li.querySelector(":scope > input[type=checkbox], :scope > p > input[type=checkbox]")),
   );
@@ -320,9 +254,8 @@ function confluenceTasks(body: HTMLElement): void {
 
 function codeLanguages(body: HTMLElement): void {
   for (const pre of Array.from(body.querySelectorAll("pre"))) {
-    const brush = /brush:\s*([a-z0-9+#-]+)/i.exec(pre.getAttribute("data-syntaxhighlighter-params") ?? pre.className);
     const code = pre.querySelector("code");
-    const lang = brush?.[1] ?? /(?:^|\s)(?:language|lang)-([A-Za-z0-9_+#.-]+)/.exec(code?.className ?? pre.className)?.[1];
+    const lang = /(?:^|\s)(?:language|lang)-([A-Za-z0-9_+#.-]+)/.exec(code?.className ?? pre.className)?.[1];
     if (lang) pre.setAttribute("data-language", lang.toLowerCase());
     if (code) code.className = lang ? `language-${lang.toLowerCase()}` : "";
   }
@@ -415,14 +348,11 @@ export function cleanPastedHtml(html: string, trim: Trim = htmlTrim): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const body = doc.body;
   newBatch();
-  confluenceTasks(body);
+  taskLists(body);
   dropNoise(doc, body);
   wordHeadings(body);
   rebuildWordLists(body);
   rebuildFlatLists(body);
-  confluencePanels(body);
-  confluenceExpands(body);
-  confluenceStatus(body);
   codeLanguages(body);
   cellBackgrounds(body);
   images(body, trim);

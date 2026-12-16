@@ -210,7 +210,7 @@ mod tests {
         (md, back)
     }
 
-    /// Inline math with an escaped brace and no partner (`\{}`, `\left\{ x \right.` in a Confluence cases block) read back
+    /// Inline math with an escaped brace and no partner (`\{}`, `\left\{ x \right.` in a cases block) read back
     /// as text when written `$…$`; it is written `:math{latex=…}` instead (`markdown_inert` proptest find, 2026-11-15).
     #[test]
     fn inline_math_with_a_lone_escaped_brace_survives_markdown() {

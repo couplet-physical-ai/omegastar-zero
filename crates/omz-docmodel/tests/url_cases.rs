@@ -6,8 +6,8 @@
     reason = "test generators model absent, null and set attributes"
 )]
 use omz_docmodel::{
-    ConfluenceCtx, Doc, HtmlOpts, Node, SchemaErrorCode, doc_schema, from_confluence_storage,
-    from_html, from_markdown, to_html, to_markdown, url_allowed, validate,
+    Doc, HtmlOpts, Node, SchemaErrorCode, doc_schema, from_html, from_markdown, to_html,
+    to_markdown, url_allowed, validate,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ struct Case {
     #[serde(rename = "maxLength")]
     max_length: usize,
     allowed: bool,
-    /// Pasted-HTML and Confluence readers allow the value once they drop surrounding whitespace (+ U+00A0).
+    /// Pasted-HTML readers allow the value once they drop surrounding whitespace (+ U+00A0).
     #[serde(rename = "readerTrimmed", default)]
     reader_trimmed: bool,
     /// What every reader stores for the value (`null`: no link, the words stay); absent when not stated.
@@ -202,7 +202,7 @@ mod tests {
     }
 
     /// What every reader drops around a URL before the rule: ASCII whitespace and U+00A0 (the paste trim, one set for
-    /// markdown, HTML and Confluence). The rest is stored as written; nothing is percent-encoded.
+    /// markdown and HTML). The rest is stored as written; nothing is percent-encoded.
     fn reader_trim(_format: &str, value: &str) -> String {
         value
             .trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{a0}')
@@ -237,7 +237,7 @@ mod tests {
         }
     }
 
-    /// `readerTrimmed` rows: stored values stay strict, the pasted-HTML and Confluence readers allow the trimmed value;
+    /// `readerTrimmed` rows: stored values stay strict, the pasted-HTML reader allows the trimmed value;
     /// a trim is surrounding TAB LF FF CR SPACE (+ U+00A0 there), never another Unicode space or one inside.
     #[test]
     fn reader_trims_only_surrounding_whitespace() {
@@ -251,14 +251,6 @@ mod tests {
             assert!(
                 rule(c, &reader_trim("html", &c.value)),
                 "{}: readers allow the trimmed value",
-                c.note
-            );
-            let ctx = ConfluenceCtx::default();
-            let imp = from_confluence_storage(&html_link(&c.value), &ctx);
-            assert_eq!(
-                links(&imp.doc),
-                [reader_trim("html", &c.value)],
-                "confluence: {}",
                 c.note
             );
         }
@@ -364,32 +356,6 @@ mod tests {
         }
     }
 
-    /// Confluence also drops a surrounding no-break space (its editor leaves `&nbsp;` at link edges), nothing else.
-    #[test]
-    fn confluence_trims_a_surrounding_nbsp_only() {
-        let ctx = ConfluenceCtx::default();
-        let read =
-            |href: &str| from_confluence_storage(&format!("<p><a href=\"{href}\">x</a></p>"), &ctx);
-        let kept = read("https://a.example/&nbsp;");
-        assert_eq!(links(&kept.doc), ["https://a.example/"]);
-        for refused in [
-            "https://a.example/a&nbsp;b",
-            "https://a.example/\u{2028}",
-            "https://a.example/\u{3000}",
-        ] {
-            let imp = read(refused);
-            assert!(
-                links(&imp.doc).is_empty() && imp.doc.root().plain_text() == "x",
-                "{refused}"
-            );
-            assert!(
-                imp.notes.iter().any(|n| n.name == "link.unsafe"),
-                "{refused}: {:?}",
-                imp.notes
-            );
-        }
-    }
-
     #[test]
     fn every_link_case_through_markdown_and_html_readers() {
         let mut reshaped = Vec::new();
@@ -420,7 +386,7 @@ mod tests {
         matches!(ch, '\\' | '&' | '<' | '>' | '(' | ')').then_some('\\')
     }
 
-    /// `stored` rows: every reader (markdown bare and angle-bracketed, pasted HTML, Confluence) stores exactly that, or
+    /// `stored` rows: every reader (markdown bare and angle-bracketed, pasted HTML) stores exactly that, or
     /// no link with the words kept; nothing is percent-encoded or otherwise repaired.
     #[test]
     fn every_stored_row_is_what_every_reader_stores() {
@@ -430,7 +396,6 @@ mod tests {
             21,
             "url-cases.json: stored rows changed; check the new ones here"
         );
-        let ctx = ConfluenceCtx::default();
         for c in &rows {
             let want: Vec<String> = c.stored.clone().flatten().into_iter().collect();
             let bare: String = c
@@ -443,10 +408,6 @@ mod tests {
                 ("markdown <>", from_markdown(&markdown_link(&c.value))),
                 ("markdown", bare),
                 ("html", from_html(&html_link(&c.value))),
-                (
-                    "confluence",
-                    from_confluence_storage(&html_link(&c.value), &ctx).doc,
-                ),
             ];
             for (format, doc) in reads {
                 assert_eq!(links(&doc), want, "{format}: {} ({:?})", c.note, c.value);
@@ -498,24 +459,6 @@ mod tests {
         assert!(
             to_html(&doc, &odd).contains("href=\"/d/abc\""),
             "a base the rule refuses is not used"
-        );
-    }
-
-    #[test]
-    fn confluence_relative_links_are_relative_to_confluence_so_they_stay_text() {
-        let ctx = ConfluenceCtx {
-            site_base: "https://x.atlassian.net/wiki".into(),
-            ..ConfluenceCtx::default()
-        };
-        let imp = from_confluence_storage(
-            "<p><a href=\"/d/abc\">rel</a> <a href=\"https://a.example/\">abs</a></p>",
-            &ctx,
-        );
-        assert_eq!(links(&imp.doc), ["https://a.example/"]);
-        assert!(
-            imp.notes.iter().any(|n| n.name == "link.relative"),
-            "{:?}",
-            imp.notes
         );
     }
 

@@ -46,20 +46,6 @@ describe("pasted HTML is cleaned to the schema", () => {
     expect(doc.firstChild!.childCount).toBe(2);
   });
 
-  it("Confluence: panels, status lozenges and task lists map to our nodes", () => {
-    const doc = parse(
-      '<div class="confluence-information-macro confluence-information-macro-tip"><div class="confluence-information-macro-body"><p>Tip!</p></div></div>' +
-        '<p><span class="status-macro aui-lozenge aui-lozenge-success">DONE</span></p>' +
-        '<ul class="inline-task-list"><li class="checked">ship</li><li>test</li></ul>',
-    );
-    expect(types(doc)).toEqual(["panel", "paragraph", "taskList"]);
-    expect(doc.child(0).attrs.kind).toBe("tip");
-    expect(doc.child(1).firstChild!.type.name).toBe("status");
-    expect(doc.child(1).firstChild!.attrs).toMatchObject({ text: "DONE", tone: "success" });
-    expect(doc.child(2).child(0).attrs.checked).toBe(true);
-    expect(doc.child(2).child(1).attrs.checked).toBe(false);
-  });
-
   it("drops scripts, event handlers and unsafe link schemes", () => {
     const out = cleanPastedHtml('<p onclick="x()">a<script>alert(1)</script><a href="javascript:alert(1)">b</a><img src="x" onerror="y"></p>');
     expect(out).not.toMatch(/script|onclick|onerror|javascript/);

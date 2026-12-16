@@ -1,11 +1,10 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
-//! 10 000-deep JSON, markdown, HTML and Confluence input on a 1 MiB stack: refused (JSON) or read within
-//! `MAX_DEPTH` with the deep part flattened (markdown, HTML, Confluence).
+//! 10 000-deep JSON, markdown and HTML input on a 1 MiB stack: refused (JSON) or read within
+//! `MAX_DEPTH` with the deep part flattened (markdown, HTML).
 use super::{DEEP, assert_bounded, small};
 use omz_docmodel::{
-    ConfluenceCtx, Doc, MAX_DEPTH, Node, SchemaErrorCode, from_confluence_storage, from_html,
-    from_html_noted, from_html_onto, from_markdown, from_markdown_noted, from_markdown_onto,
-    repair, to_text, validate,
+    Doc, MAX_DEPTH, Node, SchemaErrorCode, from_html, from_html_noted, from_html_onto,
+    from_markdown, from_markdown_noted, from_markdown_onto, repair, to_text, validate,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -148,30 +147,6 @@ fn html_10000_deep_is_flattened() {
             assert!(to_text(&doc).contains("deep"), "{open}: text kept");
             assert_bounded(open, &from_html_noted(&html).0);
             assert_bounded(open, &from_html_onto(&Doc::empty(), &html));
-        }
-    });
-}
-
-#[test]
-fn confluence_10000_deep_is_flattened() {
-    small(|| {
-        let panel = (
-            r#"<ac:structured-macro ac:name="panel"><ac:rich-text-body>"#,
-            "</ac:rich-text-body></ac:structured-macro>",
-        );
-        let inputs = [
-            ("<div>", "</div>"),
-            ("<ul><li>", "</li></ul>"),
-            ("<blockquote>", "</blockquote>"),
-            ("<table><tbody><tr><td>", "</td></tr></tbody></table>"),
-            ("<strong><em>", "</em></strong>"),
-            panel,
-            ("<p>", ""),
-        ];
-        for (open, close) in inputs {
-            let page = from_confluence_storage(&nested(open, close), &ConfluenceCtx::default());
-            assert_bounded(open, &page.doc);
-            assert!(to_text(&page.doc).contains("deep"), "{open}: text kept");
         }
     });
 }

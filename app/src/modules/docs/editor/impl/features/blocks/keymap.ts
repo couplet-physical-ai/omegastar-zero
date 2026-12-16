@@ -24,8 +24,8 @@ function toggleHeading(editor: Editor, level: number): boolean {
   return isIt ? editor.commands.osTurnInto("paragraph") : editor.commands.osTurnInto("heading", { level });
 }
 
-/** Confluence's bulleted-list key. Claimed even where no list fits, so Tiptap's quote binding never sees it. */
-function confluenceBullets(editor: Editor): boolean {
+/** Mod-Shift-B: a bulleted list. Claimed even where no list fits, so Tiptap's quote binding never sees it. */
+function shiftBBullets(editor: Editor): boolean {
   if (!editor.isEditable) return false;
   editor.commands.toggleBulletList();
   return true;
@@ -47,7 +47,7 @@ export const BlockKeymap = Extension.create({
     return {
       Backspace: () => ed().commands.osUndoInputRule(),
       "Mod-Alt-0": () => ed().commands.osTurnInto("paragraph"),
-      "Mod-Shift-b": () => confluenceBullets(ed()),
+      "Mod-Shift-b": () => shiftBBullets(ed()),
       ...headings,
       "Alt-Enter": () => bus(ed()).openBlockMenu?.() ?? false,
       "Mod-f": () => call(bus(ed()).openFind),

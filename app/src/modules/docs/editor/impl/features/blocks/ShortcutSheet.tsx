@@ -50,8 +50,7 @@ function Keys({ s }: { s: Shortcut }) {
 }
 
 function Row({ s }: { s: Shortcut }) {
-  const confluence = s.confluence && !s.keys.includes(s.confluence) ? `Confluence: ${keyLabel(s.confluence)}` : null;
-  const note = s.note ?? confluence;
+  const note = s.note;
   return (
     <li className="os-blk-row">
       <span className="os-blk-row-label">

@@ -6,8 +6,7 @@
     reason = "assertions slice ASCII test strings at known offsets"
 )]
 use omz_docmodel::{
-    ConfluenceCtx, Doc, HtmlOpts, Imported, NoteKind, ReadNotes, from_confluence_storage,
-    from_html_noted, from_markdown_noted, to_html, to_markdown, to_text,
+    Doc, HtmlOpts, ReadNotes, from_html_noted, from_markdown_noted, to_html, to_markdown, to_text,
 };
 
 #[cfg(test)]
@@ -169,65 +168,6 @@ mod tests {
         }
     }
 
-    fn confluence(body: &str) -> Imported {
-        let ctx = ConfluenceCtx {
-            site_base: "https://x.atlassian.net/wiki".into(),
-            ..ConfluenceCtx::default()
-        };
-        from_confluence_storage(body, &ctx)
-    }
-
-    fn lossy(imp: &Imported) -> Vec<&str> {
-        imp.notes
-            .iter()
-            .filter(|n| n.kind == NoteKind::Lossy)
-            .map(|n| n.name.as_str())
-            .collect()
-    }
-
-    #[test]
-    fn confluence_refusals_degrade_and_use_published_codes() {
-        let cases = [
-            (
-                "<ac:image><ri:url ri:value=\"data:image/png;base64,AAAA\"/></ac:image>",
-                "Image (link removed)",
-                "image.unsafe",
-            ),
-            (
-                "<ac:image ac:alt=\"Plot\"><ri:url ri:value=\"javascript:x\"/></ac:image>",
-                "Plot",
-                "image.unsafe",
-            ),
-            (
-                "<p><a href=\"javascript:x\" data-card-appearance=\"block\">javascript:x</a></p>",
-                "Link (removed)",
-                "card.unsafe",
-            ),
-            (
-                "<p><a href=\"ftp://files.example/x\" data-card-appearance=\"embed\">Spec</a></p>",
-                "Spec",
-                "embed.unsafe",
-            ),
-            (
-                "<iframe src=\"ftp://files.example/x\"></iframe>",
-                "Link to files.example (removed)",
-                "embed.unsafe",
-            ),
-            (
-                "<p><a href=\"https://user:pass@host.example/p\">x</a></p>",
-                "x",
-                "link.unsafe",
-            ),
-        ];
-        for (body, text, code) in cases {
-            let imp = confluence(body);
-            assert_eq!(to_text(&imp.doc).trim(), text, "{body}");
-            assert!(links(&imp.doc).is_empty(), "{body}: {:?}", links(&imp.doc));
-            assert!(lossy(&imp).contains(&code), "{body}: {:?}", imp.notes);
-            assert!(omz_docmodel::NOTE_CODES.contains(&code));
-        }
-    }
-
     const SECRET: &str = "https://user:pass@host.example/p?sig=SECRET";
 
     /// Every place a refused URL can stand, in each format. A directive longer than the markdown dialect's span limit
@@ -251,37 +191,17 @@ mod tests {
                 format!("<a data-type=\"embed\" href=\"{q}\"></a>"),
             ),
             ("html link", format!("<p><a href=\"{q}\">kept text</a></p>")),
-            (
-                "confluence image",
-                format!("<ac:image><ri:url ri:value=\"{q}\"/></ac:image>"),
-            ),
-            (
-                "confluence card",
-                format!("<p><a href=\"{q}\" data-card-appearance=\"block\"></a></p>"),
-            ),
-            ("confluence embed", format!("<iframe src=\"{q}\"></iframe>")),
         ]);
         out
     }
 
     fn read(kind: &str, input: &str) -> (Doc, Vec<String>) {
-        match kind.split(' ').next() {
-            Some("markdown") => {
-                let (doc, notes) = from_markdown_noted(input);
-                (doc, notes.refused_urls)
-            }
-            Some("html") => {
-                let (doc, notes) = from_html_noted(input);
-                (doc, notes.refused_urls)
-            }
-            _ => {
-                let imp = confluence(input);
-                (
-                    imp.doc.clone(),
-                    imp.notes.iter().map(|n| n.detail.clone()).collect(),
-                )
-            }
-        }
+        let (doc, notes) = if kind.starts_with("markdown ") {
+            from_markdown_noted(input)
+        } else {
+            from_html_noted(input)
+        };
+        (doc, notes.refused_urls)
     }
 
     #[test]

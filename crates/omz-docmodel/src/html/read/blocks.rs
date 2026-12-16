@@ -111,7 +111,7 @@ pub(super) fn code_block(
     flow.block(node);
 }
 
-/// `class="language-x"` (or `lang-x`) on the pre or its code, Confluence's `brush: x`, or `data-lang`.
+/// `class="language-x"` (or `lang-x`) on the pre or its code, or `data-lang`.
 fn language(dom: &Dom, el: El<'_>) -> Option<String> {
     let code = dom.child_els(el.id).find(|c| c.name == "code");
     let class = [Some(el), code].into_iter().flatten().find_map(|e| {
@@ -120,17 +120,7 @@ fn language(dom: &Dom, el: El<'_>) -> Option<String> {
                 .or_else(|| c.strip_prefix("lang-"))
         })
     });
-    let brush = || {
-        let params = el.attr("data-syntaxhighlighter-params")?;
-        params
-            .split(';')
-            .find_map(|kv| kv.trim().strip_prefix("brush:"))
-            .map(str::trim)
-    };
-    class
-        .or_else(brush)
-        .or_else(|| el.attr("data-lang"))
-        .map(String::from)
+    class.or_else(|| el.attr("data-lang")).map(String::from)
 }
 
 /// The first descendant element named `name` (bounded search).

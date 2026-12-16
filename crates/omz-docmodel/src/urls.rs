@@ -11,13 +11,13 @@ pub struct ReadNotes {
     pub refused_urls: Vec<String>,
 }
 
-/// A URL as every format reader (markdown, HTML, Confluence) checks it: without surrounding ASCII whitespace and
+/// A URL as every format reader (markdown, HTML) checks it: without surrounding ASCII whitespace and
 /// U+00A0 (the paste trim); the rest is stored as written, never percent-encoded, and the URL rule alone decides.
 pub(crate) fn as_written(raw: &str) -> &str {
     raw.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{a0}')
 }
 
-/// [`as_written`] (pasted HTML and Confluence callers; one trim for every reader).
+/// [`as_written`] (pasted HTML callers; one trim for every reader).
 pub(crate) fn as_written_pasted(raw: &str) -> &str {
     as_written(raw)
 }

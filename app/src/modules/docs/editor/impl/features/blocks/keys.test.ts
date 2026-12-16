@@ -17,7 +17,7 @@ const top = (e: Editor) => (shape(e) as { content: { type: string }[] }).content
 const row = (id: string, canComment = true) => sheetRows({ canComment }).find((s) => s.id === id);
 
 describe("keys the sheet promises", () => {
-  it("Mod-Shift-B makes a bulleted list (Confluence), never a quote", async () => {
+  it("Mod-Shift-B makes a bulleted list, never a quote", async () => {
     ({ editor } = await makeEditor(doc(p("one"))));
     editor.commands.focus("end");
     expect(press(editor, "b", "Mod-Shift")).toBe(true);

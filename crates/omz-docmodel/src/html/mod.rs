@@ -1,6 +1,6 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Safe static HTML in and out, in the structure of the editor's `<DocStatic>` (one stylesheet styles both).
-//! `from_html` also reads the older `data-type` vocabulary and pastes from Google Docs, Word, Confluence and Slack.
+//! `from_html` also reads the older `data-type` vocabulary and pastes from Google Docs, Word and Slack.
 #![doc = include_str!("DIFFERENCES.md")]
 mod arena;
 mod dom;

@@ -1,5 +1,5 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
-//! Lenient normalization of any node tree (Yjs, markdown, HTML, Confluence) into a valid `Doc`. Depth counts like
+//! Lenient normalization of any node tree (Yjs, markdown, HTML) into a valid `Doc`. Depth counts like
 //! `validate` (doc = 1): a node at `MAX_DEPTH` has no children, and one that needs them is dropped.
 mod clean;
 mod fill;

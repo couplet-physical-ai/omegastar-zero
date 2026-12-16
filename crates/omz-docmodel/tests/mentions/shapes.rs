@@ -1,15 +1,14 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
-//! The four mention shapes read the same from JSON, markdown, HTML, Yjs and a Confluence import (label only is an
-//! unresolved mention); an address is inert input: no renderer shows it and the import never keeps one (STRIP).
+//! The four mention shapes read the same from JSON, markdown, HTML and Yjs (label only is an
+//! unresolved mention); an address is inert input: no renderer shows it (STRIP).
 #![expect(
     clippy::unnecessary_wraps,
     reason = "generators share one signature for the strategy table"
 )]
 use super::{ANA, room_of};
 use omz_docmodel::{
-    ConfluenceCtx, Doc, HtmlOpts, MarkdownOpts, Node, Resolution, from_confluence_storage,
-    from_html, from_markdown, read_full, refs, render_html, render_markdown, render_text,
-    resolve_refs, to_html, to_markdown, to_text, validate, write_y,
+    Doc, HtmlOpts, MarkdownOpts, Node, from_html, from_markdown, read_full, refs, render_html,
+    render_markdown, render_text, to_html, to_markdown, to_text, validate, write_y,
 };
 use serde_json::{Map, Value, json};
 use std::fs;
@@ -35,11 +34,6 @@ fn expected(id: Option<&str>, email: Option<&str>) -> Kept {
         (None, Some(e)) => Some((Vec::new(), vec![e.to_string()])),
         (None, None) => Some((Vec::new(), Vec::new())),
     }
-}
-
-/// A resolved import never keeps an address (`resolve_refs` drops every `stripOnWrite` attr).
-fn expected_in(format: &str, id: Option<&str>, email: Option<&str>) -> Kept {
-    expected(id, email.filter(|_| format != "confluence"))
 }
 
 fn find_mention(n: &Node) -> Option<&Node> {
@@ -130,28 +124,13 @@ fn from_room(id: Option<&str>, email: Option<&str>) -> Kept {
     out
 }
 
-/// A Confluence user mention resolved to the shape; neither is a refused resolution, never a kept placeholder.
-fn from_confluence(id: Option<&str>, email: Option<&str>) -> Kept {
-    let body = "<p>hi <ac:link><ri:user ri:account-id=\"557058:abc\"/></ac:link> there</p>";
-    let imp = from_confluence_storage(body, &ConfluenceCtx::default());
-    let set = attrs_json(id, email)
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    let d = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(set.clone()))
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert!(super::strip::no_email_attr(&d), "{}", d.to_json());
-    kept(&d, "confluence")
-}
-
 type Reader = fn(Option<&str>, Option<&str>) -> Kept;
 
-const FORMATS: [(&str, Reader); 5] = [
+const FORMATS: [(&str, Reader); 4] = [
     ("json", from_json),
     ("markdown", from_md),
     ("html", from_span),
     ("yjs", from_room),
-    ("confluence", from_confluence),
 ];
 
 /// What every format keeps of one shape, by format name.
@@ -171,7 +150,7 @@ fn the_four_mention_shapes_read_the_same_in_every_format() {
         for (format, read) in FORMATS {
             assert_eq!(
                 read(id, email),
-                expected_in(format, id, email),
+                expected(id, email),
                 "{shape} from {format}"
             );
         }
@@ -321,11 +300,7 @@ fn only_schema_rs_reads_the_required_flags() {
         "repair/fill.rs",
         "ops/tree.rs",
     ];
-    let more = [
-        "html/read/own.rs",
-        "markdown/read/nodes.rs",
-        "confluence/resolve.rs",
-    ];
+    let more = ["html/read/own.rs", "markdown/read/nodes.rs"];
     for site in sites.iter().chain(&more) {
         assert!(calls(&src.join(site)), "{site} asks missing_required");
     }

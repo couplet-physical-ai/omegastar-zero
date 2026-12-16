@@ -1,7 +1,7 @@
 [package]
 name = "omz-docmodel"
 version = "0.1.1"
-description = "Omegastar Zero Docs document model: schema, validation, Yjs mapping, markdown, HTML, Confluence import, access rules"
+description = "Omegastar Zero Docs document model: schema, validation, Yjs mapping, markdown, HTML, access rules"
 license = "Apache-2.0"
 publish = false
 edition.workspace = true

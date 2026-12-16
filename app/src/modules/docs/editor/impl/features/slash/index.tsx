@@ -1,4 +1,4 @@
-// Feature "slash" (M2): "/" opens the insert menu (Confluence quick insert, Notion slash). Owner: the slash worker.
+// Feature "slash" (M2): "/" opens the insert menu (Notion slash). Owner: the slash worker.
 // The catalogue, its icons and the ranking load in their own chunk on first focus, so the editor chunk stays small.
 import { Extension, type Editor, type Extensions } from "@tiptap/core";
 import type { Feature, FeatureCtx } from "../types";

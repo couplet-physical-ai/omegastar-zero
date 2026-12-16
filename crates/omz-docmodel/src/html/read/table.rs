@@ -1,6 +1,6 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Tables: rows from thead/tbody/tfoot or bare, `th` → tableHeader, spans, widths from `data-colwidth` or the
-//! colgroup (by position in the row; rowspans from earlier rows are not counted), Confluence cell highlights.
+//! colgroup (by position in the row; rowspans from earlier rows are not counted).
 use super::flow::Flow;
 use super::own::data_attrs;
 use super::{Ctx, Reader};
@@ -159,9 +159,6 @@ fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<
     {
         attrs.insert("colwidth".into(), w);
     }
-    if let Some(bg) = highlight(el).filter(|_| !attrs.contains_key("background")) {
-        attrs.insert("background".into(), bg.into());
-    }
     let content = r.blocks_of(el.id, &ctx.deeper(2));
     r.node(kind, attrs, content)
 }
@@ -184,16 +181,6 @@ fn width_attr(el: El<'_>, colspan: usize) -> Option<Value> {
         .ok()
         .filter(|w| w.is_finite() && *w >= 1.0)?;
     (colspan == 1).then(|| Value::Array(vec![Value::from(float_to_u64(px.round().min(10_000.0)))]))
-}
-
-/// Confluence server's `highlight-<colour>` cell classes.
-fn highlight(el: El<'_>) -> Option<&'static str> {
-    let c = el.class_suffix("highlight-")?;
-    let tokens = [
-        "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink",
-    ];
-    let c = if c == "grey" { "gray" } else { c };
-    tokens.into_iter().find(|t| *t == c)
 }
 
 /// Column widths in px from `<colgroup><col>` (or bare `<col>`): `data-width`, `width`, or `style="width: Npx"`.
