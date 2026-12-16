@@ -13,7 +13,7 @@ import { DOCTYPE_TAB, LIST_KINDS, type ListTab, type TabId, canCreate, parseRout
 import { ListView } from "./list";
 import { errorText } from "./parts";
 import { ReportsView } from "./reports";
-import { NotSetUp, setupReason } from "./setup";
+import { NotSetUp, isNotInstalled, setupReason } from "./setup";
 import { rowElement } from "./table";
 import type { DoctypeSlug, ErpInfo } from "./types";
 import "./erp.css";
@@ -194,7 +194,7 @@ export default function ErpPage() {
   const loaded = useLoad(() => (installed && enabled ? erpApi.info() : Promise.resolve(null)), `${installed}/${enabled}`);
   const info = loaded.data ?? null;
   const error = loaded.error;
-  const missing = error?.status === 404 && !info;
+  const missing = isNotInstalled(error) && !info;
   const unreachable = Boolean(error && !info && error.status >= 500);
   const reason = setupReason(installed && !missing, enabled, info, unreachable);
 

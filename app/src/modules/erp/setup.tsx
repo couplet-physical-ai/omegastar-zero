@@ -1,8 +1,14 @@
 import { useRouter } from "../../shell/router";
 import { useState } from "react";
 
+import type { ApiError } from "../../api/client";
 import { Button, IconButton, PageHeader } from "../../ui";
 import type { ErpInfo } from "./types";
+
+/** `erp.info` answers 404 `erp_not_installed` until an admin installs the books. */
+export function isNotInstalled(error: ApiError | null | undefined): boolean {
+  return error?.status === 404 && error.code === "erp_not_installed";
+}
 
 export type SetupReason = "missing" | "off" | "installing" | "error" | "unreachable";
 
@@ -13,6 +19,8 @@ export function setupReason(installed: boolean, enabled: boolean, info: ErpInfo 
   if (info && !info.configured) return info.status === "error" ? "error" : "installing";
   return null;
 }
+
+const INSTALL = `omzero erp admin-install --data '{"company":{"name":"Your Company"}}'`;
 
 const TITLES: Record<SetupReason, string> = {
   missing: "ERP is not set up on this server",
@@ -84,14 +92,14 @@ export function NotSetUp({ reason, isAdmin, detail, onRetry }: { reason: SetupRe
         </p>
         <ol>
           <li>
-            See where it is: <Command text="omzero services get erp" />
+            See where it is: <Command text="omzero erp admin-status" />
           </li>
           <li>
-            Read its logs: <Command text="omzero services logs erp" />
+            Read its logs: <Command text="omzero erp admin-logs" />
           </li>
           {reason === "installing" ? null : (
             <li>
-              Run setup again: <Command text="omzero services update erp" />
+              Run setup again: <Command text={INSTALL} />
             </li>
           )}
         </ol>
@@ -108,10 +116,10 @@ export function NotSetUp({ reason, isAdmin, detail, onRetry }: { reason: SetupRe
         <p>ERP keeps your purchase orders, bills, invoices, payments and the ledger. Setting it up takes a few minutes and needs about 6 GB of disk for its image.</p>
         <ol>
           <li>
-            Install the service on the server: <Command text="omzero services install erp" />
+            Install it on the server with your company&apos;s name: <Command text={INSTALL} />
           </li>
           <li>
-            Wait until it reports healthy: <Command text="omzero services get erp" />
+            Wait until it reports installed: <Command text="omzero erp admin-status" />
           </li>
           <li>Give people their ERP roles in Access: Purchase, Accounts, Approver or ERP admin. Everyone signs in with their own account, so the books record who did what.</li>
           <li>Come back here. Everyday work happens on this page.</li>

@@ -149,7 +149,7 @@ describe("ERP is not set up", () => {
     useTransport(transport(fake, []));
     const host = await render("/erp");
     await until(() => byText("h2", "ERP is not set up on this server"), "setup title");
-    expect(host.textContent).toContain("omzero services install erp");
+    expect(host.textContent).toContain("omzero erp admin-install");
     expect(host.textContent).not.toMatch(/ERPNext/);
     expect(await violations(host)).toEqual([]);
     act(() => root?.unmount());
@@ -157,7 +157,22 @@ describe("ERP is not set up", () => {
     const member = await render("/erp", MEMBER);
     await until(() => byText("h2", "ERP is not set up on this server"), "member setup title");
     expect(member.textContent).toContain("Ask an admin");
-    expect(member.textContent).not.toContain("omzero services install");
+    expect(member.textContent).not.toContain("omzero erp admin-install");
+  });
+
+  it("reads 404 erp_not_installed from erp.info as not installed, and any other 404 as an error", async () => {
+    const notInstalled = { status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } };
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? notInstalled : null)));
+    const host = await render("/erp");
+    await until(() => byText("h2", "ERP is not set up on this server"), "not installed");
+    expect(host.textContent).toContain("omzero erp admin-install");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    const gone = { status: 404, body: { error: { code: "not_found", message: "Not found" } } };
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? gone : null)));
+    await render("/erp");
+    await until(() => byText("[role=alert] span", /^ERP could not be loaded/), "other 404");
   });
 
   it("explains a module that is off, still installing, or not answering", async () => {
