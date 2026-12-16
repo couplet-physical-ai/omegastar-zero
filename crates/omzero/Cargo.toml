@@ -26,6 +26,7 @@ axum.workspace = true
 axum-server.workspace = true
 mutants.workspace = true
 omz-docs.workspace = true
+omz-meet.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
 serde.workspace = true

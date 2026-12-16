@@ -86,7 +86,7 @@ fn openapi() -> OpenApiDoc {
 }
 
 /// The running setup, once [`start`] made it.
-pub(crate) fn running() -> Option<&'static Setup> {
+pub fn running() -> Option<&'static Setup> {
     SETUP.get()
 }
 

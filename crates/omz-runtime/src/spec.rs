@@ -44,6 +44,34 @@ pub struct Container {
     pub memory_mib: Option<u32>,
     /// Podman only: the open-file limit, soft and hard.
     pub nofile: Option<(u64, u64)>,
+    /// Ports the container takes on every address of the host, such as media over UDP that no proxy carries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub host_ports: Vec<HostPort>,
+}
+
+/// A port published on every address of the host, outside any proxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct HostPort {
+    /// The same number inside the container and on the host.
+    pub port: u16,
+    pub protocol: Protocol,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Protocol {
+    Tcp,
+    Udp,
+}
+
+impl Protocol {
+    /// `tcp` or `udp`, as podman writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tcp => "tcp",
+            Self::Udp => "udp",
+        }
+    }
 }
 
 /// A volume mounted into a container.
@@ -138,6 +166,7 @@ impl Container {
             readiness: None,
             memory_mib: None,
             nofile: None,
+            host_ports: Vec::new(),
         }
     }
 }
@@ -146,7 +175,7 @@ impl Container {
 mod tests {
     use omz_core::config::Secret;
 
-    use super::{Container, ServiceSpec};
+    use super::{Container, HostPort, Protocol, ServiceSpec};
 
     fn spec(secret: &str) -> ServiceSpec {
         let mut container = Container::new("app", "registry.example/app:1");
@@ -175,5 +204,27 @@ mod tests {
         let text = serde_json::to_string(&one).unwrap();
         assert!(!text.contains("hunter2"), "{text}");
         assert_eq!(one.images().collect::<Vec<_>>(), ["registry.example/app:1"]);
+    }
+
+    #[test]
+    fn host_ports_change_the_fingerprint_only_when_set() {
+        let plain = spec("hunter2");
+        let text = serde_json::to_string(&plain).unwrap();
+        assert!(!text.contains("host_ports"), "{text}");
+        let mut media = spec("hunter2");
+        if let Some(container) = media.containers.first_mut() {
+            container.host_ports = vec![HostPort {
+                port: 10000,
+                protocol: Protocol::Udp,
+            }];
+        }
+        assert_ne!(plain.fingerprint(), media.fingerprint());
+        let text = serde_json::to_string(&media).unwrap();
+        assert!(
+            text.contains(r#""host_ports":[{"port":10000,"protocol":"udp"}]"#),
+            "{text}"
+        );
+        assert_eq!(Protocol::Tcp.as_str(), "tcp");
+        assert_eq!(Protocol::Udp.as_str(), "udp");
     }
 }

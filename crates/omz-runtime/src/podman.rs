@@ -214,6 +214,20 @@ fn publish(ports: &[Port]) -> Vec<String> {
         .collect()
 }
 
+/// `-p <port>:<port>/<protocol>` on every host address for each container's host ports.
+fn publish_on_host(spec: &ServiceSpec) -> Vec<String> {
+    spec.containers
+        .iter()
+        .flat_map(|container| &container.host_ports)
+        .flat_map(|host| {
+            [
+                "-p".to_owned(),
+                format!("{0}:{0}/{1}", host.port, host.protocol.as_str()),
+            ]
+        })
+        .collect()
+}
+
 /// The network, hostname, ports and host entries of a pod or lone container.
 fn network_args(spec: &ServiceSpec) -> Vec<String> {
     let mut list = Vec::new();
@@ -224,6 +238,7 @@ fn network_args(spec: &ServiceSpec) -> Vec<String> {
             list.extend(["--hostname".to_owned(), hostname.clone()]);
         }
         list.extend(publish(&spec.ports));
+        list.extend(publish_on_host(spec));
     }
     list.extend(add_hosts(spec));
     list
@@ -486,7 +501,9 @@ mod tests {
         env_file_text, exec_args, label_query, pod_args, podman_endpoints, remove_args, run_args,
         start_args, stop_args,
     };
-    use crate::spec::{Container, HostAlias, Mount, Port, ServiceSpec, Target, Volume};
+    use crate::spec::{
+        Container, HostAlias, HostPort, Mount, Port, Protocol, ServiceSpec, Target, Volume,
+    };
 
     fn lone() -> ServiceSpec {
         let mut container = Container::new("vault", "registry.example/vault:1");
@@ -648,6 +665,62 @@ mod tests {
         );
         assert_eq!(stop_args(&spec), ["pod", "stop", "--ignore", "omz-chat"]);
         assert_eq!(start_args(&spec), ["pod", "start", "omz-chat"]);
+    }
+
+    #[test]
+    fn host_ports_are_published_on_every_address() {
+        let mut spec = pod();
+        spec.host_aliases.clear();
+        let mut media = Container::new("media", "registry.example/media:1");
+        media.host_ports = vec![HostPort {
+            port: 10000,
+            protocol: Protocol::Udp,
+        }];
+        spec.containers.push(media);
+        assert_eq!(
+            pod_args(&spec, "fp"),
+            [
+                "pod",
+                "create",
+                "--name",
+                "omz-chat",
+                "--label",
+                "omzero.spec=fp",
+                "--hostname",
+                "omz-chat",
+                "-p",
+                "127.0.0.1:8380:80",
+                "-p",
+                "10000:10000/udp",
+            ]
+        );
+        let mut alone = lone();
+        alone.host_network = false;
+        if let Some(container) = alone.containers.first_mut() {
+            container.host_ports = vec![HostPort {
+                port: 3478,
+                protocol: Protocol::Tcp,
+            }];
+        }
+        let command = run_args(&alone, alone.containers.first().unwrap(), "fp", None);
+        assert!(
+            command
+                .windows(2)
+                .any(|pair| pair == ["-p", "3478:3478/tcp"]),
+            "{command:?}"
+        );
+        let mut on_host = lone();
+        if let Some(container) = on_host.containers.first_mut() {
+            container.host_ports = vec![HostPort {
+                port: 3478,
+                protocol: Protocol::Tcp,
+            }];
+        }
+        let command = run_args(&on_host, on_host.containers.first().unwrap(), "fp", None);
+        assert!(
+            !command.contains(&"3478:3478/tcp".to_owned()),
+            "{command:?}"
+        );
     }
 
     #[test]

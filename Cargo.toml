@@ -121,6 +121,7 @@ omz-profile = { path = "crates/omz-profile" }
 omz-server = { path = "crates/omz-server" }
 omz-services = { path = "crates/omz-services" }
 omz-runtime = { path = "crates/omz-runtime" }
+omz-meet = { path = "crates/omz-meet" }
 
 [profile.dev]
 debug = "line-tables-only"

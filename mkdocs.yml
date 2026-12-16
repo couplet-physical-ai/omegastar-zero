@@ -55,6 +55,7 @@ nav:
       - Access: modules/access.md
       - Passwords: modules/passwords.md
       - Chat: modules/chat.md
+      - Meetings: modules/meet.md
       - Docs: modules/docs.md
       - Notifications: modules/notifications.md
       - Builder: modules/builder.md

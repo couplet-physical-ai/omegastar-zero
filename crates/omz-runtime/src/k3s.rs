@@ -392,6 +392,20 @@ fn container(service: &str, container: &Container) -> Value {
             .collect();
         fields.insert("volumeMounts".to_owned(), Value::Array(mounts));
     }
+    if !container.host_ports.is_empty() {
+        let ports: Vec<Value> = container
+            .host_ports
+            .iter()
+            .map(|host| {
+                json!({
+                    "containerPort": host.port,
+                    "hostPort": host.port,
+                    "protocol": host.protocol.as_str().to_ascii_uppercase(),
+                })
+            })
+            .collect();
+        fields.insert("ports".to_owned(), Value::Array(ports));
+    }
     if let Some(readiness) = &container.readiness {
         fields.insert("readinessProbe".to_owned(), probe(readiness));
     }
@@ -683,7 +697,9 @@ mod tests {
         namespace, parse_optional, pulled_state, secret, service, service_endpoints,
     };
     use crate::command::Output;
-    use crate::spec::{Container, HostAlias, Mount, Port, Probe, ServiceSpec, Target, Volume};
+    use crate::spec::{
+        Container, HostAlias, HostPort, Mount, Port, Probe, Protocol, ServiceSpec, Target, Volume,
+    };
     use crate::{Health, ImageState, Policy, RuntimeError};
 
     fn chat() -> ServiceSpec {
@@ -733,6 +749,33 @@ mod tests {
             node_address: "192.0.2.10".parse().unwrap(),
             storage_class: Some("local-path".to_owned()),
         })
+    }
+
+    #[test]
+    fn host_ports_take_the_same_port_on_the_node() {
+        let mut spec = chat();
+        let mut media = Container::new("media", "registry.example/media:1");
+        media.host_ports = vec![
+            HostPort {
+                port: 10000,
+                protocol: Protocol::Udp,
+            },
+            HostPort {
+                port: 3478,
+                protocol: Protocol::Tcp,
+            },
+        ];
+        spec.containers.push(media);
+        let made = deployment(&spec, "fp", "team");
+        let pod = &made["spec"]["template"]["spec"];
+        assert_eq!(
+            pod["containers"][2]["ports"],
+            json!([
+                {"containerPort": 10000, "hostPort": 10000, "protocol": "UDP"},
+                {"containerPort": 3478, "hostPort": 3478, "protocol": "TCP"},
+            ])
+        );
+        assert!(pod["containers"][0].get("ports").is_none());
     }
 
     #[test]

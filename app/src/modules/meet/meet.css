@@ -1,0 +1,347 @@
+/* Meetings: a room list beside the room or the call, like Docs and Chat; the call sits on a dark stage. */
+
+.content:has(> .meet:not(.meet--center)) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.meet {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.meet--center {
+  display: flex;
+  min-height: 60vh;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.meet button {
+  font: inherit;
+}
+
+.meet__bar {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  border-bottom: var(--hair) solid var(--hairline);
+}
+
+.meet__crumbs {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--faint);
+  font-size: var(--fs-md);
+}
+
+.meet__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.meet__back:hover {
+  color: var(--text);
+}
+
+.meet__back .ui-icon {
+  display: none;
+}
+
+.meet__crumb-current {
+  overflow: hidden;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.meet__guests {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-right: var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.meet__guests--form {
+  justify-content: space-between;
+  margin: 0;
+}
+
+.meet__list {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-4) var(--s-3) var(--s-6);
+  border-right: var(--hair) solid var(--hairline);
+  background: color-mix(in srgb, var(--surface), var(--bg) 45%);
+}
+
+.meet__list-state {
+  display: flex;
+  min-height: 160px;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-4);
+  text-align: center;
+}
+
+.meet__group + .meet__group {
+  margin-top: var(--s-5);
+}
+
+.meet__group-label {
+  margin: 0 0 var(--s-2) var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-kicker);
+  text-transform: uppercase;
+}
+
+.meet__rooms {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meet__room {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  padding: var(--s-2) var(--s-3);
+  border: var(--hair) solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.meet__room:hover {
+  background: var(--hover);
+}
+
+.meet__room.is-selected {
+  border-color: var(--hairline);
+  background: var(--raised);
+  box-shadow: var(--card-shadow);
+}
+
+.meet__room-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.meet__room-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meet__live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ok);
+}
+
+.meet__main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-5) var(--s-6) var(--s-8);
+}
+
+.meet__empty {
+  display: flex;
+  height: 100%;
+  min-height: 320px;
+  align-items: center;
+  justify-content: center;
+}
+
+.meet__room-view {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.meet__title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-heading);
+}
+
+.meet__subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-3);
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.meet__link {
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.meet__call-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.meet__call-actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.meet__call-actions a.ui-btn {
+  text-decoration: none;
+}
+
+.meet__stage {
+  display: flex;
+  flex: 1;
+  min-height: 420px;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--n-900);
+}
+
+.meet__stage--idle {
+  align-items: center;
+  justify-content: center;
+}
+
+.meet__frame {
+  width: 100%;
+  min-height: 420px;
+  border: 0;
+}
+
+.meet__prejoin {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-3);
+  color: var(--n-200);
+  text-align: center;
+}
+
+.meet__prejoin p {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.meet__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.meet__muted,
+.meet__dialog-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.meet__form {
+  display: grid;
+  gap: var(--s-4);
+}
+
+@media (max-width: 900px) {
+  .meet {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}
+
+/* phones: the list, or the room once one is open, each on the whole screen */
+@media (max-width: 640px) {
+  .meet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meet--detail .meet__list,
+  .meet:not(.meet--detail) .meet__main {
+    display: none;
+  }
+
+  .meet__list {
+    border-right: 0;
+  }
+
+  .meet__main {
+    padding: var(--s-4);
+  }
+
+  .meet__back .ui-icon {
+    display: inline;
+  }
+
+  .meet__stage,
+  .meet__frame {
+    min-height: 60vh;
+  }
+}
+
+@media (pointer: coarse) {
+  .meet .ui-btn,
+  .meet__room {
+    min-height: 44px;
+  }
+}
