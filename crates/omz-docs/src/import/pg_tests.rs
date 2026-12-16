@@ -72,7 +72,7 @@ async fn call(
 async fn map(pool: &PgPool, kind: &str, source_id: &str, target: Uuid, version: Option<i32>) {
     sqlx::query(
         "INSERT INTO omz.docs_import_map (source, source_kind, source_id, target_id, source_version) \
-         VALUES ('confluence', $1, $2, $3, $4)",
+         VALUES ('wiki', $1, $2, $3, $4)",
     )
     .bind(kind)
     .bind(source_id)
@@ -194,17 +194,17 @@ async fn the_map_answers_importers_only_and_says_where_each_record_landed() {
             "{status}"
         );
     }
-    let (status, _) = get("source=confluence&source_id=100", None).await;
+    let (status, _) = get("source=wiki&source_id=100", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (status, body) = get("source=confluence&source_id=100", importer.clone()).await;
+    let (status, body) = get("source=wiki&source_id=100", importer.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
         json!({"target_id": live, "kind": "page", "source_version": 4})
     );
     let (_, body) = get(
-        "source=confluence&source_id=100&kind=space",
+        "source=wiki&source_id=100&kind=space",
         importer.clone(),
     )
     .await;
@@ -212,20 +212,20 @@ async fn the_map_answers_importers_only_and_says_where_each_record_landed() {
         body,
         json!({"target_id": space_id, "kind": "space", "source_version": null, "key": "ENG", "handed_over": false})
     );
-    let (_, body) = get("source=confluence&source_id=~ada", importer.clone()).await;
+    let (_, body) = get("source=wiki&source_id=~ada", importer.clone()).await;
     assert_eq!(
         body,
         json!({"target_id": own, "kind": "space", "source_version": null, "key": own_key, "handed_over": true})
     );
-    let (_, body) = get("source=confluence&source_id=101", importer.clone()).await;
+    let (_, body) = get("source=wiki&source_id=101", importer.clone()).await;
     assert_eq!(body["deleted"], "trash");
-    let (_, body) = get("source=confluence&source_id=102", importer.clone()).await;
+    let (_, body) = get("source=wiki&source_id=102", importer.clone()).await;
     assert_eq!(
         body,
         json!({"target_id": GONE, "kind": "page", "source_version": null, "deleted": "purged"})
     );
     let (_, body) = get(
-        "source=confluence&source_id=100&kind=comment",
+        "source=wiki&source_id=100&kind=comment",
         importer.clone(),
     )
     .await;
@@ -233,30 +233,30 @@ async fn the_map_answers_importers_only_and_says_where_each_record_landed() {
         body,
         json!({"target_id": KEY, "kind": "comment", "source_version": null})
     );
-    let (_, body) = get("source=confluence&source_id=200", importer.clone()).await;
+    let (_, body) = get("source=wiki&source_id=200", importer.clone()).await;
     assert_eq!(body["kind"], "attachment");
     let (_, body) = get(
-        "source=confluence&source_id=200&kind=comment",
+        "source=wiki&source_id=200&kind=comment",
         importer.clone(),
     )
     .await;
     assert_eq!(body["target_id"], json!(GONE));
 
-    let (status, body) = get("source=confluence&source_id=999", importer.clone()).await;
+    let (status, body) = get("source=wiki&source_id=999", importer.clone()).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     let (status, _) = get("source=jira&source_id=100", importer.clone()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = get(
-        "source=confluence&source_id=100&kind=label",
+        "source=wiki&source_id=100&kind=label",
         importer.clone(),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, body) = get("source=confluence", importer.clone()).await;
+    let (status, body) = get("source=wiki", importer.clone()).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["code"], "invalid_query");
     let (status, _) = get(
-        "source=confluence&source_id=100",
+        "source=wiki&source_id=100",
         Some(person(ADA, "admin")),
     )
     .await;
