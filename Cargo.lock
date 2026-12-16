@@ -3358,6 +3358,7 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+ "yrs",
 ]
 
 [[package]]

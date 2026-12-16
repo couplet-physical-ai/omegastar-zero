@@ -22,6 +22,7 @@ pub mod stars;
 pub mod templates;
 pub mod trash;
 pub mod tree;
+pub mod upgrade;
 pub mod widen;
 
 pub use hub::{Docs, start};

@@ -14,6 +14,7 @@ use tokio::time;
 
 use crate::caller::PrincipalCache;
 use crate::principals::DirectoryCache;
+use crate::upgrade;
 
 /// How long [`Docs::stop`] waits for background tasks before abandoning them.
 pub const STOP_WITHIN: Duration = Duration::from_secs(10);
@@ -81,6 +82,7 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    upgrade::spawn(state);
     Docs { hub: hub(state) }
 }
 
