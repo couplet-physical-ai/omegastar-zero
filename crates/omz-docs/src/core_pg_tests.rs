@@ -2534,7 +2534,7 @@ mod tests {
         let c2 = app.page(ADA, "TDST", "C2", Some(&json!(x))).await;
         let space_id = Uuid::parse_str(src["id"].as_str().unwrap()).unwrap();
         let mut held = app.pool.begin().await.unwrap();
-        for k in crate::moves::lock::key_set(&[space_id]) {
+        for k in lock::key_set(&[space_id]) {
             sqlx::query("SELECT pg_advisory_xact_lock($1, $2)")
                 .bind(0x0D0C_7EE0_i32)
                 .bind(k)
