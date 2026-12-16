@@ -282,7 +282,7 @@ mod tests {
                 m.values_mut().for_each(strip_ids);
             }
             Value::Array(a) => a.iter_mut().for_each(strip_ids),
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 

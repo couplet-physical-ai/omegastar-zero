@@ -64,7 +64,10 @@ mod tests {
         let r = imp.refs.iter().find(|r| r.placeholder == placeholder)?;
         match &r.kind {
             RefKind::Page { anchor, .. } => anchor.clone(),
-            _ => None,
+            RefKind::Attachment { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. }
+            | RefKind::WikiUrl { .. } => None,
         }
     }
 
@@ -348,7 +351,10 @@ mod tests {
             .iter()
             .filter_map(|r| match &r.kind {
                 RefKind::User { account_id, .. } => Some(account_id.as_deref()),
-                _ => None,
+                RefKind::Page { .. }
+                | RefKind::Attachment { .. }
+                | RefKind::Space { .. }
+                | RefKind::WikiUrl { .. } => None,
             })
             .collect();
         let a1 = "712020:00000000-0000-4000-8000-0000000000a1";
@@ -364,7 +370,10 @@ mod tests {
             .iter()
             .filter_map(|r| match &r.kind {
                 RefKind::WikiUrl { url } => Some(url.as_str()),
-                _ => None,
+                RefKind::Page { .. }
+                | RefKind::Attachment { .. }
+                | RefKind::User { .. }
+                | RefKind::Space { .. } => None,
             })
             .collect();
         let site = "https://widgetco.atlassian.net/wiki";
@@ -590,7 +599,10 @@ mod tests {
         let imp = conv("<p><a href=\"../9100/Zorblax+hub\">hub</a></p>", None);
         let url = imp.refs.iter().find_map(|r| match &r.kind {
             RefKind::WikiUrl { url } => Some(url.clone()),
-            _ => None,
+            RefKind::Page { .. }
+            | RefKind::Attachment { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. } => None,
         });
         assert_eq!(
             url.as_deref(),

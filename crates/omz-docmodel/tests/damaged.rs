@@ -57,7 +57,7 @@ mod tests {
         frag.children(&txn)
             .map(|c| match c {
                 XmlOut::Element(e) => e.tag().to_string(),
-                _ => "#text".into(),
+                XmlOut::Fragment(_) | XmlOut::Text(_) => "#text".into(),
             })
             .collect()
     }
@@ -101,7 +101,7 @@ mod tests {
             {
                 Some(e)
             }
-            _ => None,
+            XmlOut::Element(_) | XmlOut::Fragment(_) | XmlOut::Text(_) => None,
         })
     }
 

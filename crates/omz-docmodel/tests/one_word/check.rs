@@ -96,7 +96,15 @@ fn plain<T: ReadTxn>(txn: &T, t: &XmlTextRef) -> String {
         .iter()
         .filter_map(|d| match &d.insert {
             Out::Any(Any::String(x)) => Some(x.to_string()),
-            _ => None,
+            Out::Any(_)
+            | Out::YText(_)
+            | Out::YArray(_)
+            | Out::YMap(_)
+            | Out::YXmlElement(_)
+            | Out::YXmlFragment(_)
+            | Out::YXmlText(_)
+            | Out::YDoc(_)
+            | Out::UndefinedRef(_) => None,
         })
         .collect()
 }

@@ -99,7 +99,10 @@ fn f09_excerpt_include() {
         .iter()
         .map(|r| match &r.kind {
             RefKind::Page { excerpt, .. } => excerpt.as_deref(),
-            _ => Some("?"),
+            RefKind::Attachment { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. }
+            | RefKind::WikiUrl { .. } => Some("?"),
         })
         .collect();
     assert_eq!(ex, [None, Some("limits"), None, None, Some("torque")]);
@@ -250,7 +253,10 @@ fn f13_diagrams_math() {
         .iter()
         .filter_map(|r| match &r.kind {
             RefKind::Attachment { filename, .. } => Some(format!("{}:{filename}", r.node)),
-            _ => None,
+            RefKind::Page { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. }
+            | RefKind::WikiUrl { .. } => None,
         })
         .collect();
     let want = [

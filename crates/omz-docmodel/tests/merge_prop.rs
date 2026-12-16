@@ -484,7 +484,10 @@ mod tests {
                     .collect(),
             ),
             Value::Array(xs) => Value::Array(xs.iter().map(no_ids).collect()),
-            other => other.clone(),
+            other @ Value::Null
+            | other @ Value::Bool(_)
+            | other @ Value::Number(_)
+            | other @ Value::String(_) => other.clone(),
         }
     }
 
