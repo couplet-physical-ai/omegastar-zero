@@ -1,18 +1,14 @@
 # Synthetic Confluence storage-format fixtures
 
-Hand-written Confluence Cloud **storage format** bodies (the XHTML returned by
-`GET /wiki/api/v2/pages/{id}?body-format=storage`, field `body.storage.value`): an XHTML fragment with no root
-element, undeclared `ac:`/`ri:`/`at:` prefixes, HTML entities, CDATA in `ac:plain-text-body`.
+Hand-written Confluence Cloud **storage format** bodies (the XHTML returned by `GET /wiki/api/v2/pages/{id}?body-format=storage`, field `body.storage.value`): an XHTML fragment with no root element, undeclared `ac:`/`ri:`/`at:` prefixes, HTML entities, CDATA in `ac:plain-text-body`.
 
-**All content is synthetic**: a fictional "Widget Team" building the "Zorblax sprocket". Space keys `WT`/`OPS`,
-account ids, Jira keys (`WID-*`), page ids and URLs (`widgetco.atlassian.net`, `example.com`) are made up. The word
-"Zorblax" is a sentinel: it appears only in body text and free-text values (titles,
-file names, URLs, parameter text), never in macro, element, parameter or attribute names; census reports and
-snippets must never contain it, case-insensitively. No real content belongs here.
+**All content is synthetic**: a fictional "Widget Team" building the "Zorblax sprocket".
+Space keys `WT`/`OPS`, account ids, Jira keys (`WID-*`), page ids and URLs (`widgetco.atlassian.net`, `example.com`) are made up.
+The word "Zorblax" is a sentinel: it appears only in body text and free-text values (titles, file names, URLs, parameter text), never in macro, element, parameter or attribute names; census reports and snippets must never contain it, case-insensitively.
+No real content belongs here.
 
-Each `NN-name.xhtml` has a sibling `NN-name.expect.md` that states, in plain words, the intended mapping to the
-document schema (CONTRACT.md §5 nodes/marks) and which notes (`unmapped_macro`, `lossy`, `broken_ref`,
-`invalid`) the converter should emit. They are the input spec for `omz_docmodel::from_confluence_storage`.
+Each `NN-name.xhtml` has a sibling `NN-name.expect.md` that states, in plain words, the intended mapping to the document schema (CONTRACT.md §5 nodes/marks) and which notes (`unmapped_macro`, `lossy`, `broken_ref`, `invalid`) the converter should emit.
+They are the input spec for `omz_docmodel::from_confluence_storage`.
 
 | File | Family |
 |---|---|
