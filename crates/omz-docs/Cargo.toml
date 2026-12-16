@@ -26,6 +26,7 @@ tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+yrs.workspace = true
 
 [dev-dependencies]
 omz-people.workspace = true

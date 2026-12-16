@@ -4,6 +4,7 @@ pub mod blobs;
 pub mod caller;
 pub mod config;
 pub mod db;
+pub mod diff;
 pub mod error;
 mod handlers;
 pub mod hub;
@@ -15,6 +16,7 @@ mod notices;
 mod pg_tests;
 pub mod principals;
 mod store;
+pub mod versions;
 
 pub use hub::{Docs, start};
 
@@ -42,7 +44,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(principals::routes(state.clone()))
         .merge(m3::search::routes(state.clone()))
         .merge(m3::labels::routes(state.clone()))
-        .merge(m3::backlinks::routes(state))
+        .merge(m3::backlinks::routes(state.clone()))
+        .merge(versions::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -51,6 +54,7 @@ fn openapi() -> OpenApiDoc {
     doc.merge(m3::search::Operations::openapi());
     doc.merge(m3::labels::Operations::openapi());
     doc.merge(m3::backlinks::Operations::openapi());
+    doc.merge(versions::Operations::openapi());
     doc
 }
 

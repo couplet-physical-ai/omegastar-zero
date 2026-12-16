@@ -481,7 +481,7 @@ async fn page_move(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.revisions_list", tag = "docs", summary = "List a page's versions, the current one first and marked current", params(("id" = Uuid, Path)), responses((status = 200, body = Items<Revision>)))]
+#[utoipa::path(get, path = "/api/v1/docs/pages/{id}/revisions", operation_id = "docs.v1_revisions_list", tag = "docs", summary = "List a page's versions, the current one first and marked current", params(("id" = Uuid, Path)), responses((status = 200, body = Items<Revision>)))]
 async fn revisions(
     State(state): State<AppState>,
     actor: Actor,
