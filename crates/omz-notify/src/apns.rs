@@ -9,7 +9,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use omz_core::{Error, Result, settings};
 use reqwest::Client;
 use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -122,13 +122,20 @@ struct Cached {
     token: String,
 }
 
-static TOKENS: LazyLock<Mutex<HashMap<(String, String), Cached>>> =
+/// Team id, key id and public key of a [`Signer`].
+type SignerKey = (String, String, Vec<u8>);
+
+static TOKENS: LazyLock<Mutex<HashMap<SignerKey, Cached>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// A provider token for `signer`, reused for 50 minutes.
+/// A provider token for `signer`, reused for 50 minutes while the team, key id and key stay the same.
 pub(crate) fn provider_token(signer: &Signer, now: i64) -> Result<String> {
     let mut tokens = TOKENS.lock().unwrap_or_else(PoisonError::into_inner);
-    let key = (signer.team_id.clone(), signer.key_id.clone());
+    let key = (
+        signer.team_id.clone(),
+        signer.key_id.clone(),
+        signer.pair.public_key().as_ref().to_vec(),
+    );
     if let Some(cached) = tokens
         .get(&key)
         .filter(|cached| now - cached.issued_at < TOKEN_LIFETIME)
@@ -358,9 +365,14 @@ pub(crate) mod tests {
         let (pem, _) = p8();
         let first = Signer::new("TEAMCACHE1", "KEYA", &pem).unwrap();
         let other = Signer::new("TEAMCACHE1", "KEYB", &pem).unwrap();
+        let (replaced, public) = p8();
+        let new_key = Signer::new("TEAMCACHE1", "KEYA", &replaced).unwrap();
         let start = provider_token(&first, 1_000).unwrap();
         assert_eq!(provider_token(&first, 1_000 + 2_999).unwrap(), start);
         assert_ne!(provider_token(&other, 1_000).unwrap(), start);
+        let after_replace = provider_token(&new_key, 1_000 + 1).unwrap();
+        assert_ne!(after_replace, start);
+        verify(&after_replace, &public);
         let renewed = provider_token(&first, 1_000 + 3_000).unwrap();
         assert_ne!(renewed, start);
         assert_eq!(provider_token(&first, 1_000 + 3_001).unwrap(), renewed);
