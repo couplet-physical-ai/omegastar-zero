@@ -20,6 +20,7 @@ use crate::caller::{Caller, Level};
 use crate::db::{self, Tx, acl};
 use crate::error::{id_retired, id_taken, page_not_found};
 use crate::limits::{MAX_BODY_BYTES, MAX_CONTENT_BYTES, MAX_TITLE};
+use crate::m3::mentions;
 use crate::me::SpaceRef;
 use crate::moves::lock::{begin_space, busy, fits_under};
 use crate::moves::{Placement, placement_in, slot};
@@ -255,14 +256,17 @@ pub async fn create(state: &AppState, caller: &Caller, mut b: NewPage) -> Result
     let width = checked_width(b.width.as_deref())?.to_owned();
     check_lengths(b.title.as_deref(), b.icon.as_deref())?;
     let content = b.content.take().filter(|_| b.template_id.is_none());
-    let prepared = match content {
-        Some(v) => Some(prepare(&parse(b.format, v)?)?),
-        None => None,
-    };
+    let doc = content.map(|v| parse(b.format, v)).transpose()?;
+    let prepared = doc.as_ref().map(prepare).transpose()?;
     let id = v7(b.id)?;
     write_new(state, caller, id, &b, (&width, prepared))
         .await
         .map_err(busy)?;
+    if let Some(doc) = doc
+        && let Err(e) = mentions::body_saved(state, caller, id, &doc).await
+    {
+        tracing::warn!(page = %id, error = %e, "mention notices of a new page failed");
+    }
     read(state, caller, id, &bare()).await
 }
 

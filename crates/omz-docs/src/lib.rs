@@ -1,5 +1,6 @@
 //! Docs: spaces of pages with searchable `ProseMirror` content, revisions, comments and attachments.
 
+pub mod after_derive;
 pub mod blobs;
 pub mod caller;
 pub mod catchup;

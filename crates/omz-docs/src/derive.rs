@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use yrs::{ReadTxn as _, Transact as _};
 
+use crate::after_derive::{self, Changed};
 use crate::convert::off_runtime;
 use crate::derive_state::{self, FAILING_ALERT, Got, Lane, Note};
 use crate::room::store::{DocRoom, not_holding_refresh_lock};
@@ -189,15 +190,23 @@ async fn run(
 }
 
 async fn derive_task(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result<Option<i64>> {
-    let out = room
+    let held = room
         .store()
         .with_refresh_lock(room.id, refresh_held(room, author, lane))
         .await?;
-    note(
-        room.id,
-        room.store().derive().settled(room.id, out.as_ref().err()),
-        &out,
-    );
+    let (out, changed) = match held {
+        Ok(Some(changed)) => (Ok(Some(changed.rev)), Some(changed)),
+        Ok(None) => (Ok(None), None),
+        Err(e) => (Err(e), None),
+    };
+    let n = room.store().derive().settled(room.id, out.as_ref().err());
+    if n == Note::Warn {
+        after_derive::failing(room);
+    }
+    note(room.id, n, &out);
+    if let Some(changed) = changed {
+        after_derive::changed(room, changed).await;
+    }
     out
 }
 
@@ -246,12 +255,15 @@ struct Batch<'a> {
     first: bool,
 }
 
-// Never from a read older than `derived_seq`; the new `content_rev` (None = unchanged).
-async fn refresh_held(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result<Option<i64>> {
+// Never from a read older than `derived_seq`; None when nothing changed.
+async fn refresh_held(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result<Option<Changed>> {
     let db = &room.store().db;
     let first = first_derive(db, room.id).await?;
     let (read, ticket, floor) = read_floor(room).await?;
     room.wait_durable(ticket, FLUSH_WAIT).await?;
+    let author = newest_author(db, room.id, room.durable_seq())
+        .await?
+        .unwrap_or(author);
     let d = off_runtime(move || Derived::of(read)).await??;
     let floor = first.map_or(floor, |seq| seq.max(floor));
     let b = Batch {
@@ -261,12 +273,39 @@ async fn refresh_held(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result
         floor,
         first: first.is_some(),
     };
-    let _permit = match room.store().derive().permit(lane, DERIVE_WAIT_BG).await {
-        Got::Permit(p) => p,
-        Got::Busy => return Err(derive_busy()),
-        Got::Yield => return Err(derive_yielded()),
+    let stored = {
+        let _permit = match room.store().derive().permit(lane, DERIVE_WAIT_BG).await {
+            Got::Permit(p) => p,
+            Got::Busy => return Err(derive_busy()),
+            Got::Yield => return Err(derive_yielded()),
+        };
+        store(db, &b).await?
     };
-    store(db, &b).await
+    Ok(stored.map(|(rev, space_id)| Changed {
+        rev,
+        space_id,
+        doc: d.doc,
+        author,
+    }))
+}
+
+// Whom the read's updates credit: the newest attributed one not derived yet (a socket edit's person).
+async fn newest_author(db: &PgPool, page: Uuid, upto: i64) -> Result<Option<Author>> {
+    let row: Option<(Option<Uuid>, Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT u.person_id, u.api_key_id, u.via_agent FROM omz.docs_page_updates u
+         JOIN omz.docs_pages p ON p.id = u.page_id
+         WHERE u.page_id = $1 AND u.seq > p.derived_seq AND u.seq <= $2 AND u.person_id IS NOT NULL
+         ORDER BY u.seq DESC LIMIT 1",
+    )
+    .bind(page)
+    .bind(upto)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(person, api_key, via_agent)| Author {
+        person,
+        api_key,
+        via_agent,
+    }))
 }
 
 // A never-derived page (`derived_seq` 0): a floor taken before the read, so every update not in it gets a later seq.
@@ -284,7 +323,7 @@ async fn first_derive(db: &PgPool, page: Uuid) -> Result<Option<i64>> {
 
 type PgTx = sqlx::Transaction<'static, sqlx::Postgres>;
 
-async fn store(db: &PgPool, b: &Batch<'_>) -> Result<Option<i64>> {
+async fn store(db: &PgPool, b: &Batch<'_>) -> Result<Option<(i64, Uuid)>> {
     let mut tx = db.begin().await?;
     sqlx::query("SELECT set_config('lock_timeout', $1, true)")
         .bind(DERIVE_LOCK_TIMEOUT)
@@ -314,14 +353,14 @@ async fn store(db: &PgPool, b: &Batch<'_>) -> Result<Option<i64>> {
     Ok(rev)
 }
 
-async fn write_columns(tx: &mut PgTx, b: &Batch<'_>) -> Result<Option<i64>> {
-    let rev: Option<i64> = sqlx::query_scalar(
+async fn write_columns(tx: &mut PgTx, b: &Batch<'_>) -> Result<Option<(i64, Uuid)>> {
+    let rev: Option<(i64, Uuid)> = sqlx::query_as(
         "UPDATE omz.docs_pages SET content_json = $2, content_text = $3, outline = $4, damage = $5, derived_seq = $6,
            content_rev = content_rev + 1, edited_at = now(),
            updated_by = coalesce($7, updated_by), updated_api_key_id = $8, updated_via_agent = $9
          WHERE id = $1 AND derived_seq <= $6
            AND (content_json IS DISTINCT FROM $2 OR content_text IS DISTINCT FROM $3 OR damage IS DISTINCT FROM $5)
-         RETURNING content_rev",
+         RETURNING content_rev, space_id",
     )
     .bind(b.page)
     .bind(&b.d.json)

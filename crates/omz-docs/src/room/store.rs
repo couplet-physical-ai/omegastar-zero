@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt as _;
 use futures_util::future::BoxFuture;
-use omz_core::{Error, Result};
+use omz_core::{AppState, Error, Result, WeakAppState};
 use omz_docmodel::{Doc, FRAGMENT, Node, read_full, repair, write_y};
 use sqlx::pool::PoolConnection;
 use sqlx::{Connection as _, PgConnection, PgPool, Postgres, Row as _};
@@ -43,6 +43,7 @@ pub struct DocsStore {
     writer: PgPool,
     refreshing: Arc<Vec<sync::Mutex<()>>>,
     derive: Arc<DeriveState>,
+    state: Option<WeakAppState>,
 }
 
 impl fmt::Debug for DocsStore {
@@ -59,7 +60,22 @@ impl DocsStore {
             db,
             refreshing,
             derive: Arc::default(),
+            state: None,
         }
+    }
+
+    /// This store's rooms serve `state`: derives tell its events, mentions, watchers and health counters.
+    #[must_use]
+    pub fn serving(self, state: &AppState) -> Self {
+        Self {
+            state: Some(state.downgrade()),
+            ..self
+        }
+    }
+
+    /// The state the rooms serve, while it runs.
+    pub fn state(&self) -> Option<AppState> {
+        self.state.as_ref().and_then(WeakAppState::upgrade)
     }
 
     /// Derive permits, tasks and failures of this store's pages.

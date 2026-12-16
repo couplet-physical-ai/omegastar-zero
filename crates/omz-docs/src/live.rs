@@ -89,9 +89,9 @@ pub fn rooms(state: &AppState) -> Result<Arc<Rooms<DocsStore>>> {
         return Ok(Arc::clone(rooms));
     }
     let pool = state.db()?.pool().clone();
-    Ok(Arc::clone(
-        live.rooms.get_or_init(|| Rooms::new(DocsStore::new(pool))),
-    ))
+    Ok(Arc::clone(live.rooms.get_or_init(|| {
+        Rooms::new(DocsStore::new(pool).serving(state))
+    })))
 }
 
 /// The room of page `id`.
