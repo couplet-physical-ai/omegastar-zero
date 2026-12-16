@@ -6,6 +6,8 @@ const part = (value: string) => encodeURIComponent(value);
 
 /** The largest page the server gives; the board asks for whole pages. */
 export const PAGE_LIMIT = 200;
+/** Task lists come in pages of at most 100 whatever `limit` asks; `next_cursor` carries on. */
+export const TASK_PAGE_LIMIT = 100;
 /** A list stops after this many pages, so a huge project cannot hang the page. */
 export const MAX_PAGES = 10;
 
@@ -29,6 +31,7 @@ export const isNotSetUp = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 503 && error.code === "tasks_not_set_up";
 
 const page = (cursor: string | undefined, extra: Record<string, string | undefined> = {}) => ({ limit: PAGE_LIMIT, cursor, ...extra });
+const taskPage = (cursor: string | undefined) => ({ limit: TASK_PAGE_LIMIT, cursor });
 
 export const tasksApi = {
   workspaces: () => api.get<Items<Workspace>>(`${root}/workspaces`),
@@ -38,8 +41,8 @@ export const tasksApi = {
   createProject: (draft: ProjectDraft) => api.post<Project>(`${root}/projects`, draft),
   statuses: (project: string) => api.get<Items<Status>>(`${root}/projects/${part(project)}/columns`).then((answer) => answer.items),
   tasks: (project: string) =>
-    allPages<Task>((cursor) => api.get<Items<Task>>(`${root}/projects/${part(project)}/tasks`, page(cursor))),
-  mine: () => allPages<Task>((cursor) => api.get<Items<Task>>(`${root}/mine`, page(cursor))),
+    allPages<Task>((cursor) => api.get<Items<Task>>(`${root}/projects/${part(project)}/tasks`, taskPage(cursor))),
+  mine: () => allPages<Task>((cursor) => api.get<Items<Task>>(`${root}/mine`, taskPage(cursor))),
   task: (ref: string) => api.get<Task>(`${root}/items/${part(ref)}`),
   create: (project: string, draft: TaskDraft) => api.post<Task>(`${root}/projects/${part(project)}/tasks`, draft),
   update: (ref: string, patch: TaskPatch) => api.patch<Task>(`${root}/items/${part(ref)}`, patch),
@@ -51,4 +54,6 @@ export const tasksApi = {
   labels: (workspace: string) => api.get<Items<Label>>(`${root}/workspaces/${part(workspace)}/labels`).then((answer) => answer.items),
   createLabel: (workspace: string, name: string, color: string) =>
     api.post<Label>(`${root}/workspaces/${part(workspace)}/labels`, { name, color }),
+  /** Follows `GET /events` until the returned function runs: a TaskEvent each, or how many were missed for `lagged`. */
+  events: (onData: (data: unknown) => void) => api.events(`${root}/events`, onData),
 };

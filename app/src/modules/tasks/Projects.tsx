@@ -19,18 +19,22 @@ function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => voi
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [takenKey, setTakenKey] = useState<string | null>(null);
   const shownKey = keyTouched ? key : suggestKey(name);
-  const keyError = shownKey && !validKey(shownKey) ? "2 to 10 capital letters or digits, starting with a letter." : null;
+  let keyError: string | null = null;
+  if (shownKey && !validKey(shownKey)) keyError = "2 to 10 capital letters or digits, starting with a letter.";
+  else if (shownKey && shownKey === takenKey) keyError = `Another project uses ${shownKey}. Pick another key.`;
   const close = () => {
     setName("");
     setKey("");
     setKeyTouched(false);
     setDescription("");
     setError(null);
+    setTakenKey(null);
     onClose();
   };
   const submit = async () => {
-    if (!name.trim() || !validKey(shownKey) || busy) return;
+    if (!name.trim() || keyError || !validKey(shownKey) || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -40,7 +44,8 @@ function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => voi
       close();
       navigate(projectPath(project));
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : "The project was not created.");
+      if (failure instanceof ApiError && failure.code === "project_key_taken") setTakenKey(shownKey);
+      else setError(failure instanceof ApiError ? failure.message : "The project was not created.");
     } finally {
       setBusy(false);
     }
@@ -53,7 +58,7 @@ function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => voi
       footer={
         <>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" type="submit" form="tasks-new-project" busy={busy} disabled={!name.trim() || !validKey(shownKey)}>
+          <Button variant="primary" type="submit" form="tasks-new-project" busy={busy} disabled={!name.trim() || Boolean(keyError) || !validKey(shownKey)}>
             Create project
           </Button>
         </>

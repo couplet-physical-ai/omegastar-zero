@@ -2,10 +2,29 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 
 import { lookupPerson, type PersonRef } from "../../ui";
 import { tasksApi } from "./api";
-import type { Label, Project, Status, Task, Workspace } from "./types";
+import type { Label, Project, Status, Task, TaskEvent, Workspace } from "./types";
 
-/** A change one screen made that the others showing the same task should follow. */
-export type TaskChange = { kind: "saved"; task: Task } | { kind: "deleted"; task: Task };
+/**
+ * A change the screens showing the same task should follow: made on another screen, or by someone else (the event stream).
+ * `comments`: a task's comments changed. `reload`: the stream missed changes, so everything on screen loads again.
+ */
+export type TaskChange =
+  | { kind: "saved"; task: Task }
+  | { kind: "deleted"; task: Pick<Task, "id"> }
+  | { kind: "comments"; taskId: string }
+  | { kind: "reload" };
+
+const isTaskEvent = (data: unknown): data is TaskEvent =>
+  typeof data === "object" && data !== null && typeof (data as { kind?: unknown }).kind === "string";
+
+/** What a stream event means for the screens, and whether the project and label lists load again. */
+export function readEvent(data: unknown): { change: TaskChange | "fetch" | null; lists: boolean } {
+  if (!isTaskEvent(data)) return { change: { kind: "reload" }, lists: true };
+  const [object, verb] = data.kind.split(".");
+  if (object === "task" && data.task_id) return { change: verb === "deleted" ? { kind: "deleted", task: { id: data.task_id } } : "fetch", lists: false };
+  if (object === "comment" && data.task_id) return { change: { kind: "comments", taskId: data.task_id }, lists: false };
+  return { change: null, lists: object === "project" || object === "label" };
+}
 
 export interface TasksData {
   me: string;
@@ -55,6 +74,23 @@ export function TasksProvider({
   const [labels, setLabels] = useState(initialLabels);
   const statusCache = useRef(new Map<string, Promise<Status[]>>());
   const listeners = useRef(new Set<(change: TaskChange) => void>());
+  useEffect(() => {
+    const tell = (change: TaskChange) => {
+      for (const listener of listeners.current) listener(change);
+    };
+    return tasksApi.events((data) => {
+      const { change, lists } = readEvent(data);
+      if (lists) {
+        void tasksApi.projects(workspace.id).then((answer) => setProjects(answer.items), () => undefined);
+        void tasksApi.labels(workspace.id).then(setLabels, () => undefined);
+      }
+      if (change === "fetch" && isTaskEvent(data) && data.task_id) {
+        void tasksApi.task(data.task_id).then((task) => tell({ kind: "saved", task }), () => undefined);
+      } else if (change && change !== "fetch") {
+        tell(change);
+      }
+    });
+  }, [workspace.id]);
   const statuses = useCallback((project: string) => {
     let found = statusCache.current.get(project);
     if (!found) {

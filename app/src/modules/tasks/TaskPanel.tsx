@@ -9,7 +9,7 @@ import { isNotSetUp, tasksApi } from "./api";
 import { usePeople, useTaskChanges, useTasks } from "./data";
 import { projectPath } from "./Projects";
 import { nextLabelColor, orderStatuses, PRIORITIES, timeAgo } from "./state";
-import type { Comment, Priority, Status, Task, TaskPatch } from "./types";
+import type { Comment, Label, Priority, Status, Task, TaskPatch } from "./types";
 
 const isSubmitKey = (event: KeyboardEvent) => event.key === "Enter" && (event.metaKey || event.ctrlKey);
 
@@ -145,17 +145,29 @@ function Labels({ task, onSave }: { task: Task; onSave: (ids: string[]) => void 
   const chosen = new Set(task.labels.map((label) => label.id));
   const all = [...labels, ...task.labels.filter((label) => !labels.some((known) => known.id === label.id))];
   const toggle = (id: string) => onSave(chosen.has(id) ? [...chosen].filter((other) => other !== id) : [...chosen, id]);
+  const pick = (label: Label) => {
+    addLabel(label);
+    onSave([...chosen, label.id]);
+    setName("");
+    setAdding(false);
+  };
   const create = async () => {
     const text = name.trim();
     if (!text) return;
+    const named = (list: readonly Label[]) => list.find((label) => label.name.toLowerCase() === text.toLowerCase());
+    const known = named(labels);
+    if (known) return pick(known);
     try {
-      const label = await tasksApi.createLabel(workspace.id, text, nextLabelColor(labels));
-      addLabel(label);
-      onSave([...chosen, label.id]);
-      setName("");
-      setAdding(false);
+      pick(await tasksApi.createLabel(workspace.id, text, nextLabelColor(labels)));
     } catch (error) {
-      toast({ tone: "error", message: "The label was not created", hint: error instanceof ApiError ? error.message : undefined });
+      const taken = error instanceof ApiError && error.code === "label_exists";
+      const existing = taken ? named(await tasksApi.labels(workspace.id).catch(() => [])) : undefined;
+      if (existing) return pick(existing);
+      toast({
+        tone: "error",
+        message: taken ? `There is already a label “${text}”` : "The label was not created",
+        hint: error instanceof ApiError && !taken ? error.message : undefined,
+      });
     }
   };
   return (
@@ -215,6 +227,9 @@ function Comments({ task }: { task: Task }) {
     setSource(loaded.data);
     if (loaded.data) setComments(loaded.data);
   }
+  useTaskChanges((change) => {
+    if (change.kind === "reload" || (change.kind === "comments" && change.taskId === task.id)) loaded.reload();
+  });
   const list = comments ?? [];
   const people = usePeople(list.flatMap((comment) => (comment.author_id ? [comment.author_id] : [])));
   const send = async () => {
@@ -307,7 +322,11 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   useTaskChanges((change) => {
-    if (change.task.id !== task.id) return;
+    if (change.kind === "reload") {
+      void tasksApi.task(task.id).then(setTask, () => undefined);
+      return;
+    }
+    if (change.kind === "comments" || change.task.id !== task.id) return;
     if (change.kind === "deleted") onClose();
     else setTask(change.task);
   });
@@ -396,6 +415,14 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
                     Assign to me
                   </Button>
                 ) : null}
+              </div>
+            )}
+          </Property>
+          <Property label="Start date">
+            {(id) => (
+              <div className="tasks-due-field">
+                <Input id={id} type="date" value={task.start_date ?? ""} onChange={(event) => void patch({ start_date: event.target.value || null })} />
+                {task.start_date ? <IconButton icon="close" size="sm" label="Clear start date" onClick={() => void patch({ start_date: null })} /> : null}
               </div>
             )}
           </Property>

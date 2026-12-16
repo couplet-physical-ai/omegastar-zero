@@ -3,7 +3,7 @@
  * for the tests and the visual QA mock. It follows contract/tasks.md; it is never part of the app bundle.
  */
 import { COMMENTS, LABELS, ME, PEOPLE, PROJECTS, STATUSES, sampleTasks } from "./fixtures";
-import type { Comment, Label, Project, Task, TaskDraft, TaskPatch } from "./types";
+import type { Comment, Label, Project, Task, TaskDraft, TaskEvent, TaskPatch } from "./types";
 
 /** `on`: Tasks runs. `off`: installed but switched off. `absent`: not installed. `engine`: on, engine down. */
 export type MockMode = "on" | "off" | "absent" | "engine" | "empty";
@@ -33,6 +33,11 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
   let comments: Comment[] = COMMENTS.map((comment) => ({ ...comment }));
   let counter = 100;
   const log: MockRequest[] = [];
+  const streams = new Set<(text: string) => void>();
+  /** Sends a server-sent event to every open `/events` stream, as the server does after a change. */
+  const emit = (name: string, data: TaskEvent | number) => {
+    for (const write of streams) write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
   const me = { id: ME, email: "sam@example.org", name: "Sam Rivera", roles: admin ? ["admin"] : ["member"], permissions: [], photo_url: null };
 
   const findTask = (key: string) => tasks.find((task) => task.ref === key || task.id === key);
@@ -50,6 +55,7 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     if (patch.status !== undefined) next.status = patch.status;
     if (patch.priority !== undefined) next.priority = patch.priority;
     if (patch.assignee_id !== undefined) next.assignee_id = patch.assignee_id;
+    if (patch.start_date !== undefined) next.start_date = patch.start_date;
     if (patch.due_date !== undefined) next.due_date = patch.due_date;
     if (patch.label_ids !== undefined) next.labels = labels.filter((label) => patch.label_ids?.includes(label.id));
     return next;
@@ -62,6 +68,7 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     if (head === "workspaces" && tail === "labels") {
       if (method === "GET") return items(labels);
       const draft = body as { name: string; color: string };
+      if (labels.some((label) => label.name === draft.name)) return fail(409, "label_exists", `there is already a label ${draft.name}`);
       const label = { id: `l-${counter++}`, name: draft.name, color: draft.color };
       labels = [...labels, label];
       return ok(label, 201);
@@ -70,7 +77,7 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     if (head === "projects" && rest.length === 1) {
       if (method === "GET") return items(projects);
       const draft = body as { name: string; key: string; description?: string };
-      if (projects.some((project) => project.key === draft.key)) return fail(409, "conflict", `A project already uses the key ${draft.key}.`);
+      if (projects.some((project) => project.key === draft.key)) return fail(409, "project_key_taken", `another project has the key ${draft.key}`);
       const project: Project = { id: `pr-${counter++}`, key: draft.key, name: draft.name, icon: "", description: draft.description ?? "", archived: false, created_at: now() };
       projects = [...projects, project];
       return ok(project, 201);
@@ -171,9 +178,33 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     return fail(404, "not_found", `No route ${method} ${path}`);
   }
 
+  /** Plays the server's `/events` stream: what `emit` sends, until the returned function runs. */
+  function stream(write: (text: string) => void): () => void {
+    streams.add(write);
+    return () => streams.delete(write);
+  }
+
+  /** Writes as someone else would, without the app asking: a task saved, a comment added, a label made. */
+  const elsewhere = {
+    saveTask: (ref: string, patch: TaskPatch) => {
+      const task = findTask(ref);
+      if (task) tasks = tasks.map((one) => (one.id === task.id ? writeTask(one, patch) : one));
+    },
+    addComment: (ref: string, author: string, text: string) => {
+      const task = findTask(ref);
+      if (task) comments = [...comments, { id: `c-${counter++}`, task_id: task.id, author_id: author, body: text, created_at: now(), updated_at: now() }];
+    },
+    addLabel: (name: string) => {
+      labels = [...labels, { id: `l-${counter++}`, name, color: "#5b6b7a" }];
+    },
+  };
+
   return {
     handle,
     log,
+    stream,
+    emit,
+    elsewhere,
     tasks: () => tasks,
   };
 }

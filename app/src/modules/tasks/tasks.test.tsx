@@ -12,6 +12,7 @@ import { ToastProvider } from "../../ui";
 import { isoDay } from "./state";
 import { createTasksMock, type MockMode } from "./mockServer";
 import TasksModule, { tasksRoute } from "./index";
+import type { TaskEvent } from "./types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,9 +22,11 @@ const decoder = new TextDecoder();
 
 let root: Root | null = null;
 let mock = createTasksMock({ today: TODAY });
+let opened: string[] = [];
 
 async function mount(path: string, { mode = "on", admin = true }: { mode?: MockMode; admin?: boolean } = {}) {
   mock = createTasksMock({ today: TODAY, mode, admin });
+  opened = [];
   useTransport({
     ...webTransport,
     request: (method, url, _headers, body) => {
@@ -33,6 +36,10 @@ async function mount(path: string, { mode = "on", admin = true }: { mode?: MockM
         contentType: "application/json",
         body: answer.status === 204 ? new Uint8Array() : encoder.encode(JSON.stringify(answer.body)),
       });
+    },
+    stream: (path, _headers, onText) => {
+      opened.push(path);
+      return mock.stream(onText);
     },
   });
   window.history.replaceState(null, "", path);
@@ -383,5 +390,102 @@ describe("empty", () => {
     const host = await mount("/tasks", { mode: "empty" });
     await until(() => byText("Start with a project"), "empty state");
     await expectAccessible(host);
+  });
+});
+
+describe("server answers and live updates", () => {
+  const OTHER = "p-ria";
+  const event = (kind: string, ref: string | null, extra: Partial<TaskEvent> = {}): TaskEvent => ({
+    kind,
+    project_id: "pr-ops",
+    task_id: ref ? `t-${ref}` : null,
+    ref,
+    actor_id: OTHER,
+    ...extra,
+  });
+
+  it("asks for task pages of 100 and follows the cursor", async () => {
+    await mount("/tasks/projects/pr-ops?view=list");
+    await until(() => byText("OPS-1"), "list");
+    const pages = mock.log.filter((request) => request.path.startsWith("/api/v1/tasks/projects/pr-ops/tasks"));
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.every((request) => request.path.includes("limit=100"))).toBe(true);
+    expect(opened).toEqual(["/api/v1/tasks/events"]);
+  });
+
+  it("shows another person's change to a task as it happens", async () => {
+    await mount("/tasks/projects/pr-ops?view=board");
+    await until(() => byText("OPS-1"), "board");
+    mock.elsewhere.saveTask("OPS-1", { title: "Pour the second slab" });
+    await act(async () => mock.emit("task.updated", event("task.updated", "OPS-1")));
+    await until(() => byText("Pour the second slab"), "the new title");
+    mock.elsewhere.saveTask("OPS-2", { title: "Order the inverters" });
+    await act(async () => mock.emit("lagged", 4));
+    await until(() => byText("Order the inverters"), "everything loaded again after lagging");
+  });
+
+  it("drops a task someone else deleted and closes its panel", async () => {
+    await mount("/tasks?task=OPS-3");
+    await until(panel, "panel");
+    await act(async () => mock.emit("task.deleted", event("task.deleted", "OPS-3")));
+    await until(() => !panel(), "panel closed");
+  });
+
+  it("loads the comments again when someone comments, with Delete only on your own", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelectorAll(".tasks-comment").length === 2, "comments");
+    expect(dialog.querySelectorAll('[aria-label="Delete comment"]').length).toBe(1);
+    mock.elsewhere.addComment("OPS-3", OTHER, "Checked, looks right.");
+    await act(async () => mock.emit("comment.created", event("comment.created", "OPS-3")));
+    await until(() => dialog.querySelectorAll(".tasks-comment").length === 3, "the new comment");
+    expect(dialog.querySelectorAll('[aria-label="Delete comment"]').length).toBe(1);
+    await act(async () => mock.emit("comment.created", event("comment.created", "OPS-1")));
+    await wait(50);
+    expect(dialog.querySelectorAll(".tasks-comment").length).toBe(3);
+  });
+
+  it("sets and clears the start date", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    const field = await until(() => [...dialog.querySelectorAll<HTMLInputElement>('input[type="date"]')][0], "start date");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "2026-12-20");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await wait(50);
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ start_date: "2026-12-20" });
+    await click(await until(() => dialog.querySelector('[aria-label="Clear start date"]'), "clear start date"));
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ start_date: null });
+  });
+
+  it("picks the label someone else just made instead of failing on label_exists", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    mock.elsewhere.addLabel("Permits");
+    await click(await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker button")].find((one) => one.textContent?.includes("New label")), "new label"));
+    const input = await until(() => dialog.querySelector<HTMLInputElement>('input[aria-label="New label name"]'), "label name");
+    await type(input, "Permits");
+    await act(async () => input.form?.requestSubmit());
+    await wait(80);
+    const posted = mock.log.filter((request) => request.method === "POST" && request.path.endsWith("/labels"));
+    expect(posted.length).toBe(1);
+    const saved = mock.log.filter((request) => request.method === "PATCH").at(-1)?.body as { label_ids: string[] };
+    expect(saved.label_ids).toHaveLength(2);
+    expect(saved.label_ids.at(-1)).toMatch(/^l-/);
+  });
+
+  it("says on the Key field when another project has the key", async () => {
+    await mount("/tasks/projects?new=1");
+    const dialog = await until(() => document.querySelector("dialog[open]"), "dialog");
+    const [name, key] = [...dialog.querySelectorAll<HTMLInputElement>("input")];
+    await type(name as HTMLInputElement, "Ops again");
+    await type(key as HTMLInputElement, "OPS");
+    await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await until(() => dialog.textContent?.includes("Another project uses OPS. Pick another key."), "key taken");
+    expect(dialog.querySelector(".tasks-form__error")).toBeNull();
+    expect(button("Create project")?.hasAttribute("disabled")).toBe(true);
+    await type(key as HTMLInputElement, "OPS2");
+    expect(dialog.textContent).not.toContain("Another project uses");
   });
 });

@@ -81,12 +81,22 @@ export interface TaskDraft {
   status?: string;
   priority?: Priority;
   assignee_id?: string | null;
+  start_date?: string | null;
   due_date?: string | null;
   label_ids?: string[];
 }
 
 /** A change to one task: only the fields present are written; `null` clears. */
 export type TaskPatch = Partial<Omit<TaskDraft, "title">> & { title?: string };
+
+/** One event of `GET /api/v1/tasks/events`: what changed, not its new value. */
+export interface TaskEvent {
+  kind: string;
+  project_id: string | null;
+  task_id: string | null;
+  ref: string | null;
+  actor_id: string;
+}
 
 export interface ProjectDraft {
   workspace_id: string;

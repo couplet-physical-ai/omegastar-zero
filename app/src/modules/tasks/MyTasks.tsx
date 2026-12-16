@@ -46,6 +46,8 @@ export function MyTasks() {
     if (loaded.data) setTasks(loaded.data.items);
   }
   useTaskChanges((change) => {
+    if (change.kind === "reload") loaded.reload();
+    if (change.kind === "reload" || change.kind === "comments") return;
     setTasks((all) => {
       if (!all) return all;
       if (change.kind === "deleted") return removeTask(all, change.task.id);

@@ -48,6 +48,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     if (loaded.data) setTasks(loaded.data.tasks);
   }
   useTaskChanges((change) => {
+    if (change.kind === "reload") loaded.reload();
+    if (change.kind === "reload" || change.kind === "comments") return;
     setTasks((all) => {
       if (!all) return all;
       if (change.kind === "deleted") return removeTask(all, change.task.id);
