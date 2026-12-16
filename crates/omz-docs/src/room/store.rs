@@ -17,6 +17,7 @@ use yrs::{ReadTxn as _, StateVector, Transact as _, WriteTxn as _};
 use super::{Author, Room, RoomStore, db_busy};
 use crate::derive;
 use crate::derive_state::DeriveState;
+use crate::health;
 use sqlx::postgres;
 use std::fmt;
 use tokio::sync;
@@ -78,6 +79,14 @@ impl DocsStore {
         self.state.as_ref().and_then(WeakAppState::upgrade)
     }
 
+    // A database acquire that timed out shows on the health page.
+    fn counted<T>(&self, r: Result<T>) -> Result<T> {
+        if let (Err(e), Some(st)) = (&r, self.state()) {
+            health::note_pool_timeout(&st, e);
+        }
+        r
+    }
+
     /// Derive permits, tasks and failures of this store's pages.
     pub fn derive(&self) -> &DeriveState {
         &self.derive
@@ -133,7 +142,7 @@ impl RoomStore for DocsStore {
     const TABLE_SPANS: bool = true;
 
     async fn load(&self, id: Uuid, within: Duration) -> Result<Stored> {
-        bounded(&self.db, within, |db| load_or_seed(db, id).boxed()).await
+        self.counted(bounded(&self.db, within, |db| load_or_seed(db, id).boxed()).await)
     }
 
     async fn append_batch(&self, id: Uuid, rows: &[(Vec<u8>, Author)]) -> Result<i64> {
@@ -144,7 +153,7 @@ impl RoomStore for DocsStore {
         let people: Vec<Option<Uuid>> = rows.iter().map(|r| r.1.person).collect();
         let keys: Vec<Option<Uuid>> = rows.iter().map(|r| r.1.api_key).collect();
         let agents: Vec<bool> = rows.iter().map(|r| r.1.via_agent).collect();
-        let seq: Option<i64> = sqlx::query_scalar(
+        let seq: Result<Option<i64>> = sqlx::query_scalar(
             r#"WITH ins AS (INSERT INTO omz.docs_page_updates (page_id, "update", person_id, api_key_id, via_agent)
                             SELECT $1, u, p, k, a FROM unnest($2::bytea[], $3::uuid[], $4::uuid[], $5::bool[])
                                  WITH ORDINALITY AS t(u, p, k, a, n) ORDER BY n
@@ -157,8 +166,10 @@ impl RoomStore for DocsStore {
         .bind(&keys)
         .bind(&agents)
         .fetch_one(&self.writer)
-        .await?;
-        seq.ok_or_else(|| super::internal("no seq for stored updates"))
+        .await
+        .map_err(Error::from);
+        self.counted(seq)?
+            .ok_or_else(|| super::internal("no seq for stored updates"))
     }
 
     async fn compact(&self, id: Uuid, upto: i64, state: &[u8]) -> Result<u64> {

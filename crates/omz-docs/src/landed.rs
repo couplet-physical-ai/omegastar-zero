@@ -14,6 +14,7 @@ use crate::caller::Caller;
 use crate::content;
 use crate::db;
 use crate::derive::{self, DERIVE_WAIT_REST};
+use crate::health::{self, Counters};
 use crate::room::store::DocRoom;
 use crate::room::{Author, Settled, Written, db_busy};
 use tokio::time;
@@ -70,13 +71,16 @@ pub async fn derived(
         .ok())
 }
 
-struct Pending(Uuid);
+struct Pending(Uuid, Option<Arc<Counters>>);
 
 impl Pending {
-    fn new(page: Uuid) -> Self {
+    fn new(page: Uuid, counters: Option<Arc<Counters>>) -> Self {
         *waiting().entry(page).or_default() += 1;
         PENDING_COMPLETIONS.fetch_add(1, Ordering::Relaxed);
-        Self(page)
+        if let Some(c) = &counters {
+            c.pending_completions.fetch_add(1, Ordering::Relaxed);
+        }
+        Self(page, counters)
     }
 }
 
@@ -90,13 +94,17 @@ impl Drop for Pending {
             }
         }
         PENDING_COMPLETIONS.fetch_sub(1, Ordering::Relaxed);
+        if let Some(c) = &self.1 {
+            c.pending_completions.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
 // A 202 write: waits (no time limit, one warning past COMPLETION_WARN) until the room stores it, then derives.
 #[expect(clippy::single_match_else, reason = "ported verbatim from Folio")]
 fn spawn_completion(room: &Arc<DocRoom>, author: Author, ticket: u64) {
-    let pending = Pending::new(room.id);
+    let counters = room.store().state().map(|st| health::counters(&st));
+    let pending = Pending::new(room.id, counters);
     let room = Arc::clone(room);
     drop(tokio::spawn(async move {
         let _pending = pending;
@@ -140,30 +148,50 @@ pub async fn audit(st: &AppState, c: &Caller, page: Uuid, action: &str, counts: 
     };
     if let Err(e) = done.await {
         UNAUDITED_WRITES.fetch_add(1, Ordering::Relaxed);
+        health::counters(st)
+            .unaudited_writes
+            .fetch_add(1, Ordering::Relaxed);
         tracing::error!(%page, action, error = %e, "docs write landed without its audit row");
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
     use uuid::Uuid;
 
     use super::{MAX_PENDING_COMPLETIONS, Pending, admit, waiting};
+    use crate::health::Counters;
+
+    #[test]
+    fn a_waiting_completion_shows_in_the_health_gauge_until_it_ends() {
+        let counters = Arc::new(Counters::default());
+        let gauge = || counters.pending_completions.load(Ordering::Relaxed);
+        let first = Pending::new(Uuid::now_v7(), Some(Arc::clone(&counters)));
+        let second = Pending::new(Uuid::now_v7(), Some(Arc::clone(&counters)));
+        assert_eq!(gauge(), 2);
+        drop(first);
+        assert_eq!(gauge(), 1);
+        drop(second);
+        assert_eq!(gauge(), 0);
+    }
 
     #[test]
     fn a_page_with_too_many_waiting_completions_refuses_new_writes() {
         let page = Uuid::now_v7();
         let other = Uuid::now_v7();
         let mut held: Vec<Pending> = (0..MAX_PENDING_COMPLETIONS - 1)
-            .map(|_| Pending::new(page))
+            .map(|_| Pending::new(page, None))
             .collect();
         assert!(admit(page).is_ok());
-        held.push(Pending::new(page));
+        held.push(Pending::new(page, None));
         assert!(admit(page).is_err());
         assert!(admit(other).is_ok());
         held.pop();
         assert!(admit(page).is_ok());
-        held.push(Pending::new(page));
+        held.push(Pending::new(page, None));
         assert!(admit(page).is_err(), "the count survives a release");
         held.clear();
         assert!(admit(page).is_ok());

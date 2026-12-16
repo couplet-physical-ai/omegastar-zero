@@ -203,6 +203,9 @@ async fn derive_task(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result<
     if n == Note::Warn {
         after_derive::failing(room);
     }
+    if let Err(e) = &out {
+        after_derive::errored(room, e);
+    }
     note(room.id, n, &out);
     if let Some(changed) = changed {
         after_derive::changed(room, changed).await;

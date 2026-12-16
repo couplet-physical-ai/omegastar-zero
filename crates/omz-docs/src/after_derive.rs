@@ -48,6 +48,13 @@ pub async fn changed(room: &Arc<DocRoom>, c: Changed) {
     }
 }
 
+/// A derive that failed: a timed-out database acquire is counted.
+pub fn errored(room: &Arc<DocRoom>, e: &omz_core::Error) {
+    if let Some(state) = room.store().state() {
+        health::note_pool_timeout(&state, e);
+    }
+}
+
 /// The page's derive started failing.
 pub fn failing(room: &Arc<DocRoom>) {
     if let Some(state) = room.store().state() {

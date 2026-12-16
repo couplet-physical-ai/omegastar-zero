@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -12,9 +13,10 @@ use yrs::updates::decoder::Decode as _;
 use yrs::updates::encoder::Encode as _;
 use yrs::{ReadTxn as _, StateVector, Transact as _, Update, WriteTxn as _};
 
-use crate::live;
+use crate::health::counters;
 use crate::m3::search::fixture::{ANA, BO, CHEN, RW, TestDb, person, user};
 use crate::room::Author;
+use crate::{landed, live};
 
 fn json_request(method: &str, path: &str, body: &Value) -> Request<Body> {
     Request::builder()
@@ -420,6 +422,22 @@ async fn a_saved_mention_tells_a_reader_once_and_never_an_outsider() {
     assert_eq!(status, StatusCode::CREATED, "{created}");
     let fresh = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
     assert_eq!(inbox(&db, BO, "docs.mention", fresh).await, 1);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_stored_write_whose_audit_row_fails_is_counted() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let page = setup(&db).await;
+    let ana = db.caller(ANA, &RW).await;
+    let unaudited = || counters(&db.state).unaudited_writes.load(Ordering::Relaxed);
+    landed::audit(&db.state, &ana, page, "docs.page_ops_applied", json!(1)).await;
+    assert_eq!(unaudited(), 0);
+    db.state.db().unwrap().pool().close().await;
+    landed::audit(&db.state, &ana, page, "docs.page_ops_applied", json!(1)).await;
+    assert_eq!(unaudited(), 1);
     db.close().await;
 }
 
