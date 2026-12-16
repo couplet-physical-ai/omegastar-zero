@@ -13,6 +13,8 @@ Turning the module on starts the engine. The server makes the engine's database 
 - On podman, one container on the host network, listening on `127.0.0.1:8480` only.
 - On K3s, a Deployment, a Service and a Secret named `omz-tasks` in the server's namespace. [`deploy/k3s/tasks/tasks.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/tasks/tasks.yaml) shows what the server applies, with the secrets as placeholders.
 
+The server's database user needs `CREATEROLE` and `CREATEDB` to make that database and login. Without them the engine never starts: the server log says `engine_database_unavailable`, and task calls answer `503 tasks_not_set_up`. Grant both, for example `ALTER ROLE omz CREATEROLE CREATEDB`, and the server tries again within a minute.
+
 Install does not download the engine. Its image, `ghcr.io/usekaneo/kaneo:2.53.0` (about 500 MB), is pulled the first time the module is turned on, so that first start takes as long as the download. `omzero tasks admin-status` says when the engine answers and how many people it knows.
 
 While the engine starts, the server makes its system account, one engine account for each active person in People, and the webhooks that bring the engine's changes back. It keeps all three in step while the module is on: people who join get an account, and people who leave are turned off in the engine. Turning the module off stops the engine and keeps its database.

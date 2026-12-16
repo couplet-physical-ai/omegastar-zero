@@ -206,6 +206,8 @@ make_database() {
   if [[ -z "$(psql_admin -c "select 1 from pg_roles where rolname = '$DB'")" ]]; then
     psql_admin -c "create role $DB login password '$password'"
   fi
+  # CREATEROLE gives each service module a login of its own; Tasks needs CREATEDB too, for its engine's database.
+  psql_admin -c "alter role $DB createrole createdb"
   if [[ -z "$(psql_admin -c "select 1 from pg_database where datname = '$DB'")" ]]; then
     psql_admin -c "create database $DB owner $DB encoding 'UTF8' locale 'C.UTF-8' template template0"
   fi
