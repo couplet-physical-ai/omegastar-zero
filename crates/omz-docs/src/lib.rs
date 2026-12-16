@@ -2,14 +2,21 @@
 
 pub mod blobs;
 pub mod caller;
+pub mod catchup;
 pub mod config;
+pub mod content;
+pub mod convert;
 pub mod copy;
 #[cfg(test)]
 mod core_pg_tests;
 pub mod db;
+pub mod derive;
+pub mod derive_state;
 pub mod error;
 pub mod hub;
+pub mod landed;
 pub mod limits;
+pub mod live;
 pub mod me;
 pub mod moves;
 pub mod page_reads;
@@ -17,6 +24,7 @@ pub mod pages;
 pub mod personal;
 pub mod principals;
 pub mod recent;
+pub mod room;
 pub mod spaces;
 pub mod stars;
 pub mod templates;
@@ -58,7 +66,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(moves::routes(state.clone()))
         .merge(copy::routes(state.clone()))
         .merge(trash::routes(state.clone()))
-        .merge(templates::routes(state))
+        .merge(templates::routes(state.clone()))
+        .merge(live::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {

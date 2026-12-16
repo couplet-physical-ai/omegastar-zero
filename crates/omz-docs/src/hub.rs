@@ -13,6 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::caller::PrincipalCache;
+use crate::live;
 use crate::principals::DirectoryCache;
 
 /// How long [`Docs::stop`] waits for background tasks before abandoning them.
@@ -81,6 +82,7 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    live::start(state);
     Docs { hub: hub(state) }
 }
 
