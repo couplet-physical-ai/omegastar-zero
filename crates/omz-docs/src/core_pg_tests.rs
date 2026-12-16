@@ -3,6 +3,7 @@
 mod tests {
     use std::env;
     use std::str::FromStr;
+    use std::time::{Duration, Instant};
 
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -17,7 +18,8 @@ mod tests {
     use uuid::Uuid;
 
     use crate::caller::Level;
-    use crate::db::grants;
+    use crate::db::{self, grants};
+    use crate::moves::lock;
 
     const ADA: Uuid = Uuid::from_u128(0xa1);
     const BOB: Uuid = Uuid::from_u128(0xb2);
@@ -1157,10 +1159,8 @@ mod tests {
         };
         let space = id(&app.space(ADA, "ENG", None).await);
         let a = app.page(ADA, "ENG", "Alpha", None).await;
-        let mut tx = crate::db::begin(&app.state).await.unwrap();
-        crate::moves::lock::lock_spaces(&mut tx, &[space])
-            .await
-            .unwrap();
+        let mut tx = db::begin(&app.state).await.unwrap();
+        lock::lock_spaces(&mut tx, &[space]).await.unwrap();
         let settings: (String, String) = sqlx::query_as(
             "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')",
         )
@@ -1168,7 +1168,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(settings, ("5s".to_owned(), "5s".to_owned()));
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let (status, body) = app
             .call(
                 ADA,
@@ -1182,7 +1182,7 @@ mod tests {
             (StatusCode::SERVICE_UNAVAILABLE, "docs_tree_busy")
         );
         assert!(
-            started.elapsed() >= std::time::Duration::from_secs(4),
+            started.elapsed() >= Duration::from_secs(4),
             "{:?}",
             started.elapsed()
         );
@@ -1194,6 +1194,73 @@ mod tests {
             Some(json!({"parent_id": null})),
         )
         .await;
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_slot_with_no_room_renumbers_up_to_five_thousand_siblings() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let parent = app.page(ADA, "ENG", "Parent", None).await;
+        let m = app.page(ADA, "ENG", "Mover", None).await;
+        app.bulk_children("ENG", parent, 5_000).await;
+        let pair: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE omz.docs_pages SET position = 'b0001' WHERE parent_id = $1 AND title IN ('P1', 'P2') \
+             RETURNING id",
+        )
+        .bind(parent)
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        let first: Uuid = sqlx::query_scalar(
+            "SELECT id FROM omz.docs_pages WHERE parent_id = $1 AND title = 'P1'",
+        )
+        .bind(parent)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(pair.len(), 2);
+        let uri = format!("/api/v1/docs/pages/{m}/move");
+        let body = Some(json!({"parent_id": parent, "after_id": first}));
+        let (status, out) = app.call(ADA, Method::POST, &uri, body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        let order: Vec<String> = sqlx::query_scalar(
+            "SELECT title FROM omz.docs_pages WHERE parent_id = $1 ORDER BY position LIMIT 3",
+        )
+        .bind(parent)
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(order.first().map(String::as_str), Some("P1"));
+        assert_eq!(order.get(1).map(String::as_str), Some("Mover"));
+        let distinct: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT position) FROM omz.docs_pages WHERE parent_id = $1",
+        )
+        .bind(parent)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(distinct, 5_001);
+        let n = app.page(ADA, "ENG", "Next", None).await;
+        sqlx::query("UPDATE omz.docs_pages SET position = 'b0001' WHERE parent_id = $1 AND title IN ('P1', 'P2')")
+            .bind(parent)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let (status, out) = app
+            .call(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{n}/move"),
+                body,
+            )
+            .await;
+        assert_eq!(
+            (status, code(&out)),
+            (StatusCode::CONFLICT, "docs_position_unavailable")
+        );
         app.db.close().await;
     }
 }
