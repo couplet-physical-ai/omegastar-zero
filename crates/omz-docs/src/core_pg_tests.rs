@@ -2437,4 +2437,40 @@ mod tests {
         tx.rollback().await.unwrap();
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn a_purge_is_refused_while_a_live_page_sits_under_the_trashed_root() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "PURGE", None).await;
+        let top = app.page(ADA, "PURGE", "Top", None).await;
+        let child = app.page(ADA, "PURGE", "Child", Some(&json!(top))).await;
+        app.ok(
+            ADA,
+            Method::DELETE,
+            &format!("/api/v1/docs/pages/{top}"),
+            None,
+        )
+        .await;
+        sqlx::query("UPDATE omz.docs_pages SET deleted_at = NULL, trash_root = NULL WHERE id = $1")
+            .bind(child)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let forever = format!("/api/v1/docs/pages/{top}/forever");
+        let (status, body) = app.call(ADA, Method::DELETE, &forever, None).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_not_trashed")
+        );
+        let left: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM omz.docs_pages WHERE id = ANY($1)")
+                .bind(vec![top, child])
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(left, 2);
+        app.db.close().await;
+    }
 }
