@@ -11,6 +11,7 @@ use tracing::debug;
 use uuid::Uuid;
 
 use crate::proxy::ACTOR_HEADER;
+use crate::runtime;
 use crate::store::{self, Row, Status};
 use crate::token::{Who, claims, signer};
 
@@ -133,9 +134,10 @@ async fn post(state: &AppState, row: &Row, event: &Event) -> Result<bool> {
     let token = signer(state)
         .await?
         .sign(&claims(&row.id, system, Vec::new()))?;
+    let addr = runtime::address(state, &row.manifest, row.port()).await?;
     let sent = state
         .http()
-        .post(format!("http://127.0.0.1:{}{webhook}", row.port()))
+        .post(format!("http://{addr}{webhook}"))
         .header(ACTOR_HEADER, token)
         .json(event)
         .send()

@@ -118,8 +118,11 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     tokio::spawn(omz_notify::serve_bouncer(state.clone()));
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
     omz_services::start(&state);
+    let internal = omz_services::internal_addrs(state.config());
     let app = router(state);
-    tokio::spawn(serve_internal(app.clone(), handle.clone()));
+    for addr in internal {
+        tokio::spawn(serve_internal(app.clone(), handle.clone(), addr));
+    }
     let public = app.layer(from_fn_with_state(setup.clone(), hostnames::front));
     tokio::spawn(serve_domain(
         setup.domain(),
@@ -247,16 +250,16 @@ async fn listen(addr: SocketAddr, app: Router, tls: RustlsConfig, handle: Handle
     }
 }
 
-/// Plain HTTP on the loopback for the service modules this server runs, at `omz_services::INTERNAL_URL`.
+/// Plain HTTP for the service modules this server runs: at `omz_services::INTERNAL_URL` on the loopback,
+/// and on K3s also where the pods reach the daemon (`omz_services::internal_addrs`).
 #[cfg_attr(test, mutants::skip)]
-async fn serve_internal(app: Router, handle: Handle<SocketAddr>) {
-    let addr = omz_services::INTERNAL_ADDR;
+async fn serve_internal(app: Router, handle: Handle<SocketAddr>, addr: SocketAddr) {
     let served = axum_server::bind(addr)
         .handle(handle)
         .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await;
     if let Err(error) = served {
-        warn!(%error, %addr, "cannot serve service modules on the loopback");
+        warn!(%error, %addr, "cannot serve service modules");
     }
 }
 
