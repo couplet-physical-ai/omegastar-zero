@@ -822,3 +822,59 @@ async fn stop_flushes_rooms_and_a_restart_keeps_every_acked_update() {
     again.stop().await;
     kit.close().await;
 }
+
+/// Serves the docs module's routes on 127.0.0.1 for the editor's `transport.live.test.ts` until `$OMZ_LIVE_HARNESS.stop`
+/// exists. It writes the origin, page and a session for Ada to `$OMZ_LIVE_HARNESS` as shell assignments.
+#[tokio::test]
+#[ignore = "a harness for the editor's live transport test, run by hand"]
+async fn serve_for_the_editor_transport_test() {
+    let Ok(out) = env::var("OMZ_LIVE_HARNESS") else {
+        return;
+    };
+    let Some(kit) = Kit::create().await else {
+        return;
+    };
+    let state = kit.state().await;
+    let app = (crate::spec().routes)(state.clone())
+        .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let ada = issue(user(ADA));
+    let stop = format!("{out}.stop");
+    std::fs::write(
+        &out,
+        format!(
+            "DOCS_LIVE_ORIGIN=http://{addr}\nDOCS_LIVE_PAGE={}\nDOCS_LIVE_SESSION={ada}\nDOCS_LIVE_ALLOWED_ORIGIN=https://{DOMAIN}\n",
+            kit.page
+        ),
+    )
+    .unwrap();
+    for _ in 0..600 {
+        if std::path::Path::new(&stop).exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT content_rev FROM omz.docs_pages WHERE id = $1")
+        .bind(kit.page)
+        .fetch_one(&kit.pool)
+        .await
+        .unwrap();
+    live::stop(&state).await;
+    task.abort();
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM omz.docs_page_updates WHERE page_id = $1")
+            .bind(kit.page)
+            .fetch_one(&kit.pool)
+            .await
+            .unwrap_or(0);
+    std::fs::write(
+        format!("{out}.result"),
+        format!("content_rev={stored} update_rows={rows}\n"),
+    )
+    .unwrap();
+    kit.close().await;
+}
