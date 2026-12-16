@@ -810,3 +810,29 @@ fn route(frame: Frame, peer: u64, person: Uuid, ack: bool) -> Outcome {
         Frame::Durable(_) | Frame::Near(_) | Frame::Kick { .. } => Outcome::Skip,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{StatusCode, header};
+
+    use super::{DRAIN_MAX_BYTES, MAX_BATCH_BYTES, MAX_MESSAGE_BYTES, held_off};
+
+    #[test]
+    fn socket_bounds_are_mebibytes() {
+        assert_eq!(MAX_MESSAGE_BYTES, 8 * 1024 * 1024);
+        assert_eq!(MAX_BATCH_BYTES, 1024 * 1024);
+        assert_eq!(DRAIN_MAX_BYTES, 1024 * 1024);
+    }
+
+    #[test]
+    fn a_held_room_answers_423_with_retry_after() {
+        let res = held_off("rows need repair");
+        assert_eq!(res.status(), StatusCode::LOCKED);
+        assert_eq!(
+            res.headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()),
+            Some("300")
+        );
+    }
+}

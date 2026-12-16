@@ -972,7 +972,7 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
         crate::catchup::Caught::default()
     );
     assert!(live::rooms(&state).unwrap().evict_now(second));
-    store_row(&kit, second, yrs::Update::EMPTY_V1).await;
+    store_row(&kit, second, Update::EMPTY_V1).await;
     assert_eq!(
         crate::catchup::sweep(&state).await.unwrap(),
         crate::catchup::Caught {

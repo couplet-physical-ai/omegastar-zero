@@ -404,7 +404,51 @@ mod tests {
 
     use omz_docmodel::{Damage, UnknownElement};
 
-    use super::{Damaged, DamagedBlock, damaged};
+    use omz_docmodel::Refs;
+    use uuid::Uuid;
+
+    use super::{
+        Damaged, DamagedBlock, MAX_TARGET_CHARS, PLACEHOLDER_ID_PREFIX, damaged,
+        is_placeholder_url, link_rows,
+    };
+
+    #[test]
+    fn link_rows_skip_placeholders_and_overlong_targets() {
+        let page = Uuid::now_v7();
+        let long = format!("https://example.org/{}", "a".repeat(MAX_TARGET_CHARS));
+        let edge = format!("https://example.org/{}", "b".repeat(MAX_TARGET_CHARS - 24));
+        let refs = Refs {
+            page_ids: vec![
+                page.to_string(),
+                format!("{PLACEHOLDER_ID_PREFIX}000000000001"),
+                "not-a-uuid".into(),
+            ],
+            links: vec![
+                "https://example.org/x".into(),
+                "https://unresolved.invalid/p".into(),
+                "https://a.unresolved.invalid/p".into(),
+                long,
+                edge.clone(),
+            ],
+            entities: vec!["ticket:7".into()],
+            ..Refs::default()
+        };
+        assert_eq!(format!("url:{edge}").len(), MAX_TARGET_CHARS);
+        assert_eq!(
+            link_rows(&refs),
+            vec![
+                (format!("page:{page}"), "page", Some(page)),
+                ("url:https://example.org/x".to_owned(), "url", None),
+                (format!("url:{edge}"), "url", None),
+                ("entity:ticket:7".to_owned(), "entity", None),
+            ]
+        );
+        assert!(is_placeholder_url("https://UNRESOLVED.invalid/x"));
+        assert!(!is_placeholder_url(
+            "https://example.org/unresolved.invalid"
+        ));
+        assert!(!is_placeholder_url("not a url"));
+    }
 
     #[test]
     fn damage_lists_unreadable_then_lossy_then_unknown_elements() {

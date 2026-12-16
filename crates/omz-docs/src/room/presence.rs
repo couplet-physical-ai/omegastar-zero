@@ -55,3 +55,44 @@ fn tname_ok(v: Option<&Value>) -> bool {
 fn assoc_ok(v: Option<&Value>) -> bool {
     matches!(v, None | Some(Value::Null | Value::Number(_)))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::cursor_ok;
+
+    #[test]
+    fn cursors_need_two_relative_positions() {
+        let pos =
+            json!({"type": {"client": 1, "clock": 2}, "tname": null, "item": null, "assoc": 0});
+        assert!(cursor_ok(None));
+        assert!(cursor_ok(Some(&json!(null))));
+        assert!(cursor_ok(Some(&json!({"anchor": pos, "head": pos}))));
+        assert!(cursor_ok(Some(
+            &json!({"anchor": {"tname": "t"}, "head": {"item": {"client": 3, "clock": 0}}})
+        )));
+        assert!(!cursor_ok(Some(&json!({"anchor": pos}))));
+        assert!(!cursor_ok(Some(&json!({"anchor": pos, "head": {}}))));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"tname": null, "assoc": 0}})
+        )));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"tname": "t", "item": 5}})
+        )));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"tname": "t", "type": {"client": -1, "clock": 0}}})
+        )));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"tname": "x".repeat(65)}})
+        )));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"tname": "t", "assoc": "left"}})
+        )));
+        assert!(!cursor_ok(Some(
+            &json!({"anchor": pos, "head": {"item": {"client": 9_007_199_254_740_992_u64, "clock": 0}}})
+        )));
+        assert!(!cursor_ok(Some(&json!("cursor"))));
+        assert!(!cursor_ok(Some(&json!({"anchor": 1, "head": pos}))));
+    }
+}
