@@ -108,6 +108,32 @@ impl ProxmoxError {
         self.answer().1
     }
 
+    /// An input check that failed (`invalid_url`, `invalid_fingerprint`, `invalid_address`) as a validation failure
+    /// on the request field `field`; any other failure answers as usual.
+    pub(crate) fn on_field(self, field: &str) -> Error {
+        let message = match self {
+            Self::Url { .. } => "Use the host's address, such as https://pve.lan:8006",
+            Self::Fingerprint => "Use the 64 hex digits `pvenode cert info` prints",
+            Self::Address { .. } => {
+                "Use an address the Proxmox nodes reach, such as 10.0.0.5 or omz.lan:7443"
+            }
+            Self::Unreachable { .. }
+            | Self::NoAnswer { .. }
+            | Self::FingerprintMismatch { .. }
+            | Self::TokenInvalid { .. }
+            | Self::Pve { .. }
+            | Self::Decode { .. }
+            | Self::Client(_)
+            | Self::CertificatePem { .. }
+            | Self::CertificateParse { .. }
+            | Self::CodeExpired
+            | Self::Gzip { .. }
+            | Self::Unknown { .. }
+            | Self::Core(_) => return self.into(),
+        };
+        Error::field(self.code(), field, message)
+    }
+
     fn answer(&self) -> (StatusCode, &'static str, &'static str) {
         match self {
             Self::Unreachable { .. } | Self::NoAnswer { .. } => {
@@ -149,5 +175,33 @@ impl From<ProxmoxError> for Error {
             message: error.chain(),
             hint,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use omz_core::Error;
+
+    use super::ProxmoxError;
+
+    #[test]
+    fn input_checks_land_on_their_field_and_other_failures_keep_their_answer() {
+        let Error::Invalid { code, fields, .. } = ProxmoxError::Fingerprint.on_field("fingerprint")
+        else {
+            panic!("a bad fingerprint is an invalid field");
+        };
+        assert_eq!(code, "invalid_fingerprint");
+        assert!(fields.contains_key("fingerprint"));
+        let address = ProxmoxError::Address {
+            address: "localhost".to_owned(),
+        };
+        assert_eq!(address.on_field("address").body().error.fields.len(), 1);
+        assert!(matches!(
+            ProxmoxError::CodeExpired.on_field("code"),
+            Error::Domain {
+                code: "code_expired",
+                ..
+            }
+        ));
     }
 }

@@ -777,7 +777,7 @@ async fn settings_round_trip_and_bad_ones_are_refused() {
     .await;
     assert_eq!(read, changed);
     let bad = json!({"poll_s": 1, "thresholds": {"cpu": 0.8, "mem": 0.95, "storage": 0.9, "sustain_s": 60}, "notify": false});
-    let (status, _) = call(
+    let (status, answer) = call(
         &state,
         &admin(),
         Method::PUT,
@@ -786,6 +786,10 @@ async fn settings_round_trip_and_bad_ones_are_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        answer["error"]["fields"],
+        json!({"poll_s": "Use 2 to 300 seconds"})
+    );
     let (status, _) = call(
         &state,
         &Actor::Anonymous,
