@@ -657,7 +657,10 @@ impl Backend for K3s {
         service_endpoints(&found, &spec.name, self.access, self.node_address)
     }
 
-    fn revive(&self) -> impl Future<Output = Result<(), RuntimeError>> + Send {
+    fn revive(
+        &self,
+        _specs: &[ServiceSpec],
+    ) -> impl Future<Output = Result<(), RuntimeError>> + Send {
         ready(Ok(()))
     }
 }

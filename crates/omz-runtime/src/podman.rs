@@ -336,6 +336,20 @@ pub(crate) fn stop_args(spec: &ServiceSpec) -> Vec<String> {
     }
 }
 
+/// `podman start` for a stopped service: its pod, or its containers.
+pub(crate) fn start_args(spec: &ServiceSpec) -> Vec<String> {
+    if is_pod(spec) {
+        return args(["pod", "start", &spec.name]);
+    }
+    let mut list = args(["start"]);
+    list.extend(
+        spec.containers
+            .iter()
+            .map(|container| Podman::container_name(&container.name)),
+    );
+    list
+}
+
 pub(crate) fn exec_args(target: Target<'_>, argv: &[&str], input: Option<&[u8]>) -> Vec<String> {
     let mut list = args(["exec"]);
     if input.is_some() {
@@ -451,15 +465,14 @@ impl Backend for Podman {
     }
 
     #[cfg_attr(test, mutants::skip)]
-    async fn revive(&self) -> Result<(), RuntimeError> {
-        self.run(&args([
-            "start",
-            "--all",
-            "--filter",
-            "restart-policy=always",
-        ]))
-        .await
-        .map(drop)
+    async fn revive(&self, specs: &[ServiceSpec]) -> Result<(), RuntimeError> {
+        for spec in specs {
+            if self.health(spec).await? == Health::Stopped {
+                info!(service = %spec.name, "starting again");
+                self.run(&start_args(spec)).await?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -471,7 +484,7 @@ mod tests {
 
     use super::{
         env_file_text, exec_args, label_query, pod_args, podman_endpoints, remove_args, run_args,
-        stop_args,
+        start_args, stop_args,
     };
     use crate::spec::{Container, HostAlias, Mount, Port, ServiceSpec, Target, Volume};
 
@@ -579,6 +592,7 @@ mod tests {
             [["rm", "--force", "--ignore", "omz-vault"]]
         );
         assert_eq!(stop_args(&spec), ["stop", "--ignore", "omz-vault"]);
+        assert_eq!(start_args(&spec), ["start", "omz-vault"]);
     }
 
     #[test]
@@ -633,6 +647,7 @@ mod tests {
             [["pod", "rm", "--force", "--ignore", "omz-chat"]]
         );
         assert_eq!(stop_args(&spec), ["pod", "stop", "--ignore", "omz-chat"]);
+        assert_eq!(start_args(&spec), ["pod", "start", "omz-chat"]);
     }
 
     #[test]

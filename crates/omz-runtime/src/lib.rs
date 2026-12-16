@@ -135,8 +135,11 @@ pub trait Backend {
         spec: &ServiceSpec,
     ) -> impl Future<Output = Result<Vec<Endpoint>, RuntimeError>> + Send;
 
-    /// Starts again what the runtime does not restart by itself, as after the daemon restarted.
-    fn revive(&self) -> impl Future<Output = Result<(), RuntimeError>> + Send;
+    /// Starts again those of `specs` that exist but stopped and that the runtime does not restart by itself.
+    fn revive(
+        &self,
+        specs: &[ServiceSpec],
+    ) -> impl Future<Output = Result<(), RuntimeError>> + Send;
 }
 
 /// The runtime the configuration chose.
@@ -238,10 +241,10 @@ impl Backend for Runtime {
         }
     }
 
-    async fn revive(&self) -> Result<(), RuntimeError> {
+    async fn revive(&self, specs: &[ServiceSpec]) -> Result<(), RuntimeError> {
         match self {
-            Self::Podman(podman) => podman.revive().await,
-            Self::K3s(k3s) => k3s.revive().await,
+            Self::Podman(podman) => podman.revive(specs).await,
+            Self::K3s(k3s) => k3s.revive(specs).await,
         }
     }
 }
@@ -318,7 +321,7 @@ mod tests {
             k3s.ensure_image("registry.example/app:1").await.unwrap(),
             ImageState::ByCluster
         );
-        k3s.revive().await.unwrap();
+        k3s.revive(&[spec()]).await.unwrap();
         let podman = Runtime::from_config(&Config::default());
         let endpoints = podman.endpoints(&spec()).await.unwrap();
         assert_eq!(

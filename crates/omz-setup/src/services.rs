@@ -466,7 +466,8 @@ pub(crate) async fn revive(config: &Config) {
     if may_manage(config).is_err() {
         return;
     }
-    if let Err(error) = Runtime::from_config(config).revive().await {
+    let shapes = Bundled::ALL.map(Bundled::shape);
+    if let Err(error) = Runtime::from_config(config).revive(&shapes).await {
         warn!(error = %error.chain(), "cannot start the service containers");
     }
 }
