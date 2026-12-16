@@ -126,3 +126,4 @@ export const CommentBody = memo(function CommentBody({ body, text, id }: { body:
 
 /** A mention id's name as this reader last resolved it (the edit box writes it in place of the stored label). */
 export const resolvedName = (id: string) => cache.peek<PersonById>(paths.personById(id))?.name || undefined;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

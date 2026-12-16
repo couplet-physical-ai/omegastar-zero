@@ -92,3 +92,4 @@ export function usePresence(aw: Awareness | null, selfId: string): Present[] {
   }, [aw, selfId]);
   return list;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

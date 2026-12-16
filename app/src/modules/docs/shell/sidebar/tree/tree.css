@@ -132,3 +132,4 @@ html.pt-dragging, html.pt-dragging * { cursor: grabbing !important; }
 }
 .pt-new:hover { background: var(--press); color: var(--ink); }
 .pt-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

@@ -117,3 +117,4 @@
 .dx-more-details .h-details-body { display: flex; flex-direction: column; gap: 6px; }
 .dx-id-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-2); }
 .dx-id-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

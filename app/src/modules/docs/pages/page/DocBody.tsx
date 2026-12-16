@@ -292,3 +292,4 @@ export function plainBlocks(doc: unknown): PlainBlock[] {
   const root = doc as { content?: { type: string; attrs?: { level?: number }; content?: unknown[] }[] } | null;
   return (root?.content ?? []).slice(0, 400).map((n) => ({ h: n.type === "heading" ? Math.min(3, Number(n.attrs?.level ?? 1)) : 0, text: textOf(n as never) }));
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

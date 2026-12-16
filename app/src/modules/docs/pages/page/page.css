@@ -103,3 +103,4 @@ span.dx-here-who { cursor: default; }
 .dx-editor-failed svg { color: var(--ink-3); flex: none; }
 .dx-gone { margin-top: 0; }
 .dx-gone-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

@@ -121,3 +121,4 @@ const FileRow = memo(function FileRow({ a, onDelete }: { a: Attachment; onDelete
     </li>
   );
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

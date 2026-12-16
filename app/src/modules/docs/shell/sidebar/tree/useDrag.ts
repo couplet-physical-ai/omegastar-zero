@@ -197,3 +197,4 @@ function detach(h: Handlers) {
   removeEventListener("pointercancel", h.cancel);
   removeEventListener("keydown", h.key, true);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

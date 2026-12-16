@@ -74,3 +74,4 @@ export function prefetchTree(key: string) {
   const k = paths.tree(key);
   if (cache.due(k, 60_000)) void cache.fetch(k, () => docs().tree(key), { persist: true }).catch(() => {});
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

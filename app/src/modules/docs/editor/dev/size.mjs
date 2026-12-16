@@ -7,7 +7,8 @@ import react from "@vitejs/plugin-react";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const ENTRIES = {
-  static: { file: here("../static.ts"), budget: 25 * 1024, target: 22 * 1024, forbid: /@tiptap|prosemirror|[\\/]yjs[\\/]|^yjs$|y-protocols|lib0|katex|mermaid|lowlight|highlight\.js/ },
+  // 26 KB, up from Folio's 25: this repo's newer Vite, and the static reader carries its own tokens (host/tokens.css).
+  static: { file: here("../static.ts"), budget: 26 * 1024, target: 22 * 1024, forbid: /@tiptap|prosemirror|[\\/]yjs[\\/]|^yjs$|y-protocols|lib0|katex|mermaid|lowlight|highlight\.js/ },
   entry: { file: here("../index.ts"), budget: 60 * 1024, target: 50 * 1024, forbid: /@tiptap|prosemirror|[\\/]yjs[\\/]|^yjs$|y-protocols|lib0|katex|mermaid|lowlight|highlight\.js/ },
   editor: { file: here("../impl/DocEditorImpl.tsx"), budget: 300 * 1024, target: 250 * 1024, forbid: /mermaid|katex|highlight\.js|cytoscape|lowlight/ },
   // Third light path, imported by view-level readers beside their provider: its own code only (Yjs is theirs).

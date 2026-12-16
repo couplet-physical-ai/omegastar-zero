@@ -99,3 +99,4 @@ export function onDocLinkClick(server: string, openLink: (url: string) => void) 
     if (r.kind !== "none") openLink(href);
   };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

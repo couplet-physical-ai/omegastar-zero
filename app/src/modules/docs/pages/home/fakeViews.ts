@@ -240,3 +240,4 @@ export function addTemplate(s: FakeDocsServer, name: string, extra: Partial<T.Te
   s.templates.push(t);
   return t;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

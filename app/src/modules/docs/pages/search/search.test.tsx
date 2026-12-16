@@ -239,3 +239,4 @@ describe("Docs search", () => {
     expect(runs("Pump 🔧 pump", [[0, 4], [7, 11]])).toEqual([{ text: "Pump", hit: true }, { text: " 🔧 ", hit: false }, { text: "pump", hit: true }]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -155,3 +155,4 @@ describe.skipIf(!process.env.DOCS_PERF)("view-level reader: one remote keystroke
     expect(container.textContent).toContain(ENTER ? "week 3." : `week 3.${TEXT.slice(0, 40)}`);
   }, 900_000);
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -34,3 +34,4 @@ export function accessSentence(a: PageAccess): string {
   if (who === "everyone in your organization") return "Everyone in your organization can see this page.";
   return `Everyone in ${a.inherits_from.space.name} can see this page.`;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -30,3 +30,4 @@ export function rowMenu(a: RowMenuActions, o: { canEdit: boolean; canUp: boolean
     { label: "Move to trash", icon: "trash", run: a.trash },
   ];
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

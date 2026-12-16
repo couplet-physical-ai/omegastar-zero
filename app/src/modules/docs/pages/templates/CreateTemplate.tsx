@@ -115,3 +115,4 @@ export function templateScopes(superAdmin: boolean, spaces: DocSpace[]): { value
   const mine = spaces.filter((s) => s.my_level === "admin").map((s) => ({ value: s.key, label: `${s.name} only` }));
   return superAdmin ? [{ value: "", label: "Every space" }, ...mine] : mine;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

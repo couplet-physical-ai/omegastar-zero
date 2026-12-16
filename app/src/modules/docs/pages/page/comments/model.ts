@@ -204,3 +204,4 @@ export function toggleReaction(pageId: string, c: Row, emoji: string): Promise<u
   const apply = (items: Row[]) => mapComment(items, c.id, (x) => ({ ...x, reactions: nextReactions(x.reactions, emoji, on) }));
   return write(pageId, apply, run, (items, r) => mapComment(items, c.id, (x) => ({ ...x, reactions: r.reactions })));
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

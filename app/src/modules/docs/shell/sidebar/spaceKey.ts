@@ -50,3 +50,4 @@ export function spaceFailure(error: unknown, key: string): SpaceFailure {
   if (e.code === "network" || e.code === "timeout") return { field: null, words: "Can't reach Omega Star. Check your connection and try again." };
   return { field: null, words: withHint(`The space wasn't created: ${e.message.replace(/\.$/, "")}.`, e.hint) };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

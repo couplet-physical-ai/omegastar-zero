@@ -2,7 +2,7 @@
 // the route names. Routes: /docs, /docs/spaces/{key}, /docs/pages/{id} (#b-… / #h-…), /docs/pages/{id}/history,
 // /docs/search, /docs/trash, /docs/templates and /docs/d/{id}. Older page links resolve through refOfPath.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
 import { PanelLeft } from "lucide-react";
 import { useToast } from "../../ui";
 import { useSession } from "../../shell/session";
@@ -10,7 +10,7 @@ import { useRouter } from "../../shell/router";
 import { bindDocsPerson } from "./host/docsHost";
 import { docsPathOf, refOfPath } from "./host/deepLink";
 import type { PageProps, PageRef, Session } from "./host/omega";
-import { go, onToast } from "./host/shell";
+import { docsTrail, go, onToast, watchTrail } from "./host/shell";
 import { useDocsEvents } from "./data/hooks";
 import { DocsSidebarBody } from "./shell/sidebar/DocsSidebarBody";
 import "./host/tokens.css";
@@ -50,6 +50,29 @@ function useHere(path: string): PageRef {
   return useMemo(() => refOfPath(path, loc.search, loc.hash) ?? { kind: "docs.missing" }, [path, loc]);
 }
 
+/** Where the view in front is: its space, its parent pages, itself. */
+function Trail() {
+  const crumbs = useSyncExternalStore(watchTrail, docsTrail) ?? [];
+  if (!crumbs.length) return null;
+  return (
+    <nav aria-label="Breadcrumb">
+      <ol className="docs-trail">
+        {crumbs.map((c, i) => (
+          <li key={`${i}-${c.label}`}>
+            {c.to && i < crumbs.length - 1 ? (
+              <a href={docsPathOf(c.to)} onClick={(e) => (e.preventDefault(), go(docsPathOf(c.to!)))}>
+                {c.label}
+              </a>
+            ) : (
+              <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 function ToastBridge() {
   const toast = useToast();
   useEffect(() => onToast((t) => toast({ message: t.title, hint: t.body })), [toast]);
@@ -87,21 +110,24 @@ function Docs() {
     [ref],
   );
   const setTitle = useCallback((t: string) => {
-    document.title = t ? `${t} · Docs` : "Docs";
+    document.title = t && t !== "Docs" ? `${t} · Docs` : "Docs";
   }, []);
   const open = useCallback((page: PageRef) => go(docsPathOf(page)), []);
   const View = VIEWS[ref.kind];
   return (
     <div className="docs-app" data-side={sideOpen ? "open" : "closed"}>
       <ToastBridge />
-      <nav className="docs-app__side" aria-label="Docs">
+      <nav className="docs-app__side" id="docs-side" aria-label="Docs">
         <DocsSidebarBody session={shellSession} actions={actions} />
       </nav>
       <div className="docs-app__main">
-        <button type="button" className="docs-app__sidetoggle btn ghost" aria-expanded={sideOpen} onClick={() => setSideFor(sideOpen ? null : path)}>
-          <PanelLeft size={16} aria-hidden />
-          <span>Spaces and pages</span>
-        </button>
+        <div className="docs-app__bar">
+          <button type="button" className="docs-app__sidetoggle btn ghost icon" aria-expanded={sideOpen} aria-controls="docs-side" onClick={() => setSideFor(sideOpen ? null : path)}>
+            <PanelLeft size={16} aria-hidden />
+            <span>Spaces and pages</span>
+          </button>
+          <Trail />
+        </div>
         <Suspense fallback={<p className="docs-app__loading" role="status">Loading…</p>}>
           {View ? (
             <View key={ref.kind === "docs.page" ? ref.params?.pg : ref.kind} tab={tab} setParams={setParams} setTitle={setTitle} open={open} visible />

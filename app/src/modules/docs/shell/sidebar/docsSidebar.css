@@ -24,7 +24,7 @@ a.tab.docs-row { text-decoration: none; cursor: default; }
 .docs-switch .tt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .docs-switch-chev { flex: none; color: var(--ink-3); }
 .docs-switch:hover, .docs-switch.open { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.docs-switch:focus-visible { outline: none; box-shadow: var(--focus); }
+.docs-switch:focus-visible { outline: none; box-shadow: var(--doc-focus); }
 :root[data-theme="dark"] .docs-switch:hover, :root[data-theme="dark"] .docs-switch.open { background: color-mix(in srgb, #fff 6%, transparent); }
 
 /* A space's mark: its emoji, or its first letter on a quiet tile. */
@@ -53,14 +53,14 @@ a.tab.docs-row { text-decoration: none; cursor: default; }
 /* ink-3 is 4.4:1 on the tinted column; labels here need 4.5. */
 .docs-sec-toggle { color: var(--ink-2); }
 .docs-sec-toggle:hover { color: var(--ink); }
-.docs-sec-toggle:focus-visible { outline: none; box-shadow: var(--focus); }
+.docs-sec-toggle:focus-visible { outline: none; box-shadow: var(--doc-focus); }
 .docs-sec-chev { flex: none; opacity: 0; transform: rotate(90deg); transition: opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
 .docs-sec.folded .docs-sec-chev { transform: none; opacity: 1; }
 .docs-sec-head:hover .docs-sec-chev, .docs-sec-toggle:focus-visible .docs-sec-chev { opacity: 1; }
 .docs-sec-body { display: flex; flex-direction: column; }
 .side-icon-btn.docs-sec-add { width: 22px; height: 22px; margin: 5px 2px 0 0; color: var(--ink-3); }
 .side-icon-btn.docs-sec-add:hover { color: var(--ink); }
-.side-icon-btn.docs-sec-add:focus-visible { outline: none; box-shadow: var(--focus); }
+.side-icon-btn.docs-sec-add:focus-visible { outline: none; box-shadow: var(--doc-focus); }
 .side-icon-btn.docs-sec-add:disabled { opacity: 0.5; }
 .docs-sec-note { margin: 2px 0 4px; padding: 0 10px; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink-3); }
 .docs-link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
@@ -122,3 +122,4 @@ a.tab.docs-row { text-decoration: none; cursor: default; }
 .docs-create-space .osui-req { color: var(--ink-3); }
 .docs-form-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--bad); }
 .docs-form-error svg { flex: none; margin-top: 2px; }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

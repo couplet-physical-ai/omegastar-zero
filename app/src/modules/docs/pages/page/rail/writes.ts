@@ -52,3 +52,4 @@ export function nameVersion(pageId: string, label: string): Promise<Version> {
 export function restoreVersion(pageId: string, n: number): Promise<{ content_rev: number | null; version: number } & WriteStored> {
   return mutate(cache, { run: () => docs().restoreVersion(pageId, n), invalidate: [paths.versions(pageId), paths.page(pageId)] });
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

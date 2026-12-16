@@ -208,3 +208,4 @@ function changeText(c: BlockChange): ReactNode {
   if (c.kind === "removed") return <del>{textOf(c.before) || "An empty block"}</del>;
   return textOf(c.after ?? c.before) || "A block without text";
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

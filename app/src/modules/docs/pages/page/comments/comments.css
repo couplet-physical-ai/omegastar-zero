@@ -116,3 +116,4 @@ button.cm-react:hover { background: var(--hover); border-color: var(--line-2); }
 .cm-loading { padding: var(--s-2) 0; }
 @media (prefers-reduced-motion: reduce) { .cm-thread { transition: none; } }
 .cm-saved { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

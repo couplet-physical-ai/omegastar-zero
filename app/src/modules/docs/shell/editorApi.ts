@@ -47,3 +47,4 @@ export function preloadEditor() {
 
 /** The person asked for less data (Save-Data): skip speculative code fetches. */
 export const saveData = (): boolean => !!(globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection?.saveData;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

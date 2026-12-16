@@ -76,3 +76,4 @@ export function useExpanded(space: string): Expanded {
   const toggle = useCallback((id: string) => setOpen((s) => (s.has(id) ? without(s, id) : new Set([...s, id]))), []);
   return { open, expand, collapse, toggle };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

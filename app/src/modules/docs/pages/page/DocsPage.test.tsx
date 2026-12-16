@@ -98,7 +98,7 @@ afterEach(() => {
 });
 
 const show = (params: Record<string, string>) => render(<DocsPage {...viewProps("docs.page", { ds: "ENG", pg: pageId, ...params })} />);
-const composers = () => screen.queryAllByRole("textbox", { name: "Comment on the selected text" });
+const composers = () => screen.queryAllByRole("combobox", { name: "Comment on the selected text" });
 const commentKey = () => fireEvent.keyDown(window, { key: "µ", code: "KeyM", ctrlKey: true, altKey: true });
 /** A server without GET /events (404: the stream never opens, so it never goes live). */
 const withoutEvents = () => (s.stream = (h) => (queueMicrotask(() => h.closed(1006, "404")), () => {}));
@@ -696,3 +696,4 @@ describe("docs.page", () => {
     expect(await screen.findByText("Saved", {}, { timeout: 3000 })).toBeTruthy();
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -308,3 +308,4 @@ export function ViewerCarets({ root, ydoc, awareness, doc, visible, ctl, onFollo
   useLayoutEffect(() => redraw.current(), [doc]);
   return <div ref={layer} className="dx-carets" aria-hidden="true" />;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -88,3 +88,4 @@ export function resetCommentsUi() {
   // oxlint-disable-next-line unicorn/no-useless-spread -- a copy taken on purpose, as in the Folio source
   for (const fn of [...subs]) fn();
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

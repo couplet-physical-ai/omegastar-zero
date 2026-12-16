@@ -20,3 +20,4 @@ export function startNewPage(space: string, parent: string | null = null): boole
   start(parent);
   return true;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

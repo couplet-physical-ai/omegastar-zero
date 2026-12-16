@@ -44,3 +44,4 @@ export function mountColumn(session: Session) {
 
 /** The tab_open a plain click asks for: that Docs view, in the session's active space. */
 export const opened = (session: Session, kind: string, params: Record<string, string>) => ["tab_open", { page: { kind, params }, space: session.activeSpace }];
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

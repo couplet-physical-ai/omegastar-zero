@@ -128,3 +128,4 @@ describe("Docs templates", () => {
     expect(byCategory([t("b", "General"), t("z", "Ops"), t("a", "Ops"), t("c", "")]).map(([c, ts]) => [c, ts.map((x) => x.name)])).toEqual([["Ops", ["a", "z"]], ["General", ["b", "c"]]]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

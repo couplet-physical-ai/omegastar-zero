@@ -123,3 +123,4 @@ function Details({ page }: { page: Page }) {
 }
 
 const viewWords = (p: Page) => `${p.view_count.toLocaleString("en-US")} by ${p.viewer_count === 1 ? "1 person" : `${p.viewer_count.toLocaleString("en-US")} people`}`;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

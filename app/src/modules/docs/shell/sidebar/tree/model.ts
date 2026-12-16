@@ -172,3 +172,4 @@ export function whyNot(e: unknown): string {
   const said = codeWords(e) ?? (Object.hasOwn(WORDS, x.code) ? WORDS[x.code] : undefined) ?? (x.status === 403 ? WORDS.forbidden : x.status === 404 ? WORDS.not_found : undefined) ?? (x.message || "Try again.");
   return x.hint ? `${said} ${x.hint}` : said;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

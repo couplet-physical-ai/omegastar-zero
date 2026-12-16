@@ -19,3 +19,4 @@ export function loadView(kind: string): Promise<Module> {
   const load = Object.hasOwn(VIEWS, kind) ? VIEWS[kind] : undefined;
   return load ? load() : Promise.reject(new Error(`No Docs view ${kind}`));
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

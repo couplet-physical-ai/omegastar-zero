@@ -134,3 +134,4 @@ function useOutsideClose(on: boolean, box: RefObject<HTMLElement | null>, close:
     return () => main.removeEventListener("pointerdown", down);
   }, [on, box, close]);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

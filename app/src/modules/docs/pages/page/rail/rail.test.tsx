@@ -502,3 +502,4 @@ describe("Info", () => {
     expect(accessSentence({ ...base, inherits_from: { kind: "page", page, space }, grants: [{ principal: "person:g", kind: "person", label: "Grace Hopper", level: "edit" }] })).toBe("Restricted by Payroll: Grace Hopper.");
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

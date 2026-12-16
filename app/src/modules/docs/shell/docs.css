@@ -16,3 +16,4 @@
 .dx-problem .dx-empty-action { justify-content: center; }
 .dx-skeleton { display: flex; flex-direction: column; gap: 10px; padding: var(--s-2) 0; }
 .dx-skeleton-row { display: block; height: 10px; border-radius: var(--r-xs); background: var(--panel-2); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

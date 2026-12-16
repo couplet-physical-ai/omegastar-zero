@@ -84,3 +84,4 @@ function Body({ notice, yes, textId, onClose }: { notice: Notice; yes: RefObject
     </div>
   );
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

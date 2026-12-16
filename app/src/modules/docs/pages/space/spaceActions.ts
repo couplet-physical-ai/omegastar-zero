@@ -41,3 +41,4 @@ export function deleteSpace(key: string): Promise<unknown> {
     invalidate: [paths.spaces(), paths.me(), paths.starred(), /^\/recent/],
   });
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

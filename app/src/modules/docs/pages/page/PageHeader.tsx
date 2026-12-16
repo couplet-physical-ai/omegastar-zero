@@ -301,3 +301,4 @@ function fit(el: HTMLTextAreaElement | null) {
   el.style.height = "auto";
   el.style.height = `${el.scrollHeight}px`;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

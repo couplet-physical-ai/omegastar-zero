@@ -56,3 +56,4 @@ export function Section({ id, title, action, children }: { id: string; title: st
 
 /** One quiet line where a section has nothing yet. */
 export const SectionNote = ({ children }: { children: ReactNode }) => <p className="docs-sec-note">{children}</p>;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

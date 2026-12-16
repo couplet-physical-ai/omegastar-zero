@@ -16,3 +16,4 @@ export default function DocsSidebar({ session, actions }: { session: Session; ac
   useDocsEvents();
   return <DocsSidebarBody session={session} actions={actions} />;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

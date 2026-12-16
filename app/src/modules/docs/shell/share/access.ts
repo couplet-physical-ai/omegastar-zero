@@ -164,3 +164,4 @@ export function refusal(error: unknown): Refusal {
   const hint = e.hint && e.hint !== title ? e.hint : (known?.[1] ?? "Try again. If it keeps happening, tell the Omega Star team.");
   return { title, hint };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

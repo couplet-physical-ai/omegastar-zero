@@ -27,3 +27,4 @@
 .dx-vcaret[data-dim] { opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) { .dx-vcaret-label { transition: none; } }
 @media print { .dx-carets { display: none; } }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

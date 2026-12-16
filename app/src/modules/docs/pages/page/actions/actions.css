@@ -63,3 +63,4 @@
 .dx-mc-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); color: var(--ink); }
 .dx-mc-warn > svg { flex: none; margin-top: 2px; color: var(--warn); }
 .dx-mc-note { margin: 0 auto 0 0; align-self: center; font-size: var(--fs-sm); color: var(--ink-2); max-width: 300px; }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

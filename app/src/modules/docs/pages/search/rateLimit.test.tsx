@@ -208,3 +208,4 @@ describe("the one silent retry's wait (API.md §1 error.retry_after_s)", () => {
     expect(codeWords(e)).toBe("Omega Star was too busy to finish that, and it may have gone through. The page now shows what was saved: try again if your change isn't there.");
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

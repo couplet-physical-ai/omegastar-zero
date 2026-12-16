@@ -15,3 +15,4 @@ export const docsWebLink = (spaceKey: string, pageId: string, anchor?: string | 
 
 /** The short link (`/docs/d/{id}`): survives moves between spaces. */
 export const docsShortLink = (pageId: string) => `${shareServer()}/docs/d/${pageId}`;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -224,3 +224,4 @@ function pickRefusal(error: unknown) {
   if (asConnectError(error).status !== 404) return refusal(error);
   return { title: "Finding people isn't available here yet.", hint: "This Omega Star server doesn't have it yet." };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

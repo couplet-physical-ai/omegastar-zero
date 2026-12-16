@@ -5,3 +5,4 @@ export { CommentsPanel, type CommentsPanelProps } from "./CommentsPanel";
 export { useInlineThreads, useCommentCount, useComments, commentsKey, onCommentsWritten } from "./model";
 export { startInlineComment, startInlineDraft, cancelInlineDraft, setOrphans, usePageUi } from "./store";
 export { textToBody, type MentionPick } from "./body";
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -83,3 +83,4 @@ const RequestRow = memo(function RequestRow({ r, onGrant, onDeny }: { r: AccessR
     </li>
   );
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -67,3 +67,4 @@ export async function printPdf(pageId: string): Promise<{ cut: boolean }> {
   w?.print();
   return { cut: isCutExport(html) };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

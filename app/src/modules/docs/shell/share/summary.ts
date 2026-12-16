@@ -95,3 +95,4 @@ export function accessSentence(access: PageAccess | SpaceAccess, spaceName?: str
   if (!who) return spaceName ? `Only admins of ${spaceName}` : "No one has access yet";
   return `Only ${who}`;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

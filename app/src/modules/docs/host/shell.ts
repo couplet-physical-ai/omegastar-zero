@@ -1,5 +1,6 @@
 // Shell services the Docs views call: clipboard, toasts, the trail, outside links and moving between views.
 
+import { personalSpaceKey } from "../shell/personal";
 import type { PageRef, Session } from "./omega";
 
 /** Copies `text`; false when the browser refused. */
@@ -21,8 +22,8 @@ export interface Toast {
 }
 const toastListeners = new Set<(t: Toast) => void>();
 
-/** Shows a short note through the app toast (the module root listens); with nobody listening, a quiet status
- * line at the bottom that never takes focus and fades on its own. */
+/** Shows a short note through the app toast, which the module root listens for.
+ * With nobody listening, a quiet status line shows at the bottom and goes after a moment. */
 export function showLinkToast(title: string, body?: string) {
   if (toastListeners.size) return toastListeners.forEach((f) => f({ title, body }));
   if (typeof document === "undefined") return;
@@ -96,7 +97,7 @@ export function openNav(_s: Session, call: (op: "tab_open", a: { page: PageRef; 
 }
 
 type Call = (op: "tab_open", a: { page: PageRef; space: string }) => Promise<unknown>;
-const readPersonal = () => import("../shell/personal").then((m) => m.personalSpaceKey(3000));
+const readPersonal = () => personalSpaceKey(3000);
 
 /** Entering Docs: your personal space once Docs knows it, else Docs home. */
 export async function openDocs(session: Session, call: Call, personal: () => Promise<string | null> = readPersonal): Promise<unknown> {

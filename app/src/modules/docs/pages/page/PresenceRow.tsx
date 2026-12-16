@@ -148,3 +148,4 @@ function PeopleList({ others, acts, following }: { others: Present[]; acts: Acts
     </ul>
   );
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

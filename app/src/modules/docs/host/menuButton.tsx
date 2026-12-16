@@ -217,3 +217,4 @@ function useOutsideClose(open: boolean, wrap: React.RefObject<HTMLElement | null
     };
   }, [open, wrap, list, shut]);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

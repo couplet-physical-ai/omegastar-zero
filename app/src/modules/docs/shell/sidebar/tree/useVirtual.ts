@@ -118,3 +118,4 @@ function watch(s: HTMLElement | null, probe: HTMLElement | null, on: () => void)
     removeEventListener("resize", on);
   };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

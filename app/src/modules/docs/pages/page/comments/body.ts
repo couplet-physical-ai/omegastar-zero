@@ -115,3 +115,4 @@ export function mentionQuery(text: string, caret: number): { start: number; q: s
   if (q.length > 40 || q.includes("\n") || /^\s/.test(q) || (q.match(/ /g)?.length ?? 0) > 2) return null;
   return { start: at, q };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

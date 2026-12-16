@@ -70,3 +70,4 @@ export function resetRailState() {
 
 /** The rail's element id, for the toggles' aria-controls. */
 export const railId = (pageId: string) => `dx-rail-${pageId}`;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written
