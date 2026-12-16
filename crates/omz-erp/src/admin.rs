@@ -1,4 +1,5 @@
-//! Running the ERP: install, turn on and off, status, logs, backups, the role map and people's keys.
+//! Running the ERP: install, turn on and off, status, logs, the role map and people's keys. Backups are
+//! `services.backup` and `services.restore` of the module `erp`.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use crate::ADMIN;
 use crate::api;
-use crate::engine::{self, InstallRequest};
+use crate::engine::{self, InstallRequest, Switch};
 use crate::keys;
 use crate::model::{ErpError, ErpResult, Items};
 use crate::service::{PROCESSES, Place};
@@ -37,14 +38,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/erp/admin/reconfigure", post(admin_reconfigure))
         .route("/api/v1/erp/admin/logs", get(admin_logs))
         .route(
-            "/api/v1/erp/admin/backups",
-            get(admin_backups).post(admin_backup),
-        )
-        .route(
-            "/api/v1/erp/admin/backups/{id}/restore",
-            post(admin_restore),
-        )
-        .route(
             "/api/v1/erp/admin/role-map",
             get(admin_role_map_get).put(admin_role_map_set),
         )
@@ -62,9 +55,6 @@ pub(crate) fn routes() -> Router<AppState> {
     admin_remove,
     admin_reconfigure,
     admin_logs,
-    admin_backup,
-    admin_backups,
-    admin_restore,
     admin_role_map_get,
     admin_role_map_set,
     admin_keys_list,
@@ -165,7 +155,7 @@ async fn admin_install(
     responses((status = 200, description = "The ERP's state", body = Status)))]
 async fn admin_enable(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Status>> {
     api::require(&actor, ADMIN)?;
-    engine::set_enabled(&state, true).await?;
+    engine::set_enabled(&state, Switch::On).await?;
     note(&state, &actor, "erp.enable", &json!({})).await?;
     status(&state).await.map(Json)
 }
@@ -176,7 +166,7 @@ async fn admin_enable(State(state): State<AppState>, actor: Actor) -> ErpResult<
     responses((status = 200, description = "The ERP's state", body = Status)))]
 async fn admin_disable(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Status>> {
     api::require(&actor, ADMIN)?;
-    engine::set_enabled(&state, false).await?;
+    engine::set_enabled(&state, Switch::Off).await?;
     note(&state, &actor, "erp.disable", &json!({})).await?;
     status(&state).await.map(Json)
 }
@@ -244,53 +234,6 @@ async fn admin_logs(
         process: process.to_owned(),
         text,
     }))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub(crate) struct Backup {
-    /// The time stamp `erp.admin_restore` takes.
-    pub(crate) id: String,
-}
-
-#[utoipa::path(post, path = "/api/v1/erp/admin/backups", operation_id = "erp.admin_backup", tag = "erp",
-    summary = "Back up the books and their files now",
-    responses((status = 200, description = "The new backup", body = Backup)))]
-async fn admin_backup(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Backup>> {
-    api::require(&actor, ADMIN)?;
-    let id = engine::backup(&state).await?;
-    note(&state, &actor, "erp.backup", &json!({"backup": id})).await?;
-    Ok(Json(Backup { id }))
-}
-
-#[utoipa::path(get, path = "/api/v1/erp/admin/backups", operation_id = "erp.admin_backups", tag = "erp",
-    summary = "List the backups, newest first",
-    responses((status = 200, description = "The backups", body = Items<Backup>)))]
-async fn admin_backups(
-    State(state): State<AppState>,
-    actor: Actor,
-) -> ErpResult<Json<Items<Backup>>> {
-    api::require(&actor, ADMIN)?;
-    let ids = engine::backups(&state).await?;
-    Ok(Json(Items {
-        items: ids.into_iter().rev().map(|id| Backup { id }).collect(),
-        next_cursor: None,
-    }))
-}
-
-#[utoipa::path(post, path = "/api/v1/erp/admin/backups/{id}/restore", operation_id = "erp.admin_restore", tag = "erp",
-    summary = "Replace the books with a backup; everything since it is lost and everyone's ERP key is issued again",
-    params(("id" = String, Path, description = "The backup's id")),
-    extensions(("x-omz-destructive" = json!(true))),
-    responses((status = 200, description = "The ERP's state", body = Status)))]
-async fn admin_restore(
-    State(state): State<AppState>,
-    actor: Actor,
-    Path(id): Path<String>,
-) -> ErpResult<Json<Status>> {
-    api::require(&actor, ADMIN)?;
-    engine::restore(&state, &id).await?;
-    note(&state, &actor, "erp.restore", &json!({"backup": id})).await?;
-    status(&state).await.map(Json)
 }
 
 /// Which ERP roles each Omegastar Zero permission gives.

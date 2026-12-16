@@ -63,8 +63,26 @@ pub(crate) struct Info {
     pub(crate) counts: Option<Value>,
 }
 
+/// Whether the caller holds `erp:admin` in Omegastar Zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OmzAdmin {
+    Yes,
+    No,
+}
+
+impl OmzAdmin {
+    fn of(actor: &Actor) -> Self {
+        if actor.can(ADMIN) {
+            Self::Yes
+        } else {
+            Self::No
+        }
+    }
+}
+
 /// What `roles` in the ERP allow, plus `erp:admin` in Omegastar Zero.
-pub(crate) fn can(roles: &[String], admin: bool) -> Can {
+pub(crate) fn can(roles: &[String], omz_admin: OmzAdmin) -> Can {
+    let admin = omz_admin == OmzAdmin::Yes;
     let has = |wanted: &[&str]| roles.iter().any(|role| wanted.contains(&role.as_str()));
     BTreeMap::from([
         (
@@ -120,7 +138,7 @@ pub(crate) fn not_ready(engine: &Engine, actor: &Actor) -> ErpResult<Option<Info
         user: None,
         roles: Vec::new(),
         permissions: permissions(actor),
-        can: can(&[], actor.can(ADMIN)),
+        can: can(&[], OmzAdmin::of(actor)),
         counts: None,
     }))
 }
@@ -157,7 +175,7 @@ pub(crate) fn ready(
                 .or_else(|| optional(found, "full_name"))
                 .unwrap_or_else(|| email.to_owned()),
         }),
-        can: can(&roles, actor.can(ADMIN)),
+        can: can(&roles, OmzAdmin::of(actor)),
         roles,
         permissions: permissions(actor),
         counts: found.get("counts").filter(|c| c.is_object()).cloned(),
@@ -288,7 +306,7 @@ async fn search(
                     cursor: None,
                 };
                 let rows =
-                    match api::rows(&session, kind, &fields, filters, "modified desc", &paging)
+                    match api::rows(&session, (kind, &fields), filters, "modified desc", &paging)
                         .await
                     {
                         Ok((_, rows)) => rows,
@@ -342,8 +360,7 @@ pub(crate) fn comment(ctx: &Context, row: &Value) -> Comment {
 async fn with_rows<T>(
     state: &AppState,
     actor: &Actor,
-    doctype: &str,
-    id: &str,
+    (doctype, id): (&str, &str),
     method: &'static str,
     convert: fn(&Context, &Value) -> T,
 ) -> ErpResult<Items<T>> {
@@ -381,8 +398,7 @@ async fn comments_list(
     with_rows(
         &state,
         &actor,
-        &doctype,
-        &id,
+        (&doctype, &id),
         "omz_bridge.api.comments",
         comment,
     )
@@ -469,9 +485,15 @@ async fn files_list(
     actor: Actor,
     Path((doctype, id)): Path<(String, String)>,
 ) -> ErpResult<Json<Items<File>>> {
-    with_rows(&state, &actor, &doctype, &id, "omz_bridge.api.files", file)
-        .await
-        .map(Json)
+    with_rows(
+        &state,
+        &actor,
+        (&doctype, &id),
+        "omz_bridge.api.files",
+        file,
+    )
+    .await
+    .map(Json)
 }
 
 #[cfg(test)]
@@ -482,7 +504,7 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{can, comment, file, hit, not_ready, ready, search_types};
+    use super::{OmzAdmin, can, comment, file, hit, not_ready, ready, search_types};
     use crate::docs::{Context, Kind};
     use crate::model::ErpError;
     use crate::store::{Engine, Phase};
@@ -507,13 +529,13 @@ mod tests {
     #[test]
     fn erp_roles_decide_what_the_app_offers() {
         let roles = |r: &[&str]| r.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert!(can(&roles(&["Purchase User", "OMZ Reader"]), false)["purchase"]);
-        let clerk = can(&roles(&["Accounts User"]), false);
+        assert!(can(&roles(&["Purchase User", "OMZ Reader"]), OmzAdmin::No)["purchase"]);
+        let clerk = can(&roles(&["Accounts User"]), OmzAdmin::No);
         assert!(clerk["accounts"] && !clerk["purchase"] && !clerk["approve"] && !clerk["admin"]);
-        assert!(can(&roles(&["Accounts Manager"]), false)["approve"]);
-        assert!(can(&roles(&["Sales Manager"]), false)["approve"]);
-        assert!(can(&roles(&["System Manager"]), false)["admin"]);
-        assert!(can(&[], true)["admin"]);
+        assert!(can(&roles(&["Accounts Manager"]), OmzAdmin::No)["approve"]);
+        assert!(can(&roles(&["Sales Manager"]), OmzAdmin::No)["approve"]);
+        assert!(can(&roles(&["System Manager"]), OmzAdmin::No)["admin"]);
+        assert!(can(&[], OmzAdmin::Yes)["admin"]);
     }
 
     #[test]

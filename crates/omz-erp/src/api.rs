@@ -124,8 +124,7 @@ pub(crate) fn like_escape(text: &str) -> String {
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn rows(
     session: &Session,
-    kind: Kind,
-    fields: &[&str],
+    (kind, fields): (Kind, &[&str]),
     query: Query,
     order_by: &str,
     paging: &Paging,
@@ -149,13 +148,12 @@ pub(crate) async fn rows(
 
 /// A page of `kind` converted with `convert`.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn page<T>(
+pub(crate) async fn page<T, F: Fn(&Context, &Value) -> T>(
     state: &AppState,
     session: &Session,
-    kind: Kind,
+    (kind, convert): (Kind, F),
     (start, rows): (u64, Vec<Value>),
     paging: &Paging,
-    convert: impl Fn(&Context, &Value) -> T,
 ) -> ErpResult<Items<T>> {
     let ctx = context(state, &session.engine, kind, &rows).await?;
     Ok(paging.page(start, rows.iter().map(|row| convert(&ctx, row)).collect()))

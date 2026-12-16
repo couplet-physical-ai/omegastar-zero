@@ -4,6 +4,7 @@
 mod admin;
 mod api;
 mod approvals;
+mod backup;
 mod crypto;
 mod docs;
 mod documents;
@@ -26,6 +27,7 @@ use std::collections::BTreeMap;
 use axum::Router;
 use omz_core::{AppState, ModuleSpec};
 use omz_identity::ModuleAccess;
+use omz_services::engines;
 use omz_setup::Setup;
 use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
@@ -55,6 +57,7 @@ pub fn spec() -> ModuleSpec {
 /// the server's domain.
 pub fn start(state: &AppState, setup: &Setup) {
     engine::remember(setup);
+    engines::register(&backup::ERP);
     tokio::spawn(engine::boot(state.clone()));
 }
 
@@ -160,6 +163,7 @@ mod tests {
         ] {
             assert!(ids.iter().any(|id| id == wanted), "{wanted}");
         }
-        assert!(ids.len() >= 60, "{}", ids.len());
+        assert!(ids.len() >= 55, "{}", ids.len());
+        assert!(!ids.iter().any(|id| id.contains("backup")), "{ids:?}");
     }
 }

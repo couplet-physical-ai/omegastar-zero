@@ -14,6 +14,7 @@ use crate::api::{self, Query as Filters};
 use crate::docs::{self, Customer, Item, Kind, Supplier};
 use crate::keys::{Session, with_session};
 use crate::model::{ErpResult, Items, Paging, text};
+use crate::writes::Mode;
 use crate::writes::{self, CustomerWrite, ItemWrite, SupplierWrite};
 use crate::{READ, WRITE};
 
@@ -159,8 +160,7 @@ async fn suppliers_list(
             let filters = query.filters("supplier_name", "supplier_group");
             let found = api::rows(
                 &session,
-                Kind::Supplier,
-                &SUPPLIER_FIELDS,
+                (Kind::Supplier, &SUPPLIER_FIELDS),
                 filters,
                 "supplier_name asc",
                 &paging,
@@ -170,10 +170,11 @@ async fn suppliers_list(
             api::page(
                 &state,
                 &session,
-                Kind::Supplier,
+                (Kind::Supplier, |ctx, row| {
+                    docs::supplier(ctx, row, &owed(&totals, row))
+                }),
                 found,
                 &paging,
-                |ctx, row| docs::supplier(ctx, row, &owed(&totals, row)),
             )
             .await
         }
@@ -222,7 +223,7 @@ async fn suppliers_create(
     Json(body): Json<SupplierWrite>,
 ) -> ErpResult<Json<Supplier>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::supplier(&body, true)?;
+    let doc = writes::supplier(&body, Mode::Create)?;
     with_session(&state, &actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
@@ -249,7 +250,7 @@ async fn suppliers_update(
     Json(body): Json<SupplierWrite>,
 ) -> ErpResult<Json<Supplier>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::supplier(&body, false)?;
+    let doc = writes::supplier(&body, Mode::Update)?;
     with_session(&state, &actor, |session| {
         let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
         async move {
@@ -297,8 +298,7 @@ async fn customers_list(
             filters.search(query.q.as_ref(), &["name", "customer_name"]);
             let found = api::rows(
                 &session,
-                Kind::Customer,
-                &CUSTOMER_FIELDS,
+                (Kind::Customer, &CUSTOMER_FIELDS),
                 filters,
                 "customer_name asc",
                 &paging,
@@ -308,10 +308,11 @@ async fn customers_list(
             api::page(
                 &state,
                 &session,
-                Kind::Customer,
+                (Kind::Customer, |ctx, row| {
+                    docs::customer(ctx, row, &owed(&totals, row))
+                }),
                 found,
                 &paging,
-                |ctx, row| docs::customer(ctx, row, &owed(&totals, row)),
             )
             .await
         }
@@ -392,14 +393,13 @@ async fn items_list(
             let filters = query.filters("item_name", "item_group");
             let found = api::rows(
                 &session,
-                Kind::Item,
-                &ITEM_FIELDS,
+                (Kind::Item, &ITEM_FIELDS),
                 filters,
                 "item_name asc",
                 &paging,
             )
             .await?;
-            api::page(&state, &session, Kind::Item, found, &paging, docs::item).await
+            api::page(&state, &session, (Kind::Item, docs::item), found, &paging).await
         }
     })
     .await
@@ -437,7 +437,7 @@ async fn items_create(
     Json(body): Json<ItemWrite>,
 ) -> ErpResult<Json<Item>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::item(&body, true)?;
+    let doc = writes::item(&body, Mode::Create)?;
     with_session(&state, &actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
@@ -461,7 +461,7 @@ async fn items_update(
     Json(body): Json<ItemWrite>,
 ) -> ErpResult<Json<Item>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::item(&body, false)?;
+    let doc = writes::item(&body, Mode::Update)?;
     with_session(&state, &actor, |session| {
         let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
         async move {

@@ -647,6 +647,10 @@ mod tests {
             body["desk_url"],
             "https://erp.example.com/app/purchase-order/PO-1"
         );
+    }
+
+    #[test]
+    fn purchase_order_drafts_and_submitters() {
         let mut draft = po();
         draft["docstatus"] = json!(0);
         draft.as_object_mut().unwrap().remove("items");

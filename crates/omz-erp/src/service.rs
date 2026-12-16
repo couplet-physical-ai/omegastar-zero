@@ -37,6 +37,11 @@ pub(crate) const PROCESSES: [&str; 8] = [
     "queue",
 ];
 const BENCH: &str = "/home/frappe/frappe-bench";
+/// Where the site's backups go, inside the sites volume.
+pub(crate) fn backups_dir() -> String {
+    format!("{BENCH}/sites/{SITE}/private/backups")
+}
+
 /// Where step input and output files go, inside the sites volume.
 pub(crate) const JOB_DIR: &str = "/home/frappe/frappe-bench/sites/.omz/jobs";
 const POLL: Duration = Duration::from_secs(3);
@@ -122,6 +127,20 @@ impl Place {
         checked(&out, argv.first().copied().unwrap_or("command"))
     }
 
+    /// Runs `argv` in the backend container and answers what it wrote, byte for byte.
+    #[cfg_attr(test, mutants::skip)]
+    pub(crate) async fn exec_bytes(&self, argv: &[&str]) -> Result<Vec<u8>> {
+        let out = self
+            .runtime
+            .exec(target(BACKEND), argv, None)
+            .await
+            .map_err(|error| runtime_error(&error))?;
+        if out.success() {
+            return Ok(out.stdout);
+        }
+        Err(refused(&out, argv.first().copied().unwrap_or("command")))
+    }
+
     /// The last `lines` lines of `process`, one of [`PROCESSES`].
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn logs(&self, process: &str, lines: u32) -> String {
@@ -200,8 +219,12 @@ fn checked(out: &Output, what: &str) -> Result<String> {
     if out.success() {
         return Ok(out.text());
     }
+    Err(refused(out, what))
+}
+
+fn refused(out: &Output, what: &str) -> Error {
     let all = [out.stdout.as_slice(), out.stderr.as_slice()].concat();
-    Err(failed(what, &tail_lines(&String::from_utf8_lossy(&all))))
+    failed(what, &tail_lines(&String::from_utf8_lossy(&all)))
 }
 
 /// The configuration every `ERPNext` process reads.
@@ -245,8 +268,15 @@ fn mount(volume: &str, path: &str) -> Mount {
     }
 }
 
-fn redis_script(port: u16, keep: bool) -> String {
-    let persistence = if keep {
+/// Whether a Redis keeps its data across restarts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    Data,
+    Nothing,
+}
+
+fn redis_script(port: u16, keep: Keep) -> String {
+    let persistence = if keep == Keep::Data {
         r"dir /data\nappendonly yes\n"
     } else {
         r#"save \"\"\nappendonly no\nmaxmemory 256mb\nmaxmemory-policy allkeys-lru\n"#
@@ -256,9 +286,8 @@ fn redis_script(port: u16, keep: bool) -> String {
     )
 }
 
-/// The ERP service. Every process listens on the pod's loopback; only the web front faces out: on the host's
-/// loopback with podman, on the pod address with K3s, where the cluster Service reaches it.
-pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
+/// MariaDB, on the pod's loopback.
+fn database(secrets: &Secrets) -> Container {
     let mut db = Container::new("erp-db", images::ERP_MARIADB);
     db.args = [
         "--port=8483",
@@ -277,23 +306,30 @@ pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
     db.mounts = vec![mount("omz-erp-db", "/var/lib/mysql")];
     db.readiness = Some(Probe::Tcp { port: DB_PORT });
     db.memory_mib = Some(1536);
-    let redis = |name: &str, port: u16, keep: bool| {
-        let mut container = Container::new(name, images::REDIS);
-        container.args = vec!["sh".to_owned(), "-euc".to_owned(), redis_script(port, keep)];
-        container.secret_env = vec![(
-            "REDIS_PASSWORD".to_owned(),
-            Secret::new(secrets.redis.clone()),
-        )];
-        if keep {
-            container.mounts = vec![mount("omz-erp-redis", "/data")];
-        }
-        container.memory_mib = Some(512);
-        container
-    };
+    db
+}
+
+fn redis(secrets: &Secrets, name: &str, port: u16, keep: Keep) -> Container {
+    let mut container = Container::new(name, images::REDIS);
+    container.args = vec!["sh".to_owned(), "-euc".to_owned(), redis_script(port, keep)];
+    container.secret_env = vec![(
+        "REDIS_PASSWORD".to_owned(),
+        Secret::new(secrets.redis.clone()),
+    )];
+    if keep == Keep::Data {
+        container.mounts = vec![mount("omz-erp-redis", "/data")];
+    }
+    container.memory_mib = Some(512);
+    container
+}
+
+/// The ERP service. Every process listens on the pod's loopback; only the web front faces out: on the host's
+/// loopback with podman, on the pod address with K3s, where the cluster Service reaches it.
+pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
     let mut containers = vec![
-        db,
-        redis("erp-cache", CACHE_PORT, false),
-        redis("erp-queue", QUEUE_PORT, true),
+        database(secrets),
+        redis(secrets, "erp-cache", CACHE_PORT, Keep::Nothing),
+        redis(secrets, "erp-queue", QUEUE_PORT, Keep::Data),
     ];
     let mut variables = env();
     let front = match kind {
@@ -387,7 +423,8 @@ mod tests {
     use omz_runtime::{Probe, images};
 
     use super::{
-        HTTP_PORT, PROCESSES, SERVICE, env, failed, job_output, redis_script, spec, tail_lines,
+        HTTP_PORT, Keep, PROCESSES, SERVICE, backups_dir, env, failed, job_output, redis_script,
+        spec, tail_lines,
     };
     use crate::store::Secrets;
 
@@ -420,6 +457,11 @@ mod tests {
         assert!(db.args.contains(&"--bind-address=127.0.0.1".to_owned()));
         assert_eq!(db.readiness, Some(Probe::Tcp { port: 8483 }));
         assert_eq!(db.secret_env[0].1.expose(), "root-pw");
+    }
+
+    #[test]
+    fn the_web_front_listens_on_the_pod_loopback() {
+        let found = spec(&secrets(), RuntimeKind::Podman);
         let front = found
             .containers
             .iter()
@@ -462,17 +504,21 @@ mod tests {
 
     #[test]
     fn redis_keeps_the_queue_and_not_the_cache() {
-        let queue = redis_script(8485, true);
+        let queue = redis_script(8485, Keep::Data);
         assert!(
             queue.contains("appendonly yes") && queue.contains("port 8485"),
             "{queue}"
         );
-        let cache = redis_script(8484, false);
+        let cache = redis_script(8484, Keep::Nothing);
         assert!(
             cache.contains("appendonly no") && cache.contains("maxmemory"),
             "{cache}"
         );
         assert!(env().contains(&("OMZ_ERP_DB_PORT".to_owned(), "8483".to_owned())));
+        assert_eq!(
+            backups_dir(),
+            "/home/frappe/frappe-bench/sites/erp.local/private/backups"
+        );
     }
 
     #[test]

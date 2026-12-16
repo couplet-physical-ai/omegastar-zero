@@ -2,6 +2,7 @@
 //! the role map, the service account and the webhooks. Changes run one at a time, in the background.
 
 use std::net::{IpAddr, SocketAddr};
+use std::path::Path as FsPath;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -14,13 +15,14 @@ use omz_setup::endpoints::serve_on_host;
 use omz_setup::hostnames::{self, Entry};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::fs;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::frappe::Frappe;
 use crate::model::{ErpError, ErpResult};
-use crate::service::{JOB_DIR, JobOutput, Place, failed, tail_lines};
+use crate::service::{JOB_DIR, JobOutput, Place, backups_dir, failed, tail_lines};
 use crate::sso::{self, Sso};
 use crate::store::{self, Company, Engine, Phase, Secrets};
 use crate::{crypto, keys};
@@ -159,25 +161,14 @@ async fn step(state: &AppState, text: &str) -> Result<()> {
 #[cfg_attr(test, mutants::skip)]
 async fn run_install(state: &AppState, secrets: Secrets) -> Result<()> {
     let place = Place::new(state.config());
-    step(state, "starting the ERP").await?;
-    place.up(&secrets).await?;
-    step(state, "giving the ERP its address").await?;
-    let entry = serve_on_host(state, HOST, HOST, &place.spec(&secrets), "http")
-        .await
-        .map_err(|error| failed("get an address", &error.to_string()))?;
-    store::update(state, |engine| {
-        engine.upstream = Some(entry.upstream.clone());
-        engine.image = Some(images::ERP.to_owned());
-    })
-    .await?;
-    place.wait_ready().await?;
+    start_at_address(state, &place, &secrets).await?;
     step(state, "creating the books").await?;
     finished(
         "create the site",
         &place.job("new-site", &["new-site"], NEW_SITE_LIMIT).await?,
     )?;
     step(state, "configuring sign-in, roles and the company").await?;
-    configure(state, &place, true).await?;
+    configure(state, &place, ServiceKey::Issue).await?;
     store::update(state, |engine| {
         engine.phase = Phase::Installed;
         engine.step = None;
@@ -187,6 +178,23 @@ async fn run_install(state: &AppState, secrets: Secrets) -> Result<()> {
     .await?;
     info!("the ERP is installed");
     Ok(())
+}
+
+/// Starts the processes, gives them their host and waits until the backend takes commands.
+#[cfg_attr(test, mutants::skip)]
+async fn start_at_address(state: &AppState, place: &Place, secrets: &Secrets) -> Result<()> {
+    step(state, "starting the ERP").await?;
+    place.up(secrets).await?;
+    step(state, "giving the ERP its address").await?;
+    let entry = serve_on_host(state, HOST, HOST, &place.spec(secrets), "http")
+        .await
+        .map_err(|error| failed("get an address", &error.to_string()))?;
+    store::update(state, |engine| {
+        engine.upstream = Some(entry.upstream.clone());
+        engine.image = Some(images::ERP.to_owned());
+    })
+    .await?;
+    place.wait_ready().await
 }
 
 fn finished(what: &str, output: &JobOutput) -> Result<()> {
@@ -208,25 +216,38 @@ pub(crate) struct Configured {
     pub(crate) service_key: Option<String>,
 }
 
-/// The input of the bridge's `configure`.
-pub(crate) fn site_config(
-    company: Option<&Company>,
-    url: Option<&str>,
-    sso: Option<&Sso>,
-    hook: Option<(&str, &str)>,
-    role_map: Option<&Value>,
-    issue_key: bool,
-) -> Value {
-    json!({
-        "company": company.map(|c| json!({
-            "name": c.name, "abbr": c.abbr, "currency": c.currency, "country": c.country, "timezone": c.timezone,
-        })),
-        "host_name": url,
-        "role_map": role_map,
-        "sso": sso.map(Sso::json),
-        "hooks": hook.map(|(url, secret)| json!({"url": url, "secret": secret})),
-        "issue_service_key": issue_key,
-    })
+/// Whether configuring the site also issues the service account a new key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServiceKey {
+    Issue,
+    Keep,
+}
+
+/// What the bridge's `configure` applies to the site.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SiteConfig<'a> {
+    pub(crate) company: Option<&'a Company>,
+    pub(crate) url: Option<&'a str>,
+    pub(crate) sso: Option<&'a Sso>,
+    /// Where webhooks go, and the secret they are signed with.
+    pub(crate) hook: Option<(&'a str, &'a str)>,
+    pub(crate) role_map: Option<&'a Value>,
+}
+
+impl SiteConfig<'_> {
+    /// The input of the bridge's `configure`.
+    pub(crate) fn json(&self, key: ServiceKey) -> Value {
+        json!({
+            "company": self.company.map(|c| json!({
+                "name": c.name, "abbr": c.abbr, "currency": c.currency, "country": c.country, "timezone": c.timezone,
+            })),
+            "host_name": self.url,
+            "role_map": self.role_map,
+            "sso": self.sso.map(Sso::json),
+            "hooks": self.hook.map(|(url, secret)| json!({"url": url, "secret": secret})),
+            "issue_service_key": key == ServiceKey::Issue,
+        })
+    }
 }
 
 /// Where the ERP sends webhooks: the `erp.hook_url` setting, else the daemon's internal listener, which the
@@ -238,10 +259,10 @@ async fn hook_url(state: &AppState, place: &Place) -> Result<Option<String>> {
     Ok((!place.is_k3s()).then(|| format!("{}/api/v1/erp/hooks", omz_services::INTERNAL_URL)))
 }
 
-/// Applies the host name, sign-in, role map and webhooks to the site. With `issue_key`, as a step in the
-/// backend container that also issues the service account's key; else through the service account.
+/// Applies the host name, sign-in, role map and webhooks to the site. With [`ServiceKey::Issue`], as a step
+/// in the backend container that also issues the service account's key; else through the service account.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn configure(state: &AppState, place: &Place, issue_key: bool) -> Result<()> {
+pub(crate) async fn configure(state: &AppState, place: &Place, key: ServiceKey) -> Result<()> {
     let engine = store::load(state).await?;
     let mut secrets = store::secrets(state, &engine).await?;
     let url = public_url(state).await?;
@@ -257,39 +278,61 @@ pub(crate) async fn configure(state: &AppState, place: &Place, issue_key: bool) 
     let hook = hook_url(state, place).await?;
     let role_map: Option<Value> =
         settings::get(state.db()?.pool(), store::ROLE_MAP_SETTING).await?;
-    let config = site_config(
-        engine.company.as_ref(),
-        url.as_deref(),
-        sso.as_ref(),
-        hook.as_deref().map(|url| (url, secrets.hook.as_str())),
-        role_map.as_ref(),
-        issue_key,
-    );
-    let answer = if issue_key {
-        let input = format!("{JOB_DIR}/configure-in.json");
-        let output = format!("{JOB_DIR}/configure-out.json");
-        place
-            .put_file(&input, config.to_string().as_bytes())
-            .await?;
-        finished(
-            "configure the site",
-            &place
-                .job("configure", &["configure", &input, &output], STEP_LIMIT)
-                .await?,
-        )?;
-        place.take_file(&output).await?
-    } else {
-        let frappe = service(state, &engine).await.map_err(core)?;
-        frappe
+    let config = SiteConfig {
+        company: engine.company.as_ref(),
+        url: url.as_deref(),
+        sso: sso.as_ref(),
+        hook: hook.as_deref().map(|url| (url, secrets.hook.as_str())),
+        role_map: role_map.as_ref(),
+    }
+    .json(key);
+    let answer = apply(state, place, &engine, &config, key).await?;
+    let configured: Configured = serde_json::from_str(&answer)
+        .map_err(|error| failed("read the site configuration", &error.to_string()))?;
+    keep(state, secrets, &configured, url).await
+}
+
+/// Runs the bridge's `configure` with `config` and answers what it wrote.
+#[cfg_attr(test, mutants::skip)]
+async fn apply(
+    state: &AppState,
+    place: &Place,
+    engine: &Engine,
+    config: &Value,
+    key: ServiceKey,
+) -> Result<String> {
+    if key == ServiceKey::Keep {
+        let frappe = service(state, engine).await.map_err(core)?;
+        return Ok(frappe
             .call("omz_bridge.api.reconfigure", &json!({"config": config}))
             .await
             .map_err(core)?
-            .to_string()
-    };
-    let configured: Configured = serde_json::from_str(&answer)
-        .map_err(|error| failed("read the site configuration", &error.to_string()))?;
-    if let Some(key) = configured.service_key {
-        secrets.service_key = Some(key);
+            .to_string());
+    }
+    let input = format!("{JOB_DIR}/configure-in.json");
+    let output = format!("{JOB_DIR}/configure-out.json");
+    place
+        .put_file(&input, config.to_string().as_bytes())
+        .await?;
+    finished(
+        "configure the site",
+        &place
+            .job("configure", &["configure", &input, &output], STEP_LIMIT)
+            .await?,
+    )?;
+    place.take_file(&output).await
+}
+
+/// Saves the secrets, a newly issued service key and the currency the site settled on.
+#[cfg_attr(test, mutants::skip)]
+async fn keep(
+    state: &AppState,
+    mut secrets: Secrets,
+    configured: &Configured,
+    url: Option<String>,
+) -> Result<()> {
+    if let Some(key) = &configured.service_key {
+        secrets.service_key = Some(key.clone());
     }
     let sealed = store::seal(state, &secrets).await?;
     store::update(state, |engine| {
@@ -320,21 +363,28 @@ fn installed(engine: &Engine) -> Result<()> {
     }
 }
 
+/// Whether the ERP's processes run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Switch {
+    On,
+    Off,
+}
+
 /// Turns the ERP on or off; the data stays either way.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn set_enabled(state: &AppState, enabled: bool) -> Result<Engine> {
+pub(crate) async fn set_enabled(state: &AppState, switch: Switch) -> Result<Engine> {
     let _guard = claim()?;
     let engine = store::load(state).await?;
     installed(&engine)?;
     let place = Place::new(state.config());
     let secrets = store::secrets(state, &engine).await?;
-    if enabled {
+    if switch == Switch::On {
         place.up(&secrets).await?;
         place.wait_ready().await?;
     } else {
         place.down(&secrets).await?;
     }
-    store::update(state, |engine| engine.enabled = enabled).await
+    store::update(state, |engine| engine.enabled = switch == Switch::On).await
 }
 
 /// Takes the ERP's processes, host and sign-in client away. The volumes keep the books, so installing again
@@ -347,6 +397,20 @@ pub(crate) async fn remove(state: &AppState) -> Result<Engine> {
         let secrets = store::secrets(state, &engine).await?;
         Place::new(state.config()).remove(&secrets).await?;
     }
+    forget(state).await?;
+    store::update(state, |engine| {
+        engine.phase = Phase::Absent;
+        engine.enabled = false;
+        engine.step = None;
+        engine.error = None;
+        engine.url = None;
+    })
+    .await
+}
+
+/// Gives up the host, the sign-in client and everyone's key.
+#[cfg_attr(test, mutants::skip)]
+async fn forget(state: &AppState) -> Result<()> {
     hostnames::unregister(state, HOST)
         .await
         .map_err(|error| failed("give up its address", &error.to_string()))?;
@@ -356,14 +420,7 @@ pub(crate) async fn remove(state: &AppState) -> Result<Engine> {
     sqlx::query("DELETE FROM omz.erp_keys")
         .execute(state.db()?.pool())
         .await?;
-    store::update(state, |engine| {
-        engine.phase = Phase::Absent;
-        engine.enabled = false;
-        engine.step = None;
-        engine.error = None;
-        engine.url = None;
-    })
-    .await
+    Ok(())
 }
 
 /// The runtime's view of the processes.
@@ -375,9 +432,10 @@ pub(crate) async fn health(state: &AppState, engine: &Engine) -> Health {
     }
 }
 
-/// Backs up the database and files; returns the backup's id.
+/// Backs up the books and their files and writes them to `file`, one tar archive with the database dump
+/// and the public and private files of that backup.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn backup(state: &AppState) -> Result<String> {
+pub(crate) async fn archive(state: &AppState, file: &FsPath) -> Result<()> {
     let _guard = claim()?;
     keys::running(state).await.map_err(core)?;
     let place = Place::new(state.config());
@@ -386,23 +444,21 @@ pub(crate) async fn backup(state: &AppState) -> Result<String> {
         &place.job("backup", &["backup"], BACKUP_LIMIT).await?,
     )?;
     let listed = place.exec(&["omz-erp", "backups"], None).await?;
-    backup_ids(&listed)
+    let id = backup_ids(&listed)
         .into_iter()
         .next_back()
-        .ok_or_else(|| failed("find the new backup", ""))
+        .ok_or_else(|| failed("find the new backup", ""))?;
+    let dir = backups_dir();
+    let names = backup_files(&listed, &id);
+    let mut argv = vec!["tar", "-C", dir.as_str(), "-cf", "-", "--"];
+    argv.extend(names.iter().map(String::as_str));
+    let bytes = place.exec_bytes(&argv).await?;
+    fs::write(file, bytes)
+        .await
+        .map_err(|error| failed("write the backup", &error.to_string()))
 }
 
 /// Every backup id, oldest first.
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn backups(state: &AppState) -> Result<Vec<String>> {
-    keys::running(state).await.map_err(core)?;
-    let listed = Place::new(state.config())
-        .exec(&["omz-erp", "backups"], None)
-        .await?;
-    Ok(backup_ids(&listed))
-}
-
-/// The ids in a listing of the backup directory: the time stamp each database dump starts with.
 pub(crate) fn backup_ids(listing: &str) -> Vec<String> {
     let mut ids: Vec<String> = listing
         .lines()
@@ -420,28 +476,50 @@ pub(crate) fn backup_ids(listing: &str) -> Vec<String> {
     ids
 }
 
-/// Restores backup `id`, migrates, configures the site again with a new service key and forgets every
-/// person's key, which the restored books may not hold.
+/// The files of backup `id` in a listing of the backup directory.
+pub(crate) fn backup_files(listing: &str, id: &str) -> Vec<String> {
+    let prefix = format!("{id}-");
+    listing
+        .lines()
+        .map(str::trim)
+        .filter(|name| name.starts_with(&prefix) && !name.contains('/'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Replaces the books and their files with the archive `file`, which [`archive`] wrote, migrates, configures
+/// the site again with a new service key and forgets every person's key, which the restored books may not hold.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn restore(state: &AppState, id: &str) -> Result<()> {
+pub(crate) async fn restore(state: &AppState, file: &FsPath) -> Result<()> {
     let _guard = claim()?;
     keys::running(state).await.map_err(core)?;
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit() || c == '_') {
-        return Err(Error::BadRequest {
-            code: "invalid_backup",
-            message: "the backup id is the time stamp erp.admin_backups lists".to_owned(),
-        });
-    }
+    let bytes = fs::read(file)
+        .await
+        .map_err(|error| failed("read the backup", &error.to_string()))?;
     let place = Place::new(state.config());
+    let dir = backups_dir();
+    place.exec(&["mkdir", "-p", dir.as_str()], None).await?;
+    let unpacked = place
+        .exec(
+            &["tar", "-C", dir.as_str(), "--no-same-owner", "-xvf", "-"],
+            Some(&bytes),
+        )
+        .await?;
+    let id = backup_ids(&unpacked)
+        .into_iter()
+        .next_back()
+        .ok_or_else(|| failed("read the backup", "it holds no database dump"))?;
     finished(
         "restore",
-        &place.job("restore", &["restore", id], BACKUP_LIMIT).await?,
+        &place
+            .job("restore", &["restore", &id], BACKUP_LIMIT)
+            .await?,
     )?;
     finished(
         "migrate",
         &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
     )?;
-    configure(state, &place, true).await?;
+    configure(state, &place, ServiceKey::Issue).await?;
     sqlx::query("DELETE FROM omz.erp_keys")
         .execute(state.db()?.pool())
         .await?;
@@ -454,7 +532,7 @@ pub(crate) async fn reconfigure(state: &AppState) -> Result<()> {
     let _guard = claim()?;
     let engine = store::load(state).await?;
     installed(&engine)?;
-    configure(state, &Place::new(state.config()), false).await
+    configure(state, &Place::new(state.config()), ServiceKey::Keep).await
 }
 
 /// At start: the ERP's permissions join the catalog, an installed ERP runs (on a new image, migrated), and
@@ -465,20 +543,31 @@ pub(crate) async fn boot(state: AppState) {
     if let Err(error) = revive(&state).await {
         warn!(%error, "cannot start the ERP");
     }
-    let Some(setup) = SETUP.get() else {
-        return;
-    };
+    if let Some(setup) = SETUP.get() {
+        follow_domain(&state, setup).await;
+    }
+}
+
+/// Configures a running ERP for each new domain, until the server stops.
+#[cfg_attr(test, mutants::skip)]
+async fn follow_domain(state: &AppState, setup: &Setup) {
     let mut domain = setup.domain();
     while domain.changed().await.is_ok() {
-        let engine = store::load(&state).await.unwrap_or_default();
-        if engine.phase != Phase::Installed || !engine.enabled {
-            continue;
-        }
-        info!("the domain changed; configuring the ERP for its new address");
-        if let Err(error) = reconfigure(&state).await {
+        if let Err(error) = move_to_domain(state).await {
             warn!(%error, "cannot move the ERP to the new address");
         }
     }
+}
+
+/// Configures a running ERP for the server's current domain.
+#[cfg_attr(test, mutants::skip)]
+async fn move_to_domain(state: &AppState) -> Result<()> {
+    let engine = store::load(state).await?;
+    if engine.phase != Phase::Installed || !engine.enabled {
+        return Ok(());
+    }
+    info!("the domain changed; configuring the ERP for its new address");
+    reconfigure(state).await
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -513,15 +602,23 @@ async fn revive(state: &AppState) -> Result<()> {
     let secrets = store::secrets(state, &engine).await?;
     place.up(&secrets).await?;
     if engine.image.as_deref() != Some(images::ERP) {
-        info!(image = images::ERP, "the ERP image changed; migrating");
-        place.wait_ready().await?;
-        finished(
-            "migrate",
-            &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
-        )?;
-        store::update(state, |engine| engine.image = Some(images::ERP.to_owned())).await?;
+        migrate_to_image(state, &place).await?;
     }
     Ok(())
+}
+
+/// Migrates the books after the image changed.
+#[cfg_attr(test, mutants::skip)]
+async fn migrate_to_image(state: &AppState, place: &Place) -> Result<()> {
+    info!(image = images::ERP, "the ERP image changed; migrating");
+    place.wait_ready().await?;
+    finished(
+        "migrate",
+        &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
+    )?;
+    store::update(state, |engine| engine.image = Some(images::ERP.to_owned()))
+        .await
+        .map(drop)
 }
 
 #[cfg(test)]
@@ -529,7 +626,9 @@ mod tests {
     use omz_setup::hostnames::Entry;
     use serde_json::json;
 
-    use super::{DEFAULT_UPSTREAM, backup_ids, base_url, site_config, view_url};
+    use super::{
+        DEFAULT_UPSTREAM, ServiceKey, SiteConfig, backup_files, backup_ids, base_url, view_url,
+    };
     use crate::sso::Sso;
     use crate::store::{Company, Engine};
 
@@ -563,6 +662,17 @@ mod tests {
                        20261215_090000-erp_local-database.sql.gz\nnotes.txt\n12-database.sql.gz\n";
         assert_eq!(backup_ids(listing), ["20261215_090000", "20261216_101500"]);
         assert_eq!(backup_ids(""), Vec::<String>::new());
+        assert_eq!(
+            backup_files(listing, "20261216_101500"),
+            [
+                "20261216_101500-erp_local-database.sql.gz",
+                "20261216_101500-erp_local-files.tar"
+            ]
+        );
+        assert_eq!(
+            backup_files("20261216_101500-x/y\n", "20261216_101500"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -581,21 +691,21 @@ mod tests {
             authorize_url: "a".to_owned(),
         };
         let map = json!({"erp:read": ["OMZ Reader"]});
-        let config = site_config(
-            Some(&company),
-            Some("https://erp.example.com"),
-            Some(&sso),
-            Some(("http://h", "k")),
-            Some(&map),
-            true,
-        );
+        let config = SiteConfig {
+            company: Some(&company),
+            url: Some("https://erp.example.com"),
+            sso: Some(&sso),
+            hook: Some(("http://h", "k")),
+            role_map: Some(&map),
+        }
+        .json(ServiceKey::Issue);
         assert_eq!(config["company"]["name"], "Example Works");
         assert_eq!(config["host_name"], "https://erp.example.com");
         assert_eq!(config["sso"]["client_id"], "omz-erp");
         assert_eq!(config["hooks"], json!({"url": "http://h", "secret": "k"}));
         assert_eq!(config["role_map"], map);
         assert_eq!(config["issue_service_key"], true);
-        let bare = site_config(None, None, None, None, None, false);
+        let bare = SiteConfig::default().json(ServiceKey::Keep);
         assert!(bare["company"].is_null() && bare["sso"].is_null() && bare["hooks"].is_null());
         assert_eq!(bare["issue_service_key"], false);
     }

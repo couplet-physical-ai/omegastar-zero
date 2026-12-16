@@ -183,6 +183,13 @@ impl Check {
 }
 
 /// `YYYY-MM-DD` naming a real day.
+/// Whether a write makes a new record or changes a draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Create,
+    Update,
+}
+
 pub(crate) fn is_date(text: &str) -> bool {
     chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok() && text.len() == 10
 }
@@ -232,7 +239,8 @@ pub(crate) fn lines(
         .collect()
 }
 
-pub(crate) fn supplier(body: &SupplierWrite, creating: bool) -> ErpResult<Value> {
+pub(crate) fn supplier(body: &SupplierWrite, mode: Mode) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating {
@@ -270,7 +278,8 @@ pub(crate) fn customer(body: &CustomerWrite) -> ErpResult<Value> {
     Ok(Value::Object(doc))
 }
 
-pub(crate) fn item(body: &ItemWrite, creating: bool) -> ErpResult<Value> {
+pub(crate) fn item(body: &ItemWrite, mode: Mode) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating {
@@ -301,9 +310,10 @@ pub(crate) fn item(body: &ItemWrite, creating: bool) -> ErpResult<Value> {
 
 pub(crate) fn purchase_order(
     body: &PurchaseOrderWrite,
-    creating: bool,
+    mode: Mode,
     today: &str,
 ) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating {
@@ -337,7 +347,8 @@ pub(crate) fn purchase_order(
 }
 
 /// The `values` of a bill made from a purchase order, or the whole bill made from lines.
-pub(crate) fn bill(body: &BillWrite, creating: bool) -> ErpResult<Value> {
+pub(crate) fn bill(body: &BillWrite, mode: Mode) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating && body.from_po.is_none() {
@@ -378,7 +389,8 @@ pub(crate) fn bill(body: &BillWrite, creating: bool) -> ErpResult<Value> {
     Ok(Value::Object(doc))
 }
 
-pub(crate) fn invoice(body: &InvoiceWrite, creating: bool) -> ErpResult<Value> {
+pub(crate) fn invoice(body: &InvoiceWrite, mode: Mode) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating {
@@ -481,7 +493,7 @@ mod tests {
     use serde_json::{Map, json};
 
     use super::{
-        BillWrite, Check, CustomerWrite, InvoiceWrite, ItemWrite, LineWrite, PaymentWrite,
+        BillWrite, Check, CustomerWrite, InvoiceWrite, ItemWrite, LineWrite, Mode, PaymentWrite,
         PurchaseOrderWrite, ReceiptLine, ReceiveWrite, SupplierWrite, bill, customer, field_name,
         invoice, is_date, item, lines, payment, purchase_order, receipt, supplier,
     };
@@ -558,7 +570,10 @@ mod tests {
 
     #[test]
     fn suppliers_customers_and_items() {
-        assert_eq!(fields(supplier(&SupplierWrite::default(), true)), ["name"]);
+        assert_eq!(
+            fields(supplier(&SupplierWrite::default(), Mode::Create)),
+            ["name"]
+        );
         let made = supplier(
             &SupplierWrite {
                 name: Some(" Calder ".to_owned()),
@@ -566,7 +581,7 @@ mod tests {
                 disabled: Some(true),
                 ..SupplierWrite::default()
             },
-            true,
+            Mode::Create,
         )
         .unwrap();
         assert_eq!(
@@ -578,7 +593,7 @@ mod tests {
                 phone: Some("1".to_owned()),
                 ..SupplierWrite::default()
             },
-            false,
+            Mode::Update,
         )
         .unwrap();
         assert_eq!(patch, json!({"mobile_no": "1"}));
@@ -597,14 +612,18 @@ mod tests {
         })
         .unwrap();
         assert_eq!(plain["customer_group"], "All Customer Groups");
-        assert_eq!(fields(item(&ItemWrite::default(), true)), ["code"]);
+    }
+
+    #[test]
+    fn items() {
+        assert_eq!(fields(item(&ItemWrite::default(), Mode::Create)), ["code"]);
         let thing = item(
             &ItemWrite {
                 code: Some("MEDIA".to_owned()),
                 rate: Some("1890".to_owned()),
                 ..ItemWrite::default()
             },
-            true,
+            Mode::Create,
         )
         .unwrap();
         assert_eq!(
@@ -617,7 +636,7 @@ mod tests {
                     code: Some("X".to_owned()),
                     ..ItemWrite::default()
                 },
-                false
+                Mode::Update
             )),
             ["code"]
         );
@@ -628,7 +647,7 @@ mod tests {
                     rate: Some("a".to_owned()),
                     ..ItemWrite::default()
                 },
-                true
+                Mode::Create
             )),
             ["rate"]
         );
@@ -638,7 +657,7 @@ mod tests {
                 is_stock_item: Some(false),
                 ..ItemWrite::default()
             },
-            false,
+            Mode::Update,
         )
         .unwrap();
         assert_eq!(renamed, json!({"item_name": "New", "is_stock_item": 0}));
@@ -648,7 +667,7 @@ mod tests {
     fn purchase_orders_need_supplier_date_and_lines() {
         let mut missing = fields(purchase_order(
             &PurchaseOrderWrite::default(),
-            true,
+            Mode::Create,
             "2026-12-16",
         ));
         missing.sort();
@@ -660,7 +679,7 @@ mod tests {
             notes: Some("rush".to_owned()),
             ..PurchaseOrderWrite::default()
         };
-        let doc = purchase_order(&body, true, "2026-12-16").unwrap();
+        let doc = purchase_order(&body, Mode::Create, "2026-12-16").unwrap();
         assert_eq!(doc["transaction_date"], "2026-12-16");
         assert_eq!(doc["schedule_date"], "2026-12-20");
         assert_eq!(doc["remarks"], "rush");
@@ -670,7 +689,7 @@ mod tests {
                 notes: Some("n".to_owned()),
                 ..PurchaseOrderWrite::default()
             },
-            false,
+            Mode::Update,
             "x",
         )
         .unwrap();
@@ -679,7 +698,7 @@ mod tests {
             date: Some("tomorrow".to_owned()),
             ..PurchaseOrderWrite::default()
         };
-        assert_eq!(fields(purchase_order(&bad, false, "x")), ["date"]);
+        assert_eq!(fields(purchase_order(&bad, Mode::Update, "x")), ["date"]);
     }
 
     #[test]
@@ -689,8 +708,11 @@ mod tests {
             bill_no: Some("INV-9".to_owned()),
             ..BillWrite::default()
         };
-        assert_eq!(bill(&from, true).unwrap(), json!({"bill_no": "INV-9"}));
-        let mut missing = fields(bill(&BillWrite::default(), true));
+        assert_eq!(
+            bill(&from, Mode::Create).unwrap(),
+            json!({"bill_no": "INV-9"})
+        );
+        let mut missing = fields(bill(&BillWrite::default(), Mode::Create));
         missing.sort();
         assert_eq!(missing, ["lines", "supplier"]);
         let both = BillWrite {
@@ -698,14 +720,14 @@ mod tests {
             supplier: Some("S".to_owned()),
             ..BillWrite::default()
         };
-        assert_eq!(fields(bill(&both, true)), ["from_po"]);
+        assert_eq!(fields(bill(&both, Mode::Create)), ["from_po"]);
         let lines_bill = BillWrite {
             supplier: Some("S".to_owned()),
             lines: Some(vec![line("A", 1.0, Some("5"))]),
             due_date: Some("2027-01-01".to_owned()),
             ..BillWrite::default()
         };
-        let doc = bill(&lines_bill, true).unwrap();
+        let doc = bill(&lines_bill, Mode::Create).unwrap();
         assert_eq!(doc["supplier"], "S");
         assert_eq!(doc["items"][0]["rate"], 5.0);
         assert_eq!(
@@ -714,7 +736,7 @@ mod tests {
                     supplier: Some("S".to_owned()),
                     ..BillWrite::default()
                 },
-                false
+                Mode::Update
             )),
             ["supplier"]
         );
@@ -724,7 +746,7 @@ mod tests {
                     from_po: Some("P".to_owned()),
                     ..BillWrite::default()
                 },
-                false
+                Mode::Update
             )),
             ["from_po"]
         );
@@ -734,7 +756,7 @@ mod tests {
                     due_date: Some("soon".to_owned()),
                     ..BillWrite::default()
                 },
-                false
+                Mode::Update
             )),
             ["due_date"]
         );
@@ -742,7 +764,7 @@ mod tests {
 
     #[test]
     fn invoices() {
-        let mut missing = fields(invoice(&InvoiceWrite::default(), true));
+        let mut missing = fields(invoice(&InvoiceWrite::default(), Mode::Create));
         missing.sort();
         assert_eq!(missing, ["customer", "lines"]);
         let body = InvoiceWrite {
@@ -752,7 +774,7 @@ mod tests {
             lines: Some(vec![line("CAP", 1.0, Some("41200"))]),
             ..InvoiceWrite::default()
         };
-        let doc = invoice(&body, true).unwrap();
+        let doc = invoice(&body, Mode::Create).unwrap();
         assert_eq!(doc["po_no"], "PO-77");
         assert_eq!(doc["set_posting_time"], 1);
         assert_eq!(
@@ -761,7 +783,7 @@ mod tests {
                     posting_date: Some("x".to_owned()),
                     ..InvoiceWrite::default()
                 },
-                false
+                Mode::Update
             )),
             ["posting_date"]
         );

@@ -172,7 +172,7 @@ async fn owners(state: &AppState, references: &[Reference]) -> Vec<(Reference, S
         match service.get(&reference.doctype, &reference.name).await {
             Ok(doc) => found.push((reference.clone(), text(&doc, "owner"))),
             Err(error) => {
-                warn!(?error, doc = %reference.name, "the paid document could not be read")
+                warn!(?error, doc = %reference.name, "the paid document could not be read");
             }
         }
     }

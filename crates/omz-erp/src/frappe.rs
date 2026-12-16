@@ -455,6 +455,11 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn validation_and_conflicts_map_onto_server_errors() {
+        let body = server_messages("Not permitted");
         let bare = core(failure(StatusCode::FORBIDDEN, &Value::Null));
         assert_eq!(bare.to_string(), "your ERP role does not allow this");
         for status in [

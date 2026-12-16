@@ -383,6 +383,10 @@ mod tests {
         assert_eq!(state(&json!(1)), "submitted");
         assert_eq!(state(&json!(2)), "cancelled");
         assert_eq!(state(&Value::Null), "draft");
+    }
+
+    #[test]
+    fn frappe_fields_read_safely() {
         let doc = json!({"a": "x", "n": 3, "f": 1, "z": 0, "e": ""});
         assert_eq!(text(&doc, "a"), "x");
         assert_eq!(text(&doc, "n"), "3");

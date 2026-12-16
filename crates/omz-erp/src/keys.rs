@@ -318,42 +318,46 @@ mod tests {
         }
     }
 
-    fn who(permissions: &[&str], complete: bool) -> Caller {
+    fn who(permissions: &[&str]) -> Caller {
         Caller {
             person: Uuid::nil(),
             email: None,
             permissions: strings(permissions),
-            complete,
+            complete: true,
+        }
+    }
+
+    fn scoped(permissions: &[&str]) -> Caller {
+        Caller {
+            complete: false,
+            ..who(permissions)
         }
     }
 
     #[test]
     fn keys_are_issued_again_when_permissions_change() {
         let stored = strings(&["erp:read", "erp:write"]);
-        assert!(stale(&who(&["erp:read"], true), None));
-        assert!(!stale(
-            &who(&["erp:read", "erp:write"], true),
-            Some(&stored)
-        ));
-        assert!(stale(&who(&["erp:read"], true), Some(&stored)));
-        assert!(!stale(&who(&["erp:read"], false), Some(&stored)));
-        assert!(stale(&who(&["erp:approve"], false), Some(&stored)));
-        assert!(stale(&who(&["erp:read"], false), None));
+        assert!(stale(&who(&["erp:read"]), None));
+        assert!(!stale(&who(&["erp:read", "erp:write"]), Some(&stored)));
+        assert!(stale(&who(&["erp:read"]), Some(&stored)));
+        assert!(!stale(&scoped(&["erp:read"]), Some(&stored)));
+        assert!(stale(&scoped(&["erp:approve"]), Some(&stored)));
+        assert!(stale(&scoped(&["erp:read"]), None));
     }
 
     #[test]
     fn api_keys_add_to_what_is_stored() {
         let stored = strings(&["erp:read", "erp:write"]);
         assert_eq!(
-            merged(&who(&["erp:read"], true), Some(&stored)),
+            merged(&who(&["erp:read"]), Some(&stored)),
             strings(&["erp:read"])
         );
         assert_eq!(
-            merged(&who(&["erp:approve"], false), Some(&stored)),
+            merged(&scoped(&["erp:approve"]), Some(&stored)),
             strings(&["erp:approve", "erp:read", "erp:write"])
         );
         assert_eq!(
-            merged(&who(&["erp:read", "erp:read"], false), None),
+            merged(&scoped(&["erp:read", "erp:read"]), None),
             strings(&["erp:read"])
         );
     }

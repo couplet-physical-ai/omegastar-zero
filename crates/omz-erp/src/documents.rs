@@ -14,6 +14,7 @@ use crate::api::{self, Query as Filters};
 use crate::docs::{self, Bill, Context, Invoice, Kind, Payment, PurchaseOrder};
 use crate::keys::{Session, with_session};
 use crate::model::{ErpError, ErpResult, Items, Paging};
+use crate::writes::Mode;
 use crate::writes::{
     self, BillWrite, Check, InvoiceWrite, PaymentWrite, PurchaseOrderWrite, ReceiveWrite,
 };
@@ -178,7 +179,7 @@ impl DocumentQuery {
 pub(crate) fn document_filters(
     kind: Kind,
     query: &DocumentQuery,
-    workflow: bool,
+    workflow: Workflow,
     today: &str,
 ) -> ErpResult<Filters> {
     let mut filters = Filters::default();
@@ -224,7 +225,7 @@ pub(crate) fn document_filters(
 fn status_filters(
     kind: Kind,
     status: &str,
-    workflow: bool,
+    workflow: Workflow,
     today: &str,
     filters: &mut Filters,
 ) -> bool {
@@ -233,7 +234,7 @@ fn status_filters(
         "draft" => filters.add("docstatus", "=", json!(0)),
         "awaiting_approval" if approvable => {
             filters.add("docstatus", "=", json!(0));
-            if workflow {
+            if workflow == Workflow::Covered {
                 filters.add("workflow_state", "not in", json!(["", "Draft", "Rejected"]));
             }
         }
@@ -273,6 +274,43 @@ fn today() -> String {
     Utc::now().date_naive().to_string()
 }
 
+/// Whether an approval workflow covers a document type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Workflow {
+    Covered,
+    Absent,
+}
+
+/// What [`post_or_cancel`] does to a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Posting {
+    Submit,
+    Cancel,
+}
+
+/// A document type and how one of its documents reads.
+struct Shape<T> {
+    kind: Kind,
+    convert: fn(&Context, &Value) -> T,
+}
+
+const PO: Shape<PurchaseOrder> = Shape {
+    kind: Kind::PurchaseOrder,
+    convert: docs::purchase_order,
+};
+const BILL: Shape<Bill> = Shape {
+    kind: Kind::Bill,
+    convert: docs::bill,
+};
+const INVOICE: Shape<Invoice> = Shape {
+    kind: Kind::Invoice,
+    convert: docs::invoice,
+};
+const PAYMENT: Shape<Payment> = Shape {
+    kind: Kind::Payment,
+    convert: docs::payment,
+};
+
 /// The document types an approval workflow covers.
 #[cfg_attr(test, mutants::skip)]
 async fn workflows(session: &Session) -> ErpResult<Vec<String>> {
@@ -283,10 +321,10 @@ async fn workflows(session: &Session) -> ErpResult<Vec<String>> {
     Ok(serde_json::from_value(found).unwrap_or_default())
 }
 
-fn fields(own: &[&'static str], workflow: bool) -> Vec<&'static str> {
+fn fields(own: &[&'static str], workflow: Workflow) -> Vec<&'static str> {
     let mut all: Vec<&'static str> = COMMON_FIELDS.to_vec();
     all.extend_from_slice(own);
-    if workflow {
+    if workflow == Workflow::Covered {
         all.push("workflow_state");
     }
     all
@@ -297,30 +335,30 @@ fn fields(own: &[&'static str], workflow: bool) -> Vec<&'static str> {
 async fn list<T>(
     state: &AppState,
     session: &Session,
-    kind: Kind,
+    shape: Shape<T>,
     own: &[&'static str],
     query: &DocumentQuery,
-    convert: fn(&Context, &Value) -> T,
 ) -> ErpResult<Items<T>> {
-    let workflow = workflows(session)
+    let Shape { kind, convert } = shape;
+    let covered = workflows(session)
         .await?
         .iter()
         .any(|d| d == kind.doctype());
+    let workflow = if covered {
+        Workflow::Covered
+    } else {
+        Workflow::Absent
+    };
     let filters = document_filters(kind, query, workflow, &today())?;
     let paging = query.paging();
     let columns = fields(own, workflow);
-    let found = api::rows(session, kind, &columns, filters, "creation desc", &paging).await?;
-    api::page(state, session, kind, found, &paging, convert).await
+    let found = api::rows(session, (kind, &columns), filters, "creation desc", &paging).await?;
+    api::page(state, session, (kind, convert), found, &paging).await
 }
 
 /// Reads one document of `kind` as the caller.
-async fn read<T>(
-    state: &AppState,
-    actor: &Actor,
-    kind: Kind,
-    id: String,
-    convert: fn(&Context, &Value) -> T,
-) -> ErpResult<T> {
+async fn read<T>(state: &AppState, actor: &Actor, shape: Shape<T>, id: String) -> ErpResult<T> {
+    let Shape { kind, convert } = shape;
     api::require(actor, READ)?;
     with_session(state, actor, |session| {
         let (state, id) = (state.clone(), id.clone());
@@ -333,13 +371,8 @@ async fn read<T>(
 }
 
 /// Inserts a new draft.
-async fn create<T>(
-    state: &AppState,
-    actor: &Actor,
-    kind: Kind,
-    doc: Value,
-    convert: fn(&Context, &Value) -> T,
-) -> ErpResult<T> {
+async fn create<T>(state: &AppState, actor: &Actor, shape: Shape<T>, doc: Value) -> ErpResult<T> {
+    let Shape { kind, convert } = shape;
     with_session(state, actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
@@ -354,11 +387,11 @@ async fn create<T>(
 async fn update<T>(
     state: &AppState,
     actor: &Actor,
-    kind: Kind,
+    shape: Shape<T>,
     id: String,
     doc: Value,
-    convert: fn(&Context, &Value) -> T,
 ) -> ErpResult<T> {
+    let Shape { kind, convert } = shape;
     with_session(state, actor, |session| {
         let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
         async move {
@@ -375,17 +408,17 @@ async fn update<T>(
 async fn post_or_cancel<T>(
     state: &AppState,
     actor: &Actor,
-    kind: Kind,
+    shape: Shape<T>,
     id: String,
-    submit: bool,
-    convert: fn(&Context, &Value) -> T,
+    posting: Posting,
 ) -> ErpResult<T> {
+    let Shape { kind, convert } = shape;
     api::require(actor, WRITE)?;
     with_session(state, actor, |session| {
         let (state, id) = (state.clone(), id.clone());
         async move {
             let current = session.frappe.get(kind.doctype(), &id).await?;
-            let done = if submit {
+            let done = if posting == Posting::Submit {
                 api::draft(kind, &current)?;
                 session.frappe.submit(kind.doctype(), &id).await?
             } else {
@@ -437,17 +470,7 @@ async fn pos_list(
     api::require(&actor, READ)?;
     with_session(&state, &actor, |session| {
         let (state, query) = (state.clone(), query.clone());
-        async move {
-            list(
-                &state,
-                &session,
-                Kind::PurchaseOrder,
-                &PO_FIELDS,
-                &query,
-                docs::purchase_order,
-            )
-            .await
-        }
+        async move { list(&state, &session, PO, &PO_FIELDS, &query).await }
     })
     .await
     .map(Json)
@@ -462,15 +485,7 @@ async fn pos_get(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<PurchaseOrder>> {
-    read(
-        &state,
-        &actor,
-        Kind::PurchaseOrder,
-        id,
-        docs::purchase_order,
-    )
-    .await
-    .map(Json)
+    read(&state, &actor, PO, id).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/purchase-orders", operation_id = "erp.pos_create", tag = "erp",
@@ -483,16 +498,8 @@ async fn pos_create(
     Json(body): Json<PurchaseOrderWrite>,
 ) -> ErpResult<Json<PurchaseOrder>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::purchase_order(&body, true, &today())?;
-    create(
-        &state,
-        &actor,
-        Kind::PurchaseOrder,
-        doc,
-        docs::purchase_order,
-    )
-    .await
-    .map(Json)
+    let doc = writes::purchase_order(&body, Mode::Create, &today())?;
+    create(&state, &actor, PO, doc).await.map(Json)
 }
 
 #[utoipa::path(patch, path = "/api/v1/erp/purchase-orders/{id}", operation_id = "erp.pos_update", tag = "erp",
@@ -507,17 +514,8 @@ async fn pos_update(
     Json(body): Json<PurchaseOrderWrite>,
 ) -> ErpResult<Json<PurchaseOrder>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::purchase_order(&body, false, &today())?;
-    update(
-        &state,
-        &actor,
-        Kind::PurchaseOrder,
-        id,
-        doc,
-        docs::purchase_order,
-    )
-    .await
-    .map(Json)
+    let doc = writes::purchase_order(&body, Mode::Update, &today())?;
+    update(&state, &actor, PO, id, doc).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/purchase-orders/{id}/submit", operation_id = "erp.pos_submit", tag = "erp",
@@ -530,16 +528,9 @@ async fn pos_submit(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<PurchaseOrder>> {
-    post_or_cancel(
-        &state,
-        &actor,
-        Kind::PurchaseOrder,
-        id,
-        true,
-        docs::purchase_order,
-    )
-    .await
-    .map(Json)
+    post_or_cancel(&state, &actor, PO, id, Posting::Submit)
+        .await
+        .map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/purchase-orders/{id}/cancel", operation_id = "erp.pos_cancel", tag = "erp",
@@ -552,16 +543,9 @@ async fn pos_cancel(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<PurchaseOrder>> {
-    post_or_cancel(
-        &state,
-        &actor,
-        Kind::PurchaseOrder,
-        id,
-        false,
-        docs::purchase_order,
-    )
-    .await
-    .map(Json)
+    post_or_cancel(&state, &actor, PO, id, Posting::Cancel)
+        .await
+        .map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/purchase-orders/{id}/receipts", operation_id = "erp.pos_receive", tag = "erp",
@@ -608,17 +592,7 @@ async fn bills_list(
     api::require(&actor, READ)?;
     with_session(&state, &actor, |session| {
         let (state, query) = (state.clone(), query.clone());
-        async move {
-            list(
-                &state,
-                &session,
-                Kind::Bill,
-                &BILL_FIELDS,
-                &query,
-                docs::bill,
-            )
-            .await
-        }
+        async move { list(&state, &session, BILL, &BILL_FIELDS, &query).await }
     })
     .await
     .map(Json)
@@ -633,9 +607,7 @@ async fn bills_get(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Bill>> {
-    read(&state, &actor, Kind::Bill, id, docs::bill)
-        .await
-        .map(Json)
+    read(&state, &actor, BILL, id).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/bills", operation_id = "erp.bills_create", tag = "erp",
@@ -648,11 +620,9 @@ async fn bills_create(
     Json(body): Json<BillWrite>,
 ) -> ErpResult<Json<Bill>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::bill(&body, true)?;
+    let doc = writes::bill(&body, Mode::Create)?;
     let Some(po) = body.from_po.clone() else {
-        return create(&state, &actor, Kind::Bill, doc, docs::bill)
-            .await
-            .map(Json);
+        return create(&state, &actor, BILL, doc).await.map(Json);
     };
     with_session(&state, &actor, |session| {
         let (state, po, doc) = (state.clone(), po.clone(), doc.clone());
@@ -700,10 +670,8 @@ async fn bills_update(
     Json(body): Json<BillWrite>,
 ) -> ErpResult<Json<Bill>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::bill(&body, false)?;
-    update(&state, &actor, Kind::Bill, id, doc, docs::bill)
-        .await
-        .map(Json)
+    let doc = writes::bill(&body, Mode::Update)?;
+    update(&state, &actor, BILL, id, doc).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/bills/{id}/submit", operation_id = "erp.bills_submit", tag = "erp",
@@ -716,7 +684,7 @@ async fn bills_submit(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Bill>> {
-    post_or_cancel(&state, &actor, Kind::Bill, id, true, docs::bill)
+    post_or_cancel(&state, &actor, BILL, id, Posting::Submit)
         .await
         .map(Json)
 }
@@ -731,7 +699,7 @@ async fn bills_cancel(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Bill>> {
-    post_or_cancel(&state, &actor, Kind::Bill, id, false, docs::bill)
+    post_or_cancel(&state, &actor, BILL, id, Posting::Cancel)
         .await
         .map(Json)
 }
@@ -763,17 +731,7 @@ async fn invoices_list(
     api::require(&actor, READ)?;
     with_session(&state, &actor, |session| {
         let (state, query) = (state.clone(), query.clone());
-        async move {
-            list(
-                &state,
-                &session,
-                Kind::Invoice,
-                &INVOICE_FIELDS,
-                &query,
-                docs::invoice,
-            )
-            .await
-        }
+        async move { list(&state, &session, INVOICE, &INVOICE_FIELDS, &query).await }
     })
     .await
     .map(Json)
@@ -788,9 +746,7 @@ async fn invoices_get(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Invoice>> {
-    read(&state, &actor, Kind::Invoice, id, docs::invoice)
-        .await
-        .map(Json)
+    read(&state, &actor, INVOICE, id).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/invoices", operation_id = "erp.invoices_create", tag = "erp",
@@ -803,10 +759,8 @@ async fn invoices_create(
     Json(body): Json<InvoiceWrite>,
 ) -> ErpResult<Json<Invoice>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::invoice(&body, true)?;
-    create(&state, &actor, Kind::Invoice, doc, docs::invoice)
-        .await
-        .map(Json)
+    let doc = writes::invoice(&body, Mode::Create)?;
+    create(&state, &actor, INVOICE, doc).await.map(Json)
 }
 
 #[utoipa::path(patch, path = "/api/v1/erp/invoices/{id}", operation_id = "erp.invoices_update", tag = "erp",
@@ -821,10 +775,8 @@ async fn invoices_update(
     Json(body): Json<InvoiceWrite>,
 ) -> ErpResult<Json<Invoice>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::invoice(&body, false)?;
-    update(&state, &actor, Kind::Invoice, id, doc, docs::invoice)
-        .await
-        .map(Json)
+    let doc = writes::invoice(&body, Mode::Update)?;
+    update(&state, &actor, INVOICE, id, doc).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/invoices/{id}/submit", operation_id = "erp.invoices_submit", tag = "erp",
@@ -837,7 +789,7 @@ async fn invoices_submit(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Invoice>> {
-    post_or_cancel(&state, &actor, Kind::Invoice, id, true, docs::invoice)
+    post_or_cancel(&state, &actor, INVOICE, id, Posting::Submit)
         .await
         .map(Json)
 }
@@ -852,7 +804,7 @@ async fn invoices_cancel(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Invoice>> {
-    post_or_cancel(&state, &actor, Kind::Invoice, id, false, docs::invoice)
+    post_or_cancel(&state, &actor, INVOICE, id, Posting::Cancel)
         .await
         .map(Json)
 }
@@ -930,11 +882,10 @@ async fn payments_list(
     with_session(&state, &actor, |session| {
         let (state, filters, paging) = (state.clone(), filters.clone(), paging.clone());
         async move {
-            let columns = fields(&PAYMENT_FIELDS, false);
+            let columns = fields(&PAYMENT_FIELDS, Workflow::Absent);
             let found = api::rows(
                 &session,
-                Kind::Payment,
-                &columns,
+                (Kind::Payment, &columns),
                 filters,
                 "creation desc",
                 &paging,
@@ -943,10 +894,9 @@ async fn payments_list(
             api::page(
                 &state,
                 &session,
-                Kind::Payment,
+                (Kind::Payment, docs::payment),
                 found,
                 &paging,
-                docs::payment,
             )
             .await
         }
@@ -964,9 +914,7 @@ async fn payments_get(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Payment>> {
-    read(&state, &actor, Kind::Payment, id, docs::payment)
-        .await
-        .map(Json)
+    read(&state, &actor, PAYMENT, id).await.map(Json)
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/payments/{id}/cancel", operation_id = "erp.payments_cancel", tag = "erp",
@@ -979,7 +927,7 @@ async fn payments_cancel(
     actor: Actor,
     Path(id): Path<String>,
 ) -> ErpResult<Json<Payment>> {
-    post_or_cancel(&state, &actor, Kind::Payment, id, false, docs::payment)
+    post_or_cancel(&state, &actor, PAYMENT, id, Posting::Cancel)
         .await
         .map(Json)
 }
@@ -988,7 +936,7 @@ async fn payments_cancel(
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{DocumentQuery, PaymentQuery, document_filters, fields, payment_filters};
+    use super::{DocumentQuery, PaymentQuery, Workflow, document_filters, fields, payment_filters};
     use crate::docs::Kind;
     use crate::model::ErpError;
 
@@ -999,7 +947,7 @@ mod tests {
         }
     }
 
-    fn filters(kind: Kind, status: &str, workflow: bool) -> Vec<Value> {
+    fn filters(kind: Kind, status: &str, workflow: Workflow) -> Vec<Value> {
         document_filters(kind, &query(status), workflow, "2026-12-16")
             .unwrap()
             .filters
@@ -1016,35 +964,40 @@ mod tests {
     #[test]
     fn purchase_order_statuses_follow_the_books() {
         assert_eq!(
-            filters(Kind::PurchaseOrder, "draft", false),
+            filters(Kind::PurchaseOrder, "draft", Workflow::Absent),
             [json!(["docstatus", "=", 0])]
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "awaiting_approval", false),
+            filters(Kind::PurchaseOrder, "awaiting_approval", Workflow::Absent),
             [json!(["docstatus", "=", 0])]
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "awaiting_approval", true)[1],
+            filters(Kind::PurchaseOrder, "awaiting_approval", Workflow::Covered)[1],
             json!(["workflow_state", "not in", ["", "Draft", "Rejected"]])
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "to_receive", false)[1],
+            filters(Kind::PurchaseOrder, "to_receive", Workflow::Absent)[1],
             json!(["status", "in", ["To Receive and Bill", "To Receive"]])
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "to_bill", false)[1],
+            filters(Kind::PurchaseOrder, "to_bill", Workflow::Absent)[1],
             json!(["status", "in", ["To Receive and Bill", "To Bill"]])
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "completed", false)[1],
+            filters(Kind::PurchaseOrder, "completed", Workflow::Absent)[1],
             json!(["status", "in", ["Completed", "Closed"]])
         );
         assert_eq!(
-            filters(Kind::PurchaseOrder, "cancelled", false),
+            filters(Kind::PurchaseOrder, "cancelled", Workflow::Absent),
             [json!(["docstatus", "=", 2])]
         );
         let message = refused(
-            document_filters(Kind::PurchaseOrder, &query("unpaid"), false, "2026-12-16"),
+            document_filters(
+                Kind::PurchaseOrder,
+                &query("unpaid"),
+                Workflow::Absent,
+                "2026-12-16",
+            ),
             "status",
         );
         assert!(message.contains("to_receive"), "{message}");
@@ -1052,7 +1005,7 @@ mod tests {
 
     #[test]
     fn bill_and_invoice_statuses_follow_what_is_owed() {
-        let unpaid = filters(Kind::Bill, "unpaid", false);
+        let unpaid = filters(Kind::Bill, "unpaid", Workflow::Absent);
         assert_eq!(
             unpaid,
             [
@@ -1060,20 +1013,20 @@ mod tests {
                 json!(["outstanding_amount", ">", 0])
             ]
         );
-        let overdue = filters(Kind::Invoice, "overdue", false);
+        let overdue = filters(Kind::Invoice, "overdue", Workflow::Absent);
         assert_eq!(overdue[2], json!(["due_date", "<", "2026-12-16"]));
-        let paid = filters(Kind::Bill, "paid", false);
+        let paid = filters(Kind::Bill, "paid", Workflow::Absent);
         assert_eq!(paid[1], json!(["outstanding_amount", "=", 0]));
         assert_eq!(paid[2], json!(["is_return", "=", 0]));
         assert_eq!(
-            filters(Kind::Bill, "awaiting_approval", false),
+            filters(Kind::Bill, "awaiting_approval", Workflow::Absent),
             [json!(["docstatus", "=", 0])]
         );
         let message = refused(
             document_filters(
                 Kind::Invoice,
                 &query("awaiting_approval"),
-                false,
+                Workflow::Absent,
                 "2026-12-16",
             ),
             "status",
@@ -1083,7 +1036,12 @@ mod tests {
             "{message}"
         );
         let message = refused(
-            document_filters(Kind::Bill, &query("to_bill"), false, "2026-12-16"),
+            document_filters(
+                Kind::Bill,
+                &query("to_bill"),
+                Workflow::Absent,
+                "2026-12-16",
+            ),
             "status",
         );
         assert!(message.contains("awaiting_approval"), "{message}");
@@ -1098,7 +1056,7 @@ mod tests {
             q: Some("PINV".to_owned()),
             ..DocumentQuery::default()
         };
-        let found = document_filters(Kind::Bill, &bills, false, "2026-12-16").unwrap();
+        let found = document_filters(Kind::Bill, &bills, Workflow::Absent, "2026-12-16").unwrap();
         assert_eq!(
             found.filters,
             [
@@ -1110,20 +1068,22 @@ mod tests {
             found.or_filters[1],
             json!(["supplier_name", "like", "%PINV%"])
         );
-        let found = document_filters(Kind::Invoice, &bills, false, "2026-12-16").unwrap();
+        let found =
+            document_filters(Kind::Invoice, &bills, Workflow::Absent, "2026-12-16").unwrap();
         assert_eq!(found.filters[0], json!(["customer", "=", "ignored"]));
-        let found = document_filters(Kind::PurchaseOrder, &bills, false, "2026-12-16").unwrap();
+        let found =
+            document_filters(Kind::PurchaseOrder, &bills, Workflow::Absent, "2026-12-16").unwrap();
         assert_eq!(found.filters, [json!(["supplier", "=", "Calder"])]);
         let bad = DocumentQuery {
             due_before: Some("31/12/2026".to_owned()),
             ..DocumentQuery::default()
         };
         refused(
-            document_filters(Kind::Bill, &bad, false, "2026-12-16"),
+            document_filters(Kind::Bill, &bad, Workflow::Absent, "2026-12-16"),
             "due_before",
         );
         assert_eq!(
-            document_filters(Kind::Bill, &query(" "), false, "2026-12-16")
+            document_filters(Kind::Bill, &query(" "), Workflow::Absent, "2026-12-16")
                 .unwrap()
                 .filters,
             Vec::<Value>::new()
@@ -1160,8 +1120,8 @@ mod tests {
 
     #[test]
     fn workflow_state_is_read_only_where_a_workflow_adds_it() {
-        assert!(!fields(&["supplier"], false).contains(&"workflow_state"));
-        let with = fields(&["supplier"], true);
+        assert!(!fields(&["supplier"], Workflow::Absent).contains(&"workflow_state"));
+        let with = fields(&["supplier"], Workflow::Covered);
         assert_eq!(with.first(), Some(&"name"));
         assert_eq!(with.last(), Some(&"workflow_state"));
         assert!(with.contains(&"supplier"));
