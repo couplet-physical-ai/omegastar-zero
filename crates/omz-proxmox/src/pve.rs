@@ -7,8 +7,8 @@ use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use flate2::read::GzDecoder;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use flate2::read::GzDecoder;
 use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -264,9 +264,7 @@ fn rejected_certificate(error: &(dyn StdError + 'static)) -> bool {
         if let Some(tls) = cause.downcast_ref::<rustls::Error>() {
             return matches!(tls, rustls::Error::InvalidCertificate(_));
         }
-        let wrapped = cause
-            .downcast_ref::<io::Error>()
-            .and_then(io::Error::get_ref);
+        let wrapped = cause.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
         current = match wrapped {
             Some(inner) => Some(inner),
             None => cause.source(),

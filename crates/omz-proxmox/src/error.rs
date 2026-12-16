@@ -17,8 +17,7 @@ const HINT_PVE: &str =
     "Read the message from Proxmox; the task log or journal on the host may say more.";
 const HINT_CODE: &str =
     "Make a new code with `omzero proxmox enroll-code` and run the command it prints.";
-const HINT_ADDRESS: &str =
-    "Give the server's address as the Proxmox nodes see it, such as `10.0.0.5` or `omz.lan:7443`.";
+const HINT_ADDRESS: &str = "Give the server's address as the Proxmox nodes see it, such as `10.0.0.5` or `omz.lan:7443`.";
 const HINT_UNKNOWN: &str = "Take the id from `omzero proxmox overview`, `guest-list` or `storage-list`; a node id is `<cluster>/<node>`.";
 const HINT_INTERNAL: &str = "Retry. If it keeps failing, check the server log.";
 

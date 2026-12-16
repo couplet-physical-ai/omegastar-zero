@@ -44,8 +44,14 @@ command -v pveum >/dev/null 2>&1 || fail "pveum not found: run this on a Proxmox
 [ -e /etc/pve/local ] || fail "/etc/pve is not mounted; start pve-cluster first"
 node=$(basename "$(readlink -f /etc/pve/local)")
 
-if [ -n "$remove" ]; then
+drop_token() {
+	pveum acl delete / --tokens "$USER_ID!$TOKEN" --roles "$ROLE" >/dev/null 2>&1 || true
 	pveum user token remove "$USER_ID" "$TOKEN" >/dev/null 2>&1 || true
+}
+
+if [ -n "$remove" ]; then
+	drop_token
+	pveum acl delete / --users "$USER_ID" --roles "$ROLE" >/dev/null 2>&1 || true
 	pveum user delete "$USER_ID" >/dev/null 2>&1 || true
 	pveum role delete "$ROLE" >/dev/null 2>&1 || true
 	echo "Removed the Omegastar Zero user, token and role from $node"
@@ -69,7 +75,7 @@ pveum role add "$ROLE" --privs "$PRIVS" >/dev/null 2>&1 || pveum role modify "$R
 pveum user add "$USER_ID" --comment "Omegastar Zero monitoring, read only" >/dev/null 2>&1 ||
 	pveum user modify "$USER_ID" --enable 1
 pveum acl modify / --users "$USER_ID" --roles "$ROLE"
-pveum user token remove "$USER_ID" "$TOKEN" >/dev/null 2>&1 || true
+drop_token
 made=$(pveum user token add "$USER_ID" "$TOKEN" --privsep 1 --comment "Omegastar Zero" --output-format json)
 secret=$(printf '%s' "$made" | sed -n 's/.*"value" *: *"\([^"]*\)".*/\1/p')
 [ -n "$secret" ] || fail "pveum made no token secret"
