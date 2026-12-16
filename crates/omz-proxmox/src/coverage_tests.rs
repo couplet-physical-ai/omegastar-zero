@@ -41,6 +41,9 @@ const TABLE: &[(&str, &str, &str)] = &[
 /// The `POST`s that only read, flagged `x-omz-read-only`.
 const READ_ONLY_POSTS: &[&str] = &["proxmox.host_test"];
 
+/// Streams that never end, which a one-shot command cannot show.
+const STREAMS: &[&str] = &["proxmox.events"];
+
 const METHODS: [&str; 5] = ["get", "put", "post", "delete", "patch"];
 
 #[derive(Debug, Clone)]
@@ -322,6 +325,9 @@ fn the_cli_examples_cover_every_operation() {
             named.insert(id.to_owned());
         }
     }
-    let missing: Vec<&String> = ids.iter().filter(|id| !named.contains(*id)).collect();
+    let missing: Vec<&String> = ids
+        .iter()
+        .filter(|id| !named.contains(*id) && !STREAMS.contains(&id.as_str()))
+        .collect();
     assert!(missing.is_empty(), "no CLI example for {missing:?}");
 }
