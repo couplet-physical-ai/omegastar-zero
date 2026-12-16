@@ -27,6 +27,14 @@ Fixes found upgrading a v0.1.1 server to v0.2.0.
 - Every operation is an MCP tool and an `omzero proxmox` command. See [Proxmox](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/modules/proxmox.md).
 - `omzero` prints one-line text fields of a single answer in full, so links and commands are not cut.
 
+### Sidebar
+
+- Pressing More opens the rest of the sidebar in place, below the pinned pages, instead of a menu. Pressing it again closes it, and each person's choice is kept on the device. On a phone the tab bar shows the first four pinned pages, and More opens the full list above it.
+- Admins set the default sidebar under **Settings → Default sidebar**. They choose which modules are pinned and which wait under More, and in what order, by dragging or from the keyboard. A preview shows the result as they go. Until an admin saves one, Tasks, Chat and Docs stay pinned.
+- Everyone can arrange their own under **Settings → Sidebar**. A personal layout always beats the default, and a module it does not name goes where the default puts it. **Reset to default** drops it.
+- New `ui` module with the operations `ui.sidebar_get`, `ui.sidebar_default_get`, `ui.sidebar_default_put`, `ui.sidebar_personal_get`, `ui.sidebar_personal_put` and `ui.sidebar_personal_delete`, as `omzero ui sidebar …` commands and `ui_sidebar_*` MCP tools. Layouts are stored in `omz.ui_sidebars` (migration 16000). See [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md).
+- The sidebar shows only the pages a person may open, whatever a layout lists.
+
 ## v0.2.0
 
 To upgrade a v0.1.1 server, follow [Upgrade to v0.2.0](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md). The database user now needs `CREATEROLE` and `CREATEDB`. The pods must reach the database. Meetings need UDP port 10000, plus TCP port 3478 when TURN is on.

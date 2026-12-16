@@ -41,7 +41,7 @@ Database tests read `OMZ_TEST_DATABASE_URL`, a connection string for a native Po
 
 ## Contracts
 
-The wire formats live in [contract/](contract): the [pairing code](contract/pairing.md), the [profile file](contract/profile.md), the [setup and health API](contract/setup-api.md), the [error shape](contract/errors.md) and [mentions](contract/mentions.md). Change a contract in the same pull request as the code that implements it.
+The wire formats live in [contract/](contract): the [pairing code](contract/pairing.md), the [profile file](contract/profile.md), the [setup and health API](contract/setup-api.md), the [error shape](contract/errors.md), [mentions](contract/mentions.md) and the [sidebar layout](contract/ui.md). Change a contract in the same pull request as the code that implements it.
 
 Server code builds on `omz-core`:
 
@@ -79,6 +79,7 @@ Server code builds on `omz-core`:
 | 13000 to 13999 | `omz-erp` |
 | 14000 to 14999 | `omz-meet` |
 | 15000 to 15999 | `omz-proxmox` |
+| 16000 to 16999 | `omz-ui` |
 | 15000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
 
 ## Add a module

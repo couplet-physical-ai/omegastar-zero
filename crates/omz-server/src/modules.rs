@@ -19,5 +19,6 @@ pub fn all() -> Vec<ModuleSpec> {
         omz_mcp::spec(),
         omz_services::spec(),
         omz_proxmox::spec(),
+        omz_ui::spec(),
     ]
 }

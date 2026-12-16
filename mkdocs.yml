@@ -66,6 +66,7 @@ nav:
       - ERP: modules/erp.md
       - Proxmox: modules/proxmox.md
       - Builder: modules/builder.md
+      - Sidebar: modules/sidebar.md
   - Mobile:
       - iPhone app: mobile/ios.md
   - Agents:

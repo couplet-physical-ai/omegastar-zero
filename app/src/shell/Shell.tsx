@@ -5,13 +5,14 @@ import { type ModuleEntry, moduleForPath, modules as registry } from "../modules
 import { NotificationBell } from "../notifications/Bell";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
 import { api } from "../api/client";
-import { Avatar, Button, cx, EmptyState, Icon, IconButton, type IconName, iconNames, Kbd, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
+import { Avatar, Button, cx, EmptyState, Icon, IconButton, type IconName, iconNames, Kbd, Menu, type MenuEntry, PageHeader, SearchField, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
-import { landingPath, moduleIcon, navEntries, splitNav, visibleTo } from "./nav";
+import { landingPath, moduleIcon, navEntries, type SidebarLayout, splitNav, visibleTo } from "./nav";
 import { Palette } from "./Palette";
 import { Link, useRouter } from "./router";
 import { useSession } from "./session";
+import { moreOpen, phoneTabs, reloadSidebar, rememberMoreOpen, useSidebarLayout } from "./sidebar";
 import { applyTheme, effectiveTheme, storedTheme } from "./theme";
 import { useMedia } from "./useMedia";
 import "./shell-nav.css";
@@ -72,10 +73,10 @@ function NotFound() {
 /** How long `/` waits for the server's module list before it picks a page without it. */
 const LANDING_WAIT_MS = 2500;
 
-function Content({ entries }: { entries: ModuleEntry[] }) {
+function Content({ entries, layout }: { entries: ModuleEntry[]; layout: SidebarLayout | undefined }) {
   const { path, navigate } = useRouter();
   const { modules, isAdmin } = useSession();
-  const landing = landingPath(entries, modules);
+  const landing = landingPath(entries, modules, layout);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (modules) return undefined;
@@ -166,55 +167,104 @@ function moreLabel(path: string, current: ModuleEntry | undefined, spaces: reado
   return undefined;
 }
 
-/** The sidebar's overflow menu: every module after Tasks, Chat and Docs, the spaces' pages, then Settings. */
-function MoreMenu({ more, spaces, current }: { more: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
-  const { path, navigate } = useRouter();
-  const items: MenuEntry[] = [
-    ...more.map((entry): MenuEntry => ({ label: entry.name, icon: moduleIcon(entry.id), onSelect: () => navigate(entry.path) })),
-    ...spaces.flatMap((space): MenuEntry[] =>
-      space.items.length
-        ? [
-            { kind: "separator" },
-            { kind: "label", label: space.title },
-            ...space.items.map((item): MenuEntry => ({ label: item.label, icon: spaceIcon(item.icon), onSelect: () => navigate(item.path) })),
-          ]
-        : [],
-    ),
-    { kind: "separator" },
-    { label: "Settings", icon: "settings", onSelect: () => navigate("/settings") },
-  ];
-  const here = underMore(path, more, current, spaces) ? moreLabel(path, current, spaces) : undefined;
+/** A More page's link in the sidebar's More section or the phone's More list. */
+function MoreLink({ to, icon, label, current, className, onPick }: { to: string; icon: IconName; label: string; current: boolean; className: string; onPick?: () => void }) {
+  return (
+    <Link to={to} className={className} aria-current={current ? "page" : undefined} onClick={onPick}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+/** Everything under More: the modules that are not pinned, the spaces' pages, then Settings. */
+function MoreItems({ more, spaces, current, link, group, title, onPick }: { more: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined; link: string; group: string; title: string; onPick?: () => void }) {
+  const { path } = useRouter();
+  return (
+    <>
+      {more.map((entry) => (
+        <MoreLink key={entry.id} to={entry.path} icon={moduleIcon(entry.id)} label={entry.name} current={entry === current} className={link} onPick={onPick} />
+      ))}
+      {spaces.map((space) =>
+        space.items.length ? (
+          <div key={space.id} className={group} role="group" aria-labelledby={`more-space-${space.id}`}>
+            <div className={title} id={`more-space-${space.id}`}>
+              {space.title}
+            </div>
+            {space.items.map((item) => (
+              <MoreLink key={item.id} to={item.path} icon={spaceIcon(item.icon)} label={item.label} current={item.path === path} className={link} onPick={onPick} />
+            ))}
+          </div>
+        ) : null,
+      )}
+      <div className={group}>
+        <MoreLink to="/settings" icon="settings" label="Settings" current={path === "/settings" || path.startsWith("/settings/")} className={link} onPick={onPick} />
+      </div>
+    </>
+  );
+}
+
+/** The sidebar's More row: it opens and closes the rest of the nav in place, and remembers that per person. */
+function MoreSection({ more, spaces, current }: { more: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
+  const { path } = useRouter();
+  const { me } = useSession();
+  const [open, setOpen] = useState(() => moreOpen(me.id));
+  const toggle = () => {
+    rememberMoreOpen(me.id, !open);
+    setOpen(!open);
+  };
+  const here = !open && underMore(path, more, current, spaces) ? moreLabel(path, current, spaces) : undefined;
   return (
     <div className="sidebar__more">
-      <Menu
-        items={items}
-        placement="down-start"
-        renderTrigger={(props) => (
-          <button type="button" className={cx("sidebar__link", here !== undefined && "is-current")} {...props}>
-            <Icon name="menu" />
-            <span>More</span>
-            {here ? (
-              <span className="sidebar__more-here">
-                <span className="ui-visually-hidden">, now on </span>
-                {here}
-              </span>
-            ) : null}
-          </button>
-        )}
-      />
+      <button type="button" className={cx("sidebar__link", here !== undefined && "is-current")} aria-expanded={open} aria-controls="sidebar-more" onClick={toggle}>
+        <Icon name="menu" />
+        <span>More</span>
+        {here ? (
+          <span className="sidebar__more-here">
+            <span className="ui-visually-hidden">, now on </span>
+            {here}
+          </span>
+        ) : null}
+        <span className="sidebar__more-chevron">
+          <Icon name="chevronRight" size={14} />
+        </span>
+      </button>
+      <div id="sidebar-more" className="sidebar__more-list" role="group" aria-label="More" hidden={!open}>
+        <MoreItems more={more} spaces={spaces} current={current} link="sidebar__link" group="sidebar__more-group" title="sidebar__more-title" />
+      </div>
     </div>
   );
 }
 
-/** A phone's bottom tab bar: Tasks, Chat and Docs, and a "More" sheet with the rest, the spaces and Settings. */
-function PhoneTabs({ entries, spaces, current }: { entries: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
+/**
+ * A phone's bottom tab bar: the first pinned pages and More. More opens the full list in place above the bar,
+ * the same list as the sidebar's; it closes when a page is picked, with Escape, or with More again.
+ */
+function PhoneTabs({ primary, more: rest, spaces, current }: { primary: ModuleEntry[]; more: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
   const { path } = useRouter();
-  const [open, setOpen] = useState(false);
-  const { primary: bar, more } = splitNav(entries);
+  // The list is open on the page it was opened on; going to another page closes it.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === path;
+  const setOpen = (value: boolean) => setOpenOn(value ? path : null);
+  const { bar, more } = phoneTabs(primary, rest);
   const inMore = underMore(path, more, current, spaces);
   const close = () => setOpen(false);
   return (
     <>
+      <div
+        id="tabbar-more"
+        className="tabbar-more"
+        hidden={!open}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          close();
+          document.getElementById("tabbar-more-button")?.focus();
+        }}
+      >
+        <nav className="tabbar-sheet" aria-label="More">
+          <MoreItems more={more} spaces={spaces} current={current} link="tabbar-sheet__link" group="tabbar-sheet__group" title="tabbar-sheet__title" onPick={close} />
+        </nav>
+      </div>
       <nav className="tabbar" aria-label="Modules">
         {bar.map((entry) => (
           <Link key={entry.id} to={entry.path} className="tabbar__link" aria-current={entry === current ? "page" : undefined}>
@@ -222,38 +272,19 @@ function PhoneTabs({ entries, spaces, current }: { entries: ModuleEntry[]; space
             <span>{entry.name}</span>
           </Link>
         ))}
-        <button type="button" className="tabbar__link" aria-current={inMore ? "page" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-          <Icon name="menu" />
+        <button
+          type="button"
+          id="tabbar-more-button"
+          className="tabbar__link"
+          aria-current={inMore && !open ? "page" : undefined}
+          aria-expanded={open}
+          aria-controls="tabbar-more"
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name={open ? "chevronDown" : "menu"} />
           <span>More</span>
         </button>
       </nav>
-      <Sheet open={open} onClose={close} title="More">
-        <nav className="tabbar-sheet" aria-label="More">
-          {more.map((entry) => (
-            <Link key={entry.id} to={entry.path} className="tabbar-sheet__link" aria-current={entry === current ? "page" : undefined} onClick={close}>
-              <Icon name={moduleIcon(entry.id)} />
-              <span>{entry.name}</span>
-            </Link>
-          ))}
-          {spaces.map((space) => (
-            <div key={space.id} className="tabbar-sheet__group">
-              <div className="tabbar-sheet__title">{space.title}</div>
-              {space.items.map((item) => (
-                <Link key={item.id} to={item.path} className="tabbar-sheet__link" aria-current={item.path === path ? "page" : undefined} onClick={close}>
-                  <Icon name={spaceIcon(item.icon)} />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </div>
-          ))}
-          <div className="tabbar-sheet__group">
-            <Link to="/settings" className="tabbar-sheet__link" aria-current={path.startsWith("/settings") ? "page" : undefined} onClick={close}>
-              <Icon name="settings" />
-              <span>Settings</span>
-            </Link>
-          </div>
-        </nav>
-      </Sheet>
     </>
   );
 }
@@ -287,6 +318,7 @@ function useCommands(entries: ModuleEntry[], spaces: PlatformSpace[], toggleThem
     ];
     const actions: Command[] = [
       { id: "profile", title: "Your profile", group: "Actions", icon: "user", keywords: "me account", run: () => navigate(`/people/${me.id}`) },
+      { id: "sidebar", title: "Arrange the sidebar", group: "Actions", icon: "menu", keywords: "settings pin more order nav", run: () => navigate("/settings/sidebar") },
       { id: "keys", title: "API keys", group: "Actions", icon: "key", keywords: "token settings cli agent", run: () => navigate("/settings/keys") },
       ...(isAdmin
         ? ([
@@ -308,6 +340,10 @@ function isPaletteKey(event: KeyboardEvent): boolean {
 export function Shell() {
   const { modules, isAdmin } = useSession();
   const { path } = useRouter();
+  const layout = useSidebarLayout();
+  useEffect(() => {
+    void reloadSidebar();
+  }, []);
   const entries = useMemo(() => navEntries(registry, modules, isAdmin ? "admin" : "member"), [modules, isAdmin]);
   const [palette, setPalette] = useState<{ open: boolean; query: string }>({ open: false, query: "" });
   const [, setThemeRound] = useState(0);
@@ -329,7 +365,7 @@ export function Shell() {
   const current = moduleForPath(path, entries);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const phone = useMedia("(max-width: 640px)");
-  const { primary, more } = splitNav(entries);
+  const { primary, more } = splitNav(entries, layout ?? undefined);
   const openPalette = () => setPalette({ open: true, query: "" });
   const dark = effectiveTheme(storedTheme()) === "dark";
   return (
@@ -357,7 +393,7 @@ export function Shell() {
             <Kbd>K</Kbd>
           </span>
         </button>
-        <nav className="sidebar__nav sidebar__nav--short" aria-label="Modules">
+        <nav className="sidebar__nav" aria-label="Modules">
           <div className="sidebar__group">
             {primary.map((entry) => (
               <Link key={entry.id} to={entry.path} className="sidebar__link" aria-current={entry === current ? "page" : undefined}>
@@ -365,7 +401,7 @@ export function Shell() {
                 <span>{entry.name}</span>
               </Link>
             ))}
-            <MoreMenu more={more} spaces={spaces} current={current} />
+            <MoreSection more={more} spaces={spaces} current={current} />
           </div>
         </nav>
         <div className="sidebar__foot sidebar__foot--end">
@@ -391,10 +427,10 @@ export function Shell() {
         ) : null}
         <main className="content" id="main" data-path={path}>
           <PullToRefresh />
-          <Content entries={entries} />
+          <Content entries={entries} layout={layout ?? undefined} />
         </main>
       </div>
-      <PhoneTabs entries={entries} spaces={spaces} current={current} />
+      <PhoneTabs primary={primary} more={more} spaces={spaces} current={current} />
       <Palette
         open={palette.open}
         initialQuery={palette.query}

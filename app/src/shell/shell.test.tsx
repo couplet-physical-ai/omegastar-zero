@@ -10,6 +10,7 @@ import { ToastProvider } from "../ui";
 import { RouterProvider } from "./router";
 import { SessionProvider } from "./session";
 import { Shell } from "./Shell";
+import { setSidebarLayout } from "./sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +21,8 @@ const ME = { id: "p-ada", email: "ada@example.org", name: "Ada Lovelace", roles:
 const answer = (status: number, body: unknown) => ({ status, contentType: "application/json", body: encoder.encode(JSON.stringify(body)) });
 
 let root: Root | null = null;
+/** What `GET /api/v1/ui/sidebar` answers; null answers 404, as with the module off. */
+let layout: unknown = null;
 
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
@@ -29,6 +32,7 @@ async function mount(path: string): Promise<HTMLElement> {
     request: async (_method, url) => {
       if (url.startsWith("/api/modules")) return answer(200, { items: MODULES });
       if (url === "/api/me") return answer(200, { roles: ME.roles });
+      if (url === "/api/v1/ui/sidebar" && layout) return answer(200, layout);
       return answer(404, { error: { code: "not_found", message: "Not here" } });
     },
     stream: () => () => undefined,
@@ -57,7 +61,12 @@ afterEach(() => {
   root = null;
   document.body.replaceChildren();
   useTransport(webTransport);
+  setSidebarLayout(null);
+  layout = null;
+  localStorage.clear();
 });
+
+const texts = (host: HTMLElement, selector: string) => [...host.querySelectorAll(selector)].map((node) => node.textContent);
 
 /**
  * axe on the sidebar and top bar.
@@ -93,5 +102,36 @@ describe("the shell's sidebar and account button", () => {
     const host = await mount("/nowhere");
     expect(named(host, ".sidebar__more .sidebar__link")?.textContent).toBe("More");
     expect(await violations()).toEqual([]);
+  });
+
+  it("opens More in place, below the pinned pages, and remembers it for this person", async () => {
+    let host = await mount("/nowhere");
+    const more = () => named(host, ".sidebar__more > button");
+    expect(more()?.getAttribute("aria-expanded")).toBe("false");
+    expect(named(host, "#sidebar-more")?.hidden).toBe(true);
+    await act(async () => more()?.click());
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    expect(named(host, "#sidebar-more")?.hidden).toBe(false);
+    expect(texts(host, "#sidebar-more a")).toEqual(["ERP", "People", "Access", "Settings"]);
+    expect(await violations()).toEqual([]);
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    host = await mount("/nowhere");
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => more()?.click());
+    expect(localStorage.getItem("omz.sidebar.more.p-ada")).toBeNull();
+  });
+
+  it("lays the nav out as the server says, and the phone tab bar follows it", async () => {
+    layout = { source: "personal", pinned: ["people", "chat", "docs", "access", "tasks"], more: ["nowhere"] };
+    const host = await mount("/people");
+    expect(texts(host, ".sidebar__group > a")).toEqual(["People", "Chat", "Docs", "Access", "Tasks"]);
+    expect(texts(host, "#sidebar-more a")).toEqual(["ERP", "Settings"]);
+    expect(texts(host, ".tabbar > a")).toEqual(["People", "Chat", "Docs", "Access"]);
+    const phoneMore = named(host, "#tabbar-more-button");
+    expect(named(host, "#tabbar-more")?.hidden).toBe(true);
+    await act(async () => phoneMore?.click());
+    expect(phoneMore?.getAttribute("aria-expanded")).toBe("true");
+    expect(texts(host, "#tabbar-more a")).toEqual(["Tasks", "ERP", "Settings"]);
   });
 });

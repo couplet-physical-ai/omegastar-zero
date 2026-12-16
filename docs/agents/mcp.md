@@ -191,6 +191,27 @@ Routes are under `/api/v1/proxmox`.
 | `proxmox.enroll_script` | `proxmox_enroll_script` | `omzero proxmox enroll script` | GET `/enroll.sh` | The script the command runs on the node. |
 | `proxmox.enroll` | `proxmox_enroll` | `omzero proxmox enroll` | POST `/enroll` | What the script sends back with its code. |
 
+## Sidebar
+
+The `ui_sidebar_*` tools read and arrange the sidebar ([Sidebar](../modules/sidebar.md), [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids; a module neither list names goes under More.
+
+| Tool | Annotations | What it does |
+|------|-------------|--------------|
+| `ui_sidebar_get` | read-only | The layout that applies to the caller, and its `source`: `personal`, `default` or `built_in`. Turned-off modules are left out. |
+| `ui_sidebar_default_get` | read-only | The server default, with `saved` and `updated_at`; unsaved, Tasks, Chat and Docs pinned. |
+| `ui_sidebar_default_put` | idempotent | Sets the server default. Admins only. |
+| `ui_sidebar_personal_get` | read-only | The caller's own layout; `saved: false` while they follow the default. |
+| `ui_sidebar_personal_put` | idempotent | Sets the caller's own layout, which always beats the default. |
+| `ui_sidebar_personal_delete` | destructive, idempotent | Drops it; the caller follows the default again. |
+
+```json
+{"name": "ui_sidebar_get", "arguments": {}}
+{"name": "ui_sidebar_personal_put", "arguments": {"body": {"pinned": ["chat", "erp"], "more": ["tasks"]}}}
+{"name": "ui_sidebar_default_put", "arguments": {"body": {"pinned": ["tasks", "chat", "docs", "erp"]}}}
+```
+
+A personal layout lists the modules the person arranged. Modules it leaves out keep their place from the default, so a module added later lands where the admin put it.
+
 ## Worked example: Procurement
 
 The Procurement add-on (module id `procure`) shows how a module's operations become tools. An admin installs it from the catalog with `omzero modules install procure`; `services_catalog` lists what else the server offers. Its 199 operations then join the API description, each as one tool:
