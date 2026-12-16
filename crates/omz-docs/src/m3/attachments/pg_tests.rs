@@ -480,3 +480,29 @@ async fn the_disk_sweep_keeps_named_young_and_foreign_files() {
     drop(conn);
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_v1_attachment_link_still_serves_the_bytes_to_readers_only() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let eng = db
+        .space("ENG", &[(&person(ANA), 3), (&person(BO), 1)])
+        .await;
+    let page = db.page(&eng, "Plan", "").await;
+    let (_, made) = db
+        .call(user(ANA, &RW), form(page, "pic.png", "image/png", PNG_1X2))
+        .await;
+    let id = made["id"].as_str().unwrap();
+    let old = format!("/api/v1/docs/attachments/{id}");
+    let response = db.respond(user(BO, &RW), get(&old)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+        PNG_1X2
+    );
+    let (status, _) = db.get(user(CHEN, &RW), &old).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    db.close().await;
+}

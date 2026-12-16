@@ -103,7 +103,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         )
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + FORM_SLACK))
         .route("/api/v1/docs/attachments/{id}/content", get(content_get))
-        .route("/api/v1/docs/attachments/{id}", delete(attachment_delete))
+        .route(
+            "/api/v1/docs/attachments/{id}",
+            get(content_get).delete(attachment_delete),
+        )
         .route("/api/v1/docs/pages/{id}/files/{blob_id}", get(file_get))
         .with_state(state)
 }
@@ -160,8 +163,8 @@ async fn attachment_post(
     description = "The attachment's bytes with its stored type. View on its page is checked on every request, and an \
 attachment of a page you cannot view answers 404 like an unknown one. Raster images are served inline, everything \
 else (or download=true) as an attachment; always X-Content-Type-Options nosniff and a sandboxing \
-Content-Security-Policy. ETag is the content hash (304 on If-None-Match). Writes nothing. Errors: 403 without \
-docs:read, 404.",
+Content-Security-Policy. ETag is the content hash (304 on If-None-Match). The v0.1 path /api/v1/docs/attachments/{id} \
+answers the same way, so old image links keep working. Writes nothing. Errors: 403 without docs:read, 404.",
     params(("id" = Uuid, Path, description = "Attachment id"), ContentQuery),
     responses((status = 200, description = "The bytes", content_type = "application/octet-stream", body = Vec<u8>),
               (status = 304, description = "Not modified")))]
