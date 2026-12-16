@@ -54,7 +54,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "a626598b3638fe7a9ecca19e06906a455fb86b4f19be9ceecddc89591ec45272"
+      "omzero.io/spec": "1207734fe7c65317c24c84a6d200436c3586d93a1454f182aeb19cc7b978f84f"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -76,7 +76,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "a626598b3638fe7a9ecca19e06906a455fb86b4f19be9ceecddc89591ec45272"
+          "omzero.io/spec": "1207734fe7c65317c24c84a6d200436c3586d93a1454f182aeb19cc7b978f84f"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",

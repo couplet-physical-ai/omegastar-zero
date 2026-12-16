@@ -71,7 +71,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "d64298a0728e57b78795fab1fc371e4684e836cc122274ec0188c13ce0a2a619"
+      "omzero.io/spec": "eac3af4dc15ba682e5d7475bb9b407722e15d51b2e45461349dd065f1cc2739a"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -93,7 +93,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "d64298a0728e57b78795fab1fc371e4684e836cc122274ec0188c13ce0a2a619"
+          "omzero.io/spec": "eac3af4dc15ba682e5d7475bb9b407722e15d51b2e45461349dd065f1cc2739a"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",
@@ -291,7 +291,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "ba5a9f88a28b0c02c73f52bf4d51cc8ed9f36f39aa165b26b77ab7531b3d817f"
+      "omzero.io/spec": "eb04802185a58c19aca625ad7ea621e7726a1ff6620b42898e646cba16af5c61"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -313,7 +313,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "ba5a9f88a28b0c02c73f52bf4d51cc8ed9f36f39aa165b26b77ab7531b3d817f"
+          "omzero.io/spec": "eb04802185a58c19aca625ad7ea621e7726a1ff6620b42898e646cba16af5c61"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",
@@ -506,7 +506,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "94087872474b19f5c49256cddcdc24db1c902a8c1e1c1ab0fb1f2c584cc19bb8"
+      "omzero.io/spec": "20a5d6b2639860459ac7ce977abb797457cba0294ef941c439f73846287bd5dc"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -528,7 +528,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "94087872474b19f5c49256cddcdc24db1c902a8c1e1c1ab0fb1f2c584cc19bb8"
+          "omzero.io/spec": "20a5d6b2639860459ac7ce977abb797457cba0294ef941c439f73846287bd5dc"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",
