@@ -338,18 +338,19 @@ async fn record_join(
     new_email: Option<&str>,
 ) -> Result<()> {
     let mut tx = pool.begin().await?;
-    if let Some(email) = new_email {
-        emails::set_primary_row(&mut tx, person.id, email).await?;
-    }
-    sqlx::query("UPDATE omz.people SET joined_at = now(), updated_at = now() WHERE id = $1")
-        .bind(person.id)
-        .execute(&mut *tx)
-        .await?;
     let actor = Actor::User {
         id: person.id,
         email: new_email.unwrap_or(&person.email).to_owned(),
         roles: Vec::new(),
     };
+    if let Some(email) = new_email {
+        emails::set_primary_row(&mut tx, person.id, email).await?;
+        emails::record_primary_change(&mut tx, &actor, person.id, &person.email, email).await?;
+    }
+    sqlx::query("UPDATE omz.people SET joined_at = now(), updated_at = now() WHERE id = $1")
+        .bind(person.id)
+        .execute(&mut *tx)
+        .await?;
     audit::record(
         &mut *tx,
         &actor,

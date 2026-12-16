@@ -202,15 +202,27 @@ pub(crate) async fn make_primary(
     set_primary_row(&mut tx, id, &email).await?;
     let secondary = secondary_of(&mut tx, id).await?;
     sync_keycloak(state, id, Some(&email), &secondary).await?;
+    record_primary_change(&mut tx, actor, id, &old, &email).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The audit entry of a new primary email; services that follow people get it as `person.updated`.
+pub(crate) async fn record_primary_change(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    id: Uuid,
+    from: &str,
+    to: &str,
+) -> Result<()> {
     audit::record(
-        &mut *tx,
+        &mut *conn,
         actor,
         "people.email_primary",
         &format!("person:{id}"),
-        &json!({"from": old, "to": email}),
+        &json!({"fields": ["email"], "from": from, "to": to}),
     )
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 

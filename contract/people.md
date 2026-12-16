@@ -72,4 +72,4 @@ The person themself or anyone with `people:write` may add, remove and promote em
 
 ## Audit
 
-`people.invite_create` (`invite_id`, `expires_at`, `email_editable`, `replaced`), `people.invite_revoke`, `people.invite_accept` (`invite_id`, `email_changed`), `people.email_add` and `people.email_remove` (`email`), `people.email_primary` (`from`, `to`). No entry holds a token or a password.
+`people.invite_create` (`invite_id`, `expires_at`, `email_editable`, `replaced`), `people.invite_revoke`, `people.invite_accept` (`invite_id`, `email_changed`), `people.email_add` and `people.email_remove` (`email`), `people.email_primary` (`fields: ["email"]`, `from`, `to`; also when a person changes the email while accepting an invite). Service modules that follow people get `people.email_primary` as `person.updated`. No entry holds a token or a password.
