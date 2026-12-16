@@ -208,7 +208,7 @@ The server runs Keycloak, Vaultwarden and Zulip itself, on [K3s](../k3s.md). The
 | `omzero server runtime reconcile` | `server_runtime_reconcile` | `platform:admin` | Applies the current settings and pinned images to every service: pulls the images, replaces only the services that differ, and waits until each is healthy. Data is kept. |
 | `omzero server runtime restart <service>` | `server_runtime_restart` | `platform:admin` | Replaces one service with a fresh pod, keeping its data. |
 
-`<service>` is `keycloak`, `vaultwarden` or `zulip`. `reconcile` and `restart` answer `202` at once and run in the background; `show` reports them under `rollout` as `running`, then `done` or `failed` with the reason. A second rollout while one runs gets `409 rollout_running`. The server also reconciles every service when it starts, so an upgrade to a release with new images rolls them out by itself.
+`<service>` is `keycloak`, `vaultwarden` or `zulip`. `reconcile` and `restart` answer `202` at once and run in the background; `show` reports them under `rollout` as `running`, then `done` or `failed` with the reason. A rollout asked for while another runs waits for it and then runs, in the order asked; `show` lists the waiting ones under `rollout.queued`. The server also reconciles every service when it starts, so an upgrade to a release with new images rolls them out by itself.
 
 ```sh
 omzero server runtime show

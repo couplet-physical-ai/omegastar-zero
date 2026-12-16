@@ -96,16 +96,16 @@ journalctl -u omegastar-zero -f
 
 The installer does not wait for the services: the server was set up before, so it ends once the daemon runs the new version. The first start downloads the service images and takes a while; the commands above follow it.
 
-When `sudo omzero status` says `mode: ready` and `sudo omzero server runtime show` reports every service ready, put the saved files into the new volume claims and restart the two services. A restart returns while it is still rolling out, and a second one answers `409 rollout_running` until the first is done, so wait in between:
+Wait until `sudo omzero status` says `mode: ready` and `sudo omzero server runtime show` reports every service ready. Then put the saved files into the new volume claims and restart the two services. A restart runs in the background; the second waits for the first and then runs:
 
 ```sh
 sudo k3s kubectl -n omz exec -i deployment/omz-vaultwarden -c vaultwarden -- tar -xzf - -C /data < omz-v0.1.1-vault.tgz
 sudo k3s kubectl -n omz exec -i deployment/omz-chat -c zulip -- tar -xzf - -C /data < omz-v0.1.1-chat.tgz
 sudo omzero server runtime restart vaultwarden
-until sudo omzero --json server runtime show | grep -q '"status": "done"'; do sleep 5; done
 sudo omzero server runtime restart zulip
-until sudo omzero --json server runtime show | grep -q '"status": "done"'; do sleep 5; done
 ```
+
+`sudo omzero server runtime show` reports the rollout as `done` once both have run.
 
 The images are the ones v0.1.1 pinned, so the files fit as they are. Until this step, attachments and uploaded files do not open, and people signed in to Vaultwarden are asked to sign in again.
 
