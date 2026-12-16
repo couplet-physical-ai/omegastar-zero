@@ -13,7 +13,7 @@ pub const MAX_HOST: usize = 253;
 /// The longest label of a host name.
 pub const MAX_LABEL: usize = 63;
 
-// ---- IP addresses -------------------------------------------------------------------------------------
+// IP addresses
 
 /// Blocked IPv4 networks as `(network, mask)`.
 const V4_BLOCKED: [(u32, u32); 15] = [
@@ -59,7 +59,7 @@ pub fn is_public_v6(a: u128) -> bool {
     a & mask == net && !V6_SPECIAL.iter().any(|&(net, mask)| a & mask == net)
 }
 
-// ---- URL bytes ----------------------------------------------------------------------------------------
+// URL bytes
 
 /// Printable ASCII except `\`: no control byte, space, DEL or non-ASCII byte.
 fn url_byte(b: u8) -> bool {
@@ -87,7 +87,7 @@ fn first(s: &[u8], stop: impl Fn(u8) -> bool) -> usize {
     s.iter().position(|&b| stop(b)).unwrap_or(s.len())
 }
 
-// ---- scheme and port ----------------------------------------------------------------------------------
+// Scheme and port
 
 /// The scheme of an accepted URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +129,7 @@ fn port(after_host: &[u8], scheme: Scheme) -> Option<u16> {
     }
 }
 
-// ---- host name ----------------------------------------------------------------------------------------
+// Host name
 
 /// The host as a dotted name of two labels or more: host bytes only, every label 1 to [`MAX_LABEL`] bytes
 /// with a letter or digit at both ends. Answers the index of the last dot.
@@ -191,7 +191,7 @@ fn named_host(host: &[u8], blocked: &[&[u8]]) -> Option<usize> {
     (!refused).then_some(dot)
 }
 
-// ---- the URL ------------------------------------------------------------------------------------------
+// The URL
 
 /// An accepted URL's parts as byte offsets: the host is `host_start..host_end`, the path and query
 /// `rest_start..rest_end`. The fragment is left out.
@@ -438,7 +438,7 @@ mod tests {
         }
     }
 
-    // ---- URLs -----------------------------------------------------------------------------------------
+    // URLs
 
     /// A deployment's own domain, refused through the `blocked` argument.
     const OWN: &[&[u8]] = &[b"intra.example.org"];
