@@ -2,7 +2,9 @@
 // /upload and /files/:id so images pasted in one window show in the other. Binds 127.0.0.1 only.
 // Usage: node src/modules/docs/editor/dev/server.mjs [port]   (default 5379). A room `fail1011-<n>[-h<ms>]-…` fakes a failing
 // store: n times it holds the socket <ms> (1500), dropping every update, closes 1011, then answers the next upgrade 503.
-// `?ack=1` sockets get API.md §9 acks: type 100 + the stored state vector (a dropped write is never in it).
+// `?ack=1` sockets get API.md §9 acks. A count greeting (type 102, n = 0) comes before step 1.
+// After each store: type 102 with how many of the socket's update messages are stored, and type 100 with the stored
+// state vector. A dropped write is in neither.
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
@@ -16,6 +18,7 @@ const PORT = Number(process.argv[2] || process.env.PORT || 5379);
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const MSG_DURABLE = 100;
+const MSG_STORED = 102;
 const FLUSH_MS = 40;
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const rooms = new Map();
@@ -61,11 +64,26 @@ function ackFrame(r) {
   return encoding.toUint8Array(enc);
 }
 
-/** After a flush that advanced the stored vector, every acking socket that is not failing hears it. */
+/** How many of this socket's update messages the store holds (0 is the greeting: this server counts). */
+function countFrame(n) {
+  const body = encoding.createEncoder();
+  encoding.writeVarUint(body, n);
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_STORED);
+  encoding.writeVarUint8Array(enc, encoding.toUint8Array(body));
+  return encoding.toUint8Array(enc);
+}
+
+/** After a flush, every acking socket that is not failing hears its new count, and the stored vector if it moved. */
 function flushSoon(r) {
   if (r.flush) return;
   r.flush = setTimeout(() => {
     r.flush = null;
+    for (const conn of r.conns.keys()) {
+      if (!conn.ack || conn.failing || conn.msgs === conn.stored) continue;
+      conn.stored = conn.msgs;
+      send(conn, countFrame(conn.stored));
+    }
     const sv = Buffer.from(Y.encodeStateVector(r.doc));
     if (r.acked && r.acked.equals(sv)) return;
     r.acked = sv;
@@ -86,7 +104,12 @@ function isWrite(data) {
 }
 
 function onMessage(r, conn, data) {
-  if (conn.failing && isWrite(data)) return;
+  if (isWrite(data)) {
+    // Numbered as the client numbers them; a failing socket's never get stored, so its count never covers them.
+    conn.msgs += 1;
+    if (conn.failing) return;
+    flushSoon(r);
+  }
   const dec = decoding.createDecoder(new Uint8Array(data));
   const type = decoding.readVarUint(dec);
   if (type === MSG_SYNC) {
@@ -124,6 +147,8 @@ function onConnection(conn, req) {
   const r = room(name);
   if (flaky(r, name).left > 0) failLater(r, conn);
   conn.ack = new URL(req.url, "http://x").searchParams.get("ack") === "1";
+  conn.msgs = 0;
+  conn.stored = 0;
   r.conns.set(conn, new Set());
   conn.binaryType = "arraybuffer";
   conn.on("message", (data) => onMessage(r, conn, data));
@@ -132,6 +157,7 @@ function onConnection(conn, req) {
     r.conns.delete(conn);
     awarenessProtocol.removeAwarenessStates(r.awareness, [...ids], null);
   });
+  if (conn.ack) send(conn, countFrame(0));
   const enc = encoding.createEncoder();
   encoding.writeVarUint(enc, MSG_SYNC);
   syncProtocol.writeSyncStep1(enc, r.doc);
