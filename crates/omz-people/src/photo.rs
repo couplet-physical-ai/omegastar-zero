@@ -5,16 +5,18 @@ pub(crate) const MAX_PHOTO_BYTES: usize = 5 * 1024 * 1024;
 
 pub(crate) fn validate_photo(content_type: &str, bytes: &[u8]) -> Result<()> {
     if !matches!(content_type, "image/png" | "image/jpeg" | "image/webp") {
-        return Err(Error::BadRequest {
-            code: "invalid_photo_type",
-            message: "photo must be PNG, JPEG, or WebP".to_owned(),
-        });
+        return Err(Error::field(
+            "invalid_photo_type",
+            "file",
+            "Choose a PNG, JPEG or WebP image",
+        ));
     }
     if bytes.is_empty() || bytes.len() > MAX_PHOTO_BYTES {
-        return Err(Error::BadRequest {
-            code: "invalid_photo_size",
-            message: "photo must be between 1 byte and 5 MB".to_owned(),
-        });
+        return Err(Error::field(
+            "invalid_photo_size",
+            "file",
+            "Choose an image of at most 5 MB",
+        ));
     }
     Ok(())
 }
@@ -63,27 +65,30 @@ mod tests {
         }
         assert!(matches!(
             validate_photo("image/gif", &[1]),
-            Err(Error::BadRequest {
+            Err(Error::Invalid {
                 code: "invalid_photo_type",
+                fields,
                 ..
-            })
+            }) if fields.contains_key("file")
         ));
         assert!(matches!(
             validate_photo("image/png", &[]),
-            Err(Error::BadRequest {
+            Err(Error::Invalid {
                 code: "invalid_photo_size",
+                fields,
                 ..
-            })
+            }) if fields.contains_key("file")
         ));
         let max_size = vec![0; MAX_PHOTO_BYTES];
         assert!(validate_photo("image/png", &max_size).is_ok());
         let oversized = vec![0; MAX_PHOTO_BYTES + 1];
         assert!(matches!(
             validate_photo("image/png", &oversized),
-            Err(Error::BadRequest {
+            Err(Error::Invalid {
                 code: "invalid_photo_size",
+                fields,
                 ..
-            })
+            }) if fields.contains_key("file")
         ));
     }
 

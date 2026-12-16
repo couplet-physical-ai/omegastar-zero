@@ -645,7 +645,11 @@ mod tests {
             json!({"name": "Invalid", "lead_id": invalid_lead}),
         )
         .await;
-        assert_eq!(lead_response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(lead_response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            json_body(lead_response).await["error"]["fields"],
+            json!({"lead_id": "This person does not exist"})
+        );
         let long_description = "d".repeat(2001);
         let response = send_json(
             router,
@@ -806,74 +810,51 @@ mod tests {
 
     async fn check_invalid_provisioning_inputs(router: &Router, actor: &omz_core::Actor) {
         let missing_team = Uuid::from_u128(0x999);
-        assert_eq!(
-            send_json(
-                router,
-                actor,
-                "POST",
-                "/api/v1/people",
+        let cases = [
+            (
+                json!({"name": "No Team", "email": "no-team@example.org", "team_ids": [missing_team]}),
+                "unknown_team",
+                json!({"team_ids": "This team does not exist"}),
+            ),
+            (
+                json!({"name": "Wrong Department", "email": "wrong-department@example.org", "department": "Design"}),
+                "unknown_department",
+                json!({"department": "This department does not exist"}),
+            ),
+            (
                 json!({
-                    "name": "No Team",
-                    "email": "no-team@example.org",
-                    "team_ids": [missing_team],
+                    "name": "Unknown Department",
+                    "email": "unknown-department@example.org",
+                    "department": "Engineering",
+                    "department_id": Uuid::from_u128(0x998),
                 }),
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(
-            send_json(
-                router,
-                actor,
-                "POST",
-                "/api/v1/people",
-                json!({
-                    "name": "Wrong Department",
-                    "email": "wrong-department@example.org",
-                    "department": "Design",
-                }),
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
-        let unknown = send_json(
-            router,
-            actor,
-            "POST",
-            "/api/v1/people",
-            json!({
-                "name": "Unknown Department",
-                "email": "unknown-department@example.org",
-                "department": "Engineering",
-                "department_id": Uuid::from_u128(0x998),
-            }),
-        )
-        .await;
-        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(
-            json_body(unknown).await["error"]["code"],
-            "unknown_department"
-        );
-        // A blank department is no department: the request gets as far as the missing team.
-        assert_eq!(
-            send_json(
-                router,
-                actor,
-                "POST",
-                "/api/v1/people",
+                "unknown_department",
+                json!({"department_id": "This department does not exist"}),
+            ),
+            // A blank department is no department: the request gets as far as the missing team.
+            (
                 json!({
                     "name": "No Department",
                     "email": "no-department@example.org",
                     "department": "",
                     "team_ids": [missing_team],
                 }),
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
+                "unknown_team",
+                json!({"team_ids": "This team does not exist"}),
+            ),
+            (
+                json!({"name": "No Manager", "email": "no-manager@example.org", "manager_id": Uuid::from_u128(0x997)}),
+                "unknown_manager",
+                json!({"manager_id": "This person does not exist"}),
+            ),
+        ];
+        for (body, code, fields) in cases {
+            let response = send_json(router, actor, "POST", "/api/v1/people", body).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{code}");
+            let error = json_body(response).await;
+            assert_eq!(error["error"]["code"], code);
+            assert_eq!(error["error"]["fields"], fields);
+        }
     }
 
     async fn check_person_creation(
@@ -952,6 +933,10 @@ mod tests {
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let error = json_body(response).await;
         assert_eq!(error["error"]["code"], "inactive_manager");
+        assert_eq!(
+            error["error"]["fields"],
+            json!({"manager_id": "Choose an active person as manager"})
+        );
     }
 
     async fn check_nullable_manager_patch(
