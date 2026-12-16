@@ -214,13 +214,13 @@ impl Directory {
 /// there are none; when it cannot be read, there are none until it can (fewer keys never widen access).
 pub async fn directory(state: &AppState) -> Arc<Directory> {
     let hub = hub(state);
-    if let Some(hit) = hub.directory.fresh() {
+    if let Some(hit) = hub.directory.fresh(Instant::now()) {
         return hit;
     }
     match load_directory(state).await {
         Ok(found) => {
             let found = Arc::new(found);
-            hub.directory.put(Arc::clone(&found));
+            hub.directory.put(Arc::clone(&found), Instant::now());
             found
         }
         Err(error) => {
@@ -264,15 +264,15 @@ pub(crate) struct DirectoryCache {
 }
 
 impl DirectoryCache {
-    fn fresh(&self) -> Option<Arc<Directory>> {
+    fn fresh(&self, now: Instant) -> Option<Arc<Directory>> {
         self.lock()
             .as_ref()
-            .filter(|(at, _)| at.elapsed() < PRINCIPALS_TTL)
+            .filter(|(at, _)| now.saturating_duration_since(*at) < PRINCIPALS_TTL)
             .map(|(_, directory)| Arc::clone(directory))
     }
 
-    fn put(&self, directory: Arc<Directory>) {
-        *self.lock() = Some((Instant::now(), directory));
+    fn put(&self, directory: Arc<Directory>, now: Instant) {
+        *self.lock() = Some((now, directory));
     }
 
     pub(crate) fn clear(&self) {
@@ -569,9 +569,13 @@ mod tests {
     use omz_identity::kc::KcGroup;
     use uuid::Uuid;
 
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
     use super::{
-        DEFAULT_KINDS, Directory, Principal, PrincipalQuery, UnitKind, kinds, like_escape,
-        normalize, normalize_keys, page, person_key, person_of, unit_key, unit_of, well_formed,
+        DEFAULT_KINDS, Directory, DirectoryCache, PRINCIPALS_TTL, Principal, PrincipalQuery,
+        UnitKind, kinds, like_escape, normalize, normalize_keys, page, person_key, person_of,
+        unit_key, unit_of, well_formed,
     };
 
     const ID: &str = "018f0000-0000-7000-8000-0000000000aa";
@@ -673,6 +677,23 @@ mod tests {
             path: path.to_owned(),
             parent_id: None,
         }
+    }
+
+    #[test]
+    fn the_cached_directory_is_reused_until_it_is_thirty_seconds_old() {
+        let cache = DirectoryCache::default();
+        let at = Instant::now();
+        let directory = Arc::new(Directory::from_groups(Vec::new()));
+        assert!(cache.fresh(at).is_none());
+        cache.put(Arc::clone(&directory), at);
+        let just_before = at + PRINCIPALS_TTL.saturating_sub(Duration::from_nanos(1));
+        let seen = [
+            cache.fresh(just_before).is_some(),
+            cache.fresh(at + PRINCIPALS_TTL).is_some(),
+        ];
+        assert_eq!(seen, [true, false]);
+        cache.clear();
+        assert!(cache.fresh(at).is_none());
     }
 
     #[test]
