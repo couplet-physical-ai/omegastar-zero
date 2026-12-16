@@ -2085,6 +2085,7 @@ mod tests {
         };
         let (one, two) = tokio::join!(me(ADA), me(ADA));
         assert_eq!(one["personal_space"]["key"], json!("~ada1"));
+        assert_eq!(one["personal_space"]["name"], json!("Ada"));
         assert_eq!(one["personal_space"]["id"], two["personal_space"]["id"]);
         let space = id(&one["personal_space"]);
         let count: i64 =
