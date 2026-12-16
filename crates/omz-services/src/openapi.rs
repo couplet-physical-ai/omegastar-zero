@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 use utoipa::openapi::OpenApi;
 
 const METHODS: [&str; 7] = ["get", "post", "put", "patch", "delete", "head", "options"];
+const SHAPED_BY: [&str; 5] = ["type", "$ref", "oneOf", "allOf", "anyOf"];
 
 /// The kept document, the ids of its operations and what was left out.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +82,7 @@ pub(crate) fn filter(doc: &Value, id: &str, name: &str, version: &str) -> Filter
         object.insert("components".into(), Value::Object(components));
     }
     rename_refs(&mut out, id);
+    type_schemas(&mut out);
     operations.sort();
     Filtered {
         doc: out,
@@ -118,6 +120,55 @@ fn rename_refs(value: &mut Value, id: &str) {
         }
         Value::Array(items) => items.iter_mut().for_each(|item| rename_refs(item, id)),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+/// Finds the schemas of a document: under `schema` keys and in `components.schemas`.
+fn type_schemas(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                match key.as_str() {
+                    "schema" => any_value(item),
+                    "schemas" => each_value(item, any_value),
+                    "example" | "examples" => {}
+                    _ => type_schemas(item),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(type_schemas),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+/// A schema with no `type`, `$ref` or combinator, such as `{}`, accepts any value. The server's
+/// `OpenAPI` type cannot read it until it says `"type": null`, which it writes back as `{}`.
+fn any_value(schema: &mut Value) {
+    let Some(map) = schema.as_object_mut() else {
+        return;
+    };
+    if !SHAPED_BY.iter().any(|key| map.contains_key(*key)) {
+        map.insert("type".into(), Value::Null);
+    }
+    for (key, item) in map.iter_mut() {
+        match key.as_str() {
+            "items" | "additionalProperties" | "not" | "contains" | "propertyNames" => {
+                any_value(item);
+            }
+            "properties" | "patternProperties" | "$defs" => each_value(item, any_value),
+            "oneOf" | "allOf" | "anyOf" | "prefixItems" => {
+                if let Value::Array(items) = item {
+                    items.iter_mut().for_each(any_value);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn each_value(value: &mut Value, apply: fn(&mut Value)) {
+    if let Value::Object(map) = value {
+        map.values_mut().for_each(apply);
     }
 }
 
@@ -220,6 +271,65 @@ mod tests {
             "hello.greetings_list"
         );
         assert!(parse(&json!({"paths": 3})).is_err());
+    }
+
+    #[test]
+    fn untyped_schemas_merge_as_any_value() {
+        let doc = json!({
+            "openapi": "3.1.0",
+            "info": {"title": "Hello", "version": "1"},
+            "paths": {"/api/v1/hello/notes/{id}": {"patch": {
+                "operationId": "hello.notes_update",
+                "parameters": [{"name": "id", "in": "path", "required": true, "schema": {}}],
+                "requestBody": {"content": {"application/json": {
+                    "schema": {"type": "object", "properties": {
+                        "meta": {},
+                        "tags": {"type": "array", "items": {"description": "anything"}},
+                        "extra": {"type": "object", "additionalProperties": {}},
+                        "either": {"anyOf": [{}, {"type": "string"}]}
+                    }},
+                    "example": {"schema": {}}
+                }}},
+                "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {}}}}}
+            }}},
+            "components": {"schemas": {"Blob": {}, "Wrapped": {"type": "object",
+                "properties": {"value": {"$ref": "#/components/schemas/Blob"}}}}}
+        });
+        let out = filter(&doc, "hello", "Hello", "1");
+        let parsed = parse(&out.doc).unwrap();
+        let back = serde_json::to_value(&parsed).unwrap();
+        let op = &back["paths"]["/api/v1/hello/notes/{id}"]["patch"];
+        let body = &op["requestBody"]["content"]["application/json"];
+        let props = &body["schema"]["properties"];
+        assert_eq!(props["meta"], json!({}));
+        assert_eq!(props["tags"]["items"], json!({"description": "anything"}));
+        assert_eq!(props["extra"]["additionalProperties"], json!({}));
+        assert_eq!(props["either"]["anyOf"][0], json!({}));
+        assert_eq!(body["example"], json!({"schema": {}}));
+        assert_eq!(op["parameters"][0]["schema"], json!({}));
+        assert_eq!(
+            op["responses"]["200"]["content"]["application/json"]["schema"],
+            json!({})
+        );
+        assert_eq!(back["components"]["schemas"]["hello.Blob"], json!({}));
+        assert_eq!(
+            out.doc["components"]["schemas"]["hello.Wrapped"]["properties"]["value"],
+            json!({"$ref": "#/components/schemas/hello.Blob"})
+        );
+    }
+
+    #[test]
+    fn module_operations_keep_their_effect_marks() {
+        let doc = json!({"paths": {"/api/v1/hello/notes/{id}/void": {"post": {
+            "operationId": "hello.notes_void", "x-omz-destructive": true,
+            "responses": {"200": {"description": "ok"}}
+        }}}});
+        let out = filter(&doc, "hello", "Hello", "1");
+        let back = serde_json::to_value(parse(&out.doc).unwrap()).unwrap();
+        assert_eq!(
+            back["paths"]["/api/v1/hello/notes/{id}/void"]["post"]["x-omz-destructive"],
+            json!(true)
+        );
     }
 
     #[test]
