@@ -107,6 +107,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     tokio::spawn(omz_notify::serve_bouncer(state.clone()));
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
     omz_services::start(&state);
+    let docs = omz_docs::start(&state);
     let app = router(state);
     tokio::spawn(serve_internal(app.clone(), handle.clone()));
     tokio::spawn(serve_domain(
@@ -115,14 +116,16 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
         tls.clone(),
         handle.clone(),
     ));
-    axum_server::bind_rustls(listen, tls)
+    let served = axum_server::bind_rustls(listen, tls)
         .handle(handle)
         .serve(app.into_make_service_with_connect_info::<SocketAddr>())
         .await
         .map_err(|source| ServeError::Listen {
             addr: listen,
             source,
-        })
+        });
+    docs.stop().await;
+    served
 }
 
 /// Serves on port 443 too once the server has a domain: browsers and Let's Encrypt connect there.
