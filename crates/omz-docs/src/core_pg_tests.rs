@@ -1628,4 +1628,89 @@ mod tests {
         assert_eq!(used["title"], json!("Mine"));
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn page_patches_check_each_field_and_owner_changes_need_admin() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let url = format!("/api/v1/docs/pages/{a}");
+        for (bad, want) in [
+            (json!({"width": "huge"}), "docs_width_invalid"),
+            (json!({"status": "gone"}), "docs_status_invalid"),
+            (json!({"title": "t".repeat(501)}), "docs_text_too_long"),
+            (json!({"icon": "i".repeat(65)}), "docs_text_too_long"),
+            (json!({"owner_id": Uuid::now_v7()}), "docs_owner_invalid"),
+        ] {
+            let (status, body) = app.call(ADA, Method::PATCH, &url, Some(bad.clone())).await;
+            assert_eq!(
+                (status, code(&body)),
+                (StatusCode::BAD_REQUEST, want),
+                "{bad}"
+            );
+        }
+        let set = app
+            .ok(
+                BOB,
+                Method::PATCH,
+                &url,
+                Some(json!({"title": "  Renamed  ", "icon": "i".repeat(64),
+                "width": "full", "status": "archived", "verified": true})),
+            )
+            .await;
+        assert_eq!(set["title"], json!("Renamed"));
+        assert_eq!(set["icon"], json!("i".repeat(64)));
+        assert_eq!(
+            (set["width"].clone(), set["status"].clone()),
+            (json!("full"), json!("archived"))
+        );
+        assert_eq!(set["verified"]["by"]["id"], json!(BOB));
+        assert_eq!(set["updated_by"]["id"], json!(BOB));
+        let kept = app
+            .ok(ADA, Method::PATCH, &url, Some(json!({"width": "wide"})))
+            .await;
+        assert_eq!(
+            (kept["title"].clone(), kept["status"].clone()),
+            (json!("Renamed"), json!("archived"))
+        );
+        assert_eq!(kept["verified"]["by"]["id"], json!(BOB));
+        let cleared = app
+            .ok(
+                ADA,
+                Method::PATCH,
+                &url,
+                Some(json!({"icon": "", "verified": false})),
+            )
+            .await;
+        assert_eq!(
+            (cleared["icon"].clone(), cleared["verified"].clone()),
+            (Value::Null, Value::Null)
+        );
+        let (status, _) = app
+            .call(BOB, Method::PATCH, &url, Some(json!({"owner_id": BOB})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let owned = app
+            .ok(ADA, Method::PATCH, &url, Some(json!({"owner_id": BOB})))
+            .await;
+        assert_eq!(owned["owner"]["id"], json!(BOB));
+        let (status, _) = app
+            .call(CAROL, Method::PATCH, &url, Some(json!({"title": "No"})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let fields: Vec<Value> = sqlx::query_scalar(
+            "SELECT data->'fields' FROM omz.audit_log WHERE action = 'docs.page_updated' ORDER BY id",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            fields.first(),
+            Some(&json!(["title", "icon", "width", "verified", "status"]))
+        );
+        assert_eq!(fields.last(), Some(&json!(["owner_id"])));
+        app.db.close().await;
+    }
 }
