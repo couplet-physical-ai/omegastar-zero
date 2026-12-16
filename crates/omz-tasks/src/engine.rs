@@ -339,9 +339,16 @@ async fn engine_logs(state: &AppState, lines: u32) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use omz_core::config::{RuntimeKind, Secret};
+    use std::env::var_os;
+    use std::fs;
+    use std::path::Path;
+
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    use omz_core::config::{Access, K3S_CONFIG, RuntimeKind, Secret};
     use omz_runtime::images::KANEO;
-    use omz_runtime::{Probe, ServiceSpec};
+    use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
+    use serde_json::{Map, Value};
 
     use super::{Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine};
 
@@ -476,5 +483,74 @@ mod tests {
             bare.containers.first().unwrap().env,
             spec.containers.first().unwrap().env
         );
+    }
+
+    const MANIFEST_HEADER: &str = "\
+# What the server applies on K3s for Tasks, in the namespace omz, rendered from the engine's service spec.
+# The server applies it itself when an admin turns Tasks on; K3s pulls the image then. See docs/modules/tasks.md.
+# Values in angle brackets stand for the secrets the server makes, which it sends base64-encoded under `data`.
+# After changing the spec or the image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-tasks manifests_in_deploy
+";
+
+    /// Secrets as `stringData`, so the placeholders read as themselves.
+    fn readable(mut item: Value) -> Value {
+        if let Some(Value::Object(data)) = item.as_object_mut().and_then(|map| map.remove("data")) {
+            let plain: Map<String, Value> = data
+                .into_iter()
+                .map(|(key, value)| {
+                    let bytes = STANDARD.decode(value.as_str().unwrap()).unwrap();
+                    (key, Value::String(String::from_utf8(bytes).unwrap()))
+                })
+                .collect();
+            item["stringData"] = Value::Object(plain);
+        }
+        item
+    }
+
+    fn rendered_manifests() -> String {
+        let cluster = K3s::new(K3sSettings {
+            program: "k3s".into(),
+            config: K3S_CONFIG.into(),
+            namespace: "omz".into(),
+            access: Access::ClusterIp,
+            node_address: [127, 0, 0, 1].into(),
+            storage_class: None,
+        });
+        let spec = service(
+            RuntimeKind::K3s,
+            &Inputs {
+                database_url: Secret::new(
+                    "postgres://omz_svc_tasks:<database-password>@db.example.com:5432/omz_tasks",
+                ),
+                auth_secret: Secret::new("<tasks-auth-secret>"),
+                notification_key: Secret::new("<tasks-notification-key>"),
+            },
+        );
+        let mut text = MANIFEST_HEADER.to_owned();
+        for item in cluster.manifests(&spec, &spec.fingerprint()) {
+            text.push_str("---\n");
+            text.push_str(&serde_json::to_string_pretty(&readable(item)).unwrap());
+            text.push('\n');
+        }
+        text
+    }
+
+    /// `deploy/k3s/tasks/tasks.yaml` is what the server applies; JSON documents are YAML too.
+    #[test]
+    fn the_manifests_in_deploy_are_what_the_server_applies() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/k3s/tasks/tasks.yaml");
+        let rendered = rendered_manifests();
+        if var_os("OMZ_WRITE_MANIFESTS").is_some() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, &rendered).unwrap();
+        }
+        let checked_in = fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            checked_in == rendered,
+            "{} is out of date: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-tasks manifests_in_deploy",
+            path.display()
+        );
+        assert!(rendered.contains(KANEO), "the pinned image");
+        assert!(!rendered.contains("\"hostNetwork\": true"));
     }
 }

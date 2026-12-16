@@ -1,0 +1,181 @@
+# What the server applies on K3s for Tasks, in the namespace omz, rendered from the engine's service spec.
+# The server applies it itself when an admin turns Tasks on; K3s pulls the image then. See docs/modules/tasks.md.
+# Values in angle brackets stand for the secrets the server makes, which it sends base64-encoded under `data`.
+# After changing the spec or the image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-tasks manifests_in_deploy
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-tasks-env"
+    },
+    "name": "omz-tasks-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "tasks.AUTH_SECRET": "<tasks-auth-secret>",
+    "tasks.DATABASE_URL": "postgres://omz_svc_tasks:<database-password>@db.example.com:5432/omz_tasks",
+    "tasks.NOTIFICATION_SECRET_ENCRYPTION_KEY": "<tasks-notification-key>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-tasks"
+    },
+    "name": "omz-tasks",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 8480,
+        "protocol": "TCP",
+        "targetPort": 8480
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-tasks"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "9289569c5ba57e15518866e2272b8984a60cf7bb63d687e1689be802c61b3c6c"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-tasks"
+    },
+    "name": "omz-tasks",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-tasks"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "9289569c5ba57e15518866e2272b8984a60cf7bb63d687e1689be802c61b3c6c"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-tasks"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "node",
+              "-e",
+              "const n=require(\"node:net\"),l=n.Server.prototype.listen;n.Server.prototype.listen=function(...a){if(a[0]===1337){a[0]=Number(process.env.OMZ_TASKS_PORT);if(typeof a[1]!==\"string\")a.splice(1,a[1]===undefined?1:0,process.env.OMZ_TASKS_HOST)}return l.apply(this,a)};process.argv[1]=\"/app/apps/api/dist/index.js\";import(process.argv[1])"
+            ],
+            "env": [
+              {
+                "name": "OMZ_TASKS_PORT",
+                "value": "8480"
+              },
+              {
+                "name": "OMZ_TASKS_HOST",
+                "value": "0.0.0.0"
+              },
+              {
+                "name": "KANEO_CLIENT_URL",
+                "value": "https://tasks.omz.invalid"
+              },
+              {
+                "name": "KANEO_API_URL",
+                "value": "https://tasks.omz.invalid/api"
+              },
+              {
+                "name": "KANEO_INTERNAL_API_URL",
+                "value": "http://127.0.0.1:8480"
+              },
+              {
+                "name": "DATABASE_POOL_MAX",
+                "value": "5"
+              },
+              {
+                "name": "DISABLE_PASSWORD_REGISTRATION",
+                "value": "true"
+              },
+              {
+                "name": "KANEO_ALLOW_PRIVATE_WEBHOOK_DESTINATIONS",
+                "value": "true"
+              },
+              {
+                "name": "DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "tasks.DATABASE_URL",
+                    "name": "omz-tasks-env"
+                  }
+                }
+              },
+              {
+                "name": "AUTH_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "tasks.AUTH_SECRET",
+                    "name": "omz-tasks-env"
+                  }
+                }
+              },
+              {
+                "name": "NOTIFICATION_SECRET_ENCRYPTION_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "tasks.NOTIFICATION_SECRET_ENCRYPTION_KEY",
+                    "name": "omz-tasks-env"
+                  }
+                }
+              }
+            ],
+            "image": "ghcr.io/usekaneo/kaneo:2.53.0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "tasks",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/api/health",
+                "port": 8480
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "1024Mi"
+              },
+              "requests": {
+                "memory": "256Mi"
+              }
+            }
+          }
+        ],
+        "enableServiceLinks": false
+      }
+    }
+  }
+}
