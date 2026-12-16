@@ -217,6 +217,10 @@ fn too_deep(ops: &[BlockOp], aliases: &HashMap<String, String>, block_id: String
 }
 
 /// The pure part of `apply_ops`: the document after `ops` (aliases map derived ids to the ids blocks read).
+#[expect(
+    clippy::implicit_hasher,
+    reason = "the op appliers below share one std HashMap of aliases"
+)]
 pub fn apply_to_doc(
     doc: &Doc,
     aliases: &HashMap<String, String>,

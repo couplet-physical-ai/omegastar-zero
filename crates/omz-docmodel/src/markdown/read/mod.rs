@@ -172,11 +172,11 @@ impl<'p> Builder<'p> {
             | Event::SoftBreak
             | Event::HardBreak
             | Event::Rule
-            | Event::TaskListMarker(_)) => self.other(other),
+            | Event::TaskListMarker(_)) => self.other(&other),
         }
     }
 
-    fn other(&mut self, ev: Event<'_>) {
+    fn other(&mut self, ev: &Event<'_>) {
         match ev {
             Event::SoftBreak => self.inline_mut().soft_break(),
             Event::HardBreak => self.inline_mut().hard_break(),
@@ -185,7 +185,7 @@ impl<'p> Builder<'p> {
                 serde_json::Map::new(),
                 Vec::new(),
             )),
-            Event::TaskListMarker(checked) => self.task(TaskState::from(checked)),
+            Event::TaskListMarker(checked) => self.task(TaskState::from(*checked)),
             Event::Start(_)
             | Event::End(_)
             | Event::Text(_)

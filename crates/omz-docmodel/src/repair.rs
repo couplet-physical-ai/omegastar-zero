@@ -182,7 +182,7 @@ impl<'a> Repairer<'a> {
             self.fixes.borrow_mut().nul(found.nul);
             return required_fallback(spec, n);
         }
-        self.fixes.borrow_mut().commit(own.as_deref(), found);
+        self.fixes.borrow_mut().commit(own.as_deref(), &found);
         vec![n]
     }
 
@@ -191,7 +191,7 @@ impl<'a> Repairer<'a> {
         let mut found = Found::default();
         let out = embed_or_card(n, &mut found);
         if out.first().is_some_and(|e| e.kind == "embed") {
-            self.fixes.borrow_mut().commit(own.as_deref(), found);
+            self.fixes.borrow_mut().commit(own.as_deref(), &found);
         }
         out
     }
@@ -220,7 +220,7 @@ impl<'a> Repairer<'a> {
             strip_nul(&t, &mut found.nul)
         };
         let marks = self.clean_marks(n.marks, &mut found);
-        self.fixes.borrow_mut().commit(None, found);
+        self.fixes.borrow_mut().commit(None, &found);
         if t.is_empty() {
             return Vec::new();
         }
@@ -307,6 +307,10 @@ impl<'a> Repairer<'a> {
     }
 
     /// Wraps `first` (and following inline siblings) in the first allowed wrapper whose content takes them.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is an independent input; a struct would only rename them"
+    )]
     fn wrap(
         &self,
         expr: &ContentExpr,

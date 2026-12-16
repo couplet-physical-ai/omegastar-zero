@@ -4,6 +4,7 @@ use crate::render::marker;
 use crate::schema::schema;
 use crate::validate::MAX_TABLE_CELLS;
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 #[expect(
     clippy::as_conversions,
@@ -51,7 +52,10 @@ impl Grown {
 }
 
 fn pointer(path: &[usize]) -> String {
-    path.iter().map(|i| format!("/content/{i}")).collect()
+    path.iter().fold(String::new(), |mut out, i| {
+        write!(out, "/content/{i}").unwrap_or_default();
+        out
+    })
 }
 
 /// The first table of `next` over the cap and larger than the largest table with its id in `stored` (none: 0).

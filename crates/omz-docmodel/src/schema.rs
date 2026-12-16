@@ -47,6 +47,10 @@ pub struct Schema {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags read from the schema or the writer state, not a state machine"
+)]
 pub struct NodeSpec {
     pub name: String,
     pub groups: Vec<String>,
@@ -96,6 +100,10 @@ pub enum AttrType {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags read from the schema or the writer state, not a state machine"
+)]
 pub struct AttrSpec {
     pub name: String,
     #[serde(rename = "type")]
@@ -227,6 +235,10 @@ struct RawYjs {
 }
 
 #[derive(Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags read from the schema or the writer state, not a state machine"
+)]
 struct RawNode {
     name: String,
     #[serde(default)]
@@ -334,6 +346,10 @@ impl Schema {
         Ok(())
     }
 
+    #[expect(
+        clippy::option_option,
+        reason = "three states: no match, a match without a value, a match with one"
+    )]
     fn node_marks(&self, i: usize, spec: Option<&str>) -> Option<Option<Vec<usize>>> {
         match spec {
             Some("_") => Some(None),

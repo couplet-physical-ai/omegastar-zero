@@ -69,6 +69,10 @@ fn tag_mark(name: &str) -> Option<&'static str> {
 }
 
 /// `Some(None)` without attributes, `Some(Some(color))` for exactly `data-color=...`, else `None`.
+#[expect(
+    clippy::option_option,
+    reason = "three states: no match, a match without a value, a match with one"
+)]
 fn data_color(attrs: &str) -> Option<Option<String>> {
     if attrs.is_empty() {
         return Some(None);

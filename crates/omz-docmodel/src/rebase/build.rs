@@ -31,6 +31,7 @@ struct Run<'a> {
     right: Option<&'a str>,
 }
 
+#[derive(Clone, Copy)]
 enum At<'a> {
     Start,
     After(&'a str),
@@ -111,7 +112,7 @@ impl<'r, 'a> Build<'r, 'a> {
         let mut p = Placed::default();
         for run in self.runs(mi) {
             match anchor(&run, &here) {
-                Some(at) => p.put(at, run.nodes),
+                Some(at) => p.put(at, &run.nodes),
                 None => run
                     .nodes
                     .iter()
@@ -179,7 +180,7 @@ fn anchor<'a>(run: &Run<'a>, here: &HashSet<&str>) -> Option<At<'a>> {
 }
 
 impl<'a> Placed<'a> {
-    fn put(&mut self, at: At<'a>, nodes: Vec<usize>) {
+    fn put(&mut self, at: At<'a>, nodes: &[usize]) {
         match at {
             At::Start => self.start.extend(nodes),
             At::End => self.end.extend(nodes),

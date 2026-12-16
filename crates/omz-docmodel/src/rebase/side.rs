@@ -16,6 +16,10 @@ pub(super) struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "single letters follow the arithmetic notation of the algorithm"
+    )]
     pub(super) fn new(t: Tree<'a>, b: &Tree<'a>) -> Side<'a> {
         let n = t.nodes.len();
         let base: Vec<Option<usize>> = (0..n)

@@ -6,6 +6,7 @@ use super::{PageKey, RefKind};
 use crate::model::{Mark, Node};
 use crate::urls;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 const CHILDREN_NOTED: &[&str] = &[
     "sort",
@@ -91,16 +92,16 @@ pub(super) fn excerpt(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 /// `excerpt-include`: `excerpt` = the excerpt name, None for the default excerpt.
 pub(super) fn excerpt_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = param(cx, el, "name");
-    include_with(cx, el, fl, &["", "page"], Include::Excerpt(name))
+    include_with(cx, el, fl, &["", "page"], &Include::Excerpt(name))
 }
 
 pub(super) fn include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    include_with(cx, el, fl, &["", "page"], Include::WholePage)
+    include_with(cx, el, fl, &["", "page"], &Include::WholePage)
 }
 
 pub(super) fn multi_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = param(cx, el, "name");
-    include_with(cx, el, fl, &["page", ""], Include::Excerpt(name))
+    include_with(cx, el, fl, &["page", ""], &Include::Excerpt(name))
 }
 
 /// What an include macro pulls in: the whole page, or an excerpt (None = the target's default one).
@@ -109,17 +110,17 @@ enum Include {
     Excerpt(Option<String>),
 }
 
-fn include_with(cx: &mut Cx<'_>, el: usize, fl: &Fl, names: &[&str], what: Include) -> Vec<Item> {
+fn include_with(cx: &mut Cx<'_>, el: usize, fl: &Fl, names: &[&str], what: &Include) -> Vec<Item> {
     let Some(key) = names.iter().find_map(|n| page_param(cx, el, n)) else {
         let name = super::macros::macro_name(cx, el);
         return unknown(cx, el, fl, &name);
     };
     let shown = key.title.clone();
-    let mut kind = match &what {
+    let mut kind = match what {
         Include::WholePage => page_kind(key, None, None),
         Include::Excerpt(name) => page_kind(key, None, name.clone()),
     };
-    if let (RefKind::Page { whole_page, .. }, Include::WholePage) = (&mut kind, &what) {
+    if let (RefKind::Page { whole_page, .. }, Include::WholePage) = (&mut kind, what) {
         *whole_page = true;
     }
     let ph = cx.add_ref(kind, "include", "pageId", shown);
@@ -189,7 +190,7 @@ fn pct_encode(s: &str) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(char::from(b));
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            write!(out, "%{b:02X}").unwrap_or_default();
         }
     }
     out
@@ -266,8 +267,7 @@ fn lanes(src: &Value) -> Vec<String> {
     let list = src
         .get("lanes")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+        .map_or(&[][..], Vec::as_slice);
     list.iter().take(200).filter_map(lane_line).collect()
 }
 
@@ -281,12 +281,12 @@ fn lane_line(lane: &Value) -> Option<String> {
         .get("bars")
         .and_then(Value::as_array)
         .map_or_default(|b| b.iter().take(200).filter_map(bar_text).collect());
-    let line = match (title.is_empty(), bars.is_empty()) {
+    let joined = match (title.is_empty(), bars.is_empty()) {
         (true, true) => return None,
         (_, true) => title.to_string(),
         _ => format!("{title}: {}", bars.join(", ")),
     };
-    Some(cut16(&line, 2000))
+    Some(cut16(&joined, 2000))
 }
 
 fn bar_text(bar: &Value) -> Option<String> {

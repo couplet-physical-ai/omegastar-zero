@@ -235,6 +235,14 @@ fn neutral(light: f64, text: Paint) -> Option<&'static str> {
     shows.then_some("gray")
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "max is one of r, g and b, so exact equality picks the channel"
+)]
+#[expect(
+    clippy::many_single_char_names,
+    reason = "single letters follow the arithmetic notation of the algorithm"
+)]
 fn hue(r: f64, g: f64, b: f64, max: f64, d: f64) -> f64 {
     let h = if max == r {
         60.0 * ((g - b) / d)

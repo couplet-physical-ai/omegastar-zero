@@ -20,7 +20,7 @@ pub(super) fn normalize(nodes: &[Node]) -> Vec<Node> {
             n.marks.retain(|m| m.kind != "code");
         }
         match n.text.take() {
-            Some(t) if t.contains(['\n', '\r']) => split_lines(&t, n.marks, &mut out),
+            Some(t) if t.contains(['\n', '\r']) => split_lines(&t, &n.marks, &mut out),
             t => {
                 n.text = t;
                 out.push(n);
@@ -49,13 +49,13 @@ fn edge_space(n: &Node) -> bool {
     edge && DELIMITED.iter().any(|k| has(n, k))
 }
 
-fn split_lines(t: &str, marks: Vec<Mark>, out: &mut Vec<Node>) {
+fn split_lines(t: &str, marks: &[Mark], out: &mut Vec<Node>) {
     for (i, line) in t.split(['\n', '\r']).enumerate() {
         if i > 0 {
             out.push(Node::element("hardBreak", Map::new(), Vec::new()));
         }
         if !line.is_empty() {
-            out.push(Node::text(line, marks.clone()));
+            out.push(Node::text(line, marks.to_vec()));
         }
     }
 }

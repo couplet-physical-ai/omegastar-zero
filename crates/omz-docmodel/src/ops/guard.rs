@@ -19,16 +19,21 @@ pub(super) fn check(read: &PageRead, ops: &[BlockOp]) -> Result<(), OpError> {
                 &format!("a `{}` block from a newer editor version", u.tag),
             ));
         }
-        let real = read.aliases.get(id).map_or(id, String::as_str);
+        let resolved = read.aliases.get(id).map_or(id, String::as_str);
         if let Some(reason) = read
             .damage
             .unreadable
-            .get(real)
+            .get(resolved)
             .or_else(|| read.damage.unreadable.get(id))
         {
             return Err(not_editable(index, id, reason));
         }
-        let block = read.doc.root().content.iter().find_map(|b| find(b, real));
+        let block = read
+            .doc
+            .root()
+            .content
+            .iter()
+            .find_map(|b| find(b, resolved));
         match op {
             BlockOp::ReplaceText { .. } => {
                 if let Some(reason) = block.and_then(|b| first_lossy(b, &lossy)) {

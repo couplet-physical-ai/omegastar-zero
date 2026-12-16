@@ -2,6 +2,7 @@
 //! depth (5 000 nested divs: 9 s in a debug build), so this one caps open elements and keeps the common implied ends.
 use super::arena::{DNode, Dom, ROOT};
 use super::tags::{self, Raw};
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
@@ -23,7 +24,11 @@ pub(super) fn parse(html: &str) -> Dom {
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html.get(..cut).unwrap_or_default()));
-    let _ = tok.feed(&input);
+    match tok.feed(&input) {
+        TokenizerResult::Done
+        | TokenizerResult::Script(())
+        | TokenizerResult::EncodingIndicator(_) => {}
+    }
     tok.end();
     Dom::from_nodes(tok.sink.0.into_inner().nodes)
 }

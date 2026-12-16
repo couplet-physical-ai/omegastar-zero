@@ -70,7 +70,7 @@ impl Fixes {
     }
 
     /// Counts a kept node's changes under its own id, else under the enclosing block's.
-    pub(crate) fn commit(&mut self, own: Option<&str>, found: Found) {
+    pub(crate) fn commit(&mut self, own: Option<&str>, found: &Found) {
         self.nul_removed += found.nul;
         self.attrs_reset += found
             .reset

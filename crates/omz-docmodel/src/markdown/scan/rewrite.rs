@@ -4,6 +4,7 @@ use super::super::syntax;
 use super::{Item, Kind, options, unescape, unescape_kind};
 use crate::markdown::syntax::Shortcodes;
 use pulldown_cmark::{Event, Parser, Tag};
+use std::fmt::Write as _;
 use std::mem;
 
 /// The rewritten text, its sentinel table and offset map.
@@ -286,9 +287,9 @@ impl Rewriter {
         let idx = self.items.len();
         let m = self.marker;
         if block == Sentinel::Block {
-            self.out.push_str(&format!("<!--{m}{idx}{m}-->"));
+            write!(self.out, "<!--{m}{idx}{m}-->").unwrap_or_default();
         } else {
-            self.out.push_str(&format!("'{m}{idx}{m}'"));
+            write!(self.out, "'{m}{idx}{m}'").unwrap_or_default();
         }
         self.map.push((self.out.len(), end));
         let source = unescape(source).into_owned();

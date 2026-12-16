@@ -84,7 +84,7 @@ fn replace_inline(node: &mut Node, find: &str, replace: &str) -> bool {
         .and_then(|k| node.content.get(k))
         .map_or_default(|n| n.marks.clone());
     let old = mem::take(&mut node.content);
-    node.content = merge_text(splice(old, &spans, (b, e), (replace, marks)));
+    node.content = merge_text(splice(old, &spans, (b, e), (replace, &marks)));
     true
 }
 
@@ -93,7 +93,7 @@ fn splice(
     old: Vec<Node>,
     spans: &[Span],
     (b, e): (usize, usize),
-    with: (&str, Vec<Mark>),
+    with: (&str, &[Mark]),
 ) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::with_capacity(old.len() + 2);
     let mut placed = false;
@@ -108,7 +108,7 @@ fn splice(
             out.push(Node::text(t.get(..lo).unwrap_or_default(), n.marks.clone()));
         }
         if !placed && !with.0.is_empty() {
-            out.push(Node::text(with.0, with.1.clone()));
+            out.push(Node::text(with.0, with.1.to_vec()));
         }
         placed = true;
         if hi < t.len() {

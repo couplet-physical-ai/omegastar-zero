@@ -87,6 +87,10 @@ impl<'a> Index<'a> {
         });
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is an independent input; a struct would only rename them"
+    )]
     fn add_kids(
         &mut self,
         n: &'a Node,

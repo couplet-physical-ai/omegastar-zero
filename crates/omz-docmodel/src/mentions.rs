@@ -3,6 +3,7 @@
 use crate::model::{Doc, Mark, Node};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::mem;
 use std::sync::OnceLock;
 
@@ -213,7 +214,7 @@ fn spells(label: &str, addr: Option<&str>) -> bool {
 
 /// Sets `label` on every mention whose person id `names` maps to a non-empty name (cut to the label's `maxLength`),
 /// for a read copy shown with current names; never written back. `Some` when any label changed.
-pub fn name_mentions(doc: &Doc, names: &HashMap<String, String>) -> Option<Doc> {
+pub fn name_mentions<S: BuildHasher>(doc: &Doc, names: &HashMap<String, String, S>) -> Option<Doc> {
     let max = label_max();
     each_mention(doc, |n| rename(n, names, max))
 }
@@ -230,7 +231,7 @@ fn each_mention(doc: &Doc, mut f: impl FnMut(&mut Node) -> bool) -> Option<Doc> 
     changed.then_some(Doc(root))
 }
 
-fn rename(n: &mut Node, names: &HashMap<String, String>, max: usize) -> bool {
+fn rename<S: BuildHasher>(n: &mut Node, names: &HashMap<String, String, S>, max: usize) -> bool {
     let name = person_id(n)
         .and_then(|id| names.get(id))
         .map(|s| fit(&s.replace('\0', ""), max));

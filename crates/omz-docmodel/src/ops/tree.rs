@@ -29,7 +29,7 @@ pub(super) fn apply(
                 root,
                 &[],
                 at,
-                content(root, held, (blocks, markdown), index, None)?,
+                &content(root, held, (blocks, markdown), index, None)?,
                 index,
             )
         }
@@ -74,6 +74,10 @@ fn replace_text(
 
 type Source<'a> = (&'a Option<Vec<Value>>, &'a Option<String>);
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent input; a struct would only rename them"
+)]
 fn insert_near(
     root: &mut Node,
     (aliases, held): Ids<'_>,
@@ -85,7 +89,7 @@ fn insert_near(
     let path = locate(root, aliases, id, index)?;
     let (parent, at) = split(&path);
     let blocks = content(root, held, src, index, None)?;
-    insert(root, parent, at + after, blocks, index)
+    insert(root, parent, at + after, &blocks, index)
 }
 
 fn replace(
@@ -101,7 +105,7 @@ fn replace(
         return Err(not_found(root, id, index));
     };
     let result = content(root, held, src, index, Some(&old))
-        .and_then(|blocks| insert(root, parent, at, blocks, index));
+        .and_then(|blocks| insert(root, parent, at, &blocks, index));
     if result.is_err()
         && let Some(p) = node_mut(root, parent)
     {
@@ -245,7 +249,7 @@ fn insert(
     root: &mut Node,
     parent: &[usize],
     at: usize,
-    blocks: Vec<Node>,
+    blocks: &[Node],
     index: usize,
 ) -> Result<Vec<String>, OpError> {
     let Some(p) = node_mut(root, parent) else {
@@ -256,7 +260,7 @@ fn insert(
     };
     let at = at.min(p.content.len());
     for candidate in [
-        blocks.clone(),
+        blocks.to_vec(),
         blocks.iter().flat_map(|b| b.content.clone()).collect(),
     ] {
         let mut trial = p.content.clone();

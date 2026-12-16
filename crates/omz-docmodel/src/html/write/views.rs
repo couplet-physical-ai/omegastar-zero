@@ -20,6 +20,7 @@ const PANELS: &[(&str, &str)] = &[
 const TOC_BUDGET: usize = 5_000;
 
 /// `mathBlock` / `diagram`: view class, output element, placeholder.
+#[derive(Clone, Copy)]
 pub(super) struct Source {
     class: &'static str,
     out_tag: &'static str,

@@ -2,6 +2,7 @@
 //! cannot fake one), never inside `pre`/`code`, raw-text elements or the subtrees the HTML reader drops.
 use super::Marks;
 use crate::html;
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
@@ -53,7 +54,11 @@ fn tags(html: &str) -> Marks {
         html.get(..html.floor_char_boundary(MAX_INPUT))
             .unwrap_or_default(),
     ));
-    let _ = tok.feed(&input);
+    match tok.feed(&input) {
+        TokenizerResult::Done
+        | TokenizerResult::Script(())
+        | TokenizerResult::EncodingIndicator(_) => {}
+    }
     tok.end();
     tok.sink.0.into_inner().marks
 }

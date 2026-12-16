@@ -184,9 +184,9 @@ impl ContentExpr {
         self.terms.get(t).map_or(&[], Vec::as_slice)
     }
 
-    fn closure(&self, seed: Vec<usize>) -> MatchState {
+    fn closure(&self, from: Vec<usize>) -> MatchState {
         let mut seen = vec![false; self.states.len()];
-        let mut stack = seed;
+        let mut stack = from;
         let mut out = Vec::new();
         while let Some(s) = stack.pop() {
             let Some(v) = seen.get_mut(s).filter(|v| !**v) else {

@@ -36,6 +36,10 @@ pub(super) fn total(ps: &[Piece<'_>]) -> usize {
 }
 
 /// Units of the longest common prefix.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "single letters follow the arithmetic notation of the algorithm"
+)]
 pub(super) fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
     let (mut i, mut j, mut oa, mut ob, mut units) = (0, 0, 0, 0, 0);
     while let (Some(pa), Some(pb)) = (a.get(i), b.get(j)) {
@@ -62,6 +66,10 @@ pub(super) fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
 }
 
 /// Units of the longest common suffix, at most `max`.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "single letters follow the arithmetic notation of the algorithm"
+)]
 pub(super) fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usize {
     let (mut i, mut j) = (a.len(), b.len());
     let (mut ea, mut eb, mut units) = (end(a, i), end(b, j), 0);

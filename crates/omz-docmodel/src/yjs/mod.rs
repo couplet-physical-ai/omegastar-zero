@@ -116,16 +116,16 @@ fn read_page<'a, T: ReadTxn>(
     start: Budget,
     render: Option<&'a Standins>,
 ) -> (Doc, Reader<'a, T>) {
-    let mut reader = Reader::new(txn, owners, start).rendering(render);
-    let content = reader.children(frag, 2);
-    reader.finish();
+    let mut walker = Reader::new(txn, owners, start).rendering(render);
+    let content = walker.children(frag, 2);
+    walker.finish();
     let (doc, fixes) = repair_counted(
         Node::element("doc", Map::new(), content),
         NewIds::Deterministic,
     );
-    reader.damage.add_fixes(fixes);
-    reader.damage.oversized_tables = super::text::oversized_tables(doc.root());
-    (doc, reader)
+    walker.damage.add_fixes(fixes);
+    walker.damage.oversized_tables = super::text::oversized_tables(doc.root());
+    (doc, walker)
 }
 
 /// Stores the id each block reads onto every block whose stored `blockId` differs; returns how many. A concurrent

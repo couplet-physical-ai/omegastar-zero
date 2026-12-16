@@ -92,6 +92,10 @@ impl Keeper {
         any
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is an independent input; a struct would only rename them"
+    )]
     fn scan_element<T: ReadTxn>(
         &mut self,
         txn: &T,

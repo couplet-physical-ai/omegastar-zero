@@ -40,7 +40,7 @@ pub(super) fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spa
     }
     width_note(&mut cx);
     let mut doc = repair::repair_with(root, NewIds::Deterministic);
-    let refs = renumber(&mut doc.0, mem::take(&mut cx.refs));
+    let refs = renumber(&mut doc.0, &mem::take(&mut cx.refs));
     let ids = block_ids(doc.root());
     let mut notes = mem::take(&mut cx.notes);
     notes
@@ -152,7 +152,7 @@ fn cap_notes(notes: &mut Vec<super::ImportNote>) {
 }
 
 /// Renumbers placeholders by first appearance in the final document; refs no longer in it are dropped.
-fn renumber(root: &mut Node, refs: Vec<SourceRef>) -> Vec<SourceRef> {
+fn renumber(root: &mut Node, refs: &[SourceRef]) -> Vec<SourceRef> {
     let mut map: HashMap<usize, usize> = HashMap::new();
     let mut order: Vec<(usize, Option<String>)> = Vec::new();
     for block in &mut root.content {

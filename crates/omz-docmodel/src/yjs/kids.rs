@@ -26,6 +26,10 @@ pub(super) enum Old {
 }
 
 /// A container's children, its content exactly as the reader reads it, and the budget after the read.
+#[expect(
+    clippy::struct_field_names,
+    reason = "the children list of the container, named as the editor names it"
+)]
 pub(super) struct Kids {
     pub kids: Vec<Kid>,
     pub read: Vec<Node>,
@@ -84,7 +88,7 @@ pub(super) fn read_kids<T: ReadTxn, F: XmlFragment>(
         .zip(fates)
         .map(|((y, tag, inner), fate)| Kid {
             y,
-            old: old_of(fate, &read, tag),
+            old: old_of(fate, &read, tag.as_deref()),
             inner,
         })
         .collect();
@@ -107,12 +111,10 @@ fn normalized(kid: RawKid, depth: usize) -> Vec<Node> {
     }
 }
 
-fn old_of(fate: Fate, read: &[Node], tag: Option<String>) -> Old {
+fn old_of(fate: Fate, read: &[Node], tag: Option<&str>) -> Old {
     match fate {
         Fate::Kept(at) => {
-            let in_place = read
-                .get(at)
-                .is_some_and(|n| tag.as_deref() == Some(n.kind.as_str()));
+            let in_place = read.get(at).is_some_and(|n| tag == Some(n.kind.as_str()));
             Old::Read { at, in_place }
         }
         Fate::Wrapped => Old::Reshaped,

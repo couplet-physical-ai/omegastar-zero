@@ -84,6 +84,10 @@ impl Writer<'_> {
     }
 
     /// `head [comment] first-line`, the paragraph's other lines and the item's other blocks, indented by `width`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is an independent input; a struct would only rename them"
+    )]
     fn item_lines(
         &self,
         head: String,

@@ -121,7 +121,7 @@ impl Writer<'_> {
             "paragraph" => self.paragraph(n),
             "heading" => vec![self.heading(n)],
             "bulletList" | "orderedList" | "taskList" => self.list(n, alt),
-            "blockquote" => self.blocks(&n.content).into_iter().map(quoted).collect(),
+            "blockquote" => self.blocks(&n.content).iter().map(|l| quoted(l)).collect(),
             _ => self.other(n),
         }
     }
@@ -131,7 +131,7 @@ impl Writer<'_> {
             "codeBlock" | "mathBlock" | "diagram" => code::code(n),
             "horizontalRule" => vec!["---".into()],
             "table" if table::simple(n) => table::gfm(n, self.page_title, Fence::from(self.fenced)),
-            "image" => vec![self.image(n)],
+            "image" => vec![Self::image(n)],
             _ => self.directive(n),
         }
     }
@@ -172,7 +172,7 @@ impl Writer<'_> {
         }
     }
 
-    fn image(&self, n: &Node) -> String {
+    fn image(n: &Node) -> String {
         let a = |k: &str| n.attrs.get(k).is_none_or(Value::is_null);
         let one_line = |k: &str| {
             n.attr_str(k)
@@ -248,7 +248,7 @@ fn guarded(comment: Option<String>, mut body: Vec<String>, raw_unsafe: RawHtml) 
     body
 }
 
-fn quoted(l: String) -> String {
+fn quoted(l: &str) -> String {
     if l.is_empty() {
         ">".into()
     } else {

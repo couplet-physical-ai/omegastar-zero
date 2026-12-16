@@ -223,6 +223,10 @@ pub(super) fn root_kids<T: ReadTxn>(txn: &T, owners: &Owners, frag: &XmlFragment
 
 /// Brings the children (at `depth`) of `parent` from `kids` to `new`; unpaired holders stay, reduced, and so do
 /// children too tall for yrs to delete (`deep`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent input; a struct would only rename them"
+)]
 fn reconcile<F: XmlFragment>(
     txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
@@ -333,6 +337,10 @@ fn exact_pairs(kids: &Kids, new: &[Node]) -> Vec<(usize, usize)> {
 }
 
 /// In-place candidates inside one gap: same blockId and kind, or (id-less) the next node of the same kind.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "single letters follow the arithmetic notation of the algorithm"
+)]
 fn gap_pairs(
     kids: &Kids,
     (a, b): (usize, usize),

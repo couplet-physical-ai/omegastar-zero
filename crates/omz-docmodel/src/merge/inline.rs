@@ -62,6 +62,10 @@ fn alike(a: &Unit<'_>, b: &Unit<'_>) -> bool {
 }
 
 /// Exactly equal, marks and attrs included (two reads through one format).
+#[expect(
+    clippy::many_single_char_names,
+    reason = "single letters follow the arithmetic notation of the algorithm"
+)]
 fn same(a: &Unit<'_>, b: &Unit<'_>) -> bool {
     match (a, b) {
         (Unit::Char(x, m), Unit::Char(y, n)) => x == y && m == n,

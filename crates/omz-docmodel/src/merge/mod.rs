@@ -65,6 +65,10 @@ pub fn from_html_onto(current: &Doc, html: &str) -> Doc {
 
 /// `new` with each subtree the format did not change (equal to the matching subtree of `canon`, which is `old`
 /// read back through the same format) replaced by the `old` original, by the module rules.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "public API: the caller hands over the new document"
+)]
 pub fn keep_unchanged(old: &Doc, canon: &Doc, new: Doc) -> Doc {
     merge(&Index::new(old.root(), canon.root()), new.root(), old)
 }

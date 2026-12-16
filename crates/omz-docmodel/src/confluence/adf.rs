@@ -222,6 +222,10 @@ fn inline_only(items: Vec<Item>) -> (Vec<Node>, Vec<Target>) {
     (out, targets)
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the macro handler table needs one signature for every handler"
+)]
 fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let t = attr(cx, n, "panel-type")
         .unwrap_or_else(|| "info".into())
@@ -248,6 +252,10 @@ fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     ))])
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the macro handler table needs one signature for every handler"
+)]
 fn expand(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let title = cut16(&attr(cx, n, "title").unwrap_or_default(), 500);
     let blocks = content(cx, n).map_or_default(|b| cx.blocks_of(b, &fl.nest(1)));

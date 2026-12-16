@@ -3,6 +3,10 @@ use super::super::{emoji, syntax};
 
 /// Where a text run sits.
 #[derive(Clone, Copy, Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags read from the schema or the writer state, not a state machine"
+)]
 pub(super) struct Place {
     /// First thing on a source line: block syntax (`#`, `-`, `1.`, `>`, ...) must be neutralized.
     pub block_start: bool,

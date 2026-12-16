@@ -173,7 +173,7 @@ fn places(root: &Node, holders: &HashSet<String>) -> HashMap<String, Place> {
         above: Vec::new(),
         out: HashMap::new(),
     };
-    walk.children(root, ("doc".to_string(), Vec::new()));
+    walk.children(root, &("doc".to_string(), Vec::new()));
     walk.out
 }
 
@@ -186,7 +186,7 @@ struct Walk<'h> {
 
 impl Walk<'_> {
     /// Notes every holder among the children of `node` (whose parent signature is `sig`) and below.
-    fn children(&mut self, node: &Node, sig: Parent) {
+    fn children(&mut self, node: &Node, sig: &Parent) {
         for (i, c) in node.content.iter().enumerate() {
             self.rank += 1;
             let id = c.block_id().map(String::from);
@@ -200,11 +200,11 @@ impl Walk<'_> {
                 self.out.insert(id.clone(), place);
             }
             let Some(id) = id else {
-                self.children(c, (sig.0.clone(), [sig.1.as_slice(), &[i]].concat()));
+                self.children(c, &(sig.0.clone(), [sig.1.as_slice(), &[i]].concat()));
                 continue;
             };
             self.above.push(id.clone());
-            self.children(c, (id, Vec::new()));
+            self.children(c, &(id, Vec::new()));
             self.above.pop();
         }
     }

@@ -61,6 +61,10 @@ impl<T: ReadTxn> Reader<'_, T> {
     }
 
     /// For a block the read left out, its own holder (`Some(None)`: the page); `None` for a block read as itself.
+    #[expect(
+        clippy::option_option,
+        reason = "three states: no match, a match without a value, a match with one"
+    )]
     fn holder_of_unread(&self, id: &str) -> Option<Option<String>> {
         if let Some(up) = self.cut.gone.get(id) {
             return Some(up.clone());

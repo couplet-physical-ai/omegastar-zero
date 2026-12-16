@@ -106,7 +106,7 @@ impl Validator<'_> {
         let Some((_, spec)) = self.s.node(&kind) else {
             return Err(SchemaError::new(Code::UnknownNode, path, "unknown node"));
         };
-        let attrs = self.attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
+        let attrs = Self::attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
         let marks = self.marks(obj.remove("marks"), path)?;
         if !marks.is_empty() && !spec.inline {
             return Err(SchemaError::new(
@@ -167,7 +167,6 @@ impl Validator<'_> {
     }
 
     fn attrs(
-        &self,
         owner: &str,
         specs: &[AttrSpec],
         given: Option<Value>,
@@ -248,7 +247,7 @@ impl Validator<'_> {
         let (_, spec) = self.s.mark(&kind).ok_or_else(|| {
             SchemaError::new(Code::UnknownMark, path, format!("unknown mark `{kind}`"))
         })?;
-        let attrs = self.attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
+        let attrs = Self::attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
         reject_extra(&obj, path)?;
         let unsafe_link = kind == "link" && attrs.get("href").is_none_or(Value::is_null);
         Ok((!unsafe_link).then_some(Mark { kind, attrs }))

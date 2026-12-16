@@ -125,6 +125,10 @@ impl Build {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent input; a struct would only rename them"
+)]
 fn cell(cx: &mut Cx<'_>, c: usize, fl: &Fl, colspan: u64, rowspan: u64, colwidth: Value) -> Node {
     let kind = if cx.dom.name(c) == "th" {
         "tableHeader"

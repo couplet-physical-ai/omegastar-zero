@@ -27,6 +27,10 @@ pub(super) fn wrapper(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow
 }
 
 /// `table`'s rows into a table node with `attrs_from`'s `data-*`; foreign tables take widths from the colgroup.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is an independent input; a struct would only rename them"
+)]
 fn read(
     r: &mut Reader<'_>,
     el: El<'_>,

@@ -79,6 +79,10 @@ pub(super) fn name_of(table: &[(&'static str, &str)], kind: &str) -> Option<&'st
 }
 
 /// A container fence line: `Some(Some(dir))` opens, `Some(None)` closes (`:::`), `None` is not a fence.
+#[expect(
+    clippy::option_option,
+    reason = "three states: no match, a match without a value, a match with one"
+)]
 pub(super) fn fence(line: &str) -> Option<Option<Dir>> {
     let colons = line.bytes().take_while(|&b| b == b':').count();
     if colons < 3 {
@@ -245,6 +249,10 @@ impl Lexer<'_> {
         }
     }
 
+    #[expect(
+        clippy::option_option,
+        reason = "three states: no match, a match without a value, a match with one"
+    )]
     fn pair(&mut self, end: &str) -> Option<Option<(String, String)>> {
         let key = self.token(end, Word::Key);
         if self.s.get(self.pos..).unwrap_or_default().starts_with('=') {

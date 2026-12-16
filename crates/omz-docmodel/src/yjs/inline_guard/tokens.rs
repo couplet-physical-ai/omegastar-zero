@@ -3,6 +3,7 @@
 use super::Marks;
 use crate::model::Node;
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 /// Token = `OPEN body SEP k CLOSE`; `OPEN` only starts one, so tokens never overlap (the prefix is unbordered).
 const OPEN: char = '\u{10FFF0}';
@@ -155,7 +156,7 @@ fn tagged(md: &str, (marker, prefix): (&str, &str), keep: Marker) -> String {
             if keep == Marker::Keep {
                 out.push_str(marker);
             }
-            out.push_str(&format!("{prefix}{}{CLOSE}", k - 1));
+            write!(out, "{prefix}{}{CLOSE}", k - 1).unwrap_or_default();
         }
         out.push_str(part);
     }

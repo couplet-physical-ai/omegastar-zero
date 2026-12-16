@@ -1,7 +1,7 @@
 //! Repair's attr rule (docs-editor's, shared through `schema/attr-cases.json`): keep a value the editor accepts,
 //! clamp a finite number of the right kind into range, reset anything else to its default. Each change is noted.
 use super::tally::Found;
-use crate::attrs::{self, Check, MAX_SAFE_F64, MAX_SAFE_INTEGER, float_to_i64};
+use crate::attrs::{self, Check, MAX_SAFE_F64, float_to_i64};
 use crate::schema::{AttrSpec, AttrType};
 use serde_json::{Map, Value};
 
