@@ -1,16 +1,22 @@
 //! Sharing and conversation: comments, reactions, mentions, notifications and access requests,
-//! plus the watch and share routes.
+//! plus the watch and share routes; search, labels, backlinks, attachments, export and events.
 //! [`replaces_v1`] holds the comment routes whose v0.1 forms still live in `handlers.rs`.
 
 pub mod access_requests;
 pub mod anchors;
+pub mod attachments;
+pub mod backlinks;
 pub mod comment_reads;
 pub mod comments;
+pub mod events;
+pub mod export;
+pub mod labels;
 pub mod mentions;
 pub mod notify;
 #[cfg(test)]
 mod pg_tests;
 pub mod reactions;
+pub mod search;
 
 use axum::Router;
 use axum::routing::{get, patch, post, put};

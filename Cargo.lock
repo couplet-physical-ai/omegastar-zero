@@ -3353,6 +3353,7 @@ dependencies = [
  "omz-people",
  "omz-services",
  "rand 0.10.5",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3367,6 +3368,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "yrs",
+ "zip",
 ]
 
 [[package]]

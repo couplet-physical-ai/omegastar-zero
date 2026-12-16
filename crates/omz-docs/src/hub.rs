@@ -13,7 +13,9 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::caller::PrincipalCache;
+use crate::health;
 use crate::live;
+use crate::m3::attachments::orphan;
 use crate::principals::DirectoryCache;
 
 /// How long [`Docs::stop`] waits for background tasks before abandoning them.
@@ -49,6 +51,11 @@ impl Hub {
         self.tasks().spawn(task(stopping));
     }
 
+    /// A [`Stopping`] for work that is not a spawned task, such as a stream.
+    pub fn stopping(&self) -> Stopping {
+        Stopping(self.stopping.subscribe())
+    }
+
     fn tasks(&self) -> MutexGuard<'_, JoinSet<()>> {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -82,7 +89,9 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    health::counters(state);
     live::start(state);
+    orphan::run(state);
     Docs { hub: hub(state) }
 }
 

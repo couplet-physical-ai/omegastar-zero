@@ -12,7 +12,10 @@ mod core_pg_tests;
 pub mod db;
 pub mod derive;
 pub mod derive_state;
+pub mod diff;
 pub mod error;
+pub mod events;
+pub mod health;
 pub mod hub;
 pub mod landed;
 pub mod limits;
@@ -32,6 +35,8 @@ pub mod stars;
 pub mod templates;
 pub mod trash;
 pub mod tree;
+pub mod unfurl;
+pub mod versions;
 pub mod watch;
 pub mod widen;
 
@@ -71,7 +76,16 @@ fn routes(state: AppState) -> axum::Router {
         .merge(trash::routes(state.clone()))
         .merge(templates::routes(state.clone()))
         .merge(live::routes(state.clone()))
-        .merge(m3::routes(state))
+        .merge(m3::routes(state.clone()))
+        .merge(m3::search::routes(state.clone()))
+        .merge(m3::labels::routes(state.clone()))
+        .merge(m3::backlinks::routes(state.clone()))
+        .merge(versions::routes(state.clone()))
+        .merge(m3::attachments::routes(state.clone()))
+        .merge(m3::export::routes(state.clone()))
+        .merge(m3::events::routes(state.clone()))
+        .merge(health::routes(state.clone()))
+        .merge(unfurl::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -89,6 +103,15 @@ fn openapi() -> OpenApiDoc {
         trash::Operations::openapi(),
         templates::Operations::openapi(),
         m3::Operations::openapi(),
+        m3::search::Operations::openapi(),
+        m3::labels::Operations::openapi(),
+        m3::backlinks::Operations::openapi(),
+        versions::Operations::openapi(),
+        m3::attachments::Operations::openapi(),
+        m3::export::Operations::openapi(),
+        m3::events::Operations::openapi(),
+        health::Operations::openapi(),
+        unfurl::Operations::openapi(),
     ] {
         doc.merge(part);
     }
