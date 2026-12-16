@@ -1,0 +1,387 @@
+// @vitest-environment happy-dom
+import axe from "axe-core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { useTransport } from "../../api/client";
+import { webTransport } from "../../api/transport";
+import { RouterProvider } from "../../shell/router";
+import { SessionProvider } from "../../shell/session";
+import { ToastProvider } from "../../ui";
+import { isoDay } from "./state";
+import { createTasksMock, type MockMode } from "./mockServer";
+import TasksModule, { tasksRoute } from "./index";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TODAY = isoDay(new Date());
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+let root: Root | null = null;
+let mock = createTasksMock({ today: TODAY });
+
+async function mount(path: string, { mode = "on", admin = true }: { mode?: MockMode; admin?: boolean } = {}) {
+  mock = createTasksMock({ today: TODAY, mode, admin });
+  useTransport({
+    ...webTransport,
+    request: (method, url, _headers, body) => {
+      const answer = mock.handle(method, url, body ? JSON.parse(decoder.decode(body)) : undefined);
+      return Promise.resolve({
+        status: answer.status,
+        contentType: "application/json",
+        body: answer.status === 204 ? new Uint8Array() : encoder.encode(JSON.stringify(answer.body)),
+      });
+    },
+  });
+  window.history.replaceState(null, "", path);
+  const me = { id: "p-me", email: "sam@example.org", name: "Sam Rivera", roles: admin ? ["admin"] : ["member"], permissions: [], photo_url: null };
+  const host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <RouterProvider>
+        <ToastProvider>
+          <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
+            <TasksModule />
+          </SessionProvider>
+        </ToastProvider>
+      </RouterProvider>,
+    ),
+  );
+  return host;
+}
+
+const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+async function until<T>(find: () => T | null | undefined | false, what: string): Promise<T> {
+  for (let tries = 0; tries < 60; tries += 1) {
+    const found = find();
+    if (found) return found;
+    await wait(20);
+  }
+  throw new Error(`never found: ${what}`);
+}
+
+const byText = (text: string, selector = "*") =>
+  [...document.querySelectorAll<HTMLElement>(selector)].find((element) => element.textContent?.trim() === text && element.children.length === 0) ?? null;
+
+async function press(target: Element, key: string, init: KeyboardEventInit = {}) {
+  await act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  });
+  await wait(30);
+}
+
+async function focus(target: Element | null | undefined) {
+  await act(async () => (target as HTMLElement).focus());
+}
+
+async function click(target: Element) {
+  await act(async () => (target as HTMLElement).click());
+  await wait(30);
+}
+
+async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await wait(30);
+}
+
+async function choose(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await wait(50);
+}
+
+const button = (text: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === text) ?? null;
+
+/**
+ * axe-core on the rendered page. Contrast needs real layout and is checked in the browser pass. The shared
+ * MentionInput puts `role="combobox"` on its textarea (the ARIA 1.2 combobox pattern), which axe's
+ * HTML-in-ARIA table does not list for textarea; that one finding belongs to ui/people.tsx, not Tasks.
+ */
+async function expectAccessible(host: Element) {
+  const result = await axe.run(host, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+  const found = result.violations.flatMap((violation) =>
+    violation.nodes
+      .filter((node) => !(violation.id === "aria-allowed-role" && node.html.startsWith("<textarea") && node.html.includes('role="combobox"')))
+      .map((node) => `${violation.id}: ${node.target.join(" ")}`),
+  );
+  expect(found).toEqual([]);
+}
+
+const focused = () => document.activeElement as HTMLElement | null;
+const panel = () => document.querySelector<HTMLDialogElement>("dialog.tasks-panel[open]");
+
+beforeEach(() => localStorage.clear());
+
+afterEach(() => {
+  useTransport(webTransport);
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+});
+
+describe("routes", () => {
+  it("maps paths to screens", () => {
+    expect(tasksRoute("/tasks")).toEqual({ screen: "mine" });
+    expect(tasksRoute("/tasks/")).toEqual({ screen: "mine" });
+    expect(tasksRoute("/tasks/projects")).toEqual({ screen: "projects" });
+    expect(tasksRoute("/tasks/projects/pr%2Dops")).toEqual({ screen: "project", id: "pr-ops" });
+    expect(tasksRoute("/tasks/OPS-3")).toEqual({ screen: "task", ref: "OPS-3" });
+    expect(tasksRoute("/tasks/a/b/c")).toEqual({ screen: "unknown" });
+  });
+});
+
+describe("not set up", () => {
+  it("tells an admin how to turn Tasks on when the module is absent", async () => {
+    const host = await mount("/tasks", { mode: "absent" });
+    await until(() => byText("Tasks is not set up on this server"), "title");
+    expect(host.textContent).toContain("Find Tasks and switch it on");
+    expect(button("Open module settings")).not.toBeNull();
+    await expectAccessible(host);
+    await click(button("Open module settings") as Element);
+    expect(window.location.pathname).toBe("/settings/modules");
+  });
+
+  it("tells a member to ask an admin, without the settings button", async () => {
+    const host = await mount("/tasks", { mode: "off", admin: false });
+    await until(() => byText("Tasks is turned off"), "title");
+    expect(host.textContent).toContain("Ask an admin");
+    expect(button("Open module settings")).toBeNull();
+  });
+
+  it("explains an engine that does not answer, with a retry", async () => {
+    const host = await mount("/tasks", { mode: "engine" });
+    await until(() => byText("Tasks is starting or stopped"), "title");
+    expect(button("Try again")).not.toBeNull();
+    await expectAccessible(host);
+  });
+});
+
+describe("my tasks", () => {
+  it("groups my tasks by due date and passes axe", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    const groups = [...host.querySelectorAll(".tasks-group__head span:first-child")].map((element) => element.textContent);
+    expect(groups).toEqual(["Overdue", "Today", "Next 7 days", "Later", "No due date"]);
+    expect(host.querySelector("h1")?.textContent).toContain("My tasks");
+    expect(host.textContent).not.toContain("Survey the access road");
+    await expectAccessible(host);
+  });
+
+  it("shows done tasks on request and searches", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    await click(host.querySelector(".tasks-toolbar__done input") as Element);
+    expect(host.textContent).toContain("Survey the access road");
+    await type(host.querySelector("[data-tasks-search]") as HTMLInputElement, "crane");
+    expect(host.querySelectorAll(".tasks-row")).toHaveLength(1);
+    expect(host.textContent).toContain("1 of 6 tasks");
+    await type(host.querySelector("[data-tasks-search]") as HTMLInputElement, "nothing matches this");
+    expect(byText("No tasks match")).not.toBeNull();
+  });
+
+  it("moves with the arrow keys, opens with Enter and gives focus back on Esc", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    const rows = [...host.querySelectorAll<HTMLButtonElement>(".tasks-row__main")];
+    expect(rows.filter((row) => row.tabIndex === 0)).toHaveLength(1);
+    await focus(rows[0]);
+    await press(rows[0] as Element, "ArrowDown");
+    expect(focused()).toBe(rows[1]);
+    await press(rows[1] as Element, "End");
+    expect(focused()).toBe(rows.at(-1));
+    await press(focused() as Element, "Home");
+    expect(focused()).toBe(rows[0]);
+    const ref = rows[0]?.dataset.taskRef ?? "";
+    await click(rows[0] as Element);
+    const dialog = await until(panel, "panel");
+    expect(new URLSearchParams(window.location.search).get("task")).toBe(ref);
+    await until(() => dialog.querySelector(".tasks-panel__title"), "panel title");
+    await expectAccessible(dialog);
+    await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    await wait(80);
+    expect(panel()).toBeNull();
+    expect(focused()?.dataset.taskRef).toBe(ref);
+  });
+
+  it("marks a task done with x", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    const row = host.querySelector<HTMLButtonElement>(".tasks-row__main") as HTMLButtonElement;
+    await focus(row);
+    await press(row, "x");
+    await wait(50);
+    const patch = mock.log.find((request) => request.method === "PATCH");
+    expect(patch?.body).toEqual({ status: "done" });
+    expect(host.textContent).not.toContain("Order the inverter spares");
+  });
+
+  it("adds a task with n, assigned to me, and keeps the field ready", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    await press(document.body, "n");
+    const field = host.querySelector<HTMLInputElement>("[data-tasks-quick-add]");
+    expect(focused()).toBe(field);
+    await type(field as HTMLInputElement, "Call the transformer vendor");
+    await act(async () => field?.form?.requestSubmit());
+    await until(() => byText("Call the transformer vendor"), "new task");
+    const create = mock.log.find((request) => request.method === "POST");
+    expect(create?.body).toMatchObject({ title: "Call the transformer vendor", assignee_id: "p-me" });
+    expect(field?.value).toBe("");
+  });
+
+  it("ignores n while typing", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("Overdue"), "groups");
+    const search = host.querySelector<HTMLInputElement>("[data-tasks-search]") as HTMLInputElement;
+    await focus(search);
+    await press(search, "n");
+    expect(focused()).toBe(search);
+  });
+
+  it("opens a task from a mention link path", async () => {
+    await mount("/tasks/OPS-3");
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelector<HTMLTextAreaElement>(".tasks-panel__title")?.value === "Write the commissioning checklist", "title");
+    expect(window.location.pathname).toBe("/tasks");
+  });
+});
+
+describe("projects", () => {
+  it("lists projects and creates one with a suggested key", async () => {
+    const host = await mount("/tasks/projects");
+    await until(() => byText("Site rollout"), "projects");
+    expect(host.textContent).toContain("Archived");
+    await expectAccessible(host);
+    await click(button("New project") as Element);
+    const dialog = await until(() => document.querySelector("dialog[open]"), "dialog");
+    const [name, key] = [...dialog.querySelectorAll<HTMLInputElement>("input")];
+    await type(name as HTMLInputElement, "Battery yard");
+    expect(key?.value).toBe("BY");
+    await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await until(() => window.location.pathname.startsWith("/tasks/projects/pr-"), "navigated");
+    expect(mock.log.find((request) => request.method === "POST")?.body).toMatchObject({ name: "Battery yard", key: "BY", workspace_id: "w-1" });
+  });
+
+  it("shows the board, moves between cards with arrows and moves a card with Alt+Right", async () => {
+    const host = await mount("/tasks/projects/pr-ops");
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    const columns = [...host.querySelectorAll(".tasks-column__title")].map((element) => element.textContent);
+    expect(columns).toEqual(["To do", "In progress", "In review", "Done"]);
+    await expectAccessible(host);
+    const first = host.querySelector<HTMLButtonElement>('.tasks-card[tabindex="0"]') as HTMLButtonElement;
+    await focus(first);
+    await press(first, "ArrowRight");
+    expect(focused()?.closest(".tasks-column")?.querySelector(".tasks-column__title")?.textContent).toBe("In progress");
+    await press(focused() as Element, "ArrowLeft");
+    expect(focused()).toBe(first);
+    const ref = first.dataset.taskRef;
+    await press(first, "ArrowRight", { altKey: true });
+    await wait(50);
+    expect(mock.log.find((request) => request.method === "PATCH")?.body).toEqual({ status: "in-progress" });
+    const moved = host.querySelector<HTMLElement>(`[data-task-ref="${ref}"]`);
+    expect(moved?.closest(".tasks-column")?.querySelector(".tasks-column__title")?.textContent).toBe("In progress");
+    expect(focused()).toBe(moved);
+  });
+
+  it("switches to the list view and remembers it", async () => {
+    const host = await mount("/tasks/projects/pr-ops");
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    await click(button("List") as Element);
+    expect(host.querySelector(".tasks-card")).toBeNull();
+    expect(host.querySelectorAll(".tasks-row").length).toBe(7);
+    expect(localStorage.getItem("omz.tasks.view")).toBe("list");
+    await expectAccessible(host);
+  });
+
+  it("adds a task to a column from its plus button", async () => {
+    const host = await mount("/tasks/projects/pr-ops");
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    await click(host.querySelector('[aria-label="Add a task to In review"]') as Element);
+    const field = host.querySelector<HTMLInputElement>("[data-tasks-quick-add]") as HTMLInputElement;
+    expect(focused()).toBe(field);
+    expect(field.placeholder).toBe("Add a task to In review");
+    await type(field, "Check the relay settings");
+    await act(async () => field.form?.requestSubmit());
+    await until(() => byText("Check the relay settings"), "card");
+    expect(mock.log.find((request) => request.method === "POST")?.body).toEqual({ title: "Check the relay settings", status: "in-review" });
+  });
+
+  it("filters the board by priority", async () => {
+    const host = await mount("/tasks/projects/pr-ops");
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    await choose(host.querySelector('select[aria-label="Priority"]') as HTMLSelectElement, "high");
+    expect(host.querySelectorAll(".tasks-card")).toHaveLength(2);
+    expect(host.textContent).toContain("2 of 7 tasks");
+  });
+});
+
+describe("task panel", () => {
+  it("edits status, priority and due date, and posts a comment", async () => {
+    const host = await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelector(".tasks-comment"), "comments");
+    expect(dialog.textContent).toContain("Ria Patel");
+    const status = await until(() => dialog.querySelector<HTMLSelectElement>(".tasks-props select"), "status select");
+    await choose(status, "in-review");
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ status: "in-review" });
+    const priority = [...dialog.querySelectorAll<HTMLSelectElement>(".tasks-props select")][1] as HTMLSelectElement;
+    await choose(priority, "urgent");
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ priority: "urgent" });
+    await click(dialog.querySelector('[aria-label="Clear due date"]') as Element);
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ due_date: null });
+    const composer = dialog.querySelector<HTMLTextAreaElement>('textarea[aria-label="New comment"]') as HTMLTextAreaElement;
+    await type(composer, "Done with the first half.");
+    await press(composer, "Enter", { ctrlKey: true });
+    await until(() => dialog.querySelectorAll(".tasks-comment").length === 3, "new comment");
+    expect(host.isConnected).toBe(true);
+  });
+
+  it("toggles a label and edits the title", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    const chip = await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker .ui-chip")].find((chipButton) => chipButton.textContent?.includes("Bug")), "chip");
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    await click(chip);
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ label_ids: ["l-docs", "l-bug"] });
+    const title = dialog.querySelector<HTMLTextAreaElement>(".tasks-panel__title") as HTMLTextAreaElement;
+    await type(title, "Write the full commissioning checklist");
+    await act(async () => title.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await act(async () => title.blur());
+    await wait(50);
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ title: "Write the full commissioning checklist" });
+  });
+
+  it("deletes a task after asking", async () => {
+    await mount("/tasks?task=OPS-1");
+    const dialog = await until(panel, "panel");
+    await click(await until(() => dialog.querySelector('[aria-label="Delete OPS-1"]'), "delete"));
+    await click(await until(() => button("Delete task"), "confirm"));
+    await until(() => !panel(), "closed");
+    expect(mock.tasks().some((task) => task.ref === "OPS-1")).toBe(false);
+  });
+
+  it("says when a task is gone", async () => {
+    await mount("/tasks?task=OPS-999");
+    await until(() => byText("Task not found"), "not found");
+  });
+});
+
+describe("empty", () => {
+  it("offers to make the first project", async () => {
+    const host = await mount("/tasks", { mode: "empty" });
+    await until(() => byText("Start with a project"), "empty state");
+    await expectAccessible(host);
+  });
+});
