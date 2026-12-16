@@ -173,15 +173,6 @@ export function makeServices(pageId: string, spaceKey: string, o: PageOpeners, i
       const r = await api().descendants(id, depth);
       return r.items;
     },
-    async searchEntities(q) {
-      const r = await api().entities(q).catch(() => ({ items: [] }));
-      return r.items.map((e) => ({ kind: e.kind, id: e.id, title: e.title, subtitle: e.code ?? undefined }));
-    },
-    async resolveEntity(kind, id) {
-      const r = await api().resolveEntity(id).catch(() => null);
-      const e = r?.outcome === "exact" ? r.entity : null;
-      return e && e.kind === kind ? { title: e.title, subtitle: e.code ?? undefined } : null;
-    },
     openEntity: o.openEntity,
   };
 }

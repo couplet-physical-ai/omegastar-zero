@@ -223,25 +223,4 @@ export function setSpaceStar(key: string, on: boolean): Promise<unknown> {
     invalidate: [paths.starred()],
   });
 }
-
-export function markNotificationsRead(ids: string[] | "all"): Promise<unknown> {
-  const now = new Date().toISOString();
-  return mutate(cache, {
-    touches: [paths.notifications(), paths.me()],
-    apply: () => {
-      cache.set<T.NotificationList>(paths.notifications(), (l) => {
-        if (!l) return l;
-        const items = l.items.map((n) => (ids === "all" || ids.includes(n.id) ? { ...n, read_at: n.read_at ?? now } : n));
-        return { ...l, items, unread_count: items.filter((n) => !n.read_at).length };
-      });
-      cache.set<T.Me>(paths.me(), (m) => {
-        if (!m) return m;
-        const n = ids === "all" ? 0 : Math.max(0, m.counts.unread_notifications - ids.length);
-        return { ...m, counts: { ...m.counts, unread_notifications: n } };
-      });
-    },
-    run: () => docs().markRead(ids),
-    invalidate: [/^\/notifications/, paths.me()],
-  });
-}
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written
