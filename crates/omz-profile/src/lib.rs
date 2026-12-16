@@ -15,7 +15,9 @@ pub use file::{
     DEFAULT_PROFILE, Overrides, Profile, Profiles, Resolved, Secret, default_path, path_from,
 };
 pub use pairing::{PREFIX, PairingCode};
-pub use tls::{Certificate, Connected, connect, fingerprint_of, pinned_client, probe_certificate};
+pub use tls::{
+    Certificate, Connected, connect, fingerprint_of, pinned_client, probe_certificate, tls_config,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProfileError {
