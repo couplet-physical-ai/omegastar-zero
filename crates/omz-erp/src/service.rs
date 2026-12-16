@@ -165,6 +165,8 @@ impl Place {
 
     /// Runs the step `omz-erp <args>` detached in the backend container and follows it until it ends or
     /// `limit` passes. The step id names its log and exit status files.
+    /// A status check that fails, such as a `podman exec` that hangs on a loaded machine, is tried again
+    /// until `limit`: the step itself keeps running.
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn job(&self, id: &str, args: &[&str], limit: Duration) -> Result<JobOutput> {
         let mut command = vec!["omz-erp", "job", id];
@@ -173,9 +175,16 @@ impl Place {
         let deadline = Instant::now() + limit;
         loop {
             sleep(POLL).await;
-            let status = self.exec(&["omz-erp", "job-status", id], None).await?;
-            if let Some(done) = job_output(&status) {
-                return Ok(done);
+            match self.exec(&["omz-erp", "job-status", id], None).await {
+                Ok(status) => {
+                    if let Some(done) = job_output(&status) {
+                        return Ok(done);
+                    }
+                }
+                Err(error) if Instant::now() < deadline => {
+                    tracing::warn!(job = id, error = %error, "the ERP step's status did not answer; asking again");
+                }
+                Err(error) => return Err(error),
             }
             if Instant::now() >= deadline {
                 return Err(slow(args.first().copied().unwrap_or("step")));
