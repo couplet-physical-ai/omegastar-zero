@@ -1,4 +1,5 @@
 // Wire shapes plugins see. They match the server's JSON and the app's own types.
+import type { ComponentType, TextareaHTMLAttributes } from "react";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -107,6 +108,104 @@ export interface ApiClient {
   batch(ops: BatchOp[], note?: string): Promise<{ results: { op: string; item: unknown }[] }>;
 }
 
+/** What a mention points at; `person` and `doc` today, others as modules add them. */
+export type MentionKind = "person" | "doc" | "task" | (string & {});
+
+/** One mention in stored text, `@[label](kind:id)`. */
+export interface Mention {
+  kind: MentionKind;
+  id: string;
+  /** The name shown after `@`. */
+  label: string;
+}
+
+/** A mention as it sits in shown text: `@Label` from `start` up to, not including, `end`. */
+export interface PlacedMention extends Mention {
+  start: number;
+  end: number;
+}
+
+/** A person as the people picker shows them. */
+export interface PersonRef {
+  id: string;
+  name: string;
+  email: string;
+  /** An API path to the photo. */
+  photo_url: string;
+  title?: string | null;
+}
+
+/** One result of `searchMentions`. */
+export interface MentionHit {
+  kind: MentionKind;
+  id: string;
+  label: string;
+  /** A person's email, or the space a page is in. */
+  detail: string;
+  /** App path that opens it. */
+  url: string;
+  /** What to store for this mention, `@[label](kind:id)`. */
+  markup: string;
+}
+
+export interface MentionSearchOptions {
+  /** Kinds in result order; default every kind the person may read. */
+  kinds?: MentionKind[];
+  /** Results per page, 1 to 50; default 20. */
+  limit?: number;
+  cursor?: string;
+}
+
+export interface MentionNotifyInput {
+  /** Text with mentions in it; each person it mentions is told once. */
+  text: string;
+  /** App path the notification opens, where the text is. */
+  url: string;
+  /** What the text is in: "Ada mentioned you in <title>". */
+  title?: string;
+}
+
+export interface MentionNotifyResult {
+  notified: string[];
+  /** Mentioned but not told: the writer, people not in the directory or inactive, or while notifications are off. */
+  skipped: string[];
+}
+
+export interface PeoplePickerProps {
+  /** The chosen people: ids, or lowercase emails with `by="email"`. */
+  value: readonly string[];
+  onChange: (value: string[]) => void;
+  /** Accessible name of the search field. */
+  label: string;
+  /** Many people (the default), or one that a new pick replaces. */
+  multiple?: boolean;
+  by?: "id" | "email";
+  id?: string;
+  placeholder?: string;
+  /** Ids or lowercase emails not to offer. */
+  exclude?: ReadonlySet<string>;
+  /** Where to look people up; default the directory. */
+  source?: (query: string) => Promise<PersonRef[]>;
+  disabled?: boolean;
+  /** What a disabled picker with nobody chosen says. */
+  emptyLabel?: string;
+  autoFocus?: boolean;
+}
+
+export interface MentionInputProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange" | "defaultValue"> {
+  /** The stored text, with mentions as `@[Name](person:<id>)`. */
+  value: string;
+  onChange: (value: string) => void;
+  source?: (query: string) => Promise<PersonRef[]>;
+}
+
+export interface MentionTextProps {
+  /** Stored text; each mention shows as `@Name`, a link to the person or page. */
+  text: string;
+  /** Takes plain clicks on a mention; in the app it defaults to opening the path in the app. */
+  onOpen?: (path: string) => void;
+}
+
 /** What a host implements (version 1). The `use*` members are React hooks and follow the hook rules. */
 export interface HostV1 {
   v: 1;
@@ -125,6 +224,12 @@ export interface HostV1 {
   usePluginStorage(): PluginStorage;
   useTheme(): { theme: "light" | "dark" };
   toast(text: string, opts?: ToastOptions): void;
+  /** The app's people picker (SDK 1.1). */
+  PeoplePicker?: ComponentType<PeoplePickerProps>;
+  /** The app's textarea with `@` mentions (SDK 1.1). */
+  MentionInput?: ComponentType<MentionInputProps>;
+  /** The app's rendering of stored text with mentions (SDK 1.1). */
+  MentionText?: ComponentType<MentionTextProps>;
 }
 
 /** A node of the layout: the page or section that renders the plugin. */

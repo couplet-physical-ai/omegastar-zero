@@ -1,13 +1,16 @@
 // The plugin ↔ host contract (`@omegastar-zero/sdk`, host version 1). The app publishes its host under
 // `Symbol.for("omegastar-zero.host")` on `globalThis` before any plugin loads; the plugin-facing functions below call through it, so
 // plugins never hold a token. The same module is shared with remotes as `@omegastar-zero/sdk`.
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { type ComponentType, createContext, createElement, type ReactElement, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api/client";
+import * as uiMentions from "../ui/mentions";
+import * as uiPeople from "../ui/people";
+import type { PersonRef as UiPersonRef } from "../ui/peopleSearch";
 import type { BatchOp, Page, QueryBody } from "./types";
 import { useAsync } from "./useAsync";
 
-export const SDK_VERSION = "1.0.0";
+export const SDK_VERSION = "1.1.0";
 export const APP_VERSION = "0.1.0";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -74,6 +77,41 @@ export interface RecordState<T> {
   refresh(): void;
 }
 
+export type MentionKind = uiMentions.MentionKind;
+export type Mention = uiMentions.Mention;
+export type PlacedMention = uiMentions.PlacedMention;
+export type PersonRef = UiPersonRef;
+export type PeoplePickerProps = uiPeople.PeoplePickerProps;
+export type MentionInputProps = uiPeople.MentionInputProps;
+export type MentionTextProps = uiPeople.MentionTextProps;
+
+/** One result of `mentions.search`. */
+export interface MentionHit {
+  kind: MentionKind;
+  id: string;
+  label: string;
+  detail: string;
+  url: string;
+  markup: string;
+}
+
+export interface MentionSearchOptions {
+  kinds?: MentionKind[];
+  limit?: number;
+  cursor?: string;
+}
+
+export interface MentionNotifyInput {
+  text: string;
+  url: string;
+  title?: string;
+}
+
+export interface MentionNotifyResult {
+  notified: string[];
+  skipped: string[];
+}
+
 /** One config API (`/api/v1/x/<slug>`): its records, a query, and batched writes. */
 export interface ApiClient {
   list<T = Record<string, unknown>>(query?: Record<string, string | number>): Promise<Page<T>>;
@@ -103,6 +141,9 @@ export interface HostV1 {
   usePluginStorage(): PluginStorage;
   useTheme(): { theme: "light" | "dark" };
   toast(text: string, opts?: ToastOptions): void;
+  PeoplePicker?: ComponentType<PeoplePickerProps>;
+  MentionInput?: ComponentType<MentionInputProps>;
+  MentionText?: ComponentType<MentionTextProps>;
 }
 
 /** Where the host is published: a global symbol, so the app and every remote agree without a shared import. */
@@ -280,6 +321,9 @@ export function createHost(deps: HostDeps): HostV1 {
       return { theme: set === "dark" || (set !== "light" && dark) ? "dark" : "light" };
     },
     toast: (text, opts) => deps.toast(text, opts),
+    PeoplePicker: uiPeople.PeoplePicker,
+    MentionInput: uiPeople.MentionInput,
+    MentionText: (props) => createElement(uiPeople.MentionText, { onOpen: deps.navigate, ...props }),
   };
 }
 
@@ -322,3 +366,26 @@ export const usePluginSettings = <T = Record<string, unknown>>(): T => getHost()
 export const usePluginStorage = (): PluginStorage => getHost().usePluginStorage();
 export const useTheme = () => getHost().useTheme();
 export const toast = (text: string, opts?: ToastOptions): void => getHost().toast(text, opts);
+
+export const mentionMarkup = uiMentions.mentionMarkup;
+export const parseMentions = uiMentions.parseMentions;
+export const extractMentions = uiMentions.extractMentions;
+export const mentionsToPlainText = uiMentions.mentionsToPlainText;
+export const searchMentions = (q: string, opts: MentionSearchOptions = {}): Promise<Page<MentionHit>> =>
+  getHost().coreRequest("GET", `/mentions/search${queryOf({ q, kinds: opts.kinds?.join(","), limit: opts.limit, cursor: opts.cursor })}`);
+export const notifyMentions = (input: MentionNotifyInput): Promise<MentionNotifyResult> => getHost().coreRequest("POST", "/mentions/notify", input);
+
+function hostPart<P>(part: ComponentType<P> | undefined, name: string): ComponentType<P> {
+  if (!part) throw new Error(`@omegastar-zero/sdk: this app has no ${name}; it needs SDK 1.1 or later.`);
+  return part;
+}
+
+export function PeoplePicker(props: PeoplePickerProps): ReactElement {
+  return createElement(hostPart(getHost().PeoplePicker, "PeoplePicker"), props);
+}
+export function MentionInput(props: MentionInputProps): ReactElement {
+  return createElement(hostPart(getHost().MentionInput, "MentionInput"), props);
+}
+export function MentionText(props: MentionTextProps): ReactElement {
+  return createElement(hostPart(getHost().MentionText, "MentionText"), props);
+}

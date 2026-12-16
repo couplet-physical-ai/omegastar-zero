@@ -5,15 +5,16 @@ import { type ModuleEntry, moduleForPath, modules as registry } from "../modules
 import { NotificationBell } from "../notifications/Bell";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
 import { api } from "../api/client";
-import { Avatar, Button, EmptyState, Icon, IconButton, type IconName, iconNames, Kbd, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
+import { Avatar, Button, cx, EmptyState, Icon, IconButton, type IconName, iconNames, Kbd, Menu, type MenuEntry, PageHeader, SearchField, Sheet, Spinner } from "../ui";
 import type { Command } from "./commands";
 import { Logo } from "./Logo";
-import { moduleIcon, navEntries, phoneTabs, visibleTo } from "./nav";
+import { landingPath, moduleIcon, navEntries, splitNav, visibleTo } from "./nav";
 import { Palette } from "./Palette";
 import { Link, useRouter } from "./router";
 import { useSession } from "./session";
 import { applyTheme, effectiveTheme, storedTheme } from "./theme";
 import { useMedia } from "./useMedia";
+import "./shell-nav.css";
 
 const Settings = lazy(() => import("../settings/Settings"));
 const NotificationsPage = lazy(() => import("../notifications/NotificationsPage"));
@@ -68,13 +69,22 @@ function NotFound() {
   );
 }
 
+/** How long `/` waits for the server's module list before it picks a page without it. */
+const LANDING_WAIT_MS = 2500;
+
 function Content({ entries }: { entries: ModuleEntry[] }) {
   const { path, navigate } = useRouter();
   const { modules, isAdmin } = useSession();
-  const first = entries[0]?.path;
+  const landing = landingPath(entries, modules);
+  const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (path === "/" && first) navigate(first, { replace: true });
-  }, [path, first, navigate]);
+    if (modules) return undefined;
+    const timer = window.setTimeout(() => setWaited(true), LANDING_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [modules]);
+  useEffect(() => {
+    if (path === "/" && landing && (modules || waited)) navigate(landing, { replace: true });
+  }, [path, landing, modules, waited, navigate]);
   if (isPlatformPath(path)) return <PlatformRoutes />;
   if (path === "/notifications") {
     return (
@@ -130,55 +140,72 @@ function serverHost(): string {
   }
 }
 
-const COLLAPSED_KEY = "omz.sidebar.collapsed";
-
-function collapsedSpaces(): Set<string> {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
 const spaceIcon = (icon: string | undefined): IconName =>
   iconNames.find((name) => name === icon) ?? "doc";
 
-function SpaceNav({ space, path, collapsed, onToggle }: { space: PlatformSpace; path: string; collapsed: boolean; onToggle: () => void }) {
+/** Whether `path` is one of the pages that live under More: a More module, a space page or Settings. */
+function underMore(path: string, more: readonly ModuleEntry[], current: ModuleEntry | undefined, spaces: readonly PlatformSpace[]): boolean {
   return (
-    <div className="sidebar__space">
-      <div className="sidebar__space-head">
-        <button type="button" className="sidebar__space-toggle" aria-expanded={!collapsed} aria-label={`${collapsed ? "Show" : "Hide"} ${space.title}`} onClick={onToggle}>
-          <Icon name={collapsed ? "chevronRight" : "chevronDown"} size={12} />
-        </button>
-        {space.path ? (
-          <Link to={space.path} className="sidebar__space-title">
-            {space.title}
-          </Link>
-        ) : (
-          <span className="sidebar__space-title">{space.title}</span>
+    (current !== undefined && more.includes(current)) ||
+    path === "/settings" ||
+    path.startsWith("/settings/") ||
+    spaces.some((space) => space.path === path || space.items.some((item) => item.path === path))
+  );
+}
+
+/** The name of the More page `path` is on, for the More row. */
+function moreLabel(path: string, current: ModuleEntry | undefined, spaces: readonly PlatformSpace[]): string | undefined {
+  if (current) return current.name;
+  if (path === "/settings" || path.startsWith("/settings/")) return "Settings";
+  for (const space of spaces) {
+    const item = space.items.find((entry) => entry.path === path);
+    if (item) return item.label;
+    if (space.path === path) return space.title;
+  }
+  return undefined;
+}
+
+/** The sidebar's overflow menu: every module after Tasks, Chat and Docs, the spaces' pages, then Settings. */
+function MoreMenu({ more, spaces, current }: { more: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
+  const { path, navigate } = useRouter();
+  const items: MenuEntry[] = [
+    ...more.map((entry): MenuEntry => ({ label: entry.name, icon: moduleIcon(entry.id), onSelect: () => navigate(entry.path) })),
+    ...spaces.flatMap((space): MenuEntry[] =>
+      space.items.length
+        ? [
+            { kind: "separator" },
+            { kind: "label", label: space.title },
+            ...space.items.map((item): MenuEntry => ({ label: item.label, icon: spaceIcon(item.icon), onSelect: () => navigate(item.path) })),
+          ]
+        : [],
+    ),
+    { kind: "separator" },
+    { label: "Settings", icon: "settings", onSelect: () => navigate("/settings") },
+  ];
+  const here = underMore(path, more, current, spaces) ? moreLabel(path, current, spaces) : undefined;
+  return (
+    <div className="sidebar__more">
+      <Menu
+        items={items}
+        placement="down-start"
+        renderTrigger={(props) => (
+          <button type="button" className={cx("sidebar__link", here !== undefined && "is-current")} aria-label={here ? `More, now on ${here}` : "More"} {...props}>
+            <Icon name="menu" />
+            <span>More</span>
+            {here ? <span className="sidebar__more-here">{here}</span> : null}
+          </button>
         )}
-      </div>
-      {collapsed ? null : space.items.map((item) => (
-        <Link key={item.id} to={item.path} className="sidebar__link" aria-current={item.path === path ? "page" : undefined}>
-          <Icon name={spaceIcon(item.icon)} />
-          <span>{item.label}</span>
-        </Link>
-      ))}
+      />
     </div>
   );
 }
 
-/** A phone's bottom tab bar: four modules and a "More" sheet with the rest, the spaces and Settings. */
+/** A phone's bottom tab bar: Tasks, Chat and Docs, and a "More" sheet with the rest, the spaces and Settings. */
 function PhoneTabs({ entries, spaces, current }: { entries: ModuleEntry[]; spaces: PlatformSpace[]; current: ModuleEntry | undefined }) {
   const { path } = useRouter();
   const [open, setOpen] = useState(false);
-  const { bar, more } = phoneTabs(entries);
-  const inMore =
-    (current !== undefined && more.includes(current)) ||
-    path === "/settings" ||
-    path.startsWith("/settings/") ||
-    spaces.some((space) => space.path === path || space.items.some((item) => item.path === path));
+  const { primary: bar, more } = splitNav(entries);
+  const inMore = underMore(path, more, current, spaces);
   const close = () => setOpen(false);
   return (
     <>
@@ -190,7 +217,7 @@ function PhoneTabs({ entries, spaces, current }: { entries: ModuleEntry[]; space
           </Link>
         ))}
         <button type="button" className="tabbar__link" aria-current={inMore ? "page" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-          <Icon name="more" />
+          <Icon name="menu" />
           <span>More</span>
         </button>
       </nav>
@@ -246,7 +273,12 @@ function useCommands(entries: ModuleEntry[], spaces: PlatformSpace[], toggleThem
         run: () => navigate(item.path),
       })),
     );
-    const go = [...modules, ...pages];
+    const go: Command[] = [
+      ...modules,
+      ...pages,
+      { id: "go:notifications", title: "Notifications", group: "Go to", icon: "bell", keywords: "inbox mentions", run: () => navigate("/notifications") },
+      { id: "go:settings", title: "Settings", group: "Go to", icon: "settings", keywords: "preferences", run: () => navigate("/settings") },
+    ];
     const actions: Command[] = [
       { id: "profile", title: "Your profile", group: "Actions", icon: "user", keywords: "me account", run: () => navigate(`/people/${me.id}`) },
       { id: "keys", title: "API keys", group: "Actions", icon: "key", keywords: "token settings cli agent", run: () => navigate("/settings/keys") },
@@ -291,14 +323,7 @@ export function Shell() {
   const current = moduleForPath(path, entries);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const phone = useMedia("(max-width: 640px)");
-  const [collapsed, setCollapsed] = useState(collapsedSpaces);
-  const toggleSpace = (id: string) =>
-    setCollapsed((was) => {
-      const next = new Set(was);
-      if (!next.delete(id)) next.add(id);
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-      return next;
-    });
+  const { primary, more } = splitNav(entries);
   const openPalette = () => setPalette({ open: true, query: "" });
   const dark = effectiveTheme(storedTheme()) === "dark";
   return (
@@ -323,24 +348,18 @@ export function Shell() {
             <Kbd>K</Kbd>
           </span>
         </button>
-        <nav className="sidebar__nav" aria-label="Modules">
+        <nav className="sidebar__nav sidebar__nav--short" aria-label="Modules">
           <div className="sidebar__group">
-            {entries.map((entry) => (
+            {primary.map((entry) => (
               <Link key={entry.id} to={entry.path} className="sidebar__link" aria-current={entry === current ? "page" : undefined}>
                 <Icon name={moduleIcon(entry.id)} />
                 <span>{entry.name}</span>
               </Link>
             ))}
+            <MoreMenu more={more} spaces={spaces} current={current} />
           </div>
-          {spaces.map((space) => (
-            <SpaceNav key={space.id} space={space} path={path} collapsed={collapsed.has(space.id)} onToggle={() => toggleSpace(space.id)} />
-          ))}
         </nav>
-        <div className="sidebar__foot">
-          <Link to="/settings" className="sidebar__link" aria-current={path.startsWith("/settings") ? "page" : undefined}>
-            <Icon name="settings" />
-            <span>Settings</span>
-          </Link>
+        <div className="sidebar__foot sidebar__foot--end">
           <IconButton icon={dark ? "sun" : "moon"} label={dark ? "Switch to light theme" : "Switch to dark theme"} size="sm" onClick={toggleTheme} />
         </div>
       </aside>

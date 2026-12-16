@@ -17,6 +17,7 @@ omz-docs.workspace = true
 omz-erp.workspace = true
 omz-identity.workspace = true
 omz-mcp.workspace = true
+omz-mentions.workspace = true
 omz-notify.workspace = true
 omz-people.workspace = true
 omz-platform.workspace = true
