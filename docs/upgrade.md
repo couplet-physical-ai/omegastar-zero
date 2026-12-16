@@ -94,7 +94,7 @@ sudo omzero server runtime show      # kind k3s, the namespace, each service's h
 journalctl -u omegastar-zero -f
 ```
 
-The installer waits two minutes for the server. The first start downloads the service images and usually takes longer, so the installer may end with `error: the server wrote no pairing code … deadline has elapsed`. That is not a failure: the upgrade carries on, and the commands above follow it.
+The installer does not wait for the services: the server was set up before, so it ends once the daemon runs the new version. The first start downloads the service images and takes a while; the commands above follow it.
 
 When `sudo omzero status` says `mode: ready` and `sudo omzero server runtime show` reports every service ready, put the saved files into the new volume claims and restart the two services. A restart returns while it is still rolling out, and a second one answers `409 rollout_running` until the first is done, so wait in between:
 

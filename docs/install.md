@@ -269,7 +269,7 @@ sudo -i
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install --yes
 ```
 
-It replaces `/usr/local/bin/omzero` when the release changed and restarts the service. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
+It replaces `/usr/local/bin/omzero` when the release changed and restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
 
 Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself: **Settings → About** says when a new version is out, downloads and installs it, and restarts the app. The update is signed, and the app installs only what the project's update key signed.
 
