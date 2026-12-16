@@ -13,7 +13,7 @@ const MAX_OUT: usize = 200_000;
 /// Notes kept per page; a pathological page gets one more saying the rest were dropped.
 const MAX_NOTES: usize = 5_000;
 
-pub fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spans) -> Imported {
+pub(super) fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spans) -> Imported {
     note_blocks(&mut cx, &mut blocks, spans);
     let mut root = Node::element(
         "doc",

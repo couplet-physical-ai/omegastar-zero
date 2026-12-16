@@ -18,18 +18,18 @@ pub const MAX_YJS_DELETE_DEPTH: usize = 128;
 const MAX_ANY_NESTING: usize = 2 * MAX_YJS_DELETE_DEPTH;
 
 /// True when the crate may delete `y`: its shared types and the values in them stay within the limits.
-pub fn fits<T: ReadTxn>(txn: &T, y: &XmlOut) -> bool {
+pub(crate) fn fits<T: ReadTxn>(txn: &T, y: &XmlOut) -> bool {
     within(txn, Out::from(y.clone()))
 }
 
 /// True when an attribute value (or anything stored) stays within the limits, so it may be overwritten.
-pub fn value_fits<T: ReadTxn>(txn: &T, v: Out) -> bool {
+pub(crate) fn value_fits<T: ReadTxn>(txn: &T, v: Out) -> bool {
     within(txn, v)
 }
 
 /// Per child of `kids`: unpaired by the write, read, and too tall for yrs to delete (it stays, reduced unless
 /// deleted by id; block ops refuse that delete first).
-pub fn tall<T: ReadTxn>(txn: &T, kids: &Kids, pair: &[Option<usize>]) -> Vec<bool> {
+pub(crate) fn tall<T: ReadTxn>(txn: &T, kids: &Kids, pair: &[Option<usize>]) -> Vec<bool> {
     let gone = |k: &Kid, p: &Option<usize>| p.is_none() && !matches!(k.old, Old::Keep);
     kids.kids
         .iter()
@@ -39,7 +39,7 @@ pub fn tall<T: ReadTxn>(txn: &T, kids: &Kids, pair: &[Option<usize>]) -> Vec<boo
 }
 
 /// True when `y` holds nothing but its attributes (no child) and those fit: an inline atom the writer may delete.
-pub fn bare<T: ReadTxn>(txn: &T, y: &XmlOut) -> bool {
+pub(crate) fn bare<T: ReadTxn>(txn: &T, y: &XmlOut) -> bool {
     match y {
         XmlOut::Element(e) => e.len(txn) == 0 && attrs(txn, e).into_iter().all(|v| within(txn, v)),
         XmlOut::Text(t) => attrs(txn, t).into_iter().all(|v| within(txn, v)),
@@ -126,7 +126,7 @@ fn embeds(diff: Vec<yrs::types::text::Diff<YChange>>) -> Vec<Out> {
 }
 
 /// The first block (in document order) whose read id is in `deleted` and that holds more than the limits allow.
-pub fn too_deep_to_delete<T: ReadTxn>(
+pub(crate) fn too_deep_to_delete<T: ReadTxn>(
     txn: &T,
     frag: &XmlFragmentRef,
     deleted: &HashSet<String>,

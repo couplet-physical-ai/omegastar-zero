@@ -300,30 +300,30 @@ fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
     table.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
 }
 
-pub fn element_handler(name: &str) -> Option<Handler> {
+pub(super) fn element_handler(name: &str) -> Option<Handler> {
     lookup(ELEMENTS, name)
 }
 
-pub fn mark_tag(name: &str) -> Option<&'static str> {
+pub(super) fn mark_tag(name: &str) -> Option<&'static str> {
     lookup(MARK_TAGS, name)
 }
 
-pub fn language(name: &str) -> Option<&'static str> {
+pub(super) fn language(name: &str) -> Option<&'static str> {
     lookup(LANGUAGES, name.trim().to_ascii_lowercase().as_str())
 }
 
 /// The MIME type for a file name's extension.
-pub fn mime(filename: &str) -> Option<&'static str> {
+pub(super) fn mime(filename: &str) -> Option<&'static str> {
     let ext = filename.rsplit_once('.')?.1.to_ascii_lowercase();
     lookup(MIMES, &ext)
 }
 
-pub fn emoticon(name: &str) -> Option<&'static str> {
+pub(super) fn emoticon(name: &str) -> Option<&'static str> {
     lookup(EMOTICONS, name)
 }
 
 /// The emoji for a standard `:shortname:` or an `atlassian-<name>` id.
-pub fn shortcode(name: &str) -> Option<&'static str> {
+pub(super) fn shortcode(name: &str) -> Option<&'static str> {
     let name = name.trim().trim_matches(':').to_ascii_lowercase();
     lookup(SHORTCODES, name.strip_prefix("atlassian-").unwrap_or(&name))
 }

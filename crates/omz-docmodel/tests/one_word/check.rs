@@ -10,7 +10,7 @@ use yrs::{
 use yrs::{Text, XmlTextRef};
 
 /// One element (its tag) or text run (`#text`) of the page, in document order.
-pub struct Item {
+pub(crate) struct Item {
     pub tag: String,
     pub id: String,
     pub path: String,
@@ -18,7 +18,7 @@ pub struct Item {
 }
 
 /// The page's Yjs identity before or after a write.
-pub struct Shot {
+pub(crate) struct Shot {
     pub items: Vec<Item>,
     /// The element holding the token's text run (an index into `items`).
     pub edited: Option<usize>,
@@ -34,7 +34,7 @@ struct At<'p> {
     path: &'p str,
 }
 
-pub fn shot(y: &YDoc, f: &XmlFragmentRef, utf16: bool) -> Shot {
+pub(crate) fn shot(y: &YDoc, f: &XmlFragmentRef, utf16: bool) -> Shot {
     let txn = y.transact();
     let mut s = Shot {
         items: Vec::new(),
@@ -124,7 +124,7 @@ fn chars<T: ReadTxn>(
     for ch in text.chars() {
         if let Some(id) = t
             .sticky_index(txn, at, Assoc::After)
-            .and_then(|x| x.id().cloned())
+            .and_then(|x| x.id().copied())
         {
             s.chars
                 .push((id, token.as_ref().is_some_and(|r| r.contains(&at)), run));
@@ -134,14 +134,14 @@ fn chars<T: ReadTxn>(
 }
 
 /// One outermost item the write did not keep, and where it stands relative to the edited textblock.
-pub struct Lost {
+pub(crate) struct Lost {
     pub tag: String,
     pub place: &'static str,
     pub path: String,
 }
 
 /// Items of `before` that `after` no longer holds, outermost only (their content goes with them).
-pub fn lost(before: &Shot, after: &Shot) -> Vec<Lost> {
+pub(crate) fn lost(before: &Shot, after: &Shot) -> Vec<Lost> {
     let kept: HashSet<&str> = after.items.iter().map(|i| i.id.as_str()).collect();
     let edited = before.edited.and_then(|e| before.items.get(e));
     let mut out = Vec::new();
@@ -173,7 +173,7 @@ fn place(it: &Item, edited: Option<&Item>) -> &'static str {
 }
 
 /// Characters deleted by the write other than the token's (`items` of `before` name their runs).
-pub fn deleted_chars(before: &Shot, after: &Shot) -> Vec<String> {
+pub(crate) fn deleted_chars(before: &Shot, after: &Shot) -> Vec<String> {
     let gone = |id: &ID| after.snap.delete_set.contains(id) && !before.snap.delete_set.contains(id);
     let runs: HashSet<usize> = before
         .chars
@@ -196,7 +196,7 @@ pub fn deleted_chars(before: &Shot, after: &Shot) -> Vec<String> {
 }
 
 /// The whole Yjs state, to tell that a write changed nothing.
-pub fn state(y: &YDoc) -> Vec<u8> {
+pub(crate) fn state(y: &YDoc) -> Vec<u8> {
     y.transact()
         .encode_state_as_update_v1(&yrs::StateVector::default())
 }

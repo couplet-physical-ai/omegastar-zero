@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-pub fn fresh_ids<'d>(b: &Tree, mine: &'d Doc, c: &Tree) -> Cow<'d, Doc> {
+pub(super) fn fresh_ids<'d>(b: &Tree, mine: &'d Doc, c: &Tree) -> Cow<'d, Doc> {
     let mut all = HashSet::new();
     let mut clash = HashSet::new();
     collect(

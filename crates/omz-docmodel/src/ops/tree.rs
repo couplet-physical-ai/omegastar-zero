@@ -13,7 +13,7 @@ type Path = Vec<usize>;
 type Ids<'a> = (&'a HashMap<String, String>, &'a HashSet<String>);
 
 /// Applies one op; returns the ids of the top-level blocks it inserted.
-pub fn apply(
+pub(super) fn apply(
     root: &mut Node,
     ids: Ids<'_>,
     op: &BlockOp,
@@ -46,9 +46,9 @@ pub fn apply(
             blocks,
             markdown,
         } => replace(root, ids, block_id, (blocks, markdown), index),
-        BlockOp::Delete { block_id } => delete(root, aliases, block_id, index).map(|_| Vec::new()),
+        BlockOp::Delete { block_id } => delete(root, aliases, block_id, index).map(|()| Vec::new()),
         BlockOp::SetAttrs { block_id, attrs } => {
-            set_attrs(root, aliases, block_id, attrs, index).map(|_| Vec::new())
+            set_attrs(root, aliases, block_id, attrs, index).map(|()| Vec::new())
         }
         BlockOp::ReplaceText {
             block_id,
@@ -67,7 +67,7 @@ fn replace_text(
 ) -> Result<Vec<String>, OpError> {
     let path = locate(root, aliases, id, index)?;
     let node = node_mut(root, &path).ok_or_else(|| vanished(id, index))?;
-    super::replace_text::replace_first(node, fr.0, fr.1, (id, index)).map(|_| Vec::new())
+    super::replace_text::replace_first(node, fr.0, fr.1, (id, index)).map(|()| Vec::new())
 }
 
 type Source<'a> = (&'a Option<Vec<Value>>, &'a Option<String>);

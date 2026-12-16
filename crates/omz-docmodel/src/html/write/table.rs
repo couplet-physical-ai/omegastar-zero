@@ -13,7 +13,7 @@ const MAX_SPAN: f64 = 1000.0;
 /// The widest table painted (px), the editor's `MAX_TABLE_WIDTH`: wider stored widths scale down.
 const MAX_TABLE_WIDTH: u64 = 50_000;
 
-pub fn table(w: &mut W<'_>, n: &Node) {
+pub(super) fn table(w: &mut W<'_>, n: &Node) {
     w.raw("<div class=\"tableWrapper\"");
     w.block_id(n);
     w.data_attrs(n, &[]);
@@ -41,11 +41,7 @@ pub fn table(w: &mut W<'_>, n: &Node) {
 
 /// Column widths from the first row (`None` = no width), at most `MAX_COLS`.
 fn columns(n: &Node) -> Vec<Option<u64>> {
-    let first = n
-        .content
-        .first()
-        .map(|r| r.content.as_slice())
-        .unwrap_or_default();
+    let first = n.content.first().map_or_default(|r| r.content.as_slice());
     let mut cols: Vec<Option<u64>> = Vec::new();
     for c in first {
         let span = span_of(c.attrs.get("colspan")).min(MAX_COLS - cols.len());
@@ -92,14 +88,14 @@ fn fit(cols: Vec<Option<u64>>) -> Vec<Option<u64>> {
         .collect()
 }
 
-pub fn row(w: &mut W<'_>, n: &Node) {
+pub(super) fn row(w: &mut W<'_>, n: &Node) {
     w.raw("<tr>");
     w.children(n);
     w.raw("</tr>");
 }
 
 /// `th`/`td` with `colspan`/`rowspan` (when not 1), `data-colwidth` and `data-background`.
-pub fn cell(w: &mut W<'_>, n: &Node, tag: &str) {
+pub(super) fn cell(w: &mut W<'_>, n: &Node, tag: &str) {
     w.raw("<");
     w.raw(tag);
     for key in ["colspan", "rowspan"] {

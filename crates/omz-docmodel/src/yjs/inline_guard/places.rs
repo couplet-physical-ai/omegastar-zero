@@ -12,7 +12,7 @@ pub(super) struct Places<'t, T: ReadTxn> {
 }
 
 impl<'t, T: ReadTxn> Places<'t, T> {
-    pub fn new(txn: &'t T) -> Self {
+    pub(super) fn new(txn: &'t T) -> Self {
         Places {
             txn,
             at: HashMap::new(),
@@ -20,7 +20,7 @@ impl<'t, T: ReadTxn> Places<'t, T> {
     }
 
     /// The path of `el` from the page fragment down.
-    pub fn path(&mut self, el: &XmlElementRef) -> Vec<usize> {
+    pub(super) fn path(&mut self, el: &XmlElementRef) -> Vec<usize> {
         let mut path = Vec::new();
         let mut cur = el.clone();
         loop {

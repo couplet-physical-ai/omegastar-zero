@@ -5,7 +5,7 @@ use pulldown_cmark::{Alignment, BlockQuoteKind};
 use serde_json::{Map, Value};
 
 /// A paragraph's inline nodes as blocks: a lone `$$…$$` is a math block, images split it into blocks.
-pub fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
+pub(super) fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
     if nbsp
         && matches!(nodes.as_slice(), [n] if n.text.as_deref() == Some("\u{a0}") && n.marks.is_empty())
     {
@@ -56,7 +56,7 @@ fn lone_display(nodes: &[Node]) -> Option<String> {
 }
 
 /// Display math inside running text becomes inline math.
-pub fn inline_math(nodes: Vec<Node>) -> Vec<Node> {
+pub(super) fn inline_math(nodes: Vec<Node>) -> Vec<Node> {
     nodes
         .into_iter()
         .map(|mut n| {
@@ -68,14 +68,14 @@ pub fn inline_math(nodes: Vec<Node>) -> Vec<Node> {
         .collect()
 }
 
-pub fn heading(level: u8, nodes: Vec<Node>) -> Node {
+pub(super) fn heading(level: u8, nodes: Vec<Node>) -> Node {
     let mut attrs = Map::new();
     attrs.insert("level".into(), Value::from(level));
     Node::element("heading", attrs, inline_math(nodes))
 }
 
 /// A code-content node (`codeBlock`, `mathBlock`, `diagram`) holding `text`.
-pub fn code_like(kind: &str, attrs: Map<String, Value>, text: &str) -> Node {
+pub(super) fn code_like(kind: &str, attrs: Map<String, Value>, text: &str) -> Node {
     let content = if text.is_empty() {
         Vec::new()
     } else {
@@ -85,7 +85,7 @@ pub fn code_like(kind: &str, attrs: Map<String, Value>, text: &str) -> Node {
 }
 
 /// A fenced or indented code block: `mermaid` → diagram, `math` → math block.
-pub fn code(info: Option<&str>, text: &str) -> Node {
+pub(super) fn code(info: Option<&str>, text: &str) -> Node {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let lang = info.and_then(|i| i.split_whitespace().next()).unwrap_or("");
     match lang {
@@ -102,7 +102,7 @@ pub fn code(info: Option<&str>, text: &str) -> Node {
 }
 
 /// A blockquote; GitHub alerts (`> [!WARNING]`) become panels.
-pub fn quote(kind: Option<BlockQuoteKind>, blocks: Vec<Node>) -> Node {
+pub(super) fn quote(kind: Option<BlockQuoteKind>, blocks: Vec<Node>) -> Node {
     let Some(k) = kind else {
         return Node::element("blockquote", Map::new(), blocks);
     };
@@ -120,7 +120,7 @@ pub fn quote(kind: Option<BlockQuoteKind>, blocks: Vec<Node>) -> Node {
 
 /// Raw HTML or a stray directive kept as text: one paragraph, lines joined by hard breaks (past `room` nodes the
 /// rest stays one text node).
-pub fn literal(text: &str, room: usize) -> Node {
+pub(super) fn literal(text: &str, room: usize) -> Node {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let mut content = Vec::new();
     let mut at = 0;
@@ -148,7 +148,7 @@ fn append(content: &mut Vec<Node>, s: &str) {
 }
 
 /// A GFM table cell: its paragraphs take the column alignment.
-pub fn cell(head: bool, align: Alignment, nodes: Vec<Node>) -> Node {
+pub(super) fn cell(head: bool, align: Alignment, nodes: Vec<Node>) -> Node {
     let mut blocks = para_blocks(nodes, false);
     let a = match align {
         Alignment::Left => Some("left"),

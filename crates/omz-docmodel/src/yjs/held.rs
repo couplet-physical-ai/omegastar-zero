@@ -12,7 +12,7 @@ use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{ReadTxn, Xml, XmlElementRef};
 
 /// Every valid blockId stored on an unread element or inside one (iterative: any depth, no recursion).
-pub fn held_ids<T: ReadTxn, F: XmlFragment>(txn: &T, frag: &F) -> HashSet<String> {
+pub(crate) fn held_ids<T: ReadTxn, F: XmlFragment>(txn: &T, frag: &F) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut stack: Vec<(XmlElementRef, usize, bool)> =
         elements(txn, frag).map(|e| (e, 2, false)).collect();
@@ -62,13 +62,13 @@ fn is_unread<T: ReadTxn>(txn: &T, el: &XmlElementRef, depth: usize) -> bool {
 }
 
 /// True when `node` or a descendant carries an id in `held`.
-pub fn holds(node: &Node, held: &HashSet<String>) -> bool {
+pub(super) fn holds(node: &Node, held: &HashSet<String>) -> bool {
     node.block_id().is_some_and(|id| held.contains(id))
         || node.content.iter().any(|c| holds(c, held))
 }
 
 /// `node` with every id in `held` replaced by a fresh one.
-pub fn without_held(node: &Node, held: &HashSet<String>) -> Node {
+pub(super) fn without_held(node: &Node, held: &HashSet<String>) -> Node {
     let mut n = node.clone();
     reissue(&mut n, held);
     n

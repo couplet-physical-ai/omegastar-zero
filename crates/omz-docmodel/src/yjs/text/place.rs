@@ -6,7 +6,7 @@ use crate::yjs::units::{Piece, common_prefix, common_suffix, find, same_units, s
 /// The common prefix `p` and suffix `s` (units) of old (`ot` units) and new (`nt` units) content, prefix first;
 /// `alt` is the changed old window `[a, b)` when the suffix is taken first (the other alignment).
 #[derive(Clone, Copy)]
-pub struct Cut {
+pub(super) struct Cut {
     pub p: usize,
     pub s: usize,
     pub ot: usize,
@@ -16,7 +16,7 @@ pub struct Cut {
 
 impl Cut {
     /// The cut of two contents; `None` when they hold the same units.
-    pub fn of(old_all: &[Piece<'_>], new_all: &[Piece<'_>]) -> Option<Cut> {
+    pub(super) fn of(old_all: &[Piece<'_>], new_all: &[Piece<'_>]) -> Option<Cut> {
         let (ot, nt) = (total(old_all), total(new_all));
         let p = common_prefix(old_all, new_all);
         if p == ot && p == nt {
@@ -40,7 +40,7 @@ impl Cut {
 
 /// One opaque child: its index, where it starts in the new content (units), whether its read text (`@Ana`) is
 /// still there, whether a hint placed it, and `touched`: the edit is not wholly on one side of it (`one_sided`).
-pub struct Placed {
+pub(super) struct Placed {
     pub i: usize,
     pub start: usize,
     pub found: bool,
@@ -49,7 +49,7 @@ pub struct Placed {
 }
 
 /// Editable children `[ys, ye)` between opaque ones, and the new units `[na, nb)` that replace them.
-pub struct Window {
+pub(super) struct Window {
     pub ys: usize,
     pub ye: usize,
     pub na: usize,
@@ -58,7 +58,7 @@ pub struct Window {
 
 /// Places every opaque child in the new content: at its hinted offset (`hints`, per child), else the same place when
 /// in the common prefix or suffix, else where its text occurs next (reading as nothing: where the edit starts).
-pub fn placements(
+pub(super) fn placements(
     segs: &[Seg],
     olds: &[Vec<Piece<'_>>],
     new_all: &[Piece<'_>],
@@ -93,7 +93,12 @@ pub fn placements(
 }
 
 /// The windows between placed opaque children (`count` children in all).
-pub fn windows(placed: &[Placed], olds: &[Vec<Piece<'_>>], count: usize, cut: Cut) -> Vec<Window> {
+pub(super) fn windows(
+    placed: &[Placed],
+    olds: &[Vec<Piece<'_>>],
+    count: usize,
+    cut: Cut,
+) -> Vec<Window> {
     let mut out = Vec::with_capacity(placed.len() + 1);
     let (mut ys, mut na) = (0, 0);
     for p in placed {

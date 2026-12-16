@@ -35,7 +35,7 @@ type Spots = HashMap<usize, Spot>;
 
 /// The real occurrences of `marker` in `md` (read by `parse`) per block id (`""`: outside any block), their unit
 /// offsets, and every block id it writes. `failed` when no token could be placed or one was faked.
-pub fn count(md: &str, marker: &str, parse: fn(&str) -> Node) -> Marks {
+pub(super) fn count(md: &str, marker: &str, parse: fn(&str) -> Node) -> Marks {
     let plain = parse(md);
     let mut marks = Marks::default();
     ids(&plain, &mut marks);

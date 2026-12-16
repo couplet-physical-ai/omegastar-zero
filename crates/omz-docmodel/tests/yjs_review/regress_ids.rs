@@ -37,7 +37,7 @@ fn r9_an_inserted_block_never_takes_an_unread_blocks_id() {
     assert_eq!(
         read.doc
             .find_block(&a.block_ids[0])
-            .map(|b| b.plain_text())
+            .map(omz_docmodel::Node::plain_text)
             .as_deref(),
         Some("mine")
     );

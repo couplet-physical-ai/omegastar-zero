@@ -169,8 +169,7 @@ fn r2_repair_of_deep_trees_validates() {
                 json!({"type": kind, "content": [node]})
             };
         }
-        let cols =
-            json!({"type": "columns", "content": [{"type": "column", "content": [node.clone()]}]});
+        let cols = json!({"type": "columns", "content": [{"type": "column", "content": [node]}]});
         for root in [
             json!({"type": "doc", "content": [node]}),
             json!({"type": "doc", "content": [cols]}),
@@ -187,7 +186,7 @@ fn r2_repair_of_deep_trees_validates() {
 }
 
 /// Deep states for the y-tiptap check: an edit next to and inside deep nesting.
-pub fn interop_states() -> Vec<(String, Value)> {
+pub(crate) fn interop_states() -> Vec<(String, Value)> {
     let mut out = Vec::new();
     for levels in [22, 30] {
         let (y, f) = nested_lists(levels);

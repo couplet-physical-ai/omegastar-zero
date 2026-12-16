@@ -5,7 +5,7 @@ mod astral;
 #[path = "one_word/check.rs"]
 mod check;
 mod docgen;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/generate.rs"]
 mod generate;
 #[path = "one_word/pages.rs"]
@@ -77,9 +77,10 @@ fn check_one_word(tag: &str, d: &Doc, format: usize, utf16: bool) -> Result<(), 
         problems = found.chars;
     }
     problems.extend(found.content);
-    match problems.is_empty() {
-        true => Ok(()),
-        false => Err(at(problems.join("\n"))),
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(at(problems.join("\n")))
     }
 }
 
@@ -88,12 +89,13 @@ fn check_unchanged(tag: &str, d: &Doc, format: usize, utf16: bool) -> Result<(),
     let (y, f, _) = pages::load(d, utf16);
     let state = check::state(&y);
     pages::write_back(&y, &f, format, false).map_err(|e| format!("{tag}: {e}"))?;
-    match check::state(&y) == state {
-        true => Ok(()),
-        false => Err(format!(
+    if check::state(&y) == state {
+        Ok(())
+    } else {
+        Err(format!(
             "{tag} {}: an unchanged write-back changed the Yjs state",
             FORMATS[format]
-        )),
+        ))
     }
 }
 
@@ -228,7 +230,7 @@ fn untouched_block_keeps_its_raw_fixed_attr() {
             }
         }
         let before = check::shot(&y, &f, true);
-        pages::write_back(&y, &f, format, true).unwrap_or_else(|e| panic!("{}: {e}", name));
+        pages::write_back(&y, &f, format, true).unwrap_or_else(|e| panic!("{name}: {e}"));
         let lost = check::lost(&before, &check::shot(&y, &f, true));
         assert!(lost.is_empty(), "{}: {} re-created", name, lost.len());
         let txn = y.transact();
@@ -241,13 +243,11 @@ fn untouched_block_keeps_its_raw_fixed_attr() {
         assert_eq!(
             align.as_deref(),
             Some(CSS),
-            "{}: the raw value stays as stored",
-            name
+            "{name}: the raw value stays as stored"
         );
         assert!(
             f.get_string(&txn).contains(pages::EDITED),
-            "{}: the edit landed",
-            name
+            "{name}: the edit landed"
         );
     }
 }

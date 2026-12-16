@@ -12,7 +12,7 @@ const RENDERERS: &[(&str, Render)] = &[
     ("orderedList", ordered_list),
     ("taskList", |w, n| plain(w, n, "ul", Some("taskList"))),
     ("decisionList", |w, n| {
-        plain(w, n, "ul", Some("decisionList"))
+        plain(w, n, "ul", Some("decisionList"));
     }),
     ("listItem", |w, n| plain(w, n, "li", None)),
     ("taskItem", task_item),
@@ -39,7 +39,7 @@ const RENDERERS: &[(&str, Render)] = &[
     ("diagram", |w, n| views::source(w, n, views::DIAGRAM)),
 ];
 
-pub fn renderer(kind: &str) -> Option<Render> {
+pub(super) fn renderer(kind: &str) -> Option<Render> {
     RENDERERS.iter().find(|(k, _)| *k == kind).map(|(_, r)| *r)
 }
 

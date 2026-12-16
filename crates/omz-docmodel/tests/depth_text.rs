@@ -264,8 +264,7 @@ fn ops_path(json: &Value, toks: &[(String, usize)]) -> Result<(), String> {
     let deepest = toks
         .iter()
         .max_by_key(|(_, d)| *d)
-        .map(|(t, _)| t.clone())
-        .unwrap_or_default();
+        .map_or_default(|(t, _)| t.clone());
     let n = deepest
         .get(3..6)
         .and_then(|n| n.parse::<usize>().ok())

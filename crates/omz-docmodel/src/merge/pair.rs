@@ -3,12 +3,12 @@
 use super::index::{Index, blocks};
 use crate::model::Node;
 
-pub struct Pairing<'i, 'a> {
+pub(super) struct Pairing<'i, 'a> {
     pub ix: &'i Index<'a>,
 }
 
 impl<'i, 'a> Pairing<'i, 'a> {
-    pub fn new(ix: &'i Index<'a>) -> Pairing<'i, 'a> {
+    pub(super) fn new(ix: &'i Index<'a>) -> Pairing<'i, 'a> {
         Pairing { ix }
     }
 
@@ -20,11 +20,10 @@ impl<'i, 'a> Pairing<'i, 'a> {
     }
 
     /// For each block child of `n` (which continues `paired`), the current node it continues.
-    pub fn pairs(&self, n: &Node, paired: Option<usize>) -> Vec<Option<usize>> {
+    pub(super) fn pairs(&self, n: &Node, paired: Option<usize>) -> Vec<Option<usize>> {
         let slots = paired
             .filter(|&p| self.ix.aligned(p, n))
-            .map(|p| self.ix.children(p))
-            .unwrap_or_default();
+            .map_or_default(|p| self.ix.children(p));
         blocks(n)
             .enumerate()
             .map(|(k, ch)| self.by_id(ch).or_else(|| self.slot(ch, slots.get(k))))
@@ -41,7 +40,12 @@ impl<'i, 'a> Pairing<'i, 'a> {
 
     /// How far the `k`-th child (pairings `pairs`, parent paired with `parent`) is from its current node's place:
     /// 2 minus the neighbours continuing that node's neighbours (an only child staying one: 0; another parent: 2).
-    pub fn misplaced(&self, pairs: &[Option<usize>], k: usize, parent: Option<usize>) -> usize {
+    pub(super) fn misplaced(
+        &self,
+        pairs: &[Option<usize>],
+        k: usize,
+        parent: Option<usize>,
+    ) -> usize {
         let Some(e) = pairs.get(k).copied().flatten().and_then(|c| self.ix.get(c)) else {
             return 2;
         };
@@ -49,7 +53,7 @@ impl<'i, 'a> Pairing<'i, 'a> {
             return 2;
         }
         if e.prev.is_none() && e.next.is_none() {
-            return if pairs.len() == 1 { 0 } else { 1 };
+            return usize::from(pairs.len() != 1);
         }
         let at = |i: Option<usize>| i.and_then(|i| pairs.get(i).copied().flatten());
         let before = e.prev.is_some() && e.prev == at(k.checked_sub(1));

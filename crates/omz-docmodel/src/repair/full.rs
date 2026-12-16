@@ -23,7 +23,7 @@ pub fn repair_full(root: Node) -> PageRead {
 }
 
 /// Cuts `root` below `MAX_INPUT_DEPTH`; the handle of the first node cut (its block id, else `<type>@<path>`).
-pub fn prune(root: &mut Node) -> Option<String> {
+pub(super) fn prune(root: &mut Node) -> Option<String> {
     let first = first_cut(root)?;
     let mut stack = vec![(root, 1)];
     let mut cut = Vec::new();

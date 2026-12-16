@@ -26,19 +26,19 @@ impl Kind {
     }
 }
 
-pub fn bullet(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn bullet(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     list(r, el, ctx, flow, Kind::Bullet);
 }
 
-pub fn ordered(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn ordered(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     list(r, el, ctx, flow, Kind::Ordered);
 }
 
-pub fn task_list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn task_list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     list(r, el, ctx, flow, Kind::Task);
 }
 
-pub fn decision_list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn decision_list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     list(r, el, ctx, flow, Kind::Decision);
 }
 
@@ -103,12 +103,11 @@ fn stray(r: &mut Reader<'_>, id: usize, ctx: &Ctx, kind: Kind, out: &mut Vec<Nod
     if blocks.is_empty() {
         return;
     }
-    match out.last_mut().filter(|_| kind != Kind::Decision) {
-        Some(last) => last.content.extend(blocks),
-        None => {
-            let node = r.node(kind.names().1, Map::new(), shape(kind, blocks));
-            out.push(node);
-        }
+    if let Some(last) = out.last_mut().filter(|_| kind != Kind::Decision) {
+        last.content.extend(blocks)
+    } else {
+        let node = r.node(kind.names().1, Map::new(), shape(kind, blocks));
+        out.push(node);
     }
 }
 
@@ -134,7 +133,7 @@ fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind, confluence: bool)
     r.node(name, attrs, content)
 }
 
-/// DocStatic's `li.node-decisionItem > div.os-decision[data-state][data-block-id]`.
+/// `DocStatic`'s `li.node-decisionItem > div.os-decision[data-state][data-block-id]`.
 fn dom_view<'d>(dom: &'d Dom, li: El<'d>) -> Option<El<'d>> {
     dom.child_els(li.id).find(|c| c.has_class("os-decision"))
 }

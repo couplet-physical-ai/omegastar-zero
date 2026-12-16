@@ -1,5 +1,5 @@
 //! Byte-level interop with the editor's stack (yjs + @tiptap/y-tiptap 3.3.0): JS → Rust always runs; Rust → JS runs
-//! `node tests/interop/interop.mjs check` when Node and `npm ci`-installed node_modules exist, else it skips.
+//! `node tests/interop/interop.mjs check` when Node and `npm ci`-installed `node_modules` exist, else it skips.
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use omz_docmodel::{BlockOp, Doc, FRAGMENT, apply_ops, read_y, validate, write_y};

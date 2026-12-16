@@ -73,7 +73,7 @@ fn writes(y: &YDoc, f: &XmlFragmentRef, read: &PageRead) {
     let edited = with_top(&read.doc, "TOP");
     write_y_checked(&mut y.transact_mut(), f, &edited, WriteSource::Json)
         .unwrap_or_else(|e| panic!("{e}"));
-    assert!(read_y(&y.transact(), f).blocks()[0].plain_text() == "TOP");
+    assert_eq!(read_y(&y.transact(), f).blocks()[0].plain_text(), "TOP");
     ensure_block_ids(&mut y.transact_mut(), f);
     let edit = ops(
         json!([{"op": "replace_text", "block_id": "toppara001", "find": "TOP", "replace": "Top"}]),

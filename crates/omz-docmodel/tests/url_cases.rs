@@ -158,7 +158,7 @@ fn html_carries(value: &str) -> Option<String> {
     (v == value).then_some(v)
 }
 
-/// Markdown carries every value but NUL (CommonMark replaces it; the reader makes no link of it).
+/// Markdown carries every value but NUL (`CommonMark` replaces it; the reader makes no link of it).
 fn markdown_carries(value: &str) -> Option<String> {
     (!value.contains('\0')).then(|| value.to_string())
 }

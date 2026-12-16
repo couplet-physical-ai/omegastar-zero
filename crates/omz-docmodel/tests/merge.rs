@@ -277,7 +277,7 @@ fn a_block_cannot_take_another_blocks_identity() {
         .blocks()
         .iter()
         .filter(|b| b.block_id() == Some("tailpara01"))
-        .map(|b| b.plain_text())
+        .map(omz_docmodel::Node::plain_text)
         .collect();
     assert_eq!(
         holders,
@@ -328,7 +328,7 @@ fn html_block_cannot_take_another_blocks_identity() {
         .blocks()
         .iter()
         .filter(|b| b.block_id() == Some("tailpara01"))
-        .map(|b| b.plain_text())
+        .map(omz_docmodel::Node::plain_text)
         .collect();
     assert_eq!(
         holders,

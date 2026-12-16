@@ -4,12 +4,12 @@ use omz_docmodel::{
     ConfluenceCtx, Imported, Node, NoteKind, RefKind, from_confluence_storage, to_text, validate,
 };
 
-pub const DIR: &str = concat!(
+pub(crate) const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/confluence_fixtures/storage"
 );
 
-pub fn ctx() -> ConfluenceCtx {
+pub(crate) fn ctx() -> ConfluenceCtx {
     ConfluenceCtx {
         space_key: "WT".into(),
         content_id: "100200999".into(),
@@ -19,7 +19,7 @@ pub fn ctx() -> ConfluenceCtx {
 }
 
 /// Every `NN-name.xhtml` fixture as (file stem, body), in order.
-pub fn fixtures() -> Vec<(String, String)> {
+pub(crate) fn fixtures() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(DIR)
         .unwrap_or_else(|e| panic!("fixtures dir: {e}"))
         .filter_map(Result::ok)
@@ -28,8 +28,7 @@ pub fn fixtures() -> Vec<(String, String)> {
         .map(|p| {
             let stem = p
                 .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|s| s.to_string_lossy().into_owned());
             let body = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{stem}: {e}"));
             (stem, body)
         })
@@ -38,17 +37,16 @@ pub fn fixtures() -> Vec<(String, String)> {
     out
 }
 
-pub fn fixture(prefix: &str) -> String {
+pub(crate) fn fixture(prefix: &str) -> String {
     fixtures()
         .into_iter()
         .find(|(n, _)| n.starts_with(prefix))
-        .map(|(_, b)| b)
-        .unwrap_or_else(|| panic!("{prefix}"))
+        .map_or_else(|| panic!("{prefix}"), |(_, b)| b)
 }
 
 /// Converts fixture `prefix`, checks it validates (and is a fixed point of validate), no text is lost and no
 /// note carries the sentinel.
-pub fn convert(prefix: &str) -> Imported {
+pub(crate) fn convert(prefix: &str) -> Imported {
     let body = fixture(prefix);
     let imp = from_confluence_storage(&body, &ctx());
     let again =
@@ -66,7 +64,7 @@ pub fn convert(prefix: &str) -> Imported {
 }
 
 /// All nodes, pre-order.
-pub fn all(imp: &Imported) -> Vec<&Node> {
+pub(crate) fn all(imp: &Imported) -> Vec<&Node> {
     let mut out = Vec::new();
     let mut stack = vec![imp.doc.root()];
     while let Some(n) = stack.pop() {
@@ -76,32 +74,32 @@ pub fn all(imp: &Imported) -> Vec<&Node> {
     out
 }
 
-pub fn of<'a>(imp: &'a Imported, kind: &str) -> Vec<&'a Node> {
+pub(crate) fn of<'a>(imp: &'a Imported, kind: &str) -> Vec<&'a Node> {
     all(imp).into_iter().filter(|n| n.kind == kind).collect()
 }
 
-pub fn top_kinds(imp: &Imported) -> Vec<&str> {
+pub(crate) fn top_kinds(imp: &Imported) -> Vec<&str> {
     imp.doc.blocks().iter().map(|b| b.kind.as_str()).collect()
 }
 
-pub fn attr<'a>(n: &'a Node, k: &str) -> &'a serde_json::Value {
+pub(crate) fn attr<'a>(n: &'a Node, k: &str) -> &'a serde_json::Value {
     n.attrs.get(k).unwrap_or(&serde_json::Value::Null)
 }
 
-pub fn s<'a>(n: &'a Node, k: &str) -> &'a str {
+pub(crate) fn s<'a>(n: &'a Node, k: &str) -> &'a str {
     attr(n, k).as_str().unwrap_or("")
 }
 
-pub fn has_note(imp: &Imported, kind: NoteKind, name: &str) -> bool {
+pub(crate) fn has_note(imp: &Imported, kind: NoteKind, name: &str) -> bool {
     imp.notes.iter().any(|n| n.kind == kind && n.name == name)
 }
 
-pub fn count_notes(imp: &Imported, kind: NoteKind) -> usize {
+pub(crate) fn count_notes(imp: &Imported, kind: NoteKind) -> usize {
     imp.notes.iter().filter(|n| n.kind == kind).count()
 }
 
 /// Text nodes carrying a mark of `mark` kind, joined.
-pub fn marked(imp: &Imported, mark: &str) -> Vec<String> {
+pub(crate) fn marked(imp: &Imported, mark: &str) -> Vec<String> {
     of(imp, "text")
         .iter()
         .filter(|t| t.marks.iter().any(|m| m.kind == mark))
@@ -109,7 +107,7 @@ pub fn marked(imp: &Imported, mark: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn mark_attr(n: &Node, mark: &str, key: &str) -> Option<String> {
+pub(crate) fn mark_attr(n: &Node, mark: &str, key: &str) -> Option<String> {
     n.marks
         .iter()
         .find(|m| m.kind == mark)
@@ -118,7 +116,7 @@ pub fn mark_attr(n: &Node, mark: &str, key: &str) -> Option<String> {
         .map(String::from)
 }
 
-pub fn page_title(k: &RefKind) -> Option<&str> {
+pub(crate) fn page_title(k: &RefKind) -> Option<&str> {
     match k {
         RefKind::Page { title, .. } => title.as_deref(),
         _ => None,
@@ -137,7 +135,7 @@ const HIDDEN: &[&str] = &[
 ];
 
 /// Every word of the fixture's visible text appears in the doc's text, an attr or a ref text.
-pub fn assert_no_text_lost(name: &str, body: &str, imp: &Imported) {
+pub(crate) fn assert_no_text_lost(name: &str, body: &str, imp: &Imported) {
     let mut hay = to_text(&imp.doc);
     for n in all(imp) {
         for v in n.attrs.values().filter_map(|v| v.as_str()) {
@@ -235,15 +233,12 @@ fn decode(t: &str) -> String {
                     .chars()
                     .all(|c| c.is_alphanumeric() || c == '#')
         });
-        match end {
-            Some(e) => {
-                out.push(' ');
-                rest = &after[e + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &after[1..];
-            }
+        if let Some(e) = end {
+            out.push(' ');
+            rest = &after[e + 1..];
+        } else {
+            out.push('&');
+            rest = &after[1..];
         }
     }
     out.push_str(rest);

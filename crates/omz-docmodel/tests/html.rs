@@ -970,7 +970,7 @@ fn hostile_nesting_is_flattened_fast() {
     let m = 20_000;
     hostile("lists", &format!("{}x", "<ul><li>".repeat(m)));
     let doc = hostile("quotes", &format!("{}q", "<blockquote>".repeat(m)));
-    assert!(doc.root().plain_text() == "q");
+    assert_eq!(doc.root().plain_text(), "q");
     hostile("tables", &format!("{}x", "<table><tr><td>".repeat(m / 4)));
     hostile(
         "marks",
@@ -1452,7 +1452,7 @@ fn emoji_characters_always_survive_a_read_back() {
             json!({"blockId": "pemoji0001"}),
             vec![e.clone()],
         );
-        let doc = valid(&omz_docmodel::repair(el("doc", json!({}), vec![para])));
+        let doc = valid(&repair(el("doc", json!({}), vec![para])));
         for opts in [
             HtmlOpts::default(),
             HtmlOpts {

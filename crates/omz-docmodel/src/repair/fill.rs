@@ -1,4 +1,4 @@
-//! Which node types `repair` can create empty-with-defaults (ProseMirror `createAndFill`), at each depth: a type
+//! Which node types `repair` can create empty-with-defaults (`ProseMirror` `createAndFill`), at each depth: a type
 //! whose required content needs more levels than are left under `MAX_DEPTH` cannot be created there.
 use crate::schema::{NodeSpec, Schema, schema};
 use crate::validate::MAX_DEPTH;
@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 static FILL: LazyLock<Vec<Vec<bool>>> = LazyLock::new(|| fill_table(schema()));
 
 /// True when a node of type `t` can be created, with its required content, at depth `depth`.
-pub fn fillable_at(t: usize, depth: usize) -> bool {
+pub(super) fn fillable_at(t: usize, depth: usize) -> bool {
     FILL.get(depth)
         .and_then(|row| row.get(t))
         .copied()
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn nothing_needing_content_is_created_at_the_limit() {
         let s = schema();
-        let idx = |n: &str| s.node(n).map(|(i, _)| i).unwrap_or(usize::MAX);
+        let idx = |n: &str| s.node(n).map_or(usize::MAX, |(i, _)| i);
         assert!(fillable_at(idx("paragraph"), MAX_DEPTH));
         assert!(!fillable_at(idx("blockquote"), MAX_DEPTH));
         assert!(fillable_at(idx("blockquote"), MAX_DEPTH - 1));

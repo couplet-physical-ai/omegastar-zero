@@ -4,7 +4,7 @@ use super::inert;
 use super::marks;
 use crate::model::Node;
 
-pub fn code(n: &Node) -> Vec<String> {
+pub(super) fn code(n: &Node) -> Vec<String> {
     let text: String = n.content.iter().filter_map(|t| t.text.as_deref()).collect();
     match n.kind.as_str() {
         "diagram" => fenced("mermaid", &text),
@@ -62,7 +62,7 @@ fn fenced(info: &str, text: &str) -> Vec<String> {
     out
 }
 
-pub fn image_md(alt: &str, src: &str, caption: Option<&str>) -> String {
+pub(super) fn image_md(alt: &str, src: &str, caption: Option<&str>) -> String {
     let mut esc = escape::Esc { dollar: true };
     let alt = escape::text(
         alt,

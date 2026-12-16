@@ -1,4 +1,4 @@
-//! Lenient Yjs pages for tests: any ProseMirror JSON tree, known node types or not, written the y-prosemirror way.
+//! Lenient Yjs pages for tests: any `ProseMirror` JSON tree, known node types or not, written the y-prosemirror way.
 use omz_docmodel::FRAGMENT;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use yrs::types::xml::{XmlDeltaPrelim, XmlFragment, XmlIn};
 use yrs::{Any, Doc as YDoc, In, Transact, TransactionMut, Xml, XmlElementPrelim, XmlFragmentRef};
 
 /// A Yjs page holding `doc` (a `{"type": "doc", "content": [...]}` tree) exactly as written.
-pub fn page(doc: &Value) -> (YDoc, XmlFragmentRef) {
+pub(crate) fn page(doc: &Value) -> (YDoc, XmlFragmentRef) {
     let y = YDoc::new();
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     {
@@ -19,15 +19,12 @@ pub fn page(doc: &Value) -> (YDoc, XmlFragmentRef) {
 }
 
 fn content(n: &Value) -> &[Value] {
-    n["content"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
+    n["content"].as_array().map_or_default(Vec::as_slice)
 }
 
 /// Elements named by type with their non-null attrs; each run of text nodes one `XmlText` whose formatting
 /// attributes are the marks (`{bold: {}}`).
-pub fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
+pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
     let mut run: Vec<Delta<In>> = Vec::new();
     for n in nodes {
         if n["type"] == "text" {

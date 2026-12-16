@@ -1,11 +1,11 @@
-//! Inline content: marks stay open across adjacent nodes that share them (like ProseMirror's serializer), inline
+//! Inline content: marks stay open across adjacent nodes that share them (like `ProseMirror`'s serializer), inline
 //! atoms are `span.node-<type>.os-node` views (the editor's `views/inline.tsx`).
 use super::{W, doc_url_ok, value_text};
 use crate::model::{Mark, Node};
 use serde_json::Value;
 
-/// ProseMirror's break after a textblock that is empty or ends in a non-text node or a newline.
-pub const TRAILING_BREAK: &str = "<br class=\"ProseMirror-trailingBreak\">";
+/// `ProseMirror`'s break after a textblock that is empty or ends in a non-text node or a newline.
+pub(super) const TRAILING_BREAK: &str = "<br class=\"ProseMirror-trailingBreak\">";
 
 type Atom = fn(&mut W<'_>, &Node);
 
@@ -34,8 +34,8 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// A textblock's inline nodes, then ProseMirror's trailing break where it puts one.
-pub fn content(w: &mut W<'_>, nodes: &[Node]) {
+/// A textblock's inline nodes, then `ProseMirror`'s trailing break where it puts one.
+pub(super) fn content(w: &mut W<'_>, nodes: &[Node]) {
     let mut open: Vec<(&Mark, &'static str)> = Vec::new();
     for n in nodes {
         let keep = open
@@ -300,9 +300,9 @@ fn emoji(w: &mut W<'_>, n: &Node) {
     close(w);
 }
 
-/// `span.os-math[data-latex] > span.os-math-src` (the client renders KaTeX).
+/// `span.os-math[data-latex] > span.os-math-src` (the client renders `KaTeX`).
 fn math(w: &mut W<'_>, n: &Node) {
-    let latex = n.attrs.get("latex").map(value_text).unwrap_or_default();
+    let latex = n.attrs.get("latex").map_or_default(value_text);
     open(
         w,
         n,

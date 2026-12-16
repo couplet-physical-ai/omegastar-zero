@@ -1,5 +1,5 @@
 //! Atom nodes (inline atoms and leaf blocks): `data-*` attrs plus what the element's own markup says, both for the
-//! DocStatic views (`span.os-status > span.os-status-text`, …) and the older `data-type` elements.
+//! `DocStatic` views (`span.os-status > span.os-status-text`, …) and the older `data-type` elements.
 use super::blocks::{find, find_by};
 use super::flow::{Flow, collapse};
 use super::own::{Attrs, complete, data_attrs, fit, kind, link};
@@ -8,7 +8,7 @@ use crate::html::arena::{Dom, El};
 use crate::model::Node;
 use serde_json::Value;
 
-pub fn block(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn block(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let Some(kind) = kind(el) else { return };
     let (kind, attrs) = with_extras(r, el, kind);
     if let Some(url) = refused_url(kind, &attrs) {
@@ -23,7 +23,7 @@ pub fn block(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     }
 }
 
-pub fn inline(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn inline(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let Some(kind) = kind(el) else { return };
     let (kind, attrs) = with_extras(r, el, kind);
     match complete(kind, attrs) {
@@ -39,12 +39,11 @@ pub fn inline(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
 /// An incomplete atom keeps its text (and its link, when the href is safe).
 fn fallback(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let href = el.attr("href");
-    let ctx = match href.and_then(link) {
-        Some(m) => ctx.clone().with_mark(m),
-        None => {
-            href.into_iter().for_each(|h| r.refuse("link", h));
-            ctx.clone()
-        }
+    let ctx = if let Some(m) = href.and_then(link) {
+        ctx.clone().with_mark(m)
+    } else {
+        href.into_iter().for_each(|h| r.refuse("link", h));
+        ctx.clone()
     };
     r.walk_children(el.id, &ctx, flow);
 }

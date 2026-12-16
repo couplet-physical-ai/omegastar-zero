@@ -8,20 +8,20 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 #[derive(Default, Clone)]
-pub struct Touch {
+pub(crate) struct Touch {
     pub del: HashSet<String>,
     pub own: HashSet<String>,
     pub anchor: HashSet<String>,
 }
 
 impl Touch {
-    pub fn any(&self, ids: &[String]) -> bool {
+    pub(crate) fn any(&self, ids: &[String]) -> bool {
         ids.iter()
             .any(|i| self.del.contains(i) || self.own.contains(i) || self.anchor.contains(i))
     }
 }
 
-pub struct Side {
+pub(crate) struct Side {
     pub ops: Vec<Op>,
     pub touch: Touch,
     pub name: &'static str,
@@ -30,7 +30,7 @@ pub struct Side {
 
 impl Side {
     /// `o`'s touches minus `ids`: the second edit of an overlapping pair checks everything but its own target.
-    pub fn without(o: &Side, ids: &[String]) -> Side {
+    pub(crate) fn without(o: &Side, ids: &[String]) -> Side {
         let mut s = Side::new(o.name);
         s.touch = o.touch.clone();
         for i in ids {
@@ -40,7 +40,7 @@ impl Side {
         s
     }
 
-    pub fn new(name: &'static str) -> Side {
+    pub(crate) fn new(name: &'static str) -> Side {
         Side {
             ops: Vec::new(),
             touch: Touch::default(),
@@ -49,7 +49,7 @@ impl Side {
         }
     }
 
-    pub fn touch_any(&self, ids: &[String]) -> bool {
+    pub(crate) fn touch_any(&self, ids: &[String]) -> bool {
         self.touch.any(ids)
     }
 
@@ -59,7 +59,7 @@ impl Side {
     }
 }
 
-pub struct Gen {
+pub(crate) struct Gen {
     pub inv: Inventory,
     pub r: Rng,
     /// Base children removed (deleted or moved away) per parent key, by either side.
@@ -67,7 +67,7 @@ pub struct Gen {
 }
 
 impl Gen {
-    pub fn new(inv: Inventory, seed: u64) -> Gen {
+    pub(crate) fn new(inv: Inventory, seed: u64) -> Gen {
         Gen {
             inv,
             r: Rng::new(seed),
@@ -76,7 +76,7 @@ impl Gen {
     }
 
     /// Up to `n` random edits for `s` that keep clear of everything `o` touched.
-    pub fn side(&mut self, s: &mut Side, o: &Side, n: usize) {
+    pub(crate) fn side(&mut self, s: &mut Side, o: &Side, n: usize) {
         for _ in 0..n * 4 {
             if s.ops.len() >= n {
                 return;
@@ -109,7 +109,7 @@ impl Gen {
         (!ps.is_empty()).then(|| ps[self.r.below(ps.len())].clone())
     }
 
-    pub fn text(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
+    pub(crate) fn text(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
         let editable =
             super::inventory::TEXT.contains(&b.kind.as_str()) || b.kind == "table" && b.has_para;
         let free = !o.touch.del.contains(&b.id)
@@ -127,7 +127,7 @@ impl Gen {
     }
 
     /// `turn` picks the new value (two sides with different turns never set the same one).
-    pub fn attr(&mut self, s: &mut Side, o: &Side, b: &Block, turn: i64) -> Option<()> {
+    pub(crate) fn attr(&mut self, s: &mut Side, o: &Side, b: &Block, turn: i64) -> Option<()> {
         let free = !o.touch.del.contains(&b.id)
             && !o.touch.own.contains(&b.id)
             && !s.touch.del.contains(&b.id);
@@ -150,7 +150,7 @@ impl Gen {
             .then_some(())
     }
 
-    pub fn delete(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
+    pub(crate) fn delete(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
         self.removable(s, o, b)?;
         *self.removed.entry(b.parent_key()).or_default() += 1;
         s.ops.push(Op::Delete { id: b.id.clone() });
@@ -169,7 +169,7 @@ impl Gen {
         Some(Some((*k).clone()))
     }
 
-    pub fn insert(&mut self, s: &mut Side, o: &Side, parent: &Block) -> Option<()> {
+    pub(crate) fn insert(&mut self, s: &mut Side, o: &Side, parent: &Block) -> Option<()> {
         (parent.holds_flow || parent.list_item.is_some()).then_some(())?;
         let after = self.anchor(s, o, parent)?;
         let id = s.fresh();
@@ -186,7 +186,7 @@ impl Gen {
     }
 
     /// Moves `b` (a flow block) into another flow parent, never into itself.
-    pub fn relocate(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
+    pub(crate) fn relocate(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
         (b.flow).then_some(())?;
         let targets: Vec<&Block> = self
             .inv

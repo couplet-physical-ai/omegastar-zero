@@ -1,4 +1,4 @@
-//! DocStatic node views whose content sits in a known child: code (`div.os-code > pre`), math and diagram
+//! `DocStatic` node views whose content sits in a known child: code (`div.os-code > pre`), math and diagram
 //! sources (`pre.os-source`), and the view classes that name a node type.
 use super::blocks::{self, find, find_by};
 use super::flow::Flow;
@@ -45,19 +45,19 @@ const DECORATION: &[&str] = &[
     "os-code-lines",
 ];
 
-pub fn kind(el: El<'_>) -> Option<&'static str> {
+pub(super) fn kind(el: El<'_>) -> Option<&'static str> {
     el.classes()
         .find_map(|c| CLASSES.iter().find(|(k, _)| *k == c))
         .map(|(_, n)| *n)
 }
 
-pub fn is_decoration(el: El<'_>) -> bool {
+pub(super) fn is_decoration(el: El<'_>) -> bool {
     el.classes().any(|c| DECORATION.contains(&c))
 }
 
 /// `div.os-code[data-language][data-block-id]` (+ `is-wrap`, `has-lines`) around `pre > code`; the title is shown
 /// only when a `span.os-code-lang` follows it (else that span holds the language label).
-pub fn code(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn code(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let Some(pre) = find(r.dom, el.id, "pre") else {
         return super::block(r, el, ctx, flow);
     };
@@ -80,8 +80,8 @@ fn class_el<'d>(r: &Reader<'d>, el: El<'d>, class: &str) -> Option<El<'d>> {
     find_by(r.dom, el.id, &|e| e.has_class(class))
 }
 
-/// `mathBlock` / `diagram`: the text of `pre.os-source` (DocStatic) or of the element itself (`pre[data-type]`).
-pub fn source(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
+/// `mathBlock` / `diagram`: the text of `pre.os-source` (`DocStatic`) or of the element itself (`pre[data-type]`).
+pub(super) fn source(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
     let Some(kind) = own_kind(el) else { return };
     let dom = r.dom;
     let src = dom

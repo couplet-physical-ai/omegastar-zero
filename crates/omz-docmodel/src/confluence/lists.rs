@@ -25,7 +25,7 @@ const TASKS: Spec = Spec {
     build: task,
 };
 
-pub fn list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let items = list_items(cx, el, &fl.nest(2), &BULLETS);
     if items.is_empty() {
         return Vec::new();
@@ -54,12 +54,12 @@ pub fn list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// An `li` outside any list becomes a one-item bullet list.
-pub fn orphan_item(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn orphan_item(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let item = list_item(cx, el, &fl.nest(2));
     vec![Item::Block(node("bulletList", &[], vec![item]))]
 }
 
-pub fn task_list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn task_list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let items = list_items(cx, el, &fl.nest(2), &TASKS);
     if items.is_empty() {
         return Vec::new();
@@ -67,7 +67,7 @@ pub fn task_list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     vec![Item::Block(claimed(cx, node("taskList", &[], items)))]
 }
 
-pub fn orphan_task(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn orphan_task(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let item = task(cx, el, &fl.nest(2));
     vec![Item::Block(node("taskList", &[], vec![item]))]
 }
@@ -141,7 +141,7 @@ fn task(cx: &mut Cx<'_>, t: usize, fl: &Fl) -> Node {
 }
 
 /// List and task items start with a paragraph (schema `paragraph block*`).
-pub fn first_para(mut blocks: Vec<Node>) -> Vec<Node> {
+pub(super) fn first_para(mut blocks: Vec<Node>) -> Vec<Node> {
     if blocks.first().is_none_or(|b| b.kind != "paragraph") {
         blocks.insert(0, para(Vec::new()));
     }

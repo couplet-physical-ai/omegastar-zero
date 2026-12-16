@@ -1,8 +1,8 @@
-//! The document tree (ProseMirror JSON shape) and the result types of the public API.
+//! The document tree (`ProseMirror` JSON shape) and the result types of the public API.
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// One ProseMirror node: `{"type", "attrs", "content", "marks", "text"}`.
+/// One `ProseMirror` node: `{"type", "attrs", "content", "marks", "text"}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Node {
     #[serde(rename = "type")]
@@ -17,7 +17,7 @@ pub struct Node {
     pub text: Option<String>,
 }
 
-/// One ProseMirror mark: `{"type", "attrs"}`.
+/// One `ProseMirror` mark: `{"type", "attrs"}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Mark {
     #[serde(rename = "type")]
@@ -109,7 +109,7 @@ impl Doc {
         self.0
     }
 
-    /// ProseMirror JSON (`content_json`).
+    /// `ProseMirror` JSON (`content_json`).
     pub fn to_json(&self) -> Value {
         serde_json::to_value(&self.0).unwrap_or(Value::Null)
     }

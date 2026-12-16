@@ -5,7 +5,7 @@ use omz_docmodel::{Doc, Node, validate};
 use serde_json::{Value, json};
 
 #[derive(Clone, Debug)]
-pub enum Op {
+pub(crate) enum Op {
     /// A textblock's whole text, or a table's first cell paragraph.
     Text {
         id: String,
@@ -32,7 +32,7 @@ pub enum Op {
     },
 }
 
-pub fn path_of(n: &Node, id: &str) -> Option<Vec<usize>> {
+pub(crate) fn path_of(n: &Node, id: &str) -> Option<Vec<usize>> {
     for (i, c) in n.content.iter().enumerate() {
         if c.block_id() == Some(id) {
             return Some(vec![i]);
@@ -45,7 +45,7 @@ pub fn path_of(n: &Node, id: &str) -> Option<Vec<usize>> {
     None
 }
 
-pub fn at_mut<'a>(n: &'a mut Node, path: &[usize]) -> Option<&'a mut Node> {
+pub(crate) fn at_mut<'a>(n: &'a mut Node, path: &[usize]) -> Option<&'a mut Node> {
     match path.split_first() {
         None => Some(n),
         Some((i, rest)) => at_mut(n.content.get_mut(*i)?, rest),
@@ -97,7 +97,7 @@ fn set_text(n: &mut Node, text: &str) -> Option<()> {
 }
 
 /// Applies `op`; `None` when an id or anchor it names is missing (a generator bug).
-pub fn apply(root: &mut Node, op: &Op) -> Option<()> {
+pub(crate) fn apply(root: &mut Node, op: &Op) -> Option<()> {
     match op {
         Op::Text { id, text } => set_text(find_mut(root, Some(id))?, text),
         Op::Attr { id, key, value } => {
@@ -120,7 +120,7 @@ pub fn apply(root: &mut Node, op: &Op) -> Option<()> {
 }
 
 /// `doc` with `ops` applied in order, validated strictly (so a generator slip fails loudly).
-pub fn edited(doc: &Doc, ops: &[Op]) -> Result<Doc, String> {
+pub(crate) fn edited(doc: &Doc, ops: &[Op]) -> Result<Doc, String> {
     let mut root = doc.root().clone();
     for op in ops {
         apply(&mut root, op).ok_or_else(|| format!("op does not apply: {op:?}"))?;
@@ -133,14 +133,14 @@ pub fn edited(doc: &Doc, ops: &[Op]) -> Result<Doc, String> {
     Ok(out)
 }
 
-pub fn para(id: &str, text: &str) -> Node {
+pub(crate) fn para(id: &str, text: &str) -> Node {
     let v = json!({"type": "paragraph", "attrs": {"blockId": id, "textAlign": null, "indent": 0},
         "content": [{"type": "text", "text": text}]});
     serde_json::from_value(v).unwrap_or_default()
 }
 
 /// A new child for a parent of `kind`: an item of the list's kind, else a paragraph.
-pub fn new_child(kind: &str, id: &str, text: &str) -> Node {
+pub(crate) fn new_child(kind: &str, id: &str, text: &str) -> Node {
     let wrap = |item: &str, attrs: Value| {
         let mut n: Node =
             serde_json::from_value(json!({"type": item, "attrs": attrs})).unwrap_or_default();

@@ -3,7 +3,7 @@
 use super::tree::{ROOT, Tree, own_eq};
 use crate::yjs::longest_increasing;
 
-pub struct Side<'a> {
+pub(super) struct Side<'a> {
     pub t: Tree<'a>,
     /// The base node with the same id.
     pub base: Vec<Option<usize>>,
@@ -16,7 +16,7 @@ pub struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
-    pub fn new(t: Tree<'a>, b: &Tree<'a>) -> Side<'a> {
+    pub(super) fn new(t: Tree<'a>, b: &Tree<'a>) -> Side<'a> {
         let n = t.nodes.len();
         let base: Vec<Option<usize>> = (0..n)
             .map(|i| {
@@ -49,24 +49,24 @@ impl<'a> Side<'a> {
         s
     }
 
-    pub fn base_of(&self, i: usize) -> Option<usize> {
+    pub(super) fn base_of(&self, i: usize) -> Option<usize> {
         self.base.get(i).copied().flatten()
     }
 
-    pub fn own_at(&self, i: usize) -> bool {
+    pub(super) fn own_at(&self, i: usize) -> bool {
         self.own.get(i).copied().unwrap_or(true)
     }
 
-    pub fn moved_at(&self, i: usize) -> bool {
+    pub(super) fn moved_at(&self, i: usize) -> bool {
         self.moved.get(i).copied().unwrap_or(false)
     }
 
-    pub fn dirty_at(&self, i: usize) -> bool {
+    pub(super) fn dirty_at(&self, i: usize) -> bool {
         self.dirty.get(i).copied().unwrap_or(true)
     }
 
     /// The node is in the base and this side did not move it.
-    pub fn stays(&self, i: usize) -> bool {
+    pub(super) fn stays(&self, i: usize) -> bool {
         self.base_of(i).is_some() && !self.moved_at(i)
     }
 

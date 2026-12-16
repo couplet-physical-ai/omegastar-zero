@@ -1,4 +1,4 @@
-//! ProseMirror content expressions (`block+`, `paragraph block*`, `column{2,3}`, `(a | b)*`) compiled to an NFA.
+//! `ProseMirror` content expressions (`block+`, `paragraph block*`, `column{2,3}`, `(a | b)*`) compiled to an NFA.
 
 const MAX_REPEAT: usize = 64;
 const MAX_FILL_STEPS: usize = 256;

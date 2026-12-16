@@ -11,7 +11,7 @@ use crate::validate::MAX_DEPTH;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 
-pub struct Build<'r, 'a> {
+pub(super) struct Build<'r, 'a> {
     pub m: &'r Side<'a>,
     pub c: &'r Side<'a>,
     pub seen: HashSet<&'a str>,
@@ -46,7 +46,7 @@ struct Placed<'a> {
 }
 
 impl<'r, 'a> Build<'r, 'a> {
-    pub fn root(&mut self) -> Node {
+    pub(super) fn root(&mut self) -> Node {
         let kids = self.kids(Some(ROOT), Some(ROOT), 1);
         Node::element("doc", Map::new(), fit("doc", kids, 1))
     }
@@ -83,15 +83,13 @@ impl<'r, 'a> Build<'r, 'a> {
 
     fn kids(&mut self, mi: Option<usize>, ci: Option<usize>, depth: usize) -> Vec<Node> {
         let (m, c) = (self.m, self.c);
-        let cur: Vec<usize> = ci
-            .map(|p| {
-                c.t.kids(p)
-                    .iter()
-                    .copied()
-                    .filter(|&k| in_current_place(m, c, k))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cur: Vec<usize> = ci.map_or_default(|p| {
+            c.t.kids(p)
+                .iter()
+                .copied()
+                .filter(|&k| in_current_place(m, c, k))
+                .collect()
+        });
         let slots = self.place(mi, &cur);
         let mut out = Vec::with_capacity(slots.len());
         for s in slots {
@@ -105,7 +103,7 @@ impl<'r, 'a> Build<'r, 'a> {
     }
 
     /// Current's children in current's order, each run of the agent's after its left anchor, else before its right
-    /// one (the parent's start and end count when the run is first or last); with neither, AnchorGone.
+    /// one (the parent's start and end count when the run is first or last); with neither, `AnchorGone`.
     fn place(&mut self, mi: Option<usize>, cur: &[usize]) -> Vec<Slot> {
         let c = self.c;
         let here: HashSet<&str> = cur.iter().map(|&k| c.t.id_of(k)).collect();

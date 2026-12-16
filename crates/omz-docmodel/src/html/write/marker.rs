@@ -4,10 +4,10 @@ use super::W;
 use crate::model::Node;
 use crate::render::marker::{self, CUT, CUT_LABEL, UNKNOWN_LABEL};
 
-pub use marker::{is_block, is_inline};
+pub(super) use marker::{is_block, is_inline};
 
 /// `div.os-unknown` among blocks, or `div.os-cut` with its sentence.
-pub fn block(w: &mut W<'_>, n: &Node) {
+pub(super) fn block(w: &mut W<'_>, n: &Node) {
     let (class, label) = if n.kind == CUT {
         ("os-cut", CUT_LABEL)
     } else {
@@ -21,7 +21,7 @@ pub fn block(w: &mut W<'_>, n: &Node) {
 }
 
 /// `span.os-unknown` inside a textblock.
-pub fn inline(w: &mut W<'_>, _: &Node) {
+pub(super) fn inline(w: &mut W<'_>, _: &Node) {
     w.raw("<span class=\"os-unknown\">");
     w.text(UNKNOWN_LABEL);
     w.raw("</span>");

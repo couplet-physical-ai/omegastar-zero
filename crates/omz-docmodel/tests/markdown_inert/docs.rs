@@ -2,10 +2,10 @@
 //! inline and block math, atom labels and attributes, directive attributes, headings, list items, cells, alt text.
 use serde_json::{Value, json};
 
-pub const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
+pub(crate) const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
 
 /// Link targets the URL rule accepts, with characters markdown must escape in a destination.
-pub const HREFS: &[&str] = &[
+pub(crate) const HREFS: &[&str] = &[
     "https://x.io/a(b)",
     "https://x.io/?a=1&b=2",
     "https://x.io/&lt;x&gt;",
@@ -21,13 +21,13 @@ pub const HREFS: &[&str] = &[
 ];
 
 /// Strings handed out in order, cycling (an empty set gives `x`).
-pub struct Strs {
+pub(crate) struct Strs {
     all: Vec<String>,
     at: usize,
 }
 
 impl Strs {
-    pub fn new(all: Vec<String>) -> Strs {
+    pub(crate) fn new(all: Vec<String>) -> Strs {
         Strs { all, at: 0 }
     }
 
@@ -78,13 +78,12 @@ fn t(text: String, marks: Value) -> Value {
 
 /// Seven consecutive inline positions out of all of them (runs under each mark kind, a code span, math and every
 /// atom), starting where the strings are: every position comes up across cases, each document stays small.
-pub fn inline(s: &mut Strs) -> Value {
+pub(crate) fn inline(s: &mut Strs) -> Value {
     let from = s.at % 11;
     let all = every_inline(s);
     Value::Array(
         all.as_array()
-            .map(|a| a.iter().skip(from).take(7).cloned().collect())
-            .unwrap_or_default(),
+            .map_or_default(|a| a.iter().skip(from).take(7).cloned().collect()),
     )
 }
 
@@ -200,7 +199,7 @@ fn leaves(s: &mut Strs) -> Vec<Value> {
 }
 
 /// A document holding `strings` in every position.
-pub fn doc(strings: Vec<String>) -> Value {
+pub(crate) fn doc(strings: Vec<String>) -> Value {
     let mut s = Strs::new(strings);
     let mut blocks = vec![
         para(inline(&mut s), false),

@@ -4,8 +4,8 @@ use crate::schema::Schema;
 use crate::urls;
 use serde_json::Value;
 
-/// Sorts marks by schema rank (ProseMirror order); errors on duplicates and on mutually exclusive marks.
-pub fn sort_marks(s: &Schema, marks: &mut [Mark]) -> Result<(), String> {
+/// Sorts marks by schema rank (`ProseMirror` order); errors on duplicates and on mutually exclusive marks.
+pub(crate) fn sort_marks(s: &Schema, marks: &mut [Mark]) -> Result<(), String> {
     marks.sort_by_key(|m| s.mark(&m.kind).map_or(usize::MAX, |(i, _)| i));
     for (i, a) in marks.iter().enumerate() {
         for b in &marks[i + 1..] {
@@ -28,7 +28,7 @@ fn excludes(s: &Schema, a: &Mark, b: &Mark) -> bool {
 }
 
 /// Drops marks that would conflict with an earlier (higher-ranked) mark; keeps the first of each.
-pub fn dedupe_marks(s: &Schema, marks: Vec<Mark>) -> Vec<Mark> {
+pub(crate) fn dedupe_marks(s: &Schema, marks: Vec<Mark>) -> Vec<Mark> {
     let mut sorted = marks;
     sorted.sort_by_key(|m| s.mark(&m.kind).map_or(usize::MAX, |(i, _)| i));
     let mut out: Vec<Mark> = Vec::with_capacity(sorted.len());
@@ -40,8 +40,8 @@ pub fn dedupe_marks(s: &Schema, marks: Vec<Mark>) -> Vec<Mark> {
     out
 }
 
-/// Joins adjacent text nodes with identical marks and drops empty ones (ProseMirror `Fragment.fromArray`).
-pub fn merge_text(nodes: Vec<Node>) -> Vec<Node> {
+/// Joins adjacent text nodes with identical marks and drops empty ones (`ProseMirror` `Fragment.fromArray`).
+pub(crate) fn merge_text(nodes: Vec<Node>) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
     for n in nodes {
         if n.is_text() && n.text.as_deref().is_none_or(str::is_empty) {
@@ -62,7 +62,7 @@ pub fn merge_text(nodes: Vec<Node>) -> Vec<Node> {
 }
 
 /// Node-level consistency: an embed's provider follows its URL host; a foreign host loses the URL.
-pub fn fixup(node: &mut Node) {
+pub(crate) fn fixup(node: &mut Node) {
     if node.kind != "embed" {
         return;
     }
@@ -79,7 +79,7 @@ pub fn fixup(node: &mut Node) {
 }
 
 /// Applies `fixup` to a whole tree.
-pub fn fixup_tree(node: &mut Node) {
+pub(crate) fn fixup_tree(node: &mut Node) {
     fixup(node);
     for c in &mut node.content {
         fixup_tree(c);

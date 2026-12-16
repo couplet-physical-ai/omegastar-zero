@@ -14,7 +14,7 @@ type Attrs = Map<String, Value>;
 
 /// `<img>`: an image with an http(s) source; a refused source leaves the alt text or a placeholder (noted).
 /// Confluence emoticons become emoji.
-pub fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     if el.has_class("emoticon") {
         return foreign::emoticon(r, el, ctx, flow);
     }
@@ -119,7 +119,7 @@ fn pending(dom: &Dom, el: El<'_>, attrs: &mut Attrs) {
 }
 
 /// `<figure>` with an image (ours: `os-image` or `data-type="image"`, attrs as `data-*`), else its content unwrapped.
-pub fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
     let own = el.attr("data-type") == Some("image") || el.has_class("os-image");
     let img = find(dom, el.id, "img");
@@ -137,9 +137,9 @@ pub fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
         .or_else(|| bad_src(&attrs));
     if let Some(bad) = refused.filter(|_| !has_file(&attrs)) {
         return if own {
-            refused_figure(r, el, &attrs, &bad, flow)
+            refused_figure(r, el, &attrs, &bad, flow);
         } else {
-            super::block(r, el, ctx, flow)
+            super::block(r, el, ctx, flow);
         };
     }
     caption(r, el, own, &mut attrs);
@@ -165,7 +165,7 @@ fn caption(r: &mut Reader<'_>, el: El<'_>, own: bool, attrs: &mut Attrs) {
     attrs.insert("caption".into(), fit(&text, 2000).into());
 }
 
-/// What only our DocStatic view (`figure.os-image`) shows: the natural size on its `<img>`, or the pending box.
+/// What only our `DocStatic` view (`figure.os-image`) shows: the natural size on its `<img>`, or the pending box.
 fn own_view(dom: &Dom, el: El<'_>, img: Option<El<'_>>, attrs: &mut Attrs) {
     if !el.has_class("os-image") {
         return;

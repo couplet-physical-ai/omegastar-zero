@@ -1,5 +1,5 @@
 //! Property: arbitrary Yjs content (known and unknown elements, any attrs, text with U+0000 and controls, any
-//! formatting) reads into a document whose every derived string is storable and round-trips through serde_json.
+//! formatting) reads into a document whose every derived string is storable and round-trips through `serde_json`.
 use super::{doc_storable, storable, storable_json};
 use omz_docmodel::{FRAGMENT, HtmlOpts, read_full, render_page};
 use proptest::prelude::*;

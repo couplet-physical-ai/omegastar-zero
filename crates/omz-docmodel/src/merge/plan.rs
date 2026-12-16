@@ -17,7 +17,7 @@ struct Claim {
     c: usize,
 }
 
-pub struct Plan {
+pub(super) struct Plan {
     /// New node → current subtree copied in its place.
     keeps: HashMap<usize, usize>,
     /// New node → current node it continues (takes its id).
@@ -27,7 +27,7 @@ pub struct Plan {
     used: Vec<bool>,
 }
 
-pub fn plan(p: &Pairing, new: &Node) -> Plan {
+pub(super) fn plan(p: &Pairing, new: &Node) -> Plan {
     let mut w = Walk {
         p,
         count: 0,
@@ -104,14 +104,14 @@ impl Walk<'_, '_, '_> {
 
 /// Assembles the result: granted subtrees are copied from the page, continuations take their node's id, and
 /// every other new node loses any id the page holds. Below a lost untouched claim, free nodes go first come.
-pub struct Build<'p, 'i, 'a> {
+pub(super) struct Build<'p, 'i, 'a> {
     pairing: &'p Pairing<'i, 'a>,
     plan: Plan,
     count: usize,
 }
 
 impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
-    pub fn new(pairing: &'p Pairing<'i, 'a>, plan: Plan) -> Build<'p, 'i, 'a> {
+    pub(super) fn new(pairing: &'p Pairing<'i, 'a>, plan: Plan) -> Build<'p, 'i, 'a> {
         Build {
             pairing,
             plan,
@@ -120,7 +120,7 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
     }
 
     /// The page's blocks, each with whether it is a current block copied as stored (no repair needed).
-    pub fn doc(mut self, new: &Node) -> Vec<(Node, bool)> {
+    pub(super) fn doc(mut self, new: &Node) -> Vec<(Node, bool)> {
         if let Some(kept) = self.kept(0) {
             return kept.content.iter().map(|b| (b.clone(), true)).collect();
         }

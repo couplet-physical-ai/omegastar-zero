@@ -49,7 +49,7 @@ pub(super) struct Pre {
 }
 
 impl Pre {
-    pub fn read<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef) -> Pre {
+    pub(super) fn read<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef) -> Pre {
         let owners = Owners::scan(txn, frag);
         let kids = root_kids(txn, &owners, frag);
         Pre { owners, kids }
@@ -158,7 +158,7 @@ impl<'a> Cx<'a> {
 
     fn wrote(&mut self) -> Wrote {
         let t = self.track.take();
-        let (reduced, fixed) = t.map(|t| (t.reduced, t.fixed)).unwrap_or_default();
+        let (reduced, fixed) = t.map_or_default(|t| (t.reduced, t.fixed));
         Wrote {
             reduced,
             fixed,

@@ -207,11 +207,7 @@ impl Builder<'_> {
         while self.frames.len() > 1 {
             self.pop();
         }
-        let mut root = self
-            .frames
-            .pop()
-            .map(|f| (f.blocks, f.pending))
-            .unwrap_or_default();
+        let mut root = self.frames.pop().map_or_default(|f| (f.blocks, f.pending));
         if let Some(c) = root.1.take() {
             let mut p = nodes::paragraph(Vec::new());
             nodes::apply(&mut p, &c);

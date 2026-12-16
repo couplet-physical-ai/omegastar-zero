@@ -101,7 +101,7 @@ const TONES: &[(&str, &str)] = &[
     ("gray", "neutral"),
 ];
 
-pub fn macro_name(cx: &Cx<'_>, el: usize) -> String {
+pub(super) fn macro_name(cx: &Cx<'_>, el: usize) -> String {
     cx.dom
         .attr(el, "ac:name")
         .unwrap_or("")
@@ -109,7 +109,7 @@ pub fn macro_name(cx: &Cx<'_>, el: usize) -> String {
         .to_ascii_lowercase()
 }
 
-pub fn macro_el(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn macro_el(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = macro_name(cx, el);
     match MACROS.iter().find(|(n, _)| *n == name) {
         Some((_, h)) => h(cx, el, fl),
@@ -118,7 +118,7 @@ pub fn macro_el(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `(name, element)` of each `ac:parameter` (`ac:default-parameter` is the unnamed one).
-pub fn params(cx: &Cx<'_>, el: usize) -> Vec<(String, usize)> {
+pub(super) fn params(cx: &Cx<'_>, el: usize) -> Vec<(String, usize)> {
     let dom = cx.dom;
     let named = |p: usize| match dom.name(p) {
         "ac:parameter" => Some(dom.attr(p, "ac:name").unwrap_or("").trim().to_string()),
@@ -130,7 +130,7 @@ pub fn params(cx: &Cx<'_>, el: usize) -> Vec<(String, usize)> {
         .collect()
 }
 
-pub fn param_el(cx: &Cx<'_>, el: usize, name: &str) -> Option<usize> {
+pub(super) fn param_el(cx: &Cx<'_>, el: usize, name: &str) -> Option<usize> {
     params(cx, el)
         .into_iter()
         .find(|(n, _)| n.eq_ignore_ascii_case(name))
@@ -138,7 +138,7 @@ pub fn param_el(cx: &Cx<'_>, el: usize, name: &str) -> Option<usize> {
 }
 
 /// A parameter's value: the key of a `ri:` element inside it, else its text; `None` when empty.
-pub fn param(cx: &Cx<'_>, el: usize, name: &str) -> Option<String> {
+pub(super) fn param(cx: &Cx<'_>, el: usize, name: &str) -> Option<String> {
     let v = param_value(cx, param_el(cx, el, name)?);
     (!v.is_empty()).then_some(v)
 }
@@ -152,7 +152,7 @@ const RI_KEYS: &[(&str, &str)] = &[
     ("ri:url", "ri:value"),
 ];
 
-pub fn param_value(cx: &Cx<'_>, p: usize) -> String {
+pub(super) fn param_value(cx: &Cx<'_>, p: usize) -> String {
     let dom = cx.dom;
     if let Some(r) = dom.find(p, &|n| n.starts_with("ri:")) {
         let key = RI_KEYS
@@ -168,23 +168,23 @@ pub fn param_value(cx: &Cx<'_>, p: usize) -> String {
     dom.text(p).trim().to_string()
 }
 
-pub fn body_el(cx: &Cx<'_>, el: usize) -> Option<usize> {
+pub(super) fn body_el(cx: &Cx<'_>, el: usize) -> Option<usize> {
     cx.dom.child(el, "ac:rich-text-body")
 }
 
-pub fn plain_body(cx: &Cx<'_>, el: usize) -> Option<String> {
+pub(super) fn plain_body(cx: &Cx<'_>, el: usize) -> Option<String> {
     cx.dom
         .child(el, "ac:plain-text-body")
         .map(|b| cx.dom.text(b))
 }
 
-pub fn is_true(v: Option<String>) -> bool {
+pub(super) fn is_true(v: Option<String>) -> bool {
     v.is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
 }
 
 /// A macro with no mapping: body kept in place, else plain body as code, else a fallback paragraph. A quiet
 /// macro (`ConfluenceCtx::quiet_macros`) shows one short line instead of the fallback, before any body.
-pub fn unknown(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
+pub(super) fn unknown(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
     unmapped(cx, el, name);
     let mut out = quiet_line(cx, name);
     if let Some(b) = body_el(cx, el) {
@@ -217,7 +217,7 @@ fn quiet_line(cx: &Cx<'_>, name: &str) -> Vec<Item> {
 }
 
 /// An `unmapped_macro` note listing parameter names only (values may be page text).
-pub fn unmapped(cx: &mut Cx<'_>, el: usize, name: &str) {
+pub(super) fn unmapped(cx: &mut Cx<'_>, el: usize, name: &str) {
     let names: Vec<String> = params(cx, el)
         .iter()
         .map(|(n, _)| super::cx::safe_token(n, 64).unwrap_or_else(|| "?".into()))
@@ -231,7 +231,7 @@ pub fn unmapped(cx: &mut Cx<'_>, el: usize, name: &str) {
 }
 
 /// `[<name> macro — not migrated]` followed by its parameters as code text, so the page shows what was there.
-pub fn fallback(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
+pub(super) fn fallback(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
     let name = if name.is_empty() { "unnamed" } else { name };
     let mut content = vec![Node::text(
         &format!("[{name} macro \u{2014} not migrated]"),
@@ -257,14 +257,14 @@ pub fn fallback(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
 fn transparent(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = macro_name(cx, el);
     unmapped(cx, el, &name);
-    body_el(cx, el).map(|b| cx.items(b, fl)).unwrap_or_default()
+    body_el(cx, el).map_or_default(|b| cx.items(b, fl))
 }
 
 fn details(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     if is_true(param(cx, el, "hidden")) {
         cx.lossy("details.hidden", "hidden page properties are shown");
     }
-    body_el(cx, el).map(|b| cx.items(b, fl)).unwrap_or_default()
+    body_el(cx, el).map_or_default(|b| cx.items(b, fl))
 }
 
 fn info(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
@@ -316,7 +316,7 @@ const PANEL_COLOURS: &[(&str, &str)] = &[
 
 /// The panel kind showing background `css`, and whether that is its own colour family (orange, pink and colours
 /// off the palette are nearest; a gray or white panel stays a neutral `note`).
-pub fn panel_kind(css: &str) -> (&'static str, bool) {
+pub(super) fn panel_kind(css: &str) -> (&'static str, bool) {
     let Some((token, exact)) = super::colors::bg_token(css) else {
         return ("note", false);
     };
@@ -327,7 +327,7 @@ pub fn panel_kind(css: &str) -> (&'static str, bool) {
 }
 
 /// A panel; a `title` parameter becomes a bold first paragraph.
-pub fn panel(cx: &mut Cx<'_>, el: usize, fl: &Fl, kind: &str, emoji: Value) -> Vec<Item> {
+pub(super) fn panel(cx: &mut Cx<'_>, el: usize, fl: &Fl, kind: &str, emoji: Value) -> Vec<Item> {
     let mut blocks = Vec::new();
     if let Some(t) = param(cx, el, "title") {
         blocks.push(para(vec![Node::text(&t, vec![Mark::new("bold")])]));
@@ -344,9 +344,7 @@ pub fn panel(cx: &mut Cx<'_>, el: usize, fl: &Fl, kind: &str, emoji: Value) -> V
 
 fn expand(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let title = cut16(&param(cx, el, "title").unwrap_or_default(), 500);
-    let blocks = body_el(cx, el)
-        .map(|b| cx.blocks_of(b, &fl.nest(1)))
-        .unwrap_or_default();
+    let blocks = body_el(cx, el).map_or_default(|b| cx.blocks_of(b, &fl.nest(1)));
     vec![Item::Block(cx.container(
         "expand",
         &[("title", json!(title))],
@@ -355,9 +353,7 @@ fn expand(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 fn quote(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let blocks = body_el(cx, el)
-        .map(|b| cx.blocks_of(b, &fl.nest(1)))
-        .unwrap_or_default();
+    let blocks = body_el(cx, el).map_or_default(|b| cx.blocks_of(b, &fl.nest(1)));
     vec![Item::Block(cx.container("blockquote", &[], blocks))]
 }
 
@@ -392,8 +388,7 @@ fn anchor(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let name =
         param(cx, el, "").or_else(|| params(cx, el).first().map(|(_, p)| param_value(cx, *p)));
     name.filter(|n| !n.is_empty())
-        .map(|n| vec![Item::Target(Target::Anchor(n))])
-        .unwrap_or_default()
+        .map_or_default(|n| vec![Item::Target(Target::Anchor(n))])
 }
 
 fn status(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {

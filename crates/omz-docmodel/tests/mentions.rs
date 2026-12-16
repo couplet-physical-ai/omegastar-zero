@@ -126,7 +126,7 @@ fn a_stamped_mention_keeps_its_id_through_markdown() {
         from_markdown(&to_markdown_with(&stored, &MarkdownOpts::default())),
     ] {
         assert_eq!(refs(&again).mentions, [BEA]);
-        assert!(refs(&again).mention_emails.is_empty());
+        assert_eq!(refs(&again).mention_emails, [] as [String; 0]);
     }
 }
 

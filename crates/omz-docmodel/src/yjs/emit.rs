@@ -8,10 +8,10 @@ use yrs::types::xml::XmlFragment;
 use yrs::{Any, In, Text, TransactionMut, Xml, XmlElementPrelim, XmlElementRef, XmlTextPrelim};
 
 /// Largest integer JS represents exactly (`Number.MAX_SAFE_INTEGER`).
-pub const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+pub(super) const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Inserts `node` as an element at `index` of `parent` (clamped to the parent's length).
-pub fn insert_node<F: XmlFragment>(
+pub(super) fn insert_node<F: XmlFragment>(
     txn: &mut TransactionMut,
     parent: &F,
     index: u32,
@@ -26,8 +26,8 @@ pub fn insert_node<F: XmlFragment>(
     el
 }
 
-/// Inserts `content` (text nodes grouped into one XmlText per run, other nodes as elements) at `index`.
-pub fn insert_children<F: XmlFragment>(
+/// Inserts `content` (text nodes grouped into one `XmlText` per run, other nodes as elements) at `index`.
+pub(super) fn insert_children<F: XmlFragment>(
     txn: &mut TransactionMut,
     el: &F,
     index: u32,
@@ -66,8 +66,13 @@ fn groups(content: &[Node]) -> Vec<Group<'_>> {
     out
 }
 
-/// One XmlText at `index` holding the text nodes of `run`, each with its marks.
-pub fn insert_run<F: XmlFragment>(txn: &mut TransactionMut, el: &F, index: u32, run: &[Node]) {
+/// One `XmlText` at `index` holding the text nodes of `run`, each with its marks.
+pub(super) fn insert_run<F: XmlFragment>(
+    txn: &mut TransactionMut,
+    el: &F,
+    index: u32,
+    run: &[Node],
+) {
     let xt = el.insert(txn, index.min(el.len(txn)), XmlTextPrelim::new(""));
     for n in run {
         let at = xt.len(txn);
@@ -82,7 +87,7 @@ pub fn insert_run<F: XmlFragment>(txn: &mut TransactionMut, el: &F, index: u32, 
 
 /// Sets one attribute; null removes it (y-prosemirror never stores null). A stored value too deep for yrs to
 /// delete (`write::deep`) stays.
-pub fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v: &Value) {
+pub(super) fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v: &Value) {
     let old = el.get_attribute(txn, k);
     if old
         .clone()
@@ -102,7 +107,7 @@ pub fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v: &Value
 }
 
 /// Marks as text formatting attributes: `{bold: {}}`, `{link: {href}}`.
-pub fn mark_attrs(marks: &[Mark]) -> yrs::types::Attrs {
+pub(super) fn mark_attrs(marks: &[Mark]) -> yrs::types::Attrs {
     marks
         .iter()
         .map(|m| {
@@ -117,8 +122,8 @@ pub fn mark_attrs(marks: &[Mark]) -> yrs::types::Attrs {
 }
 
 /// JSON → Yjs `Any`. Safe integers stay integers (JS reads numbers); anything larger is written as a float, so
-/// yrs never encodes a BigInt, which the editor's attr checks refuse (and then delete the element).
-pub fn json_to_any(v: &Value) -> Option<Any> {
+/// yrs never encodes a `BigInt`, which the editor's attr checks refuse (and then delete the element).
+pub(super) fn json_to_any(v: &Value) -> Option<Any> {
     match v {
         Value::Number(n) if !(n.is_f64() || n.as_f64().is_some_and(|f| f.abs() <= MAX_SAFE)) => {
             n.as_f64().map(Any::from)

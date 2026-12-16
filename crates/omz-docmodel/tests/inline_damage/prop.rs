@@ -15,10 +15,10 @@ const WORDS: &[&str] = &[
 const MARKER: &str = "<!-- os-unknown -->";
 const SPAN: &str = "<span class=\"os-unknown\">Content this version cannot show</span>";
 
-pub struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    pub fn new(seed: u64) -> Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
         Rng(seed | 1)
     }
 
@@ -29,11 +29,11 @@ impl Rng {
         self.0
     }
 
-    pub fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
     }
 
-    pub fn chance(&mut self, percent: usize) -> bool {
+    pub(crate) fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 
@@ -82,7 +82,7 @@ impl Gen {
     }
 
     fn list(&mut self) -> Value {
-        let items: Vec<Value> = (0..1 + self.rng.below(3))
+        let items: Vec<Value> = (0..=self.rng.below(3))
             .map(|_| json!({"type": "listItem", "attrs": {"blockId": self.id()}, "content": [self.para()]}))
             .collect();
         json!({"type": "bulletList", "attrs": {"blockId": self.id()}, "content": items})
@@ -99,7 +99,7 @@ impl Gen {
     /// Text runs with an unread element planted between some of them.
     fn inline(&mut self) -> Vec<Value> {
         let mut out = Vec::new();
-        for k in 0..1 + self.rng.below(3) {
+        for k in 0..=self.rng.below(3) {
             if (k > 0 || self.rng.chance(20)) && self.rng.chance(45) {
                 out.push(self.unread());
             }
@@ -112,9 +112,7 @@ impl Gen {
     }
 
     fn run(&mut self) -> Value {
-        let words: Vec<&str> = (0..1 + self.rng.below(4))
-            .map(|_| self.rng.word())
-            .collect();
+        let words: Vec<&str> = (0..=self.rng.below(4)).map(|_| self.rng.word()).collect();
         let text = format!(" {} ", words.join(" "));
         if self.rng.chance(20) {
             return json!({"type": "text", "text": text, "marks": [{"type": "bold"}]});
@@ -153,7 +151,7 @@ impl Write {
     }
 }
 
-pub fn run(seed: u64) -> Result<(), String> {
+pub(crate) fn run(seed: u64) -> Result<(), String> {
     let mut g = Gen {
         rng: Rng::new(seed),
         n: 0,
@@ -224,7 +222,7 @@ fn still_edited(y: &YDoc, f: &XmlFragmentRef, w: &Write, text: &str) -> bool {
 }
 
 fn block_with<'a>(n: &'a omz_docmodel::Node, text: &str) -> Option<&'a omz_docmodel::Node> {
-    if n.content.iter().any(|c| c.is_text()) && plain(n).contains(text) {
+    if n.content.iter().any(omz_docmodel::Node::is_text) && plain(n).contains(text) {
         return Some(n);
     }
     n.content.iter().find_map(|c| block_with(c, text))
@@ -263,7 +261,7 @@ fn write(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Write {
         0 => serde_json::from_str::<Value>(&body)
             .ok()
             .and_then(|v| validate(v).ok())
-            .unwrap_or(read.doc.clone()),
+            .unwrap_or(read.doc),
         3 => from_html_onto(&read.doc, &body),
         _ => from_markdown_onto(&read.doc, &body),
     };
@@ -279,7 +277,7 @@ fn write(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Write {
 fn edit_body(body: &str, format: usize, rng: &mut Rng) -> (String, Option<String>) {
     let mut out = body.to_string();
     let mut removed = None;
-    for _ in 0..1 + rng.below(3) {
+    for _ in 0..=rng.below(3) {
         match rng.below(5) {
             0 | 1 => out = word_edit(&out, rng),
             2 => removed = remove_lossy(&mut out, rng).or(removed),

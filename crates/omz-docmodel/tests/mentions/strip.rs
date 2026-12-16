@@ -20,7 +20,7 @@ pub fn people(ids: &[(&str, &str)], known: &[&str]) -> People {
             .iter()
             .map(|(a, i)| (a.to_string(), i.to_string()))
             .collect(),
-        known: known.iter().map(|a| a.to_string()).collect(),
+        known: known.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -36,7 +36,7 @@ fn nodes(d: &Doc) -> Vec<&Node> {
 }
 
 /// True when no node in `d` holds an `email` value (null is the stored default).
-pub fn no_email_attr(d: &Doc) -> bool {
+pub(crate) fn no_email_attr(d: &Doc) -> bool {
     nodes(d)
         .iter()
         .all(|n| n.attrs.get("email").is_none_or(Value::is_null))

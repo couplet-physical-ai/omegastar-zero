@@ -24,7 +24,7 @@ pub(in crate::yjs) struct Keeper {
 
 impl Keeper {
     /// Read ids of every holder among `kids` (the page's top-level children) and below.
-    pub fn holder_ids<T: ReadTxn>(
+    pub(crate) fn holder_ids<T: ReadTxn>(
         &mut self,
         txn: &T,
         owners: &Owners,
@@ -113,18 +113,18 @@ impl Keeper {
         holds
     }
 
-    pub fn inserted(&mut self, el: XmlElementRef) {
+    pub(crate) fn inserted(&mut self, el: XmlElementRef) {
         self.inserted.push(el);
     }
 
     /// The elements the write inserted (each with what it holds).
-    pub fn take_inserted(&mut self) -> Vec<XmlElementRef> {
+    pub(crate) fn take_inserted(&mut self) -> Vec<XmlElementRef> {
         std::mem::take(&mut self.inserted)
     }
 
     /// Gives a fresh id to every inserted element carrying the id of a holder kept in place (a moved or retyped
     /// copy of it), so ids stay unique and the holder keeps its own.
-    pub fn reissue(&mut self, txn: &mut TransactionMut, held: &HashSet<String>) {
+    pub(crate) fn reissue(&mut self, txn: &mut TransactionMut, held: &HashSet<String>) {
         if self.kept.is_empty() {
             return;
         }
@@ -157,9 +157,7 @@ pub(super) fn read_id<T: ReadTxn>(txn: &T, owners: &Owners, el: &XmlElementRef) 
         return None;
     }
     let stored = el.get_attribute(txn, "blockId").and_then(out_to_json);
-    Some(
-        Reader::new(txn, owners, crate::yjs::budget::Budget::spent()).block_id(el, stored.as_ref()),
-    )
+    Some(Reader::new(txn, owners, Budget::spent()).block_id(el, stored.as_ref()))
 }
 
 /// Unpaired holders `new` has here (same id and type) but the plain anchors left out: (old child, new index).

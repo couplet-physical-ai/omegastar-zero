@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 /// What cleaning did with one given value.
 #[derive(Debug, PartialEq)]
-pub enum Clean {
+pub(super) enum Clean {
     Kept(Value),
     /// A finite number of the attr's kind outside `[min, max]`, moved to the nearest bound.
     Clamped(Value),
@@ -18,7 +18,7 @@ pub enum Clean {
 }
 
 /// The repair rule for one value; never returns a value `attrs::check` would refuse.
-pub fn clean(spec: &AttrSpec, value: Value) -> Clean {
+pub(super) fn clean(spec: &AttrSpec, value: Value) -> Clean {
     if is_numeric(spec.kind) && !value.is_null() && !attrs::passes(spec, &value) {
         return clamped(spec, &value)
             .map_or_else(|| Clean::Reset(spec.default.clone()), Clean::Clamped);
@@ -33,12 +33,12 @@ pub fn clean(spec: &AttrSpec, value: Value) -> Clean {
 }
 
 /// Keeps declared attrs with acceptable values, clamps or resets the rest; undeclared attrs are dropped.
-pub fn clean_attrs(specs: &[AttrSpec], given: Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn clean_attrs(specs: &[AttrSpec], given: Map<String, Value>) -> Map<String, Value> {
     clean_attrs_noted(specs, given, &mut Found::default())
 }
 
 /// [`clean_attrs`], noting each attr it clamped or reset and the U+0000 it removed in `found`.
-pub fn clean_attrs_noted(
+pub(super) fn clean_attrs_noted(
     specs: &[AttrSpec],
     mut given: Map<String, Value>,
     found: &mut Found,

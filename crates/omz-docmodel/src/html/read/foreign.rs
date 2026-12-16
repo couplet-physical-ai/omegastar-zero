@@ -33,7 +33,7 @@ const LOZENGES: &[(&str, &str)] = &[
     ("moved", "warning"),
 ];
 
-pub fn handler(el: El<'_>) -> Option<Handler> {
+pub(super) fn handler(el: El<'_>) -> Option<Handler> {
     if el.attr("data-stringify-type") == Some("paragraph-break") {
         return Some(paragraph_break);
     }
@@ -119,7 +119,7 @@ fn toc_macro(r: &mut Reader<'_>, _: El<'_>, _: &Ctx, flow: &mut Flow) {
 }
 
 /// `<img class="emoticon" data-emoji-fallback="😀" data-emoji-shortname=":grinning:">` → emoji; else its alt text.
-pub fn emoticon(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn emoticon(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let name = el
         .attr("data-emoji-shortname")
         .map(|n| n.trim_matches(':'))

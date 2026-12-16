@@ -6,7 +6,7 @@ use serde_json::Value;
 
 /// True when the table can be a GFM pipe table without losing anything but cell paragraph ids (the reader reads
 /// pipe tables wider than `MAX_COLS` as text).
-pub fn simple(t: &Node) -> bool {
+pub(super) fn simple(t: &Node) -> bool {
     let width = t.content.first().map_or(0, |r| r.content.len());
     if width > super::super::scan::MAX_COLS {
         return false;
@@ -47,7 +47,7 @@ fn aligned(t: &Node, col: usize) -> bool {
 }
 
 /// The pipe table lines.
-pub fn gfm(t: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> Vec<String> {
+pub(super) fn gfm(t: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> Vec<String> {
     let row_line = |row: &Node| {
         let cells: Vec<String> = row
             .content

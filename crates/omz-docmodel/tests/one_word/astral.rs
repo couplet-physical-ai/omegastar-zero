@@ -10,7 +10,7 @@ use yrs::updates::decoder::Decode;
 use yrs::{GetString, OffsetKind, Options, ReadTxn, StateVector, Transact, Update};
 
 /// (stored, requested): each pair differs inside one astral character's UTF-16 low half or around it.
-pub const CASES: [(&str, &str); 9] = [
+pub(crate) const CASES: [(&str, &str); 9] = [
     ("a😀b", "a😁b"),
     ("x👨\u{200d}👩\u{200d}👧y", "x👨\u{200d}👩\u{200d}👦y"),
     ("🇺🇸 flag", "🇺🇦 flag"),
@@ -57,7 +57,7 @@ fn write_back(
 }
 
 /// The page as a UTF-16 peer reads it after replaying `delta` on the old state `before`.
-pub fn peer_reads(before: &[u8], delta: &[u8]) -> Doc {
+pub(crate) fn peer_reads(before: &[u8], delta: &[u8]) -> Doc {
     let peer = yrs::Doc::with_options(Options {
         offset_kind: OffsetKind::Utf16,
         ..Options::default()
@@ -73,7 +73,7 @@ pub fn peer_reads(before: &[u8], delta: &[u8]) -> Doc {
     read_y(&peer.transact(), &f)
 }
 
-pub fn run(old: &str, new: &str, format: usize, utf16: bool) -> Result<(), String> {
+pub(crate) fn run(old: &str, new: &str, format: usize, utf16: bool) -> Result<(), String> {
     let (y, f) = ydoc(utf16);
     write_y(&mut y.transact_mut(), &f, &page(old));
     let (sv, before) = {
@@ -97,16 +97,16 @@ pub fn run(old: &str, new: &str, format: usize, utf16: bool) -> Result<(), Strin
     let delta = y.transact().encode_state_as_update_v1(&sv);
     let peer = peer_reads(&before, &delta);
     match () {
-        _ if stored.contains('\u{fffd}') => Err(format!("U+FFFD stored: {stored}")),
-        _ if peer != got => Err(format!(
+        () if stored.contains('\u{fffd}') => Err(format!("U+FFFD stored: {stored}")),
+        () if peer != got => Err(format!(
             "a UTF-16 peer replaying the write reads {:?}",
             peer.to_json()
         )),
-        _ => Ok(()),
+        () => Ok(()),
     }
 }
 
-pub fn every_case() -> Vec<String> {
+pub(crate) fn every_case() -> Vec<String> {
     let mut failed = Vec::new();
     for (old, new) in CASES {
         for (format, name) in FORMATS.iter().enumerate() {

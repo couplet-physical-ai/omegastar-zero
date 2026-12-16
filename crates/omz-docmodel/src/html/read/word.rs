@@ -9,9 +9,9 @@ use crate::model::Node;
 use serde_json::{Map, Value, json};
 
 /// Temporary paragraph attr carrying `{level, ordered}` until the containing flow groups it (repair drops strays).
-pub const TAG: &str = "__msoList";
+pub(super) const TAG: &str = "__msoList";
 
-pub fn tag(dom: &Dom, el: El<'_>, level: u32) -> Value {
+pub(super) fn tag(dom: &Dom, el: El<'_>, level: u32) -> Value {
     let marker = find_by(dom, el.id, &|e| {
         e.attr("style").is_some_and(|s| style::parse(s).mso_ignore)
     });
@@ -46,7 +46,7 @@ struct Open {
 }
 
 /// Groups consecutive tagged paragraphs of a flow (at `depth`) into nested lists that fit the depth limit.
-pub fn group(blocks: Vec<Node>, depth: usize) -> Vec<Node> {
+pub(super) fn group(blocks: Vec<Node>, depth: usize) -> Vec<Node> {
     if !blocks.iter().any(|b| b.attrs.contains_key(TAG)) {
         return blocks;
     }
@@ -55,12 +55,11 @@ pub fn group(blocks: Vec<Node>, depth: usize) -> Vec<Node> {
     let mut stack: Vec<Open> = Vec::new();
     for mut b in blocks {
         let tag = b.attrs.remove(TAG);
-        match tag.zip(fits) {
-            Some((t, max)) => push_item(&mut stack, &mut out, b, &t, max),
-            None => {
-                close_all(&mut stack, &mut out);
-                out.push(b);
-            }
+        if let Some((t, max)) = tag.zip(fits) {
+            push_item(&mut stack, &mut out, b, &t, max)
+        } else {
+            close_all(&mut stack, &mut out);
+            out.push(b);
         }
     }
     close_all(&mut stack, &mut out);
@@ -79,7 +78,7 @@ fn push_item(stack: &mut Vec<Open>, out: &mut Vec<Node>, para: Node, tag: &Value
     {
         close_one(stack, out);
     }
-    if !stack.last().is_some_and(|o| o.level == level) {
+    if stack.last().is_none_or(|o| o.level != level) {
         let kind = if ordered { "orderedList" } else { "bulletList" };
         stack.push(Open {
             level,

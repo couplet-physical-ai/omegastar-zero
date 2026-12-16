@@ -6,38 +6,38 @@ use omz_docmodel::{
 };
 use serde_json::{Value, json};
 
-pub fn doc(blocks: Value) -> Doc {
+pub(crate) fn doc(blocks: Value) -> Doc {
     validate(json!({"type": "doc", "content": blocks})).unwrap_or_else(|e| panic!("{e}"))
 }
 
-pub fn p(id: &str, t: &str) -> Value {
+pub(crate) fn p(id: &str, t: &str) -> Value {
     json!({"type": "paragraph", "attrs": {"blockId": id}, "content": [{"type": "text", "text": t}]})
 }
 
-pub fn li(id: &str, t: &str) -> Value {
+pub(crate) fn li(id: &str, t: &str) -> Value {
     json!({"type": "listItem", "attrs": {"blockId": id}, "content": [p(&format!("{id}p"), t)]})
 }
 
-pub fn ul(id: &str, items: Vec<Value>) -> Value {
+pub(crate) fn ul(id: &str, items: Vec<Value>) -> Value {
     json!({"type": "bulletList", "attrs": {"blockId": id}, "content": items})
 }
 
-pub fn ed(d: &Doc, ops: &[Op]) -> Doc {
+pub(crate) fn ed(d: &Doc, ops: &[Op]) -> Doc {
     edited(d, ops).unwrap_or_else(|e| panic!("{e}"))
 }
 
-pub fn text(id: &str, t: &str) -> Op {
+pub(crate) fn text(id: &str, t: &str) -> Op {
     Op::Text {
         id: id.into(),
         text: t.into(),
     }
 }
 
-pub fn del(id: &str) -> Op {
+pub(crate) fn del(id: &str) -> Op {
     Op::Delete { id: id.into() }
 }
 
-pub fn ins(parent: Option<&str>, after: Option<&str>, id: &str) -> Op {
+pub(crate) fn ins(parent: Option<&str>, after: Option<&str>, id: &str) -> Op {
     Op::Insert {
         parent: parent.map(String::from),
         after: after.map(String::from),
@@ -45,7 +45,7 @@ pub fn ins(parent: Option<&str>, after: Option<&str>, id: &str) -> Op {
     }
 }
 
-pub fn mv(id: &str, parent: Option<&str>, after: Option<&str>) -> Op {
+pub(crate) fn mv(id: &str, parent: Option<&str>, after: Option<&str>) -> Op {
     Op::Move {
         id: id.into(),
         parent: parent.map(String::from),
@@ -54,7 +54,7 @@ pub fn mv(id: &str, parent: Option<&str>, after: Option<&str>) -> Op {
 }
 
 /// The conflicts of a rebase that must fail, as (id, kind).
-pub fn conflicts(base: &Doc, mine: &Doc, current: &Doc) -> Vec<(String, ConflictKind)> {
+pub(crate) fn conflicts(base: &Doc, mine: &Doc, current: &Doc) -> Vec<(String, ConflictKind)> {
     match rebase_onto(base, mine, current) {
         Ok(d) => panic!("expected a conflict, got {}", d.to_json()),
         Err(e) => e
@@ -65,7 +65,7 @@ pub fn conflicts(base: &Doc, mine: &Doc, current: &Doc) -> Vec<(String, Conflict
     }
 }
 
-pub fn ok(base: &Doc, mine: &Doc, current: &Doc) -> Doc {
+pub(crate) fn ok(base: &Doc, mine: &Doc, current: &Doc) -> Doc {
     rebase_onto(base, mine, current).unwrap_or_else(|e| panic!("{e}: {e:?}"))
 }
 
@@ -183,7 +183,8 @@ fn pipe_table_cells_are_one_block() {
     assert!(md.contains("| A |"), "a pipe table: {md}");
     let mine = from_markdown_onto(&base, &md.replacen("| A |", "| A by agent |", 1));
     assert_eq!(
-        mine.find_block("cellaaa1").map(|b| b.plain_text()),
+        mine.find_block("cellaaa1")
+            .map(omz_docmodel::Node::plain_text),
         Some("A by agent".into()),
         "cell ids kept by position"
     );

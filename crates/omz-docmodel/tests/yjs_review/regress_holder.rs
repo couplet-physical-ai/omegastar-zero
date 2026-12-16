@@ -24,7 +24,7 @@ fn state(y: &YDoc) -> (StateVector, Vec<u8>) {
 }
 
 /// Writing the read back, as JSON and through markdown, leaves the Yjs state as it was, byte for byte.
-pub fn identical(y: &YDoc, f: &XmlFragmentRef) -> Result<(), String> {
+pub(crate) fn identical(y: &YDoc, f: &XmlFragmentRef) -> Result<(), String> {
     let before = state(y);
     let read = read_y(&y.transact(), f);
     write_y(&mut y.transact_mut(), f, &read);
@@ -43,7 +43,7 @@ pub fn identical(y: &YDoc, f: &XmlFragmentRef) -> Result<(), String> {
 }
 
 /// `identical` over a generated page with planted unread content.
-pub fn saving_the_read(seed: u64) -> Result<(), String> {
+pub(crate) fn saving_the_read(seed: u64) -> Result<(), String> {
     let pg = page(seed, 0x1dea)?;
     identical(&pg.y, &pg.f).map_err(|e| format!("seed {seed}: {e}"))
 }
@@ -140,7 +140,7 @@ fn markdown_that_leaves_a_holder_out_keeps_it_reduced() {
     assert_eq!(
         read_y(&y.transact(), &f)
             .find_block("quote00001")
-            .map(|q| q.plain_text())
+            .map(omz_docmodel::Node::plain_text)
             .as_deref(),
         Some("")
     );
@@ -288,8 +288,7 @@ fn ops_refuse_to_retype_move_drop_or_reorder_a_holder() {
     let mut short = doc["content"][0].clone();
     let moved = short["content"]
         .as_array_mut()
-        .map(|items| items.remove(1))
-        .unwrap_or_default();
+        .map_or_default(|items| items.remove(1));
     let elsewhere = json!({"type": "bulletList", "content": [moved]});
     let batch = json!([{"op": "replace", "block_id": "list000001", "blocks": [short.clone()]},
         {"op": "insert_after", "block_id": "list000001", "blocks": [elsewhere]}]);
@@ -314,7 +313,7 @@ fn ops_keep_unread_content_on_replace_and_remove_it_on_delete() {
     assert!(alive(&y, &f, &item), "a replace keeps the unread element");
     let q = read_y(&y.transact(), &f)
         .find_block("quote00001")
-        .map(|q| q.plain_text());
+        .map(omz_docmodel::Node::plain_text);
     assert_eq!(q.as_deref(), Some("new words"));
     ops(&y, &f, json!([{"op": "delete", "block_id": "quote00001"}]))
         .unwrap_or_else(|e| panic!("{e}"));

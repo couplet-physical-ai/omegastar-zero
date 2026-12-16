@@ -249,7 +249,7 @@ fn a_write_replacing_a_stored_out_of_rule_attr_says_so() {
         Some("attr `textAlign` reset")
     );
     let w = write_css(&y, &f, |p| {
-        p["content"] = json!([{"type": "text", "text": "styled more"}])
+        p["content"] = json!([{"type": "text", "text": "styled more"}]);
     });
     assert_eq!(
         w.attrs_replaced,

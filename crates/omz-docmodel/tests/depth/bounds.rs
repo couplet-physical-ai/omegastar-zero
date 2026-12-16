@@ -125,10 +125,7 @@ fn values_10000_deep_read_and_are_never_deleted_or_overwritten() {
         let (y, f) = hostile_values();
         let read = read_full(&y.transact(), &f);
         assert_eq!(read.doc.blocks().len(), 3);
-        let derived = read.doc.blocks()[2]
-            .block_id()
-            .map(String::from)
-            .unwrap_or_default();
+        let derived = read.doc.blocks()[2].block_id().map_or_default(String::from);
         assert!(ensure_block_ids(&mut y.transact_mut(), &f) <= 1);
         let mut j: Value = read.doc.to_json();
         j["content"][2]["content"] = json!([{"type": "text", "text": "edited"}]);

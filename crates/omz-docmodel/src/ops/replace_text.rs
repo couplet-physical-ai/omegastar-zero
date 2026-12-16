@@ -8,7 +8,7 @@ use crate::schema::schema;
 const ATOM: char = '\u{FFFC}';
 
 /// Replaces the first occurrence of `find` in `node` (or in its first descendant textblock containing it).
-pub fn replace_first(
+pub(super) fn replace_first(
     node: &mut Node,
     find: &str,
     replace: &str,
@@ -81,8 +81,7 @@ fn replace_inline(node: &mut Node, find: &str, replace: &str) -> bool {
         .position(|s| s.text && s.start <= b && b < s.end);
     let marks = first
         .and_then(|k| node.content.get(k))
-        .map(|n| n.marks.clone())
-        .unwrap_or_default();
+        .map_or_default(|n| n.marks.clone());
     let old = std::mem::take(&mut node.content);
     node.content = merge_text(splice(old, &spans, (b, e), (replace, marks)));
     true

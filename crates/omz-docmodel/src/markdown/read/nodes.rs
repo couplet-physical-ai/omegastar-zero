@@ -30,19 +30,19 @@ const LABELS: &[(&str, &str)] = &[
     ("math", "latex"),
 ];
 
-pub fn hidden(kind: &str) -> &'static [&'static str] {
+pub(crate) fn hidden(kind: &str) -> &'static [&'static str] {
     HIDDEN
         .iter()
         .find(|(k, _)| *k == kind)
         .map_or(&[], |(_, a)| a)
 }
 
-pub fn label_attr(kind: &str) -> Option<&'static str> {
+pub(crate) fn label_attr(kind: &str) -> Option<&'static str> {
     LABELS.iter().find(|(k, _)| *k == kind).map(|(_, a)| *a)
 }
 
 /// The directive attribute name for schema attr `attr` of `kind`.
-pub fn alias_out(kind: &str, attr: &str) -> &'static str {
+pub(crate) fn alias_out(kind: &str, attr: &str) -> &'static str {
     ALIASES
         .iter()
         .find(|(k, _, a)| *k == kind && *a == attr)
@@ -57,7 +57,7 @@ fn alias_in<'a>(kind: &str, name: &'a str) -> &'a str {
 }
 
 /// A directive value as the attr's JSON type (`None` when it does not parse).
-pub fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
+pub(super) fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
     match spec.kind {
         AttrType::Integer => v.parse::<i64>().ok().map(Value::from),
         AttrType::Number => v.parse::<i64>().ok().map(Value::from).or_else(|| {
@@ -79,7 +79,7 @@ pub fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
 
 /// A `::card`, `::embed` or `::image` whose URL the rule refuses (noted): a paragraph of its label or alt text,
 /// else a placeholder naming at most the host; the URL never becomes text.
-pub fn refused_leaf(dir: &Dir, budget: &super::budget::Budget) -> Option<Node> {
+pub(super) fn refused_leaf(dir: &Dir, budget: &super::budget::Budget) -> Option<Node> {
     let (_, spec) = schema().node(dir.kind)?;
     let is_url = |k: &String| {
         spec.attr(alias_in(dir.kind, k))
@@ -134,7 +134,7 @@ fn leaf_text(dir: &Dir, what: &str, url: &str) -> String {
 }
 
 /// The node a directive builds, with attrs cleaned; `None` when a required attr is missing or invalid.
-pub fn directive(dir: &Dir, content: Vec<Node>) -> Option<Node> {
+pub(super) fn directive(dir: &Dir, content: Vec<Node>) -> Option<Node> {
     let (_, spec) = schema().node(dir.kind)?;
     let mut given = Map::new();
     for (k, v) in &dir.attrs {
@@ -175,7 +175,7 @@ fn complete(node: &Node) -> bool {
 }
 
 /// Puts a block-id comment's first id and its hidden attrs on `node`.
-pub fn apply(node: &mut Node, c: &Carrier) {
+pub(super) fn apply(node: &mut Node, c: &Carrier) {
     if let Some(id) = c.ids.first() {
         node.attrs
             .insert("blockId".into(), Value::String(id.clone()));
@@ -201,19 +201,19 @@ pub fn apply(node: &mut Node, c: &Carrier) {
 }
 
 /// The comment for a list item's first paragraph: ids after the item's own, all attrs.
-pub fn rest(c: &Carrier) -> Carrier {
+pub(super) fn rest(c: &Carrier) -> Carrier {
     Carrier {
         ids: c.ids.iter().skip(1).cloned().collect(),
         attrs: c.attrs.clone(),
     }
 }
 
-pub fn paragraph(content: Vec<Node>) -> Node {
+pub(super) fn paragraph(content: Vec<Node>) -> Node {
     Node::element("paragraph", Map::new(), content)
 }
 
 /// A list item (task item when `task` is set) whose first child is a paragraph.
-pub fn item(mut blocks: Vec<Node>, task: Option<bool>, id: Option<String>) -> Node {
+pub(super) fn item(mut blocks: Vec<Node>, task: Option<bool>, id: Option<String>) -> Node {
     if blocks.first().is_none_or(|b| b.kind != "paragraph") {
         blocks.insert(0, paragraph(Vec::new()));
     }
@@ -230,7 +230,7 @@ pub fn item(mut blocks: Vec<Node>, task: Option<bool>, id: Option<String>) -> No
 }
 
 /// Splits items into lists: runs of task items become task lists, the rest keep the list's kind.
-pub fn lists(start: Option<u64>, items: Vec<Node>) -> Vec<Node> {
+pub(super) fn lists(start: Option<u64>, items: Vec<Node>) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::new();
     for (seen, it) in (0u64..).zip(items) {
         let it = if is_item(&it) {
@@ -264,7 +264,7 @@ fn is_item(n: &Node) -> bool {
 }
 
 /// The items of a `:::decisions` container: list items keep their state (`[ ]` = undecided), paragraphs are decided.
-pub fn decisions(blocks: Vec<Node>) -> Vec<Node> {
+pub(super) fn decisions(blocks: Vec<Node>) -> Vec<Node> {
     let mut out = Vec::new();
     for b in blocks {
         if b.content.iter().any(is_item) {
@@ -308,7 +308,7 @@ fn text_of(n: &Node) -> Vec<Node> {
 }
 
 /// The rows of a `:::table` container: `::tr` starts a row, cells join the current row, other blocks get a cell.
-pub fn table_rows(blocks: Vec<Node>) -> Vec<Node> {
+pub(super) fn table_rows(blocks: Vec<Node>) -> Vec<Node> {
     let mut rows: Vec<Node> = Vec::new();
     for b in blocks {
         if b.kind == "tableRow" {

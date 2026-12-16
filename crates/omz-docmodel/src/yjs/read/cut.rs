@@ -12,7 +12,7 @@ use yrs::types::xml::XmlOut;
 
 /// A child the budget left out, at its path from the fragment, with its enclosing block's id; a block outranks
 /// inline content and text.
-pub struct Left {
+pub(super) struct Left {
     pub y: XmlOut,
     pub path: Vec<usize>,
     pub block: bool,
@@ -22,7 +22,7 @@ pub struct Left {
 /// The cut so far: the child `finish` reports, whether the cut's stand-in is placed, and the blocks the cut ran
 /// through and left out whole (id → enclosing block id).
 #[derive(Default)]
-pub struct Cut {
+pub(super) struct Cut {
     pub left: Option<Left>,
     marked: bool,
     pub gone: HashMap<String, Option<String>>,
@@ -30,7 +30,7 @@ pub struct Cut {
 
 /// What the children being read sit in: code, inline content, and whether a block stand-in fits there.
 #[derive(Clone, Copy)]
-pub struct Ctx {
+pub(super) struct Ctx {
     pub code: bool,
     inline: bool,
     blocks: bool,
@@ -38,14 +38,14 @@ pub struct Ctx {
 
 impl Ctx {
     /// The page fragment's children.
-    pub const PAGE: Ctx = Ctx {
+    pub(super) const PAGE: Ctx = Ctx {
         code: false,
         inline: false,
         blocks: true,
     };
 
     /// The children of a `kind` element.
-    pub fn of(kind: &str) -> Ctx {
+    pub(super) fn of(kind: &str) -> Ctx {
         let s = schema();
         let Some((t, spec)) = s.node(kind) else {
             return Ctx {

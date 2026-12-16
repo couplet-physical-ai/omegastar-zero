@@ -33,7 +33,7 @@ struct Seg {
 
 /// True when the textblock `el` (a `kind` at `depth`, read from `inner`) holds a child the reader did not read as
 /// itself. Text runs never count (the offset kind only tells exact runs apart).
-pub fn has_unread<T: ReadTxn>(
+pub(super) fn has_unread<T: ReadTxn>(
     txn: &T,
     owners: &Owners,
     (el, inner): (&XmlElementRef, Budget),
@@ -52,7 +52,7 @@ pub fn has_unread<T: ReadTxn>(
 
 /// Brings the inline children of `el` (a `kind` element at `depth`, read from the budget `inner`) to `new`, editing
 /// only what differs.
-pub fn update_inline(
+pub(super) fn update_inline(
     txn: &mut TransactionMut,
     owners: &Owners,
     at: (&XmlElementRef, Budget),
@@ -64,7 +64,7 @@ pub fn update_inline(
 
 /// `update_inline` with `hint`: the unit offsets in `new` of the source's markers, one per unknown element in
 /// order; they place those elements (a hint of another length is ignored).
-pub fn update_inline_hinted(
+pub(super) fn update_inline_hinted(
     txn: &mut TransactionMut,
     owners: &Owners,
     (el, inner): (&XmlElementRef, Budget),
@@ -107,7 +107,7 @@ fn marked(segs: &[Seg], kind: &str, hint: Option<&[usize]>) -> Vec<Option<usize>
 }
 
 /// An inline child of a textblock the reader did not read as itself, and what writing `new` keeps of it.
-pub struct UnreadKid {
+pub(super) struct UnreadKid {
     /// An element of a node type the schema does not know (it reads as nothing).
     pub unknown: bool,
     /// What it reads as: `@Ana` for a mention without an id or an email, empty for an unknown element.
@@ -120,7 +120,7 @@ pub struct UnreadKid {
 
 /// The unread inline children of `el` (a `kind` at `depth`, read from `inner`) as `update_inline_hinted` would place
 /// them for `new`. Read-only; works on any transaction (text runs are told apart in either offset unit).
-pub fn unread_kids<T: ReadTxn>(
+pub(super) fn unread_kids<T: ReadTxn>(
     txn: &T,
     owners: &Owners,
     (el, inner): (&XmlElementRef, Budget),
@@ -235,7 +235,7 @@ fn is_atom(read: &[Node], tag: &str) -> bool {
     matches!(read, [n] if n.kind == tag && inline && !n.is_text())
 }
 
-/// A window's children as segments: one text run per XmlText, one atom per element.
+/// A window's children as segments: one text run per `XmlText`, one atom per element.
 #[derive(Clone)]
 enum NewSeg<'a> {
     Text(Vec<Piece<'a>>),
@@ -322,7 +322,7 @@ fn edit_seg(txn: &mut TransactionMut, old: &(&Seg, &[Piece<'_>]), new: &NewSeg<'
     }
 }
 
-/// Replaces only the differing middle of one XmlText, keeping the marks of every other character.
+/// Replaces only the differing middle of one `XmlText`, keeping the marks of every other character.
 fn splice(txn: &mut TransactionMut, xt: &XmlTextRef, old: &[Piece<'_>], new: &[Piece<'_>]) {
     let (ot, nt) = (total(old), total(new));
     let p = common_prefix(old, new);

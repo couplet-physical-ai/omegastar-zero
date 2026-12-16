@@ -11,13 +11,13 @@ use serde_json::{Map, Value};
 const SECTIONS: &[&str] = &["thead", "tbody", "tfoot"];
 const MAX_COLS: usize = 1000;
 
-pub fn table(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn table(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let own = el.attr("data-block-id").is_some();
     read(r, el, el, own, ctx, flow);
 }
 
 /// `div.tableWrapper` (ours and the editor's): its attrs and its `table`, whose cells carry their own widths.
-pub fn wrapper(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn wrapper(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     match r.dom.child_els(el.id).find(|c| c.name == "table") {
         Some(table) => read(r, table, el, true, ctx, flow),
         None => super::block(r, el, ctx, flow),

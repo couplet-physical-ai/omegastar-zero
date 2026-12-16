@@ -45,7 +45,7 @@ pub fn new_block_id() -> String {
 }
 
 /// A block id derived from a Yjs item id, so a block without one reads the same id every time.
-pub fn derived_block_id(client: u64, clock: u32) -> String {
+pub(crate) fn derived_block_id(client: u64, clock: u32) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in client.to_le_bytes().into_iter().chain(clock.to_le_bytes()) {
         h ^= u64::from(b);
@@ -61,7 +61,7 @@ pub fn derived_block_id(client: u64, clock: u32) -> String {
 }
 
 /// True when `s` matches the schema's blockId pattern (`^[A-Za-z0-9_-]{6,64}$`).
-pub fn is_block_id(s: &str) -> bool {
+pub(crate) fn is_block_id(s: &str) -> bool {
     (6..=64).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -69,7 +69,7 @@ pub fn is_block_id(s: &str) -> bool {
 
 /// Ids already used in a document plus the policy to fill the rest.
 #[derive(Default)]
-pub struct IdFiller {
+pub(crate) struct IdFiller {
     seen: HashSet<String>,
     /// Ids a fresh id must not take though no node here keeps them (a stored page's deleted blocks).
     pub avoid: HashSet<String>,
@@ -80,7 +80,7 @@ pub struct IdFiller {
 
 impl IdFiller {
     /// Ids that new ones must not collide with (ops inserting into an existing doc).
-    pub fn with_existing(ids: impl IntoIterator<Item = String>) -> IdFiller {
+    pub(crate) fn with_existing(ids: impl IntoIterator<Item = String>) -> IdFiller {
         IdFiller {
             seen: ids.into_iter().collect(),
             ..IdFiller::default()
@@ -88,7 +88,7 @@ impl IdFiller {
     }
 
     /// Fills `blockId` on `node` and its descendants (pre-order, so the first duplicate keeps its id).
-    pub fn fill(&mut self, schema: &Schema, node: &mut Node) {
+    pub(crate) fn fill(&mut self, schema: &Schema, node: &mut Node) {
         if schema.has_block_id(&node.kind) {
             let current = node
                 .block_id()

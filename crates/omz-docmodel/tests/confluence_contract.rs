@@ -153,7 +153,10 @@ fn derived_text_never_shows_placeholders() {
 
 fn quiet(names: &[&str]) -> ConfluenceCtx {
     ConfluenceCtx {
-        quiet_macros: names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
+        quiet_macros: names
+            .iter()
+            .map(ToString::to_string)
+            .collect::<BTreeSet<_>>(),
         ..ctx()
     }
 }

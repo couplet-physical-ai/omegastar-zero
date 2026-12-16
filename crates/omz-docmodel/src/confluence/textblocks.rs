@@ -5,14 +5,14 @@ use crate::model::Node;
 use serde_json::Value;
 
 /// `p`: a paragraph (text-align kept); blocks inside it are lifted out around it.
-pub fn paragraph(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn paragraph(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let align = super::inline::text_align(cx.dom.attr(el, "style"));
     let proto = node("paragraph", &[("textAlign", align)], Vec::new());
     textblock(cx, el, fl, &proto)
 }
 
 /// `h1`-`h6`; each heading is an anchor named by its text without whitespace (`#h-<blockId>`).
-pub fn heading(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn heading(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let level = cx
         .dom
         .name(el)
@@ -81,27 +81,27 @@ fn lift_images(items: Vec<Item>) -> (Vec<Item>, Vec<Node>) {
     (rest, images)
 }
 
-pub fn blockquote(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn blockquote(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let content = cx.blocks_of(el, &fl.nest(1));
     vec![Item::Block(cx.container("blockquote", &[], content))]
 }
 
-pub fn rule(_cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn rule(_cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
     vec![Item::Block(node("horizontalRule", &[], Vec::new()))]
 }
 
-pub fn hard_break(_cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn hard_break(_cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
     vec![Item::Inline(super::cx::atom("hardBreak", &[], fl))]
 }
 
 /// `pre`: a plain code block keeping its whitespace.
-pub fn pre(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn pre(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let t = cx.dom.text(el);
     let t = t.strip_prefix('\n').unwrap_or(&t);
     vec![Item::Block(code_block(Value::Null, Value::Null, false, t))]
 }
 
-pub fn code_block(language: Value, title: Value, line_numbers: bool, text: &str) -> Node {
+pub(super) fn code_block(language: Value, title: Value, line_numbers: bool, text: &str) -> Node {
     let text = text.trim_end_matches(['\n', '\r']);
     let content = if text.is_empty() {
         Vec::new()
@@ -117,7 +117,7 @@ pub fn code_block(language: Value, title: Value, line_numbers: bool, text: &str)
 }
 
 /// Containers need at least one block.
-pub fn non_empty(blocks: Vec<Node>) -> Vec<Node> {
+pub(super) fn non_empty(blocks: Vec<Node>) -> Vec<Node> {
     if blocks.is_empty() {
         vec![para(Vec::new())]
     } else {

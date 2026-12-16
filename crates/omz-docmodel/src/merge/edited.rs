@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 type Attrs = Map<String, Value>;
 
 /// Settles `out` (built from the agent's `new`) against the `stored` node it continues and its read-back `canon`.
-pub fn settle(out: &mut Node, new: &Node, stored: &Node, canon: Option<&Node>) {
+pub(super) fn settle(out: &mut Node, new: &Node, stored: &Node, canon: Option<&Node>) {
     let text = textlike(&new.kind);
     let Some(canon) = canon.filter(|c| c.kind == new.kind && textlike(&stored.kind) == text) else {
         return;
@@ -21,7 +21,7 @@ pub fn settle(out: &mut Node, new: &Node, stored: &Node, canon: Option<&Node>) {
 }
 
 /// The stored attrs, except where the agent's read differs from the read-back: there the agent's value (or none).
-pub fn attrs(stored: &Attrs, canon: &Attrs, new: &Attrs) -> Attrs {
+pub(super) fn attrs(stored: &Attrs, canon: &Attrs, new: &Attrs) -> Attrs {
     let mut out = stored.clone();
     for k in canon
         .keys()
@@ -37,7 +37,7 @@ pub fn attrs(stored: &Attrs, canon: &Attrs, new: &Attrs) -> Attrs {
 }
 
 /// A node whose children are inline content (or code text).
-pub fn textlike(kind: &str) -> bool {
+pub(super) fn textlike(kind: &str) -> bool {
     schema()
         .node(kind)
         .is_some_and(|(_, s)| s.inline_content(schema()) || s.code)

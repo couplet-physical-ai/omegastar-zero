@@ -3,22 +3,22 @@
 use crate::render::marker::{self, MD_UNKNOWN};
 
 /// The lines of a block marker.
-pub fn block(kind: &str) -> Option<Vec<String>> {
+pub(super) fn block(kind: &str) -> Option<Vec<String>> {
     marker::md_block(kind).map(|line| vec![line.to_string()])
 }
 
 /// The markdown of an inline marker.
-pub fn inline(kind: &str) -> Option<&'static str> {
+pub(super) fn inline(kind: &str) -> Option<&'static str> {
     marker::is_inline(kind).then_some(MD_UNKNOWN)
 }
 
 /// Textblock lines whose first line opens with a comment (only a marker can: text escapes `<!`).
-pub fn opens_comment(lines: &[String]) -> bool {
+pub(super) fn opens_comment(lines: &[String]) -> bool {
     lines.first().is_some_and(|l| l.starts_with("<!--"))
 }
 
 /// Joins each line that opens with a comment to the line before, the hard break written as `<br>` instead of `\`.
-pub fn join_breaks(lines: Vec<String>) -> Vec<String> {
+pub(super) fn join_breaks(lines: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     for line in lines {
         match out.last_mut() {

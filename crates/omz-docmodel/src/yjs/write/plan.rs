@@ -16,7 +16,7 @@ pub(super) struct Plan<'n> {
 
 impl Plan<'_> {
     /// Per old child: deleted (with everything inside).
-    pub fn deleted(&self) -> &[bool] {
+    pub(super) fn deleted(&self) -> &[bool] {
         &self.delete
     }
 }

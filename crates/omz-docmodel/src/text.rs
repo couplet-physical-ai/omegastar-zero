@@ -58,7 +58,7 @@ pub(crate) fn grown_table(next: &Node, stored: Option<&Node>) -> Option<Grown> {
         if cells <= CAP {
             return None;
         }
-        let largest = before.get_or_insert_with(|| stored.map(largest_by_id).unwrap_or_default());
+        let largest = before.get_or_insert_with(|| stored.map_or_default(largest_by_id));
         let was = t
             .block_id()
             .and_then(|id| largest.get(id))
@@ -213,7 +213,7 @@ fn atom_block_text(node: &Node) -> Option<String> {
 }
 
 /// The text an inline node contributes.
-pub fn inline_text(n: &Node) -> String {
+pub(crate) fn inline_text(n: &Node) -> String {
     match n.kind.as_str() {
         "text" => n.text.clone().unwrap_or_default(),
         "hardBreak" => "\n".into(),

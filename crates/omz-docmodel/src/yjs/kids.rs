@@ -34,7 +34,7 @@ pub(super) struct Kids {
 
 impl Kids {
     /// The node child `k` reads as, when it is read as itself.
-    pub fn node(&self, k: usize) -> Option<&Node> {
+    pub(super) fn node(&self, k: usize) -> Option<&Node> {
         match self.kids.get(k).map(|kid| &kid.old) {
             Some(Old::Read { at, .. }) => self.read.get(*at),
             _ => None,
@@ -42,7 +42,7 @@ impl Kids {
     }
 
     /// True when child `k` may be updated in place.
-    pub fn in_place(&self, k: usize) -> bool {
+    pub(super) fn in_place(&self, k: usize) -> bool {
         matches!(
             self.kids.get(k).map(|kid| &kid.old),
             Some(Old::Read { in_place: true, .. })
@@ -50,7 +50,7 @@ impl Kids {
     }
 
     /// True when some child is not read as itself (so the read content may hold fillers).
-    pub fn partial(&self) -> bool {
+    pub(super) fn partial(&self) -> bool {
         self.kids.iter().any(|k| !matches!(k.old, Old::Read { .. }))
     }
 }

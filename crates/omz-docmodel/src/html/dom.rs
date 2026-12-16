@@ -10,13 +10,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Most open elements; deeper start tags are unwrapped (their content lands in the deepest open element).
-pub const MAX_OPEN: usize = 160;
+pub(super) const MAX_OPEN: usize = 160;
 const MAX_ELEMENTS: usize = 1_000_000;
 /// Input past this is cut (the tokenizer's buffers are limited to 4 GiB anyway).
 const MAX_INPUT: usize = 64 << 20;
 
 /// Parses `html` into the arena; element 0 is a synthetic root.
-pub fn parse(html: &str) -> Dom {
+pub(super) fn parse(html: &str) -> Dom {
     let cut = html.floor_char_boundary(MAX_INPUT);
     let sink = Sink(RefCell::new(Builder::new()));
     let tok = Tokenizer::new(sink, TokenizerOpts::default());

@@ -29,7 +29,7 @@ struct Qa {
 }
 
 /// A docs-qa style page for `seed` (top blocks at depth 2, columns in two pages of five).
-pub fn doc(seed: u64) -> Value {
+pub(crate) fn doc(seed: u64) -> Value {
     let mut g = Qa {
         r: Rng::new(seed),
         n: 0,
@@ -64,7 +64,7 @@ impl Qa {
     }
 
     fn inline(&mut self) -> Vec<Value> {
-        (0..1 + self.r.below(3)).map(|_| self.run()).collect()
+        (0..=self.r.below(3)).map(|_| self.run()).collect()
     }
 
     fn para(&mut self) -> Value {
@@ -125,7 +125,7 @@ impl Qa {
     }
 
     fn list(&mut self, kind: &str, item: &str, d: usize) -> Value {
-        let items: Vec<Value> = (0..1 + self.r.below(3))
+        let items: Vec<Value> = (0..=self.r.below(3))
             .map(|_| self.item(item, d + 1))
             .collect();
         json!({"type": kind, "attrs": {"blockId": self.id()}, "content": items})
@@ -241,7 +241,7 @@ fn lossy_containers() -> Vec<Value> {
 
 /// docs-qa's round 0 page: shapes markdown/HTML read back lossily (edge-space marks, breaks, diagram, math, atoms,
 /// cells holding lists) next to plain blocks; textblocks carry tokens `tokls0`..`tokls16`.
-pub fn lossy_doc() -> Value {
+pub(crate) fn lossy_doc() -> Value {
     let mention = json!({"type": "mention", "attrs": {"email": "ana@example.com", "label": "Ana"}});
     let date = json!({"type": "date", "attrs": {"date": "2026-11-13"}});
     let bold = json!({"type": "text", "text": " bold ", "marks": [{"type": "bold"}]});

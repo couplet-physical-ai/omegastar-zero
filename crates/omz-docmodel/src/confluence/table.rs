@@ -10,7 +10,7 @@ const LAYOUTS: &[(&str, &str)] = &[("full-width", "full"), ("full", "full"), ("w
 /// Columns tracked for widths; wider (hostile) tables simply get no `colwidth`.
 const MAX_COLS: usize = 2000;
 
-pub fn table(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn table(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let inner = fl.nest(3);
     let mut t = Build {
         widths: col_widths(cx, el),

@@ -27,7 +27,7 @@ const NODE_BUDGET: usize = MAX_NODES / 3;
 const TEXT_BUDGET: usize = MAX_TEXT / 2;
 
 /// The blocks of a parsed page (before repair) and the URLs the read refused.
-pub fn read(dom: &Dom) -> (Vec<Node>, Vec<String>) {
+pub(super) fn read(dom: &Dom) -> (Vec<Node>, Vec<String>) {
     let mut r = Reader {
         dom,
         nodes: 0,
@@ -86,7 +86,7 @@ impl Ctx {
         self.marks.iter().any(|m| m.kind == kind)
     }
 
-    /// Adds `mark`, replacing marks it excludes (the inner element wins, as in ProseMirror).
+    /// Adds `mark`, replacing marks it excludes (the inner element wins, as in `ProseMirror`).
     fn with_mark(mut self, mark: Mark) -> Ctx {
         self.marks.retain(|old| !conflicts(old, &mark));
         self.marks.push(mark);
@@ -162,7 +162,7 @@ impl Reader<'_> {
     }
 
     fn element(&mut self, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
-        let st = el.attr("style").map(style::parse).unwrap_or_default();
+        let st = el.attr("style").map_or_default(style::parse);
         if skipped(el, &st) || (marker(el) && !ctx.in_code) {
             return;
         }
@@ -211,7 +211,7 @@ impl Reader<'_> {
         &t[..cut]
     }
 
-    /// Descendant text as written (`<br>` = newline, ProseMirror's trailing break = nothing), for code and atoms.
+    /// Descendant text as written (`<br>` = newline, `ProseMirror`'s trailing break = nothing), for code and atoms.
     fn raw_text(&mut self, id: usize) -> String {
         let dom = self.dom;
         let mut out = String::new();
@@ -220,7 +220,7 @@ impl Reader<'_> {
             match (dom.text(n), dom.el(n)) {
                 (Some(t), _) => out.push_str(t),
                 (_, Some(e)) if e.name == "br" => {
-                    out.push_str(if trailing_break(e) { "" } else { "\n" })
+                    out.push_str(if trailing_break(e) { "" } else { "\n" });
                 }
                 _ => stack.extend(dom.children(n).iter().rev()),
             }
@@ -251,7 +251,7 @@ fn marker(el: El<'_>) -> bool {
     el.classes().any(|c| c == "os-unknown" || c == "os-cut")
 }
 
-/// ProseMirror's `<br class="ProseMirror-trailingBreak">`: in a flow it stands in for a browser's last `<br>`.
+/// `ProseMirror`'s `<br class="ProseMirror-trailingBreak">`: in a flow it stands in for a browser's last `<br>`.
 fn trailing_break(el: El<'_>) -> bool {
     el.has_class("ProseMirror-trailingBreak")
 }

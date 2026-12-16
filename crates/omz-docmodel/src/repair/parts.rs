@@ -7,7 +7,7 @@ use crate::schema::{NodeSpec, Schema, schema};
 use serde_json::{Map, Value};
 
 /// A child that fits nowhere: block containers give up their children, textblocks their text.
-pub fn unwrap_or_text(n: Node, s: &Schema) -> Vec<Node> {
+pub(super) fn unwrap_or_text(n: Node, s: &Schema) -> Vec<Node> {
     let Some((_, spec)) = s.node(&n.kind) else {
         return Vec::new();
     };
@@ -26,7 +26,7 @@ pub fn unwrap_or_text(n: Node, s: &Schema) -> Vec<Node> {
 }
 
 /// Inside code blocks hard breaks become newlines and inline atoms disappear.
-pub fn code_text(kids: Vec<Node>) -> Vec<Node> {
+pub(super) fn code_text(kids: Vec<Node>) -> Vec<Node> {
     kids.into_iter()
         .filter_map(|k| match k.kind.as_str() {
             "text" => Some(Node::text(k.text.as_deref().unwrap_or(""), Vec::new())),
@@ -36,7 +36,7 @@ pub fn code_text(kids: Vec<Node>) -> Vec<Node> {
         .collect()
 }
 
-pub fn strip_marks(s: &Schema, pspec: &NodeSpec, kids: Vec<Node>) -> Vec<Node> {
+pub(super) fn strip_marks(s: &Schema, pspec: &NodeSpec, kids: Vec<Node>) -> Vec<Node> {
     let Some(allowed) = &pspec.marks else {
         return kids;
     };
@@ -51,7 +51,7 @@ pub fn strip_marks(s: &Schema, pspec: &NodeSpec, kids: Vec<Node>) -> Vec<Node> {
     merge_text(kids)
 }
 
-pub fn default_attrs(spec: &NodeSpec) -> Map<String, Value> {
+pub(crate) fn default_attrs(spec: &NodeSpec) -> Map<String, Value> {
     spec.attrs
         .iter()
         .map(|a| (a.name.clone(), a.default.clone()))
@@ -60,7 +60,7 @@ pub fn default_attrs(spec: &NodeSpec) -> Map<String, Value> {
 
 /// An embed on an allow-listed host stays an embed (its attr changes noted in `found`); any other http(s) URL
 /// becomes a link card; else it is dropped.
-pub fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
+pub(super) fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
     let s = schema();
     let raw = n.attr_str("url").unwrap_or("").to_string();
     if crate::urls::embed_provider(&raw).is_some()
@@ -92,7 +92,7 @@ pub fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
 
 /// A node `validate` would refuse for a missing required attr: inline atoms become their text, blocks are dropped.
 /// Readers compare repaired old content with repaired new content, so such a node left in Yjs is not rewritten.
-pub fn required_fallback(spec: &NodeSpec, n: Node) -> Vec<Node> {
+pub(super) fn required_fallback(spec: &NodeSpec, n: Node) -> Vec<Node> {
     if !spec.inline {
         return Vec::new();
     }

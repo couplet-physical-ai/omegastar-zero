@@ -6,13 +6,13 @@ use std::collections::HashSet;
 
 /// Conflicts in the order found, one per block id.
 #[derive(Default)]
-pub struct Conflicts {
+pub(super) struct Conflicts {
     pub list: Vec<BlockConflict>,
     seen: HashSet<String>,
 }
 
 impl Conflicts {
-    pub fn add(&mut self, id: &str, kind: ConflictKind) {
+    pub(super) fn add(&mut self, id: &str, kind: ConflictKind) {
         if self.seen.insert(id.to_string()) {
             self.list.push(BlockConflict {
                 block_id: id.to_string(),
@@ -21,12 +21,12 @@ impl Conflicts {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
 }
 
-pub struct Check<'r, 'a> {
+pub(super) struct Check<'r, 'a> {
     pub b: &'r Tree<'a>,
     pub m: &'r Side<'a>,
     pub c: &'r Side<'a>,
@@ -35,7 +35,7 @@ pub struct Check<'r, 'a> {
 }
 
 impl<'r, 'a> Check<'r, 'a> {
-    pub fn new(b: &'r Tree<'a>, m: &'r Side<'a>, c: &'r Side<'a>) -> Check<'r, 'a> {
+    pub(super) fn new(b: &'r Tree<'a>, m: &'r Side<'a>, c: &'r Side<'a>) -> Check<'r, 'a> {
         let mut del_root: Vec<usize> = (0..b.nodes.len()).collect();
         for i in 1..b.nodes.len() {
             let up = b
@@ -48,7 +48,7 @@ impl<'r, 'a> Check<'r, 'a> {
         Check { b, m, c, del_root }
     }
 
-    pub fn run(&self, out: &mut Conflicts) {
+    pub(super) fn run(&self, out: &mut Conflicts) {
         for bi in 1..self.b.nodes.len() {
             self.base_node(bi, out);
         }
@@ -65,10 +65,10 @@ impl<'r, 'a> Check<'r, 'a> {
         match (self.m.t.id(id), self.c.t.id(id)) {
             (Some(mi), Some(ci)) => self.kept_by_both(id, mi, ci, out),
             (Some(mi), None) if self.m.own_at(mi) || self.m.moved_at(mi) => {
-                out.add(id, ConflictKind::ChangedDeleted)
+                out.add(id, ConflictKind::ChangedDeleted);
             }
             (None, Some(ci)) if self.c.own_at(ci) || self.c.moved_at(ci) => {
-                self.deleted_changed(bi, out)
+                self.deleted_changed(bi, out);
             }
             (None, None) => self.gone_from_both(bi, id, out),
             _ => {}
@@ -142,7 +142,7 @@ impl<'r, 'a> Check<'r, 'a> {
 }
 
 /// Current's node `ci` stays where current has it: new in current, or a node the agent kept and did not move.
-pub fn in_current_place(m: &Side, c: &Side, ci: usize) -> bool {
+pub(super) fn in_current_place(m: &Side, c: &Side, ci: usize) -> bool {
     c.base_of(ci).is_none() || m.t.id(c.t.id_of(ci)).is_some_and(|mi| m.stays(mi))
 }
 

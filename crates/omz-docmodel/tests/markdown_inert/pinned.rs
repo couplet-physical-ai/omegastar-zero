@@ -111,7 +111,7 @@ fn qa_directive_attrs_with_html_are_inert() {
     }
 }
 
-/// `- <!-- b:… --> text` is a raw HTML block to CommonMark: text that could hold a tag starts on the next line.
+/// `- <!-- b:… --> text` is a raw HTML block to `CommonMark`: text that could hold a tag starts on the next line.
 #[test]
 fn qa_list_item_comment_line_is_never_raw_html() {
     let text = json!([{"type": "text", "text": "<script>alert(1)</script> "}, {"type": "text", "text": "<img src=x onerror=alert(1)>", "marks": [{"type": "code"}]}]);

@@ -25,7 +25,10 @@ fn f08_navigation_macros() {
     );
     assert_eq!(page_title(&imp.refs[0].kind), Some("Zorblax test reports"));
     assert!(
-        pages[3].attrs.get("pageId").is_some_and(|v| v.is_null()),
+        pages[3]
+            .attrs
+            .get("pageId")
+            .is_some_and(serde_json::Value::is_null),
         "@self root → this page"
     );
     let fallbacks: Vec<String> = of(&imp, "paragraph")
@@ -102,9 +105,10 @@ fn f09_excerpt_include() {
     assert_eq!(ex, [None, Some("limits"), None, None, Some("torque")]);
     let includes = of(&imp, "include");
     assert!(
-        includes
-            .iter()
-            .all(|i| i.attrs.get("targetBlockId").is_some_and(|v| v.is_null())),
+        includes.iter().all(|i| i
+            .attrs
+            .get("targetBlockId")
+            .is_some_and(serde_json::Value::is_null)),
         "set at load, never here"
     );
     assert!(matches!(&imp.refs[1].kind, RefKind::Page { space_key: Some(k), .. } if k == "OPS"));
@@ -184,8 +188,7 @@ fn f11_page_properties() {
         .doc
         .blocks()
         .last()
-        .map(|b| b.plain_text())
-        .unwrap_or_default();
+        .map_or_default(omz_docmodel::Node::plain_text);
     assert!(
         last.starts_with("[detailssummary macro — not migrated] id=test-report;"),
         "{last}"
@@ -321,7 +324,7 @@ fn f14_layouts() {
     );
     let quarters: Vec<String> = cols[5..]
         .iter()
-        .flat_map(|c| c.content.iter().map(|col| col.plain_text()))
+        .flat_map(|c| c.content.iter().map(omz_docmodel::Node::plain_text))
         .collect();
     assert_eq!(quarters, ["Q1", "Q2", "Q3", "Q4"]);
     assert_eq!(
@@ -338,7 +341,7 @@ fn f14_layouts() {
         .iter()
         .rev()
         .take(1)
-        .map(|b| b.plain_text())
+        .map(omz_docmodel::Node::plain_text)
         .collect();
     assert_eq!(tail, ["Fixed-width section from the newest editor."]);
     assert!(has_note(&imp, NoteKind::Lossy, "layout.columns"));
@@ -361,7 +364,7 @@ fn f15_legacy_columns() {
     assert!(cols[0].content[0].content.iter().any(|b| b.kind == "panel"));
     let four: Vec<String> = cols[1..]
         .iter()
-        .flat_map(|c| c.content.iter().map(|col| col.plain_text()))
+        .flat_map(|c| c.content.iter().map(omz_docmodel::Node::plain_text))
         .collect();
     assert_eq!(
         four,
@@ -377,7 +380,7 @@ fn f15_legacy_columns() {
         .blocks()
         .iter()
         .skip(3)
-        .map(|b| b.plain_text())
+        .map(omz_docmodel::Node::plain_text)
         .collect();
     assert!(texts.contains(&"A stray column macro outside any section.".to_string()));
     assert!(texts.contains(&"Content wrapped in a div macro.".to_string()));

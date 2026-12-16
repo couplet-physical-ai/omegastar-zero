@@ -37,7 +37,7 @@ const SPAN: &str = "<span class=\"os-unknown\">Content this version cannot show<
 
 /// The real placeholders of `html` per block id and every `data-block-id` it carries; the unit offsets of the ones
 /// written exactly as `render_html` writes them.
-pub fn count(html: &str) -> Marks {
+pub(super) fn count(html: &str) -> Marks {
     let mut marks = tags(html);
     let at = super::tokens::count(html, SPAN, crate::html::parse_raw);
     (marks.at, marks.len) = (at.at, at.len);

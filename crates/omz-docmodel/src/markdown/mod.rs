@@ -38,7 +38,7 @@ pub fn from_markdown(md: &str) -> Doc {
 /// `from_markdown` plus what the read refused (`ReadNotes`): a refused URL leaves its text, alt or label.
 pub fn from_markdown_noted(md: &str) -> (Doc, crate::urls::ReadNotes) {
     let (raw, notes) = parse_raw_noted(md);
-    (read::fit(repair(raw)), notes)
+    (fit(repair(raw)), notes)
 }
 
 /// `parse_raw` plus the read's `ReadNotes`.

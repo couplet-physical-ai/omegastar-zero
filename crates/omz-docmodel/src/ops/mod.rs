@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use yrs::{TransactionMut, XmlFragmentRef};
 
 /// One targeted edit, e.g. `{"op": "insert_after", "block_id": "…", "blocks": [...]}`. Ops that add content take
-/// exactly one of `blocks` (ProseMirror JSON, validated strictly) or `markdown`.
+/// exactly one of `blocks` (`ProseMirror` JSON, validated strictly) or `markdown`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BlockOp {

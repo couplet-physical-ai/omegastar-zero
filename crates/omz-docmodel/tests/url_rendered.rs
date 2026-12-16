@@ -1,4 +1,4 @@
-//! url-cases.json `rendered_href`: a peer's stored href renders (to_html, render_html, to_markdown) as exactly that
+//! url-cases.json `rendered_href`: a peer's stored href renders (`to_html`, `render_html`, `to_markdown`) as exactly that
 //! href or, when null, as text only; read back by html5ever and pulldown-cmark, with no other anchor attributes.
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{

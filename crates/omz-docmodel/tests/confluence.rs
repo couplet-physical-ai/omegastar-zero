@@ -365,12 +365,12 @@ fn note_names_are_stable_codes() {
         "<p><a href=\"javascript:x\">x</a><a href=\"rel/path\">y</a></p>",
         &"<blockquote>".repeat(200),
     ];
-    let inputs = confluence_parts::util::fixtures()
+    let inputs = fixtures()
         .into_iter()
         .map(|(_, b)| b)
-        .chain(hostile.iter().map(|s| s.to_string()));
+        .chain(hostile.iter().map(ToString::to_string));
     for body in inputs {
-        let imp = from_confluence_storage(&body, &confluence_parts::util::ctx());
+        let imp = from_confluence_storage(&body, &ctx());
         for n in imp
             .notes
             .iter()

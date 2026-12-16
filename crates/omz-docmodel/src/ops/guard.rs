@@ -5,7 +5,7 @@ use crate::model::Node;
 use crate::yjs::PageRead;
 use std::collections::BTreeMap;
 
-pub fn check(read: &PageRead, ops: &[BlockOp]) -> Result<(), OpError> {
+pub(super) fn check(read: &PageRead, ops: &[BlockOp]) -> Result<(), OpError> {
     if read.damage.is_empty() {
         return Ok(());
     }

@@ -20,27 +20,27 @@ const PANELS: &[(&str, &str)] = &[
 const TOC_BUDGET: usize = 5_000;
 
 /// `mathBlock` / `diagram`: view class, output element, placeholder.
-pub struct Source {
+pub(super) struct Source {
     class: &'static str,
     out_tag: &'static str,
     out_class: &'static str,
     empty: &'static str,
 }
 
-pub const MATH: Source = Source {
+pub(super) const MATH: Source = Source {
     class: "os-mathblock",
     out_tag: "span",
     out_class: "os-math-src",
     empty: "Empty equation",
 };
-pub const DIAGRAM: Source = Source {
+pub(super) const DIAGRAM: Source = Source {
     class: "os-diagram",
     out_tag: "pre",
     out_class: "os-diagram-src",
     empty: "Empty diagram",
 };
 
-pub fn panel(w: &mut W<'_>, n: &Node) {
+pub(super) fn panel(w: &mut W<'_>, n: &Node) {
     let kind = n.attr_str("kind").unwrap_or("info");
     let label = PANELS
         .iter()
@@ -63,7 +63,7 @@ pub fn panel(w: &mut W<'_>, n: &Node) {
 }
 
 /// Closed as in the editor; open in the standalone page (no script can toggle it there).
-pub fn expand(w: &mut W<'_>, n: &Node) {
+pub(super) fn expand(w: &mut W<'_>, n: &Node) {
     let open = w.opts.standalone;
     w.view(
         "div",
@@ -98,7 +98,7 @@ pub fn expand(w: &mut W<'_>, n: &Node) {
 const CLOSED_BODY: &str = "</span></div><div class=\"os-expand-body\" style=\"display:none\"><div>";
 
 /// `li.node-decisionItem > div.os-decision[data-state] > span.os-decision-glyph + div.os-decision-body`.
-pub fn decision_item(w: &mut W<'_>, n: &Node) {
+pub(super) fn decision_item(w: &mut W<'_>, n: &Node) {
     let state = n.attr_str("state").unwrap_or("decided");
     w.view("li", n, "div", "os-decision");
     w.attr("data-state", state);
@@ -118,7 +118,7 @@ pub fn decision_item(w: &mut W<'_>, n: &Node) {
 }
 
 /// `mathBlock` / `diagram`: the source as the rendered output's fallback, plus the hidden `pre.os-source`.
-pub fn source(w: &mut W<'_>, n: &Node, s: Source) {
+pub(super) fn source(w: &mut W<'_>, n: &Node, s: Source) {
     let text = n.plain_text();
     w.view("div", n, "div", s.class);
     w.block_id(n);
@@ -155,13 +155,13 @@ fn out_source(w: &mut W<'_>, s: &Source, text: &str) {
 
 /// The headings of the document (blockId, level, text), computed once per render.
 #[derive(Default)]
-pub struct Toc {
+pub(super) struct Toc {
     outline: Option<Vec<(String, u64, String)>>,
     used: usize,
 }
 
 /// `nav.os-toc > ol > li[style=padding-left:Npx] > a[href=#h-id]`, entries between `minLevel` and `maxLevel`.
-pub fn toc(w: &mut W<'_>, n: &Node) {
+pub(super) fn toc(w: &mut W<'_>, n: &Node) {
     let level = |k: &str, d: u64| n.attrs.get(k).and_then(Value::as_u64).unwrap_or(d);
     let (min, max) = (level("minLevel", 1), level("maxLevel", 3));
     let outline = w.toc.outline.get_or_insert_with(|| outline(w.doc.root()));
@@ -227,7 +227,7 @@ fn outline(root: &Node) -> Vec<(String, u64, String)> {
 }
 
 /// The server knows no child pages: the editor's empty state.
-pub fn child_pages(w: &mut W<'_>, n: &Node) {
+pub(super) fn child_pages(w: &mut W<'_>, n: &Node) {
     w.view("div", n, "nav", "os-children");
     w.raw(" aria-label=\"Child pages\"");
     w.block_id(n);
@@ -238,7 +238,7 @@ pub fn child_pages(w: &mut W<'_>, n: &Node) {
 
 /// `div.os-include > div.os-include-head > a[href]` (the page title) `+ span.os-include-part`, and an empty
 /// `div.os-include-body` (the server does not inline the other page).
-pub fn include(w: &mut W<'_>, n: &Node) {
+pub(super) fn include(w: &mut W<'_>, n: &Node) {
     let page = n.attr_str("pageId");
     let target = n.attr_str("targetBlockId");
     w.view("div", n, "div", "os-include");

@@ -43,7 +43,7 @@ fn child_pages(cx: &mut Cx<'_>, depth: u64, page: Option<PageKey>) -> Item {
 }
 
 /// `children` → `childPages` (depth kept, `all` = 5 levels; sorting and styles dropped with a note).
-pub fn children(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn children(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let all = is_true(param(cx, el, "all")).then_some(5);
     let depth = param(cx, el, "depth")
         .and_then(|d| d.trim().parse::<u64>().ok())
@@ -63,20 +63,20 @@ pub fn children(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     vec![child_pages(cx, depth, page)]
 }
 
-pub fn pagetree(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn pagetree(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     cx.lossy("pagetree", "a page tree became a child-page list");
     let root = page_param(cx, el, "root");
     vec![child_pages(cx, 5, root)]
 }
 
 /// `pagetreesearch`: Docs has its own sidebar search, so the box is dropped.
-pub fn search_box(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn search_box(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     unmapped(cx, el, "pagetreesearch");
     Vec::new()
 }
 
 /// `excerpt` / `multiexcerpt`: the body stays in place; its first block is recorded for includes.
-pub fn excerpt(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn excerpt(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     if is_true(param(cx, el, "hidden")) {
         cx.lossy("excerpt.hidden", "a hidden excerpt is shown on the page");
     }
@@ -88,16 +88,16 @@ pub fn excerpt(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `excerpt-include`: `excerpt` = the excerpt name, None for the default excerpt.
-pub fn excerpt_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn excerpt_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = param(cx, el, "name");
     include_with(cx, el, fl, &["", "page"], Include::Excerpt(name))
 }
 
-pub fn include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     include_with(cx, el, fl, &["", "page"], Include::WholePage)
 }
 
-pub fn multi_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn multi_include(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let name = param(cx, el, "name");
     include_with(cx, el, fl, &["page", ""], Include::Excerpt(name))
 }
@@ -148,7 +148,7 @@ fn is_issue_key(k: &str) -> bool {
 }
 
 /// `jira`: one issue → link (inline) or link card (block); a JQL table/count → search link + lossy.
-pub fn jira(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn jira(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let base = jira_base(cx);
     if let Some(key) = param(cx, el, "key").filter(|k| is_issue_key(k.trim())) {
         let url = base.map(|b| format!("{b}/browse/{}", key.trim()));
@@ -195,7 +195,7 @@ fn pct_encode(s: &str) -> String {
 }
 
 /// `profile` → a mention of its user (the profile card itself is not migrated).
-pub fn profile(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn profile(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let user = param_el(cx, el, "user").and_then(|p| cx.dom.find(p, &|n| n == "ri:user"));
     let Some(u) = user else {
         return unknown(cx, el, fl, "profile");
@@ -211,7 +211,7 @@ pub fn profile(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `attachments`: the page's files show in the Info rail, so the list is not repeated in the body.
-pub fn attachments(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn attachments(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
     cx.lossy(
         "attachments",
         "the attachments list was dropped (files show in the page's Info rail)",
@@ -220,7 +220,7 @@ pub fn attachments(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
 }
 
 /// `roadmap`: decodes the planner JSON into a fallback line and a static list of lanes and bars.
-pub fn roadmap(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn roadmap(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     cx.lossy(
         "roadmap",
         "a roadmap became a static list of its lanes and bars",
@@ -279,8 +279,7 @@ fn lane_line(lane: &Value) -> Option<String> {
     let bars: Vec<String> = lane
         .get("bars")
         .and_then(Value::as_array)
-        .map(|b| b.iter().take(200).filter_map(bar_text).collect())
-        .unwrap_or_default();
+        .map_or_default(|b| b.iter().take(200).filter_map(bar_text).collect());
     let line = match (title.is_empty(), bars.is_empty()) {
         (true, true) => return None,
         (_, true) => title.to_string(),
@@ -305,7 +304,7 @@ const EMBEDDED: &[&str] = &["whiteboard", "database", "embed"];
 
 /// `native-embed:whiteboard` / `:database`: a link to that content (imported as its own page) instead of the
 /// embedded board; a URL that names no such content leaves the macro unmapped.
-pub fn native_embed(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn native_embed(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let url = param(cx, el, "url").unwrap_or_default();
     let Some(key) = embedded_content(cx, &url) else {
         let name = super::macros::macro_name(cx, el);

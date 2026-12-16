@@ -1,4 +1,4 @@
-//! Our own vocabulary read back exactly as `to_html` writes it: DocStatic views (`os-<type>` classes) and the older
+//! Our own vocabulary read back exactly as `to_html` writes it: `DocStatic` views (`os-<type>` classes) and the older
 //! `data-type` elements, with node attrs as kebab-case `data-*`.
 use super::flow::Flow;
 use super::{Ctx, Handler, Reader, atoms, blocks, container, image, lists, table, views};
@@ -9,7 +9,7 @@ use crate::repair::clean_attrs;
 use crate::schema::{AttrSpec, AttrType, schema};
 use serde_json::{Map, Number, Value};
 
-pub type Attrs = Map<String, Value>;
+pub(super) type Attrs = Map<String, Value>;
 
 const HANDLERS: &[(&str, Handler)] = &[
     ("taskList", lists::task_list),
@@ -88,21 +88,21 @@ const MARK_TAGS: &[(&str, &str)] = &[
     ("mark", "highlight"),
 ];
 
-/// The node type an element of our vocabulary stands for: its `data-type`, else its DocStatic view class.
-pub fn kind(el: El<'_>) -> Option<&'static str> {
+/// The node type an element of our vocabulary stands for: its `data-type`, else its `DocStatic` view class.
+pub(super) fn kind(el: El<'_>) -> Option<&'static str> {
     match el.attr("data-type") {
         Some(t) => DATA_TYPES.iter().find(|n| **n == t).copied(),
         None => views::kind(el),
     }
 }
 
-pub fn handler(el: El<'_>) -> Option<Handler> {
+pub(super) fn handler(el: El<'_>) -> Option<Handler> {
     let k = kind(el)?;
     HANDLERS.iter().find(|(n, _)| *n == k).map(|(_, h)| *h)
 }
 
 /// The mark an element applies to its content: `a[href]`, a mark tag or `span[data-type=textColor]`.
-pub fn tag_mark(el: El<'_>) -> Option<Mark> {
+pub(super) fn tag_mark(el: El<'_>) -> Option<Mark> {
     if el.attr("data-type") == Some("textColor") {
         return mark(el, "textColor");
     }
@@ -134,7 +134,7 @@ fn mark(el: El<'_>, kind: &str) -> Option<Mark> {
 }
 
 /// A link mark when `href` (without surrounding ASCII whitespace) passes the schema's URL rule.
-pub fn link(href: &str) -> Option<Mark> {
+pub(super) fn link(href: &str) -> Option<Mark> {
     let href = crate::urls::as_written_pasted(href);
     let (_, spec) = schema().mark("link")?;
     let mut given = Map::new();
@@ -150,11 +150,10 @@ pub fn link(href: &str) -> Option<Mark> {
 }
 
 /// Every attr of node `kind` found as `data-<kebab-name>` on `el`.
-pub fn data_attrs(el: El<'_>, kind: &str) -> Attrs {
+pub(super) fn data_attrs(el: El<'_>, kind: &str) -> Attrs {
     schema()
         .node(kind)
-        .map(|(_, spec)| read_attrs(el, &spec.attrs))
-        .unwrap_or_default()
+        .map_or_default(|(_, spec)| read_attrs(el, &spec.attrs))
 }
 
 fn read_attrs(el: El<'_>, specs: &[AttrSpec]) -> Attrs {
@@ -192,14 +191,14 @@ fn int_list(raw: &str) -> Option<Value> {
 }
 
 /// Clean attrs for node `kind`, or `None` when a required attr is missing or invalid.
-pub fn complete(kind: &str, attrs: Attrs) -> Option<Attrs> {
+pub(super) fn complete(kind: &str, attrs: Attrs) -> Option<Attrs> {
     let (_, spec) = schema().node(kind)?;
     let attrs = clean_attrs(&spec.attrs, attrs);
     spec.missing_required(&attrs).is_none().then_some(attrs)
 }
 
 /// `s` cut to `max` UTF-16 units (the schema's `maxLength` unit).
-pub fn fit(s: &str, max: usize) -> String {
+pub(super) fn fit(s: &str, max: usize) -> String {
     let mut used = 0;
     s.chars()
         .take_while(|c| {

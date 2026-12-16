@@ -5,13 +5,13 @@ use yrs::OffsetKind;
 
 /// A run of text with one set of marks, or an inline atom.
 #[derive(Clone, Copy, Debug)]
-pub enum Piece<'a> {
+pub(super) enum Piece<'a> {
     Text(&'a str, &'a [Mark]),
     Atom(&'a Node),
 }
 
-impl<'a> Piece<'a> {
-    pub fn units(&self) -> usize {
+impl Piece<'_> {
+    pub(super) fn units(&self) -> usize {
         match self {
             Piece::Text(s, _) => s.chars().count(),
             Piece::Atom(_) => 1,
@@ -20,7 +20,7 @@ impl<'a> Piece<'a> {
 }
 
 /// The nodes of an inline content as pieces (empty text skipped).
-pub fn pieces(nodes: &[Node]) -> Vec<Piece<'_>> {
+pub(super) fn pieces(nodes: &[Node]) -> Vec<Piece<'_>> {
     nodes
         .iter()
         .filter_map(|n| match &n.text {
@@ -30,12 +30,12 @@ pub fn pieces(nodes: &[Node]) -> Vec<Piece<'_>> {
         .collect()
 }
 
-pub fn total(ps: &[Piece<'_>]) -> usize {
+pub(super) fn total(ps: &[Piece<'_>]) -> usize {
     ps.iter().map(Piece::units).sum()
 }
 
 /// Units of the longest common prefix.
-pub fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
+pub(super) fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
     let (mut i, mut j, mut oa, mut ob, mut units) = (0, 0, 0, 0, 0);
     while let (Some(pa), Some(pb)) = (a.get(i), b.get(j)) {
         match (pa, pb) {
@@ -58,7 +58,7 @@ pub fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
 }
 
 /// Units of the longest common suffix, at most `max`.
-pub fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usize {
+pub(super) fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usize {
     let (mut i, mut j) = (a.len(), b.len());
     let (mut ea, mut eb, mut units) = (end(a, i), end(b, j), 0);
     while units < max && i > 0 && j > 0 {
@@ -144,7 +144,7 @@ fn suffix_bytes(a: &str, b: &str, max_chars: usize) -> usize {
 }
 
 /// The pieces covering units `[from, to)`.
-pub fn slice<'a>(ps: &[Piece<'a>], from: usize, to: usize) -> Vec<Piece<'a>> {
+pub(super) fn slice<'a>(ps: &[Piece<'a>], from: usize, to: usize) -> Vec<Piece<'a>> {
     let mut out = Vec::new();
     let mut at = 0;
     for p in ps {
@@ -169,7 +169,7 @@ fn sub<'a>(p: &Piece<'a>, lo: usize, hi: usize) -> Piece<'a> {
 }
 
 /// `s` from character `lo` to character `hi`.
-pub fn char_range(s: &str, lo: usize, hi: usize) -> &str {
+pub(super) fn char_range(s: &str, lo: usize, hi: usize) -> &str {
     let mut idx = s
         .char_indices()
         .map(|(i, _)| i)
@@ -184,7 +184,12 @@ pub fn char_range(s: &str, lo: usize, hi: usize) -> &str {
 }
 
 /// Where `needle` (text pieces) occurs in `hay` within units `[from, to)`, as a unit offset.
-pub fn find(hay: &[Piece<'_>], needle: &[Piece<'_>], from: usize, to: usize) -> Option<usize> {
+pub(super) fn find(
+    hay: &[Piece<'_>],
+    needle: &[Piece<'_>],
+    from: usize,
+    to: usize,
+) -> Option<usize> {
     let want = total(needle);
     if want == 0 {
         return Some(from);
@@ -222,13 +227,13 @@ pub fn find(hay: &[Piece<'_>], needle: &[Piece<'_>], from: usize, to: usize) -> 
 }
 
 /// True when two piece lists hold the same units.
-pub fn same_units(a: &[Piece<'_>], b: &[Piece<'_>]) -> bool {
+pub(super) fn same_units(a: &[Piece<'_>], b: &[Piece<'_>]) -> bool {
     let (ta, tb) = (total(a), total(b));
     ta == tb && common_prefix(a, b) == ta
 }
 
 /// Length of `ps` in the document's offset unit (yrs defaults to bytes; Yjs-compatible docs use UTF-16).
-pub fn offset_len(kind: OffsetKind, ps: &[Piece<'_>]) -> u32 {
+pub(super) fn offset_len(kind: OffsetKind, ps: &[Piece<'_>]) -> u32 {
     let n: usize = ps
         .iter()
         .map(|p| match (p, kind) {

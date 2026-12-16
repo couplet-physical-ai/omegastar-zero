@@ -14,7 +14,7 @@ const ALWAYS: &[(&str, &str)] = &[("toc", "minLevel"), ("toc", "maxLevel"), ("pa
 const SKIP: &[(&str, &str)] = &[("embed", "provider")];
 
 /// An attr value as directive text (`None` for null).
-pub fn value_str(v: &Value) -> Option<String> {
+pub(super) fn value_str(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
         Value::Bool(b) => Some(b.to_string()),
@@ -46,7 +46,7 @@ fn shown(n: &Node, a: &AttrSpec) -> Option<String> {
 }
 
 /// `{k=v ...}` in schema order without blockId, the label attr, nulls and defaults (empty when nothing is left).
-pub fn attrs(n: &Node) -> String {
+pub(super) fn attrs(n: &Node) -> String {
     let Some((_, spec)) = schema().node(&n.kind) else {
         return String::new();
     };
@@ -59,7 +59,7 @@ pub fn attrs(n: &Node) -> String {
 }
 
 /// An inline atom: `:mention[Ana]{id=…}`, `:page[]{id=…}`, `:mention[]` (nothing else to say), `$x^2$`, ...
-pub fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
+pub(super) fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
     let attr_str = |k: &str| n.attr_str(k).unwrap_or("").to_string();
     match n.kind.as_str() {
         "math" => math(&attr_str("latex")),
@@ -75,8 +75,7 @@ pub fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
             };
             let text = label_attr(kind)
                 .and_then(|a| n.attr_str(a))
-                .map(label)
-                .unwrap_or_default();
+                .map_or_default(label);
             let a = attrs(n);
             let text = if text.is_empty() && a.is_empty() {
                 "[]".to_string()
@@ -119,19 +118,19 @@ fn braces_balanced(s: &str) -> bool {
 }
 
 /// A leaf block directive line (`::toc{…}`), or `None` for nodes that are not leaf directives.
-pub fn leaf(n: &Node) -> Option<String> {
+pub(super) fn leaf(n: &Node) -> Option<String> {
     let name = syntax::name_of(LEAVES, &n.kind)?;
     Some(format!("::{name}{}", attrs(n)))
 }
 
 /// An opening fence: `:::panel{kind=warning}` with `colons` colons.
-pub fn fence(n: &Node, colons: usize) -> String {
+pub(super) fn fence(n: &Node, colons: usize) -> String {
     let name = syntax::name_of(CONTAINERS, &n.kind).unwrap_or("panel");
     format!("{}{name}{}", ":".repeat(colons), attrs(n))
 }
 
 /// Hidden attrs of `n` that differ from their default, as comment pairs (`textAlign` is `align`).
-pub fn hidden_pairs(n: &Node) -> Vec<(String, String)> {
+pub(super) fn hidden_pairs(n: &Node) -> Vec<(String, String)> {
     let Some((_, spec)) = schema().node(&n.kind) else {
         return Vec::new();
     };
@@ -148,10 +147,10 @@ pub fn hidden_pairs(n: &Node) -> Vec<(String, String)> {
 }
 
 /// A comment that changes nothing, written before text that must not start a line.
-pub const NOOP: &str = "<!-- indent=0 -->";
+pub(super) const NOOP: &str = "<!-- indent=0 -->";
 
 /// `<!-- b:ID b:ID2 key=value -->`, or `None` when there is nothing to carry.
-pub fn comment(ids: &[&str], pairs: &[(String, String)]) -> Option<String> {
+pub(super) fn comment(ids: &[&str], pairs: &[(String, String)]) -> Option<String> {
     if ids.is_empty() && pairs.is_empty() {
         return None;
     }

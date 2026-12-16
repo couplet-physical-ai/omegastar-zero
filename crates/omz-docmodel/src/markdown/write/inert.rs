@@ -8,15 +8,15 @@ use serde_json::Value;
 
 /// Written before a textblock line that must not start with `[label]:` or a comment: an empty underline is inline
 /// HTML that opens no HTML block, and the reader reads it as nothing.
-pub const GUARD: &str = "<u></u>";
+pub(super) const GUARD: &str = "<u></u>";
 
 /// `[label]` for output.
-pub fn label(s: &str) -> String {
+pub(super) fn label(s: &str) -> String {
     harden(&syntax::label_out(s), true)
 }
 
 /// `key=value` for output; a bare value GFM would autolink is quoted and escaped unless it is the node's own URL.
-pub fn attr(key: &str, value: &str, url: bool) -> String {
+pub(super) fn attr(key: &str, value: &str, url: bool) -> String {
     let out = syntax::attr(key, value);
     let quoted = out.get(key.len() + 1..).is_some_and(|v| v.starts_with('"'));
     if quoted {
@@ -29,7 +29,7 @@ pub fn attr(key: &str, value: &str, url: bool) -> String {
 }
 
 /// Inline math source that reads as plain text without math support: no tag, code span, link bracket or bare URL.
-pub fn plain_math(latex: &str) -> bool {
+pub(super) fn plain_math(latex: &str) -> bool {
     !tag_like(latex) && !latex.contains(['`', '[', ']']) && !autolink_like(latex)
 }
 
@@ -63,7 +63,7 @@ fn risky(chars: &[char], i: usize, autolinks: bool) -> bool {
 
 /// Inline content holding a tag-like `<` anywhere (text, attrs, mark attrs, a page title): after a comment that
 /// opens its line it would be raw HTML, so the writer moves it to the next line or guards the line.
-pub fn raw_unsafe(nodes: &[Node], page_title: Option<PageTitle<'_>>) -> bool {
+pub(super) fn raw_unsafe(nodes: &[Node], page_title: Option<PageTitle<'_>>) -> bool {
     nodes.iter().any(|n| node_unsafe(n, page_title))
 }
 

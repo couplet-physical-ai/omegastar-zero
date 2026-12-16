@@ -87,7 +87,7 @@ fn finding5_private_use_characters_everywhere_round_trip() {
     }
 }
 
-/// The reviewer's tricky blocks (zz_review6): each between an edited paragraph and a panel, all kept exactly.
+/// The reviewer's tricky blocks (`zz_review6)`: each between an edited paragraph and a panel, all kept exactly.
 #[test]
 fn tricky_blocks_survive_write_back() {
     let pua: String = (0xE000u32..0xF900).filter_map(char::from_u32).collect();

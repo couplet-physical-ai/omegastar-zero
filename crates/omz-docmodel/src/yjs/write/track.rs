@@ -48,7 +48,7 @@ struct Scope {
 }
 
 impl Track {
-    pub fn new(next: &Node) -> Track {
+    pub(super) fn new(next: &Node) -> Track {
         let mut next_ids = HashSet::new();
         let mut stack = vec![next];
         while let Some(n) = stack.pop() {
@@ -65,7 +65,7 @@ impl Track {
     }
 
     /// Enters an element the write edits (read id `id`); true when it is a block with an id (`leave` pops it).
-    pub fn enter(
+    pub(super) fn enter(
         &mut self,
         (el, inner, depth): (&XmlElementRef, Budget, usize),
         id: Option<&str>,
@@ -82,14 +82,14 @@ impl Track {
         true
     }
 
-    pub fn leave(&mut self, entered: bool) {
+    pub(super) fn leave(&mut self, entered: bool) {
         if entered {
             self.scope.pop();
         }
     }
 
     /// The write is about to edit the fix scope of the innermost block entered: notes its fix as it stands (once).
-    pub fn changed<T: ReadTxn>(&mut self, txn: &T, owners: &Owners) {
+    pub(super) fn changed<T: ReadTxn>(&mut self, txn: &T, owners: &Owners) {
         let Some(s) = self.scope.last() else { return };
         if !self.seen.insert(item_id(&s.el)) {
             return;
@@ -106,7 +106,7 @@ impl Track {
 
     /// Before the children (at `depth`) of `kids` marked `gone` are deleted: an id-less one is in the enclosing
     /// block's fix scope; one holding an id the written document holds may come back re-created.
-    pub fn deleting<T: ReadTxn>(
+    pub(super) fn deleting<T: ReadTxn>(
         &mut self,
         txn: &T,
         owners: &Owners,

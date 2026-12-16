@@ -33,6 +33,6 @@ mod tests {
             longest_increasing(&[(0, 2), (1, 0), (2, 1), (3, 3)]),
             vec![(1, 0), (2, 1), (3, 3)]
         );
-        assert!(longest_increasing(&[]).is_empty());
+        assert_eq!(longest_increasing(&[]), [] as [(usize, usize); 0]);
     }
 }

@@ -14,7 +14,7 @@ const NUMBERED_ENVS: &[&str] = &[
 ];
 
 /// An inline formula; over the schema's 4000 units it stays as code text (`math.long`).
-pub fn inline(cx: &mut Cx<'_>, src: &str, fl: &Fl) -> Item {
+pub(super) fn inline(cx: &mut Cx<'_>, src: &str, fl: &Fl) -> Item {
     if src.encode_utf16().count() > 4000 {
         cx.lossy(
             "math.long",
@@ -26,7 +26,7 @@ pub fn inline(cx: &mut Cx<'_>, src: &str, fl: &Fl) -> Item {
 }
 
 /// A display formula. A numbered one (`Numbers::equation_at`) shows `\tag{n}` and is what `mathblock-ref` links to.
-pub fn block(cx: &mut Cx<'_>, el: usize, src: &str, anchor: Option<String>) -> Vec<Item> {
+pub(super) fn block(cx: &mut Cx<'_>, el: usize, src: &str, anchor: Option<String>) -> Vec<Item> {
     let n = cx.numbers.equation_at.get(&el).copied();
     let src = match n {
         Some(n) => tagged(src, n),
@@ -46,7 +46,7 @@ pub fn block(cx: &mut Cx<'_>, el: usize, src: &str, anchor: Option<String>) -> V
 }
 
 /// A text block (`mathBlock`, `diagram`) holding `src` as its only text.
-pub fn block_node(kind: &str, attrs: &[(&str, serde_json::Value)], src: &str) -> Node {
+pub(super) fn block_node(kind: &str, attrs: &[(&str, serde_json::Value)], src: &str) -> Node {
     let src = src.trim_end_matches(['\n', '\r']);
     let content = if src.is_empty() {
         Vec::new()
@@ -56,7 +56,7 @@ pub fn block_node(kind: &str, attrs: &[(&str, serde_json::Value)], src: &str) ->
     node(kind, attrs, content)
 }
 
-/// `src` with the equation number shown the KaTeX way, unless it already numbers itself.
+/// `src` with the equation number shown the `KaTeX` way, unless it already numbers itself.
 fn tagged(src: &str, n: u32) -> String {
     let src = src.trim_end();
     let numbered = src.contains("\\tag")
@@ -71,7 +71,7 @@ fn tagged(src: &str, n: u32) -> String {
 }
 
 /// A link to a same-page anchor shown as `shown` (resolved like an `ac:link ac:anchor`).
-pub fn anchor_link(cx: &mut Cx<'_>, fl: &Fl, anchor: &str, shown: &str) -> Item {
+pub(super) fn anchor_link(cx: &mut Cx<'_>, fl: &Fl, anchor: &str, shown: &str) -> Item {
     let ph = cx.add_ref(
         same_page(cx, anchor),
         "link",
@@ -82,7 +82,7 @@ pub fn anchor_link(cx: &mut Cx<'_>, fl: &Fl, anchor: &str, shown: &str) -> Item 
 }
 
 /// `mathblock-ref`: `(n)` linking to the numbered equation; an anchor no block carries shows `(??)` as LaTeX does.
-pub fn block_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn block_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let anchor = param(cx, el, "anchor")
         .unwrap_or_default()
         .trim()
@@ -100,7 +100,7 @@ pub fn block_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 /// `mathblock-table`: the page's numbered equations, one row each (number linking to it, formula); nothing when
 /// the page numbers none (Confluence shows nothing either).
-pub fn table(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn table(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
     let list = cx.numbers.equation_list.clone();
     let inner = Fl::default();
     let mut rows = Vec::new();
@@ -133,7 +133,7 @@ fn cell(it: Item) -> Node {
 }
 
 /// `unit` (LaTeX Math): an upright inline formula of the unit as written (`°C`, `W/m^2`).
-pub fn unit(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn unit(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let body = param(cx, el, "body").unwrap_or_default();
     if body.trim().is_empty() {
         return Vec::new();
@@ -159,8 +159,8 @@ fn unit_latex(body: &str) -> String {
     out
 }
 
-/// A Forge unit's LaTeX as KaTeX reads it: a bare `$` (a currency unit) escaped.
-pub fn forge_unit(src: &str) -> String {
+/// A Forge unit's LaTeX as `KaTeX` reads it: a bare `$` (a currency unit) escaped.
+pub(super) fn forge_unit(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut prev = ' ';
     for c in src.chars() {

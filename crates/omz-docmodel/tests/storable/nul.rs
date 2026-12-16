@@ -247,7 +247,9 @@ fn ops_never_store_nul() {
     let read = read_full(&txn, &frag);
     doc_storable(&read.doc).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        read.doc.find_block("cnul000001").map(|c| c.plain_text()),
+        read.doc
+            .find_block("cnul000001")
+            .map(omz_docmodel::Node::plain_text),
         Some("yz".to_string())
     );
 }

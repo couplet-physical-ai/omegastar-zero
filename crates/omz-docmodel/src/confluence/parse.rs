@@ -18,13 +18,13 @@ const VOID: &[&str] = &[
     "br", "hr", "img", "col", "input", "wbr", "meta", "link", "area", "base", "embed", "source",
 ];
 
-pub struct Parsed {
+pub(super) struct Parsed {
     pub dom: Dom,
     pub overflow: bool,
 }
 
 /// The input cut to `MAX_INPUT` bytes at a character boundary, and whether it was cut.
-pub fn cap_input(s: &str) -> (&str, bool) {
+pub(super) fn cap_input(s: &str) -> (&str, bool) {
     if s.len() <= MAX_INPUT {
         return (s, false);
     }
@@ -35,7 +35,7 @@ pub fn cap_input(s: &str) -> (&str, bool) {
     (&s[..end], true)
 }
 
-pub fn parse(input: &str) -> Parsed {
+pub(super) fn parse(input: &str) -> Parsed {
     let tok = Tokenizer::new(
         Sink(RefCell::new(Builder::default())),
         TokenizerOpts::default(),

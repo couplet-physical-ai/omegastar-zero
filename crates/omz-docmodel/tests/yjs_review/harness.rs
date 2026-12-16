@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Doc as YDoc, OffsetKind, Options, ReadTxn, Transact, Xml, XmlFragmentRef};
 
-pub const EDITS: [&str; 6] = [
+pub(crate) const EDITS: [&str; 6] = [
     "ops",
     "json",
     "markdown_onto",
@@ -21,12 +21,12 @@ pub const EDITS: [&str; 6] = [
     "html_fresh",
 ];
 
-pub struct Case {
+pub(crate) struct Case {
     pub y: YDoc,
     pub frag: XmlFragmentRef,
 }
 
-pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
+pub(crate) fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
     let offset_kind = if utf16 {
         OffsetKind::Utf16
     } else {
@@ -41,7 +41,7 @@ pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
 }
 
 /// A generated document for `seed`, written to a fresh Yjs doc and read back exactly.
-pub fn start(seed: u64) -> Result<(YDoc, XmlFragmentRef, Doc), String> {
+pub(crate) fn start(seed: u64) -> Result<(YDoc, XmlFragmentRef, Doc), String> {
     let mut g = Gen::new(seed, 'b');
     let d0 = validate(g.doc())
         .map_err(|e| format!("seed {seed}: generator made an invalid doc: {e}"))?;
@@ -58,7 +58,7 @@ pub fn start(seed: u64) -> Result<(YDoc, XmlFragmentRef, Doc), String> {
 }
 
 /// Runs case (`seed`, `edit`) and checks it; `Ok(None)` when the ops were refused (checked to write nothing).
-pub fn run(seed: u64, edit: usize) -> Result<Option<Case>, String> {
+pub(crate) fn run(seed: u64, edit: usize) -> Result<Option<Case>, String> {
     let (y, frag, d0) = start(seed)?;
     let before = items(&y, &frag);
     let mut rng = Rng::new(seed ^ 0x5eed);
@@ -174,7 +174,7 @@ fn touch(src: &str, rng: &mut Rng) -> String {
 }
 
 /// blockId → (node type, parent element's Yjs item, Yjs item) for every element storing one.
-pub fn items(y: &YDoc, frag: &XmlFragmentRef) -> HashMap<String, (String, String, String)> {
+pub(crate) fn items(y: &YDoc, frag: &XmlFragmentRef) -> HashMap<String, (String, String, String)> {
     let txn = y.transact();
     let mut out = HashMap::new();
     walk(&txn, frag, "doc", &mut out);
@@ -219,12 +219,12 @@ fn kept_items(
 }
 
 /// The document as JSON with ids not in `known` (drawn at random for new blocks) renamed in document order.
-pub fn canon(d: &Doc, known: &HashSet<String>) -> Value {
+pub(crate) fn canon(d: &Doc, known: &HashSet<String>) -> Value {
     canon_json(d.to_json(), known)
 }
 
 /// `canon` of a node tree as JSON.
-pub fn canon_json(mut v: Value, known: &HashSet<String>) -> Value {
+pub(crate) fn canon_json(mut v: Value, known: &HashSet<String>) -> Value {
     fn walk(v: &mut Value, known: &HashSet<String>, n: &mut usize) {
         if let Some(id) = v.pointer_mut("/attrs/blockId")
             && id.as_str().is_some_and(|s| !known.contains(s))
@@ -241,11 +241,9 @@ pub fn canon_json(mut v: Value, known: &HashSet<String>) -> Value {
 }
 
 /// The first differing top-level block of two documents, for failure messages.
-pub fn diff(want: &Doc, got: &Doc) -> String {
-    let show = |n: Option<&Node>| {
-        n.map(|n| serde_json::to_string(n).unwrap_or_default())
-            .unwrap_or_default()
-    };
+pub(crate) fn diff(want: &Doc, got: &Doc) -> String {
+    let show =
+        |n: Option<&Node>| n.map_or_default(|n| serde_json::to_string(n).unwrap_or_default());
     let k = (0..want.blocks().len().max(got.blocks().len()))
         .find(|&i| want.blocks().get(i) != got.blocks().get(i))
         .unwrap_or(0);
@@ -257,7 +255,7 @@ pub fn diff(want: &Doc, got: &Doc) -> String {
 }
 
 /// The element's Yjs item id, as text.
-pub fn item_of(e: &yrs::XmlElementRef) -> String {
+pub(crate) fn item_of(e: &yrs::XmlElementRef) -> String {
     let b: &yrs::branch::Branch = e.as_ref();
     format!("{:?}", b.id())
 }

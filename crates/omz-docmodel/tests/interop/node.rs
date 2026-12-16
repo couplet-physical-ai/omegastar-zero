@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-pub fn interop_dir() -> PathBuf {
+pub(crate) fn interop_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/interop")
 }
 
@@ -11,8 +11,8 @@ fn required() -> bool {
     std::env::var("DOCMODEL_INTEROP_REQUIRED").is_ok_and(|v| v == "1")
 }
 
-/// The scratch copy with node_modules installed, or `None` (asserting it is not required).
-pub fn workdir() -> Option<PathBuf> {
+/// The scratch copy with `node_modules` installed, or `None` (asserting it is not required).
+pub(crate) fn workdir() -> Option<PathBuf> {
     let work = setup();
     assert!(
         work.is_some() || !required(),
@@ -52,7 +52,7 @@ fn setup() -> Option<PathBuf> {
 }
 
 /// `node interop.mjs <mode> <dir>` with the editor's schema, bounded to `secs` seconds.
-pub fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
+pub(crate) fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
     std::process::Command::new("timeout")
         .args([secs.to_string(), "node".into()])
         .arg(work.join("interop.mjs"))
@@ -67,7 +67,7 @@ pub fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
 }
 
 /// A fresh directory under the target's tmp dir for one batch of `.rust.json` cases.
-pub fn batch_dir(name: &str) -> PathBuf {
+pub(crate) fn batch_dir(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("docmodel-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -77,12 +77,12 @@ const SHORTCODES: &[(&str, &str)] = &[
 ];
 
 /// The emoji for a known shortcode name (`rocket` → `🚀`).
-pub fn char_for(name: &str) -> Option<&'static str> {
+pub(super) fn char_for(name: &str) -> Option<&'static str> {
     SHORTCODES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
 /// The known shortcode `name` when `s` (the text after a `:`) starts with `name:`.
-pub fn shortcode_at(s: &str) -> Option<(&str, &'static str)> {
+pub(super) fn shortcode_at(s: &str) -> Option<(&str, &'static str)> {
     let (end, _) = s.char_indices().take(40).find(|(_, c)| *c == ':')?;
     let name = &s[..end];
     char_for(name).map(|c| (name, c))

@@ -4,7 +4,7 @@ use crate::model::Mark;
 use serde_json::Value;
 
 /// Inline HTML the dialect understands.
-pub enum Tag {
+pub(super) enum Tag {
     Open(Mark),
     Close(&'static str),
     Br,
@@ -26,7 +26,7 @@ const TAGS: &[(&str, &str)] = &[
 ];
 
 /// Parses a whitelisted tag: `<u>`, `</u>`, `<mark data-color="blue">`, `<br/>`, ...
-pub fn tag(s: &str) -> Option<Tag> {
+pub(super) fn tag(s: &str) -> Option<Tag> {
     let inner = s.trim().strip_prefix('<')?.strip_suffix('>')?;
     if let Some(name) = inner.strip_prefix('/') {
         return tag_mark(name.trim()).map(Tag::Close);
@@ -54,7 +54,7 @@ fn colored(kind: &'static str, color: Option<String>) -> Option<Mark> {
 }
 
 /// `c` is in the mark's colour enum.
-pub fn color_ok(mark: &str, c: &str) -> bool {
+pub(super) fn color_ok(mark: &str, c: &str) -> bool {
     let spec = crate::schema::schema()
         .mark(mark)
         .and_then(|(_, m)| m.attr("color"));

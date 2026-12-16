@@ -93,6 +93,6 @@ mod tests {
         assert_eq!(heaviest_increasing(&mut q), vec![(0, 3)]);
         let mut same_k = [(0, 0, 1), (0, 1, 1)];
         assert_eq!(heaviest_increasing(&mut same_k).len(), 1);
-        assert!(heaviest_increasing(&mut []).is_empty());
+        assert_eq!(heaviest_increasing(&mut []), [] as [(usize, usize); 0]);
     }
 }

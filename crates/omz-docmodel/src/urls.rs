@@ -12,12 +12,12 @@ pub struct ReadNotes {
 
 /// A URL as every format reader (markdown, HTML, Confluence) checks it: without surrounding ASCII whitespace and
 /// U+00A0 (the paste trim); the rest is stored as written, never percent-encoded, and the URL rule alone decides.
-pub fn as_written(raw: &str) -> &str {
+pub(crate) fn as_written(raw: &str) -> &str {
     raw.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{a0}')
 }
 
 /// [`as_written`] (pasted HTML and Confluence callers; one trim for every reader).
-pub fn as_written_pasted(raw: &str) -> &str {
+pub(crate) fn as_written_pasted(raw: &str) -> &str {
     as_written(raw)
 }
 
@@ -26,7 +26,7 @@ const PLACEHOLDER_MAX: usize = 200;
 
 /// What a refused URL may show of itself: `scheme://host` for a web URL, else `scheme:`; never its userinfo,
 /// port, path, query, fragment or payload (`data:`, `blob:`, `javascript:`).
-pub fn target(url: &str) -> String {
+pub(crate) fn target(url: &str) -> String {
     let Some(sc) = scheme(url) else {
         return String::from("(no scheme)");
     };
@@ -55,7 +55,7 @@ fn safe_host(url: &str, sc: &str) -> Option<String> {
 }
 
 /// The text a refused image leaves without alt text: `Image from host.example (link removed)`.
-pub fn removed_image(url: &str) -> String {
+pub(crate) fn removed_image(url: &str) -> String {
     let host = scheme(url).and_then(|sc| safe_host(url, &sc));
     cap(host.map_or_else(
         || "Image (link removed)".into(),
@@ -64,7 +64,7 @@ pub fn removed_image(url: &str) -> String {
 }
 
 /// The text a refused card or embed leaves without a title: `Link to host.example (removed)`.
-pub fn removed_link(url: &str) -> String {
+pub(crate) fn removed_link(url: &str) -> String {
     let host = scheme(url).and_then(|sc| safe_host(url, &sc));
     cap(host.map_or_else(
         || "Link (removed)".into(),
@@ -73,7 +73,7 @@ pub fn removed_link(url: &str) -> String {
 }
 
 /// `s` cut to [`PLACEHOLDER_MAX`] characters.
-pub fn cap(s: String) -> String {
+pub(crate) fn cap(s: String) -> String {
     if s.chars().count() <= PLACEHOLDER_MAX {
         s
     } else {
@@ -82,7 +82,7 @@ pub fn cap(s: String) -> String {
 }
 
 /// A visible title that may stand for a refused URL: not empty, and not the URL (or any URL) itself.
-pub fn safe_title(title: &str, url: &str) -> Option<String> {
+pub(crate) fn safe_title(title: &str, url: &str) -> Option<String> {
     let t = title.trim();
     let url_like = t.contains(url) || scheme(t).is_some() || t.contains("://");
     (!t.is_empty() && !url_like).then(|| cap(t.to_string()))
@@ -104,7 +104,7 @@ const EMBED_HOSTS: &[(&str, &str, &str)] = &[
 ];
 
 /// The lowercased scheme when the URL starts with `[a-z][a-z0-9+.-]*:` (JS `/^([a-z][a-z0-9+.-]*):/i`).
-pub fn scheme(url: &str) -> Option<String> {
+pub(crate) fn scheme(url: &str) -> Option<String> {
     let end = url.find(':')?;
     let s = &url[..end];
     let valid = s.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -114,7 +114,7 @@ pub fn scheme(url: &str) -> Option<String> {
 }
 
 /// The lowercased host of an absolute `scheme://host/...` URL (no userinfo allowed).
-pub fn host(url: &str) -> Option<String> {
+pub(crate) fn host(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() || authority.contains('@') {
@@ -128,7 +128,7 @@ pub fn host(url: &str) -> Option<String> {
 }
 
 /// The host without `www.` as views show it (the editor's `hostOf`); the URL itself when it has no host.
-pub fn site(url: &str) -> String {
+pub(crate) fn site(url: &str) -> String {
     match host(url) {
         Some(h) => h
             .strip_prefix("www.")
@@ -147,7 +147,7 @@ fn path(url: &str) -> &str {
 }
 
 /// The embed provider for an https URL on an allow-listed host, or `None`.
-pub fn embed_provider(url: &str) -> Option<&'static str> {
+pub(crate) fn embed_provider(url: &str) -> Option<&'static str> {
     if scheme(url).as_deref() != Some("https") {
         return None;
     }

@@ -52,9 +52,9 @@ fn edit_figures(el: &mut El, f: &mut dyn FnMut(&mut El)) {
             continue;
         };
         if e.has_class("os-image") {
-            f(e)
+            f(e);
         } else {
-            edit_figures(e, f)
+            edit_figures(e, f);
         }
     }
 }
@@ -88,7 +88,7 @@ fn figure(doc: &Doc, opts: &HtmlOpts) -> String {
     let mut figs = Vec::new();
     let root = canonicalize(parse(&to_html(doc, opts)));
     find_all(&root, &class("os-image"), &mut figs);
-    figs.first().map(|f| html_of(f)).unwrap_or_default()
+    figs.first().map_or_default(|f| html_of(f))
 }
 
 #[test]

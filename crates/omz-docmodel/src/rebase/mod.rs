@@ -93,7 +93,7 @@ pub fn rebase_onto(base: &Doc, mine: &Doc, current: &Doc) -> Result<Doc, RebaseC
 }
 
 /// `rebase_onto` with the reads' damage: an agent change to a block that holds unread content in current but did
-/// not in the base is BothChanged. The server calls this one (base = `read_full` at `base_rev`).
+/// not in the base is `BothChanged`. The server calls this one (base = `read_full` at `base_rev`).
 pub fn rebase_read(base: &PageRead, mine: &Doc, current: &PageRead) -> Result<Doc, RebaseConflict> {
     let fresh = unread::new_holders(&base.damage, &current.damage);
     rebase(&base.doc, mine, &current.doc, &fresh)

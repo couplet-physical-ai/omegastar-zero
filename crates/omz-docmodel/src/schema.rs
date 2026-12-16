@@ -11,7 +11,7 @@ pub const SCHEMA_JSON: &str = include_str!("../../../contract/docs/schema/schema
 static SCHEMA: LazyLock<Result<Schema, String>> = LazyLock::new(|| Schema::parse(SCHEMA_JSON));
 
 /// The schema every function in this crate validates against.
-pub fn schema() -> &'static Schema {
+pub(crate) fn schema() -> &'static Schema {
     match &*SCHEMA {
         Ok(s) => s,
         Err(_) => &FALLBACK,

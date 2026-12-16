@@ -3,12 +3,12 @@
 use super::rewrite::container_prefix;
 
 /// Widest pipe table (as the HTML reader); the writer uses a `::table` directive beyond it.
-pub const MAX_COLS: usize = 1000;
+pub(crate) const MAX_COLS: usize = 1000;
 /// Cells (padded ones included) all pipe tables of a page may have: a valid page holds fewer (2+ nodes a cell).
 const CELL_BUDGET: usize = crate::validate::MAX_NODES / 2;
 
 /// `text` with too-wide or too-long pipe tables defused; `None` when nothing had to change.
-pub fn tables(text: &str) -> Option<String> {
+pub(super) fn tables(text: &str) -> Option<String> {
     let mut g = Guard {
         left: CELL_BUDGET,
         open: None,

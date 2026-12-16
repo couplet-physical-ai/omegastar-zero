@@ -35,10 +35,9 @@ impl Writer<'_> {
         } else {
             Vec::new()
         };
-        let comment = atoms::comment(&ids, &first.map(atoms::hidden_pairs).unwrap_or_default());
+        let comment = atoms::comment(&ids, &first.map_or_default(atoms::hidden_pairs));
         let lines = first
-            .map(|p| inline::lines(&p.content, Ctx::Para, self.page_title, self.fenced))
-            .unwrap_or_default();
+            .map_or_default(|p| inline::lines(&p.content, Ctx::Para, self.page_title, self.fenced));
         let raw = !task && first.is_some_and(|p| inert::raw_unsafe(&p.content, self.page_title));
         let (comment, mut lines) = if raw {
             split(comment, lines)
@@ -113,7 +112,7 @@ fn guard(comment: Option<String>, lines: &[String]) -> Option<String> {
     comment.or_else(|| needs_guard(lines).then(|| atoms::NOOP.to_string()))
 }
 
-/// After `- <!-- … -->` CommonMark reads the rest of the line as raw HTML: text that could hold a tag starts on the
+/// After `- <!-- … -->` `CommonMark` reads the rest of the line as raw HTML: text that could hold a tag starts on the
 /// next line instead (the reader drops that line break), behind the guard when it must not open a line.
 fn split(comment: Option<String>, mut lines: Vec<String>) -> (Option<String>, Vec<String>) {
     if needs_guard(&lines)

@@ -2,11 +2,11 @@
 use super::emoji;
 
 /// `key=value` pairs in source order (values unescaped).
-pub type Attrs = Vec<(String, String)>;
+pub(super) type Attrs = Vec<(String, String)>;
 
 /// A parsed directive: the schema node it builds, its `[label]` and its `{attrs}`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Dir {
+pub(super) struct Dir {
     pub kind: &'static str,
     pub label: Option<String>,
     pub attrs: Attrs,
@@ -14,13 +14,13 @@ pub struct Dir {
 
 /// A block-id comment: `<!-- b:ID b:ID2 key=value -->`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Carrier {
+pub(super) struct Carrier {
     pub ids: Vec<String>,
     pub attrs: Attrs,
 }
 
 /// Container directive names → schema node.
-pub const CONTAINERS: &[(&str, &str)] = &[
+pub(super) const CONTAINERS: &[(&str, &str)] = &[
     ("panel", "panel"),
     ("expand", "expand"),
     ("columns", "columns"),
@@ -32,7 +32,7 @@ pub const CONTAINERS: &[(&str, &str)] = &[
 ];
 
 /// Leaf directive names → schema node (`::tr` starts a table row).
-pub const LEAVES: &[(&str, &str)] = &[
+pub(super) const LEAVES: &[(&str, &str)] = &[
     ("toc", "toc"),
     ("children", "childPages"),
     ("include", "include"),
@@ -44,7 +44,7 @@ pub const LEAVES: &[(&str, &str)] = &[
 ];
 
 /// Inline directive names → schema node.
-pub const INLINES: &[(&str, &str)] = &[
+pub(super) const INLINES: &[(&str, &str)] = &[
     ("mention", "mention"),
     ("page", "pageLink"),
     ("date", "date"),
@@ -55,7 +55,7 @@ pub const INLINES: &[(&str, &str)] = &[
 ];
 
 /// Attribute keys a block-id comment may carry.
-pub const CARRIER_KEYS: &[&str] = &[
+pub(super) const CARRIER_KEYS: &[&str] = &[
     "align",
     "indent",
     "title",
@@ -67,19 +67,19 @@ pub const CARRIER_KEYS: &[&str] = &[
 ];
 
 /// The most characters a label, a quoted value or an attribute list may span (keeps scanning linear).
-pub const MAX_SPAN: usize = 4096;
+pub(super) const MAX_SPAN: usize = 4096;
 
 fn lookup(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
     table.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
 }
 
 /// The directive name for schema node `kind` in `table` (the reverse of `lookup`).
-pub fn name_of(table: &[(&'static str, &str)], kind: &str) -> Option<&'static str> {
+pub(super) fn name_of(table: &[(&'static str, &str)], kind: &str) -> Option<&'static str> {
     table.iter().find(|(_, k)| *k == kind).map(|(n, _)| *n)
 }
 
 /// A container fence line: `Some(Some(dir))` opens, `Some(None)` closes (`:::`), `None` is not a fence.
-pub fn fence(line: &str) -> Option<Option<Dir>> {
+pub(super) fn fence(line: &str) -> Option<Option<Dir>> {
     let colons = line.bytes().take_while(|&b| b == b':').count();
     if colons < 3 {
         return None;
@@ -93,7 +93,7 @@ pub fn fence(line: &str) -> Option<Option<Dir>> {
 }
 
 /// A leaf directive line: `::name[label]{attrs}` alone on its line.
-pub fn leaf(line: &str) -> Option<Dir> {
+pub(super) fn leaf(line: &str) -> Option<Dir> {
     let rest = line.strip_prefix("::")?;
     if rest.starts_with(':') {
         return None;
@@ -103,7 +103,7 @@ pub fn leaf(line: &str) -> Option<Dir> {
 }
 
 /// An inline directive (or, when `shortcodes`, a known `:shortcode:`) at the start of `s`; returns its length.
-pub fn inline(s: &str, shortcodes: bool) -> Option<(Dir, usize)> {
+pub(super) fn inline(s: &str, shortcodes: bool) -> Option<(Dir, usize)> {
     let rest = s.strip_prefix(':')?;
     if let Some(found) = shortcode(rest).filter(|_| shortcodes) {
         return Some(found);
@@ -152,7 +152,7 @@ fn named(s: &str, table: &[(&str, &'static str)], labelled: bool) -> Option<(Dir
 }
 
 /// `[label]` with balanced brackets and backslash escapes; returns the unescaped label and the bytes used.
-pub fn label(s: &str) -> Option<(String, usize)> {
+pub(super) fn label(s: &str) -> Option<(String, usize)> {
     let mut out = String::new();
     let mut depth = 0usize;
     let mut chars = s.char_indices().skip(1).take(MAX_SPAN);
@@ -176,7 +176,7 @@ pub fn label(s: &str) -> Option<(String, usize)> {
 }
 
 /// A block-id comment at the start of `s`; returns it and its length. Other comments are not carriers.
-pub fn carrier(s: &str) -> Option<(Carrier, usize)> {
+pub(super) fn carrier(s: &str) -> Option<(Carrier, usize)> {
     let body = s.strip_prefix("<!--")?;
     let mut lx = Lexer { s: body, pos: 0 };
     let mut c = Carrier::default();
@@ -299,7 +299,7 @@ fn push_escaped(out: &mut String, c: char, special: &str) {
 
 /// `key=value` for output: bare when safe, else double-quoted; `` ` `` and `$` are escaped so they never pair
 /// with markdown outside the directive.
-pub fn attr(key: &str, value: &str) -> String {
+pub(super) fn attr(key: &str, value: &str) -> String {
     let bare = !value.is_empty()
         && value
             .chars()
@@ -316,7 +316,7 @@ pub fn attr(key: &str, value: &str) -> String {
 }
 
 /// `[label]` for output with `\`, `[` and `]` escaped.
-pub fn label_out(label: &str) -> String {
+pub(super) fn label_out(label: &str) -> String {
     let mut out = String::with_capacity(label.len() + 2);
     out.push('[');
     label

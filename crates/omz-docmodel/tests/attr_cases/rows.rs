@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
 #[derive(Debug, Deserialize)]
-pub struct Row {
+pub(crate) struct Row {
     #[serde(default)]
     pub node: Option<String>,
     #[serde(default)]
@@ -30,7 +30,7 @@ impl Row {
         self.node.as_deref().or(self.mark.as_deref()).unwrap_or("")
     }
 
-    pub fn spec(&self) -> Option<&'static AttrSpec> {
+    pub(crate) fn spec(&self) -> Option<&'static AttrSpec> {
         let s = doc_schema();
         match &self.node {
             Some(n) => s.node(n).and_then(|(_, spec)| spec.attr(&self.attr)),
@@ -60,7 +60,7 @@ impl Row {
 }
 
 /// Number-aware equality (JS writes `2.0` as `2`).
-pub fn same(a: &Value, b: &Value) -> bool {
+pub(crate) fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
         (Value::Array(x), Value::Array(y)) => {
@@ -71,7 +71,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// Runs the row; `Err` says how repair or validate disagreed with it.
-pub fn check(row: &Row) -> Result<(), String> {
+pub(crate) fn check(row: &Row) -> Result<(), String> {
     let Some(spec) = row.spec() else {
         return Ok(());
     };
@@ -146,7 +146,7 @@ fn incomplete(row: &Row) -> bool {
 }
 
 /// The row's rule is one of the four, and a `lowercase` row's clean value is its value lowercased.
-pub fn rule_ok(row: &Row) -> bool {
+pub(crate) fn rule_ok(row: &Row) -> bool {
     match row.rule.as_deref() {
         Some("lowercase") => row
             .value
@@ -173,7 +173,7 @@ fn validated_ok(row: &Row, got: Result<Option<Value>, String>) -> Result<(), Str
 }
 
 /// True when the row's attr is not in this crate's schema (a newer editor's attr).
-pub fn unknown(row: &Row) -> bool {
+pub(crate) fn unknown(row: &Row) -> bool {
     row.spec().is_none()
 }
 
@@ -214,8 +214,7 @@ fn context(row: &Row) -> (Value, Vec<usize>) {
 fn tied(kind: &str, set: &Map<String, Value>) -> Vec<String> {
     let specs = doc_schema()
         .node(kind)
-        .map(|(_, n)| n.attrs.as_slice())
-        .unwrap_or_default();
+        .map_or_default(|(_, n)| n.attrs.as_slice());
     let pairs = specs.iter().filter_map(|a| {
         a.length_equals
             .as_ref()
@@ -243,7 +242,7 @@ fn attr_at(doc: &Doc, row: &Row, path: &[usize], id: Option<&str>) -> Option<Val
     }
 }
 
-pub fn fixture() -> &'static Value {
+pub(crate) fn fixture() -> &'static Value {
     static DOC: OnceLock<Value> = OnceLock::new();
     DOC.get_or_init(|| {
         let raw = include_str!("../../../../contract/docs/schema/fixtures/every-node.json");
@@ -252,7 +251,7 @@ pub fn fixture() -> &'static Value {
 }
 
 /// The path (content indices) of the first node of type `kind`, depth first.
-pub fn find(v: &Value, kind: &str) -> Option<Vec<usize>> {
+pub(crate) fn find(v: &Value, kind: &str) -> Option<Vec<usize>> {
     if v["type"] == kind {
         return Some(Vec::new());
     }
@@ -272,7 +271,7 @@ fn json_at<'a>(v: &'a mut Value, path: &[usize]) -> Option<&'a mut Value> {
 
 /// This crate's own rows: the number rule (clamp a finite number of the right kind, else default), enum and
 /// pattern misses, the reviewer's probe values and lookup-key names.
-pub const LOCAL: &str = r#"[
+pub(crate) const LOCAL: &str = r#"[
  {"node":"heading","attr":"level","value":9,"clean":6,"rule":"clamp"},
  {"node":"heading","attr":"level","value":0,"clean":1,"rule":"clamp"},
  {"node":"heading","attr":"level","value":-3,"clean":1,"rule":"clamp"},
@@ -339,7 +338,7 @@ pub const LOCAL: &str = r#"[
 ]"#;
 
 /// `maxItems` and `lengthEquals` at their edges: `colwidth` at 1000 and 1001 items, each item clamped or one bad.
-pub fn item_rows() -> Vec<Row> {
+pub(crate) fn item_rows() -> Vec<Row> {
     let row = |node: &str, value: Vec<Value>, span: u64, clean: Value, rule: &str| Row {
         node: Some(node.into()),
         mark: None,
@@ -387,7 +386,7 @@ pub fn item_rows() -> Vec<Row> {
 
 /// Lookup-key names as values (docs-editor's rows): plain data where the attr's rule takes them (the entity kind
 /// pattern takes only `constructor`), else the default.
-pub fn lookup_rows() -> Vec<Row> {
+pub(crate) fn lookup_rows() -> Vec<Row> {
     let attrs: [(&str, &str, Option<Value>); 9] = [
         ("codeBlock", "language", None),
         ("panel", "emoji", None),

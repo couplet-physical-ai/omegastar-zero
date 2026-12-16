@@ -106,13 +106,13 @@ fn storable(s: &str) -> String {
 }
 
 /// `<tag>@<path joined by '.'>`: the handle of an element without a block id.
-pub fn path_handle(tag: &str, path: &[usize]) -> String {
+pub(super) fn path_handle(tag: &str, path: &[usize]) -> String {
     let dotted: Vec<String> = path.iter().map(usize::to_string).collect();
     format!("{tag}@{}", dotted.join("."))
 }
 
 /// Why a known element cannot be read as itself, if it cannot: `validate` would refuse it.
-pub fn unreadable_reason(kind: &str, attrs: &Map<String, Value>) -> Option<String> {
+pub(super) fn unreadable_reason(kind: &str, attrs: &Map<String, Value>) -> Option<String> {
     let (_, spec) = schema().node(kind)?;
     let cleaned = clean_attrs(&spec.attrs, attrs.clone());
     if kind == "embed" {
@@ -126,7 +126,7 @@ pub fn unreadable_reason(kind: &str, attrs: &Map<String, Value>) -> Option<Strin
 }
 
 /// A block element (not an inline atom) that cannot be read as itself: `write_y` leaves it in place.
-pub fn is_unreadable_block(n: &Node) -> bool {
+pub(super) fn is_unreadable_block(n: &Node) -> bool {
     let inline = schema().node(&n.kind).is_some_and(|(_, s)| s.inline);
     !inline && unreadable_reason(&n.kind, &n.attrs).is_some()
 }

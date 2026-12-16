@@ -21,7 +21,7 @@ const ADF: &[(&str, AdfHandler)] = &[
     ("expand", expand),
 ];
 
-pub fn extension(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn extension(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let adf = d.child(el, "ac:adf-node");
     let kind = adf
@@ -53,8 +53,7 @@ pub fn extension(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
         &detail,
     );
     d.child(el, "ac:adf-fallback")
-        .map(|f| cx.items(f, fl))
-        .unwrap_or_default()
+        .map_or_default(|f| cx.items(f, fl))
 }
 
 /// Forge macros (key `<app>/<env>/static/<key>`) saved with their source in `guest-params`: LaTeX Math, Easy Math,
@@ -119,7 +118,7 @@ fn mermaid(cx: &mut Cx<'_>, node: usize) -> Option<Vec<Item>> {
 }
 
 /// The macro key of an extension: the last segment of a Forge key (`…/static/mathblock`), else the whole key.
-pub fn forge_key(cx: &Cx<'_>, node: usize) -> Option<String> {
+pub(super) fn forge_key(cx: &Cx<'_>, node: usize) -> Option<String> {
     let k = attr(cx, node, "extension-key")?;
     Some(
         k.rsplit('/')
@@ -131,7 +130,7 @@ pub fn forge_key(cx: &Cx<'_>, node: usize) -> Option<String> {
 }
 
 /// `guest-params` → `key` inside the extension's `parameters`: the value the macro was saved with.
-pub fn guest_param(cx: &Cx<'_>, node: usize, key: &str) -> Option<String> {
+pub(super) fn guest_param(cx: &Cx<'_>, node: usize, key: &str) -> Option<String> {
     let d = cx.dom;
     let is_attr =
         |a: usize| d.name(a) == "ac:adf-attribute" && d.attr(a, "key") == Some("parameters");
@@ -192,9 +191,7 @@ fn decisions(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
 
 fn decision(cx: &mut Cx<'_>, c: usize, fl: &Fl) -> Node {
     let undecided = attr(cx, c, "state").is_some_and(|s| s.eq_ignore_ascii_case("undecided"));
-    let items = content(cx, c)
-        .map(|b| cx.items(b, &fl.text()))
-        .unwrap_or_default();
+    let items = content(cx, c).map_or_default(|b| cx.items(b, &fl.text()));
     let state = if undecided { "undecided" } else { "decided" };
     let (content, targets) = inline_only(items);
     let mut item = node(
@@ -241,9 +238,7 @@ fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
             "panel colours and border were dropped (panels render neutrally)",
         );
     }
-    let blocks = content(cx, n)
-        .map(|b| cx.blocks_of(b, &fl.nest(1)))
-        .unwrap_or_default();
+    let blocks = content(cx, n).map_or_default(|b| cx.blocks_of(b, &fl.nest(1)));
     Some(vec![Item::Block(cx.container(
         "panel",
         &[("kind", json!(kind)), ("emoji", opt_str(emoji))],
@@ -253,9 +248,7 @@ fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
 
 fn expand(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let title = cut16(&attr(cx, n, "title").unwrap_or_default(), 500);
-    let blocks = content(cx, n)
-        .map(|b| cx.blocks_of(b, &fl.nest(1)))
-        .unwrap_or_default();
+    let blocks = content(cx, n).map_or_default(|b| cx.blocks_of(b, &fl.nest(1)));
     Some(vec![Item::Block(cx.container(
         "expand",
         &[("title", json!(title))],

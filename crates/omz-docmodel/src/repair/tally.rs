@@ -4,19 +4,19 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// A value put in its stored form (a person id lowercased): reported in `attr_fixes`, never counted as a reset.
-pub const LOWERED: &str = "lowered";
+pub(super) const LOWERED: &str = "lowered";
 
 /// The changes cleaning made to one node or mark: `(attr, "reset" | "clamped" | "lowered")` in order, and U+0000
 /// removed.
 #[derive(Debug, Default)]
-pub struct Found {
+pub(crate) struct Found {
     pub reset: Vec<(String, &'static str)>,
     pub nul: usize,
 }
 
 impl Found {
     /// Notes that `attr` was `how` (clamped or reset) and passes its new value on.
-    pub fn note(&mut self, attr: &str, how: &'static str, v: Value) -> Value {
+    pub(crate) fn note(&mut self, attr: &str, how: &'static str, v: Value) -> Value {
         self.reset.push((attr.to_string(), how));
         v
     }
@@ -24,7 +24,7 @@ impl Found {
 
 /// Everything one repair changed in place.
 #[derive(Debug, Default)]
-pub struct Fixes {
+pub(crate) struct Fixes {
     /// Attr values not kept as given: clamped into range or reset to the default.
     pub attrs_reset: usize,
     /// U+0000 characters removed from text and string attrs.
@@ -39,18 +39,18 @@ pub struct Fixes {
 
 impl Fixes {
     /// Enters a node; true when it is a block with an id (then `leave` pops it).
-    pub fn enter(&mut self, id: Option<&str>) -> bool {
+    pub(crate) fn enter(&mut self, id: Option<&str>) -> bool {
         id.map(|id| self.stack.push(id.to_string())).is_some()
     }
 
-    pub fn leave(&mut self, entered: bool) {
+    pub(crate) fn leave(&mut self, entered: bool) {
         if entered {
             self.stack.pop();
         }
     }
 
     /// Text with nowhere to go below `MAX_DEPTH` is a cut (`Damage.cut`), never a silent loss: names its block.
-    pub fn lost_text(&mut self) {
+    pub(crate) fn lost_text(&mut self) {
         let at = self
             .stack
             .last()
@@ -60,12 +60,12 @@ impl Fixes {
     }
 
     /// Counts U+0000 removed from content that is not kept as itself (an inline atom shown as its text).
-    pub fn nul(&mut self, removed: usize) {
+    pub(crate) fn nul(&mut self, removed: usize) {
         self.nul_removed += removed;
     }
 
     /// Counts a kept node's changes under its own id, else under the enclosing block's.
-    pub fn commit(&mut self, own: Option<&str>, found: Found) {
+    pub(crate) fn commit(&mut self, own: Option<&str>, found: Found) {
         self.nul_removed += found.nul;
         self.attrs_reset += found
             .reset
@@ -84,7 +84,7 @@ impl Fixes {
 }
 
 /// `s` without U+0000, adding how many were removed to `removed`.
-pub fn strip_nul(s: &str, removed: &mut usize) -> String {
+pub(crate) fn strip_nul(s: &str, removed: &mut usize) -> String {
     let before = s.len();
     let out = s.replace('\0', "");
     *removed += before - out.len();

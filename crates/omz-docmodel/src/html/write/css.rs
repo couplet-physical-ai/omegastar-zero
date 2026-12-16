@@ -1,4 +1,4 @@
-//! The standalone page (`pdf-html` export): a neutral print sheet for the DocStatic markup. Dark text on white,
+//! The standalone page (`pdf-html` export): a neutral print sheet for the `DocStatic` markup. Dark text on white,
 //! grey hairlines, state as a glyph plus a coloured word only (no tinted boxes, no coloured borders or rails).
 use super::escape;
 
@@ -116,7 +116,7 @@ const CSS: &str = concat!(
 );
 
 /// `<!doctype html>` … `<body>`, with a restrictive CSP (no scripts, frames or remote styles).
-pub fn head(out: &mut String, title: Option<&str>) {
+pub(super) fn head(out: &mut String, title: Option<&str>) {
     out.push_str("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
     out.push_str("<meta name=\"referrer\" content=\"no-referrer\">");

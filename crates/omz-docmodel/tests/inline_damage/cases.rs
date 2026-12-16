@@ -8,16 +8,16 @@ use omz_docmodel::{
 use serde_json::{Value, json};
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
-pub const PU: &str = "pu00000001";
-pub const PM: &str = "pm00000001";
-pub const PL: &str = "pl00000001";
+pub(crate) const PU: &str = "pu00000001";
+pub(crate) const PM: &str = "pm00000001";
+pub(crate) const PL: &str = "pl00000001";
 const UNKNOWN_LINE: &str = "Hello [futureInline]world and more";
 const LINK_LINE: &str = "Ping [entityLink] about the plan";
 const MARKER: &str = "<!-- os-unknown -->";
 
 /// heading, a paragraph with `futureInline` between runs, one with a kind- and id-less entityLink, a list item holding
 /// another `futureInline`, a plain paragraph.
-pub fn fixture() -> Value {
+pub(crate) fn fixture() -> Value {
     let unknown = json!({"type": "futureInline", "attrs": {"flavor": "newer", "weight": 3},
         "content": [{"type": "text", "text": "hidden inner"}]});
     let text = |t: &str| json!({"type": "text", "text": t});
@@ -33,13 +33,13 @@ pub fn fixture() -> Value {
     ]})
 }
 
-pub struct Pg {
+pub(crate) struct Pg {
     pub y: YDoc,
     pub f: XmlFragmentRef,
     pub before: Vec<Seen>,
 }
 
-pub fn fresh(utf16: bool) -> Pg {
+pub(crate) fn fresh(utf16: bool) -> Pg {
     let (y, f) = page(&fixture(), utf16);
     let before = unread(&y, &f);
     assert_eq!(before.len(), 3, "planted: {before:?}");
@@ -47,28 +47,28 @@ pub fn fresh(utf16: bool) -> Pg {
 }
 
 impl Pg {
-    pub fn read(&self) -> PageRead {
+    pub(crate) fn read(&self) -> PageRead {
         read_full(&self.y.transact(), &self.f)
     }
 
-    pub fn md(&self) -> String {
+    pub(crate) fn md(&self) -> String {
         to_markdown_with(&self.read().doc, &ids())
     }
 
-    pub fn rendered_md(&self) -> String {
+    pub(crate) fn rendered_md(&self) -> String {
         render_page(&self.y.transact(), &self.f).markdown(&ids())
     }
 
-    pub fn rendered_html(&self) -> String {
+    pub(crate) fn rendered_html(&self) -> String {
         render_page(&self.y.transact(), &self.f).html(&HtmlOpts::default())
     }
 
-    pub fn line(&self, id: &str) -> String {
+    pub(crate) fn line(&self, id: &str) -> String {
         line(&self.y, &self.f, id).unwrap_or_else(|| panic!("block {id} gone"))
     }
 
     /// Every planted element is still there: the same Yjs item, attrs and content, in the same block.
-    pub fn intact(&self) {
+    pub(crate) fn intact(&self) {
         assert_eq!(
             unread(&self.y, &self.f),
             self.before,
@@ -77,7 +77,7 @@ impl Pg {
     }
 }
 
-pub fn ids() -> MarkdownOpts<'static> {
+pub(crate) fn ids() -> MarkdownOpts<'static> {
     MarkdownOpts {
         block_ids: true,
         ..MarkdownOpts::default()

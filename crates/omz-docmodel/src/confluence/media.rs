@@ -74,7 +74,7 @@ fn file_att(cx: &mut Cx<'_>, kind: RefKind, mime: Option<&str>) -> Node {
 }
 
 /// `ac:image`: attachment → image ref; https URL → `src`; http → a link; else its alt text or a placeholder (+ lossy).
-pub fn ac_image(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn ac_image(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let alt = d
         .attr(el, "ac:alt")
@@ -113,7 +113,7 @@ pub fn ac_image(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `<img src>` from pasted HTML.
-pub fn img(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn img(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let alt = d.attr(el, "alt").unwrap_or("").trim().to_string();
     let extra = [("width", int_in(d.attr(el, "width"), 16.0, 4000.0))];
@@ -190,7 +190,7 @@ fn attachment_param(cx: &Cx<'_>, el: usize) -> Option<RefKind> {
 }
 
 /// `view-file` / `viewpdf` / `viewxls` / … → a `file` block.
-pub fn view_file(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn view_file(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(kind) = attachment_param(cx, el) else {
         let name = macro_name(cx, el);
         return unknown(cx, el, fl, &name);
@@ -198,7 +198,7 @@ pub fn view_file(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     vec![Item::Block(file_att(cx, kind, None))]
 }
 
-pub fn multimedia(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn multimedia(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let out = view_file(cx, el, fl);
     cx.lossy(
         "multimedia.player",
@@ -207,11 +207,11 @@ pub fn multimedia(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     out
 }
 
-pub fn widget(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn widget(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     embed_or_card(cx, el, fl, "url", "widget.card")
 }
 
-pub fn iframe(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn iframe(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     embed_or_card(cx, el, fl, "src", "iframe")
 }
 
@@ -259,7 +259,7 @@ fn refused_embed(cx: &mut Cx<'_>, url: &str) -> Vec<Item> {
 }
 
 /// A raw HTML `iframe` (pasted content).
-pub fn iframe_el(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn iframe_el(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let url = crate::urls::as_written_pasted(cx.dom.attr(el, "src").unwrap_or("")).to_string();
     match url_block(cx, &url, Value::Null, "iframe") {
         Some(out) => out,
@@ -269,7 +269,7 @@ pub fn iframe_el(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
 }
 
 /// `gallery` → its listed images in order; without a list it cannot be enumerated here.
-pub fn gallery(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn gallery(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     cx.lossy("gallery", "a gallery became a sequence of images");
     let include = param(cx, el, "include").unwrap_or_default();
     let files: Vec<&str> = include
@@ -295,7 +295,7 @@ pub fn gallery(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `drawio` → the PNG preview attachment as an image plus the source attachment as a file.
-pub fn drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let display =
         param(cx, el, "diagramDisplayName").map(|n| n.trim_end_matches(".drawio").to_string());
     let Some(name) = param(cx, el, "diagramName").or(display) else {
@@ -308,7 +308,7 @@ pub fn drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     preview_and_source(cx, el, &name, Some("application/vnd.jgraph.mxfile"))
 }
 
-pub fn gliffy(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn gliffy(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(name) = param(cx, el, "name").or_else(|| param(cx, el, "displayName")) else {
         return unknown(cx, el, fl, "gliffy");
     };
@@ -332,7 +332,7 @@ fn preview_and_source(cx: &mut Cx<'_>, el: usize, name: &str, mime: Option<&str>
 }
 
 /// `inc-drawio`: another page's diagram, shown by its preview image.
-pub fn inc_drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn inc_drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(name) = param(cx, el, "diagramName") else {
         return unknown(cx, el, fl, "inc-drawio");
     };
@@ -353,7 +353,7 @@ pub fn inc_drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `mermaid-cloud` keeps its source in an attachment this converter cannot read: its preview image instead.
-pub fn mermaid_cloud(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn mermaid_cloud(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(name) = param(cx, el, "filename") else {
         return unknown(cx, el, fl, "mermaid-cloud");
     };

@@ -8,13 +8,13 @@ use crate::model::{Mark, Node};
 use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum TextKind {
+pub(super) enum TextKind {
     Para,
     Heading(u8),
     Cell,
 }
 
-pub struct Inline<'p> {
+pub(super) struct Inline<'p> {
     pre: &'p Pre,
     budget: &'p Budget,
     pub kind: TextKind,
@@ -36,7 +36,7 @@ struct Image {
 }
 
 impl<'p> Inline<'p> {
-    pub fn new(pre: &'p Pre, budget: &'p Budget, kind: TextKind) -> Inline<'p> {
+    pub(super) fn new(pre: &'p Pre, budget: &'p Budget, kind: TextKind) -> Inline<'p> {
         Inline {
             pre,
             budget,
@@ -51,7 +51,7 @@ impl<'p> Inline<'p> {
         }
     }
 
-    pub fn text(&mut self, s: &str) {
+    pub(super) fn text(&mut self, s: &str) {
         if let Some(img) = &mut self.image {
             img.alt.push_str(&self.pre.restore(s));
             return;
@@ -77,19 +77,19 @@ impl<'p> Inline<'p> {
     }
 
     /// Nothing but a leading block-id comment so far.
-    pub fn is_blank(&self) -> bool {
+    pub(super) fn is_blank(&self) -> bool {
         self.nodes.is_empty() && self.buf.is_empty() && self.image.is_none()
     }
 
     /// A line break right after a leading block-id comment is not text (the writer puts text that could hold a tag
-    /// on the next line, since CommonMark reads the rest of a comment-led line as raw HTML).
-    pub fn soft_break(&mut self) {
+    /// on the next line, since `CommonMark` reads the rest of a comment-led line as raw HTML).
+    pub(super) fn soft_break(&mut self) {
         if self.carrier.is_none() || !self.is_blank() {
             self.text(" ");
         }
     }
 
-    pub fn hard_break(&mut self) {
+    pub(super) fn hard_break(&mut self) {
         if let Some(img) = &mut self.image {
             img.alt.push(' ');
             return;
@@ -98,7 +98,7 @@ impl<'p> Inline<'p> {
         self.push(Node::element("hardBreak", Map::new(), Vec::new()));
     }
 
-    pub fn code(&mut self, s: &str) {
+    pub(super) fn code(&mut self, s: &str) {
         let s = self.pre.restore(s);
         if let Some(img) = &mut self.image {
             img.alt.push_str(&s);
@@ -110,7 +110,7 @@ impl<'p> Inline<'p> {
         self.push(Node::text(&s, marks));
     }
 
-    pub fn math(&mut self, s: &str, display: bool) {
+    pub(super) fn math(&mut self, s: &str, display: bool) {
         let latex = self.pre.restore(s);
         if let Some(img) = &mut self.image {
             img.alt.push_str(&latex);
@@ -124,7 +124,7 @@ impl<'p> Inline<'p> {
         self.push(n);
     }
 
-    pub fn html(&mut self, s: &str) {
+    pub(super) fn html(&mut self, s: &str) {
         if let Some(img) = &mut self.image {
             img.alt.push_str(&self.pre.restore(s));
             return;
@@ -145,21 +145,21 @@ impl<'p> Inline<'p> {
         }
     }
 
-    pub fn open_mark(&mut self, mark: Mark) {
+    pub(super) fn open_mark(&mut self, mark: Mark) {
         if self.image.is_none() {
             self.flush();
             self.marks.push(mark);
         }
     }
 
-    pub fn close_mark(&mut self) {
+    pub(super) fn close_mark(&mut self) {
         if self.image.is_none() {
             self.flush();
             self.marks.pop();
         }
     }
 
-    pub fn open_image(&mut self, src: &str, title: &str) {
+    pub(super) fn open_image(&mut self, src: &str, title: &str) {
         if let Some(img) = &mut self.image {
             img.nested += 1;
             return;
@@ -173,7 +173,7 @@ impl<'p> Inline<'p> {
         });
     }
 
-    pub fn close_image(&mut self) {
+    pub(super) fn close_image(&mut self) {
         match &mut self.image {
             Some(img) if img.nested > 0 => img.nested -= 1,
             _ => self.finish_image(),
@@ -220,7 +220,7 @@ impl<'p> Inline<'p> {
         let text = crate::text::inline_text(&n);
         match self.nodes.last_mut() {
             Some(last) if last.is_text() && last.marks.is_empty() => {
-                last.text.get_or_insert_default().push_str(&text)
+                last.text.get_or_insert_default().push_str(&text);
             }
             _ if !text.is_empty() => self.nodes.push(Node::text(&text, Vec::new())),
             _ => {}
@@ -267,7 +267,7 @@ impl<'p> Inline<'p> {
     }
 
     /// The finished inline nodes (text not yet merged) and the leading block-id comment.
-    pub fn finish(mut self) -> (Vec<Node>, Option<Carrier>) {
+    pub(super) fn finish(mut self) -> (Vec<Node>, Option<Carrier>) {
         self.finish_image();
         self.flush();
         (crate::norm::merge_text(self.nodes), self.carrier)

@@ -9,7 +9,11 @@ use yrs::Transact;
 
 /// Rule 1 after a write of `expected`: planted elements unchanged (unless a holder was `deleted`), still reported,
 /// and the read is the model plus holders reduced to unread content, each one holding a planted element.
-pub fn after_write(pg: &Page, expected: &Doc, deleted: &HashSet<String>) -> Result<(), String> {
+pub(crate) fn after_write(
+    pg: &Page,
+    expected: &Doc,
+    deleted: &HashSet<String>,
+) -> Result<(), String> {
     check_planted(pg, deleted)?;
     let after = read_full(&pg.y.transact(), &pg.f);
     validate(after.doc.to_json()).map_err(|e| format!("the read does not validate: {e}"))?;
@@ -114,7 +118,7 @@ fn find(n: &Node, id: &str) -> bool {
 
 /// The tree without what a reduced holder may read as: `@Zed` (a planted entityLink read as text), then every empty
 /// container or textblock (fillers), bottom up.
-pub fn bare(n: &Node) -> Node {
+pub(crate) fn bare(n: &Node) -> Node {
     let mut out = n.clone();
     out.content = n.content.iter().filter_map(bare_child).collect();
     out
@@ -164,7 +168,7 @@ fn lossy_touched(pg: &Page, expected: &Doc) -> bool {
 }
 
 /// Where a block sits: its type, its nearest ancestor block id and the child indices through id-less nodes below.
-pub fn place(root: &Node, id: &str) -> Option<(String, String, Vec<usize>)> {
+pub(crate) fn place(root: &Node, id: &str) -> Option<(String, String, Vec<usize>)> {
     fn walk(n: &Node, at: (&str, Vec<usize>), id: &str) -> Option<(String, String, Vec<usize>)> {
         for (i, c) in n.content.iter().enumerate() {
             if c.block_id() == Some(id) {

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// `stored` with the changes from `canon` (its read-back) to `new`, if `new` has `canon`'s shape and every changed
 /// node has an id that names a node of `stored` of the same content class.
-pub fn patch(stored: &Node, canon: &Node, new: &Node) -> Option<Node> {
+pub(super) fn patch(stored: &Node, canon: &Node, new: &Node) -> Option<Node> {
     let mut changes = HashMap::new();
     changed(canon, new, &mut changes, 0)?;
     let mut out = stored.clone();

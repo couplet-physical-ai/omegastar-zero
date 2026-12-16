@@ -147,8 +147,7 @@ fn reviewer_probe_is_reset_counted_and_never_rendered() {
     let cell = &read
         .doc
         .find_block("tprobe0001")
-        .map(|t| t.content[0].content[0].attrs.clone())
-        .unwrap_or_default();
+        .map_or_default(|t| t.content[0].content[0].attrs.clone());
     assert_eq!(
         (&cell["colspan"], &cell["rowspan"], &cell["colwidth"]),
         (&json!(1000), &json!(65534), &json!(null))
@@ -235,7 +234,7 @@ fn ops(v: Value) -> Vec<BlockOp> {
 }
 
 /// A fixed attr is report-only: the read is not cut, holds no lossy/unreadable/unknown content, and every block op
-/// on that block succeeds (replace_text keeps the raw value stored; nothing renders it).
+/// on that block succeeds (`replace_text` keeps the raw value stored; nothing renders it).
 #[test]
 fn a_block_with_a_fixed_attr_stays_editable() {
     let (y, frag, p) = fixed_page(CSS);

@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use yrs::{Any, ID, Out, XmlElementRef};
 
 /// The element's Yjs item id (root types have none: they read as client 0, clock 0).
-pub fn item_id(el: &XmlElementRef) -> ID {
+pub(super) fn item_id(el: &XmlElementRef) -> ID {
     let branch: &yrs::branch::Branch = el.as_ref();
     match branch.id() {
         yrs::BranchID::Nested(id) => id,
@@ -15,13 +15,13 @@ pub fn item_id(el: &XmlElementRef) -> ID {
 }
 
 /// A block id derived from the element's Yjs item id.
-pub fn item_block_id(el: &XmlElementRef) -> String {
+pub(super) fn item_block_id(el: &XmlElementRef) -> String {
     let id = item_id(el);
     derived_block_id(id.client.get(), id.clock)
 }
 
 /// Text formatting attributes → marks. `name--hash` keys (overlapping marks) map back to `name`.
-pub fn marks_of(attrs: yrs::types::Attrs) -> Vec<Mark> {
+pub(super) fn marks_of(attrs: yrs::types::Attrs) -> Vec<Mark> {
     let mut marks: Vec<Mark> = attrs
         .into_iter()
         .filter(|(k, _)| k.as_ref() != "ychange")
@@ -56,7 +56,7 @@ fn mark_name(key: &str) -> &str {
 const MAX_VALUE_NESTING: usize = 8;
 
 /// A Yjs value as JSON; shared types, non-finite numbers and values nested past `MAX_VALUE_NESTING` have none.
-pub fn out_to_json(v: Out) -> Option<Value> {
+pub(super) fn out_to_json(v: Out) -> Option<Value> {
     match v {
         Out::Any(Any::Undefined) => None,
         Out::Any(a) if shallow(&a) => serde_json::to_value(&a).ok(),

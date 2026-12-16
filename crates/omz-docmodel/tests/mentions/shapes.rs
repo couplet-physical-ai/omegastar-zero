@@ -111,16 +111,15 @@ fn from_room(id: Option<&str>, email: Option<&str>) -> Kept {
     let (y, frag) = room_of(&attrs);
     let read = read_full(&y.transact(), &frag);
     let out = kept(&read.doc, "yjs");
-    match out {
-        Some(_) => assert!(read.damage.is_empty(), "{:?}", read.damage),
-        None => {
-            assert_eq!(to_text(&read.doc), "hi @Ana there");
-            assert!(
-                read.damage.lossy.contains_key("mentionp02"),
-                "{:?}",
-                read.damage
-            );
-        }
+    if out.is_some() {
+        assert!(read.damage.is_empty(), "{:?}", read.damage)
+    } else {
+        assert_eq!(to_text(&read.doc), "hi @Ana there");
+        assert!(
+            read.damage.lossy.contains_key("mentionp02"),
+            "{:?}",
+            read.damage
+        );
     }
     out
 }
@@ -150,7 +149,10 @@ const FORMATS: [(&str, Reader); 5] = [
 ];
 
 /// What every format keeps of one shape, by format name.
-pub fn read_every_format(id: Option<&str>, email: Option<&str>) -> Vec<(&'static str, Kept)> {
+pub(crate) fn read_every_format(
+    id: Option<&str>,
+    email: Option<&str>,
+) -> Vec<(&'static str, Kept)> {
     FORMATS
         .iter()
         .map(|(format, read)| (*format, read(id, email)))

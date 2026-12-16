@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use yrs::Transact;
 
-pub const EDITS: usize = 4;
+pub(crate) const EDITS: usize = 4;
 
 proptest! {
     #![proptest_config(ProptestConfig { cases: super::cases(192), failure_persistence: None, ..ProptestConfig::default() })]
@@ -59,7 +59,7 @@ const INTO: [&str; 7] = [
     "doc",
 ];
 
-pub fn run(seed: u64, edit: usize) -> Result<(), String> {
+pub(crate) fn run(seed: u64, edit: usize) -> Result<(), String> {
     let pg = page(seed, 0x5eed_cafe)?;
     let mut rng = Rng::new(seed ^ 0xfeed);
     let tag = format!("seed {seed} structural edit {edit}");

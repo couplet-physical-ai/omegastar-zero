@@ -1,4 +1,4 @@
-//! Document → static HTML in the structure of the editor's DocStatic (see `DIFFERENCES.md`). Every text and
+//! Document → static HTML in the structure of the editor's `DocStatic` (see `DIFFERENCES.md`). Every text and
 //! attribute value is escaped; URLs from the document are re-checked against the schema's schemes.
 mod blocks;
 mod code;
@@ -20,7 +20,7 @@ use serde_json::Value;
 
 const ATTACHMENT_URL: &str = "/api/v1/docs/attachments/{id}/content";
 
-pub fn render(doc: &Doc, opts: &HtmlOpts) -> String {
+pub(super) fn render(doc: &Doc, opts: &HtmlOpts) -> String {
     let mut w = W {
         out: String::with_capacity(4096),
         opts,
@@ -165,7 +165,7 @@ impl W<'_> {
 
     /// `{base}/d/{pageId}` (+ `#b-{target}`).
     fn page_url(&self, page: &str, target: Option<&str>) -> String {
-        let target = target.map(|t| format!("#b-{t}")).unwrap_or_default();
+        let target = target.map_or_default(|t| format!("#b-{t}"));
         format!("{}/d/{page}{target}", self.base())
     }
 
@@ -218,7 +218,7 @@ fn int(n: &Node, key: &str) -> Option<u64> {
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Escapes `& < > " '` for text and double-quoted attribute values.
-pub fn escape(out: &mut String, s: &str) {
+pub(super) fn escape(out: &mut String, s: &str) {
     let mut last = 0;
     for (i, b) in s.bytes().enumerate() {
         let rep = match b {

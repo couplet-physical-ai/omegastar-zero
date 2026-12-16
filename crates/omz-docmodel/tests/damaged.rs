@@ -213,7 +213,7 @@ fn ops_on_damaged_blocks_fail_typed() {
             },
         ) => {
             assert!(reason.contains("entityLink"), "{reason}");
-            assert!(!e.hint().is_empty());
+            assert_ne!(e.hint(), "");
         }
         other => panic!("{other:?}"),
     }

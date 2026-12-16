@@ -4,7 +4,7 @@ use crate::model::Node;
 use crate::schema::schema;
 use std::collections::HashMap;
 
-pub struct Entry<'a> {
+pub(super) struct Entry<'a> {
     pub node: &'a Node,
     /// The node as the format reads it back, while the round trip kept the tree shape down to here.
     canon: Option<&'a Node>,
@@ -19,29 +19,29 @@ pub struct Entry<'a> {
     pub next: Option<usize>,
 }
 
-pub struct Index<'a> {
+pub(super) struct Index<'a> {
     nodes: Vec<Entry<'a>>,
     by_id: HashMap<&'a str, usize>,
 }
 
 /// Block-level nodes are paired and kept; inline content is compared as part of its textblock.
-pub fn is_block(n: &Node) -> bool {
+pub(super) fn is_block(n: &Node) -> bool {
     n.kind != "text" && schema().node(&n.kind).is_some_and(|(_, s)| !s.inline)
 }
 
 /// The block-level children of `n`.
-pub fn blocks(n: &Node) -> impl Iterator<Item = &Node> {
+pub(super) fn blocks(n: &Node) -> impl Iterator<Item = &Node> {
     n.content.iter().filter(|c| is_block(c))
 }
 
 /// Block-level nodes in `n`'s subtree, `n` included.
-pub fn size(n: &Node) -> usize {
+pub(super) fn size(n: &Node) -> usize {
     1 + blocks(n).map(size).sum::<usize>()
 }
 
 impl<'a> Index<'a> {
     /// `canon` is the whole page read back through the format.
-    pub fn new(root: &'a Node, canon: &'a Node) -> Index<'a> {
+    pub(super) fn new(root: &'a Node, canon: &'a Node) -> Index<'a> {
         let mut ix = Index {
             nodes: Vec::new(),
             by_id: HashMap::new(),
@@ -51,7 +51,7 @@ impl<'a> Index<'a> {
     }
 
     /// `blocks[i]` is the page's `i`-th block read back on its own (`None`: it did not read back as one block).
-    pub fn with_blocks(root: &'a Node, blocks: &[Option<&'a Node>]) -> Index<'a> {
+    pub(super) fn with_blocks(root: &'a Node, blocks: &[Option<&'a Node>]) -> Index<'a> {
         let mut ix = Index {
             nodes: Vec::new(),
             by_id: HashMap::new(),
@@ -131,32 +131,32 @@ impl<'a> Index<'a> {
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.nodes.len()
     }
 
-    pub fn get(&self, i: usize) -> Option<&Entry<'a>> {
+    pub(super) fn get(&self, i: usize) -> Option<&Entry<'a>> {
         self.nodes.get(i)
     }
 
     /// Node `i` as the format reads it back, while the round trip kept the tree shape down to it.
-    pub fn canon(&self, i: usize) -> Option<&'a Node> {
+    pub(super) fn canon(&self, i: usize) -> Option<&'a Node> {
         self.get(i).and_then(|e| e.canon)
     }
 
     /// The round trip changed how many children node `i` has: its children cannot pair by position.
-    pub fn reshaped(&self, i: usize) -> bool {
+    pub(super) fn reshaped(&self, i: usize) -> bool {
         self.get(i)
             .is_some_and(|e| e.canon_len.is_some_and(|l| l != e.node.content.len()))
     }
 
     /// The node holding block id `id`.
-    pub fn id(&self, id: &str) -> Option<usize> {
+    pub(super) fn id(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
     }
 
     /// The indices of node `i`'s block-level children.
-    pub fn children(&self, i: usize) -> Vec<usize> {
+    pub(super) fn children(&self, i: usize) -> Vec<usize> {
         let mut out = Vec::new();
         let Some(end) = self.get(i).map(|e| e.end) else {
             return out;
@@ -170,21 +170,21 @@ impl<'a> Index<'a> {
     }
 
     /// The node's id is written in the format (its canon carries it), so a new node may name it.
-    pub fn visible(&self, i: usize) -> bool {
+    pub(super) fn visible(&self, i: usize) -> bool {
         self.get(i).is_some_and(|e| {
             e.node.block_id().is_some() && e.canon.and_then(Node::block_id) == e.node.block_id()
         })
     }
 
     /// `n` (paired with node `i`) has `i`'s kind and as many children as `i` and its canon: children pair by position.
-    pub fn aligned(&self, i: usize, n: &Node) -> bool {
+    pub(super) fn aligned(&self, i: usize, n: &Node) -> bool {
         let Some(e) = self.get(i) else { return false };
         let len = e.node.content.len();
         e.node.kind == n.kind && n.content.len() == len && e.canon_len == Some(len)
     }
 
     /// `n` is node `i` as the format reads it back: the agent did not touch it.
-    pub fn untouched(&self, i: usize, n: &Node) -> bool {
+    pub(super) fn untouched(&self, i: usize, n: &Node) -> bool {
         self.get(i)
             .and_then(|e| e.canon)
             .is_some_and(|k| std::ptr::eq(k, n) || same_content(k, n))
@@ -204,7 +204,7 @@ fn same_content(a: &Node, b: &Node) -> bool {
             .all(|(x, y)| same_content(x, y))
 }
 
-pub fn attrs_equal(a: &Node, b: &Node) -> bool {
+pub(super) fn attrs_equal(a: &Node, b: &Node) -> bool {
     let len = |n: &Node| n.attrs.len() - usize::from(n.attrs.contains_key("blockId"));
     len(a) == len(b)
         && a.attrs

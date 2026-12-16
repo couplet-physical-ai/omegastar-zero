@@ -55,7 +55,7 @@ fn raw(v: &Value) -> Vec<u8> {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|b| b.as_u64())
+                .filter_map(Value::as_u64)
                 .map(|b| b as u8)
                 .collect();
             encoded(&Any::Buffer(bytes.into()))
@@ -155,7 +155,7 @@ fn vector() -> Vec<Value> {
     v["cases"].as_array().cloned().unwrap_or_default()
 }
 
-/// The vector's model_reads and the editor's attr-cases.json `clean` agree on every tableCell span value both carry.
+/// The vector's `model_reads` and the editor's attr-cases.json `clean` agree on every tableCell span value both carry.
 #[test]
 fn model_reads_is_the_editor_attr_cases_rule() {
     let cases: Vec<Value> = serde_json::from_str(ATTR_CASES).unwrap_or_else(|e| panic!("{e}"));
@@ -214,13 +214,13 @@ fn yrs_cannot_tell_a_bigint_from_an_integer() {
     let txn = doc.transact();
     let cell = frag
         .successors(&txn)
-        .filter_map(|n| n.into_xml_element())
+        .filter_map(yrs::XmlOut::into_xml_element)
         .find(|e| e.tag().as_ref() == "tableCell");
     let got = cell.and_then(|c| c.get_attribute(&txn, "colspan"));
     assert_eq!(got, Some(yrs::Out::Any(Any::Number(Number::Int(5)))));
 }
 
-/// The crate never writes a BigInt: every integer it puts into Yjs is a safe JS integer (yrs writes those as
+/// The crate never writes a `BigInt`: every integer it puts into Yjs is a safe JS integer (yrs writes those as
 /// varints); a JSON write's largest integer (2^53 − 1, a file size) included.
 #[test]
 fn the_model_never_writes_a_bigint() {
@@ -234,9 +234,9 @@ fn the_model_never_writes_a_bigint() {
     omz_docmodel::write_y(&mut doc.transact_mut(), &frag, &d);
     let txn = doc.transact();
     let unsafe_int = |v: yrs::Out| matches!(v, yrs::Out::Any(Any::Number(Number::Int(n))) if n.unsigned_abs() > (1 << 53) - 1);
-    let els: Vec<yrs::XmlElementRef> = frag
+    let els: Vec<XmlElementRef> = frag
         .successors(&txn)
-        .filter_map(|n| n.into_xml_element())
+        .filter_map(yrs::XmlOut::into_xml_element)
         .collect();
     assert!(els.len() >= 2, "both blocks written");
     assert!(

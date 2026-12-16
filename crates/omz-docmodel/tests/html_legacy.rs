@@ -1,4 +1,4 @@
-//! The previous `to_html` vocabulary (`data-type` elements, `details`, `a[data-type=embed]`, before the DocStatic
+//! The previous `to_html` vocabulary (`data-type` elements, `details`, `a[data-type=embed]`, before the `DocStatic`
 //! structure) still reads back exactly, so pages and pastes saved from it keep everything.
 use omz_docmodel::{Doc, from_html, validate};
 use serde_json::Value;

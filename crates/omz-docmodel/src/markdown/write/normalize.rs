@@ -5,12 +5,12 @@ use crate::model::{Mark, Node};
 use crate::norm::merge_text;
 use serde_json::Map;
 
-pub fn is_break(n: &Node) -> bool {
+pub(super) fn is_break(n: &Node) -> bool {
     n.kind == "hardBreak"
 }
 
 /// Newlines become hard breaks, hard breaks and atoms lose marks they cannot carry, edge whitespace is hoisted.
-pub fn normalize(nodes: &[Node]) -> Vec<Node> {
+pub(super) fn normalize(nodes: &[Node]) -> Vec<Node> {
     let mut out = Vec::with_capacity(nodes.len());
     for n in nodes {
         let mut n = n.clone();
@@ -60,7 +60,7 @@ fn split_lines(t: &str, marks: Vec<Mark>, out: &mut Vec<Node>) {
     }
 }
 
-pub fn has(n: &Node, kind: &str) -> bool {
+pub(super) fn has(n: &Node, kind: &str) -> bool {
     n.marks.iter().any(|m| m.kind == kind)
 }
 

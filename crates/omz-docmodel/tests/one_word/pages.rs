@@ -10,13 +10,13 @@ use serde_json::{Value, json};
 use yrs::{Doc as YDoc, OffsetKind, Options, Transact, XmlFragmentRef};
 
 /// The word the agent changes (ids are lowercase, so it occurs nowhere else) and what it writes instead.
-pub const TOKEN: &str = "QzTok";
-pub const EDITED: &str = "QzHit";
-pub const FORMATS: [&str; 3] = ["markdown", "html", "json"];
-pub const SOURCES: [&str; 3] = ["docgen", "yjs_review", "docs-qa"];
+pub(crate) const TOKEN: &str = "QzTok";
+pub(crate) const EDITED: &str = "QzHit";
+pub(crate) const FORMATS: [&str; 3] = ["markdown", "html", "json"];
+pub(crate) const SOURCES: [&str; 3] = ["docgen", "yjs_review", "docs-qa"];
 
 /// The page for `seed`: source `seed % 3`, repaired, with the token planted.
-pub fn page(seed: u64) -> Result<Doc, String> {
+pub(crate) fn page(seed: u64) -> Result<Doc, String> {
     let v = match seed % 3 {
         0 => docgen::doc(seed).to_json(),
         1 => generate::Gen::new(seed, 'b').doc(),
@@ -27,7 +27,7 @@ pub fn page(seed: u64) -> Result<Doc, String> {
 }
 
 /// `v` with the token inserted at a random character boundary of a random text run (or as a new last paragraph).
-pub fn plant(mut v: Value, r: &mut Rng) -> Result<Doc, String> {
+pub(crate) fn plant(mut v: Value, r: &mut Rng) -> Result<Doc, String> {
     let mut runs = Vec::new();
     text_runs(&v, "", &mut runs);
     let at = (!runs.is_empty()).then(|| r.pick(&runs));
@@ -65,7 +65,7 @@ fn text_runs(v: &Value, at: &str, out: &mut Vec<String>) {
     }
 }
 
-pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
+pub(crate) fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
     let offset_kind = if utf16 {
         OffsetKind::Utf16
     } else {
@@ -80,7 +80,7 @@ pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
 }
 
 /// A Yjs page holding `d`, as stored, and the page as read back.
-pub fn load(d: &Doc, utf16: bool) -> (YDoc, XmlFragmentRef, Doc) {
+pub(crate) fn load(d: &Doc, utf16: bool) -> (YDoc, XmlFragmentRef, Doc) {
     let (y, f) = ydoc(utf16);
     write_y(&mut y.transact_mut(), &f, d);
     let read = read_y(&y.transact(), &f);
@@ -88,14 +88,14 @@ pub fn load(d: &Doc, utf16: bool) -> (YDoc, XmlFragmentRef, Doc) {
 }
 
 /// `d` with the token replaced: the page the edit must produce.
-pub fn edited(d: &Doc) -> Result<Doc, String> {
+pub(crate) fn edited(d: &Doc) -> Result<Doc, String> {
     let json = d.to_json().to_string();
     validate(serde_json::from_str(&json.replacen(TOKEN, EDITED, 1)).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
 }
 
 /// The page as the agent reads it in `format` (markdown with block ids, default HTML, JSON).
-pub fn source(read: &Doc, format: usize) -> String {
+pub(crate) fn source(read: &Doc, format: usize) -> String {
     match format {
         0 => to_markdown_with(
             read,
@@ -111,7 +111,12 @@ pub fn source(read: &Doc, format: usize) -> String {
 
 /// The agent's whole-page write: read in `format`, replace the token when `edit` (everywhere: HTML repeats a task's
 /// text in its checkbox label and a diagram's source), write the text back.
-pub fn write_back(y: &YDoc, f: &XmlFragmentRef, format: usize, edit: bool) -> Result<(), String> {
+pub(crate) fn write_back(
+    y: &YDoc,
+    f: &XmlFragmentRef,
+    format: usize,
+    edit: bool,
+) -> Result<(), String> {
     let read = read_y(&y.transact(), f);
     let text = source(&read, format);
     let count = text.matches(TOKEN).count();

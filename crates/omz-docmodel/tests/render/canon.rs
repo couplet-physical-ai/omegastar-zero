@@ -56,9 +56,9 @@ impl TokenSink for Builder {
                     kids: Vec::new(),
                 };
                 if VOID.contains(&el.name.as_str()) {
-                    push(&mut stack, Tree::El(el))
+                    push(&mut stack, Tree::El(el));
                 } else {
-                    stack.push(el)
+                    stack.push(el);
                 }
             }
             Token::TagToken(t) => close(&mut stack, &t.name),
@@ -153,7 +153,7 @@ fn canonical_attr(name: &str, value: &str) -> Option<String> {
                 .split_whitespace()
                 .filter(|c| !DROP_CLASSES.contains(c))
                 .collect();
-            cls.sort();
+            cls.sort_unstable();
             cls.join(" ")
         }
         "style" => canonical_style(value),
@@ -213,7 +213,7 @@ fn escape(s: &str, attr: bool) -> String {
 }
 
 /// `html` in canonical form.
-pub fn canonical(html: &str) -> String {
+pub(crate) fn canonical(html: &str) -> String {
     let mut out = String::new();
     serialize(&canonicalize(parse(html)), &mut out);
     out

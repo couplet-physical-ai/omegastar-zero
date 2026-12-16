@@ -4,7 +4,7 @@
 use omz_docmodel::{Doc, Node};
 use serde_json::{Map, Value};
 
-pub const TEXT: &[&str] = &[
+pub(crate) const TEXT: &[&str] = &[
     "paragraph",
     "heading",
     "decisionItem",
@@ -23,7 +23,7 @@ const FLOW: &[&str] = &[
 const LISTS: &[&str] = &["bulletList", "orderedList", "taskList", "decisionList"];
 
 #[derive(Clone, Debug)]
-pub struct Block {
+pub(crate) struct Block {
     /// `""` for the page.
     pub id: String,
     pub kind: String,
@@ -46,22 +46,22 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn parent_key(&self) -> String {
+    pub(crate) fn parent_key(&self) -> String {
         self.parent.clone().unwrap_or_default()
     }
 
-    pub fn key(&self) -> Option<String> {
+    pub(crate) fn key(&self) -> Option<String> {
         (!self.id.is_empty()).then(|| self.id.clone())
     }
 }
 
 #[derive(Default)]
-pub struct Inventory {
+pub(crate) struct Inventory {
     pub blocks: Vec<Block>,
     pub parents: Vec<Block>,
 }
 
-pub fn is_container(n: &Node) -> bool {
+pub(crate) fn is_container(n: &Node) -> bool {
     !n.content.is_empty() && n.content.iter().all(|c| c.block_id().is_some())
 }
 
@@ -73,7 +73,7 @@ fn ids_below(n: &Node, out: &mut Vec<String>) {
 }
 
 impl Inventory {
-    pub fn new(doc: &Doc) -> Inventory {
+    pub(crate) fn new(doc: &Doc) -> Inventory {
         let mut inv = Inventory::default();
         inv.add(doc.root(), None, 0, 1);
         inv
@@ -107,7 +107,7 @@ impl Inventory {
         }
     }
 
-    pub fn get(&self, id: &str) -> Option<&Block> {
+    pub(crate) fn get(&self, id: &str) -> Option<&Block> {
         self.blocks.iter().find(|b| b.id == id)
     }
 }

@@ -16,23 +16,23 @@ use pulldown_cmark::{Alignment, BlockQuoteKind, Event, LinkType, Parser, Tag, Ta
 use serde_json::Value;
 use std::ops::Range;
 
-pub use budget::fit;
-pub use nodes::{alias_out, hidden, label_attr};
+pub(crate) use budget::fit;
+pub(super) use nodes::{alias_out, hidden, label_attr};
 
 /// Parses markdown into an unrepaired `doc` node.
-pub fn parse(md: &str) -> Node {
+pub(super) fn parse(md: &str) -> Node {
     parse_spans(md).0
 }
 
 /// `parse`, plus the `ReadNotes` entries of the URLs the read refused.
-pub fn parse_noted(md: &str) -> (Node, Vec<String>) {
+pub(super) fn parse_noted(md: &str) -> (Node, Vec<String>) {
     let (root, _, refused) = run(md);
     (root, refused)
 }
 
 /// `parse`, plus each top-level block's byte range in `md` (`None` when the pre-pass had to change the input
 /// itself or the node budget ran out).
-pub fn parse_spans(md: &str) -> (Node, Option<Vec<Range<usize>>>) {
+pub(super) fn parse_spans(md: &str) -> (Node, Option<Vec<Range<usize>>>) {
     let (root, spans, _) = run(md);
     (root, spans)
 }
@@ -210,7 +210,7 @@ impl<'p> Builder<'p> {
             TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item => self.pop_container(),
             TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow => self.pop_container(),
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link => {
-                self.inline_mut().close_mark()
+                self.inline_mut().close_mark();
             }
             TagEnd::Image => self.inline_mut().close_image(),
             _ => {}

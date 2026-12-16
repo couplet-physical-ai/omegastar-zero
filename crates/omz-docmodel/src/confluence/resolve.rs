@@ -26,20 +26,20 @@ const PH_ATTRS: &[(&str, &str)] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PhKind {
+pub(super) enum PhKind {
     Uuid,
     Email,
     Href,
 }
 
-pub fn ph_kind(node: &str) -> PhKind {
+pub(super) fn ph_kind(node: &str) -> PhKind {
     match node {
         "link" => PhKind::Href,
         _ => PhKind::Uuid,
     }
 }
 
-pub fn format_ph(kind: PhKind, n: usize) -> String {
+pub(super) fn format_ph(kind: PhKind, n: usize) -> String {
     match kind {
         PhKind::Uuid => format!("{UUID_PREFIX}{n:012x}"),
         PhKind::Email => format!("{EMAIL_PREFIX}{n}{EMAIL_SUFFIX}"),
@@ -47,7 +47,7 @@ pub fn format_ph(kind: PhKind, n: usize) -> String {
     }
 }
 
-pub fn parse_ph(s: &str) -> Option<(PhKind, usize)> {
+pub(super) fn parse_ph(s: &str) -> Option<(PhKind, usize)> {
     if let Some(hex) = s.strip_prefix(UUID_PREFIX).filter(|h| h.len() == 12) {
         return usize::from_str_radix(hex, 16)
             .ok()
@@ -69,7 +69,7 @@ pub(crate) fn is_placeholder(s: &str) -> bool {
 }
 
 /// Calls `f` on every placeholder-carrying attr value in `node` and below (document order).
-pub fn visit_ph(node: &mut Node, f: &mut dyn FnMut(&mut String)) {
+pub(super) fn visit_ph(node: &mut Node, f: &mut dyn FnMut(&mut String)) {
     for (kind, attr) in PH_ATTRS {
         if node.kind == *kind
             && let Some(Value::String(s)) = node.attrs.get_mut(*attr)
@@ -126,12 +126,11 @@ pub fn resolve_refs(
     };
     let mut root = doc.root().clone();
     root.content = r.nodes(std::mem::take(&mut root.content));
-    match r.error {
-        Some(e) => Err(e),
-        None => {
-            crate::mentions::strip_attrs(&mut root);
-            Ok(crate::repair::repair_with(root, true))
-        }
+    if let Some(e) = r.error {
+        Err(e)
+    } else {
+        crate::mentions::strip_attrs(&mut root);
+        Ok(crate::repair::repair_with(root, true))
     }
 }
 
@@ -159,11 +158,7 @@ impl<F: Fn(&SourceRef) -> Resolution> Resolver<'_, F> {
         let (Some((attr, reason)), None, Some(i)) = (refused, &self.error, self.current) else {
             return;
         };
-        let placeholder = self
-            .refs
-            .get(i)
-            .map(|r| r.placeholder.clone())
-            .unwrap_or_default();
+        let placeholder = self.refs.get(i).map_or_default(|r| r.placeholder.clone());
         self.error = Some(ResolveError {
             index: i,
             placeholder,

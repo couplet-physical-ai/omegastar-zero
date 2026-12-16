@@ -10,7 +10,7 @@ const UNTITLED: &str = "Untitled file";
 
 /// `div.os-file > span.os-file-icon + span.os-file-text > (span.os-file-name + span.os-file-meta)`, plus the
 /// download link when the file is an attachment.
-pub fn file(w: &mut W<'_>, n: &Node) {
+pub(super) fn file(w: &mut W<'_>, n: &Node) {
     let name = n.attr_str("name").unwrap_or("");
     w.view("div", n, "div", "os-file");
     w.block_id(n);
@@ -87,7 +87,7 @@ fn format_bytes(n: f64) -> String {
 
 /// `div.os-linkcard[data-variant=text] > a[href] > span.os-linkcard-text > span.os-linkcard-site >
 /// span.os-linkcard-domain > b` + `span.os-linkcard-title` (the server does not unfurl).
-pub fn link_card(w: &mut W<'_>, n: &Node) {
+pub(super) fn link_card(w: &mut W<'_>, n: &Node) {
     let url = n.attr_str("url");
     w.view("div", n, "div", "os-linkcard");
     w.raw(" data-variant=\"text\"");
@@ -98,7 +98,7 @@ pub fn link_card(w: &mut W<'_>, n: &Node) {
         w.link(url, "linkCard", "url");
     }
     w.raw("><span class=\"os-linkcard-text\"><span class=\"os-linkcard-site\"><span class=\"os-linkcard-domain\"><b>");
-    w.text(&url.map(site).unwrap_or_default());
+    w.text(&url.map_or_default(site));
     w.raw("</b></span></span><span class=\"os-linkcard-title\">");
     w.text(url.filter(|u| !u.is_empty()).unwrap_or("Link"));
     w.raw("</span></span></a>");

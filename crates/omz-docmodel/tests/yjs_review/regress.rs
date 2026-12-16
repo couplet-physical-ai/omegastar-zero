@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Doc as YDoc, GetString, ReadTxn, Transact, XmlFragmentRef};
 
-pub fn p(id: &str, t: &str) -> Value {
+pub(crate) fn p(id: &str, t: &str) -> Value {
     json!({"type": "paragraph", "attrs": {"blockId": id}, "content": [{"type": "text", "text": t}]})
 }
 
-pub fn load(page: Value) -> (YDoc, XmlFragmentRef, Doc) {
+pub(crate) fn load(page: Value) -> (YDoc, XmlFragmentRef, Doc) {
     let doc = validate(page).unwrap_or_else(|e| panic!("{e}"));
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
@@ -24,7 +24,7 @@ pub fn load(page: Value) -> (YDoc, XmlFragmentRef, Doc) {
 }
 
 /// Runs `ops` through Yjs and through the model; both must agree, and the Yjs read must equal the model.
-pub fn op(y: &YDoc, f: &XmlFragmentRef, v: Value) -> Result<Applied, OpError> {
+pub(crate) fn op(y: &YDoc, f: &XmlFragmentRef, v: Value) -> Result<Applied, OpError> {
     let ops: Vec<BlockOp> = serde_json::from_value(v).unwrap_or_else(|e| panic!("{e}"));
     let before = read_y(&y.transact(), f);
     let model = apply_to_doc(&before, &HashMap::new(), &ops);
@@ -44,7 +44,7 @@ pub fn op(y: &YDoc, f: &XmlFragmentRef, v: Value) -> Result<Applied, OpError> {
 }
 
 /// The tags of every element at any depth, in document order.
-pub fn tags(y: &YDoc, f: &XmlFragmentRef) -> Vec<String> {
+pub(crate) fn tags(y: &YDoc, f: &XmlFragmentRef) -> Vec<String> {
     fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, p: &F, out: &mut Vec<String>) {
         for c in p.children(txn) {
             if let XmlOut::Element(e) = c {
@@ -73,8 +73,8 @@ fn list(id: &str, items: Vec<Value>) -> Value {
     json!({"type": "bulletList", "attrs": {"blockId": id}, "content": items})
 }
 
-/// before, [parent item [nested list of `n` items]], after (zz_review2/5).
-pub fn nested(n: usize) -> Value {
+/// before, [parent item [nested list of `n` items]], after (`zz_review2/5`).
+pub(crate) fn nested(n: usize) -> Value {
     let kids: Vec<Value> = (0..n)
         .map(|i| {
             item(
@@ -146,7 +146,7 @@ fn r11_edit_inside_columns_keeps_two_columns() {
     );
 }
 
-pub fn columns() -> Value {
+pub(crate) fn columns() -> Value {
     json!({"type": "doc", "content": [{"type": "columns", "attrs": {"blockId": "cols000001"}, "content": [
         {"type": "column", "content": [p("left000001", "left")]},
         {"type": "column", "content": [p("right00001", "right")]}]}]})
@@ -210,7 +210,7 @@ fn unsafe_integers_are_refused_and_safe_ones_round_trip() {
 }
 
 /// Yjs states from the review cases, for the y-tiptap check (`y_tiptap_accepts_every_generated_state`).
-pub fn interop_states() -> Vec<(String, Value)> {
+pub(crate) fn interop_states() -> Vec<(String, Value)> {
     let mut out = Vec::new();
     let mut add = |name: &str, page: Value, ops: Value| {
         let (y, f, _) = load(page);
@@ -245,7 +245,7 @@ pub fn interop_states() -> Vec<(String, Value)> {
     out
 }
 
-/// Astral edits by id (replace_text, replace) on Utf16 and Bytes pages: the stored text is the request, no U+FFFD,
+/// Astral edits by id (`replace_text`, replace) on Utf16 and Bytes pages: the stored text is the request, no U+FFFD,
 /// and a UTF-16 peer replaying the op's update from the old state reads the same (no cut inside a surrogate pair).
 #[test]
 fn astral_ops_never_split_a_surrogate_pair() {
@@ -270,8 +270,7 @@ fn astral_ops_never_split_a_surrogate_pair() {
                 ..Options::default()
             });
             let f = y.get_or_insert_xml_fragment(FRAGMENT);
-            let doc =
-                omz_docmodel::validate(json!({"type": "doc", "content": [p("astralp01x", text)]}));
+            let doc = validate(json!({"type": "doc", "content": [p("astralp01x", text)]}));
             write_y(
                 &mut y.transact_mut(),
                 &f,
@@ -289,8 +288,7 @@ fn astral_ops_never_split_a_surrogate_pair() {
                 }
                 _ => json!([{"op": "replace", "block_id": "astralp01x", "markdown": want}]),
             };
-            let ops: Vec<omz_docmodel::BlockOp> =
-                serde_json::from_value(ops).unwrap_or_else(|e| panic!("{e}"));
+            let ops: Vec<BlockOp> = serde_json::from_value(ops).unwrap_or_else(|e| panic!("{e}"));
             let applied = apply_ops(&mut y.transact_mut(), &f, &ops);
             applied.unwrap_or_else(|e| panic!("{text} {by}: {e}"));
             let stored = f.get_string(&y.transact());

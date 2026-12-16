@@ -3,7 +3,7 @@ use super::cx::{Cx, Fl, Item, Target, para};
 use super::dom::Kid;
 use crate::model::Node;
 
-pub type Handler = fn(&mut Cx<'_>, usize, &Fl) -> Vec<Item>;
+pub(super) type Handler = fn(&mut Cx<'_>, usize, &Fl) -> Vec<Item>;
 
 /// Elements dropped with everything inside them.
 const DROP: &[&str] = &[
@@ -33,11 +33,11 @@ const DROP: &[&str] = &[
 ];
 
 /// Top-level DOM child spans: the notes it produced and the items it produced.
-pub type Spans = Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>;
+pub(super) type Spans = Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>;
 
 /// Where a grouping happens, which decides where an anchor macro outside any text binds.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+pub(super) enum Mode {
     /// Inside a paragraph/heading: everything binds to the textblock.
     Text,
     /// A container body: loose anchors go to the container (`Cx::claim`).
@@ -48,7 +48,7 @@ pub enum Mode {
 
 impl Cx<'_> {
     /// The document's top-level blocks, plus, per top-level source element, which notes and items it made.
-    pub fn doc_blocks(&mut self) -> (Vec<(Node, usize)>, Spans) {
+    pub(super) fn doc_blocks(&mut self) -> (Vec<(Node, usize)>, Spans) {
         let dom = self.dom;
         let fl = Fl::doc();
         let mut items = Vec::new();
@@ -65,7 +65,7 @@ impl Cx<'_> {
     }
 
     /// All children of `el` as items.
-    pub fn items(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
+    pub(super) fn items(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
         let dom = self.dom;
         let mut out = Vec::new();
         for kid in dom.kids(el) {
@@ -81,7 +81,7 @@ impl Cx<'_> {
         }
     }
 
-    pub fn element(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
+    pub(super) fn element(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
         if fl.too_deep() {
             return self.flat(el, fl);
         }
@@ -105,7 +105,7 @@ impl Cx<'_> {
     }
 
     /// Content too deep to keep its structure: its text only, once noted.
-    pub fn flat(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
+    pub(super) fn flat(&mut self, el: usize, fl: &Fl) -> Vec<Item> {
         self.invalid("depth", "content nested too deeply was flattened to text");
         let t = collapse(&self.dom.text(el));
         let mut out = Vec::new();
@@ -123,20 +123,24 @@ impl Cx<'_> {
     }
 
     /// Children of a container as blocks (inline runs wrapped in paragraphs).
-    pub fn blocks_of(&mut self, el: usize, fl: &Fl) -> Vec<Node> {
+    pub(super) fn blocks_of(&mut self, el: usize, fl: &Fl) -> Vec<Node> {
         let items = self.items(el, fl);
         self.group(items, &para(Vec::new()))
     }
 
     /// Container grouping: anchors that found no block wait in `orphans` for the container's `claim`.
-    pub fn group(&mut self, items: Vec<Item>, proto: &Node) -> Vec<Node> {
+    pub(super) fn group(&mut self, items: Vec<Item>, proto: &Node) -> Vec<Node> {
         let (blocks, left) = self.group_mapped(items, proto, Mode::Container);
         self.orphans.extend(left);
         blocks.into_iter().map(|(n, _)| n).collect()
     }
 
     /// Textblock grouping; targets that found no block are returned to the caller.
-    pub fn group_text(&mut self, items: Vec<Item>, proto: &Node) -> (Vec<Node>, Vec<Target>) {
+    pub(super) fn group_text(
+        &mut self,
+        items: Vec<Item>,
+        proto: &Node,
+    ) -> (Vec<Node>, Vec<Target>) {
         let (blocks, left) = self.group_mapped(items, proto, Mode::Text);
         (blocks.into_iter().map(|(n, _)| n).collect(), left)
     }
@@ -234,7 +238,7 @@ impl Grouper {
 }
 
 /// HTML whitespace collapsing (ASCII whitespace only; `&nbsp;` stays).
-pub fn collapse(t: &str) -> String {
+pub(super) fn collapse(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut space = false;
     for c in t.chars() {
@@ -259,7 +263,7 @@ fn push_text(out: &mut Vec<Item>, t: &str, fl: &Fl) {
 }
 
 /// Trims a paragraph's edges and the doubled spaces between text nodes and around hard breaks.
-pub fn clean_run(run: Vec<Node>) -> Vec<Node> {
+pub(super) fn clean_run(run: Vec<Node>) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::with_capacity(run.len());
     let mut space = true;
     for mut n in run {
@@ -297,7 +301,7 @@ fn trim_last(out: &mut [Node]) {
 }
 
 /// True when the run shows something: non-blank text or an inline atom other than a hard break.
-pub fn visible(run: &[Node]) -> bool {
+pub(super) fn visible(run: &[Node]) -> bool {
     run.iter().any(|n| match n.kind.as_str() {
         "text" => n.text.as_deref().is_some_and(|t| !t.trim().is_empty()),
         "hardBreak" => false,

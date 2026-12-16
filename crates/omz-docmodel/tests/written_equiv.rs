@@ -1,25 +1,25 @@
 //! `write_y_checked` takes `Written` from what its write did. Over generated, damaged, one-word and fixed-attr pages
 //! it is checked against a raw scan of the page after the write, the read-derived oracle, and the oracle's Yjs state.
 mod docgen;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/generate.rs"]
 mod generate;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/harness.rs"]
 mod harness;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/opsgen.rs"]
 mod opsgen;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/oracle.rs"]
 mod oracle;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "one_word/pages.rs"]
 mod pages;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "one_word/qa.rs"]
 mod qa;
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[path = "yjs_review/unread.rs"]
 mod unread;
 
@@ -526,7 +526,7 @@ fn covers_oracle(
 }
 
 /// Equal reasons, but on a witness the stored page shows as a textblock holding an inline element the reader cannot
-/// read (`Before::unread_inline`): the oracle says UnreadBlock (its read leaves it out), the write UnreadInline.
+/// read (`Before::unread_inline`): the oracle says `UnreadBlock` (its read leaves it out), the write `UnreadInline`.
 fn same_why(
     got: &Kept,
     want: &Kept,
@@ -571,7 +571,7 @@ fn inside(
 // --- The Yjs state after the write ---
 
 /// The two writes left the same Yjs: byte-identical updates (true), or, where yrs encodes formats or map values in
-/// its HashMaps' order (not the same twice), updates of one length that decode to the same tree in full (false).
+/// its `HashMaps`' order (not the same twice), updates of one length that decode to the same tree in full (false).
 fn same_yjs(a: (&YDoc, &XmlFragmentRef), b: (&YDoc, &XmlFragmentRef)) -> Result<bool, String> {
     let (ua, ub) = (update(a.0), update(b.0));
     if ua == ub {
@@ -627,8 +627,8 @@ fn update(y: &YDoc) -> Vec<u8> {
         .encode_state_as_update_v1(&StateVector::default())
 }
 
-/// A page in full but for HashMap order: clocks, deleted units per client, per node in document order its item,
-/// kind, attributes and a text's formatted pieces. `unordered`: some piece or value encodes in HashMap order.
+/// A page in full but for `HashMap` order: clocks, deleted units per client, per node in document order its item,
+/// kind, attributes and a text's formatted pieces. `unordered`: some piece or value encodes in `HashMap` order.
 #[derive(Default)]
 struct Snapshot {
     clocks: StateVector,
@@ -648,7 +648,7 @@ fn snapshot(y: &YDoc, f: &XmlFragmentRef) -> Snapshot {
     s
 }
 
-/// Deleted clock units per client: counted, as a HashMap order may permute the clocks of the items one call made.
+/// Deleted clock units per client: counted, as a `HashMap` order may permute the clocks of the items one call made.
 fn deletions<T: ReadTxn>(txn: &T) -> BTreeMap<String, u32> {
     let ds = txn.snapshot().delete_set;
     ds.iter()
@@ -784,7 +784,7 @@ fn edited(read: &Doc, edit: usize, rng: &mut Rng) -> (Doc, Src) {
 /// One to four random edits of the document's JSON, each kept when the result still validates.
 fn json_edits(read: &Doc, rng: &mut Rng) -> Doc {
     let mut doc = read.clone();
-    for _ in 0..1 + rng.below(4) {
+    for _ in 0..=rng.below(4) {
         let mut v = doc.to_json();
         mutate(&mut v, rng);
         if let Ok(d) = validate(v) {
@@ -941,7 +941,7 @@ fn para<P: XmlFragment>(
     p
 }
 
-/// damaged.rs's page (a linkCard without url, an entityLink without kind and id, an unknown block), damaged_replace.rs's
+/// damaged.rs's page (a linkCard without url, an entityLink without kind and id, an unknown block), `damaged_replace.rs`'s
 /// unknown inline element and raw CSS, and a quote holding an unknown block without an id.
 fn damaged_page(utf16: bool) -> YDoc {
     let (y, f) = ydoc(utf16);
@@ -981,7 +981,7 @@ fn damaged_page(utf16: bool) -> YDoc {
     y
 }
 
-/// attr_cases/probe.rs's page (values out of their rule in blocks, a column, cells and an image; unknown elements),
+/// `attr_cases/probe.rs`'s page (values out of their rule in blocks, a column, cells and an image; unknown elements),
 /// a table with two clamped cells, and a fixed paragraph holding a fixed status atom and a dead link.
 fn fixed_page(utf16: bool) -> YDoc {
     let (y, f) = ydoc(utf16);
@@ -1124,7 +1124,7 @@ fn built_case(y: &YDoc, seed: u64, edit: usize) -> Result<Agreed, String> {
     agree(y, &next, &src, seed).map_err(|e| format!("seed {seed} edit {edit}: {e}"))
 }
 
-/// one_word's write-back: the page read in `format`, its token replaced, written both ways.
+/// `one_word`'s write-back: the page read in `format`, its token replaced, written both ways.
 fn one_word_case(seed: u64, format: usize) -> Result<Agreed, String> {
     let d = pages::page(seed)?;
     let (y, _, read) = pages::load(&d, seed % 4 < 2);
@@ -1170,7 +1170,7 @@ proptest! {
     }
 }
 
-/// How many cases named something in each part of `Written`, were refused, were in the class, or took the HashMap
+/// How many cases named something in each part of `Written`, were refused, were in the class, or took the `HashMap`
 /// order branch of `same_yjs` (`hashmap_order`: updates differing in bytes, each decoded and compared in full).
 #[derive(Debug, Default)]
 struct Tally {
@@ -1237,7 +1237,7 @@ fn formatted(y: &YDoc, v: &str) -> (YDoc, XmlFragmentRef) {
     (c, f)
 }
 
-/// Two copies given the same formatted text encode it in their HashMaps' order: `same_yjs` takes that branch and
+/// Two copies given the same formatted text encode it in their `HashMaps`' order: `same_yjs` takes that branch and
 /// passes them; the decoded comparison fails a copy with other values.
 #[test]
 fn updates_differing_in_hashmap_order_are_compared_by_their_decoded_trees() {
@@ -1258,10 +1258,7 @@ fn a_moved_fixed_block_is_named_and_a_block_keeping_its_first_fix_is_not() {
     let y = fixed_page(false);
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
     let mut v = read_y(&y.transact(), &f).to_json();
-    let moved = v["content"]
-        .as_array_mut()
-        .map(|c| c.remove(0))
-        .unwrap_or_default();
+    let moved = v["content"].as_array_mut().map_or_default(|c| c.remove(0));
     v["content"]
         .as_array_mut()
         .into_iter()
@@ -1313,7 +1310,7 @@ fn kept_ids(w: &Written) -> HashSet<&str> {
 }
 
 /// The mutation row for a `deleted` naming ids still on the page: block ops drop b21's first paragraph, the read after
-/// leaves out holder b12, b18-b20 stay in it; the write keeps them, and truth() rejects the oracle deleting them.
+/// leaves out holder b12, b18-b20 stay in it; the write keeps them, and `truth()` rejects the oracle deleting them.
 #[test]
 fn holders_inside_a_holder_the_fit_leaves_out_are_kept_not_deleted() {
     let (got, want, oracle) = pinned(5_063_972_783_512_011_329, 3);
@@ -1374,7 +1371,7 @@ fn everything_kept_inside_a_holder_the_fit_leaves_out_is_listed() {
 }
 
 /// The write reduces paragraph b8 of unread page `seed`, the read after it leaves b8 out, and the stored page shows
-/// b8 holding an inline element the reader does not understand: the oracle says UnreadBlock, the write UnreadInline.
+/// b8 holding an inline element the reader does not understand: the oracle says `UnreadBlock`, the write `UnreadInline`.
 fn textblock_witness(seed: u64, edit: usize) {
     let (got, want, oracle) = pinned(seed, edit);
     assert!(oracle.is_ok(), "{oracle:?}");
@@ -1401,7 +1398,7 @@ fn seed_16654938496673106127_ops_a_textblock_the_fit_leaves_out_is_kept_for_its_
     textblock_witness(16_654_938_496_673_106_127, 3);
 }
 
-/// Mutation: a plain-text paragraph the write deleted, labelled UnreadInline against the oracle's UnreadBlock, fails
+/// Mutation: a plain-text paragraph the write deleted, labelled `UnreadInline` against the oracle's `UnreadBlock`, fails
 /// the reason check; paragraph pbad000001, which holds an entityLink without its required kind, passes it.
 #[test]
 fn unread_inline_is_excused_only_for_a_textblock_the_stored_page_shows_holding_an_unread_element() {
@@ -1451,7 +1448,7 @@ fn a_written_whose_deleted_omits_an_id_the_page_lost_fails_the_raw_scan() {
     let after = scan(&c).unwrap_or_else(|e| panic!("{e}"));
     let check = |w: &Written| truth(w, &before, &after, &ids(next.root()));
     assert!(check(&w).is_ok(), "{:?}", check(&w));
-    let mut forged = w.clone();
+    let mut forged = w;
     forged.deleted.retain(|d| d != "p2aaaaaaaa");
     let lost = r#"deleted ["p1aaaaaaaa"], but the page lost ["p1aaaaaaaa", "p2aaaaaaaa"]"#;
     assert!(

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 /// For each top-level block of `current`, the new top-level node whose source is the block's markdown unchanged.
-pub fn same_source(
+pub(super) fn same_source(
     current: &Doc,
     chunks: &[String],
     new: &Node,
@@ -38,7 +38,7 @@ pub fn same_source(
 }
 
 /// The only block a markdown chunk read back to.
-pub fn single(root: &Node) -> Option<&Node> {
+pub(super) fn single(root: &Node) -> Option<&Node> {
     match root.content.as_slice() {
         [b] => Some(b),
         _ => None,

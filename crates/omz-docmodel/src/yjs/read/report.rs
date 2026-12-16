@@ -12,7 +12,7 @@ use yrs::{ReadTxn, Xml, XmlElementRef};
 impl<T: ReadTxn> Reader<'_, T> {
     /// Reports what the budget left out first (nothing when the whole page was read): a block as unreadable, and
     /// its handle (block id, else `<tag>@<path>`) as `Damage.cut`; then settles every holder.
-    pub fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) {
         if let Some(left) = self.cut.left.take() {
             let id = match &left.y {
                 XmlOut::Element(el) if left.block => self.past_limits(el),

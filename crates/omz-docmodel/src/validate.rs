@@ -1,4 +1,4 @@
-//! Strict validation of ProseMirror JSON from REST/MCP callers: unknown or malformed content is refused.
+//! Strict validation of `ProseMirror` JSON from REST/MCP callers: unknown or malformed content is refused.
 mod json;
 
 use crate::attrs::{self, Check};

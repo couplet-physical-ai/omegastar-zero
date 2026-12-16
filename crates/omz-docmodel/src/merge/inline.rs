@@ -71,7 +71,7 @@ fn same(a: &Unit<'_>, b: &Unit<'_>) -> bool {
 
 /// `stored` with the agent's change (`canon` → `new`) applied; `new` itself when `canon` does not hold the stored
 /// text and atoms in order (the format changed more than marks and attrs, so positions do not map).
-pub fn merge(stored: &[Node], canon: &[Node], new: &[Node]) -> Vec<Node> {
+pub(super) fn merge(stored: &[Node], canon: &[Node], new: &[Node]) -> Vec<Node> {
     let (lc, ln) = (units(canon).count(), units(new).count());
     let prefix = units(canon)
         .zip(units(new))

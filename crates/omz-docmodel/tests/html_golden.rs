@@ -60,7 +60,7 @@ fn server_to_client(ours: &mut El, golden: &El) {
     page_link(ours);
     let entity = find(ours, "entityLink view", &class("os-entitylink"));
     allow(DATA, || {
-        extras(entity, &[("data-id", "PO-1042"), ("data-label", "PO-1042")])
+        extras(entity, &[("data-id", "PO-1042"), ("data-label", "PO-1042")]);
     });
     let mention = find(ours, "mention view", &class("os-mention"));
     let ids = [
@@ -79,7 +79,7 @@ fn server_to_client(ours: &mut El, golden: &El) {
             title,
             "<span class=\"os-expand-title\">Details</span>",
             &input,
-        )
+        );
     });
     let children = find(ours, "child pages view", &class("os-children"));
     allow(DATA, || extra_attr(children, "data-depth", "2"));
@@ -90,16 +90,16 @@ fn server_to_client(ours: &mut El, golden: &El) {
 fn page_link(ours: &mut El) {
     let view = find(ours, "pageLink view", &class("os-pagelink"));
     allow(DATA, || {
-        extra_attr(view, "data-target-block-id", "h1aaaaaaaa")
+        extra_attr(view, "data-target-block-id", "h1aaaaaaaa");
     });
     let a = find(view, "pageLink anchor", &|e| e.name == "a");
     let href = (format!("/d/{PAGE}#b-h1aaaaaaaa"), format!("#pg-{PAGE}"));
     allow("`pageLink` / `include` href", || {
-        swap_attr(a, "href", &href.0, &href.1)
+        swap_attr(a, "href", &href.0, &href.1);
     });
     let title = find(a, "pageLink title", &class("os-pagelink-title"));
     allow("`pageLink` title text", || {
-        swap_text(title, "Linked page", "…")
+        swap_text(title, "Linked page", "…");
     });
 }
 
@@ -120,7 +120,7 @@ fn image(ours: &mut El, golden: &El) {
         attachment("ad")
     );
     allow("`image`", || {
-        swap_el(img, &server, &golden_el(golden, &class("os-image-missing")))
+        swap_el(img, &server, &golden_el(golden, &class("os-image-missing")));
     });
 }
 
@@ -161,12 +161,12 @@ fn include(ours: &mut El) {
                 ("data-page-id", PAGE),
                 ("data-target-block-id", "pn1aaaaaaa"),
             ],
-        )
+        );
     });
     let a = find(view, "include link", &|e| e.name == "a");
     let href = (format!("/d/{PAGE}#b-pn1aaaaaaa"), format!("#pg-{PAGE}"));
     allow("`pageLink` / `include` href", || {
-        swap_attr(a, "href", &href.0, &href.1)
+        swap_attr(a, "href", &href.0, &href.1);
     });
 }
 
@@ -294,7 +294,7 @@ fn widths_and_the_standalone_page_change_only_their_documented_parts() {
         },
     );
     let mut body = parse(&page);
-    let root = find(&mut body, "the doc root", &canonical_html::class("os-doc")).clone();
+    let root = find(&mut body, "the doc root", &class("os-doc")).clone();
     let open = canonical(&html_of(&root));
     let open = open
         .replacen("class=\"is-open os-expand\"", "class=\"os-expand\"", 1)

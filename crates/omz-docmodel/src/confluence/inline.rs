@@ -6,7 +6,7 @@ use crate::model::Mark;
 use serde_json::{Value, json};
 
 /// The value of CSS property `prop` in a `style` attribute.
-pub fn style_get<'a>(style: Option<&'a str>, prop: &str) -> Option<&'a str> {
+pub(super) fn style_get<'a>(style: Option<&'a str>, prop: &str) -> Option<&'a str> {
     style?
         .split(';')
         .filter_map(|d| d.split_once(':'))
@@ -15,7 +15,7 @@ pub fn style_get<'a>(style: Option<&'a str>, prop: &str) -> Option<&'a str> {
 }
 
 /// `text-align` → the paragraph/heading `textAlign` attr (left is the default, so null).
-pub fn text_align(style: Option<&str>) -> Value {
+pub(super) fn text_align(style: Option<&str>) -> Value {
     let v = style_get(style, "text-align")
         .unwrap_or("")
         .to_ascii_lowercase();
@@ -46,7 +46,7 @@ fn style_marks(style: Option<&str>, mut fl: Fl) -> Fl {
     fl
 }
 
-pub fn span(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn span(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let style = cx.dom.attr(el, "style");
     let mut fl = style_marks(style, fl.clone());
     if let Some(c) = style_get(style, "color") {
@@ -59,7 +59,7 @@ pub fn span(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     cx.items(el, &fl)
 }
 
-pub fn font(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn font(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let fl = match cx.dom.attr(el, "color") {
         Some(c) => colour(cx, fl, c, "textColor"),
         None => fl.clone(),
@@ -90,20 +90,19 @@ fn colour(cx: &mut Cx<'_>, fl: &Fl, css: &str, mark: &str) -> Fl {
 }
 
 /// `<time datetime>` → `date`; without a valid date the element is dropped (its text, if any, kept).
-pub fn time(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn time(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let dt = cx.dom.attr(el, "datetime").map_or("", str::trim);
-    match dt.get(..10).filter(|d| crate::attrs::is_date(d)) {
-        Some(d) => vec![Item::Inline(atom("date", &[("date", json!(d))], fl))],
-        None => {
-            cx.invalid("time", "a date without a valid datetime was dropped");
-            cx.items(el, fl)
-        }
+    if let Some(d) = dt.get(..10).filter(|d| crate::attrs::is_date(d)) {
+        vec![Item::Inline(atom("date", &[("date", json!(d))], fl))]
+    } else {
+        cx.invalid("time", "a date without a valid datetime was dropped");
+        cx.items(el, fl)
     }
 }
 
 /// `ac:emoticon`: its Unicode fallback or hex id, a standard `:shortname:` (`tables::shortcode`), a classic
 /// emoticon name; a site's own uploaded emoji (a UUID id) has no character and stays `:shortname:` text.
-pub fn emoticon(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn emoticon(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let fallback = d.attr(el, "ac:emoji-fallback").unwrap_or("").trim();
     let short = d

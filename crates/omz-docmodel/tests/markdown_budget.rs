@@ -1,5 +1,5 @@
 //! Hostile and huge markdown (review 1, findings 10 and 13): every case gives a document `validate` accepts,
-//! within a time and peak-memory bound. Each case runs in a child process, so its peak (VmHWM) is its own.
+//! within a time and peak-memory bound. Each case runs in a child process, so its peak (`VmHWM`) is its own.
 mod cpu_time;
 
 use omz_docmodel::{

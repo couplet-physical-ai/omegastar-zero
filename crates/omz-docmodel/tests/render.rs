@@ -348,7 +348,7 @@ fn typed_marker_text_stays_text_in_every_format() {
     let texts = |d: &Doc| {
         d.blocks()
             .iter()
-            .map(|b| b.plain_text())
+            .map(omz_docmodel::Node::plain_text)
             .collect::<Vec<_>>()
     };
     assert_eq!(

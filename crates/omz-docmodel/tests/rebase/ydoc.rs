@@ -9,37 +9,37 @@ use std::collections::HashMap;
 use yrs::types::xml::XmlFragment;
 use yrs::{Doc as YDoc, GetString, ReadTxn, StateVector, Transact, Xml, XmlFragmentRef, XmlOut};
 
-pub struct Page {
+pub(crate) struct Page {
     pub y: YDoc,
     pub f: XmlFragmentRef,
 }
 
 impl Page {
-    pub fn new() -> Page {
+    pub(crate) fn new() -> Page {
         let y = YDoc::new();
         let f = y.get_or_insert_xml_fragment(FRAGMENT);
         Page { y, f }
     }
 
-    pub fn load(doc: &Doc) -> Page {
+    pub(crate) fn load(doc: &Doc) -> Page {
         let p = Page::new();
         p.write(doc);
         p
     }
 
     /// `write_y` in its own transaction (never alive across another one: yrs would deadlock).
-    pub fn write(&self, doc: &Doc) {
+    pub(crate) fn write(&self, doc: &Doc) {
         let mut txn = self.y.transact_mut();
         write_y(&mut txn, &self.f, doc);
     }
 
-    pub fn read(&self) -> Doc {
+    pub(crate) fn read(&self) -> Doc {
         let txn = self.y.transact();
         read_y(&txn, &self.f)
     }
 
     /// Block id → its element's Yjs id and its text runs (id and string), at any depth.
-    pub fn items(&self) -> HashMap<String, String> {
+    pub(crate) fn items(&self) -> HashMap<String, String> {
         let txn = self.y.transact();
         let mut out = HashMap::new();
         for c in self.f.children(&txn) {
@@ -49,7 +49,7 @@ impl Page {
     }
 
     /// The page as an interop case for y-tiptap's accept batch.
-    pub fn case(&self) -> Value {
+    pub(crate) fn case(&self) -> Value {
         let txn = self.y.transact();
         let update = txn.encode_state_as_update_v1(&StateVector::default());
         let read = read_y(&txn, &self.f);

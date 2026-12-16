@@ -48,7 +48,7 @@ fn a_block_added_where_one_was_deleted_in_the_same_write_gets_a_new_id() {
     let m = ids(&two).get(1).cloned().unwrap_or_default();
     assert_ne!(m, n, "M took the id of N, deleted in the same write");
     assert_eq!(
-        two.blocks().get(1).map(|b| b.plain_text()),
+        two.blocks().get(1).map(Node::plain_text),
         Some("new M".to_string())
     );
 }
@@ -64,7 +64,7 @@ fn a_block_added_after_an_earlier_delete_gets_a_new_id() {
     assert_ne!(m, n, "M took N's id, deleted one write earlier");
 }
 
-/// merge_prop's seed 8549336170044528086 shape: [P0 empty, P1 text, P2 empty, P3 empty]; the agent deletes P2 and
+/// `merge_prop`'s seed 8549336170044528086 shape: [P0 empty, P1 text, P2 empty, P3 empty]; the agent deletes P2 and
 /// P3 and pastes two copies of P0 in their place, in markdown and HTML.
 fn shape(p1: &str) -> (Doc, String, String) {
     let p = |id: &str, t: &str| {
@@ -200,7 +200,7 @@ fn retrying_the_same_write_back_is_a_no_op_in_both_formats() {
 }
 
 /// A two-way retry after someone else's edit writes the agent's page as a whole: no second N, but the other edit
-/// (Y) is gone and N is re-created; the server's base-version (if_match) path exists for this.
+/// (Y) is gone and N is re-created; the server's base-version (`if_match`) path exists for this.
 #[test]
 fn a_two_way_retry_after_another_edit_writes_its_own_page() {
     let page0 = start();

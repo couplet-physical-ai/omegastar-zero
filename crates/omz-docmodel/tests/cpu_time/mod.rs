@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use std::time::{Duration, Instant};
 
-pub struct Clock {
+pub(crate) struct Clock {
     cpu: Option<u64>,
     wall: Instant,
 }
@@ -14,26 +14,26 @@ fn thread_ns() -> Option<u64> {
 }
 
 impl Clock {
-    pub fn start() -> Self {
+    pub(crate) fn start() -> Self {
         Clock {
             cpu: thread_ns(),
             wall: Instant::now(),
         }
     }
 
-    pub fn wall(&self) -> Duration {
+    pub(crate) fn wall(&self) -> Duration {
         self.wall.elapsed()
     }
 
     /// CPU time within `cpu` and wall time within ten times that, so a change that blocks or sleeps still fails.
-    pub fn assert_within(&self, label: &str, cpu: Duration) -> Duration {
+    pub(crate) fn assert_within(&self, label: &str, cpu: Duration) -> Duration {
         let (took, wall) = (self.elapsed(), self.wall());
         assert!(took < cpu, "{label}: {took:?} CPU >= {cpu:?}");
         assert!(wall < cpu * 10, "{label}: {wall:?} wall >= {:?}", cpu * 10);
         took
     }
 
-    pub fn elapsed(&self) -> Duration {
+    pub(crate) fn elapsed(&self) -> Duration {
         match (self.cpu, thread_ns()) {
             (Some(a), Some(b)) => Duration::from_nanos(b.saturating_sub(a)),
             _ => self.wall.elapsed(),

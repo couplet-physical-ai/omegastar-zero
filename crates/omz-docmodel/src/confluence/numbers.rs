@@ -5,7 +5,7 @@ use super::macros::{macro_name, param, plain_body};
 use std::collections::HashMap;
 
 #[derive(Debug, Default)]
-pub struct Numbers {
+pub(super) struct Numbers {
     /// Equation anchor → number. Math blocks with an anchor are numbered in page order (LaTeX Math's rule).
     pub equations: HashMap<String, u32>,
     /// Math macro (or ADF node) element → its equation number.
@@ -32,7 +32,7 @@ struct Scan {
     works: HashMap<String, u32>,
 }
 
-pub fn scan(cx: &Cx<'_>) -> Numbers {
+pub(super) fn scan(cx: &Cx<'_>) -> Numbers {
     let mut s = Scan::default();
     for el in 0..cx.dom.els.len() {
         match cx.dom.name(el) {

@@ -37,7 +37,7 @@ fn literal_tokens() -> &'static BTreeSet<String> {
     SET.get_or_init(|| {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/html/write");
         let files = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
-        let src: String = files.filter_map(|f| f.ok()).filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect();
+        let src: String = files.filter_map(Result::ok).filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect();
         let token = re(r"\b(os-[a-z0-9-]*[a-z0-9]|is-[a-z]+|has-[a-z]+|tableWrapper|ProseMirror-trailingBreak)\b");
         let literal = re(r#""((?:[^"\\]|\\.)*)""#);
         let lits = literal.captures_iter(&src).filter_map(|c| c.get(1).map(|m| m.as_str().to_string()));
@@ -56,7 +56,7 @@ fn class_ok(token: &str) -> bool {
 }
 
 /// Every `style` value and `class` token in `html` that the writer cannot produce.
-pub fn strays(html: &str) -> Vec<String> {
+pub(crate) fn strays(html: &str) -> Vec<String> {
     static ATTR: OnceLock<Regex> = OnceLock::new();
     let attr = ATTR.get_or_init(|| re(r#"\s(style|class)="([^"]*)""#));
     let mut out = Vec::new();
@@ -124,14 +124,12 @@ fn slots(v: &Value, out: &mut Vec<String>) {
         |attrs: &[omz_docmodel::AttrSpec]| attrs.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
     out.extend(
         s.node(v["type"].as_str().unwrap_or(""))
-            .map(|(_, n)| names(&n.attrs))
-            .unwrap_or_default(),
+            .map_or_default(|(_, n)| names(&n.attrs)),
     );
     for m in v["marks"].as_array().into_iter().flatten() {
         out.extend(
             s.mark(m["type"].as_str().unwrap_or(""))
-                .map(|(_, spec)| names(&spec.attrs))
-                .unwrap_or_default(),
+                .map_or_default(|(_, spec)| names(&spec.attrs)),
         );
     }
     v["content"]

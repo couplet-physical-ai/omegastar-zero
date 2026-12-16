@@ -17,7 +17,7 @@ const SECTION_WIDTHS: &[(&str, &[f64])] = &[
 
 const BREAKOUT: &[(&str, u8)] = &[("wide", 1), ("full-width", 2), ("full", 2)];
 
-pub fn layout(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn layout(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let dom = cx.dom;
     let mut out = Vec::new();
     for s in dom.child_els(el) {
@@ -30,7 +30,7 @@ pub fn layout(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     out
 }
 
-pub fn orphan_section(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn orphan_section(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     section(cx, el, fl)
 }
 
@@ -133,7 +133,7 @@ fn column(cx: &mut Cx<'_>, cell: usize, fl: &Fl, width: Option<f64>) -> Node {
 }
 
 /// Legacy `section` macro: its `column` macros become columns (widths from `NN%`; px widths dropped).
-pub fn section_macro(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn section_macro(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(body) = body_el(cx, el) else {
         return Vec::new();
     };
@@ -175,7 +175,7 @@ fn percent(raw: Option<String>, px: &mut bool) -> Option<f64> {
 }
 
 /// A `column` macro outside any `section`: its body in place.
-pub fn orphan_column(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn orphan_column(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     cx.lossy("column.orphan", "a column outside a section was unwrapped");
     match body_el(cx, el) {
         Some(b) => cx.items(b, fl),

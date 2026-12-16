@@ -3,7 +3,7 @@
 mod guard;
 mod rewrite;
 
-pub use guard::MAX_COLS;
+pub(super) use guard::MAX_COLS;
 
 use super::syntax::{Carrier, Dir};
 use pulldown_cmark::Options;
@@ -17,7 +17,7 @@ const ESCAPED: &str = "\u{10FFFD}0\u{10FFFD}";
 const MAX_INPUT: usize = 2 * crate::validate::MAX_TEXT;
 
 /// The pulldown-cmark extensions of the dialect.
-pub fn options() -> Options {
+pub(super) fn options() -> Options {
     Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
@@ -27,7 +27,7 @@ pub fn options() -> Options {
 
 /// What a sentinel stands for.
 #[derive(Debug)]
-pub enum Kind {
+pub(super) enum Kind {
     Open(Dir),
     Close,
     Leaf(Dir),
@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 #[derive(Debug)]
-pub struct Item {
+pub(super) struct Item {
     pub source: String,
     pub kind: Kind,
     /// Written as `<!--sentinel-->` on its own line.
@@ -54,7 +54,7 @@ impl Item {
 
 /// The rewritten markdown and the sentinel table.
 #[derive(Debug)]
-pub struct Pre {
+pub(super) struct Pre {
     pub text: String,
     pub items: Vec<Item>,
     /// (offset in `text`, offset in the input) after each sentinel; empty when the input itself was changed.
@@ -64,12 +64,12 @@ pub struct Pre {
 
 /// A run of text or one sentinel.
 #[derive(Debug, PartialEq)]
-pub enum Piece<'a> {
+pub(super) enum Piece<'a> {
     Text(&'a str),
     Item(usize),
 }
 
-pub fn prepare(md: &str) -> Pre {
+pub(super) fn prepare(md: &str) -> Pre {
     let cut = &md[..md.floor_char_boundary(MAX_INPUT)];
     let text = if cut.contains('\r') {
         cut.replace("\r\n", "\n").replace('\r', "\n")
@@ -98,7 +98,7 @@ pub fn prepare(md: &str) -> Pre {
 }
 
 /// `s` with escaped markers turned back into the character (directive labels, attributes, sources).
-pub fn unescape(s: &str) -> Cow<'_, str> {
+pub(super) fn unescape(s: &str) -> Cow<'_, str> {
     if s.contains(MARKER) {
         Cow::Owned(s.replace(ESCAPED, &MARKER.to_string()))
     } else {
@@ -135,7 +135,7 @@ fn unescape_kind(kind: Kind) -> Kind {
 
 impl Pre {
     /// The input offset of `off` in `text` (outside sentinels); `None` when the pre-pass changed the input itself.
-    pub fn original(&self, off: usize) -> Option<usize> {
+    pub(super) fn original(&self, off: usize) -> Option<usize> {
         if !self.exact {
             return None;
         }
@@ -149,7 +149,7 @@ impl Pre {
     }
 
     /// Splits `s` into text and sentinels.
-    pub fn pieces<'a>(&self, s: &'a str) -> Vec<Piece<'a>> {
+    pub(super) fn pieces<'a>(&self, s: &'a str) -> Vec<Piece<'a>> {
         let mut out = Vec::new();
         let mut rest = s;
         while let Some((before, idx, after)) = self.next_sentinel(rest) {
@@ -166,7 +166,7 @@ impl Pre {
     }
 
     /// The sentinel `s` starts with and the text after it.
-    pub fn leading<'a>(&self, s: &'a str) -> Option<(usize, &'a str)> {
+    pub(super) fn leading<'a>(&self, s: &'a str) -> Option<(usize, &'a str)> {
         let (before, idx, after) = self.next_sentinel(s)?;
         before.is_empty().then_some((idx, after))
     }
@@ -205,7 +205,7 @@ impl Pre {
     }
 
     /// `s` with every sentinel (and the comment wrapping a block sentinel) replaced by its original source.
-    pub fn restore(&self, s: &str) -> String {
+    pub(super) fn restore(&self, s: &str) -> String {
         if !s.contains(MARKER) {
             return s.to_string();
         }
@@ -238,7 +238,7 @@ impl Pre {
     }
 
     /// The block sentinel an HTML block consists of.
-    pub fn block_item(&self, html: &str) -> Option<&Item> {
+    pub(super) fn block_item(&self, html: &str) -> Option<&Item> {
         let inner = html.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
         match self.pieces(inner).as_slice() {
             [Piece::Item(i)] => self.items.get(*i).filter(|it| it.block),

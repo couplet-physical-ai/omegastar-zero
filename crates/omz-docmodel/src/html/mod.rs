@@ -17,9 +17,9 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 /// Maps an id or URL to a string; returning `None` keeps the fallback.
-pub type Resolve = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub(crate) type Resolve = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// Maps an entity link `(kind, id)` to a URL.
-pub type ResolveEntity = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
+pub(crate) type ResolveEntity = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 
 /// Content width of the page: the root's `os-doc--<width>` class (as the editor's `widthClass`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

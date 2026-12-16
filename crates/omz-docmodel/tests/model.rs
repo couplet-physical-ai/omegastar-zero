@@ -203,7 +203,7 @@ fn text_outline_refs() {
             .any(|p| p == "019a8f2e-7c1d-7a3b-9c2e-0123456789ab")
     );
     assert!(r.links.iter().any(|l| l == "https://example.com/x?y=1"));
-    assert!(!r.mentions.is_empty());
+    assert_ne!(r.mentions, [] as [String; 0]);
 }
 
 #[test]

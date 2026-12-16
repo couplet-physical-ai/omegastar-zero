@@ -86,7 +86,7 @@ fn big_pages() {
         let doc = page(n);
         let (y, f) = ydoc();
         let label = format!("write_y {n} blocks into an empty page");
-        let (_, took, _) = measure(&label, || write_y(&mut y.transact_mut(), &f, &doc));
+        let ((), took, _) = measure(&label, || write_y(&mut y.transact_mut(), &f, &doc));
         assert_time(&label, took, if n <= 20_000 { 3.0 } else { 10.0 });
         let mid = format!("p{:09}", n / 2);
         let edit = ops(

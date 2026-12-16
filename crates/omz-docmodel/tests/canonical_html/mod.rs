@@ -8,13 +8,13 @@ use html5ever::tokenizer::{
 use std::cell::RefCell;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Tree {
+pub(crate) enum Tree {
     El(El),
     Text(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct El {
+pub(crate) struct El {
     pub name: String,
     pub attrs: Vec<(String, String)>,
     pub kids: Vec<Tree>,
@@ -45,9 +45,9 @@ impl TokenSink for Builder {
                     kids: Vec::new(),
                 };
                 if VOID.contains(&el.name.as_str()) {
-                    push(&mut stack, Tree::El(el))
+                    push(&mut stack, Tree::El(el));
                 } else {
-                    stack.push(el)
+                    stack.push(el);
                 }
             }
             Token::TagToken(t) => close(&mut stack, &t.name),
@@ -78,7 +78,7 @@ fn close(stack: &mut Vec<El>, name: &str) {
 }
 
 /// Both inputs are well-formed serializer output; the root is a nameless element holding the top-level nodes.
-pub fn parse(html: &str) -> El {
+pub(crate) fn parse(html: &str) -> El {
     let tok = Tokenizer::new(
         Builder(RefCell::new(vec![El::default()])),
         TokenizerOpts::default(),
@@ -98,14 +98,14 @@ pub fn parse(html: &str) -> El {
 }
 
 impl El {
-    pub fn attr(&self, name: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
 
-    pub fn has_class(&self, class: &str) -> bool {
+    pub(crate) fn has_class(&self, class: &str) -> bool {
         self.attr("class")
             .is_some_and(|c| c.split_ascii_whitespace().any(|x| x == class))
     }
@@ -124,7 +124,7 @@ const DROP_ATTRS: &[&str] = &[
 ];
 const DROP_CLASSES: &[&str] = &["react-renderer", "tiptap", "ProseMirror"];
 
-pub fn canonicalize(el: El) -> El {
+pub(crate) fn canonicalize(el: El) -> El {
     let actions = el.has_class("os-code-actions");
     let kids = el
         .kids
@@ -162,7 +162,7 @@ fn canonical_attr(name: &str, value: &str) -> Option<String> {
                 .split_whitespace()
                 .filter(|c| !DROP_CLASSES.contains(c))
                 .collect();
-            cls.sort();
+            cls.sort_unstable();
             cls.join(" ")
         }
         "style" => canonical_style(value),
@@ -191,7 +191,7 @@ fn canonical_style(css: &str) -> String {
         .join("; ")
 }
 
-pub fn serialize(el: &El, out: &mut String) {
+pub(crate) fn serialize(el: &El, out: &mut String) {
     for kid in &el.kids {
         match kid {
             Tree::Text(t) => out.push_str(&escape(t, false)),
@@ -221,24 +221,24 @@ fn escape(s: &str, attr: bool) -> String {
     if attr { s.replace('"', "&quot;") } else { s }
 }
 
-pub fn html_of(el: &El) -> String {
+pub(crate) fn html_of(el: &El) -> String {
     let mut out = String::new();
     serialize_el(el, &mut out);
     out
 }
 
 /// The canonical form of an HTML string (`canonicalize()` of `canonical.ts`).
-pub fn canonical(html: &str) -> String {
+pub(crate) fn canonical(html: &str) -> String {
     let mut out = String::new();
     serialize(&canonicalize(parse(html)), &mut out);
     out
 }
 
-pub fn find<'a>(el: &'a mut El, what: &str, pred: &dyn Fn(&El) -> bool) -> &'a mut El {
+pub(crate) fn find<'a>(el: &'a mut El, what: &str, pred: &dyn Fn(&El) -> bool) -> &'a mut El {
     find_opt(el, pred).unwrap_or_else(|| panic!("server HTML has no {what}"))
 }
 
-pub fn find_opt<'a>(el: &'a mut El, pred: &dyn Fn(&El) -> bool) -> Option<&'a mut El> {
+pub(crate) fn find_opt<'a>(el: &'a mut El, pred: &dyn Fn(&El) -> bool) -> Option<&'a mut El> {
     if pred(el) {
         return Some(el);
     }
@@ -252,23 +252,23 @@ pub fn find_opt<'a>(el: &'a mut El, pred: &dyn Fn(&El) -> bool) -> Option<&'a mu
 }
 
 /// Every element matching `pred`, in document order (not descending into a match).
-pub fn find_all<'a>(el: &'a El, pred: &dyn Fn(&El) -> bool, out: &mut Vec<&'a El>) {
+pub(crate) fn find_all<'a>(el: &'a El, pred: &dyn Fn(&El) -> bool, out: &mut Vec<&'a El>) {
     for kid in &el.kids {
         let Tree::El(e) = kid else { continue };
         if pred(e) {
-            out.push(e)
+            out.push(e);
         } else {
-            find_all(e, pred, out)
+            find_all(e, pred, out);
         }
     }
 }
 
-pub fn class(c: &'static str) -> impl Fn(&El) -> bool {
+pub(crate) fn class(c: &'static str) -> impl Fn(&El) -> bool {
     move |e: &El| e.has_class(c)
 }
 
 /// The server writes `name="value"`; the client does not have the attribute.
-pub fn extra_attr(el: &mut El, name: &str, value: &str) {
+pub(crate) fn extra_attr(el: &mut El, name: &str, value: &str) {
     let at = el.attrs.iter().position(|(k, _)| k == name);
     let found = at.map(|i| el.attrs.remove(i).1);
     assert_eq!(
@@ -279,14 +279,14 @@ pub fn extra_attr(el: &mut El, name: &str, value: &str) {
     );
 }
 
-pub fn swap_attr(el: &mut El, name: &str, server: &str, client: &str) {
+pub(crate) fn swap_attr(el: &mut El, name: &str, server: &str, client: &str) {
     let slot = el.attrs.iter_mut().find(|(k, _)| k == name).map(|(_, v)| v);
     let slot = slot.unwrap_or_else(|| panic!("server <{}> has no {name}", el.name));
     assert_eq!(slot, server, "server {name} on <{}>", el.name);
     *slot = client.to_string();
 }
 
-pub fn swap_text(el: &mut El, server: &str, client: &str) {
+pub(crate) fn swap_text(el: &mut El, server: &str, client: &str) {
     assert_eq!(
         el.kids,
         vec![Tree::Text(server.into())],
@@ -297,17 +297,17 @@ pub fn swap_text(el: &mut El, server: &str, client: &str) {
 }
 
 /// The server's element (exactly `server` in canonical form) stands where the client has `client`.
-pub fn swap_el(el: &mut El, server: &str, client: &El) {
+pub(crate) fn swap_el(el: &mut El, server: &str, client: &El) {
     assert_eq!(html_of(el), server, "server markup");
     *el = client.clone();
 }
 
-pub fn golden_el(golden: &El, pred: &dyn Fn(&El) -> bool) -> El {
+pub(crate) fn golden_el(golden: &El, pred: &dyn Fn(&El) -> bool) -> El {
     let mut g = golden.clone();
     find(&mut g, "golden element", pred).clone()
 }
 
-pub fn first_difference(a: &str, b: &str) -> String {
+pub(crate) fn first_difference(a: &str, b: &str) -> String {
     let at = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
     let from = a.floor_char_boundary(at.saturating_sub(160));
     let ctx =
@@ -320,7 +320,7 @@ pub fn first_difference(a: &str, b: &str) -> String {
 }
 
 /// CANONICAL.md, "Values the server may differ on": the first cell of each row, in order.
-pub fn canonical_rows(canonical_md: &str) -> Vec<String> {
+pub(crate) fn canonical_rows(canonical_md: &str) -> Vec<String> {
     let table = canonical_md
         .split("## Values the server may differ on")
         .nth(1)

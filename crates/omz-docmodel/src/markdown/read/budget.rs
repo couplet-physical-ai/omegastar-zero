@@ -11,7 +11,7 @@ const NODE_BUDGET: usize = MAX_NODES - 2048;
 const ATTR_BUDGET: usize = MAX_TEXT;
 
 #[derive(Default)]
-pub struct Budget {
+pub(super) struct Budget {
     nodes: Cell<usize>,
     attrs: Cell<usize>,
     /// `ReadNotes` entries for URLs the rule refused (their text stays).
@@ -19,32 +19,32 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub fn over(&self) -> bool {
+    pub(super) fn over(&self) -> bool {
         self.nodes.get() >= NODE_BUDGET
     }
 
     /// Nodes left before content degrades to text.
-    pub fn room(&self) -> usize {
+    pub(super) fn room(&self) -> usize {
         NODE_BUDGET.saturating_sub(self.nodes.get())
     }
 
-    pub fn spend(&self, nodes: usize) {
+    pub(super) fn spend(&self, nodes: usize) {
         self.nodes.set(self.nodes.get().saturating_add(nodes));
     }
 
     /// Notes a URL refused for a `link`, `image`, `card` or `embed` (scheme, host and reason only).
-    pub fn refuse(&self, what: &str, url: &str) {
+    pub(super) fn refuse(&self, what: &str, url: &str) {
         let mut all = self.refused.take();
         all.push(crate::attrs::refusal(what, url));
         self.refused.set(all);
     }
 
-    pub fn take_refused(&self) -> Vec<String> {
+    pub(super) fn take_refused(&self) -> Vec<String> {
         self.refused.take()
     }
 
     /// Spends `bytes` of attribute room; false (nothing spent) when they do not fit.
-    pub fn attr(&self, bytes: usize) -> bool {
+    pub(super) fn attr(&self, bytes: usize) -> bool {
         let used = self.attrs.get().saturating_add(bytes);
         let ok = used <= ATTR_BUDGET;
         if ok {
@@ -55,7 +55,7 @@ impl Budget {
 }
 
 /// Appends the text of `n` (a block or inline node): inline atoms as words, a line per textblock.
-pub fn spill(n: &Node, out: &mut String) {
+pub(super) fn spill(n: &Node, out: &mut String) {
     if out.len() >= MAX_TEXT {
         return;
     }
@@ -70,7 +70,7 @@ pub fn spill(n: &Node, out: &mut String) {
 }
 
 /// Cuts the text of `n`'s subtree to `left` bytes in document order (empty text nodes are dropped by repair).
-pub fn cap_text(n: &mut Node, left: &mut usize) {
+pub(super) fn cap_text(n: &mut Node, left: &mut usize) {
     if let Some(t) = &mut n.text {
         let keep = t.floor_char_boundary((*left).min(t.len()));
         t.truncate(keep);
@@ -80,12 +80,12 @@ pub fn cap_text(n: &mut Node, left: &mut usize) {
 }
 
 /// The whole read's text budget.
-pub fn text_budget() -> usize {
+pub(super) fn text_budget() -> usize {
     MAX_TEXT
 }
 
 /// `doc` cut to `MAX_NODES` in document order when repair's fillers pushed it past (rare, hostile input).
-pub fn fit(doc: Doc) -> Doc {
+pub(crate) fn fit(doc: Doc) -> Doc {
     if count(doc.root()) <= MAX_NODES {
         return doc;
     }

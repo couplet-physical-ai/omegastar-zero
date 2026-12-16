@@ -6,10 +6,10 @@
 `tests/html_golden.rs`; `image-sized.canonical.html`, gate `tests/image_sized.rs`). Node views are
 `node-<type> os-node` wrappers (`div`, `span` for inline atoms, `li` for decision items) around the `os-<type>`
 view element; content holes keep their plain inner `<div>`; textblocks end in
-`<br class="ProseMirror-trailingBreak">` where ProseMirror puts one. Never written: Tiptap/React internals
+`<br class="ProseMirror-trailingBreak">` where `ProseMirror` puts one. Never written: Tiptap/React internals
 (`react-renderer`, `data-node-view-*`, `as`, `contenteditable`, `spellcheck`, `draggable`, `translate`,
 `white-space` styles, `img.ProseMirror-separator`), editor buttons other than the expand toggle and the embed's
-Load button, and SVG icons (their glyph spans stay, empty). The root keeps DocStatic's `data-static="true"`.
+Load button, and SVG icons (their glyph spans stay, empty). The root keeps `DocStatic`'s `data-static="true"`.
 
 ## Rules both sides follow
 

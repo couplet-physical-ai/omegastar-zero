@@ -2,7 +2,7 @@
 //! task/decision lists, blockquotes, panels, expands, tables, 2-3 columns), sometimes down to the depth limit.
 use serde_json::{Value, json};
 
-pub const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
+pub(crate) const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
 const WORDS: [&str; 12] = [
     "alpha", "beta", "gamma", "délta", "日本", "x😀y", "omega", "Ship", "it", "now", "a b", "zz",
 ];
@@ -34,21 +34,21 @@ const LEAVES: [&str; 13] = [
 ];
 
 /// xorshift64*: deterministic, so a failing seed is a regression test.
-pub struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    pub fn new(seed: u64) -> Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
         Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
-    pub fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
     }
 
-    pub fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         if n == 0 {
             0
         } else {
@@ -56,16 +56,16 @@ impl Rng {
         }
     }
 
-    pub fn chance(&mut self, percent: u64) -> bool {
+    pub(crate) fn chance(&mut self, percent: u64) -> bool {
         self.next() % 100 < percent
     }
 
-    pub fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
+    pub(crate) fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
         xs[self.below(xs.len())]
     }
 }
 
-pub struct Gen {
+pub(crate) struct Gen {
     pub rng: Rng,
     ids: u32,
     tag: char,
@@ -74,7 +74,7 @@ pub struct Gen {
 }
 
 impl Gen {
-    pub fn new(seed: u64, tag: char) -> Gen {
+    pub(crate) fn new(seed: u64, tag: char) -> Gen {
         Gen {
             rng: Rng::new(seed),
             ids: 0,
@@ -83,13 +83,13 @@ impl Gen {
         }
     }
 
-    pub fn id(&mut self) -> String {
+    pub(crate) fn id(&mut self) -> String {
         self.ids += 1;
         format!("{}{:07}x", self.tag, self.ids)
     }
 
     /// A whole document; one in ten holds a spine of containers down to the depth limit.
-    pub fn doc(&mut self) -> Value {
+    pub(crate) fn doc(&mut self) -> Value {
         let n = 1 + self.rng.below(5);
         let mut blocks: Vec<Value> = (0..n).map(|_| self.top()).collect();
         if self.rng.chance(10) {
@@ -110,7 +110,7 @@ impl Gen {
     }
 
     /// One block at `depth` (doc = 1): a container while nesting budget remains, else a leaf block.
-    pub fn block(&mut self, depth: usize) -> Value {
+    pub(crate) fn block(&mut self, depth: usize) -> Value {
         if depth < 2 + self.budget && depth < 44 && self.rng.chance(45) {
             let kind = self.rng.pick(&CONTAINERS);
             return self.container(kind, depth);
@@ -145,7 +145,7 @@ impl Gen {
     }
 
     fn blocks(&mut self, depth: usize, max: usize) -> Vec<Value> {
-        (0..1 + self.rng.below(max))
+        (0..=self.rng.below(max))
             .map(|_| self.block(depth))
             .collect()
     }
@@ -153,16 +153,16 @@ impl Gen {
     fn container(&mut self, kind: &str, depth: usize) -> Value {
         let id = self.id();
         let content: Vec<Value> = match kind {
-            "bulletList" | "orderedList" => (0..1 + self.rng.below(3))
+            "bulletList" | "orderedList" => (0..=self.rng.below(3))
                 .map(|_| self.item("listItem", depth + 1))
                 .collect(),
-            "taskList" => (0..1 + self.rng.below(2))
+            "taskList" => (0..=self.rng.below(2))
                 .map(|_| self.item("taskItem", depth + 1))
                 .collect(),
-            "decisionList" => (0..1 + self.rng.below(2))
+            "decisionList" => (0..=self.rng.below(2))
                 .map(|_| self.decision(depth + 1))
                 .collect(),
-            "table" => (0..1 + self.rng.below(3))
+            "table" => (0..=self.rng.below(3))
                 .map(|_| self.row(depth + 1))
                 .collect(),
             _ => self.blocks(depth + 1, 3),
@@ -195,7 +195,7 @@ impl Gen {
     }
 
     fn row(&mut self, depth: usize) -> Value {
-        let cells: Vec<Value> = (0..1 + self.rng.below(3))
+        let cells: Vec<Value> = (0..=self.rng.below(3))
             .map(|_| {
                 let kind = if self.rng.chance(25) {
                     "tableHeader"
@@ -213,14 +213,14 @@ impl Gen {
     }
 
     /// `columns` (top level only, like the schema's `layout` group) with 2-3 columns of nested blocks.
-    pub fn columns(&mut self, depth: usize) -> Value {
+    pub(crate) fn columns(&mut self, depth: usize) -> Value {
         let cols: Vec<Value> = (0..2 + self.rng.below(2))
             .map(|_| json!({"type": "column", "content": self.blocks(depth + 2, 3)}))
             .collect();
         json!({"type": "columns", "attrs": {"blockId": self.id()}, "content": cols})
     }
 
-    pub fn para(&mut self, depth: usize) -> Value {
+    pub(crate) fn para(&mut self, depth: usize) -> Value {
         json!({"type": "paragraph", "attrs": {"blockId": self.id()}, "content": self.inline(depth + 1)})
     }
 }
@@ -263,7 +263,7 @@ impl Gen {
         a
     }
 
-    /// File sizes up to the largest safe integer (finding 6: never a BigInt in Yjs).
+    /// File sizes up to the largest safe integer (finding 6: never a `BigInt` in Yjs).
     fn size(&mut self) -> u64 {
         if self.rng.chance(30) {
             9_007_199_254_740_991
@@ -272,7 +272,7 @@ impl Gen {
         }
     }
 
-    pub fn words(&mut self, max: usize) -> String {
+    pub(crate) fn words(&mut self, max: usize) -> String {
         let n = 1 + self.rng.below(max);
         (0..n)
             .map(|_| self.rng.pick(&WORDS))
@@ -281,7 +281,7 @@ impl Gen {
     }
 
     /// Inline content at `depth`: marked text runs and every inline atom (atoms carry no marks).
-    pub fn inline(&mut self, _depth: usize) -> Vec<Value> {
+    pub(crate) fn inline(&mut self, _depth: usize) -> Vec<Value> {
         let mut out: Vec<Value> = Vec::new();
         for _ in 0..self.rng.below(5) {
             let v = if self.rng.chance(70) {

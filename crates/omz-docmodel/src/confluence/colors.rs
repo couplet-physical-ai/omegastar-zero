@@ -125,12 +125,12 @@ const TOKEN_WORDS: &[(&str, &str)] = &[
 ];
 
 /// The colour token for a text colour, and whether the mapping was exact. `None` = default text colour.
-pub fn text_token(css: &str) -> Option<(&'static str, bool)> {
+pub(super) fn text_token(css: &str) -> Option<(&'static str, bool)> {
     pick(css, true)
 }
 
 /// The colour token for a background (highlight, cell); `None` = no background.
-pub fn bg_token(css: &str) -> Option<(&'static str, bool)> {
+pub(super) fn bg_token(css: &str) -> Option<(&'static str, bool)> {
     pick(css, false)
 }
 

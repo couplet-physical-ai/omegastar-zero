@@ -31,7 +31,10 @@ fn read(y: &YDoc, frag: &XmlFragmentRef) -> Doc {
 }
 
 fn texts(d: &Doc) -> Vec<String> {
-    d.blocks().iter().map(|b| b.plain_text()).collect()
+    d.blocks()
+        .iter()
+        .map(omz_docmodel::Node::plain_text)
+        .collect()
 }
 
 fn item_ids(y: &YDoc, frag: &XmlFragmentRef) -> Vec<String> {
@@ -278,8 +281,7 @@ fn derived_ids_resolve_even_after_an_id_is_stored() {
     }
     let derived = read(&y, &frag).blocks()[0]
         .block_id()
-        .map(String::from)
-        .unwrap_or_default();
+        .map_or_default(String::from);
     {
         let mut txn = y.transact_mut();
         let Some(yrs::XmlOut::Element(p)) = frag.get(&txn, 0) else {
@@ -311,7 +313,7 @@ fn diff_reports_changes_in_reading_order() {
             (ChangeKind::Added, Some("eeeeee5".into())),
         ]
     );
-    assert!(diff(&a, &a).is_empty());
+    assert_eq!(diff(&a, &a), [] as [omz_docmodel::BlockChange; 0]);
 }
 
 #[test]

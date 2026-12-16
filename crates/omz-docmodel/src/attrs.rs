@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 /// The outcome of checking one attribute value.
 #[derive(Debug, PartialEq)]
-pub enum Check {
+pub(crate) enum Check {
     Ok(Value),
     /// The value was refused and dropped to null (a URL the editor would not keep; never trimmed or repaired).
     Sanitized(Value),
@@ -33,7 +33,7 @@ pub(crate) fn check_given(spec: &AttrSpec, value: Value) -> Check {
 }
 
 /// Checks `value` against `spec`; a URL is kept exactly as given or, when refused and nullable, dropped to null.
-pub fn check(spec: &AttrSpec, value: Value) -> Check {
+pub(crate) fn check(spec: &AttrSpec, value: Value) -> Check {
     if value.is_null() {
         return if spec.nullable {
             Check::Ok(value)
@@ -66,17 +66,17 @@ fn check_url(spec: &AttrSpec, value: Value) -> Check {
 }
 
 /// The whole rule for a `url` attr: [`url_allowed`] with its schemes and `relative`, and `maxLength`.
-pub fn url_ok(spec: &AttrSpec, s: &str) -> bool {
+pub(crate) fn url_ok(spec: &AttrSpec, s: &str) -> bool {
     string_ok(spec, s) && url_allowed(s, &spec.schemes, spec.relative)
 }
 
 /// [`url_ok`] for attr `attr` of node or mark `owner` (false when there is no such attr).
-pub fn url_ok_for(owner: &str, attr: &str, value: &str) -> bool {
+pub(crate) fn url_ok_for(owner: &str, attr: &str, value: &str) -> bool {
     spec_of(owner, attr).is_some_and(|a| url_ok(a, value))
 }
 
 /// True when `value` passes the rule of attr `attr` of node or mark `owner` as given (writers re-check with it).
-pub fn attr_ok(owner: &str, attr: &str, value: &Value) -> bool {
+pub(crate) fn attr_ok(owner: &str, attr: &str, value: &Value) -> bool {
     spec_of(owner, attr)
         .is_some_and(|a| matches!(check(a, value.clone()), Check::Ok(v) if v == *value))
 }
@@ -100,7 +100,7 @@ fn owner_of(what: &str) -> (&'static str, &'static str) {
 
 /// One `ReadNotes` entry: what the URL was for, its `scheme://host` (never path, query, userinfo or payload) and
 /// why the rule refused it; at most 200 characters.
-pub fn refusal(what: &str, url: &str) -> String {
+pub(crate) fn refusal(what: &str, url: &str) -> String {
     let (owner, attr) = owner_of(what);
     let why = spec_of(owner, attr).map_or("not a URL attr", |a| reason(a, url));
     crate::urls::cap(format!("{what} {}: {why}", crate::urls::target(url)))
@@ -179,7 +179,7 @@ fn authority(value: &str) -> Option<&str> {
 }
 
 /// A user name or password in the authority (anything before its last `@`): refused for every url attr.
-pub fn has_userinfo(value: &str) -> bool {
+pub(crate) fn has_userinfo(value: &str) -> bool {
     authority(value).is_some_and(|a| a.contains('@'))
 }
 
@@ -257,7 +257,7 @@ fn passes_text(spec: &AttrSpec, v: &Value) -> bool {
     }
 }
 
-/// Largest integer JS represents exactly (`Number.MAX_SAFE_INTEGER`); yrs writes anything larger as a BigInt.
+/// Largest integer JS represents exactly (`Number.MAX_SAFE_INTEGER`); yrs writes anything larger as a `BigInt`.
 pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 /// JS `Number.isSafeInteger`: integral, finite and |n| ≤ 2^53 − 1 (`2.0` counts).
@@ -316,7 +316,7 @@ fn url_what(spec: &AttrSpec) -> &'static str {
 }
 
 /// 8-4-4-4-12 hex, either case.
-pub fn is_uuid(s: &str) -> bool {
+pub(crate) fn is_uuid(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 36
         && b.iter().enumerate().all(|(i, c)| {
@@ -329,7 +329,7 @@ pub fn is_uuid(s: &str) -> bool {
 }
 
 /// `YYYY-MM-DD` with month 01-12 and day 01-31.
-pub fn is_date(s: &str) -> bool {
+pub(crate) fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
@@ -496,7 +496,7 @@ mod tests {
             !wrong_length(cw, &attrs(json!([0, 120]))) && !wrong_length(cw, &attrs(json!(null)))
         );
         assert!(wrong_length(cw, &attrs(json!([120]))) && wrong_length(cw, &attrs(json!([]))));
-        let (_, specs) = crate::schema::schema()
+        let (_, specs) = schema()
             .node("tableHeader")
             .unwrap_or_else(|| panic!("tableHeader"));
         assert_eq!(

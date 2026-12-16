@@ -32,10 +32,10 @@ fn caption_text(cx: &Cx<'_>, el: usize) -> String {
 
 /// `captioneditem`: its body, the numbered caption set on its first uncaptioned image, else a paragraph above or
 /// below the body (`position`); `caption-ref` links to that block.
-pub fn captioned(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn captioned(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let caption = caption_text(cx, el);
     let anchor = trimmed(param(cx, el, "anchor")).map(|a| format!("{CAPTION}{a}"));
-    let mut items = body_el(cx, el).map(|b| cx.items(b, fl)).unwrap_or_default();
+    let mut items = body_el(cx, el).map_or_default(|b| cx.items(b, fl));
     if let Some(img) = items.iter_mut().find_map(uncaptioned_image) {
         img.attrs
             .insert("caption".into(), json!(cut16(&caption, 2000)));
@@ -78,7 +78,7 @@ fn bind(cx: &mut Cx<'_>, block: &mut Node, anchor: Option<String>) {
 }
 
 /// `caption-ref`: `Figure 3` linking to the captioned block; an unknown anchor shows `??` as LaTeX does.
-pub fn caption_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn caption_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let anchor = trimmed(param(cx, el, "anchor")).unwrap_or_default();
     match cx.numbers.captions.get(&anchor).cloned() {
         Some((label, n)) => vec![anchor_link(
@@ -93,7 +93,7 @@ pub fn caption_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 /// `doi-cite` / `single-cite-plain`: the IEEE marker `[n]` (superscript when set), linking to its entry in the
 /// page's `cite-summary`, else to the cited work's URL.
-pub fn cite(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn cite(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(n) = cx.numbers.cite_at.get(&el).copied() else {
         return Vec::new();
     };
@@ -118,7 +118,7 @@ pub fn cite(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `cite-summary`: the references in number order; each entry is the citation's compiled text (links kept).
-pub fn summary(cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn summary(cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
     let refs = cx.numbers.references.clone();
     let inner = fl.nest(2);
     let mut entries = Vec::new();

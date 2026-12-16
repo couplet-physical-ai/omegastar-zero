@@ -1,5 +1,5 @@
 //! Pinned 2: content current cannot read (a newer editor's elements, a lossy entityLink) is carried through as stored,
-//! and an agent change to a block that gained such content since the base is BothChanged (`rebase_read`).
+//! and an agent change to a block that gained such content since the base is `BothChanged` (`rebase_read`).
 use super::edits::Op;
 use super::hand::{doc, ed, p, text};
 use super::ydoc::Page;
@@ -113,7 +113,7 @@ fn unread_content_of_current_is_carried_through() {
         read(&page)
             .doc
             .find_block("aaaaaa01")
-            .map(|b| b.plain_text()),
+            .map(omz_docmodel::Node::plain_text),
         Some("1 by agent".into())
     );
 }
@@ -167,7 +167,7 @@ fn agent_change_to_a_block_that_gained_unread_content_is_both_changed() {
 }
 
 /// The budget cut: a typist pastes more than `MAX_TEXT` into the quote, so current reads up to there. Blocks past
-/// the cut are kept by the write; an agent change at the cut's holder conflicts, one past it is ChangedDeleted.
+/// the cut are kept by the write; an agent change at the cut's holder conflicts, one past it is `ChangedDeleted`.
 #[test]
 fn content_past_the_read_budget_is_kept_and_guarded() {
     let quote = json!({"type": "blockquote", "attrs": {"blockId": "quoteaa1"}, "content": [p("aaaaaa02", "2")]});

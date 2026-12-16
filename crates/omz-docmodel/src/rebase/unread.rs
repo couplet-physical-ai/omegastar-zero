@@ -1,5 +1,5 @@
 //! `rebase_read`: a block that holds content current cannot read (unknown or lossy inline, unknown or unreadable
-//! blocks, the budget cut) and did not in the base is the typist's too; an agent change to it is BothChanged.
+//! blocks, the budget cut) and did not in the base is the typist's too; an agent change to it is `BothChanged`.
 use super::ConflictKind;
 use super::check::Conflicts;
 use super::side::Side;
@@ -19,7 +19,7 @@ fn holders(d: &Damage) -> HashSet<&str> {
 }
 
 /// Holders in current that were not holders in the base.
-pub fn new_holders(base: &Damage, current: &Damage) -> Vec<String> {
+pub(super) fn new_holders(base: &Damage, current: &Damage) -> Vec<String> {
     let before = holders(base);
     holders(current)
         .into_iter()
@@ -29,7 +29,7 @@ pub fn new_holders(base: &Damage, current: &Damage) -> Vec<String> {
 }
 
 /// A holder inside a leaf (a table cell paragraph) is changed through that leaf, and named by it.
-pub fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
+pub(super) fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
     for h in fresh {
         let Some(bi) = b.id(h).or_else(|| b.inner(h)) else {
             continue;

@@ -19,7 +19,7 @@ struct Place {
 
 /// Refuses the batch when its result `next` does not keep every holder (read ids `holders`) of the read page in
 /// place, as the same type, in the same order among the holders of its parent, unless a `delete` removed it.
-pub fn keeps(
+pub(super) fn keeps(
     read: &PageRead,
     next: &Doc,
     holders: &HashSet<String>,
@@ -54,7 +54,7 @@ pub fn keeps(
 
 /// Rule 2: a `replace` rewrites a textblock holding unread inline content as a whole-page JSON write would (the
 /// same placement): refused when it drops a lossy element's text or does not say on which side an element stays.
-pub fn inline(
+pub(super) fn inline(
     txn: &impl ReadTxn,
     frag: &XmlFragmentRef,
     (read, next): (&PageRead, &Doc),

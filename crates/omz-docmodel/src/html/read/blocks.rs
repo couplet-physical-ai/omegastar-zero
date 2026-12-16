@@ -7,8 +7,8 @@ use crate::html::style::{self, Style};
 use crate::model::Node;
 use serde_json::{Map, Value};
 
-pub fn paragraph(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
-    let st = el.attr("style").map(style::parse).unwrap_or_default();
+pub(super) fn paragraph(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+    let st = el.attr("style").map_or_default(style::parse);
     let mut attrs = data_attrs(el, "paragraph");
     align(el, &st, &mut attrs);
     if let Some(level) = st.mso_level {
@@ -23,8 +23,8 @@ pub fn paragraph(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     );
 }
 
-pub fn heading(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
-    let st = el.attr("style").map(style::parse).unwrap_or_default();
+pub(super) fn heading(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+    let st = el.attr("style").map_or_default(style::parse);
     let mut attrs = data_attrs(el, "heading");
     align(el, &st, &mut attrs);
     let level = el
@@ -65,7 +65,7 @@ fn textblock(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow, templat
     flow.extend(blocks);
 }
 
-pub fn quote(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn quote(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
     container(
         r,
@@ -76,7 +76,7 @@ pub fn quote(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     );
 }
 
-pub fn rule(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
+pub(super) fn rule(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
     let node = r.node(
         "horizontalRule",
         data_attrs(el, "horizontalRule"),
@@ -85,12 +85,17 @@ pub fn rule(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
     flow.block(node);
 }
 
-pub fn code(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
+pub(super) fn code(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
     code_block(r, el, data_attrs(el, "codeBlock"), flow);
 }
 
-/// A code block from `pre`'s text (the trailing break ProseMirror adds is not text) and `attrs`.
-pub fn code_block(r: &mut Reader<'_>, pre: El<'_>, mut attrs: Map<String, Value>, flow: &mut Flow) {
+/// A code block from `pre`'s text (the trailing break `ProseMirror` adds is not text) and `attrs`.
+pub(super) fn code_block(
+    r: &mut Reader<'_>,
+    pre: El<'_>,
+    mut attrs: Map<String, Value>,
+    flow: &mut Flow,
+) {
     if !attrs.contains_key("language")
         && let Some(lang) = language(r.dom, pre)
     {
@@ -129,11 +134,15 @@ fn language(dom: &Dom, el: El<'_>) -> Option<String> {
 }
 
 /// The first descendant element named `name` (bounded search).
-pub fn find<'d>(dom: &'d Dom, id: usize, name: &str) -> Option<El<'d>> {
+pub(super) fn find<'d>(dom: &'d Dom, id: usize, name: &str) -> Option<El<'d>> {
     find_by(dom, id, &|e| e.name == name)
 }
 
-pub fn find_by<'d>(dom: &'d Dom, id: usize, pred: &dyn Fn(El<'d>) -> bool) -> Option<El<'d>> {
+pub(super) fn find_by<'d>(
+    dom: &'d Dom,
+    id: usize,
+    pred: &dyn Fn(El<'d>) -> bool,
+) -> Option<El<'d>> {
     let mut stack: Vec<usize> = dom.children(id).iter().rev().copied().collect();
     let mut seen = 0;
     while let Some(n) = stack.pop() {
@@ -151,7 +160,7 @@ pub fn find_by<'d>(dom: &'d Dom, id: usize, pred: &dyn Fn(El<'d>) -> bool) -> Op
 }
 
 /// `<details><summary>`, ours (`div.os-expand` with `span.os-expand-title`) and the older `details[data-type]`.
-pub fn expand(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
+pub(super) fn expand(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
     let summary = dom.child_els(el.id).find(|c| c.name == "summary");
     let mut attrs = data_attrs(el, "expand");

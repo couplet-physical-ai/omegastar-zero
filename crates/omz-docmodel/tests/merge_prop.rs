@@ -409,14 +409,14 @@ fn check(current: &Doc, a: &Agent, result: &Doc, same_page: bool) -> Result<(), 
     let fresh = |s: &Slot, b: &Node| {
         s.original.is_some() || b.block_id().is_none_or(|id| !known.iter().any(|k| k == id))
     };
-    match a
-        .slots
+    if a.slots
         .iter()
         .zip(result.blocks())
         .all(|(s, b)| fresh(s, b))
     {
-        true => Ok(()),
-        false => Err("a copy or pasted block took a current id".into()),
+        Ok(())
+    } else {
+        Err("a copy or pasted block took a current id".into())
     }
 }
 
@@ -649,7 +649,7 @@ fn change(tb: &mut Value, way: &str, r: &mut Rng) {
                 "c++"
             } else {
                 "rust"
-            })
+            });
         }
         "level" => tb["attrs"]["level"] = json!(tb["attrs"]["level"].as_u64().unwrap_or(1) % 6 + 1),
         "bold" => {

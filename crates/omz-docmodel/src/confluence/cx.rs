@@ -9,13 +9,13 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 /// Output nesting levels before content is flattened to text (validate allows 48 with the doc and text).
-pub const OUT_MAX: usize = 36;
+pub(super) const OUT_MAX: usize = 36;
 /// Recursion levels before content is flattened to text (keeps the stack small on hostile nesting).
-pub const REC_MAX: usize = 64;
+pub(super) const REC_MAX: usize = 64;
 
 /// What converting one element yields: inline content, a block, or a position marker for anchors/excerpts.
 #[derive(Debug)]
-pub enum Item {
+pub(super) enum Item {
     Inline(Node),
     Block(Node),
     Target(Target),
@@ -23,14 +23,14 @@ pub enum Item {
 
 /// A named position that binds to the block holding it (or the next block).
 #[derive(Debug)]
-pub enum Target {
+pub(super) enum Target {
     Anchor(String),
     Excerpt(Option<String>),
 }
 
 /// Flow context: active marks, output depth, recursion depth, whether blocks land directly in `doc`, inline mode.
 #[derive(Clone, Debug, Default)]
-pub struct Fl {
+pub(super) struct Fl {
     pub marks: Vec<Mark>,
     pub out: usize,
     pub rec: usize,
@@ -39,7 +39,7 @@ pub struct Fl {
 }
 
 impl Fl {
-    pub fn doc() -> Fl {
+    pub(super) fn doc() -> Fl {
         Fl {
             at_doc: true,
             ..Fl::default()
@@ -47,7 +47,7 @@ impl Fl {
     }
 
     /// A container adding `levels` output levels: marks reset, block context, no longer directly in `doc`.
-    pub fn nest(&self, levels: usize) -> Fl {
+    pub(super) fn nest(&self, levels: usize) -> Fl {
         Fl {
             marks: Vec::new(),
             out: self.out + levels,
@@ -58,7 +58,7 @@ impl Fl {
     }
 
     /// The inside of a paragraph or heading.
-    pub fn text(&self) -> Fl {
+    pub(super) fn text(&self) -> Fl {
         Fl {
             out: self.out + 1,
             inline: true,
@@ -66,18 +66,18 @@ impl Fl {
         }
     }
 
-    pub fn deeper(&self) -> Fl {
+    pub(super) fn deeper(&self) -> Fl {
         Fl {
             rec: self.rec + 1,
             ..self.clone()
         }
     }
 
-    pub fn too_deep(&self) -> bool {
+    pub(super) fn too_deep(&self) -> bool {
         self.out >= OUT_MAX || self.rec >= REC_MAX
     }
 
-    pub fn with_mark(&self, m: Mark) -> Fl {
+    pub(super) fn with_mark(&self, m: Mark) -> Fl {
         Fl {
             marks: add_mark(&self.marks, m),
             ..self.clone()
@@ -107,7 +107,7 @@ fn excludes(a: &str, b: &str) -> bool {
     spec.excludes.contains(&bi)
 }
 
-pub struct Cx<'a> {
+pub(super) struct Cx<'a> {
     /// The document being walked: the storage body, or for a while the page view or an HTML parameter.
     pub dom: &'a Dom,
     pub ctx: &'a ConfluenceCtx,
@@ -130,7 +130,7 @@ pub struct Cx<'a> {
 }
 
 impl<'a> Cx<'a> {
-    pub fn new(dom: &'a Dom, ctx: &'a ConfluenceCtx, rendered: &'a Rendered) -> Cx<'a> {
+    pub(super) fn new(dom: &'a Dom, ctx: &'a ConfluenceCtx, rendered: &'a Rendered) -> Cx<'a> {
         let seed = fnv(ctx.content_id.as_bytes());
         let mut cx = Cx {
             dom,
@@ -154,7 +154,12 @@ impl<'a> Cx<'a> {
     }
 
     /// Runs `f` with another parsed document as `dom` (the page view, an HTML parameter), then restores it.
-    pub fn in_dom<T>(&mut self, dom: &'a Dom, view: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn in_dom<T>(
+        &mut self,
+        dom: &'a Dom,
+        view: bool,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let saved = (
             std::mem::replace(&mut self.dom, dom),
             std::mem::replace(&mut self.in_view, view),
@@ -164,7 +169,7 @@ impl<'a> Cx<'a> {
         out
     }
 
-    pub fn note(&mut self, kind: NoteKind, name: &str, detail: &str) {
+    pub(super) fn note(&mut self, kind: NoteKind, name: &str, detail: &str) {
         let name = safe_token(name, 64).unwrap_or_else(|| "unnamed".into());
         self.notes.push(ImportNote {
             kind,
@@ -175,22 +180,22 @@ impl<'a> Cx<'a> {
     }
 
     /// Adds the note unless one with the same kind and name exists (page-wide conditions).
-    pub fn note_once(&mut self, kind: NoteKind, name: &str, detail: &str) {
+    pub(super) fn note_once(&mut self, kind: NoteKind, name: &str, detail: &str) {
         if self.once.insert((kind, name.to_string())) {
             self.note(kind, name, detail);
         }
     }
 
-    pub fn lossy(&mut self, name: &str, detail: &str) {
+    pub(super) fn lossy(&mut self, name: &str, detail: &str) {
         self.note(NoteKind::Lossy, name, detail);
     }
 
-    pub fn invalid(&mut self, name: &str, detail: &str) {
+    pub(super) fn invalid(&mut self, name: &str, detail: &str) {
         self.note_once(NoteKind::Invalid, name, detail);
     }
 
     /// Registers a reference and returns its (provisional) placeholder; `finish` renumbers in document order.
-    pub fn add_ref(
+    pub(super) fn add_ref(
         &mut self,
         kind: RefKind,
         node: &str,
@@ -212,7 +217,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The node's block id, assigning a deterministic one first when it has none.
-    pub fn ensure_id(&mut self, node: &mut Node) -> String {
+    pub(super) fn ensure_id(&mut self, node: &mut Node) -> String {
         if let Some(id) = node.block_id() {
             return id.to_string();
         }
@@ -233,7 +238,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Binds an `anchor` macro (deep link `#b-<id>`) or an excerpt start to a block.
-    pub fn bind(&mut self, target: Target, block_id: &str) {
+    pub(super) fn bind(&mut self, target: Target, block_id: &str) {
         match target {
             Target::Anchor(name) => self.anchors.push(SourceAnchor {
                 name,
@@ -248,7 +253,7 @@ impl<'a> Cx<'a> {
     }
 
     /// A heading's own anchor (deep link `#h-<id>`).
-    pub fn heading_anchor(&mut self, name: String, block_id: &str) {
+    pub(super) fn heading_anchor(&mut self, name: String, block_id: &str) {
         self.anchors.push(SourceAnchor {
             name,
             block_id: block_id.into(),
@@ -257,7 +262,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Gives the anchors that found no block inside this container's body to the container itself.
-    pub fn claim(&mut self, node: &mut Node) {
+    pub(super) fn claim(&mut self, node: &mut Node) {
         if self.orphans.is_empty() || !schema().has_block_id(&node.kind) {
             return;
         }
@@ -268,7 +273,12 @@ impl<'a> Cx<'a> {
     }
 
     /// A container block (at least one child) that claims the loose anchors of its body.
-    pub fn container(&mut self, kind: &str, attrs: &[(&str, Value)], blocks: Vec<Node>) -> Node {
+    pub(super) fn container(
+        &mut self,
+        kind: &str,
+        attrs: &[(&str, Value)],
+        blocks: Vec<Node>,
+    ) -> Node {
         let mut n = node(kind, attrs, super::textblocks::non_empty(blocks));
         self.claim(&mut n);
         n
@@ -276,7 +286,7 @@ impl<'a> Cx<'a> {
 }
 
 /// `value` when it is a plain identifier-like token (safe to put in a report), else `None`.
-pub fn safe_token(value: &str, max: usize) -> Option<String> {
+pub(super) fn safe_token(value: &str, max: usize) -> Option<String> {
     let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '#' | '-');
     (!value.is_empty() && value.len() <= max && value.chars().all(ok)).then(|| value.to_string())
 }
@@ -291,7 +301,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// Builds an element node from `(attr, value)` pairs.
-pub fn node(kind: &str, attrs: &[(&str, Value)], content: Vec<Node>) -> Node {
+pub(super) fn node(kind: &str, attrs: &[(&str, Value)], content: Vec<Node>) -> Node {
     let map: Map<String, Value> = attrs
         .iter()
         .map(|(k, v)| ((*k).to_string(), v.clone()))
@@ -300,22 +310,22 @@ pub fn node(kind: &str, attrs: &[(&str, Value)], content: Vec<Node>) -> Node {
 }
 
 /// An inline atom carrying the active marks.
-pub fn atom(kind: &str, attrs: &[(&str, Value)], fl: &Fl) -> Node {
+pub(super) fn atom(kind: &str, attrs: &[(&str, Value)], fl: &Fl) -> Node {
     let mut n = node(kind, attrs, Vec::new());
     n.marks = fl.marks.clone();
     n
 }
 
-pub fn text(s: &str, fl: &Fl) -> Item {
+pub(super) fn text(s: &str, fl: &Fl) -> Item {
     Item::Inline(Node::text(s, fl.marks.clone()))
 }
 
-pub fn para(content: Vec<Node>) -> Node {
+pub(super) fn para(content: Vec<Node>) -> Node {
     Node::element("paragraph", Map::new(), content)
 }
 
 /// `s` cut to at most `max` UTF-16 units (the schema's `maxLength` unit), at a character boundary.
-pub fn cut16(s: &str, max: usize) -> String {
+pub(super) fn cut16(s: &str, max: usize) -> String {
     let mut units = 0;
     let mut out = String::new();
     for c in s.chars() {
@@ -328,7 +338,7 @@ pub fn cut16(s: &str, max: usize) -> String {
     out
 }
 
-pub fn opt_str(s: Option<String>) -> Value {
+pub(super) fn opt_str(s: Option<String>) -> Value {
     s.filter(|v| !v.is_empty())
         .map_or(Value::Null, Value::String)
 }

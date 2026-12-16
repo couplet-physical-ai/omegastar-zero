@@ -38,7 +38,7 @@ const CHROME_CLASSES: &[&str] = &[
 ];
 
 #[derive(Default)]
-pub struct Rendered {
+pub(super) struct Rendered {
     pub view: Dom,
     /// Storage macro element → the view elements (siblings, in order) that show its output.
     pub snapshots: HashMap<usize, Vec<usize>>,
@@ -47,7 +47,7 @@ pub struct Rendered {
 }
 
 impl Rendered {
-    pub fn build(storage: &Dom, view: Option<&str>) -> Rendered {
+    pub(super) fn build(storage: &Dom, view: Option<&str>) -> Rendered {
         let mut r = Rendered {
             html: html_params(storage),
             ..Rendered::default()
@@ -103,7 +103,7 @@ fn has_title(storage: &Dom, m: usize) -> bool {
     })
 }
 
-pub fn has_class(d: &Dom, i: usize, wanted: &[&str]) -> bool {
+pub(super) fn has_class(d: &Dom, i: usize, wanted: &[&str]) -> bool {
     d.attr(i, "class")
         .is_some_and(|c| c.split_ascii_whitespace().any(|k| wanted.contains(&k)))
 }
@@ -137,7 +137,7 @@ fn is_heading(name: &str) -> bool {
 }
 
 /// A control or hidden element of the view: dropped with everything inside it.
-pub fn chrome(d: &Dom, i: usize) -> bool {
+pub(super) fn chrome(d: &Dom, i: usize) -> bool {
     CHROME_TAGS.contains(&d.name(i)) || has_class(d, i, CHROME_CLASSES)
 }
 
@@ -168,7 +168,7 @@ fn html_params(storage: &Dom) -> HashMap<usize, Dom> {
 }
 
 /// A dynamic macro (`SNAPSHOTS`): a static copy of its output in the page view, else unmapped as before.
-pub fn snapshot(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn snapshot(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let rendered = cx.rendered;
     let Some(els) = rendered.snapshots.get(&el) else {
         let name = super::macros::macro_name(cx, el);
@@ -180,7 +180,7 @@ pub fn snapshot(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 /// `livesearch`: a search form; Docs search is in the sidebar, so the box is dropped.
-pub fn search_box(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
+pub(super) fn search_box(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
     cx.lossy(
         "search.box",
         "a search box was dropped (Docs search is in the sidebar)",
@@ -190,7 +190,7 @@ pub fn search_box(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
 
 /// View markup the storage walker reads differently: controls and empty-state prompts are dropped, a `div` is a
 /// block, and a link to a person's profile is a mention.
-pub fn view_element(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Option<Vec<Item>> {
+pub(super) fn view_element(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Option<Vec<Item>> {
     let d = cx.dom;
     if chrome(d, el) {
         return Some(Vec::new());

@@ -14,10 +14,10 @@ use yrs::{
     Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef,
 };
 
-pub const EDITS: usize = 4;
+pub(crate) const EDITS: usize = 4;
 
 /// One injected element: its Yjs item, its content as a string, and the ids of the blocks holding it.
-pub struct Planted {
+pub(crate) struct Planted {
     pub item: String,
     pub text: String,
     pub holders: Vec<String>,
@@ -35,7 +35,7 @@ const BLOCK_HOSTS: [&str; 10] = [
     "bulletList",
     "columns",
 ];
-pub const TEXT_HOSTS: [&str; 5] = [
+pub(crate) const TEXT_HOSTS: [&str; 5] = [
     "paragraph",
     "heading",
     "decisionItem",
@@ -44,7 +44,7 @@ pub const TEXT_HOSTS: [&str; 5] = [
 ];
 
 /// A generated page with 1-4 planted unread elements, and its read.
-pub struct Page {
+pub(crate) struct Page {
     pub y: YDoc,
     pub f: XmlFragmentRef,
     pub planted: Vec<Planted>,
@@ -52,7 +52,7 @@ pub struct Page {
     pub known: HashSet<String>,
 }
 
-pub fn page(seed: u64, salt: u64) -> Result<Page, String> {
+pub(crate) fn page(seed: u64, salt: u64) -> Result<Page, String> {
     let (y, f, _) = start(seed)?;
     let planted = plant(&y, &f, &mut Rng::new(seed ^ salt));
     let known: HashSet<String> = super::harness::items(&y, &f).into_keys().collect();
@@ -70,7 +70,7 @@ pub fn page(seed: u64, salt: u64) -> Result<Page, String> {
 
 impl Page {
     /// Ids of every block holding a planted element.
-    pub fn holders(&self) -> HashSet<String> {
+    pub(crate) fn holders(&self) -> HashSet<String> {
         self.planted
             .iter()
             .flat_map(|p| p.holders.iter().cloned())
@@ -78,7 +78,7 @@ impl Page {
     }
 }
 
-pub fn run(seed: u64, edit: usize) -> Result<(), String> {
+pub(crate) fn run(seed: u64, edit: usize) -> Result<(), String> {
     let pg = page(seed, 0xdead)?;
     let mut rng = Rng::new(seed ^ 0xbeef);
     let tag = format!("seed {seed} edit {edit}");
@@ -97,7 +97,7 @@ pub fn run(seed: u64, edit: usize) -> Result<(), String> {
     after_write(&pg, &next, &HashSet::new()).map_err(|e| format!("{tag}: {e}"))
 }
 
-pub fn md(d: &Doc) -> String {
+pub(crate) fn md(d: &Doc) -> String {
     to_markdown_with(
         d,
         &MarkdownOpts {
@@ -109,7 +109,7 @@ pub fn md(d: &Doc) -> String {
 
 /// Runs `ops` through `apply_ops` and the model. A refusal writes nothing, and `unread_content` names a holder;
 /// `must_refuse`: the batch drops, retypes or moves a holder, so a batch the model takes must be refused.
-pub fn ops_case(pg: &Page, ops: &[BlockOp], must_refuse: bool) -> Result<(), String> {
+pub(crate) fn ops_case(pg: &Page, ops: &[BlockOp], must_refuse: bool) -> Result<(), String> {
     let sv = pg.y.transact().state_vector();
     let model = apply_to_doc(&pg.read.doc, &pg.read.aliases, ops);
     let applied = apply_ops(&mut pg.y.transact_mut(), &pg.f, ops);
@@ -151,7 +151,7 @@ fn plant(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Vec<Planted> {
     collect_hosts(&y.transact(), f, &[], &mut hosts);
     let mut out = Vec::new();
     let mut txn = y.transact_mut();
-    for n in 0..1 + rng.below(4) {
+    for n in 0..=rng.below(4) {
         let top = hosts.is_empty() || rng.chance(25);
         let (el, holders) = if top {
             plant_block(&mut txn, f, rng, n)
@@ -229,7 +229,7 @@ fn collect_hosts<T: ReadTxn, F: XmlFragment>(
 }
 
 /// Every planted element is alive and unchanged, unless a block holding it was deleted by id.
-pub fn check_planted(pg: &Page, deleted: &HashSet<String>) -> Result<(), String> {
+pub(crate) fn check_planted(pg: &Page, deleted: &HashSet<String>) -> Result<(), String> {
     let mut live = HashMap::new();
     live_items(&pg.y.transact(), &pg.f, &mut live);
     for p in &pg.planted {

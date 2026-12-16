@@ -15,8 +15,8 @@ GitHub alerts (`> [!WARNING]`) are read as panels. An empty paragraph is written
 A link's `href` is kept exactly when the schema's URL rule allows it (`url_allowed`, cases
 `schema/url-cases.json`): an http, https, mailto, tel or omegastar URL, a same-origin path `/…` (not `//`, not
 `/\`) or a fragment `#…`, with no user name or password, space, control character or `\`. Surrounding ASCII
-whitespace is dropped first (as CommonMark does) and non-ASCII whitespace inside the destination is percent-encoded
-(U+00A0 → `%C2%A0`, as CommonMark renderers and `marked` do; a `%` is never encoded again). Any other link reads as
+whitespace is dropped first (as `CommonMark` does) and non-ASCII whitespace inside the destination is percent-encoded
+(U+00A0 → `%C2%A0`, as `CommonMark` renderers and `marked` do; a `%` is never encoded again). Any other link reads as
 its text; a refused image, card or embed leaves its alt text or label, else `Image (link removed)` /
 `Link (removed)` naming at most the host; the URL itself never becomes text (`from_markdown_noted` counts it).
 
@@ -121,7 +121,7 @@ merged
 
 With `MarkdownOpts::block_ids`, `<!-- b:ID -->` precedes every block that has a blockId. A list, task or
 decision item carries its comment at the start of its first line, holding the item id and then the id of its
-first paragraph: `- <!-- b:li1aaaaaaa b:p2aaaaaaaa --> one`. CommonMark reads the rest of a line that starts with a
+first paragraph: `- <!-- b:li1aaaaaaa b:p2aaaaaaaa --> one`. `CommonMark` reads the rest of a line that starts with a
 comment as raw HTML, so when the paragraph could hold a tag (a tag-like `<` in its text, code, an atom or a link) a
 bullet or ordered item's text starts on the next line: `- <!-- b:li1aaaaaaa b:p2aaaaaaaa -->` then `  \<b> one`; the
 reader drops a line break right after a leading comment. Cell paragraphs of pipe tables have no ids.
@@ -148,7 +148,7 @@ with `<u></u>` (inline HTML that opens no HTML block; the reader reads it as not
 
 # Inert output
 
-`to_markdown` output, rendered by a CommonMark renderer with raw HTML and GFM extensions on (pulldown-cmark with
+`to_markdown` output, rendered by a `CommonMark` renderer with raw HTML and GFM extensions on (pulldown-cmark with
 tables, task lists, strikethrough and GFM), holds no HTML element but the dialect's own (`<u>`, `<sub>`, `<sup>`,
 `<mark>`, `<span data-color>`, `<strong>`, `<em>`, `<s>`, `<br>`, comments that cannot end early) and no link or
 image but the document's: typed `<script>`, `<img onerror>`, `<javascript:…>`, `[x](javascript:…)` and

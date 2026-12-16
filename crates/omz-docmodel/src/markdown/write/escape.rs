@@ -3,7 +3,7 @@ use super::super::{emoji, syntax};
 
 /// Where a text run sits.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Place {
+pub(super) struct Place {
     /// First thing on a source line: block syntax (`#`, `-`, `1.`, `>`, ...) must be neutralized.
     pub block_start: bool,
     /// Leading whitespace would be stripped: write the first one as a character reference.
@@ -18,13 +18,13 @@ pub struct Place {
 
 /// Textblock-wide state: whether `$` is escaped.
 #[derive(Debug, Default)]
-pub struct Esc {
+pub(super) struct Esc {
     pub dollar: bool,
 }
 
 const BOUNDARY: char = '!';
 
-pub fn text(s: &str, at: Place, esc: &mut Esc) -> String {
+pub(super) fn text(s: &str, at: Place, esc: &mut Esc) -> String {
     if plain(s, at) {
         return s.to_string();
     }
@@ -105,20 +105,20 @@ fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
     }
 }
 
-/// A character after `<` that makes it a tag, a comment, a declaration or an autolink to CommonMark and browsers.
-pub fn tag_start(n: char) -> bool {
+/// A character after `<` that makes it a tag, a comment, a declaration or an autolink to `CommonMark` and browsers.
+pub(super) fn tag_start(n: char) -> bool {
     n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?')
 }
 
 /// `s` holds a `<` that could open a tag, comment or autolink.
-pub fn tag_like(s: &str) -> bool {
+pub(super) fn tag_like(s: &str) -> bool {
     s.split('<')
         .skip(1)
         .any(|rest| rest.chars().next().is_some_and(tag_start))
 }
 
 /// The `.` of `www.` after a non-alphanumeric: GFM autolinks it (escaping the dot stops that).
-pub fn www_dot(chars: &[char], i: usize) -> bool {
+pub(super) fn www_dot(chars: &[char], i: usize) -> bool {
     let Some(start) = i.checked_sub(3) else {
         return false;
     };
@@ -130,7 +130,7 @@ pub fn www_dot(chars: &[char], i: usize) -> bool {
 }
 
 /// The `:` of `scheme://`: GFM autolinks `http://`, `https://` and `ftp://` (every scheme is escaped, to be sure).
-pub fn scheme_colon(chars: &[char], i: usize) -> bool {
+pub(super) fn scheme_colon(chars: &[char], i: usize) -> bool {
     let slashes = chars.get(i + 1..i + 3).is_some_and(|s| s == ['/', '/']);
     let scheme = i
         .checked_sub(1)
@@ -140,7 +140,7 @@ pub fn scheme_colon(chars: &[char], i: usize) -> bool {
 }
 
 /// `s` holds a bare-URL form GFM would autolink.
-pub fn autolink_like(s: &str) -> bool {
+pub(super) fn autolink_like(s: &str) -> bool {
     let chars: Vec<char> = s.chars().collect();
     (0..chars.len()).any(|i| www_dot(&chars, i) || scheme_colon(&chars, i))
 }
@@ -212,17 +212,17 @@ fn may_delimit(c: char, len: usize, prev: char, next: char) -> bool {
 }
 
 /// The run surely opens (for writing a delimiter: it must work whatever the classification).
-pub fn can_open(c: char, len: usize, prev: char, next: char) -> bool {
+pub(super) fn can_open(c: char, len: usize, prev: char, next: char) -> bool {
     GUESSES.iter().all(|&g| opens(c, len, prev, next, g))
 }
 
 /// The run surely closes.
-pub fn can_close(c: char, len: usize, prev: char, next: char) -> bool {
+pub(super) fn can_close(c: char, len: usize, prev: char, next: char) -> bool {
     GUESSES.iter().all(|&g| closes(c, len, prev, next, g))
 }
 
 /// `&name;`, `&#123;` or `&#x1F;`: would be decoded as a character reference.
-pub fn entity_like(rest: &[char]) -> bool {
+pub(super) fn entity_like(rest: &[char]) -> bool {
     let body: String = rest.iter().take(34).take_while(|c| **c != ';').collect();
     let closed = rest.get(body.chars().count()) == Some(&';');
     let ok = match body.strip_prefix('#') {
@@ -260,7 +260,7 @@ fn colon(chars: &[char], i: usize, line: bool) -> bool {
 
 /// The part after `out` starts with `next`: a `:name` at the end of `out` that it would complete into a shortcode
 /// (`:x` + `:…`) or a directive (`:date` + `[…]`) gets its colon escaped.
-pub fn unglue(out: &mut String, next: char) {
+pub(super) fn unglue(out: &mut String, next: char) {
     if !matches!(next, ':' | '[' | '{') {
         return;
     }

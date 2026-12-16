@@ -34,7 +34,7 @@ const RAW: &[(&str, Raw)] = &[
 ];
 
 #[derive(Clone, Copy)]
-pub enum Raw {
+pub(super) enum Raw {
     Drop(RawKind),
     Keep(RawKind),
     Plain,
@@ -132,60 +132,60 @@ const END_SCOPE: &[(&str, &[&str])] = &[
     ("dt", DL_SCOPE),
 ];
 
-pub fn is_void(name: &str) -> bool {
+pub(super) fn is_void(name: &str) -> bool {
     VOID.contains(&name)
 }
 
-pub fn is_ignored_void(name: &str) -> bool {
+pub(super) fn is_ignored_void(name: &str) -> bool {
     IGNORED_VOID.contains(&name)
 }
 
-pub fn is_dropped(name: &str) -> bool {
+pub(super) fn is_dropped(name: &str) -> bool {
     DROPPED.contains(&name)
 }
 
 /// Foreign-content roots: inside them raw-text rules do not apply.
-pub fn is_foreign(name: &str) -> bool {
+pub(super) fn is_foreign(name: &str) -> bool {
     matches!(name, "svg" | "math")
 }
 
-pub fn raw(name: &str) -> Option<Raw> {
+pub(super) fn raw(name: &str) -> Option<Raw> {
     RAW.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
 }
 
-pub fn closes_p(name: &str) -> bool {
+pub(super) fn closes_p(name: &str) -> bool {
     CLOSES_P.contains(&name)
 }
 
-pub fn button_scope() -> &'static [&'static str] {
+pub(super) fn button_scope() -> &'static [&'static str] {
     BUTTON_SCOPE
 }
 
-pub fn implied(name: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+pub(super) fn implied(name: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     IMPLIED
         .iter()
         .find(|(n, _, _)| *n == name)
         .map(|(_, close, stop)| (*close, *stop))
 }
 
-pub fn end_scope(name: &str) -> &'static [&'static str] {
+pub(super) fn end_scope(name: &str) -> &'static [&'static str] {
     END_SCOPE
         .iter()
         .find(|(n, _)| *n == name)
         .map_or(SCOPE, |(_, stop)| *stop)
 }
 
-pub fn is_heading(name: &str) -> bool {
+pub(super) fn is_heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
 /// The parser drops one newline right after these start tags.
-pub fn strips_lf(name: &str) -> bool {
+pub(super) fn strips_lf(name: &str) -> bool {
     matches!(name, "pre" | "listing" | "textarea")
 }
 
 /// `textAlign` → `text-align`: the `data-*` name of a node attr.
-pub fn kebab(name: &str) -> String {
+pub(super) fn kebab(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     for c in name.chars() {
         if c.is_ascii_uppercase() {

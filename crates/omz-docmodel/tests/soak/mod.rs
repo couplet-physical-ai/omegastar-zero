@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 /// A property check on a JSON document: `None` when it holds, else the loss (first line: the JSON path).
-pub type Check<'a> = &'a dyn Fn(&Value) -> Option<String>;
+pub(crate) type Check<'a> = &'a dyn Fn(&Value) -> Option<String>;
 
 fn env(k: &str, d: u64) -> u64 {
     std::env::var(k)
@@ -13,14 +13,14 @@ fn env(k: &str, d: u64) -> u64 {
 }
 
 /// The `i`-th soak seed from `start` (splitmix64).
-pub fn seed(start: u64, i: u64) -> u64 {
+pub(crate) fn seed(start: u64, i: u64) -> u64 {
     let mut z = start.wrapping_add(i).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z ^ (z >> 31)
 }
 
-/// Runs `lost` for DM_SOAK_CASES seeds from DM_SOAK_START, stopping after DM_SOAK_SECS; prints every failing seed.
-pub fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
+/// Runs `lost` for `DM_SOAK_CASES` seeds from `DM_SOAK_START`, stopping after `DM_SOAK_SECS`; prints every failing seed.
+pub(crate) fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
     let (n, secs, start) = (
         env("DM_SOAK_CASES", 200_000),
         env("DM_SOAK_SECS", 1080),
@@ -44,8 +44,8 @@ pub fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
     bad
 }
 
-/// For each seed in DM_SEEDS (comma-separated): the loss, then the smallest document that still fails alike.
-pub fn shrink_seeds(doc: &dyn Fn(u64) -> Value, check: Check) {
+/// For each seed in `DM_SEEDS` (comma-separated): the loss, then the smallest document that still fails alike.
+pub(crate) fn shrink_seeds(doc: &dyn Fn(u64) -> Value, check: Check) {
     let seeds = std::env::var("DM_SEEDS").unwrap_or_default();
     for s in seeds
         .split(',')
@@ -71,7 +71,7 @@ fn kind(lost: &str) -> &str {
 }
 
 /// Greedily removes nodes, marks, attrs and characters from `v` while `check` still fails with the same kind.
-pub fn shrink(mut v: Value, check: Check, lost: &str) -> Value {
+pub(crate) fn shrink(mut v: Value, check: Check, lost: &str) -> Value {
     let want = kind(lost).to_string();
     while let Some(c) = candidates(&v)
         .into_iter()

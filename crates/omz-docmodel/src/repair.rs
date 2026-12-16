@@ -31,7 +31,7 @@ pub fn repair(root: Node) -> Doc {
 }
 
 /// `repair` with deterministic ids for nodes it has to create (so re-reading the same Yjs doc is stable).
-pub fn repair_with(root: Node, deterministic: bool) -> Doc {
+pub(crate) fn repair_with(root: Node, deterministic: bool) -> Doc {
     repair_counted(root, deterministic).0
 }
 

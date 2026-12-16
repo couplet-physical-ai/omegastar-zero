@@ -153,11 +153,7 @@ fn edit_both_sides(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, String>,
     let read = read_y(&y.transact(), f);
     validate(read.to_json())
         .unwrap_or_else(|e| panic!("the read after the ops does not validate: {e}"));
-    let text = |id: &str| {
-        read.find_block(id)
-            .map(Node::plain_text)
-            .unwrap_or_default()
-    };
+    let text = |id: &str| read.find_block(id).map_or_default(Node::plain_text);
     assert_eq!(text("toppara001"), "TOP text");
     assert!(
         text(&in_list).starts_with(&format!("ITEM {last}")),

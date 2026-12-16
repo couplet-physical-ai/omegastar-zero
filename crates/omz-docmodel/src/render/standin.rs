@@ -9,26 +9,26 @@ const CUT_TAG: char = 'c';
 const INLINE: char = 'i';
 
 /// The tokens of one render read.
-pub struct Standins {
+pub(crate) struct Standins {
     token: String,
 }
 
 impl Standins {
     /// A random token per read, so no page content can pass for a stand-in.
-    pub fn fresh() -> Standins {
+    pub(crate) fn fresh() -> Standins {
         Standins {
             token: format!("\u{e000}os-render:{}:", uuid::Uuid::new_v4().simple()),
         }
     }
 
     /// A paragraph holding one tagged math atom: valid wherever a block is, also first in a list item.
-    pub fn block(&self, cut: bool) -> Node {
+    pub(crate) fn block(&self, cut: bool) -> Node {
         let atom = self.atom(if cut { CUT_TAG } else { BLOCK });
         Node::element("paragraph", Map::new(), vec![atom])
     }
 
     /// A tagged math atom, for an unknown element inside a textblock.
-    pub fn inline(&self) -> Node {
+    pub(crate) fn inline(&self) -> Node {
         self.atom(INLINE)
     }
 
@@ -59,13 +59,13 @@ impl Standins {
         }
     }
 
-    pub fn is_standin(&self, n: &Node) -> bool {
+    pub(crate) fn is_standin(&self, n: &Node) -> bool {
         self.tag(n).is_some() || self.block_tag(n).is_some()
     }
 
     /// Replaces every stand-in in `root` by its marker; returns the tree and how many markers it holds. A `cut`
     /// read whose stand-in found no place (it stood where repair could not keep it) ends the page with the marker.
-    pub fn swap(&self, mut root: Node, cut: bool) -> (Node, usize) {
+    pub(crate) fn swap(&self, mut root: Node, cut: bool) -> (Node, usize) {
         let mut tally = Tally::default();
         self.swap_kids(&mut root, &mut tally);
         if cut && !tally.cut {

@@ -4,7 +4,7 @@
 const MAX_STYLE: usize = 4096;
 
 #[derive(Default, Debug, PartialEq)]
-pub struct Style {
+pub(super) struct Style {
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub underline: bool,
@@ -36,7 +36,7 @@ const PROPS: &[(&str, Apply)] = &[
     ("width", width),
 ];
 
-pub fn parse(css: &str) -> Style {
+pub(super) fn parse(css: &str) -> Style {
     let mut s = Style::default();
     let css = &css[..css.floor_char_boundary(MAX_STYLE)];
     for decl in css.split(';') {

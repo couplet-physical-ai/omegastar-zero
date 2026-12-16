@@ -35,7 +35,7 @@ pub(crate) use write::deep::too_deep_to_delete;
 pub use write::write_y;
 pub(crate) use write::write_y_replacing;
 
-/// The page's XmlFragment name (Tiptap Collaboration's default `field`).
+/// The page's `XmlFragment` name (Tiptap Collaboration's default `field`).
 pub const FRAGMENT: &str = "default";
 
 /// Reads the fragment as a valid document. Never fails: unknown nodes are dropped (like the editor), bad attrs

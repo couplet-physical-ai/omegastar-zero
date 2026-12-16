@@ -1,8 +1,8 @@
 //! `to_markdown` is inert: rendered with raw HTML and GFM options on, it holds only the tags and links the document
 //! makes, for hostile text in every position; and it still reads back to the same document.
 mod markdown_inert {
-    pub mod docs;
-    pub mod oracle;
+    pub(crate) mod docs;
+    pub(crate) mod oracle;
     mod pinned;
 }
 

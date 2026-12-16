@@ -37,7 +37,7 @@ fn first_text(n: &Node) -> Option<String> {
 }
 
 /// One to three ops, each of a random kind, on random blocks at any depth.
-pub fn random_ops(doc: &Doc, rng: &mut Rng) -> Vec<BlockOp> {
+pub(crate) fn random_ops(doc: &Doc, rng: &mut Rng) -> Vec<BlockOp> {
     let mut all = Vec::new();
     for b in doc.blocks() {
         targets(b, 2, &mut all);
@@ -123,7 +123,7 @@ fn attrs_for(kind: &str) -> Value {
 }
 
 /// An applied batch did what each op said (ops whose block a later op touches are not checked).
-pub fn check_applied(
+pub(crate) fn check_applied(
     before: &Doc,
     after: &Doc,
     ops: &[BlockOp],

@@ -9,14 +9,14 @@ use crate::schema::schema;
 
 /// The textblock being written.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ctx {
+pub(super) enum Ctx {
     Para,
     Heading,
     Cell,
 }
 
 /// Marks written with delimiter runs (the rest are HTML tags or links).
-pub const DELIMITED: &[&str] = &["bold", "italic", "strike"];
+pub(super) const DELIMITED: &[&str] = &["bold", "italic", "strike"];
 
 enum Tree<'a> {
     Leaf(&'a Node),
@@ -37,7 +37,7 @@ struct Writer<'o> {
 
 /// The source lines of a textblock (paragraph lines end in `\` when a hard break follows). `fenced`: inside a
 /// directive container, whose fence lines join blocks into one paragraph for a first parse, so every `$` is escaped.
-pub fn lines(
+pub(super) fn lines(
     nodes: &[Node],
     ctx: Ctx,
     page_title: Option<PageTitle<'_>>,

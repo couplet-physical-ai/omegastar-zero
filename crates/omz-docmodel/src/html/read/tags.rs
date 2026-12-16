@@ -2,7 +2,7 @@
 use super::{Handler, block, blocks, hard_break, image, inline, lists, skip, table};
 
 /// The handler for a plain HTML tag; any other element is unwrapped inline.
-pub fn by_tag(name: &str) -> Handler {
+pub(super) fn by_tag(name: &str) -> Handler {
     TAGS.iter()
         .find(|(t, _)| *t == name)
         .map_or(inline as Handler, |(_, h)| *h)

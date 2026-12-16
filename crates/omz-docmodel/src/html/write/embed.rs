@@ -32,7 +32,7 @@ fn info(provider: Option<&str>) -> Option<Info> {
 }
 
 /// `div.os-embed[data-provider] > div.os-embed-frame > (row | poster)`, plus the foot for players.
-pub fn embed(w: &mut W<'_>, n: &Node) {
+pub(super) fn embed(w: &mut W<'_>, n: &Node) {
     let provider = n.attr_str("provider");
     let info = info(provider);
     let url = n.attr_str("url");
@@ -106,7 +106,7 @@ fn poster(w: &mut W<'_>, label: Option<&str>, url: Option<&str>) {
     w.raw("><span class=\"os-embed-play-glyph\" aria-hidden=\"true\"></span><span class=\"os-embed-poster-text\"><b>");
     w.text(label);
     w.raw("</b><span>");
-    w.text(&url.map(site).unwrap_or_default());
+    w.text(&url.map_or_default(site));
     w.raw("</span></span></button></div>");
 }
 

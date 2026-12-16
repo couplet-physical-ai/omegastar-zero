@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 /// Nodes and text bytes read so far, the node limit (the root aside), and whether the read stopped there.
 #[derive(Clone, Copy, Debug)]
-pub struct Budget {
+pub(super) struct Budget {
     nodes: usize,
     text: usize,
     limit: usize,
@@ -16,7 +16,7 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub fn page(limit: usize) -> Self {
+    pub(super) fn page(limit: usize) -> Self {
         Budget {
             nodes: 0,
             text: 0,
@@ -26,7 +26,7 @@ impl Budget {
     }
 
     /// A budget nothing fits in: a read from it keeps every child as it is.
-    pub fn spent() -> Self {
+    pub(super) fn spent() -> Self {
         Budget {
             nodes: 0,
             text: 0,
@@ -36,7 +36,7 @@ impl Budget {
     }
 
     /// Takes `nodes` nodes and `text` bytes when they fit; otherwise the read stops here for good.
-    pub fn take(&mut self, nodes: usize, text: usize) -> bool {
+    pub(super) fn take(&mut self, nodes: usize, text: usize) -> bool {
         let (n, t) = (
             self.nodes.saturating_add(nodes),
             self.text.saturating_add(text),
@@ -48,14 +48,14 @@ impl Budget {
         !self.cut
     }
 
-    pub fn used(&self) -> usize {
+    pub(super) fn used(&self) -> usize {
         self.nodes
     }
 }
 
 /// Reads with lower node limits until the read repairs to at most `MAX_NODES` nodes (`read` returns its result,
 /// that size and the nodes it took). Only fillers for damaged content need a second pass.
-pub fn settle<R>(mut read: impl FnMut(Budget) -> (R, usize, usize)) -> R {
+pub(super) fn settle<R>(mut read: impl FnMut(Budget) -> (R, usize, usize)) -> R {
     let (mut limit, mut round) = (MAX_NODES - 1, 0);
     loop {
         let (out, size, used) = read(Budget::page(limit));
@@ -80,7 +80,7 @@ fn lower_limit(used: usize, size: usize, round: usize) -> Option<usize> {
 }
 
 /// How many nodes `nodes` hold, descendants included.
-pub fn size(nodes: &[Node]) -> usize {
+pub(super) fn size(nodes: &[Node]) -> usize {
     let mut stack: Vec<&Node> = nodes.iter().collect();
     let mut n = 0;
     while let Some(x) = stack.pop() {
@@ -92,7 +92,12 @@ pub fn size(nodes: &[Node]) -> usize {
 
 /// Text an element adds by itself: a hard break in code reads as "\n", an inline atom missing a required attr
 /// as its text (`repair`'s fallback).
-pub fn own_text(kind: &str, attrs: &Map<String, Value>, in_code: bool, depth: usize) -> usize {
+pub(super) fn own_text(
+    kind: &str,
+    attrs: &Map<String, Value>,
+    in_code: bool,
+    depth: usize,
+) -> usize {
     if kind == "hardBreak" {
         return usize::from(in_code);
     }
@@ -110,7 +115,7 @@ pub fn own_text(kind: &str, attrs: &Map<String, Value>, in_code: bool, depth: us
 
 /// A block the cut ran through is left out whole when it is a textblock (never shown in part) or a container whose
 /// read content would need fillers.
-pub fn cut_short<'n>(kind: &str, content: impl IntoIterator<Item = &'n Node>) -> bool {
+pub(super) fn cut_short<'n>(kind: &str, content: impl IntoIterator<Item = &'n Node>) -> bool {
     let s = schema();
     let Some((_, spec)) = s.node(kind) else {
         return true;

@@ -9,7 +9,7 @@ use omz_docmodel::{
     ConflictKind, Doc, MarkdownOpts, from_markdown_onto, rebase_onto, to_markdown_with,
 };
 
-pub struct Case {
+pub(crate) struct Case {
     pub base: Doc,
     pub page: Page,
     pub g: Gen,
@@ -18,7 +18,7 @@ pub struct Case {
 }
 
 /// The base page read back from Yjs, with `n` edits per side kept clear of each other.
-pub fn case(seed: u64, n: usize) -> Case {
+pub(crate) fn case(seed: u64, n: usize) -> Case {
     let page = Page::load(&docgen::doc(seed));
     let base = page.read();
     let (mut agent, mut typist) = (Side::new("agent"), Side::new("typist"));
@@ -44,7 +44,7 @@ fn type_into(c: &Case) -> Result<Doc, String> {
 }
 
 /// Disjoint sets: two-way identity, the model result, untouched blocks keep their Yjs items, the write reads back.
-pub fn disjoint(seed: u64) -> Result<Case, String> {
+pub(crate) fn disjoint(seed: u64) -> Result<Case, String> {
     let c = case(seed, 4);
     let mine = edited(&c.base, &c.agent.ops)?;
     if rebase_onto(&c.base, &mine, &c.base).as_ref() != Ok(&mine) {
@@ -92,22 +92,22 @@ fn pair(c: &mut Case, b: &Block, k: usize) -> Option<ConflictKind> {
     let done = match k {
         0 => g
             .text(a, t, b)
-            .and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
+            .and_then(|()| g.text(t, &Side::without(a, &b.subtree), b)),
         1 => g
             .attr(a, t, b, 1)
-            .and_then(|_| g.attr(t, &Side::without(a, &b.subtree), b, 2)),
+            .and_then(|()| g.attr(t, &Side::without(a, &b.subtree), b, 2)),
         2 => g
             .text(a, t, b)
-            .and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
+            .and_then(|()| g.delete(t, &Side::without(a, &b.subtree), b)),
         3 => g
             .delete(a, t, b)
-            .and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
+            .and_then(|()| g.text(t, &Side::without(a, &b.subtree), b)),
         4 => g
             .relocate(a, t, b)
-            .and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
+            .and_then(|()| g.delete(t, &Side::without(a, &b.subtree), b)),
         _ => g
             .delete(a, t, b)
-            .and_then(|_| g.relocate(t, &Side::without(a, &b.subtree), b)),
+            .and_then(|()| g.relocate(t, &Side::without(a, &b.subtree), b)),
     };
     done?;
     Some(match k {
@@ -136,7 +136,7 @@ fn fresh_target(c: &mut Case, k: usize) -> Option<Block> {
 }
 
 /// Overlapping sets: the rebase fails and names exactly the overlapping blocks, each with its kind.
-pub fn overlap(seed: u64) -> Result<Vec<(String, ConflictKind)>, String> {
+pub(crate) fn overlap(seed: u64) -> Result<Vec<(String, ConflictKind)>, String> {
     let mut c = case(seed, 3);
     let mut want: Vec<(String, ConflictKind)> = Vec::new();
     for _ in 0..12 {
@@ -196,7 +196,7 @@ fn op_kind(op: &super::edits::Op) -> &'static str {
 }
 
 /// The generator reaches every edit kind on both sides and every overlap kind (else the properties prove little).
-pub fn coverage(seeds: u64) -> Result<(), String> {
+pub(crate) fn coverage(seeds: u64) -> Result<(), String> {
     let mut seen: std::collections::HashMap<String, usize> = Default::default();
     for seed in 0..seeds {
         let c = case(seed, 4);
@@ -228,7 +228,7 @@ pub fn coverage(seeds: u64) -> Result<(), String> {
 
 /// The markdown path on a typed page: mine is the agent's markdown merged onto the base; the rebase succeeds,
 /// keeps every block the typist changed as current has it and every block the agent changed as mine has it.
-pub fn markdown_onto_typed(seed: u64) -> Result<(), String> {
+pub(crate) fn markdown_onto_typed(seed: u64) -> Result<(), String> {
     let c = case(seed, 4);
     let md = to_markdown_with(
         &edited(&c.base, &c.agent.ops)?,

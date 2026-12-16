@@ -17,9 +17,9 @@ use yrs::{
 };
 
 /// Tags planted as unread inline elements: an unknown type and atoms missing a required attr.
-pub const UNREAD: [&str; 3] = ["futureInline", "entityLink", "date"];
+pub(crate) const UNREAD: [&str; 3] = ["futureInline", "entityLink", "date"];
 
-pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
+pub(crate) fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
     let offset_kind = if utf16 {
         OffsetKind::Utf16
     } else {
@@ -34,7 +34,7 @@ pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
 }
 
 /// A Yjs page holding `doc` (`{"type": "doc", "content": [...]}`) exactly as written.
-pub fn page(doc: &Value, utf16: bool) -> (YDoc, XmlFragmentRef) {
+pub(crate) fn page(doc: &Value, utf16: bool) -> (YDoc, XmlFragmentRef) {
     let (y, frag) = ydoc(utf16);
     {
         let mut txn = y.transact_mut();
@@ -44,14 +44,11 @@ pub fn page(doc: &Value, utf16: bool) -> (YDoc, XmlFragmentRef) {
 }
 
 fn content(n: &Value) -> &[Value] {
-    n["content"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
+    n["content"].as_array().map_or_default(Vec::as_slice)
 }
 
 /// Elements named by type with their non-null attrs; each run of text nodes one `XmlText` (marks as formatting).
-pub fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
+pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
     let mut run: Vec<Delta<In>> = Vec::new();
     for n in nodes {
         if n["type"] == "text" {
@@ -110,14 +107,14 @@ fn flush<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, run: &mut Vec<Del
 
 /// One planted element as stored: its Yjs item, its XML string (attrs and content) and its textblock's id.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Seen {
+pub(crate) struct Seen {
     pub item: ID,
     pub xml: String,
     pub block: Option<String>,
 }
 
 /// Every element with a tag in `UNREAD`, in document order.
-pub fn unread(y: &YDoc, frag: &XmlFragmentRef) -> Vec<Seen> {
+pub(crate) fn unread(y: &YDoc, frag: &XmlFragmentRef) -> Vec<Seen> {
     let txn = y.transact();
     let mut out = Vec::new();
     walk(&txn, frag, None, &mut out);
@@ -145,7 +142,7 @@ fn walk<T: ReadTxn, F: XmlFragment>(
     }
 }
 
-pub fn item_of(e: &XmlElementRef) -> ID {
+pub(crate) fn item_of(e: &XmlElementRef) -> ID {
     let branch: &yrs::branch::Branch = e.as_ref();
     match branch.id() {
         yrs::BranchID::Nested(id) => id,
@@ -154,7 +151,7 @@ pub fn item_of(e: &XmlElementRef) -> ID {
 }
 
 /// The textblock stored under `id` as one line: text runs as their text, elements as `[tag]`.
-pub fn line(y: &YDoc, frag: &XmlFragmentRef, id: &str) -> Option<String> {
+pub(crate) fn line(y: &YDoc, frag: &XmlFragmentRef, id: &str) -> Option<String> {
     let txn = y.transact();
     let el = find(&txn, frag, id)?;
     let mut out = String::new();
@@ -190,7 +187,7 @@ fn find<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, id: &str) -> Option<Xml
 }
 
 /// The whole state (state vector, update), to tell "nothing written" apart.
-pub fn state(y: &YDoc) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn state(y: &YDoc) -> (Vec<u8>, Vec<u8>) {
     let txn = y.transact();
     (
         txn.state_vector().encode_v1(),
@@ -199,7 +196,7 @@ pub fn state(y: &YDoc) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// What the server does for a whole-page write (`write_y_checked`); the check alone must agree with it.
-pub fn save(
+pub(crate) fn save(
     y: &YDoc,
     frag: &XmlFragmentRef,
     next: &Doc,
@@ -216,7 +213,7 @@ pub fn save(
 }
 
 /// The two-call form: the check, then plain `write_y` when it passes.
-pub fn save_plain(
+pub(crate) fn save_plain(
     y: &YDoc,
     frag: &XmlFragmentRef,
     next: &Doc,
@@ -229,7 +226,7 @@ pub fn save_plain(
 }
 
 /// `doc` with the first `from` in the text of block `id` replaced by `to` (strictly validated).
-pub fn edit(doc: &Doc, id: &str, from: &str, to: &str) -> Doc {
+pub(crate) fn edit(doc: &Doc, id: &str, from: &str, to: &str) -> Doc {
     let mut json = doc.to_json();
     let done = edit_node(&mut json, id, from, to);
     assert!(done, "`{from}` not in block {id}");
@@ -259,7 +256,7 @@ fn n_id(n: &Value) -> Option<&str> {
 }
 
 /// `doc` without the block `id` (at any depth).
-pub fn without(doc: &Doc, id: &str) -> Doc {
+pub(crate) fn without(doc: &Doc, id: &str) -> Doc {
     let mut json = doc.to_json();
     drop_node(&mut json, id);
     validate(json).unwrap_or_else(|e| panic!("doc without {id} invalid: {e}"))

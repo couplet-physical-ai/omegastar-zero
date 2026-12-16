@@ -108,7 +108,7 @@ fn shown_attrs(n: &Node, body: &Body) -> Vec<&'static str> {
 }
 
 /// The pending box's label without an alt text: `Image from <host>`.
-pub fn pending_label(src: &str) -> String {
+pub(crate) fn pending_label(src: &str) -> String {
     format!("Image from {}", site(src))
 }
 

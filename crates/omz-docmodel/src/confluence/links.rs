@@ -28,14 +28,14 @@ const WIKI_PATHS: &[&str] = &[
     "/x/",
 ];
 
-pub fn link_mark(href: &str) -> Mark {
+pub(super) fn link_mark(href: &str) -> Mark {
     let mut m = Mark::new("link");
     m.attrs.insert("href".into(), Value::String(href.into()));
     m
 }
 
 /// True when `url` is valid as is for `owner.attr` (node or mark) and not on the placeholder host.
-pub fn url_fits(owner: &str, attr: &str, url: &str) -> bool {
+pub(super) fn url_fits(owner: &str, attr: &str, url: &str) -> bool {
     let s = crate::schema::schema();
     let spec = s
         .node(owner)
@@ -51,12 +51,12 @@ pub fn url_fits(owner: &str, attr: &str, url: &str) -> bool {
 }
 
 /// An absolute link URL: a relative one (`/wiki/…`) is relative to Confluence, so it would point into Docs.
-pub fn safe_link(url: &str) -> bool {
+pub(super) fn safe_link(url: &str) -> bool {
     crate::urls::scheme(url).is_some() && url_fits("link", "href", url)
 }
 
 /// The provider when `url` makes a valid `embed`.
-pub fn embed_for(url: &str) -> Option<&'static str> {
+pub(super) fn embed_for(url: &str) -> Option<&'static str> {
     if url_fits("embed", "url", url) {
         crate::urls::embed_provider(url)
     } else {
@@ -65,24 +65,23 @@ pub fn embed_for(url: &str) -> Option<&'static str> {
 }
 
 /// True when `url` makes a valid web `linkCard`.
-pub fn card_ok(url: &str) -> bool {
+pub(super) fn card_ok(url: &str) -> bool {
     matches!(crate::urls::scheme(url).as_deref(), Some("http" | "https"))
         && url_fits("linkCard", "url", url)
 }
 
 /// URLs on `unresolved.invalid` are placeholders; input must never smuggle one in.
-pub fn reserved(url: &str) -> bool {
+pub(super) fn reserved(url: &str) -> bool {
     crate::urls::host(url)
         .is_some_and(|h| h == "unresolved.invalid" || h.ends_with(".unresolved.invalid"))
 }
 
 /// `a href`: external link mark, wiki URL ref, same-page anchor ref, smart-link card, or text when unsafe.
-pub fn a(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn a(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let href = cx
         .dom
         .attr(el, "href")
-        .map(crate::urls::as_written_pasted)
-        .unwrap_or("")
+        .map_or("", crate::urls::as_written_pasted)
         .to_string();
     if href.is_empty() {
         return named_anchor(cx, el, fl);
@@ -188,7 +187,7 @@ fn card(cx: &mut Cx<'_>, el: usize, fl: &Fl, href: &str, embed: bool) -> Vec<Ite
     cx.items(el, &fl.with_mark(link_mark(href)))
 }
 
-pub fn embed_node(provider: &str, url: &str, height: Value) -> Node {
+pub(super) fn embed_node(provider: &str, url: &str, height: Value) -> Node {
     super::cx::node(
         "embed",
         &[
@@ -224,7 +223,7 @@ fn ref_link(cx: &mut Cx<'_>, el: usize, fl: &Fl, kind: RefKind) -> Vec<Item> {
 }
 
 /// A reference to an anchor on the page being converted.
-pub fn same_page(cx: &Cx<'_>, anchor: &str) -> RefKind {
+pub(super) fn same_page(cx: &Cx<'_>, anchor: &str) -> RefKind {
     let id = cx.ctx.content_id.trim();
     RefKind::Page {
         content_id: (!id.is_empty()).then(|| id.to_string()),
@@ -238,7 +237,7 @@ pub fn same_page(cx: &Cx<'_>, anchor: &str) -> RefKind {
 }
 
 /// `ac:link`: dispatch on its `ri:` target; no target + `ac:anchor` = a same-page anchor link.
-pub fn ac_link(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
+pub(super) fn ac_link(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let anchor = cx
         .dom
         .attr(el, "ac:anchor")
@@ -280,8 +279,7 @@ fn body(cx: &mut Cx<'_>, el: usize, fl: &Fl, default: &str) -> Vec<Item> {
     let plain = cx
         .dom
         .child(el, "ac:plain-text-link-body")
-        .map(|b| cx.dom.text(b))
-        .unwrap_or_default();
+        .map_or_default(|b| cx.dom.text(b));
     let shown = if plain.trim().is_empty() {
         default
     } else {
@@ -299,8 +297,7 @@ fn body_text(cx: &Cx<'_>, el: usize) -> String {
         .dom
         .child(el, "ac:link-body")
         .or_else(|| cx.dom.child(el, "ac:plain-text-link-body"));
-    b.map(|b| collapse(&cx.dom.text(b)).trim().to_string())
-        .unwrap_or_default()
+    b.map_or_default(|b| collapse(&cx.dom.text(b)).trim().to_string())
 }
 
 fn mention(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) -> Vec<Item> {
@@ -313,7 +310,7 @@ fn mention(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) -> 
     ))]
 }
 
-pub fn user_kind(cx: &Cx<'_>, t: usize) -> RefKind {
+pub(super) fn user_kind(cx: &Cx<'_>, t: usize) -> RefKind {
     let get = |k: &str| {
         cx.dom
             .attr(t, k)
@@ -350,7 +347,7 @@ fn page(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, anchor: Option<String>) -
     ))]
 }
 
-pub fn page_kind(key: PageKey, anchor: Option<String>, excerpt: Option<String>) -> RefKind {
+pub(super) fn page_kind(key: PageKey, anchor: Option<String>, excerpt: Option<String>) -> RefKind {
     let PageKey {
         content_id,
         space_key,
@@ -370,7 +367,7 @@ pub fn page_kind(key: PageKey, anchor: Option<String>, excerpt: Option<String>) 
 
 /// The page a `ri:page` / `ri:blog-post` / `ri:content-entity` names; the current space is `None`; a blog
 /// post's `posting_day` is kept exactly as written.
-pub fn page_key(cx: &Cx<'_>, t: usize) -> PageKey {
+pub(super) fn page_key(cx: &Cx<'_>, t: usize) -> PageKey {
     let get = |k: &str| {
         cx.dom
             .attr(t, k)
@@ -392,7 +389,7 @@ pub fn page_key(cx: &Cx<'_>, t: usize) -> PageKey {
 }
 
 /// `ri:attachment` → `RefKind::Attachment` (another page's attachment when it holds a page element).
-pub fn attachment_kind(cx: &Cx<'_>, t: usize) -> Option<RefKind> {
+pub(super) fn attachment_kind(cx: &Cx<'_>, t: usize) -> Option<RefKind> {
     let filename = cx
         .dom
         .attr(t, "ri:filename")
@@ -467,7 +464,7 @@ fn url_link(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) ->
 }
 
 /// The absolute URL when `href` points at a page of the source wiki (`site_base`), absolute or `/wiki/…`.
-pub fn wiki_url(href: &str, site_base: &str) -> Option<String> {
+pub(super) fn wiki_url(href: &str, site_base: &str) -> Option<String> {
     let base = site_base.trim().trim_end_matches('/');
     let base = base.strip_suffix("/wiki").unwrap_or(base);
     let base_host = crate::urls::host(base)?;
@@ -483,7 +480,7 @@ pub fn wiki_url(href: &str, site_base: &str) -> Option<String> {
 }
 
 /// `%XX` decoding (invalid escapes kept literally).
-pub fn pct_decode(s: &str) -> String {
+pub(super) fn pct_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

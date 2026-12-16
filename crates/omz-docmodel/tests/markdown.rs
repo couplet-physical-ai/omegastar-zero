@@ -90,7 +90,7 @@ fn hoist_tree(n: &mut Node, in_pipe_table: bool) {
     if !in_pipe_table && lone_break(n) {
         n.content.clear();
     }
-    if n.content.iter().any(|c| c.is_text()) {
+    if n.content.iter().any(Node::is_text) {
         for kind in DELIMITED.iter().chain(&DELIMITED) {
             n.content = hoist(
                 hoist(std::mem::take(&mut n.content), kind, true),
@@ -179,7 +179,7 @@ fn round_trip(d: &Doc) -> (String, Node) {
 }
 
 /// Inline math with an escaped brace and no partner (`\{}`, `\left\{ x \right.` in a Confluence cases block) read back
-/// as text when written `$…$`; it is written `:math{latex=…}` instead (markdown_inert proptest find, 2026-11-15).
+/// as text when written `$…$`; it is written `:math{latex=…}` instead (`markdown_inert` proptest find, 2026-11-15).
 #[test]
 fn inline_math_with_a_lone_escaped_brace_survives_markdown() {
     for latex in [

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 /// What the document may make a renderer produce.
-pub struct Allowed {
+pub(crate) struct Allowed {
     tags: HashSet<&'static str>,
     hrefs: HashSet<String>,
     srcs: HashSet<String>,
@@ -26,7 +26,7 @@ const MARK_TAGS: &[(&str, &str)] = &[
 ];
 
 /// The writer's own tags for `d`: one per mark kind it holds, `br` for hard breaks, and the empty `u` of its guard.
-pub fn allowed(d: &Doc) -> Allowed {
+pub(crate) fn allowed(d: &Doc) -> Allowed {
     let mut a = Allowed {
         tags: HashSet::from(["u"]),
         hrefs: HashSet::new(),
@@ -80,7 +80,7 @@ fn consumer() -> Options {
 }
 
 /// `Err` names the first tag, link or bare URL in `md` that the document did not make.
-pub fn inert(md: &str, a: &Allowed) -> Result<(), String> {
+pub(crate) fn inert(md: &str, a: &Allowed) -> Result<(), String> {
     let spans = url_spans(md, &a.urls);
     let mut in_code = false;
     for (ev, r) in Parser::new_ext(md, consumer()).into_offset_iter() {

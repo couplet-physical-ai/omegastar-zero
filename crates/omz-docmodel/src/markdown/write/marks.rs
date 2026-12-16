@@ -10,7 +10,7 @@ const TAGS: &[(&str, &str)] = &[
 ];
 
 /// `inner` wrapped in mark `m`; `prev`/`next` are the neighbouring output characters (`None` at a line edge).
-pub fn span(
+pub(super) fn span(
     m: &Mark,
     inner: &str,
     prev: Option<char>,
@@ -93,7 +93,7 @@ fn link(m: &Mark, inner: &str) -> String {
 }
 
 /// A link destination with parentheses, angle brackets and entity-like `&` escaped.
-pub fn dest(href: &str) -> String {
+pub(super) fn dest(href: &str) -> String {
     let mut out = String::with_capacity(href.len());
     for (i, c) in href.char_indices() {
         let entity = c == '&' && href[i..].find(';').is_some_and(|e| e > 1 && e < 34);

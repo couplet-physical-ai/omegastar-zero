@@ -2,7 +2,7 @@
 use crate::model::{Mark, Node};
 use serde_json::Map;
 
-pub enum Item {
+pub(super) enum Item {
     Text {
         text: String,
         marks: Vec<Mark>,
@@ -11,7 +11,7 @@ pub enum Item {
     Node(Node),
 }
 
-pub struct Flow {
+pub(super) struct Flow {
     /// The textblock an inline run is wrapped in.
     template: Node,
     /// The flow belongs to a real `<p>`/`<hN>`: it yields at least one textblock, whitespace-only runs included.
@@ -21,7 +21,7 @@ pub struct Flow {
 }
 
 impl Flow {
-    pub fn container() -> Flow {
+    pub(super) fn container() -> Flow {
         Flow {
             template: Node::element("paragraph", Map::new(), Vec::new()),
             explicit: false,
@@ -30,7 +30,7 @@ impl Flow {
         }
     }
 
-    pub fn textblock(template: Node) -> Flow {
+    pub(super) fn textblock(template: Node) -> Flow {
         Flow {
             template,
             explicit: true,
@@ -40,7 +40,7 @@ impl Flow {
     }
 
     /// Adds text; collapsible whitespace (`keep == false`) folds like a browser's.
-    pub fn text(&mut self, raw: &str, marks: &[Mark], keep: bool) {
+    pub(super) fn text(&mut self, raw: &str, marks: &[Mark], keep: bool) {
         if keep {
             self.run.push(Item::Text {
                 text: raw.to_string(),
@@ -62,22 +62,22 @@ impl Flow {
         }
     }
 
-    pub fn inline(&mut self, node: Node) {
+    pub(super) fn inline(&mut self, node: Node) {
         self.run.push(Item::Node(node));
     }
 
-    pub fn block(&mut self, node: Node) {
+    pub(super) fn block(&mut self, node: Node) {
         self.flush();
         self.blocks.push(node);
     }
 
-    pub fn extend(&mut self, nodes: Vec<Node>) {
+    pub(super) fn extend(&mut self, nodes: Vec<Node>) {
         self.flush();
         self.blocks.extend(nodes);
     }
 
     /// Ends the inline run: it becomes one textblock unless it is empty (or blank outside a real textblock).
-    pub fn flush(&mut self) {
+    pub(super) fn flush(&mut self) {
         let mut run = std::mem::take(&mut self.run);
         trim_end(&mut run);
         if matches!(run.last(), Some(Item::Node(n)) if n.kind == "hardBreak") {
@@ -91,7 +91,7 @@ impl Flow {
         self.blocks.push(block);
     }
 
-    pub fn finish(mut self) -> Vec<Node> {
+    pub(super) fn finish(mut self) -> Vec<Node> {
         self.flush();
         if self.explicit && self.blocks.is_empty() {
             self.blocks.push(self.template);
@@ -118,7 +118,7 @@ impl Item {
 }
 
 /// Runs of HTML whitespace (space, tab, LF, CR, FF) become one space; NBSP and other spaces stay.
-pub fn collapse(raw: &str) -> String {
+pub(super) fn collapse(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut space = false;
     for c in raw.chars() {

@@ -143,7 +143,7 @@ impl Hints {
         )
     }
 
-    pub fn get(&self, id: &str) -> Option<&[usize]> {
+    pub(super) fn get(&self, id: &str) -> Option<&[usize]> {
         self.0.get(id).map(Vec::as_slice)
     }
 }
@@ -347,18 +347,15 @@ fn add(out: &mut Vec<UnreadBlock>, mut new: UnreadBlock) {
     if new.placeholders.is_empty() && !new.ambiguous {
         return;
     }
-    match out.iter_mut().find(|b| b.block_id == new.block_id) {
-        Some(b) => {
-            let all = std::mem::take(&mut b.placeholders)
-                .into_iter()
-                .chain(new.placeholders)
-                .collect();
-            b.placeholders = dedup(all);
-            b.ambiguous |= new.ambiguous;
-        }
-        None => {
-            new.placeholders = dedup(new.placeholders);
-            out.push(new);
-        }
+    if let Some(b) = out.iter_mut().find(|b| b.block_id == new.block_id) {
+        let all = std::mem::take(&mut b.placeholders)
+            .into_iter()
+            .chain(new.placeholders)
+            .collect();
+        b.placeholders = dedup(all);
+        b.ambiguous |= new.ambiguous;
+    } else {
+        new.placeholders = dedup(new.placeholders);
+        out.push(new);
     }
 }

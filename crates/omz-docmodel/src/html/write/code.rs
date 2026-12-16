@@ -4,7 +4,7 @@ use super::{W, inline};
 use crate::model::Node;
 use serde_json::Value;
 
-pub fn code_block(w: &mut W<'_>, n: &Node) {
+pub(super) fn code_block(w: &mut W<'_>, n: &Node) {
     let flag = |k: &str| n.attrs.get(k).and_then(Value::as_bool).unwrap_or(false);
     let (wrap, lines) = (flag("wrap"), flag("lineNumbers"));
     let class = match (wrap, lines) {
@@ -95,8 +95,7 @@ fn language_label(id: Option<&str>) -> String {
     let mut chars = id.chars();
     chars
         .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+        .map_or_default(|c| c.to_uppercase().chain(chars).collect())
 }
 
 /// `div.os-code-head > span.os-code-title (+ span.os-code-lang) + span.os-code-actions` (its buttons are chrome).
@@ -123,8 +122,8 @@ fn line_numbers(w: &mut W<'_>, text: &str, wrap: bool) {
     w.raw("</div>");
 }
 
-/// Code-like text plus ProseMirror's trailing break when it is empty or ends in a newline.
-pub fn code_text(w: &mut W<'_>, text: &str) {
+/// Code-like text plus `ProseMirror`'s trailing break when it is empty or ends in a newline.
+pub(super) fn code_text(w: &mut W<'_>, text: &str) {
     w.text(text);
     if text.is_empty() || text.ends_with('\n') {
         w.raw(inline::TRAILING_BREAK);

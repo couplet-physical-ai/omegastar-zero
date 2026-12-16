@@ -5,7 +5,7 @@ use super::{Item, Kind, options, unescape, unescape_kind};
 use pulldown_cmark::{Event, Parser, Tag};
 
 /// The rewritten text, its sentinel table and offset map.
-pub struct Rewritten {
+pub(super) struct Rewritten {
     pub text: String,
     pub items: Vec<Item>,
     /// (offset in the output, offset in the input) right after each sentinel.
@@ -13,7 +13,7 @@ pub struct Rewritten {
 }
 
 /// Rewrites `text` with `marker`; item 0 is `first` (the escaped marker).
-pub fn rewrite(text: &str, marker: char, first: Item) -> Rewritten {
+pub(super) fn rewrite(text: &str, marker: char, first: Item) -> Rewritten {
     let out = String::with_capacity(text.len());
     let (ranges, text_lines) = settled(text);
     let mut w = Rewriter {
@@ -283,7 +283,7 @@ fn attempt_cost(seg: &str, p: usize, window: usize) -> usize {
 }
 
 /// Length of the blockquote/list-marker prefix of a line, and whether it ended with a list (or task) marker.
-pub fn container_prefix(line: &str) -> (usize, bool) {
+pub(super) fn container_prefix(line: &str) -> (usize, bool) {
     let b = line.as_bytes();
     let mut i = 0;
     let mut after = false;

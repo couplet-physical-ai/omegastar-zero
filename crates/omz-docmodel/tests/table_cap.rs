@@ -278,8 +278,7 @@ fn other_schema_errors_serialize_as_before() {
     let wire = serde_json::to_value(&e).unwrap_or_default();
     let keys: HashSet<&str> = wire
         .as_object()
-        .map(|o| o.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|o| o.keys().map(String::as_str).collect());
     assert_eq!(keys, HashSet::from(["code", "message", "path"]));
     assert_eq!((e.limit, e.block_id), (None, None));
 }
@@ -448,7 +447,7 @@ fn reads_report_oversized_tables_and_stay_editable() {
         .doc
         .find_block(BIG)
         .and_then(|t| t.content[0].content[0].content[0].block_id());
-    let cell_para = cell_para.map(String::from).unwrap_or_default();
+    let cell_para = cell_para.map_or_default(String::from);
     let edits = json!([
         {"op": "insert_after", "block_id": PARA, "markdown": "added"},
         {"op": "replace_text", "block_id": PARA, "find": "middle", "replace": "centre"},

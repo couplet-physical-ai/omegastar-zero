@@ -6,9 +6,9 @@ use crate::validate::MAX_DEPTH;
 use std::collections::HashMap;
 
 /// The document root's index.
-pub const ROOT: usize = 0;
+pub(super) const ROOT: usize = 0;
 
-pub struct Entry<'a> {
+pub(super) struct Entry<'a> {
     pub node: &'a Node,
     /// `""` for the root.
     pub id: &'a str,
@@ -21,7 +21,7 @@ pub struct Entry<'a> {
     pub leaf: bool,
 }
 
-pub struct Tree<'a> {
+pub(super) struct Tree<'a> {
     pub nodes: Vec<Entry<'a>>,
     by_id: HashMap<&'a str, usize>,
     /// Ids held inside a leaf (cell paragraphs of a table) → that leaf.
@@ -38,7 +38,7 @@ fn is_container(n: &Node) -> bool {
 }
 
 impl<'a> Tree<'a> {
-    pub fn new(root: &'a Node) -> Tree<'a> {
+    pub(super) fn new(root: &'a Node) -> Tree<'a> {
         let mut t = Tree {
             nodes: Vec::new(),
             by_id: HashMap::new(),
@@ -91,52 +91,52 @@ impl<'a> Tree<'a> {
         n.content.iter().for_each(|c| self.add_inner(c, leaf));
     }
 
-    pub fn get(&self, i: usize) -> Option<&Entry<'a>> {
+    pub(super) fn get(&self, i: usize) -> Option<&Entry<'a>> {
         self.nodes.get(i)
     }
 
     /// The tracked node holding block id `id`.
-    pub fn id(&self, id: &str) -> Option<usize> {
+    pub(super) fn id(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
     }
 
     /// The leaf holding block id `id` somewhere inside it.
-    pub fn inner(&self, id: &str) -> Option<usize> {
+    pub(super) fn inner(&self, id: &str) -> Option<usize> {
         self.inner.get(id).copied()
     }
 
     /// `id` is anywhere in the document.
-    pub fn has(&self, id: &str) -> bool {
+    pub(super) fn has(&self, id: &str) -> bool {
         self.by_id.contains_key(id) || self.inner.contains_key(id)
     }
 
-    pub fn id_of(&self, i: usize) -> &'a str {
+    pub(super) fn id_of(&self, i: usize) -> &'a str {
         self.get(i).map_or("", |e| e.id)
     }
 
-    pub fn parent(&self, i: usize) -> Option<usize> {
+    pub(super) fn parent(&self, i: usize) -> Option<usize> {
         self.get(i).and_then(|e| e.parent)
     }
 
-    pub fn kids(&self, i: usize) -> &[usize] {
+    pub(super) fn kids(&self, i: usize) -> &[usize] {
         self.get(i).map_or(&[], |e| e.kids.as_slice())
     }
 
     /// The id of the sibling just before node `i` (`None`: first child).
-    pub fn prev_id(&self, i: usize) -> Option<&'a str> {
+    pub(super) fn prev_id(&self, i: usize) -> Option<&'a str> {
         let e = self.get(i)?;
         let before = e.pos.checked_sub(1)?;
         self.kids(e.parent?).get(before).map(|&k| self.id_of(k))
     }
 
     /// The children's ids of node `i`, in order.
-    pub fn kid_ids(&self, i: usize) -> impl Iterator<Item = &'a str> + '_ {
+    pub(super) fn kid_ids(&self, i: usize) -> impl Iterator<Item = &'a str> + '_ {
         self.kids(i).iter().map(|&k| self.id_of(k))
     }
 }
 
 /// The part of a node a side changes as one: kind and attrs for a container, everything for a leaf.
-pub fn own_eq(a: &Entry, b: &Entry) -> bool {
+pub(super) fn own_eq(a: &Entry, b: &Entry) -> bool {
     match (a.leaf, b.leaf) {
         (true, true) => a.node == b.node,
         (false, false) => {

@@ -3,10 +3,10 @@
 use omz_docmodel::{Doc, Node, repair};
 use serde_json::{Value, json};
 
-pub struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    pub fn new(seed: u64) -> Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
         Rng(seed | 1)
     }
 
@@ -17,15 +17,15 @@ impl Rng {
         self.0
     }
 
-    pub fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
     }
 
-    pub fn pick<T: Clone>(&mut self, xs: &[T]) -> T {
+    pub(crate) fn pick<T: Clone>(&mut self, xs: &[T]) -> T {
         xs[self.below(xs.len())].clone()
     }
 
-    pub fn chance(&mut self, percent: usize) -> bool {
+    pub(crate) fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 }
@@ -170,7 +170,7 @@ fn atom(r: &mut Rng) -> Value {
     a
 }
 
-pub fn inline(r: &mut Rng) -> Vec<Value> {
+pub(crate) fn inline(r: &mut Rng) -> Vec<Value> {
     let n = r.below(6);
     (0..n)
         .map(|_| {
@@ -214,7 +214,7 @@ fn list(r: &mut Rng, depth: usize) -> Value {
         ("orderedList", "listItem"),
         ("taskList", "taskItem"),
     ]);
-    let items: Vec<Value> = (0..1 + r.below(3))
+    let items: Vec<Value> = (0..=r.below(3))
         .map(|_| item(r, depth, item_kind))
         .collect();
     let ty = if r.chance(20) {
@@ -226,14 +226,14 @@ fn list(r: &mut Rng, depth: usize) -> Value {
 }
 
 fn decisions(r: &mut Rng, _: usize) -> Value {
-    let items: Vec<Value> = (0..1 + r.below(3))
+    let items: Vec<Value> = (0..=r.below(3))
         .map(|_| json!({"type": "decisionItem", "attrs": {"state": r.pick(&["decided", "undecided"])}, "content": inline(r)}))
         .collect();
     json!({"type": "decisionList", "content": items})
 }
 
 fn container(r: &mut Rng, depth: usize) -> Value {
-    let content: Vec<Value> = (0..1 + r.below(3)).map(|_| block(r, depth + 1)).collect();
+    let content: Vec<Value> = (0..=r.below(3)).map(|_| block(r, depth + 1)).collect();
     match r.below(3) {
         0 => json!({"type": "blockquote", "content": content}),
         1 => {
@@ -275,7 +275,7 @@ fn cell(r: &mut Rng, depth: usize, head: bool, simple: bool) -> Value {
     if simple {
         return json!({"type": kind, "content": [{"type": "paragraph", "content": inline(r)}]});
     }
-    let content: Vec<Value> = (0..1 + r.below(2)).map(|_| block(r, depth + 2)).collect();
+    let content: Vec<Value> = (0..=r.below(2)).map(|_| block(r, depth + 2)).collect();
     let colwidth = if r.chance(30) {
         json!([100, 200])
     } else {
@@ -329,7 +329,7 @@ type Gen = fn(&mut Rng, usize) -> Value;
 const NESTING: &[Gen] = &[list, container, table];
 const FLAT: &[Gen] = &[para, para, heading, decisions, code, leaf];
 
-pub fn block(r: &mut Rng, depth: usize) -> Value {
+pub(crate) fn block(r: &mut Rng, depth: usize) -> Value {
     let nest = depth < 3 && r.chance(35);
     let g = if nest { r.pick(NESTING) } else { r.pick(FLAT) };
     g(r, depth)
@@ -343,9 +343,9 @@ fn columns(r: &mut Rng) -> Value {
 }
 
 /// A valid document from `seed` (repair fills ids and normalizes what the generator got loosely right).
-pub fn doc(seed: u64) -> Doc {
+pub(crate) fn doc(seed: u64) -> Doc {
     let mut r = Rng(seed | 1);
-    let mut blocks: Vec<Value> = (0..1 + r.below(6)).map(|_| block(&mut r, 1)).collect();
+    let mut blocks: Vec<Value> = (0..=r.below(6)).map(|_| block(&mut r, 1)).collect();
     if r.chance(20) {
         blocks.push(columns(&mut r));
     }

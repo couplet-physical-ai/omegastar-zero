@@ -19,10 +19,10 @@ use yrs::{Any, ID, Out, ReadTxn, Text, Xml, XmlElementRef, XmlTextRef};
 
 /// Which element owns each stored block id: the first valid occurrence in document order.
 #[derive(Default)]
-pub struct Owners(HashMap<String, ID>);
+pub(super) struct Owners(HashMap<String, ID>);
 
 impl Owners {
-    pub fn scan<T: ReadTxn, F: XmlFragment>(txn: &T, root: &F) -> Owners {
+    pub(super) fn scan<T: ReadTxn, F: XmlFragment>(txn: &T, root: &F) -> Owners {
         let mut o = Owners::default();
         o.prescan(txn, root, 2);
         o
@@ -48,7 +48,7 @@ impl Owners {
 
 /// One Yjs child as read: an element's raw node (with the budget its children start from), a text run's nodes, or
 /// nothing (not read).
-pub enum RawKid {
+pub(super) enum RawKid {
     Element(Node, Budget),
     Text(Vec<Node>),
     Skip,
@@ -63,14 +63,16 @@ pub(crate) fn fits_at_limit<T: ReadTxn>(txn: &T, el: &XmlElementRef) -> bool {
     let bare = el
         .children(txn)
         .all(|c| matches!(c, XmlOut::Text(t) if t.len(txn) == 0));
-    bare && schema()
-        .node(el.tag())
-        .is_some_and(|(_, s)| s.content.as_ref().is_none_or(|c| c.allows_empty()))
+    bare && schema().node(el.tag()).is_some_and(|(_, s)| {
+        s.content
+            .as_ref()
+            .is_none_or(super::super::content::ContentExpr::allows_empty)
+    })
 }
 
 /// Reads Yjs XML into raw nodes. A block reads its stored id when it owns it, otherwise an id derived from its
 /// Yjs item id, so the same doc always reads the same ids.
-pub struct Reader<'a, T: ReadTxn> {
+pub(super) struct Reader<'a, T: ReadTxn> {
     txn: &'a T,
     owners: &'a Owners,
     /// Derived id → the id the block actually reads (for blocks whose stored id differs from the derived one).
@@ -91,7 +93,7 @@ pub struct Reader<'a, T: ReadTxn> {
 }
 
 impl<'a, T: ReadTxn> Reader<'a, T> {
-    pub fn new(txn: &'a T, owners: &'a Owners, budget: Budget) -> Self {
+    pub(super) fn new(txn: &'a T, owners: &'a Owners, budget: Budget) -> Self {
         let (damage, aliases) = (Damage::default(), HashMap::new());
         let (stack, path, render) = (Vec::new(), Vec::new(), None);
         let (ctx, cut) = (Ctx::PAGE, Cut::default());
@@ -110,13 +112,13 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     }
 
     /// The same reader, putting stand-ins for markers when `render` is set.
-    pub fn rendering(mut self, render: Option<&'a Standins>) -> Self {
+    pub(super) fn rendering(mut self, render: Option<&'a Standins>) -> Self {
         self.render = render;
         self
     }
 
     /// The children of `parent` (at `depth`) as one node list: what the document holds.
-    pub fn children<F: XmlFragment>(&mut self, parent: &F, depth: usize) -> Vec<Node> {
+    pub(super) fn children<F: XmlFragment>(&mut self, parent: &F, depth: usize) -> Vec<Node> {
         let mut out = Vec::new();
         for (_, kid) in self.kids(parent, depth) {
             match kid {
@@ -130,7 +132,11 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
 
     /// Each Yjs child of `parent` (at `depth`) with what it reads as. Not read: a block at `MAX_DEPTH` holding
     /// content (validate refuses it), an unknown element, text directly in the page, and everything past the budget.
-    pub fn kids<F: XmlFragment>(&mut self, parent: &F, depth: usize) -> Vec<(XmlOut, RawKid)> {
+    pub(super) fn kids<F: XmlFragment>(
+        &mut self,
+        parent: &F,
+        depth: usize,
+    ) -> Vec<(XmlOut, RawKid)> {
         let mut out = Vec::new();
         for (i, child) in parent.children(self.txn).enumerate() {
             let was = self.budget.cut;
@@ -241,7 +247,7 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     }
 
     /// The element's id: its stored id when it owns it, else a free id derived from its item id.
-    pub fn block_id(&mut self, el: &XmlElementRef, current: Option<&Value>) -> String {
+    pub(super) fn block_id(&mut self, el: &XmlElementRef, current: Option<&Value>) -> String {
         let me = item_id(el);
         let owned = current
             .and_then(Value::as_str)
@@ -275,7 +281,7 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
                 continue;
             };
             bytes += s.len();
-            let marks = d.attributes.map(|a| marks_of(*a)).unwrap_or_default();
+            let marks = d.attributes.map_or_default(|a| marks_of(*a));
             out.push(Node::text(&s, marks));
         }
         if self.budget.take(out.len(), bytes) {
