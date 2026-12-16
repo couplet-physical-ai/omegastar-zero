@@ -9,6 +9,7 @@ mod local;
 mod modules_cmd;
 mod pair;
 mod render;
+mod server_cmd;
 mod setup_cmd;
 mod status;
 
@@ -99,6 +100,11 @@ enum Command {
     Setup {
         #[command(subcommand)]
         command: setup_cmd::SetupCommand,
+    },
+    /// The domain, certificates, Google sign-in and service hosts of a set-up server
+    Server {
+        #[command(subcommand)]
+        command: server_cmd::ServerCommand,
     },
     /// Install, list, update, switch and remove service modules
     Modules {
@@ -224,6 +230,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Modules { command } => modules_cmd::run(command, output).await?,
+        Command::Server { command } => return server_cmd::run(command, output).await,
         Command::Dynamic(args) => dynamic::run(&args, output).await?,
     }
     Ok(())
