@@ -2511,4 +2511,62 @@ mod tests {
         assert_eq!(visits, 0);
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn a_template_page_lands_where_asked_and_waits_for_the_template_space_lock() {
+        let Some(app) = app().await else {
+            return;
+        };
+        let src = app.space(ADA, "TSRC", None).await;
+        app.space(ADA, "TDST", None).await;
+        let made = app
+            .ok(
+                ADA,
+                Method::POST,
+                "/api/v1/docs/templates",
+                Some(json!({"space_key": "TSRC", "name": "Runbook", "icon": "📘", "markdown": "# Steps"})),
+            )
+            .await;
+        assert_eq!(made["icon"], json!("📘"));
+        let used = format!("/api/v1/docs/templates/{}/use", id(&made));
+        let x = app.page(ADA, "TDST", "X", None).await;
+        let c1 = app.page(ADA, "TDST", "C1", Some(&json!(x))).await;
+        let c2 = app.page(ADA, "TDST", "C2", Some(&json!(x))).await;
+        let space_id = Uuid::parse_str(src["id"].as_str().unwrap()).unwrap();
+        let mut held = app.pool.begin().await.unwrap();
+        for k in crate::moves::lock::key_set(&[space_id]) {
+            sqlx::query("SELECT pg_advisory_xact_lock($1, $2)")
+                .bind(0x0D0C_7EE0_i32)
+                .bind(k)
+                .execute(&mut *held)
+                .await
+                .unwrap();
+        }
+        let body = json!({"space_key": "TDST", "parent_id": x, "after_id": c1, "title": "U1"});
+        let (status, answer) = app.call(ADA, Method::POST, &used, Some(body.clone())).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::SERVICE_UNAVAILABLE, "docs_tree_busy")
+        );
+        held.rollback().await.unwrap();
+        app.ok(ADA, Method::POST, &used, Some(body)).await;
+        let before = json!({"space_key": "TDST", "parent_id": x, "before_id": c2, "title": "U2"});
+        app.ok(ADA, Method::POST, &used, Some(before)).await;
+        let kids = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{x}/children"),
+                None,
+            )
+            .await;
+        let order: Vec<&str> = kids["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|k| k["title"].as_str())
+            .collect();
+        assert_eq!(order, ["C1", "U1", "U2", "C2"]);
+        app.db.close().await;
+    }
 }
