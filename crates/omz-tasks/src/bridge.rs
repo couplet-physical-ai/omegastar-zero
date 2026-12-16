@@ -6,6 +6,7 @@
 //! them as the actor and checks their own rights. A key is minted by impersonating the person,
 //! kept in the module secrets as `key:<person id>`, and minted again when the engine refuses it.
 
+use std::future::Future;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -50,6 +51,10 @@ struct Workspace {
 static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// Minting one key at a time keeps two first calls of a person from minting two.
 static MINTING: AsyncMutex<()> = AsyncMutex::const_new(());
+/// One sign-in of the system account at a time.
+/// An engine takes only its first sign-up, so of two first calls that both found no account, the second was refused.
+/// The password is read under the same lock, so the call that keeps it is the one that signs up with it.
+static SIGNING_IN: AsyncMutex<()> = AsyncMutex::const_new(());
 
 /// Drops the cached system session, after a restore or when the engine moved.
 pub(crate) fn forget_session() {
@@ -87,6 +92,31 @@ fn system_account(error: &Error) -> Error {
         message: format!("the task engine's system account cannot sign in: {error}"),
         hint: "The engine was set up by someone else. Point Tasks at an empty engine, or adopt it with its system password.",
     }
+}
+
+/// The system account's session, one sign-in at a time ([`SIGNING_IN`]).
+/// A session another call got while this one waited is used, unless it is `seen`: the one this call
+/// had before, which the engine refused. Otherwise it signs in, or signs up on a new engine.
+async fn system_session<P, F>(kaneo: &Kaneo, seen: Option<String>, password: P) -> Result<String>
+where
+    P: FnOnce() -> F,
+    F: Future<Output = Result<String>>,
+{
+    let _one = SIGNING_IN.lock().await;
+    let engine = kaneo.root();
+    if let Some(token) = cached_session(&engine).filter(|token| Some(token) != seen.as_ref()) {
+        return Ok(token);
+    }
+    let password = password().await?;
+    let token = match kaneo.sign_in(SYSTEM_EMAIL, &password).await {
+        Err(error) if is_unauthorized(&error) => kaneo
+            .sign_up(SYSTEM_NAME, SYSTEM_EMAIL, &password)
+            .await
+            .map_err(|refusal| system_account(&refusal))?,
+        other => other?,
+    };
+    keep_session(&engine, &token);
+    Ok(token)
 }
 
 /// The name of the secret with a person's engine API key.
@@ -150,19 +180,14 @@ impl Bridge {
     }
 
     /// A new session of the system account, which is made on an engine nobody signed up to yet.
+    /// It reads the module secrets, so the live test covers it; [`system_session`] has the unit test.
+    #[cfg_attr(test, mutants::skip)]
     async fn sign_in(&self, state: &AppState) -> Result<String> {
-        let engine = self.kaneo.root();
-        let password = omz_services::ensure_secret(state, ID, SYSTEM_PASSWORD).await?;
-        let token = match self.kaneo.sign_in(SYSTEM_EMAIL, &password).await {
-            Err(error) if is_unauthorized(&error) => self
-                .kaneo
-                .sign_up(SYSTEM_NAME, SYSTEM_EMAIL, &password)
-                .await
-                .map_err(|refusal| system_account(&refusal))?,
-            other => other?,
-        };
-        keep_session(&engine, &token);
-        Ok(token)
+        let seen = cached_session(&self.kaneo.root());
+        system_session(&self.kaneo, seen, || {
+            omz_services::ensure_secret(state, ID, SYSTEM_PASSWORD)
+        })
+        .await
     }
 
     /// Runs `call` as the system account, signing in again once when its session ended.
@@ -357,12 +382,118 @@ fn member_permissions() -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        cached_session, forget_session, keep_session, key_secret, member_permissions, not_set_up,
-    };
+    use std::future::ready;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use axum::extract::State;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::post;
+    use axum::{Json, Router, serve};
+    use omz_core::crypto::install_crypto_provider;
+    use reqwest::Client;
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+    use tokio::time::sleep;
     use uuid::Uuid;
 
-    #[test]
+    use super::{
+        cached_session, forget_session, keep_session, key_secret, member_permissions, not_set_up,
+        system_session,
+    };
+    use crate::kaneo::{Kaneo, engine_error};
+
+    type Answer = (StatusCode, HeaderMap, Json<Value>);
+
+    /// An engine like Kaneo with password registration off: only its first account signs up.
+    #[derive(Default)]
+    struct Engine {
+        password: Mutex<Option<String>>,
+        sign_ups: AtomicUsize,
+        sessions: AtomicUsize,
+    }
+
+    fn refusal(status: StatusCode, message: &str) -> Answer {
+        (status, HeaderMap::new(), Json(json!({"message": message})))
+    }
+
+    fn new_session(engine: &Engine) -> Answer {
+        let n = engine.sessions.fetch_add(1, Ordering::SeqCst);
+        let mut headers = HeaderMap::new();
+        headers.insert("set-auth-token", format!("session-{n}").parse().unwrap());
+        (StatusCode::OK, headers, Json(json!({})))
+    }
+
+    async fn engine_sign_in(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Answer {
+        // Slow enough that two first calls both get here before either signs up.
+        sleep(Duration::from_millis(50)).await;
+        if body["password"] == "down" {
+            return refusal(StatusCode::INTERNAL_SERVER_ERROR, "down");
+        }
+        let known = engine.password.lock().unwrap().clone();
+        if known.is_some() && known.as_deref() == body["password"].as_str() {
+            new_session(&engine)
+        } else {
+            refusal(StatusCode::UNAUTHORIZED, "Invalid email or password")
+        }
+    }
+
+    async fn engine_sign_up(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Answer {
+        engine.sign_ups.fetch_add(1, Ordering::SeqCst);
+        let mut password = engine.password.lock().unwrap();
+        if password.is_some() {
+            return refusal(
+                StatusCode::BAD_REQUEST,
+                "Password registration is currently disabled",
+            );
+        }
+        *password = body["password"].as_str().map(str::to_owned);
+        drop(password);
+        new_session(&engine)
+    }
+
+    async fn listen(engine: Arc<Engine>) -> String {
+        let app = Router::new()
+            .route("/api/auth/sign-in/email", post(engine_sign_in))
+            .route("/api/auth/sign-up/email", post(engine_sign_up))
+            .with_state(engine);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { serve(listener, app).await.unwrap() });
+        url
+    }
+
+    /// One test, since the system session is the process's.
+    #[tokio::test]
+    async fn the_system_account_signs_up_once_and_sessions_are_kept_per_engine() {
+        install_crypto_provider();
+        let engine = Arc::new(Engine::default());
+        let url = listen(Arc::clone(&engine)).await;
+        let kaneo = Kaneo::new(&Client::new(), &url, &url).unwrap();
+        let pw = || ready(Ok("pw".to_owned()));
+        let (one, two) = tokio::join!(
+            system_session(&kaneo, None, pw),
+            system_session(&kaneo, None, pw)
+        );
+        let (one, two) = (one.unwrap(), two.unwrap());
+        assert_eq!(
+            one, two,
+            "the second first call takes the first one's session"
+        );
+        assert_eq!(engine.sign_ups.load(Ordering::SeqCst), 1);
+        let again = system_session(&kaneo, Some(one.clone()), pw).await.unwrap();
+        assert_ne!(again, one, "a refused session is not used again");
+        let unread = || ready(Err(engine_error("the password was read".to_owned())));
+        let kept = system_session(&kaneo, Some("older".to_owned()), unread).await;
+        assert_eq!(kept.unwrap(), again);
+        let down = system_session(&kaneo, Some(again), || ready(Ok("down".to_owned()))).await;
+        assert!(down.unwrap_err().to_string().contains("500"));
+        assert_eq!(engine.sign_ups.load(Ordering::SeqCst), 1);
+        forget_session();
+        sessions_are_kept_per_engine_and_forgotten();
+    }
+
     fn sessions_are_kept_per_engine_and_forgotten() {
         keep_session("http://a", "t1");
         assert_eq!(cached_session("http://a").as_deref(), Some("t1"));
