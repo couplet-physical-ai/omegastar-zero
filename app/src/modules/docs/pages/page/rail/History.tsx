@@ -2,7 +2,7 @@
 // body (VersionView), where it can be compared with the page now or restored. Edit access can name the current one.
 
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { formKey, useForm } from "../../../../../ui";
+import { type FieldBinding, FieldError, formKey, useForm } from "../../../../../ui";
 import { Button } from "../../../host/ui";
 import { routeMissing, useDocsQuery } from "../../../data/hooks";
 import { paths } from "../../../data/client";
@@ -97,8 +97,8 @@ function NameForm({ pageId, onClose, onSaved }: { pageId: string; onClose(): voi
   const form = useForm({
     formKey: formKey("docs", "version-name", pageId),
     initial: { label: "" },
+    // POST /pages/{id}/versions names label in error.fields.
     rules: { label: versionLabel },
-    serverCodes: { docs_version_label: "label" },
     onSubmit: async ({ label }: { label: string }) => {
       try {
         return await nameVersion(pageId, label);
@@ -119,7 +119,11 @@ function NameForm({ pageId, onClose, onSaved }: { pageId: string; onClose(): voi
   return (
     <form {...form.formProps} className="dx-name-form" onKeyDown={key}>
       <input className="field" autoFocus placeholder="What's in this version?" aria-label="Version name" {...input} />
-      {form.errors.label && <p className="dx-rail-note dx-bad ui-field__error" id={`${input.id}-error`}>{form.errors.label}</p>}
+      {form.errors.label ? (
+        <div className="dx-rail-note dx-bad">
+          <FieldError field={form.field("label") as FieldBinding} />
+        </div>
+      ) : null}
       <div className="dx-name-actions">
         <Button size="sm" variant="primary" type="submit" pending={form.submitting} disabled={!input.value.trim()}>Save</Button>
         <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>

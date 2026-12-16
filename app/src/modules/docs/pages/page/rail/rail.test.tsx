@@ -305,6 +305,8 @@ describe("History", () => {
     render(<Rail id={p.id} tab="history" />);
     expect(await screen.findByText(/No versions yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Name this version" }));
+    // An inline name box with no visible label: required is told by the attribute alone.
+    expect(screen.getByRole("textbox", { name: "Version name" }).getAttribute("aria-required")).toBe("true");
     fireEvent.change(screen.getByRole("textbox", { name: "Version name" }), { target: { value: "Signed off" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Saved as “Signed off”");

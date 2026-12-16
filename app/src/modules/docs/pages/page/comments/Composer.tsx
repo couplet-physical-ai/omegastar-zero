@@ -4,8 +4,7 @@
 // People come from the Docs principals op, so a mention names someone the Docs server knows.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AlertCircle } from "lucide-react";
-import { FormStatus, useForm } from "../../../../../ui";
+import { type FieldBinding, FieldError, FormStatus, useForm } from "../../../../../ui";
 import { MentionInput } from "../../../../../ui/people";
 import { mentionMarkup, parseMentions } from "../../../../../ui/mentions";
 import type { PeopleSource, PersonRef } from "../../../../../ui/peopleSearch";
@@ -88,8 +87,6 @@ export function Composer(p: ComposerProps) {
   const [saved, setSaved] = useState(false);
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLDivElement>(null);
-  // What the box holds right now, so a refusal never writes over a comment typed while the first one was out.
-  const now = useRef("");
   const form = useForm({
     formKey: p.draftKey,
     initial: { body: toMarkup(p.initialText ?? "", p.initialMentions ?? []) },
@@ -106,7 +103,8 @@ export function Composer(p: ComposerProps) {
       } catch (e) {
         // Stored, only its audit entry isn't (docs_write_unaudited): nothing to send again, so the box stays empty.
         if (isSaved(e)) return "saved" as const;
-        if (clearOnSend && !now.current) form.set("body", body);
+        // The text comes back, unless a new comment was typed while this one was out.
+        if (clearOnSend) form.patch((v) => (v.body ? {} : { body }));
         throw withWords(e, errorWords(e));
       }
     },
@@ -115,9 +113,6 @@ export function Composer(p: ComposerProps) {
   const bound = form.field("body");
   const text = parseMentions(bound.value).text;
   const busy = form.submitting && !clearOnSend;
-  useLayoutEffect(() => {
-    now.current = bound.value;
-  });
   // The refusal of a post that unmounted this box (a new inline thread) shows when it comes back.
   const refused = useRef(p.initialError ?? null);
   useEffect(() => {
@@ -171,18 +166,18 @@ export function Composer(p: ComposerProps) {
           aria-label={p.label}
           aria-invalid={bound.error ? true : undefined}
           aria-describedby={bound.describedBy}
+          aria-required={bound.required || undefined}
           readOnly={busy}
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
         />
       </div>
-      {bound.error && (
-        <p className="cm-error ui-field__error" id={`${bound.id}-error`}>
-          <AlertCircle size={13} aria-hidden />
-          <span>{bound.error}</span>
-        </p>
-      )}
+      {bound.error ? (
+        <div className="cm-error">
+          <FieldError field={bound as FieldBinding} />
+        </div>
+      ) : null}
       {saved && !form.message && <p className="cm-saved" role="status">Your comment was saved.</p>}
       {open && (
         <div className="cm-composer-actions">
