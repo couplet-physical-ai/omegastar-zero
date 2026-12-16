@@ -105,14 +105,14 @@ fn splice(
         let t = n.text.as_deref().unwrap_or("");
         let (lo, hi) = (b.saturating_sub(sp.start), e.min(sp.end) - sp.start);
         if lo > 0 {
-            out.push(Node::text(&t[..lo], n.marks.clone()));
+            out.push(Node::text(t.get(..lo).unwrap_or_default(), n.marks.clone()));
         }
         if !placed && !with.0.is_empty() {
             out.push(Node::text(with.0, with.1.clone()));
         }
         placed = true;
         if hi < t.len() {
-            out.push(Node::text(&t[hi..], n.marks.clone()));
+            out.push(Node::text(t.get(hi..).unwrap_or_default(), n.marks.clone()));
         }
     }
     out

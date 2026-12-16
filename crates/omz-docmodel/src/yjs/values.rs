@@ -47,11 +47,16 @@ fn mark_name(key: &str) -> &str {
     let b = key.as_bytes();
     let n = b.len();
     let hashed = n > 10
-        && &b[n - 10..n - 8] == b"--"
-        && b[n - 8..]
+        && b.get(n - 10..n - 8).unwrap_or_default() == b"--"
+        && b.get(n - 8..)
+            .unwrap_or_default()
             .iter()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
-    if hashed { &key[..n - 10] } else { key }
+    if hashed {
+        key.get(..n - 10).unwrap_or_default()
+    } else {
+        key
+    }
 }
 
 /// Most nested arrays and maps a value may have and still read (the schema's deepest, `integerArray`, has one).

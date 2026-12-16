@@ -210,7 +210,7 @@ impl Reader<'_> {
         let cut = t.floor_char_boundary(room.min(t.len()));
         self.text += cut;
         self.nodes += 1;
-        &t[..cut]
+        t.get(..cut).unwrap_or_default()
     }
 
     /// Descendant text as written (`<br>` = newline, `ProseMirror`'s trailing break = nothing), for code and atoms.

@@ -147,7 +147,9 @@ pub(super) fn autolink_like(s: &str) -> bool {
 /// A `*`/`_`/`~` run: escaped as a whole when it could open or close emphasis (or starts a fence/rule).
 fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
     let c = chars[i];
-    let end = chars[i..]
+    let end = chars
+        .get(i..)
+        .unwrap_or_default()
         .iter()
         .position(|&x| x != c)
         .map_or(chars.len(), |p| i + p);
@@ -252,8 +254,13 @@ fn colon(chars: &[char], i: usize, line: bool) -> bool {
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
         .count();
-    let named = syntax::INLINES.iter().any(|(n, _)| *n == &rest[..name_len]);
-    let opens = rest[name_len..].starts_with(['[', '{']);
+    let named = syntax::INLINES
+        .iter()
+        .any(|(n, _)| *n == rest.get(..name_len).unwrap_or_default());
+    let opens = rest
+        .get(name_len..)
+        .unwrap_or_default()
+        .starts_with(['[', '{']);
     (named && opens) || emoji::shortcode_at(&rest).is_some()
 }
 
@@ -264,14 +271,27 @@ pub(super) fn unglue(out: &mut String, next: char) {
         return;
     }
     let tail = out.floor_char_boundary(out.len().saturating_sub(65));
-    let Some(p) = out[tail..].rfind(':').map(|p| p + tail) else {
+    let Some(p) = out
+        .get(tail..)
+        .unwrap_or_default()
+        .rfind(':')
+        .map(|p| p + tail)
+    else {
         return;
     };
-    let name = &out[p + 1..];
+    let name = out.get(p + 1..).unwrap_or_default();
     if name.is_empty() {
         return;
     }
-    let escaped = out[..p].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
+    let escaped = out
+        .get(..p)
+        .unwrap_or_default()
+        .bytes()
+        .rev()
+        .take_while(|&b| b == b'\\')
+        .count()
+        % 2
+        == 1;
     let hit = match next {
         ':' => emoji::shortcode_at(&format!("{name}:")).is_some_and(|(n, _)| n == name),
         '[' | '{' => syntax::INLINES.iter().any(|(n, _)| *n == name),

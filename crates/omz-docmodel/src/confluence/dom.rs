@@ -96,7 +96,7 @@ impl Dom {
             }
             let start = stack.len();
             stack.extend(self.child_els(j));
-            stack[start..].reverse();
+            stack.get_mut(start..).unwrap_or_default().reverse();
         }
         None
     }

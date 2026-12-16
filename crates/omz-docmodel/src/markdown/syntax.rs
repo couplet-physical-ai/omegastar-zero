@@ -84,12 +84,16 @@ pub(super) fn fence(line: &str) -> Option<Option<Dir>> {
     if colons < 3 {
         return None;
     }
-    let rest = &line[colons..];
+    let rest = line.get(colons..).unwrap_or_default();
     if rest.trim().is_empty() {
         return Some(None);
     }
     let (dir, used) = named(rest, CONTAINERS, false)?;
-    rest[used..].trim().is_empty().then_some(Some(dir))
+    rest.get(used..)
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+        .then_some(Some(dir))
 }
 
 /// A leaf directive line: `::name[label]{attrs}` alone on its line.
@@ -99,7 +103,11 @@ pub(super) fn leaf(line: &str) -> Option<Dir> {
         return None;
     }
     let (dir, used) = named(rest, LEAVES, true)?;
-    rest[used..].trim().is_empty().then_some(dir)
+    rest.get(used..)
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+        .then_some(dir)
 }
 
 /// An inline directive (or, when `shortcodes`, a known `:shortcode:`) at the start of `s`; returns its length.
@@ -109,7 +117,9 @@ pub(super) fn inline(s: &str, shortcodes: bool) -> Option<(Dir, usize)> {
         return Some(found);
     }
     let (dir, used) = named(rest, INLINES, true)?;
-    let bare = dir.label.is_none() && dir.attrs.is_empty() && !rest[..used].ends_with('}');
+    let bare = dir.label.is_none()
+        && dir.attrs.is_empty()
+        && !rest.get(..used).unwrap_or_default().ends_with('}');
     (!bare).then_some((dir, used + 1))
 }
 
@@ -138,12 +148,12 @@ fn named(s: &str, table: &[(&str, &'static str)], labelled: bool) -> Option<(Dir
         ..Dir::default()
     };
     let mut pos = len;
-    if labelled && s[pos..].starts_with('[') {
-        let (label, used) = label(&s[pos..])?;
+    if labelled && s.get(pos..).unwrap_or_default().starts_with('[') {
+        let (label, used) = label(s.get(pos..).unwrap_or_default())?;
         dir.label = Some(label);
         pos += used;
     }
-    if s[pos..].starts_with('{') {
+    if s.get(pos..).unwrap_or_default().starts_with('{') {
         let mut lx = Lexer { s, pos: pos + 1 };
         dir.attrs = lx.attrs("}")?;
         pos = lx.pos;
@@ -222,9 +232,9 @@ impl Lexer<'_> {
 
     fn pair(&mut self, end: &str) -> Option<Option<(String, String)>> {
         let key = self.token(end, true);
-        if self.s[self.pos..].starts_with('=') {
+        if self.s.get(self.pos..).unwrap_or_default().starts_with('=') {
             self.pos += 1;
-            let value = if self.s[self.pos..].starts_with('"') {
+            let value = if self.s.get(self.pos..).unwrap_or_default().starts_with('"') {
                 self.quoted()?
             } else {
                 self.token(end, false)
@@ -232,7 +242,13 @@ impl Lexer<'_> {
             return Some(Some((key, value)));
         }
         if key.is_empty() {
-            self.pos += self.s[self.pos..].chars().next().map_or(1, char::len_utf8);
+            self.pos += self
+                .s
+                .get(self.pos..)
+                .unwrap_or_default()
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
             return Some(None);
         }
         Some(Some((key, "true".to_string())))
@@ -240,21 +256,30 @@ impl Lexer<'_> {
 
     /// A bare word; keys also stop at `=`.
     fn token(&mut self, end: &str, key: bool) -> String {
-        let rest = &self.s[self.pos..];
+        let rest = self.s.get(self.pos..).unwrap_or_default();
         let len = rest
             .char_indices()
             .take(MAX_SPAN)
             .find(|&(i, c)| {
-                c.is_whitespace() || (key && c == '=') || c == '"' || rest[i..].starts_with(end)
+                c.is_whitespace()
+                    || (key && c == '=')
+                    || c == '"'
+                    || rest.get(i..).unwrap_or_default().starts_with(end)
             })
             .map_or(rest.len(), |(i, _)| i);
         self.pos += len;
-        rest[..len].to_string()
+        rest.get(..len).unwrap_or_default().to_string()
     }
 
     fn quoted(&mut self) -> Option<String> {
         let mut out = String::new();
-        let mut chars = self.s[self.pos..].char_indices().skip(1).take(MAX_SPAN);
+        let mut chars = self
+            .s
+            .get(self.pos..)
+            .unwrap_or_default()
+            .char_indices()
+            .skip(1)
+            .take(MAX_SPAN);
         while let Some((i, c)) = chars.next() {
             match c {
                 '\\' => out.extend(chars.next().map(|(_, n)| unescape(n))),
@@ -270,7 +295,7 @@ impl Lexer<'_> {
     }
 
     fn skip_space(&mut self) {
-        let rest = &self.s[self.pos..];
+        let rest = self.s.get(self.pos..).unwrap_or_default();
         self.pos += rest.len() - rest.trim_start_matches([' ', '\t']).len();
     }
 }

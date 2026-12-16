@@ -230,9 +230,9 @@ pub(super) fn escape(out: &mut String, s: &str) {
             b'\'' => "&#39;",
             _ => continue,
         };
-        out.push_str(&s[last..i]);
+        out.push_str(s.get(last..i).unwrap_or_default());
         out.push_str(rep);
         last = i + 1;
     }
-    out.push_str(&s[last..]);
+    out.push_str(s.get(last..).unwrap_or_default());
 }

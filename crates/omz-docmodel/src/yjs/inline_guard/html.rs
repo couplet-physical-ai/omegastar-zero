@@ -50,7 +50,8 @@ fn tags(html: &str) -> Marks {
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(
-        &html[..html.floor_char_boundary(MAX_INPUT)],
+        html.get(..html.floor_char_boundary(MAX_INPUT))
+            .unwrap_or_default(),
     ));
     let _ = tok.feed(&input);
     tok.end();

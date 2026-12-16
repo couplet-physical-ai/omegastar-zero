@@ -96,7 +96,12 @@ fn link(m: &Mark, inner: &str) -> String {
 pub(super) fn dest(href: &str) -> String {
     let mut out = String::with_capacity(href.len());
     for (i, c) in href.char_indices() {
-        let entity = c == '&' && href[i..].find(';').is_some_and(|e| e > 1 && e < 34);
+        let entity = c == '&'
+            && href
+                .get(i..)
+                .unwrap_or_default()
+                .find(';')
+                .is_some_and(|e| e > 1 && e < 34);
         if matches!(c, '(' | ')' | '<' | '>') || entity {
             out.push('\\');
         }

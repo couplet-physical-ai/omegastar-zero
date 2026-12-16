@@ -38,7 +38,9 @@ const PROPS: &[(&str, Apply)] = &[
 
 pub(super) fn parse(css: &str) -> Style {
     let mut s = Style::default();
-    let css = &css[..css.floor_char_boundary(MAX_STYLE)];
+    let css = css
+        .get(..css.floor_char_boundary(MAX_STYLE))
+        .unwrap_or_default();
     for decl in css.split(';') {
         let Some((prop, value)) = decl.split_once(':') else {
             continue;

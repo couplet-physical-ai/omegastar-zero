@@ -154,7 +154,7 @@ fn descendant_param(cx: &Cx<'_>, el: usize, key: &str) -> Option<usize> {
         }
         let start = stack.len();
         stack.extend(d.child_els(p));
-        stack[start..].reverse();
+        stack.get_mut(start..).unwrap_or_default().reverse();
     }
     None
 }

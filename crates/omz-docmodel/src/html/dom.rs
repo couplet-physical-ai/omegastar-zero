@@ -22,7 +22,7 @@ pub(super) fn parse(html: &str) -> Dom {
     let sink = Sink(RefCell::new(Builder::new()));
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
-    input.push_back(StrTendril::from_slice(&html[..cut]));
+    input.push_back(StrTendril::from_slice(html.get(..cut).unwrap_or_default()));
     let _ = tok.feed(&input);
     tok.end();
     Dom::from_nodes(tok.sink.0.into_inner().nodes)

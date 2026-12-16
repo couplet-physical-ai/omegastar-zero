@@ -41,9 +41,12 @@ pub(super) fn common_prefix(a: &[Piece<'_>], b: &[Piece<'_>]) -> usize {
     while let (Some(pa), Some(pb)) = (a.get(i), b.get(j)) {
         match (pa, pb) {
             (Piece::Text(sa, ma), Piece::Text(sb, mb)) if ma == mb => {
-                let (ra, rb) = (&sa[oa..], &sb[ob..]);
+                let (ra, rb) = (
+                    sa.get(oa..).unwrap_or_default(),
+                    sb.get(ob..).unwrap_or_default(),
+                );
                 let n = prefix_bytes(ra, rb);
-                units += ra[..n].chars().count();
+                units += ra.get(..n).unwrap_or_default().chars().count();
                 (oa, ob) = (oa + n, ob + n);
                 if oa < sa.len() && ob < sb.len() {
                     break;
@@ -85,9 +88,13 @@ fn suffix_step(
 ) -> Option<(usize, usize, usize)> {
     match (pa, pb) {
         (Piece::Text(sa, ma), Piece::Text(sb, mb)) if ma == mb => {
-            let ra = &sa[..ea];
-            let n = suffix_bytes(ra, &sb[..eb], left);
-            Some((n, n, ra[ra.len() - n..].chars().count()))
+            let ra = sa.get(..ea).unwrap_or_default();
+            let n = suffix_bytes(ra, sb.get(..eb).unwrap_or_default(), left);
+            Some((
+                n,
+                n,
+                ra.get(ra.len() - n..).unwrap_or_default().chars().count(),
+            ))
         }
         (Piece::Atom(x), Piece::Atom(y)) if x == y => Some((ea, eb, 1)),
         _ => None,
@@ -135,7 +142,7 @@ fn suffix_bytes(a: &str, b: &str, max_chars: usize) -> usize {
     while !a.is_char_boundary(start) {
         start += 1;
     }
-    let tail = &a[start..];
+    let tail = a.get(start..).unwrap_or_default();
     let skip = tail.chars().count().saturating_sub(max_chars);
     let cut = tail
         .char_indices()
@@ -178,7 +185,7 @@ pub(super) fn char_range(s: &str, lo: usize, hi: usize) -> &str {
     } else {
         a
     };
-    &s[a..b]
+    s.get(a..b).unwrap_or_default()
 }
 
 /// Where `needle` (text pieces) occurs in `hay` within units `[from, to)`, as a unit offset.
@@ -215,11 +222,17 @@ pub(super) fn find(
         .collect();
     let mut start = 0;
     while let Some(hit) = flat.get(start..).and_then(|rest| rest.find(&text)) {
-        let at = from + flat[..start + hit].chars().count();
+        let at = from + flat.get(..start + hit).unwrap_or_default().chars().count();
         if same_units(&slice(hay, at, at + want), needle) {
             return Some(at);
         }
-        start += hit + flat[start + hit..].chars().next().map_or(1, char::len_utf8);
+        start += hit
+            + flat
+                .get(start + hit..)
+                .unwrap_or_default()
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
     }
     None
 }

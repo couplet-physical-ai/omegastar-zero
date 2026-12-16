@@ -95,9 +95,9 @@ fn peel(n: &mut Node, kind: &str, leading: bool) -> Option<Node> {
         t.trim_end()
     };
     let ws = if leading {
-        &t[..t.len() - core.len()]
+        t.get(..t.len() - core.len()).unwrap_or_default()
     } else {
-        &t[core.len()..]
+        t.get(core.len()..).unwrap_or_default()
     };
     let marks: Vec<Mark> = n.marks.iter().filter(|m| m.kind != kind).cloned().collect();
     let cut = (!ws.is_empty()).then(|| Node::text(ws, marks));

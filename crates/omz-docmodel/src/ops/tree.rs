@@ -373,8 +373,8 @@ fn invalid(index: usize, code: SchemaErrorCode, message: String) -> OpError {
 /// Levenshtein distance on bytes (ids are ASCII), capped for long inputs.
 fn distance(a: &str, b: &str) -> usize {
     let (a, b) = (
-        &a.as_bytes()[..a.len().min(64)],
-        &b.as_bytes()[..b.len().min(64)],
+        a.as_bytes().get(..a.len().min(64)).unwrap_or_default(),
+        b.as_bytes().get(..b.len().min(64)).unwrap_or_default(),
     );
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {

@@ -119,10 +119,10 @@ fn body(mut i: u64, m: u32) -> String {
 /// The bodies of length `m` written in `s` as `OPEN body SEP`.
 fn bodies(s: &str, m: u32) -> impl Iterator<Item = String> + '_ {
     s.match_indices(OPEN).filter_map(move |(at, _)| {
-        let rest = &s[at + OPEN.len_utf8()..];
+        let rest = s.get(at + OPEN.len_utf8()..).unwrap_or_default();
         let b: String = rest.chars().take(m as usize).collect();
         let ok = b.chars().count() == m as usize && b.chars().all(|c| DIGITS.contains(&c));
-        (ok && rest[b.len()..].starts_with(SEP)).then_some(b)
+        (ok && rest.get(b.len()..).unwrap_or_default().starts_with(SEP)).then_some(b)
     })
 }
 
@@ -200,10 +200,15 @@ fn scan(text: &str, prefix: &str, (id, n): (&str, usize), out: &mut Spots) -> Op
     let (mut from, mut units, mut taken) = (0, 0, 0);
     while let Some(hit) = text.get(from..).and_then(|rest| rest.find(prefix)) {
         let at = from + hit;
-        let rest = &text[at + prefix.len()..];
+        let rest = text.get(at + prefix.len()..).unwrap_or_default();
         let end = rest.find(CLOSE)?;
-        let k = rest[..end].parse::<usize>().ok().filter(|k| *k < n)?;
-        let before = text[from..at].chars().count();
+        let k = rest
+            .get(..end)
+            .unwrap_or_default()
+            .parse::<usize>()
+            .ok()
+            .filter(|k| *k < n)?;
+        let before = text.get(from..at).unwrap_or_default().chars().count();
         units += before;
         let spot = Spot {
             id: id.to_string(),
@@ -214,7 +219,7 @@ fn scan(text: &str, prefix: &str, (id, n): (&str, usize), out: &mut Spots) -> Op
             return None;
         }
         from = at + prefix.len() + end + CLOSE.len_utf8();
-        taken += text[at..from].chars().count();
+        taken += text.get(at..from).unwrap_or_default().chars().count();
     }
     Some(taken)
 }

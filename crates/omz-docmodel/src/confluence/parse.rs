@@ -32,7 +32,7 @@ pub(super) fn cap_input(s: &str) -> (&str, bool) {
     while !s.is_char_boundary(end) {
         end -= 1;
     }
-    (&s[..end], true)
+    (s.get(..end).unwrap_or_default(), true)
 }
 
 pub(super) fn parse(input: &str) -> Parsed {
