@@ -39,9 +39,9 @@ const MEMORY_MIB: u32 = 1024;
 const CA_FILE: &str = "/tmp/omz-database-ca.pem";
 
 /// Kaneo's API listens on port 1337 of every address.
-/// This preload moves it to `OMZ_TASKS_PORT` on `OMZ_TASKS_HOST`, then runs the API's entry point.
-/// That entry point only starts when it is the main module.
-/// It first writes `DATABASE_CA` to [`CA_FILE`], which `sslrootcert` in `DATABASE_URL` names.
+/// This preload writes `DATABASE_CA` to [`CA_FILE`], the file `sslrootcert` in `DATABASE_URL` names.
+/// Then it moves the port to `OMZ_TASKS_PORT` on `OMZ_TASKS_HOST` and runs the API's entry point,
+/// which starts only as the main module.
 const PRELOAD: &str = concat!(
     r#"const c=process.env.DATABASE_CA;"#,
     r#"if(c)require("node:fs").writeFileSync("/tmp/omz-database-ca.pem",c,{mode:0o600});"#,
