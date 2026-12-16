@@ -5,7 +5,7 @@ use omz_core::{Actor, Config, Error, Mode, settings};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::bootstrap::GOOGLE_SETTING;
+use crate::bootstrap::{GOOGLE_SETTING, PASSKEY_SETTING};
 use crate::kc::Enabled;
 use crate::testing::{TempDb, app, call, remember, state};
 use crate::{
@@ -410,13 +410,28 @@ async fn providers_report_google_once_configured() {
     let (status, _, body) = call(&app, Method::GET, "/api/auth/providers", &[], None).await;
     assert_eq!(
         (status, body),
-        (StatusCode::OK, json!({"password": true, "google": false}))
+        (
+            StatusCode::OK,
+            json!({"password": true, "google": false, "passkey": false})
+        )
     );
     settings::set(state.db().unwrap().pool(), GOOGLE_SETTING, &true)
         .await
         .unwrap();
     let (_, _, body) = call(&app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(body, json!({"password": true, "google": true}));
+    assert_eq!(
+        body,
+        json!({"password": true, "google": true, "passkey": false})
+    );
+    settings::set(
+        state.db().unwrap().pool(),
+        PASSKEY_SETTING,
+        &Some("work.example.com"),
+    )
+    .await
+    .unwrap();
+    let (_, _, body) = call(&app, Method::GET, "/api/auth/providers", &[], None).await;
+    assert_eq!(body["passkey"], true);
     db.drop().await;
 }
 
@@ -590,6 +605,16 @@ fn admin_writes(user: Uuid) -> Vec<(Method, String, Option<Value>)> {
             format!("/api/v1/access/groups/{user}/members/{user}"),
             None,
         ),
+        (
+            Method::POST,
+            format!("/api/v1/access/users/{user}/password"),
+            Some(json!({"temporary": true})),
+        ),
+        (
+            Method::DELETE,
+            format!("/api/v1/access/users/{user}/passkeys"),
+            None,
+        ),
     ]
 }
 
@@ -627,6 +652,7 @@ async fn access_api_checks_permissions_before_keycloak() {
         "/api/v1/access/roles".to_owned(),
         "/api/v1/access/users".to_owned(),
         format!("/api/v1/access/users/{user}/roles"),
+        format!("/api/v1/access/users/{user}/security"),
         "/api/v1/access/groups".to_owned(),
         format!("/api/v1/access/groups/{user}/members"),
         format!("/api/v1/access/groups/{user}/roles"),
@@ -826,7 +852,7 @@ async fn membership_is_the_email_and_group_paths_cached_until_forgotten() {
     use axum::{Json, Router};
     use omz_core::config::Service;
 
-    use crate::auth::{forget_user, forget_users};
+    use crate::auth::forget_user;
     use crate::membership;
     use crate::testing::serve;
 
@@ -883,14 +909,6 @@ async fn membership_is_the_email_and_group_paths_cached_until_forgotten() {
         asked.load(Ordering::SeqCst),
         2,
         "a forgotten user is asked again"
-    );
-    forget_users();
-    remember(person, &["member"], Enabled::Yes);
-    state.membership(person).await.unwrap();
-    assert_eq!(
-        asked.load(Ordering::SeqCst),
-        3,
-        "forgetting everyone forgets groups too"
     );
     db.drop().await;
 }

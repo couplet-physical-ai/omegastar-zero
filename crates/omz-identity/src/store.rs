@@ -138,41 +138,177 @@ pub async fn revoke_keys(state: &AppState, owner: Uuid) -> Result<u64> {
     )
 }
 
-/// Remembers the PKCE verifier of a browser sign-in for ten minutes.
-pub(crate) async fn save_login_state(
-    pool: &PgPool,
-    state: &str,
-    verifier: &str,
-    redirect_uri: &str,
-) -> Result<()> {
+/// What a browser round trip through Keycloak is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Flow {
+    /// Sign in and land on `return_to`, the app's home by default.
+    Login { return_to: Option<String> },
+    /// Register a passkey for `person`, then land on `return_to` or a page saying it is done.
+    Register {
+        person: Uuid,
+        return_to: Option<String>,
+    },
+    /// Sign in for an app waiting on handoff `id`.
+    Handoff { id: Uuid },
+}
+
+/// A browser round trip in progress: the PKCE verifier, the redirect URI it used and what it is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LoginState {
+    pub(crate) verifier: String,
+    pub(crate) redirect_uri: String,
+    pub(crate) flow: Flow,
+}
+
+/// Remembers a browser round trip under `state` for ten minutes.
+pub(crate) async fn save_login_state(pool: &PgPool, state: &str, login: &LoginState) -> Result<()> {
     sqlx::query("DELETE FROM omz.access_login_states WHERE expires_at < now()")
         .execute(pool)
         .await?;
+    let (return_to, person, handoff) = match &login.flow {
+        Flow::Login { return_to } => (return_to.as_deref(), None, None),
+        Flow::Register { person, return_to } => (return_to.as_deref(), Some(*person), None),
+        Flow::Handoff { id } => (None, None, Some(*id)),
+    };
     sqlx::query(
-        "INSERT INTO omz.access_login_states (state, verifier, redirect_uri, expires_at) \
-         VALUES ($1, $2, $3, now() + interval '10 minutes')",
+        "INSERT INTO omz.access_login_states \
+         (state, verifier, redirect_uri, return_to, person, handoff, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '10 minutes')",
     )
     .bind(state)
-    .bind(verifier)
-    .bind(redirect_uri)
+    .bind(&login.verifier)
+    .bind(&login.redirect_uri)
+    .bind(return_to)
+    .bind(person)
+    .bind(handoff)
     .execute(pool)
     .await?;
     Ok(())
 }
 
-/// The verifier and redirect URI of an unexpired sign-in, usable once.
-pub(crate) async fn take_login_state(
-    pool: &PgPool,
-    state: &str,
-) -> Result<Option<(String, String)>> {
-    Ok(sqlx::query_as(
+type LoginRow = (
+    String,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    Option<Uuid>,
+    bool,
+);
+
+/// The round trip saved under `state` while unexpired, usable once.
+pub(crate) async fn take_login_state(pool: &PgPool, state: &str) -> Result<Option<LoginState>> {
+    let row: Option<LoginRow> = sqlx::query_as(
         "DELETE FROM omz.access_login_states WHERE state = $1 \
-         RETURNING verifier, redirect_uri, expires_at > now() AS fresh",
+         RETURNING verifier, redirect_uri, return_to, person, handoff, expires_at > now() AS fresh",
     )
     .bind(state)
     .fetch_optional(pool)
-    .await?
-    .and_then(|(verifier, redirect_uri, fresh): (String, String, bool)| {
-        fresh.then_some((verifier, redirect_uri))
-    }))
+    .await?;
+    Ok(row.and_then(
+        |(verifier, redirect_uri, return_to, person, handoff, fresh)| {
+            let flow = match (handoff, person) {
+                (Some(id), _) => Flow::Handoff { id },
+                (None, Some(person)) => Flow::Register { person, return_to },
+                (None, None) => Flow::Login { return_to },
+            };
+            fresh.then_some(LoginState {
+                verifier,
+                redirect_uri,
+                flow,
+            })
+        },
+    ))
+}
+
+/// A sign-in another app waits for, as returned once to its creator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NewHandoff {
+    pub(crate) id: Uuid,
+    pub(crate) poll_token: String,
+    pub(crate) expires_at: DateTime<Utc>,
+}
+
+/// Where a handoff stands for the app polling it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Claim {
+    Unknown,
+    Expired,
+    Pending,
+    Done(Uuid),
+}
+
+/// Starts a ten-minute handoff signed in with `method`. Handoffs expired for a day are forgotten.
+pub(crate) async fn create_handoff(pool: &PgPool, method: &str) -> Result<NewHandoff> {
+    sqlx::query("DELETE FROM omz.access_handoffs WHERE expires_at < now() - interval '1 day'")
+        .execute(pool)
+        .await?;
+    let id = Uuid::now_v7();
+    let poll_token = random_token("")?;
+    let expires_at = sqlx::query_scalar(
+        "INSERT INTO omz.access_handoffs (id, poll_hash, method, expires_at) \
+         VALUES ($1, $2, $3, now() + interval '10 minutes') RETURNING expires_at",
+    )
+    .bind(id)
+    .bind(hash(&poll_token))
+    .bind(method)
+    .fetch_one(pool)
+    .await?;
+    Ok(NewHandoff {
+        id,
+        poll_token,
+        expires_at,
+    })
+}
+
+/// The sign-in method of a handoff nobody has finished yet, while it is unexpired.
+pub(crate) async fn open_handoff(pool: &PgPool, id: Uuid) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT method FROM omz.access_handoffs \
+         WHERE id = $1 AND person IS NULL AND expires_at > now()",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// Records that `person` signed in for the handoff; false when it expired or someone already did.
+pub(crate) async fn finish_handoff(pool: &PgPool, id: Uuid, person: Uuid) -> Result<bool> {
+    let done = sqlx::query(
+        "UPDATE omz.access_handoffs SET person = $2 \
+         WHERE id = $1 AND person IS NULL AND expires_at > now()",
+    )
+    .bind(id)
+    .bind(person)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Checks the handoff for the app holding `poll_token`; a finished handoff answers once, then is gone.
+pub(crate) async fn claim_handoff(pool: &PgPool, id: Uuid, poll_token: &str) -> Result<Claim> {
+    let poll_hash = hash(poll_token);
+    let done: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM omz.access_handoffs \
+         WHERE id = $1 AND poll_hash = $2 AND person IS NOT NULL AND expires_at > now() \
+         RETURNING person",
+    )
+    .bind(id)
+    .bind(&poll_hash)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(person) = done {
+        return Ok(Claim::Done(person));
+    }
+    let fresh: Option<bool> = sqlx::query_scalar(
+        "SELECT expires_at > now() FROM omz.access_handoffs WHERE id = $1 AND poll_hash = $2",
+    )
+    .bind(id)
+    .bind(&poll_hash)
+    .fetch_optional(pool)
+    .await?;
+    Ok(match fresh {
+        None => Claim::Unknown,
+        Some(true) => Claim::Pending,
+        Some(false) => Claim::Expired,
+    })
 }

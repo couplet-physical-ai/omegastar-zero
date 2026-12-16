@@ -4,6 +4,7 @@ use axum::http::header::LOCATION;
 use axum::http::{Method, StatusCode};
 use omz_core::config::Secret;
 use omz_core::{AppState, Error, Result, settings};
+use reqwest::Url;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -15,6 +16,8 @@ use crate::token::random_token;
 /// Settings key of the URL browsers reach the server at, such as `https://work.example.com`.
 pub const PUBLIC_URL_SETTING: &str = "access.public_url";
 pub(crate) const GOOGLE_SETTING: &str = "access.google";
+/// Settings key of the relying party id Keycloak's passkeys use, the server's domain; null without one.
+pub(crate) const PASSKEY_SETTING: &str = "access.passkey_rp_id";
 /// Realm role attribute that marks roles made through the Access API.
 pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
 pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
@@ -93,10 +96,12 @@ pub async fn bootstrap(state: &AppState) -> Result<()> {
     for root in GROUP_ROOTS {
         ignore_conflict(kc.create_group(root, None).await)?;
     }
-    settings::set(pool, SECRET_SETTING, &secret).await
+    settings::set(pool, SECRET_SETTING, &secret).await?;
+    reconfigure(state).await
 }
 
-/// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`.
+/// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`,
+/// and turns passkeys on for its domain or off for an IP address.
 /// Before [`bootstrap`] it only stores the URL, which bootstrap then applies.
 pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
     let url = url.trim_end_matches('/');
@@ -106,16 +111,46 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
             message: format!("{url} is not an http(s) URL"),
         });
     }
+    settings::set(state.db()?.pool(), PUBLIC_URL_SETTING, &url).await?;
+    reconfigure(state).await
+}
+
+/// Applies the current public URL and domain to Keycloak.
+/// That is the client's redirect URIs and web origins, the realm's frontend URL,
+/// Google sign-in's state, and the passkey policy with the domain as relying party id.
+/// Without a domain passkeys are off.
+/// Does nothing before [`bootstrap`], and can run any number of times.
+pub async fn reconfigure(state: &AppState) -> Result<()> {
     let pool = state.db()?.pool();
-    settings::set(pool, PUBLIC_URL_SETTING, &url).await?;
     if settings::get::<String>(pool, SECRET_SETTING)
         .await?
         .is_none()
     {
         return Ok(());
     }
+    let public = public_url(state, pool).await?;
     let kc = Keycloak::new(state).await?;
-    let id = client_uuid(&kc)
+    let rp_id = public.as_deref().and_then(rp_id);
+    kc.send(
+        kc.request(Method::PUT, kc.url(&[])?)
+            .json(&passkey_policy(rp_id.as_deref())),
+        "realm",
+    )
+    .await?;
+    settings::set(pool, PASSKEY_SETTING, &rp_id).await?;
+    let google = idp_exists(&kc).await?;
+    settings::set(pool, GOOGLE_SETTING, &google).await?;
+    let Some(url) = public else {
+        return Ok(());
+    };
+    update_client(&kc, &url).await?;
+    put_frontend_url(&kc, &url).await?;
+    kc.forget_service_token();
+    Ok(())
+}
+
+async fn update_client(kc: &Keycloak, url: &str) -> Result<()> {
+    let id = client_uuid(kc)
         .await?
         .ok_or(Error::NotFound { what: "client" })?;
     let client_url = kc.url(&["clients", &id])?;
@@ -123,12 +158,53 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
     if let Some(object) = client.as_object_mut() {
         object.insert("rootUrl".to_owned(), json!(url));
         object.insert("redirectUris".to_owned(), json!(redirect_uris(Some(url))));
+        object.insert("webOrigins".to_owned(), json!(web_origins(url)));
     }
     kc.send(kc.request(Method::PUT, client_url).json(&client), "client")
         .await?;
-    put_frontend_url(&kc, url).await?;
-    kc.forget_service_token();
     Ok(())
+}
+
+async fn idp_exists(kc: &Keycloak) -> Result<bool> {
+    let url = kc.url(&["identity-provider", "instances", GOOGLE])?;
+    match kc
+        .send(kc.request(Method::GET, url), "identity provider")
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(Error::NotFound { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// The relying party id of passkeys for a server at `public`: its host when browsers accept passkeys
+/// there, a domain name over HTTPS or `localhost`. Browsers refuse passkeys on IP addresses.
+pub(crate) fn rp_id(public: &str) -> Option<String> {
+    let url = Url::parse(public).ok()?;
+    let host = url.domain()?;
+    (url.scheme() == "https" || host == "localhost").then(|| host.to_owned())
+}
+
+/// The WebAuthn passwordless policy: passkeys on with conditional UI for `rp_id`, or off without one.
+pub(crate) fn passkey_policy(rp_id: Option<&str>) -> Value {
+    json!({
+        "webAuthnPolicyPasswordlessRpEntityName": "Omegastar Zero",
+        "webAuthnPolicyPasswordlessRpId": rp_id.unwrap_or_default(),
+        "webAuthnPolicyPasswordlessPasskeysEnabled": rp_id.is_some(),
+        "webAuthnPolicyPasswordlessMediation": "conditional",
+        "webAuthnPolicyPasswordlessResidentKey": "required",
+        "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+        "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": true,
+    })
+}
+
+/// The origin of `url`, from which the app calls Keycloak, and `+` for the redirect URIs' own.
+fn web_origins(url: &str) -> Vec<String> {
+    let origin = Url::parse(url)
+        .ok()
+        .map(|parsed| parsed.origin().ascii_serialization())
+        .filter(|origin| origin != "null");
+    origin.into_iter().chain(["+".to_owned()]).collect()
 }
 
 /// Turns Google sign-in on with `google`'s OAuth client, or off with `None`.
@@ -542,8 +618,55 @@ mod tests {
     use omz_core::Error;
 
     use super::{
-        RolePlan, client_rep, ignore_conflict, merge_profile, realm_rep, redirect_uris, role_plan,
+        RolePlan, client_rep, ignore_conflict, merge_profile, passkey_policy, realm_rep,
+        redirect_uris, role_plan, rp_id, web_origins,
     };
+
+    #[test]
+    fn passkeys_need_a_domain_name() {
+        let cases = [
+            ("https://work.example.com", Some("work.example.com")),
+            ("https://work.example.com:8443/", Some("work.example.com")),
+            ("http://localhost:7555", Some("localhost")),
+            ("https://localhost", Some("localhost")),
+            ("http://work.example.com", None),
+            ("https://203.0.113.7:7443", None),
+            ("https://[2001:db8::1]:7443", None),
+            ("not a url", None),
+        ];
+        for (url, want) in cases {
+            assert_eq!(rp_id(url).as_deref(), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_passkey_policy_follows_the_domain() {
+        let on = passkey_policy(Some("work.example.com"));
+        assert_eq!(on["webAuthnPolicyPasswordlessRpId"], "work.example.com");
+        assert_eq!(on["webAuthnPolicyPasswordlessPasskeysEnabled"], true);
+        assert_eq!(on["webAuthnPolicyPasswordlessMediation"], "conditional");
+        assert_eq!(on["webAuthnPolicyPasswordlessResidentKey"], "required");
+        assert_eq!(
+            on["webAuthnPolicyPasswordlessUserVerificationRequirement"],
+            "required"
+        );
+        let off = passkey_policy(None);
+        assert_eq!(off["webAuthnPolicyPasswordlessRpId"], "");
+        assert_eq!(off["webAuthnPolicyPasswordlessPasskeysEnabled"], false);
+    }
+
+    #[test]
+    fn web_origins_are_the_public_origin() {
+        assert_eq!(
+            web_origins("https://work.example.com/"),
+            ["https://work.example.com", "+"]
+        );
+        assert_eq!(
+            web_origins("https://203.0.113.7:7443"),
+            ["https://203.0.113.7:7443", "+"]
+        );
+        assert_eq!(web_origins("nonsense"), ["+"]);
+    }
 
     #[test]
     fn only_conflicts_are_ignored() {

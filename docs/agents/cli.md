@@ -23,6 +23,7 @@ omzero --help
 |---------|---------|--------------|
 | `omzero login` | Your computer | Signs in with email and password and saves a profile with a new personal API key. |
 | `omzero profile list\|use\|show\|remove` | Your computer | Manages saved servers. |
+| `omzero account show\|password\|passkeys` | Your computer | Your password and passkeys. See [Passwords and passkeys](#passwords-and-passkeys). |
 | `omzero setup pair\|database\|domain\|sso\|admin\|status` | Your computer | Walks a new server through setup. See [Install](../install.md). |
 | `omzero api <METHOD> <PATH>` | Your computer | Sends one request to any path. |
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
@@ -33,6 +34,7 @@ omzero --help
 | `omzero install` | The VM, as root | Installs or upgrades the server. `--runtime k3s` runs the bundled services on the K3s cluster the VM is a node of; see [K3s](../k3s.md). |
 | `omzero pair` | The VM, as root | Prints the pairing code while setup runs. |
 | `omzero status` | The VM, as root | Shows the service, version, certificate fingerprint and setup steps. |
+| `omzero admin reset-password\|clear-passkeys` | The VM, as root | Gets someone back in: a temporary password, or no more passkeys. |
 | `omzero serve` | The VM | Runs the daemon; the systemd unit calls it. |
 | `omzero version` | Anywhere | Prints the version. |
 
@@ -87,6 +89,52 @@ These environment variables take precedence over the file, so scripts and agents
 ```sh
 OMZ_URL=https://work.example.com OMZ_API_KEY=omz_k_… omzero people list
 ```
+
+## Passwords and passkeys
+
+On a server with a domain, sign in with a passkey instead of a password. `omzero` opens the system browser, where your device signs in, and waits for the session:
+
+```sh
+omzero login https://work.example.com --passkey
+```
+
+`--google` signs in with Google in the browser instead. Without a browser on this machine, open the printed link on any device; the CLI waits up to ten minutes. After an admin reset, your password is temporary: `login` asks for a new one, or takes it from `--new-password` or `OMZ_NEW_PASSWORD`.
+
+```sh
+OMZ_PASSWORD='temporary one' OMZ_NEW_PASSWORD='my own' omzero login https://work.example.com --email ada@example.com
+```
+
+`omzero account` manages your own sign-in methods:
+
+```sh
+omzero account show                                  # password, passkeys, linked accounts
+omzero account passkeys add                          # opens the browser to create one
+omzero account passkeys list
+omzero account passkeys rename 5c1f… "Work laptop"
+omzero account passkeys delete 5c1f…                 # refused for your last way in
+omzero account password                              # change it, or set one on a passkey-only account
+omzero account password --remove                     # passkeys only from now on
+```
+
+`account password` asks for the current and the new password; scripts pass `--current` and `--new`. It sends the profile's app session, because only a session may set the first password of a passkey-only account; an API key alone gets `session_required`.
+
+Admins reset someone else's access with the generated commands, by person id:
+
+```sh
+omzero access user-security 0193…
+omzero access user-password-reset 0193… --data '{"temporary": true}'
+omzero access user-passkeys-clear 0193…
+```
+
+On the server machine, root does the same by email without signing in, through [local root access](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/server-api.md#local-root-access). This is the way back in when no admin can sign in:
+
+```sh
+sudo omzero admin reset-password ada@example.com
+sudo omzero admin reset-password ada@example.com --password '…' --permanent
+sudo omzero admin clear-passkeys ada@example.com
+```
+
+The first prints a temporary password once; the person signs in with it and chooses their own.
 
 ## Generated commands
 

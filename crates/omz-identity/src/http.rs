@@ -1,45 +1,45 @@
 use axum::Json;
 use axum::extract::{Path, Query as QueryParams, State};
-use axum::http::header::{HOST, SET_COOKIE};
+use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use omz_core::{Actor, AppState, Error, Result, settings};
-use reqwest::Url;
+use omz_core::config::Secret;
+use omz_core::{Actor, AppState, Error, Result, audit, settings};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use serde_json::json;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::auth::{Me, catalog, forget_user, me, user_info};
-use crate::bootstrap::{BUILTIN_ROLES, CALLBACK_PATH, GOOGLE_SETTING, public_url};
-use crate::kc::{CLIENT_ID, SECRET_SETTING, base_url, realm_name, token};
+use crate::auth::{Me, catalog, me};
+use crate::bootstrap::{BUILTIN_ROLES, GOOGLE_SETTING};
+use crate::credentials::{check_new_password, only_password_change};
+use crate::flows::{self, Outcome, login_error_target, passkeys_unavailable, sign_in};
+use crate::kc::{CLIENT_ID, Keycloak, PasswordKind, SECRET_SETTING, base_url, realm_name, token};
 use crate::store::{
-    self, KeyView, create_api_key, create_session, delete_session, key_owner, list_keys,
-    save_login_state, take_login_state,
+    self, Flow, KeyView, create_api_key, delete_session, key_owner, list_keys, take_login_state,
 };
-use crate::token::{
-    Credential, claims, clear_session_cookie, credential, pkce_challenge, random_token,
-    session_cookie,
-};
+use crate::token::{Credential, claims, clear_session_cookie, credential};
 
 const MAX_NAME: usize = 100;
+const DEFAULT_PAGE: usize = 50;
+const MAX_PAGE: usize = 200;
+/// What Keycloak says when the password is right but the account must change it first.
+const NOT_SET_UP: &str = "Account is not fully set up";
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub(crate) struct Login {
     email: String,
     password: String,
-}
-
-/// A new session: the token is also set as the `omz_session` cookie.
-#[derive(Debug, Serialize, ToSchema)]
-pub(crate) struct LoginAnswer {
-    session: String,
-    user: Me,
+    /// A new password, when the password is temporary (403 `password_change_required`).
+    new_password: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct Providers {
     password: bool,
     google: bool,
+    /// Whether passkeys work here: only on a server with a domain.
+    passkey: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +47,7 @@ pub(crate) struct CallbackQuery {
     code: Option<String>,
     state: Option<String>,
     error: Option<String>,
+    kc_action_status: Option<String>,
 }
 
 /// One page of a list, `{"items":[…],"next_cursor":null}`.
@@ -58,11 +59,44 @@ pub(crate) struct Items<T> {
 
 impl<T> Items<T> {
     pub(crate) fn all(items: Vec<T>) -> Json<Self> {
-        Json(Self {
-            items,
-            next_cursor: None,
-        })
+        Self::page(items, None)
     }
+
+    pub(crate) fn page(items: Vec<T>, next_cursor: Option<String>) -> Json<Self> {
+        Json(Self { items, next_cursor })
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct PageQuery {
+    /// Items per page, 50 by default, 200 at most.
+    limit: Option<usize>,
+    /// `next_cursor` of the previous page.
+    cursor: Option<String>,
+}
+
+/// The offset a cursor stands for; the server makes cursors from offsets.
+pub(crate) fn offset(cursor: Option<&str>) -> Result<usize> {
+    cursor.map_or(Ok(0), |cursor| {
+        cursor.parse().map_err(|source| Error::BadRequest {
+            code: "invalid_cursor",
+            message: format!("the cursor was not made by the server: {source}"),
+        })
+    })
+}
+
+/// One page of `items` from `query`, with the cursor of the next page while there is one.
+pub(crate) fn page<T>(items: Vec<T>, query: &PageQuery) -> Result<Json<Items<T>>> {
+    let start = offset(query.cursor.as_deref())?;
+    let limit = query.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+    let total = items.len();
+    let end = start.saturating_add(limit);
+    let next = (end < total).then(|| end.to_string());
+    Ok(Items::page(
+        items.into_iter().skip(start).take(limit).collect(),
+        next,
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -82,44 +116,79 @@ pub(crate) struct CreatedKey {
 }
 
 #[derive(Debug, Deserialize)]
-struct TokenSet {
+pub(crate) struct TokenSet {
     access_token: String,
 }
 
 #[utoipa::path(
     post, path = "/api/auth/login", operation_id = "auth.login", tag = "auth",
     summary = "Sign in with email and password",
+    description = "With a temporary password, as after an admin reset, the answer is 403 `password_change_required`: \
+                   send the same request again with `new_password` to choose a new one and sign in.",
     request_body = Login,
-    responses((status = 200, body = LoginAnswer), (status = 401, description = "Wrong email or password"))
+    responses(
+        (status = 200, body = flows::LoginAnswer),
+        (status = 401, description = "Wrong email or password"),
+        (status = 403, description = "password_change_required or account_not_ready"),
+    )
 )]
 pub(crate) async fn login(
     State(state): State<AppState>,
     Json(body): Json<Login>,
 ) -> Result<Response> {
-    let client = Oidc::load(&state).await?;
-    let set: TokenSet = client
-        .token(
-            &state,
-            &[
-                ("grant_type", "password"),
-                ("username", body.email.trim()),
-                ("password", &body.password),
-                ("scope", "openid"),
-            ],
-        )
+    let email = body.email.trim();
+    let user = match Oidc::load(&state)
+        .await?
+        .password_grant(&state, email, &body.password)
+        .await?
+    {
+        Grant::Tokens(set) => claims(&set.access_token)?.sub,
+        Grant::NotSetUp => return change_temporary(&state, email, body.new_password).await,
+    };
+    sign_in(&state, user).await
+}
+
+/// Signs in with a right temporary password: saves `new_password`, which the person must choose first.
+async fn change_temporary(
+    state: &AppState,
+    email: &str,
+    new_password: Option<String>,
+) -> Result<Response> {
+    let kc = Keycloak::new(state).await?;
+    let user = kc.user_by_email(email).await?.ok_or(Error::Unauthorized)?;
+    if !only_password_change(&kc.required_actions(user).await?) {
+        return Err(Error::Domain {
+            status: StatusCode::FORBIDDEN,
+            code: "account_not_ready",
+            message: "this account must finish a step in the browser first".to_owned(),
+            hint: "Sign in from the web app's sign-in page.",
+        });
+    }
+    let Some(new_password) = new_password else {
+        return Err(Error::Domain {
+            status: StatusCode::FORBIDDEN,
+            code: "password_change_required",
+            message: "this password is temporary; choose a new one".to_owned(),
+            hint: "Send the request again with new_password.",
+        });
+    };
+    check_new_password(&new_password)?;
+    kc.reset_password(user, &Secret::new(new_password), PasswordKind::Permanent)
         .await?;
-    let user = claims(&set.access_token)?.sub;
-    let session = create_session(&state, user).await?;
-    forget_user(user);
-    let info = user_info(&state, user).await?;
     let actor = Actor::User {
         id: user,
-        email: info.email,
-        roles: info.roles,
+        email: email.to_owned(),
+        roles: Vec::new(),
     };
-    let user = me(&state, &actor).await?;
-    let cookie = session_cookie(&session);
-    Ok(([(SET_COOKIE, cookie)], Json(LoginAnswer { session, user })).into_response())
+    audit::record(
+        state.db()?.pool(),
+        &actor,
+        "access.password.change",
+        &format!("user:{user}"),
+        &json!({"temporary": true}),
+    )
+    .await?;
+    sign_in(state, user).await
 }
 
 #[utoipa::path(
@@ -153,84 +222,48 @@ pub(crate) async fn get_me(State(state): State<AppState>, actor: Actor) -> Resul
     responses((status = 200, body = Providers))
 )]
 pub(crate) async fn providers(State(state): State<AppState>) -> Result<Json<Providers>> {
-    let google = match state.db() {
-        Ok(db) => settings::get::<bool>(db.pool(), GOOGLE_SETTING)
-            .await?
-            .unwrap_or(false),
-        Err(_) => false,
+    let (google, passkey) = match state.db() {
+        Ok(db) => (
+            settings::get::<bool>(db.pool(), GOOGLE_SETTING)
+                .await?
+                .unwrap_or(false),
+            passkeys_unavailable(db.pool()).await?.is_none(),
+        ),
+        Err(_) => (false, false),
     };
     Ok(Json(Providers {
         password: true,
         google,
+        passkey,
     }))
 }
 
 #[utoipa::path(
     get, path = "/api/auth/google/start", operation_id = "auth.google_start", tag = "auth",
     summary = "Start signing in with Google (browser redirect)",
+    params(("return" = Option<String>, Query, description = "App path to land on afterwards, `/` by default")),
     responses((status = 303, description = "Redirect to Google through Keycloak"))
 )]
 pub(crate) async fn google_start(
     State(state): State<AppState>,
     headers: HeaderMap,
+    QueryParams(query): QueryParams<flows::ReturnQuery>,
 ) -> Result<Response> {
-    let pool = state.db()?.pool();
-    let public = public_url(&state, pool)
-        .await?
-        .or_else(|| request_origin(&headers))
-        .ok_or(Error::BadRequest {
-            code: "no_public_url",
-            message: "the server does not know its public URL".to_owned(),
-        })?;
-    let redirect_uri = format!("{public}{CALLBACK_PATH}");
-    let verifier = random_token("")?;
-    let login_state = random_token("")?;
-    save_login_state(pool, &login_state, &verifier, &redirect_uri).await?;
-    let realm = realm_name(pool).await?;
-    let location = google_auth_url(&public, &realm, &redirect_uri, &login_state, &verifier)?;
-    Ok(Redirect::to(location.as_str()).into_response())
-}
-
-/// The Keycloak authorization URL that sends the browser straight on to Google, with PKCE.
-pub(crate) fn google_auth_url(
-    public: &str,
-    realm: &str,
-    redirect_uri: &str,
-    state: &str,
-    verifier: &str,
-) -> Result<Url> {
-    let mut url = Url::parse(public).map_err(|source| Error::BadRequest {
-        code: "invalid_url",
-        message: format!("invalid public URL {public}: {source}"),
-    })?;
-    url.set_path(&format!("/kc/realms/{realm}/protocol/openid-connect/auth"));
-    url.query_pairs_mut()
-        .append_pair("client_id", CLIENT_ID)
-        .append_pair("response_type", "code")
-        .append_pair("scope", "openid")
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("state", state)
-        .append_pair("code_challenge", &pkce_challenge(verifier))
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("kc_idp_hint", "google");
-    Ok(url)
-}
-
-/// `https://<host>` from the host the browser used, when no public URL is configured.
-fn request_origin(headers: &HeaderMap) -> Option<String> {
-    let host = headers
-        .get("x-forwarded-host")
-        .or_else(|| headers.get(HOST))?;
-    Some(format!("https://{}", host.to_str().ok()?))
+    let flow = Flow::Login {
+        return_to: query.app_path()?,
+    };
+    let url = flows::begin(&state, &headers, flow, &[("kc_idp_hint", "google")]).await?;
+    Ok(Redirect::to(url.as_str()).into_response())
 }
 
 #[utoipa::path(
     get, path = "/api/auth/callback", operation_id = "auth.callback", tag = "auth",
-    summary = "Finish a browser sign-in (Keycloak redirects here)",
+    summary = "Finish a browser sign-in or passkey registration (Keycloak redirects here)",
     params(
         ("code" = Option<String>, Query, description = "Authorization code"),
-        ("state" = Option<String>, Query, description = "The state sent by auth.google_start"),
+        ("state" = Option<String>, Query, description = "The state the server sent to Keycloak"),
         ("error" = Option<String>, Query, description = "OAuth error code when sign-in failed"),
+        ("kc_action_status" = Option<String>, Query, description = "How a passkey registration ended"),
     ),
     responses((status = 303, description = "Signed in, redirect to the app"))
 )]
@@ -238,52 +271,64 @@ pub(crate) async fn callback(
     State(state): State<AppState>,
     QueryParams(query): QueryParams<CallbackQuery>,
 ) -> Result<Response> {
-    let (Some(code), Some(login_state)) = (query.code, query.state) else {
+    let Some(login_state) = query.state else {
         return Ok(Redirect::to(&login_error_target(query.error.as_deref())).into_response());
     };
     let pool = state.db()?.pool();
-    let (verifier, redirect_uri) =
-        take_login_state(pool, &login_state)
-            .await?
-            .ok_or(Error::BadRequest {
-                code: "invalid_login_state",
-                message: "this sign-in expired or was already used".to_owned(),
-            })?;
-    let client = Oidc::load(&state).await?;
-    let set: TokenSet = client
-        .token(
-            &state,
-            &[
-                ("grant_type", "authorization_code"),
-                ("code", &code),
-                ("redirect_uri", &redirect_uri),
-                ("code_verifier", &verifier),
-            ],
-        )
-        .await?;
-    let session = create_session(&state, claims(&set.access_token)?.sub).await?;
-    Ok(([(SET_COOKIE, session_cookie(&session))], Redirect::to("/")).into_response())
+    let login = take_login_state(pool, &login_state)
+        .await?
+        .ok_or(Error::BadRequest {
+            code: "invalid_login_state",
+            message: "this sign-in expired or was already used".to_owned(),
+        })?;
+    let outcome = match query.code {
+        Some(code) => {
+            let set: TokenSet = Oidc::load(&state)
+                .await?
+                .token(
+                    &state,
+                    &[
+                        ("grant_type", "authorization_code"),
+                        ("code", &code),
+                        ("redirect_uri", &login.redirect_uri),
+                        ("code_verifier", &login.verifier),
+                    ],
+                )
+                .await?;
+            Outcome::SignedIn {
+                user: claims(&set.access_token)?.sub,
+                action: query.kc_action_status,
+            }
+        }
+        None => Outcome::Failed(query.error.unwrap_or_else(|| "missing_code".to_owned())),
+    };
+    flows::finish(&state, login.flow, outcome).await
 }
 
-/// Where a failed browser sign-in lands: the app, told the OAuth error code.
-fn login_error_target(error: Option<&str>) -> String {
-    let code: String = error
-        .unwrap_or("missing_code")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
-    format!("/?login_error={code}")
+/// What Keycloak answered to an email and password.
+#[derive(Debug)]
+pub(crate) enum Grant {
+    Tokens(TokenSet),
+    /// The password is right, but the account must finish a required action first.
+    NotSetUp,
+}
+
+/// Whether a password is the account's current one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PasswordCheck {
+    Right,
+    Wrong,
 }
 
 /// The `omz-server` client as seen from the token endpoint.
-struct Oidc {
-    base: Url,
+pub(crate) struct Oidc {
+    base: reqwest::Url,
     realm: String,
     secret: String,
 }
 
 impl Oidc {
-    async fn load(state: &AppState) -> Result<Self> {
+    pub(crate) async fn load(state: &AppState) -> Result<Self> {
         let pool = state.db()?.pool();
         let secret = settings::get::<String>(pool, SECRET_SETTING)
             .await?
@@ -302,6 +347,47 @@ impl Oidc {
         ];
         form.extend_from_slice(grant);
         token(state.http(), &self.base, &self.realm, &form).await
+    }
+
+    /// Signs in with `email` and `password`; wrong ones are 401 `invalid_credentials`.
+    pub(crate) async fn password_grant(
+        &self,
+        state: &AppState,
+        email: &str,
+        password: &str,
+    ) -> Result<Grant> {
+        let grant = [
+            ("grant_type", "password"),
+            ("username", email),
+            ("password", password),
+            ("scope", "openid"),
+        ];
+        match self.token(state, &grant).await {
+            Ok(set) => Ok(Grant::Tokens(set)),
+            Err(Error::Domain {
+                code: "invalid_credentials",
+                message,
+                ..
+            }) if message == NOT_SET_UP => Ok(Grant::NotSetUp),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether `password` is the current password of the account `email`, temporary or not.
+    pub(crate) async fn check_password(
+        &self,
+        state: &AppState,
+        email: &str,
+        password: &str,
+    ) -> Result<PasswordCheck> {
+        match self.password_grant(state, email, password).await {
+            Ok(_) => Ok(PasswordCheck::Right),
+            Err(Error::Domain {
+                code: "invalid_credentials",
+                ..
+            }) => Ok(PasswordCheck::Wrong),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -404,17 +490,7 @@ mod tests {
     use omz_core::{Actor, Error};
     use uuid::Uuid;
 
-    use super::{check_scopes, google_auth_url, login_error_target};
-
-    #[test]
-    fn failed_browser_sign_ins_return_to_the_app() {
-        assert_eq!(
-            login_error_target(Some("access_denied")),
-            "/?login_error=access_denied"
-        );
-        assert_eq!(login_error_target(Some("a&b=<c>")), "/?login_error=abc");
-        assert_eq!(login_error_target(None), "/?login_error=missing_code");
-    }
+    use super::check_scopes;
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()
@@ -459,26 +535,5 @@ mod tests {
             )
             .is_ok()
         );
-    }
-
-    #[test]
-    fn google_sign_in_goes_through_keycloak_with_pkce() {
-        let url = google_auth_url(
-            "https://work.example.com",
-            "omz",
-            "https://work.example.com/api/auth/callback",
-            "st",
-            "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-        )
-        .unwrap();
-        assert_eq!(
-            url.as_str(),
-            "https://work.example.com/kc/realms/omz/protocol/openid-connect/auth?client_id=omz-server\
-             &response_type=code&scope=openid\
-             &redirect_uri=https%3A%2F%2Fwork.example.com%2Fapi%2Fauth%2Fcallback&state=st\
-             &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256\
-             &kc_idp_hint=google"
-        );
-        assert!(google_auth_url("not a url", "omz", "x", "s", "v").is_err());
     }
 }

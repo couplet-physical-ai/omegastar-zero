@@ -16,11 +16,12 @@ use omz_core::{AppState, Config, Error, settings};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::bootstrap::GOOGLE_SETTING;
 use crate::kc::{
     Enabled, Keycloak, NewUser, PasswordKind, REALM_SETTING, SECRET_SETTING, UserPatch,
 };
-use crate::testing::{TempDb, app, call, state};
-use crate::{GoogleSso, bootstrap, configure_google, set_public_url};
+use crate::testing::{TempDb, app, call, people, state_with};
+use crate::{GoogleSso, bootstrap, configure_google, reconfigure, set_public_url};
 
 fn realm() -> String {
     if env::var_os("OMZ_TEST_KEYCLOAK_REALM_PER_PROCESS").is_some() {
@@ -67,7 +68,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     let Some(db) = TempDb::create().await else {
         return;
     };
-    let state = state(config, &db).await;
+    let state = state_with(config, &db, vec![crate::spec(), people()]).await;
     let pool = state.db().unwrap().pool();
     settings::set(pool, REALM_SETTING, &realm()).await.unwrap();
     drop_realm(&state).await;
@@ -112,6 +113,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     group_roles(&app, &admin, (ada, &cookie), &group.1).await;
     delete_group(&app, &admin, &group.1).await;
     google(&state, &kc, &app).await;
+    google_state_comes_from_keycloak(&state, &app).await;
     audited(&state).await;
 
     drop_realm(&state).await;
@@ -641,7 +643,10 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         (&json!("second.example"), &json!(true))
     );
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(providers, json!({"password": true, "google": true}));
+    assert_eq!(
+        (&providers["password"], &providers["google"]),
+        (&json!(true), &json!(true))
+    );
     proxy(app).await;
     configure_google(state, None).await.unwrap();
     configure_google(state, None).await.unwrap();
@@ -650,7 +655,29 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         Err(Error::NotFound { .. })
     ));
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(providers, json!({"password": true, "google": false}));
+    assert_eq!(providers["google"], json!(false));
+}
+
+/// `reconfigure` takes Google sign-in's state from Keycloak, whatever the server last stored.
+async fn google_state_comes_from_keycloak(state: &AppState, app: &Router) {
+    let google = GoogleSso {
+        client_id: "third.example".to_owned(),
+        client_secret: Secret::new("dummy-secret"),
+    };
+    configure_google(state, Some(google)).await.unwrap();
+    stored_google_is_overwritten(state, app).await;
+    configure_google(state, None).await.unwrap();
+    stored_google_is_overwritten(state, app).await;
+}
+
+async fn stored_google_is_overwritten(state: &AppState, app: &Router) {
+    let (_, _, before) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
+    let wrong = before["google"] != json!(true);
+    let pool = state.db().unwrap().pool();
+    settings::set(pool, GOOGLE_SETTING, &wrong).await.unwrap();
+    reconfigure(state).await.unwrap();
+    let (_, _, after) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
+    assert_eq!(after["google"], before["google"]);
 }
 
 async fn proxy(app: &Router) {
