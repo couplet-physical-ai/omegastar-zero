@@ -1,6 +1,6 @@
 [package]
 name = "omz-proxmox"
-version = "0.2.0"
+version = "0.2.1"
 description = "Omegastar Zero Proxmox module: live and historical monitoring of Proxmox VE hosts through their own API"
 license = "Apache-2.0"
 publish = false

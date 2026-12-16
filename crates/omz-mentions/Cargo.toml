@@ -1,6 +1,6 @@
 [package]
 name = "omz-mentions"
-version = "0.2.0"
+version = "0.2.1"
 description = "Omegastar Zero mentions: find people and objects to mention, and notify the people a text mentions"
 license = "Apache-2.0"
 publish = false

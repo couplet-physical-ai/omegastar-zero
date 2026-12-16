@@ -3353,7 +3353,7 @@ dependencies = [
 
 [[package]]
 name = "omz-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -3381,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "omz-chat"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -3403,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "omz-connections"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -3427,7 +3427,7 @@ dependencies = [
 
 [[package]]
 name = "omz-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "omz-docmodel"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -3466,7 +3466,7 @@ dependencies = [
 
 [[package]]
 name = "omz-docs"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3501,7 +3501,7 @@ dependencies = [
 
 [[package]]
 name = "omz-erp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "omz-identity"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3554,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "omz-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "omz-meet"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "omz-mentions"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "omz-core",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "omz-notify"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "omz-people"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
@@ -3670,7 +3670,7 @@ dependencies = [
 
 [[package]]
 name = "omz-platform"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
@@ -3692,7 +3692,7 @@ dependencies = [
 
 [[package]]
 name = "omz-profile"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -3714,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "omz-proxmox"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "omz-runtime"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -3770,7 +3770,7 @@ dependencies = [
 
 [[package]]
 name = "omz-server"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -3809,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "omz-services"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -3844,7 +3844,7 @@ dependencies = [
 
 [[package]]
 name = "omz-setup"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "omz-tasks"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3916,7 +3916,7 @@ dependencies = [
 
 [[package]]
 name = "omz-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "omz-vault"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "hyper",
@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "omzero"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
