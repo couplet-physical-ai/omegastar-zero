@@ -9,6 +9,7 @@ Every failed request answers with a matching HTTP status and this body:
 - `code` is a stable snake_case identifier for programs to match on.
 - `message` describes the failure for people. Its wording may change between releases.
 - `hint` tells the caller what to do next.
+- `fields`, when present, maps the name of each body field that failed validation to a message about it.
 
 ## Codes
 

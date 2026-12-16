@@ -1,0 +1,193 @@
+# ERP API
+
+The wire shapes of the `erp.*` operations that the app's ERP pages, the `omzero erp` commands and the `erp_*` MCP tools share. The server proxies each call to the ERP service as the caller, with that person's own key, so the books record who did what.
+
+Every path below starts with `/api/v1/erp`. Errors follow [errors.md](errors.md).
+
+## Common shapes
+
+| Shape | JSON |
+|-------|------|
+| `Money` | `{"amount": "22680.00", "currency": "USD"}`. `amount` is a decimal string with a dot, never a JSON number. |
+| Date | `"2026-12-16"`, a calendar date with no time zone. |
+| Time | RFC 3339, as `"2026-12-16T09:30:00Z"`. |
+| `DocState` | `"draft"`, `"submitted"` or `"cancelled"`. Only a draft may be edited. Submit turns a draft into a posted document; cancel reverses a submitted one. |
+| `Items<T>` | `{"items": [T], "next_cursor": "…" \| null}`. Pass `cursor` to get the next page; `limit` is 50 by default and at most 200. |
+| `Person` | `{"email": "ada@example.com", "name": "Ada Lovelace"}`. |
+
+Every document also carries:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string | The document's name in the books, such as `PUR-ORD-2026-00003`. It goes into paths as is, URL-encoded. |
+| `state` | `DocState` | |
+| `status` | string | The status the books show, such as `Unpaid`, `Overdue`, `Paid`, `To Receive and Bill` or `Completed`. For people to read; programs match on `state` and the list filters. |
+| `workflow_state` | string or null | The approval step, such as `Pending`, `Approved` or `Rejected`, when an approval workflow covers the document type. |
+| `owner` | `Person` | Who created it. |
+| `submitted_by` | `Person` or null | Who submitted it. |
+| `modified` | Time | |
+| `desk_url` | string | The document's address in the ERP service's own web interface. |
+
+### Lines
+
+Purchase orders, bills and invoices have `lines`:
+
+```json
+{"item": "CER-MEDIA-1T", "item_name": "Ceramic media, 1 t bag", "description": null, "qty": 12, "uom": "Nos",
+ "rate": {"amount": "1890.00", "currency": "USD"}, "amount": {"amount": "22680.00", "currency": "USD"}, "received_qty": 12}
+```
+
+`qty` and `received_qty` are JSON numbers. A line sent in a create or update body has `item`, `qty` and optionally `rate` (a decimal string), `uom` and `description`. Without `rate` the server takes the item's price.
+
+## Validation errors
+
+A body the books refuse answers `422` with code `erp_invalid`, and `error.fields` names each field that failed:
+
+```json
+{"error": {"code": "erp_invalid", "message": "Due date cannot be before the bill date.", "hint": "",
+           "fields": {"due_date": "Due date cannot be before the bill date."}}}
+```
+
+Field names are the body's own, with `lines.<index>.<field>` for a line, as `lines.0.qty`. A message the books do not tie to a field goes in `message` only. `403 forbidden`: the caller's ERP role does not allow it. `409 erp_not_draft` means the document is no longer a draft, and `409 erp_conflict` means someone else changed it while the caller was editing.
+
+## Service
+
+`GET /info` (`erp.info`) describes the service and the caller:
+
+```json
+{"configured": true, "company": "Example Works", "currency": "USD", "desk_url": "https://erp.example.com",
+ "user": {"email": "ada@example.com", "name": "Ada Lovelace"}, "roles": ["Accounts User", "Purchase User"],
+ "can": {"purchase": true, "accounts": true, "approve": true, "admin": false},
+ "counts": {"purchase_orders": 5, "bills": 4, "invoices": 2, "payments": 2, "suppliers": 5, "items": 6, "approvals": 1},
+ "status": "ready"}
+```
+
+`configured` is false while the service is installed but not ready; `status` is then `"installing"` or `"error"` and `detail` says why. `counts` may be absent. `can` is what the caller's ERP role allows, so the app shows only the actions that will work.
+
+## Operations
+
+| Operation | Method and path | Query or body | Answer |
+|-----------|-----------------|---------------|--------|
+| `erp.suppliers_list` | GET `/suppliers` | `q`, `group`, `cursor`, `limit` | `Items<Supplier>` |
+| `erp.suppliers_get` | GET `/suppliers/{id}` | | `Supplier` |
+| `erp.suppliers_create` | POST `/suppliers` | `SupplierWrite` | `Supplier` |
+| `erp.suppliers_update` | PATCH `/suppliers/{id}` | `SupplierWrite`, every field optional | `Supplier` |
+| `erp.customers_list` | GET `/customers` | `q`, `cursor`, `limit` | `Items<Customer>` |
+| `erp.customers_get` | GET `/customers/{id}` | | `Customer` |
+| `erp.customers_create` | POST `/customers` | `{name, group?, email?, currency?}` | `Customer` |
+| `erp.items_list` | GET `/items` | `q`, `group`, `cursor`, `limit` | `Items<Item>` |
+| `erp.items_get` | GET `/items/{id}` | | `Item` |
+| `erp.items_create` | POST `/items` | `ItemWrite` | `Item` |
+| `erp.items_update` | PATCH `/items/{id}` | `ItemWrite` without `code`, every field optional | `Item` |
+| `erp.pos_list` | GET `/purchase-orders` | `status`, `supplier`, `q`, `cursor`, `limit` | `Items<PurchaseOrder>` without `lines` |
+| `erp.pos_get` | GET `/purchase-orders/{id}` | | `PurchaseOrder` |
+| `erp.pos_create` | POST `/purchase-orders` | `{supplier, date?, required_by, lines, notes?}` | `PurchaseOrder`, a draft |
+| `erp.pos_update` | PATCH `/purchase-orders/{id}` | the same fields, optional; a draft only | `PurchaseOrder` |
+| `erp.pos_submit` | POST `/purchase-orders/{id}/submit` | | `PurchaseOrder` |
+| `erp.pos_cancel` | POST `/purchase-orders/{id}/cancel` | | `PurchaseOrder` |
+| `erp.pos_receive` | POST `/purchase-orders/{id}/receipts` | `{lines?: [{item, qty}]}`; without `lines`, everything still to receive | `PurchaseOrder` |
+| `erp.bills_list` | GET `/bills` | `status`, `supplier`, `due_before`, `q`, `cursor`, `limit` | `Items<Bill>` without `lines` |
+| `erp.bills_get` | GET `/bills/{id}` | | `Bill` |
+| `erp.bills_create` | POST `/bills` | `{from_po}` or `{supplier, lines}`, plus `bill_no?`, `bill_date?`, `due_date?` | `Bill`, a draft |
+| `erp.bills_update` | PATCH `/bills/{id}` | `bill_no`, `bill_date`, `due_date`, `lines`, optional; a draft only | `Bill` |
+| `erp.bills_submit` | POST `/bills/{id}/submit` | | `Bill` |
+| `erp.bills_cancel` | POST `/bills/{id}/cancel` | | `Bill` |
+| `erp.bills_pay` | POST `/bills/{id}/payments` | `PaymentWrite` | `Payment`, submitted |
+| `erp.invoices_list` | GET `/invoices` | `status`, `customer`, `due_before`, `q`, `cursor`, `limit` | `Items<Invoice>` without `lines` |
+| `erp.invoices_get` | GET `/invoices/{id}` | | `Invoice` |
+| `erp.invoices_create` | POST `/invoices` | `{customer, posting_date?, due_date?, customer_ref?, lines}` | `Invoice`, a draft |
+| `erp.invoices_update` | PATCH `/invoices/{id}` | the same fields, optional; a draft only | `Invoice` |
+| `erp.invoices_submit` | POST `/invoices/{id}/submit` | | `Invoice` |
+| `erp.invoices_cancel` | POST `/invoices/{id}/cancel` | | `Invoice` |
+| `erp.invoices_pay` | POST `/invoices/{id}/payments` | `PaymentWrite` | `Payment`, submitted |
+| `erp.payments_list` | GET `/payments` | `type` (`pay` or `receive`), `party`, `q`, `cursor`, `limit` | `Items<Payment>` |
+| `erp.payments_get` | GET `/payments/{id}` | | `Payment` |
+| `erp.payments_cancel` | POST `/payments/{id}/cancel` | | `Payment` |
+| `erp.approvals_list` | GET `/approvals` | `mine` (default true), `cursor`, `limit` | `Items<Approval>` |
+| `erp.approvals_act` | POST `/approvals/{doctype}/{id}` | `{action}`, one of the approval's `actions` | `Approval` |
+| `erp.reports_list` | GET `/reports` | | `Items<Report>` |
+| `erp.reports_run` | POST `/reports/{name}/run` | `{from?, to?, filters?}` | `ReportResult` |
+| `erp.links_list` | GET `/{doctype}/{id}/links` | | `Items<Link>` |
+| `erp.links_create` | POST `/{doctype}/{id}/links` | `{kind, target, title}` | `Link` |
+| `erp.links_delete` | DELETE `/{doctype}/{id}/links/{link}` | | 204 |
+
+Submit, cancel, receive, pay and approval actions post to the books and cannot be repeated safely. They carry `x-omz-destructive`. `erp.reports_run` carries `x-omz-read-only`.
+
+### List filters
+
+| List | `status` values |
+|------|-----------------|
+| Purchase orders | `draft`, `awaiting_approval`, `to_receive`, `to_bill`, `completed`, `cancelled` |
+| Bills | `draft`, `awaiting_approval`, `unpaid`, `overdue`, `paid`, `cancelled` |
+| Invoices | `draft`, `unpaid`, `overdue`, `paid`, `cancelled` |
+
+`q` matches the id and the party's name. `due_before` is a date and keeps documents due on or before it.
+
+### Documents
+
+`Supplier`:
+
+```json
+{"id": "Calder Thermal Storage", "name": "Calder Thermal Storage", "group": "Raw Material", "country": "United States",
+ "tax_id": null, "email": "ap@calder.example", "phone": null, "currency": "USD", "disabled": false,
+ "outstanding": {"amount": "22680.00", "currency": "USD"}, "modified": "…", "desk_url": "…"}
+```
+
+`SupplierWrite` is `{name, group?, country?, tax_id?, email?, phone?, currency?, disabled?}`. `Customer` has `id`, `name`, `group`, `email`, `currency`, `disabled`, `outstanding`, `modified` and `desk_url`.
+
+`Item`:
+
+```json
+{"id": "CER-MEDIA-1T", "name": "Ceramic media, 1 t bag", "group": "Raw Material", "uom": "Nos", "description": null,
+ "is_stock_item": true, "rate": {"amount": "1890.00", "currency": "USD"}, "disabled": false, "modified": "…", "desk_url": "…"}
+```
+
+`ItemWrite` is `{code, name, group?, uom?, description?, is_stock_item?, rate?, disabled?}`, with `rate` a decimal string.
+
+`PurchaseOrder` adds `supplier`, `supplier_name`, `date`, `required_by`, `total` (`Money`), `received_percent` and `billed_percent` (0 to 100), `notes` and `lines`.
+
+`Bill` adds `supplier`, `supplier_name`, `bill_no` (the supplier's own invoice number), `bill_date`, `posting_date`, `due_date`, `purchase_order` (or null), `receipts` (receipt ids), `total`, `outstanding` and `lines`.
+
+`Invoice` adds `customer`, `customer_name`, `customer_ref`, `posting_date`, `due_date`, `total`, `outstanding` and `lines`.
+
+`Payment`:
+
+```json
+{"id": "ACC-PAY-2026-00002", "type": "pay", "party_type": "supplier", "party": "Desert Steel Fabrication",
+ "party_name": "Desert Steel Fabrication", "date": "2026-12-12", "amount": {"amount": "14832.00", "currency": "USD"},
+ "mode": "Wire Transfer", "reference": "WIRE-117", "references": [{"doctype": "bill", "id": "ACC-PINV-2026-00002",
+ "allocated": {"amount": "14832.00", "currency": "USD"}}], "state": "submitted", "status": "Submitted", "…": "…"}
+```
+
+`PaymentWrite` is `{amount, date?, mode?, reference?, reference_date?}`, with `amount` a decimal string. Without `amount` the server pays what is outstanding. `mode` defaults to the company's default mode of payment.
+
+`Approval`:
+
+```json
+{"doctype": "bill", "id": "ACC-PINV-2026-00004", "title": "Mesa Logistics", "total": {"amount": "4350.00", "currency": "USD"},
+ "workflow_state": "Pending", "actions": ["Approve", "Reject"], "requested_by": {"email": "…", "name": "…"}, "modified": "…"}
+```
+
+`doctype` in approvals and in link paths is one of `purchase_order`, `bill`, `invoice`, `payment`, `supplier` and `item`.
+
+`Report` is `{"name": "Accounts Payable", "description": "…", "filters": ["to", "supplier"]}`. The server allows General Ledger, Trial Balance, Profit and Loss Statement, Balance Sheet, Cash Flow, Accounts Payable, Accounts Receivable and Purchase Register.
+
+`ReportResult`:
+
+```json
+{"columns": [{"key": "party", "label": "Supplier", "type": "text"}, {"key": "outstanding", "label": "Outstanding", "type": "money"}],
+ "rows": [{"party": "Mesa Logistics", "outstanding": "4350.00"}], "currency": "USD", "totals": {"outstanding": "27030.00"}}
+```
+
+Column `type` is `text`, `date`, `number`, `money` or `link`. A money cell is a decimal string in the result's `currency`.
+
+### Links
+
+A link ties a document to something in Omegastar Zero:
+
+```json
+{"id": "0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d", "kind": "doc", "target": "0193b0c4-…", "title": "Calder supply agreement",
+ "url": "/docs/pages/0193b0c4-…", "detail": null, "created_by": {"email": "…", "name": "…"}, "created_at": "…"}
+```
+
+`kind` is `task`, `chat` or `doc`. `target` is the object's id: a page id for a doc, a task id, or a chat narrow such as `stream/procurement/topic/Calder`. `url` is the app path that opens it, and `detail` is a short line such as `Task · @Bob` or `Chat · 4 messages`.
