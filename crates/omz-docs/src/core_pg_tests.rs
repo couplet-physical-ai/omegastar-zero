@@ -2250,4 +2250,37 @@ mod tests {
         assert!(read["content"].as_str().unwrap().contains("para"), "{read}");
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn a_tree_past_twenty_thousand_pages_is_cut_and_says_so() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let p = app.page(ADA, "ENG", "Parent", None).await;
+        app.bulk_children("ENG", p, 19_998).await;
+        let full = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(
+            (
+                full["items"].as_array().map(Vec::len),
+                full["truncated"].clone()
+            ),
+            (Some(20_000), json!(false))
+        );
+        app.page(ADA, "ENG", "Last", None).await;
+        let cut = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(
+            (
+                cut["items"].as_array().map(Vec::len),
+                cut["truncated"].clone()
+            ),
+            (Some(20_000), json!(true))
+        );
+        assert_eq!(cut["next_cursor"], Value::Null);
+        app.db.close().await;
+    }
 }
