@@ -16,6 +16,8 @@ const HINT_PVE: &str =
     "Read the message from Proxmox; the task log or journal on the host may say more.";
 const HINT_CODE: &str =
     "Make a new code with `omzero proxmox enroll-code` and run the command it prints.";
+const HINT_ADDRESS: &str =
+    "Give the server's address as the Proxmox nodes see it, such as `10.0.0.5` or `omz.lan:7443`.";
 const HINT_INTERNAL: &str = "Retry. If it keeps failing, check the server log.";
 
 /// Failures of this module, each with the error code the API answers with.
@@ -75,6 +77,8 @@ pub enum ProxmoxError {
     CodeExpired,
     #[error("no enrolled Proxmox host has {what}")]
     Unknown { what: String },
+    #[error("{address} is not an address Proxmox nodes can reach")]
+    Address { address: String },
     #[error(transparent)]
     Core(#[from] Error),
 }
@@ -110,6 +114,7 @@ impl ProxmoxError {
             }
             Self::Url { .. } => (StatusCode::BAD_REQUEST, "invalid_url", HINT_REACH),
             Self::Fingerprint => (StatusCode::BAD_REQUEST, "invalid_fingerprint", HINT_PIN),
+            Self::Address { .. } => (StatusCode::BAD_REQUEST, "invalid_address", HINT_ADDRESS),
             Self::CodeExpired => (StatusCode::FORBIDDEN, "code_expired", HINT_CODE),
             Self::Unknown { .. } => (StatusCode::NOT_FOUND, "not_found", HINT_REACH),
             Self::Client(_)

@@ -5,7 +5,7 @@ use std::future::ready;
 use std::net::{IpAddr, SocketAddr};
 
 use axum::Json;
-use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
@@ -19,7 +19,9 @@ use uuid::Uuid;
 use crate::api::{ADMIN, READ, not_found};
 use crate::enroll::{self, CODE_MINUTES};
 use crate::live::live;
-use crate::model::{EnrollCode, EnrollRequest, Enrolled, Host, HostAdd, HostTest, Settings};
+use crate::model::{
+    EnrollCode, EnrollCodeParams, EnrollRequest, Enrolled, Host, HostAdd, HostTest, Settings,
+};
 use crate::poller::tell;
 use crate::pve::{PORT, Pve, Token, normalize_fingerprint, normalize_url};
 use crate::{ProxmoxError, hosts, store};
@@ -262,16 +264,20 @@ pub(crate) async fn host_test(
     description = "A code that works once for 30 minutes, and `command`, the one line to run as root on any node: \
 it fetches `enroll.sh` from this server, makes a read-only OMZMonitor role, user and token there, and sends \
 them back with the node's certificate fingerprint. Enrolling one node of a cluster adds every node. Without a \
-domain the command pins this server's certificate. Needs proxmox:admin.",
+domain the command pins this server's certificate. Pass `address` when the nodes reach this server at another \
+address than the one you call it at. Needs proxmox:admin.",
+    params(EnrollCodeParams),
     responses((status = 201, description = "The code", body = EnrollCode)))]
 pub(crate) async fn enroll_code(
     State(state): State<AppState>,
     actor: Actor,
     headers: HeaderMap,
     uri: Uri,
+    Query(params): Query<EnrollCodeParams>,
 ) -> Result<(StatusCode, Json<EnrollCode>)> {
     actor.require(ADMIN)?;
-    let base = enroll::base(&state, host_header(&headers, &uri))?;
+    let host = host_header(&headers, &uri);
+    let base = enroll::base(&state, host, params.address.as_deref())?;
     let code = enroll::new_code()?;
     let expires_at = Utc::now() + Duration::minutes(CODE_MINUTES);
     let pool = state.db()?.pool();
@@ -305,7 +311,7 @@ pub(crate) async fn enroll_script(
     headers: HeaderMap,
     uri: Uri,
 ) -> Result<impl IntoResponse> {
-    let base = enroll::base(&state, host_header(&headers, &uri))?;
+    let base = enroll::base(&state, host_header(&headers, &uri), None)?;
     Ok((
         [(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")],
         enroll::script(&base),

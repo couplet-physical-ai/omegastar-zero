@@ -81,9 +81,48 @@ fn with_port(ip: IpAddr, port: u16) -> String {
     }
 }
 
-/// The server's domain when it has one; otherwise the address the caller used, unless that was loopback,
-/// then the server's main address. Without a domain the connection is pinned.
-pub(crate) fn base(state: &AppState, host: Option<&str>) -> Result<Base, ProxmoxError> {
+/// Whether `address` ends in a port: `10.0.0.5:7443` and `[fd00::5]:7443` do, `fd00::5` does not.
+fn has_port(address: &str) -> bool {
+    address.rsplit_once(':').is_some_and(|(name, port)| {
+        !port.is_empty()
+            && port.chars().all(|c| c.is_ascii_digit())
+            && (name.ends_with(']') || !name.contains(':'))
+    })
+}
+
+/// `address` as the nodes should call it, with `port` when it names none.
+pub(crate) fn reachable(address: &str, port: u16) -> Result<String, ProxmoxError> {
+    let address = address.trim();
+    if !safe_host(address) || loopback(address) {
+        return Err(ProxmoxError::Address {
+            address: address.to_owned(),
+        });
+    }
+    if has_port(address) {
+        return Ok(address.to_owned());
+    }
+    let bare = address.trim_start_matches('[').trim_end_matches(']');
+    Ok(match bare.parse::<IpAddr>() {
+        Ok(ip) => with_port(ip, port),
+        Err(_name) => format!("{address}:{port}"),
+    })
+}
+
+/// Where the nodes reach this server: `address` when the admin names one, else the domain when the server
+/// has one, else the address the caller used unless that was loopback, else the server's main address.
+/// Without a domain the connection is pinned.
+pub(crate) fn base(
+    state: &AppState,
+    host: Option<&str>,
+    address: Option<&str>,
+) -> Result<Base, ProxmoxError> {
+    let port = state.config().listen.port();
+    if let Some(address) = address {
+        return Ok(Base {
+            url: format!("https://{}", reachable(address, port)?),
+            pin: Some(pin(state.config())?),
+        });
+    }
     let setup = omz_setup::running();
     let domain = setup
         .and_then(Setup::current_domain)
@@ -94,7 +133,6 @@ pub(crate) fn base(state: &AppState, host: Option<&str>) -> Result<Base, Proxmox
             pin: None,
         });
     }
-    let port = state.config().listen.port();
     let address = setup.map_or(IpAddr::from([127, 0, 0, 1]), Setup::address);
     let host = host
         .filter(|host| safe_host(host) && !loopback(host))
@@ -153,7 +191,7 @@ mod tests {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    use super::{Base, code_hash, command, loopback, new_code, script, spki_pin};
+    use super::{Base, code_hash, command, loopback, new_code, reachable, script, spki_pin};
 
     #[test]
     fn codes_are_two_groups_of_five_and_forgive_how_they_are_typed() {
@@ -206,6 +244,25 @@ mod tests {
             .status()
             .unwrap();
         assert!(checked.success());
+    }
+
+    #[test]
+    fn named_addresses_get_the_server_port_unless_they_carry_one() {
+        let cases = [
+            ("172.21.20.21", "172.21.20.21:7443"),
+            (" 172.21.20.21:8443 ", "172.21.20.21:8443"),
+            ("omz.lan", "omz.lan:7443"),
+            ("omz.lan:443", "omz.lan:443"),
+            ("fd00::5", "[fd00::5]:7443"),
+            ("[fd00::5]", "[fd00::5]:7443"),
+            ("[fd00::5]:9000", "[fd00::5]:9000"),
+        ];
+        for (typed, wanted) in cases {
+            assert_eq!(reachable(typed, 7443).unwrap(), wanted, "{typed}");
+        }
+        for bad in ["127.0.0.1", "localhost:7443", "a b", "", "x/y"] {
+            assert!(reachable(bad, 7443).is_err(), "{bad}");
+        }
     }
 
     #[test]

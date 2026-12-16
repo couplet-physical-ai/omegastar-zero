@@ -521,6 +521,15 @@ pub struct HostTest {
     pub error: Option<String>,
 }
 
+/// Where the nodes reach this server, for `proxmox.enroll_code`.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EnrollCodeParams {
+    /// The server's address as the Proxmox nodes see it, such as `10.0.0.5` or `omz.lan:7443`;
+    /// the server's port when it names none. Without it, the domain or the address this request came to.
+    pub address: Option<String>,
+}
+
 /// A one-time code and the command that enrolls a host with it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct EnrollCode {

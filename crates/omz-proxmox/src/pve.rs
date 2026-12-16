@@ -244,7 +244,9 @@ fn rejected_certificate(error: &(dyn StdError + 'static)) -> bool {
         if let Some(tls) = cause.downcast_ref::<rustls::Error>() {
             return matches!(tls, rustls::Error::InvalidCertificate(_));
         }
-        let wrapped = cause.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
+        let wrapped = cause
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::get_ref);
         current = match wrapped {
             Some(inner) => Some(inner),
             None => cause.source(),
