@@ -231,9 +231,10 @@ pub(crate) async fn passkey_register(
     Ok(Json(RegisterUrl { url: url.into() }))
 }
 
-/// How the system browser signs in for a handoff.
+/// Asks Keycloak for the sign-in page even when the browser still has a Keycloak session.
 const PASSKEY_PROMPT: &[(&str, &str)] = &[("prompt", "login")];
 
+/// How the system browser signs in for a handoff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Method {

@@ -38,3 +38,4 @@ Every failed request answers with a matching HTTP status and this body:
 | 503 | `chat_starting` | Zulip is still starting, as after a reboot; the answer has `Retry-After`. |
 
 Modules add their own codes, documented with their endpoints.
+The sign-in codes, such as `password_change_required` and `last_credential`, are in [auth-api.md](auth-api.md).

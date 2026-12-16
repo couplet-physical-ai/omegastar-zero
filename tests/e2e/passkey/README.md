@@ -10,14 +10,14 @@ The authenticator in `webauthn.py` makes ES256 passkeys and answers the challeng
 2. A fresh browser signs in with the passkey alone, from `/api/auth/passkey/start`.
 3. The member removes the password; password sign-in fails and the passkey still works.
 4. Renaming a passkey, paging the list, and deleting: the last way in is refused with `last_credential`, and with a second passkey one can go.
-5. The desktop-style handoff: create, poll while pending, finish in a separate browser, claim once. Then `omzero login --passkey` the same way.
-6. An agent pass with the CLI (`omzero account …` and the generated `omzero me passkeys-list`) and with MCP (`me_passkeys_list`, `me_passkey_rename`, `me_passkey_delete`, `access_user_security`, and the read-only and destructive hints of every tool here).
+5. The desktop-style handoff: create, poll while pending, finish in a separate browser, claim once. Then `omzero login --passkey`, which prints the link and waits for the claim.
+6. An agent pass with the CLI: `omzero account …` and the generated `omzero me passkeys-list`. Then the same with MCP: `me_passkeys_list`, `me_passkey_rename`, `me_passkey_delete`, `access_user_security`, and the read-only and destructive hints of every tool here.
 7. An admin agent resets the password with `access_user_password_reset`; the temporary password asks for a new one at sign-in, and the passkey stays.
 8. Recovery on the server: `omzero --local admin reset-password` and `omzero login --new-password`, then `omzero --local admin clear-passkeys`.
 
 ## Run it
 
-You need native PostgreSQL that may create databases, a Keycloak 26.8 started like the bundled one (`KC_HTTP_RELATIVE_PATH=/kc`, `KC_PROXY_HEADERS=xforwarded`, `KC_HOSTNAME_STRICT=false`), Rust, `curl`, `jq`, `openssl`, `psql`, and Python 3.11 or later with `requests` and `cryptography`.
+You need native PostgreSQL that may create databases, and Keycloak 26.8 started like the bundled one (`KC_HTTP_RELATIVE_PATH=/kc`, `KC_PROXY_HEADERS=xforwarded`, `KC_HOSTNAME_STRICT=false`). The script also uses Rust, `curl`, `jq`, `openssl`, `psql`, and Python 3.11 or later with `requests` and `cryptography`.
 
 ```sh
 OMZ_E2E_DATABASE_URL=postgres://omz:secret@127.0.0.1:5432/postgres \
