@@ -306,7 +306,7 @@ pub(crate) fn secret(spec: &ServiceSpec, namespace: &str) -> Option<Value> {
     Some(json!({
         "apiVersion": "v1",
         "kind": "Secret",
-        "metadata": metadata(&secret_name(&spec.name), namespace),
+        "metadata": {"name": secret_name(&spec.name), "namespace": namespace, "labels": labels(&spec.name)},
         "type": "Opaque",
         "data": data,
     }))
@@ -843,6 +843,7 @@ mod tests {
         assert_eq!(made["kind"], "Secret");
         assert_eq!(made["metadata"]["name"], "omz-chat-env");
         assert_eq!(made["metadata"]["namespace"], "team");
+        assert_eq!(made["metadata"]["labels"]["omzero.io/service"], "omz-chat");
         assert_eq!(made["type"], "Opaque");
         assert_eq!(
             made["data"],
