@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { ApiError } from "../../api/client";
-import { type CreateFormProps, type Creator, FormDialog, FormField, formKey, Input, type SelectOption, TextAreaField, TextField, useForm } from "../../ui";
+import { type CreateFormProps, type Creator, fieldAria, FormDialog, FormField, formKey, Input, type SelectOption, TextAreaField, TextField, useForm } from "../../ui";
 import { tasksApi } from "./api";
 import { useTasks } from "./data";
 import { labelName, projectKey, projectName, projectServerCodes } from "./rules";
@@ -49,7 +49,7 @@ export function NewProjectForm({ initialText, onCreated, onClose, open = true }:
     },
   });
   // The key follows the name until someone types a key of their own.
-  const rename = (name: string) => form.patch(form.values.key === suggestKey(form.values.name) ? { name, key: suggestKey(name) } : { name });
+  const rename = (name: string) => form.patch((values) => (values.key === suggestKey(values.name) ? { name, key: suggestKey(name) } : { name }));
   return (
     <FormDialog form={form} open={open} title="New project" submit="Create project" onClose={onClose}>
       <FormField name="name" label="Name">
@@ -63,9 +63,7 @@ export function NewProjectForm({ initialText, onCreated, onClose, open = true }:
             placeholder="Site rollout"
             onChange={(event) => rename(event.target.value)}
             onBlur={field.onBlur}
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-            aria-required={field.required || undefined}
+            {...fieldAria(field)}
           />
         )}
       </FormField>
@@ -80,13 +78,11 @@ export function NewProjectForm({ initialText, onCreated, onClose, open = true }:
             autoComplete="off"
             onChange={(event) => field.onChange(event.target.value.toUpperCase())}
             onBlur={field.onBlur}
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-            aria-required={field.required || undefined}
+            {...fieldAria(field)}
           />
         )}
       </FormField>
-      <TextAreaField name="description" label="Description (optional)" rows={3} />
+      <TextAreaField name="description" label="Description" rows={3} />
     </FormDialog>
   );
 }
@@ -103,7 +99,7 @@ function NewLabel({ initialText, onCreated, onClose }: CreateFormProps<Label>) {
     formKey: formKey("tasks", "label", "new"),
     initial: { name: initialText },
     rules: { name: labelName },
-    serverCodes: { invalid_name: "name", label_exists: "name" },
+    serverCodes: { label_exists: "name" },
     onSubmit: async (values: { name: string }): Promise<Label> => {
       const name = values.name.trim();
       const known = named(labels, name);

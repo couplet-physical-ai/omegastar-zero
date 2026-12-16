@@ -1,8 +1,8 @@
-import { formKey, FormStatus, Icon, IconButton, Kbd, Select, Spinner, useForm } from "../../ui";
+import { FieldError, formKey, FormStatus, Icon, IconButton, Kbd, Select, Spinner, useForm } from "../../ui";
 import { tasksApi } from "./api";
 import { projectCreator } from "./creators";
 import { useTasks } from "./data";
-import { FieldError } from "./parts";
+import { bound } from "./parts";
 import { taskTitle } from "./rules";
 import { lastProject, rememberProject } from "./state";
 import type { Status } from "./types";
@@ -49,7 +49,6 @@ export function QuickAdd({
       })(),
     },
     rules: { title: taskTitle },
-    serverCodes: { invalid_title: "title" },
     onSubmit: async (values: QuickValues) => {
       const task = await tasksApi.create(target, {
         title: values.title.trim(),
@@ -68,7 +67,6 @@ export function QuickAdd({
   const chosen = form.values.project;
   const target = project ?? (open.some((one) => one.id === chosen) ? chosen : (open[0]?.id ?? ""));
   const title = form.input("title", { hint: true });
-  const error = form.errors.title;
 
   if (!target) return null;
   return (
@@ -129,7 +127,7 @@ export function QuickAdd({
           {mine ? <span className="ui-visually-hidden">. New tasks are assigned to you.</span> : null}
         </span>
       </div>
-      <FieldError id={title.id} error={error} />
+      <FieldError field={bound(form.field("title", { hint: true }))} />
     </form>
   );
 }

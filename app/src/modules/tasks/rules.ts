@@ -29,5 +29,8 @@ export const commentBody: FieldRule = { label: "Comment", required: true };
 
 export const labelName: FieldRule = { label: "Name", required: true, maxLength: MAX_LABEL_NAME };
 
-/** Where the server's codes land on the project form. */
-export const projectServerCodes = { invalid_name: "name", invalid_key: "key", project_key_taken: "key" } as const;
+/**
+ * Where the server's codes land on the project form, for the answer that names no field: a taken key is a 409. The
+ * rest (`invalid_name`, `invalid_key`) name their field in `error.fields`.
+ */
+export const projectServerCodes = { project_key_taken: "key" } as const;
