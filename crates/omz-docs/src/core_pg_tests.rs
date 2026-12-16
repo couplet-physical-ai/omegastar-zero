@@ -16,6 +16,9 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
+    use crate::caller::Level;
+    use crate::db::grants;
+
     const ADA: Uuid = Uuid::from_u128(0xa1);
     const BOB: Uuid = Uuid::from_u128(0xb2);
     const CAROL: Uuid = Uuid::from_u128(0xc3);
@@ -815,6 +818,251 @@ mod tests {
         .await;
         let quiet = app.ok(BOB, Method::GET, "/api/v1/docs/recent", None).await;
         assert_eq!(quiet["items"], json!([]));
+        app.db.close().await;
+    }
+
+    impl App {
+        async fn space_acl(&self, key: &str) -> Uuid {
+            sqlx::query_scalar("SELECT acl_id FROM omz.docs_spaces WHERE key = $1")
+                .bind(key)
+                .fetch_one(&self.pool)
+                .await
+                .unwrap()
+        }
+
+        async fn restrict(&self, page: Uuid, grants: &[(String, Level)]) {
+            let mut conn = self.pool.acquire().await.unwrap();
+            let acl = grants::new_acl(&mut conn, grants, None).await.unwrap();
+            self.own_acl(page, acl).await;
+        }
+
+        async fn own_acl(&self, page: Uuid, acl: Uuid) {
+            sqlx::query("UPDATE omz.docs_pages SET acl_id = $2, own_acl = true WHERE id = $1")
+                .bind(page)
+                .bind(acl)
+                .execute(&self.pool)
+                .await
+                .unwrap();
+        }
+
+        async fn bulk_children(&self, key: &str, parent: Uuid, n: i32) {
+            let acl = self.space_acl(key).await;
+            sqlx::query(
+                "INSERT INTO omz.docs_pages (space_id, parent_id, position, title, acl_id) \
+                 SELECT s.id, $2, 'b' || lpad(g::text, 4, '0'), 'P' || g, $3 \
+                 FROM omz.docs_spaces s, generate_series(1, $4) g WHERE s.key = $1",
+            )
+            .bind(key)
+            .bind(parent)
+            .bind(acl)
+            .bind(n)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    fn person(id: Uuid) -> String {
+        format!("person:{id}")
+    }
+
+    fn top_titles(tree: &Value) -> Vec<String> {
+        tree["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["parent_id"].is_null())
+            .filter_map(|p| p["title"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_copy_lands_beside_its_source_and_keeps_to_the_title_and_size_limits() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        app.page(ADA, "ENG", "Beta", None).await;
+        let uri = format!("/api/v1/docs/pages/{a}/copy");
+        app.ok(ADA, Method::POST, &uri, Some(json!({}))).await;
+        let tree = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(
+            top_titles(&tree),
+            ["Overview", "Alpha", "Copy of Alpha", "Beta"]
+        );
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                &uri,
+                Some(json!({"title": "t".repeat(501)})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_text_too_long")
+        );
+        let long = app
+            .ok(
+                ADA,
+                Method::POST,
+                &uri,
+                Some(json!({"title": "t".repeat(500)})),
+            )
+            .await;
+        assert_eq!(long["title"].as_str().map(str::len), Some(500));
+        app.bulk_children("ENG", a, 500).await;
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                &uri,
+                Some(json!({"include_children": true})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::PAYLOAD_TOO_LARGE, "docs_too_large")
+        );
+        let b = app.page(ADA, "ENG", "Gamma", None).await;
+        app.bulk_children("ENG", b, 499).await;
+        let copied = app
+            .ok(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{b}/copy"),
+                Some(json!({"include_children": true})),
+            )
+            .await;
+        assert_eq!(copied["child_count"], json!(499));
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_copy_under_a_hidden_parent_goes_to_the_top() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let p = app.page(ADA, "ENG", "Private", None).await;
+        let c = app.page(ADA, "ENG", "Open", Some(&json!(p))).await;
+        let open = app.space_acl("ENG").await;
+        app.restrict(p, &[(person(ADA), Level::Admin)]).await;
+        app.own_acl(c, open).await;
+        let copied = app
+            .ok(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{c}/copy"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(copied["parent_id"], Value::Null);
+        let tree = app
+            .ok(BOB, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(
+            top_titles(&tree).last().map(String::as_str),
+            Some("Copy of Open")
+        );
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn widening_a_copy_needs_admin_on_every_page_that_widens() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(
+            ADA,
+            "SEC",
+            Some(json!([{"principal": person(ADA), "level": "admin"},
+            {"principal": person(BOB), "level": "edit"}])),
+        )
+        .await;
+        let mine = app.page(ADA, "SEC", "Mine", None).await;
+        app.restrict(mine, &[(person(BOB), Level::Admin)]).await;
+        let widen = Some(json!({"space_key": "ENG", "widen": true}));
+        let (status, body) = app
+            .call(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{mine}/copy"),
+                widen.clone(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let root = app.page(ADA, "SEC", "Root", None).await;
+        app.restrict(
+            root,
+            &[
+                ("everyone".to_owned(), Level::View),
+                (person(BOB), Level::Edit),
+            ],
+        )
+        .await;
+        let child = app.page(ADA, "SEC", "Child", Some(&json!(root))).await;
+        app.restrict(child, &[(person(BOB), Level::Admin)]).await;
+        let body = Some(json!({"space_key": "ENG", "widen": true, "include_children": true}));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{root}/copy"),
+                body,
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let plain = app.page(ADA, "SEC", "Plain", None).await;
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{plain}/copy"),
+                widen,
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn space_admins_count_as_readers_on_both_sides_of_a_copy() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(
+            ADA,
+            "SEC",
+            Some(json!([{"principal": person(ADA), "level": "admin"}])),
+        )
+        .await;
+        let source = app.page(ADA, "SEC", "Source", None).await;
+        app.restrict(source, &[(person(BOB), Level::Admin)]).await;
+        let target = app.page(ADA, "ENG", "Target", None).await;
+        app.restrict(
+            target,
+            &[(person(ADA), Level::View), (person(BOB), Level::Edit)],
+        )
+        .await;
+        let uri = format!("/api/v1/docs/pages/{source}/copy");
+        let dry = Some(json!({"space_key": "ENG", "parent_id": target, "dry_run": true}));
+        let (status, body) = app.call(BOB, Method::POST, &uri, dry).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({"widens": false})));
+        let made = app
+            .ok(
+                BOB,
+                Method::POST,
+                &uri,
+                Some(json!({"space_key": "ENG", "parent_id": target})),
+            )
+            .await;
+        assert_eq!(made["parent_id"], json!(target));
         app.db.close().await;
     }
 }
