@@ -14,6 +14,8 @@ Fixes found upgrading a v0.1.1 server to v0.2.0.
 - CLI: answers that are files, such as `omzero docs page export --format zip`, are written byte for byte instead of as text, so the zip opens. On a terminal the CLI asks for a redirect to a file.
 - ERP: a person whose email is the one ERPNext gives its built-in Administrator (`admin@example.com`) gets an ERP user of their own; Administrator's placeholder email moves aside. The ERP image is `omz-erp:16.63.0-3`. ERP errors no longer show an unrelated "has no roles" notice instead of the real reason.
 - Sign-in page: everything sits inside one `main` landmark, which fixes the axe `landmark-one-main` and `region` findings.
+- Installer: K3s runs without its bundled Traefik and service load balancer, which took ports 80 and 443 from the server, so a domain never got its Let's Encrypt certificate. A K3s that already runs them restarts once without them.
+- Install guide: the database role is created with `CREATEROLE` and `CREATEDB`, which Tasks and the service modules need.
 - Runtime: `omzero server runtime restart` and `reconcile` asked for while another rollout runs wait their turn and then run, instead of answering `409 rollout_running`. `server runtime show` lists the waiting ones under `rollout.queued`. The upgrade guide restarts Vaultwarden and Zulip without a wait loop.
 
 ### Proxmox

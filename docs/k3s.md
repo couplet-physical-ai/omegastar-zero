@@ -10,6 +10,8 @@ The server runs its bundled services, Keycloak, Vaultwarden and Zulip, on a [K3s
   curl -sfL https://get.k3s.io | sh -
   ```
 
+- No Traefik and no service load balancer. K3s's bundled Traefik takes ports 80 and 443 on the node, ahead of the server, so the domain and Let's Encrypt never reach it. The installer writes `/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml` with `disable: [traefik, servicelb]` before K3s starts. On a K3s that already ran, it writes the file and restarts K3s once; the running pods carry on.
+
 - A PostgreSQL database (see [Install](install.md#requirements)) that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
 
   ```text

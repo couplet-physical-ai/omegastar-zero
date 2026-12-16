@@ -15,13 +15,13 @@ You install the server once on a Linux VM, then pair the desktop app or a browse
 **A PostgreSQL database that you own**
 
 - PostgreSQL 14 or newer, reachable from the VM.
-- One empty database with the UTF-8 encoding, and a role that may create schemas in it. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services. Nothing is written outside them.
+- One empty database with the UTF-8 encoding, and a role that may create schemas in it. The role also needs `CREATEROLE` and `CREATEDB`: Tasks and the service modules make a database and a login of their own. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services. Nothing is written outside them.
 - `max_connections` of at least 60. The daemon and the three services each keep a pool. Setup still runs with fewer, but it shows a warning on the database step.
 
 For example, as a superuser:
 
 ```sql
-CREATE ROLE omz LOGIN PASSWORD 'choose-a-long-password';
+CREATE ROLE omz LOGIN CREATEROLE CREATEDB PASSWORD 'choose-a-long-password';
 CREATE DATABASE omz OWNER omz ENCODING 'UTF8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8' TEMPLATE template0;
 ```
 

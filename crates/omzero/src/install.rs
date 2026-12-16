@@ -212,10 +212,23 @@ fn install(args: &Args, config_path: &Path) -> Result<()> {
 }
 
 /// The services run on K3s: installs it with its own script when this machine has none.
+/// K3s reads the drop-in that turns off its Traefik and service load balancer first;
+/// a K3s that ran before restarts once to drop them.
 #[cfg_attr(test, mutants::skip)]
 fn install_k3s() -> Result<()> {
+    let drop_in = Path::new(K3S_DROP_IN);
+    if let Some(dir) = drop_in.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let changed = write_if_changed(drop_in, K3S_DISABLE, 0o644)?;
     if has_k3s() {
         step("K3s is installed");
+        if changed {
+            step(
+                "Restarting K3s without Traefik and its load balancer, which hold ports 80 and 443",
+            );
+            sh("systemctl", &["restart", "k3s"], 300).context("restarting K3s")?;
+        }
         return Ok(());
     }
     step("Installing K3s");
@@ -363,6 +376,14 @@ fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
 
 /// K3s's own installer, which starts it as the `k3s` service.
 const K3S_INSTALL: &str = "curl -sfL https://get.k3s.io | sh -";
+
+/// The K3s configuration drop-in the installer writes.
+const K3S_DROP_IN: &str = "/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml";
+
+/// K3s's bundled Traefik answers ports 80 and 443 through its service load balancer, ahead of the server's own
+/// listener, so the domain and Let's Encrypt never reach the server. The services use neither.
+const K3S_DISABLE: &str = "# Written by the omegastar-zero installer: the server answers ports 80 and 443 on this node.\n\
+disable:\n  - traefik\n  - servicelb\n";
 
 pub(crate) fn unit(config_path: &Path) -> String {
     format!(
