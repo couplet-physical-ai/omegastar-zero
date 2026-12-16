@@ -1,0 +1,14 @@
+# The ERP image: ERPNext with the OMZ Bridge app and the start script. Build from this directory:
+#   podman build -t ghcr.io/couplet-physical-ai/omz-erp:16.63.0-1 -f Containerfile .
+FROM docker.io/frappe/erpnext:v16.63.0
+USER root
+# The websocket origin check compares the browser's Origin with its Host; keep the browser's Origin.
+RUN sed -i 's|proxy_set_header Origin .*;|proxy_set_header Origin $http_origin;|' /templates/nginx/frappe.conf.template \
+ && grep -q 'proxy_set_header Origin $http_origin;' /templates/nginx/frappe.conf.template
+USER frappe
+COPY --chown=1000:0 omz_bridge /home/frappe/frappe-bench/apps/omz_bridge
+COPY --chown=1000:0 --chmod=0755 bin/omz-erp /usr/local/bin/omz-erp
+COPY --chown=1000:0 bin/site_config.py /usr/local/lib/omz-erp/site_config.py
+RUN cd /home/frappe/frappe-bench \
+ && (env/bin/pip install --quiet --no-deps -e apps/omz_bridge || uv pip install --python env/bin/python --no-deps -e apps/omz_bridge) \
+ && env/bin/python -c "import omz_bridge.hooks, omz_bridge.api, omz_bridge.setup"

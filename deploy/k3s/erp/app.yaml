@@ -1,0 +1,142 @@
+# The ERP's own processes in one pod on the host network, so they and the daemon reach each other on the loopback
+# like the bundled services do. They reach MariaDB and Redis through their Services.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: omz-erp-sites
+  namespace: ${NAMESPACE}
+  labels:
+    omzero.io/module: erp
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ${STORAGE_CLASS}
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omz-erp
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/part-of: omzero
+    omzero.io/module: erp
+spec:
+  replicas: ${REPLICAS}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      omzero.io/service: omz-erp
+  template:
+    metadata:
+      labels:
+        omzero.io/service: omz-erp
+        omzero.io/module: erp
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: erp-backend
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: [omz-erp, backend]
+          envFrom:
+            - configMapRef:
+                name: omz-erp-env
+            - secretRef:
+                name: omz-erp
+          resources:
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+          readinessProbe:
+            tcpSocket:
+              host: 127.0.0.1
+              port: ${BACKEND_PORT}
+            periodSeconds: 5
+        - name: erp-websocket
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: [omz-erp, websocket]
+          envFrom:
+            - configMapRef:
+                name: omz-erp-env
+            - secretRef:
+                name: omz-erp
+          resources:
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+        - name: erp-queue
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: [omz-erp, queue]
+          envFrom:
+            - configMapRef:
+                name: omz-erp-env
+            - secretRef:
+                name: omz-erp
+          resources:
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+        - name: erp-scheduler
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: [omz-erp, scheduler]
+          envFrom:
+            - configMapRef:
+                name: omz-erp-env
+            - secretRef:
+                name: omz-erp
+          resources:
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+        - name: erp-frontend
+          image: ${IMAGE}
+          imagePullPolicy: IfNotPresent
+          args: [omz-erp, frontend]
+          envFrom:
+            - configMapRef:
+                name: omz-erp-env
+            - secretRef:
+                name: omz-erp
+          resources:
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+          readinessProbe:
+            tcpSocket:
+              host: 127.0.0.1
+              port: ${HTTP_PORT}
+            periodSeconds: 5
+      volumes:
+        - name: sites
+          persistentVolumeClaim:
+            claimName: omz-erp-sites
+        - name: logs
+          emptyDir: {}
