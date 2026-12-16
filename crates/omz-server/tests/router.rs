@@ -4,10 +4,12 @@ mod tests {
     use std::env;
     use std::fs;
     use std::future::ready;
+    use std::net::SocketAddr;
     use std::path::PathBuf;
     use utoipa::openapi::OpenApi;
 
     use axum::body::{Body, to_bytes};
+    use axum::extract::ConnectInfo;
     use axum::http::{HeaderMap, Method, Request, StatusCode, header};
     use axum::routing::{get, post};
     use axum::{Json, Router};
@@ -16,6 +18,7 @@ mod tests {
     use omz_core::module::{ModuleSpec, ModuleState};
     use omz_core::{Actor, AppState, Authenticator, Config, Db, Mode};
     use omz_server::{boot, modules, router};
+    use omz_setup::local_admin;
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
@@ -485,11 +488,12 @@ mod tests {
             )
         );
     }
+
     #[tokio::test]
     async fn the_local_admin_token_from_the_loopback_is_local_root() {
         let dir = tempfile::tempdir().unwrap();
-        omz_setup::local_admin::rotate(dir.path()).unwrap();
-        let token = omz_setup::local_admin::read(dir.path()).unwrap();
+        local_admin::rotate(dir.path()).unwrap();
+        let token = local_admin::read(dir.path()).unwrap();
         let config = Config {
             data_dir: dir.path().to_owned(),
             ..Config::default()
@@ -501,10 +505,8 @@ mod tests {
                 .body(Body::empty())
                 .unwrap();
             if let Some(peer) = peer {
-                let addr: std::net::SocketAddr = peer.parse().unwrap();
-                request
-                    .extensions_mut()
-                    .insert(axum::extract::ConnectInfo(addr));
+                let addr: SocketAddr = peer.parse().unwrap();
+                request.extensions_mut().insert(ConnectInfo(addr));
             }
             let app = router(state.clone());
             async move {

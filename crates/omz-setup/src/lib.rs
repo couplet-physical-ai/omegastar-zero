@@ -104,7 +104,7 @@ pub async fn prepare_for(
     install_crypto_provider();
     serverfile::complete(&mut config, config_path)?;
     let hosts = host::detect(public).await;
-    let names = tls::names(&hosts, config.domain.as_deref());
+    let names = tls::names(&hosts);
     let tls = tls::load_or_create(&config, &names)?;
     Ok((
         config,
@@ -121,12 +121,7 @@ pub async fn prepare_for(
 pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupError> {
     let config = app.config();
     let code = pairing_code(config, &prepared);
-    if let Some(domain) = &config.domain {
-        prepared
-            .tls
-            .resolver()
-            .enable_acme(domain, config.data_dir.join("acme"));
-    }
+    prepared.tls.resolver().set_domain(config.domain.clone());
     let setup = Setup::new(Parts {
         app: app.clone(),
         config_path: prepared.config_path,

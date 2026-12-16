@@ -193,7 +193,7 @@ mod tests {
             ..Config::default()
         };
         let loopback = IpAddr::from([127, 0, 0, 1]);
-        let tls = tls::load_or_create(&config, &tls::names(&[loopback], None)).unwrap();
+        let tls = tls::load_or_create(&config, &tls::names(&[loopback])).unwrap();
         let app = Router::new()
             .route(
                 "/healthz",

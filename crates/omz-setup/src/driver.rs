@@ -269,8 +269,7 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
     };
     save_domain(setup.config_path(), &domain)?;
     setup.announce_domain(&domain);
-    let cache = setup.app().config().data_dir.join("acme");
-    setup.tls().resolver().enable_acme(&domain, cache);
+    setup.tls().resolver().set_domain(Some(domain.clone()));
     let url = setup.public().base_url;
     peers::set_public_url(setup.app(), &url).await?;
     setup.progress(StepId::Domain, 30, "restarting Vaultwarden");

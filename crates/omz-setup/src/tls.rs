@@ -1,33 +1,48 @@
-//! The server certificate: a self-signed one for the server's addresses, and with a domain, one from Let's Encrypt.
+//! The server certificate. A pinned one (self-signed, or `tls_cert`) answers connections by address.
+//! With a domain, each of its names gets a certificate from the ACME authority (Let's Encrypt), or from the
+//! certificate an admin uploaded when it covers the name.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::convert::Infallible;
+use std::fmt::{Debug, Display};
+use std::fs;
+use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use omz_core::Config;
 use omz_core::crypto::crypto_provider;
 use rcgen::CertifiedKey as Generated;
-use rustls::ServerConfig;
 use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
+use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use rustls_acme::caches::DirCache;
-use rustls_acme::{AcmeConfig, is_tls_alpn_challenge};
+use rustls_acme::{AccountCache, AcmeConfig, AcmeState, CertCache, is_tls_alpn_challenge};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
+use utoipa::ToSchema;
+use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
 
 use crate::SetupError;
 use crate::files::{read_text, write_private};
 
 const ACME_ALPN: &[u8] = b"acme-tls/1";
+const CUSTOM_CERT: &str = "custom-cert.pem";
+const CUSTOM_KEY: &str = "custom-key.pem";
 
 /// The server's TLS identity.
 #[derive(Debug, Clone)]
 pub struct ServerTls {
-    /// SHA-256 of the self-signed leaf certificate's DER, lowercase hex: what clients pin.
+    /// SHA-256 of the pinned leaf certificate's DER, lowercase hex: what clients pin.
     pub fingerprint: String,
     resolver: Arc<CertResolver>,
 }
@@ -48,102 +63,578 @@ impl ServerTls {
     }
 }
 
-/// Picks the certificate per connection: the Let's Encrypt one for the domain once issued, the self-signed one otherwise.
+/// Where a certificate comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Made by the server for its addresses; clients pin it.
+    SelfSigned,
+    /// Issued by the ACME authority, Let's Encrypt unless configured otherwise.
+    Acme,
+    /// Given by an admin: uploaded, or `tls_cert` in `server.toml`.
+    Custom,
+}
+
+/// What a certificate says about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct CertInfo {
+    pub source: Source,
+    /// DNS names and addresses it covers.
+    pub names: Vec<String>,
+    /// The issuer's common name, or its whole name when it has none.
+    pub issuer: String,
+    pub not_after: DateTime<Utc>,
+}
+
+impl CertInfo {
+    /// Reads the leaf certificate `der`.
+    pub fn parse(source: Source, der: &[u8]) -> Result<Self, SetupError> {
+        let invalid = |message: String| SetupError::Invalid {
+            code: "invalid_certificate",
+            message,
+        };
+        let (_, cert) = X509Certificate::from_der(der)
+            .map_err(|error| invalid(format!("the certificate does not parse: {error}")))?;
+        let mut names: Vec<String> = Vec::new();
+        if let Ok(Some(san)) = cert.subject_alternative_name() {
+            names.extend(san.value.general_names.iter().filter_map(san_text));
+        }
+        if names.is_empty() {
+            names.extend(
+                cert.subject()
+                    .iter_common_name()
+                    .filter_map(|cn| cn.as_str().ok())
+                    .map(str::to_ascii_lowercase),
+            );
+        }
+        let issuer = cert
+            .issuer()
+            .iter_common_name()
+            .find_map(|cn| cn.as_str().ok())
+            .map_or_else(|| cert.issuer().to_string(), str::to_owned);
+        let not_after = DateTime::from_timestamp(cert.validity().not_after.timestamp(), 0)
+            .ok_or_else(|| invalid("the certificate's expiry is out of range".to_owned()))?;
+        Ok(Self {
+            source,
+            names,
+            issuer,
+            not_after,
+        })
+    }
+
+    /// Whether the certificate covers `name`, directly or by a one-label wildcard.
+    pub fn covers(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        self.names.iter().any(|covered| {
+            *covered == name
+                || covered.strip_prefix("*.").is_some_and(|parent| {
+                    name.split_once('.')
+                        .is_some_and(|(label, rest)| !label.is_empty() && rest == parent)
+                })
+        })
+    }
+
+    fn expired(&self) -> bool {
+        self.not_after <= Utc::now()
+    }
+}
+
+/// A DNS name or address of the subject alternative names, as text.
+fn san_text(name: &GeneralName<'_>) -> Option<String> {
+    if let GeneralName::DNSName(dns) = name {
+        Some(dns.to_ascii_lowercase())
+    } else if let GeneralName::IPAddress(bytes) = name {
+        ip_text(bytes)
+    } else {
+        None
+    }
+}
+
+fn ip_text(bytes: &[u8]) -> Option<String> {
+    let ip = match bytes.len() {
+        4 => IpAddr::from(<[u8; 4]>::try_from(bytes).ok()?),
+        16 => IpAddr::from(<[u8; 16]>::try_from(bytes).ok()?),
+        _ => return None,
+    };
+    Some(ip.to_string())
+}
+
+/// How far the certificate for one name has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CertStatus {
+    /// Asking the authority; the pinned certificate answers meanwhile.
+    Issuing,
+    /// Served: issued and not expired, or covered by the uploaded certificate.
+    Active,
+    /// The last attempt failed; the server keeps retrying with growing pauses.
+    Error,
+}
+
+/// The certificate state of one DNS name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameCert {
+    pub status: CertStatus,
+    pub certificate: Option<CertInfo>,
+    pub error: Option<String>,
+}
+
+/// What the ACME task of one name has seen.
+#[derive(Debug, Clone, Default)]
+struct Seen {
+    issued: Option<CertInfo>,
+    error: Option<String>,
+}
+
+impl Seen {
+    fn view(&self) -> NameCert {
+        let active = self.issued.as_ref().filter(|info| !info.expired());
+        let status = match (active, &self.error) {
+            (Some(_), _) => CertStatus::Active,
+            (None, Some(_)) => CertStatus::Error,
+            (None, None) => CertStatus::Issuing,
+        };
+        NameCert {
+            status,
+            certificate: self.issued.clone(),
+            error: self.error.clone(),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The ACME cache in `data_dir/acme`, noting each certificate it loads or stores.
+struct Watched {
+    dir: DirCache<PathBuf>,
+    seen: Arc<Mutex<Seen>>,
+}
+
+impl Watched {
+    fn note(&self, pem: &[u8]) {
+        match issued_info(pem) {
+            Ok(info) => lock(&self.seen).issued = Some(info),
+            Err(error) => warn!(error = %error.chain(), "cannot read an issued certificate"),
+        }
+    }
+}
+
+/// The leaf of an issued certificate as the ACME cache keeps it: the key and the chain in PEM.
+fn issued_info(pem: &[u8]) -> Result<CertInfo, SetupError> {
+    let leaf = CertificateDer::pem_slice_iter(pem)
+        .next()
+        .and_then(Result::ok)
+        .ok_or_else(|| SetupError::Invalid {
+            code: "invalid_certificate",
+            message: "the issued certificate holds no PEM certificate".to_owned(),
+        })?;
+    CertInfo::parse(Source::Acme, &leaf)
+}
+
+#[async_trait]
+impl CertCache for Watched {
+    type EC = io::Error;
+
+    async fn load_cert(
+        &self,
+        domains: &[String],
+        directory_url: &str,
+    ) -> Result<Option<Vec<u8>>, io::Error> {
+        let pem = self.dir.load_cert(domains, directory_url).await?;
+        if let Some(pem) = &pem {
+            self.note(pem);
+        }
+        Ok(pem)
+    }
+
+    async fn store_cert(
+        &self,
+        domains: &[String],
+        directory_url: &str,
+        cert: &[u8],
+    ) -> Result<(), io::Error> {
+        self.note(cert);
+        self.dir.store_cert(domains, directory_url, cert).await
+    }
+}
+
+#[async_trait]
+impl AccountCache for Watched {
+    type EA = io::Error;
+
+    async fn load_account(
+        &self,
+        contact: &[String],
+        directory_url: &str,
+    ) -> Result<Option<Vec<u8>>, io::Error> {
+        self.dir.load_account(contact, directory_url).await
+    }
+
+    async fn store_account(
+        &self,
+        contact: &[String],
+        directory_url: &str,
+        account: &[u8],
+    ) -> Result<(), io::Error> {
+        self.dir
+            .store_account(contact, directory_url, account)
+            .await
+    }
+}
+
+/// The ACME authority and where its account and certificates are kept.
+#[derive(Debug, Clone)]
+struct Authority {
+    directory: String,
+    contact: Option<String>,
+    /// Trusts only the configured root, for a private or test authority.
+    client: Option<Arc<ClientConfig>>,
+    cache: PathBuf,
+}
+
+impl Authority {
+    fn from_config(config: &Config) -> Result<Self, SetupError> {
+        let client = match &config.acme.ca_root {
+            None => None,
+            Some(root) => Some(Arc::new(root_client(root)?)),
+        };
+        Ok(Self {
+            directory: config.acme.directory_url().to_owned(),
+            contact: config.acme.contact.clone(),
+            client,
+            cache: config.data_dir.join("acme"),
+        })
+    }
+}
+
+fn root_client(root: &Path) -> Result<ClientConfig, SetupError> {
+    let mut roots = RootCertStore::empty();
+    for cert in CertificateDer::pem_file_iter(root).map_err(pem_error(root))? {
+        roots.add(cert.map_err(pem_error(root))?)?;
+    }
+    Ok(
+        ClientConfig::builder_with_provider(Arc::new(crypto_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
+}
+
+/// The certificate task of one name.
+#[derive(Debug)]
+struct Issuer {
+    resolver: Arc<dyn ResolvesServerCert>,
+    seen: Arc<Mutex<Seen>>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl Drop for Issuer {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+/// An uploaded certificate with its key.
+#[derive(Debug, Clone)]
+pub struct Custom {
+    key: Arc<CertifiedKey>,
+    pub info: CertInfo,
+}
+
+/// What the resolver serves besides the pinned certificate.
+#[derive(Debug, Default)]
+struct Names {
+    domain: Option<String>,
+    prefixes: Vec<String>,
+    custom: Option<Custom>,
+    issuers: BTreeMap<String, Issuer>,
+}
+
+impl Names {
+    /// The domain and `<prefix>.<domain>` for each prefix, sorted.
+    fn wanted(&self) -> Vec<String> {
+        let Some(domain) = &self.domain else {
+            return Vec::new();
+        };
+        let mut names = vec![domain.clone()];
+        names.extend(
+            self.prefixes
+                .iter()
+                .map(|prefix| format!("{prefix}.{domain}")),
+        );
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
+/// Picks the certificate per connection by the name the client asked for (SNI): the uploaded certificate when
+/// it covers the name, else the one issued for it, else the pinned one. Connections without a name get the pinned one.
 #[derive(Debug)]
 pub struct CertResolver {
     own: Arc<CertifiedKey>,
-    acme: RwLock<Option<Acme>>,
-}
-
-#[derive(Debug)]
-struct Acme {
-    domain: String,
-    resolver: Arc<dyn ResolvesServerCert>,
-    task: Option<JoinHandle<()>>,
+    own_info: CertInfo,
+    authority: Authority,
+    names: RwLock<Names>,
 }
 
 impl ResolvesServerCert for CertResolver {
     fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
-        let challenge = is_tls_alpn_challenge(&hello);
-        if let Ok(guard) = self.acme.read()
-            && let Some(acme) = guard.as_ref()
-            && (challenge || hello.server_name() == Some(acme.domain.as_str()))
-        {
-            let issued = acme.resolver.resolve(hello);
-            if issued.is_some() || challenge {
-                return issued;
-            }
+        let name = hello.server_name().map(str::to_ascii_lowercase);
+        let names = read(&self.names);
+        let issuer = name
+            .as_ref()
+            .and_then(|name| names.issuers.get(name))
+            .map(|issuer| Arc::clone(&issuer.resolver));
+        if is_tls_alpn_challenge(&hello) {
+            return issuer.and_then(|issuer| issuer.resolve(hello));
         }
-        Some(Arc::clone(&self.own))
+        if let (Some(name), Some(custom)) = (&name, &names.custom)
+            && custom.info.covers(name)
+        {
+            return Some(Arc::clone(&custom.key));
+        }
+        drop(names);
+        issuer
+            .and_then(|issuer| issuer.resolve(hello))
+            .or_else(|| Some(Arc::clone(&self.own)))
     }
 }
 
 impl CertResolver {
-    /// Starts getting and renewing a certificate for `domain` with TLS-ALPN-01, which needs port 443 open to the internet.
-    /// Account and certificates are cached in `cache`.
-    #[cfg_attr(test, mutants::skip)]
-    pub fn enable_acme(&self, domain: &str, cache: PathBuf) {
-        let mut state = AcmeConfig::new_with_provider([domain], Arc::new(crypto_provider()))
-            .cache(DirCache::new(cache))
-            .directory_lets_encrypt(true)
-            .state();
-        let resolver: Arc<dyn ResolvesServerCert> = state.resolver();
-        let domain_name = domain.to_owned();
-        let task = tokio::spawn(async move {
-            while let Some(event) = state.next().await {
-                let failure = event.as_ref().err().map(ToString::to_string);
-                info!(domain = %domain_name, event = ?event.ok(), error = failure, "certificate");
-            }
-        });
-        self.set_acme(domain, resolver, Some(task));
+    fn new(own: Arc<CertifiedKey>, own_info: CertInfo, authority: Authority) -> Self {
+        Self {
+            own,
+            own_info,
+            authority,
+            names: RwLock::new(Names::default()),
+        }
     }
 
-    fn set_acme(
-        &self,
-        domain: &str,
-        resolver: Arc<dyn ResolvesServerCert>,
-        task: Option<JoinHandle<()>>,
-    ) {
-        let acme = Acme {
-            domain: domain.to_owned(),
-            resolver,
-            task,
-        };
-        match self.acme.write() {
-            Ok(mut slot) => {
-                if let Some(old) = slot.replace(acme).and_then(|old| old.task) {
-                    old.abort();
-                }
-            }
-            Err(error) => warn!(%error, "cannot switch the certificate"),
+    /// The domain whose names get certificates from the ACME authority (which needs port 443 open to it), or none.
+    /// Starts and stops the ACME tasks to match; takes effect for the next connection.
+    pub fn set_domain(&self, domain: Option<String>) {
+        let mut names = write(&self.names);
+        names.domain = domain;
+        self.refresh(&mut names);
+    }
+
+    /// The service host prefixes: each gets a certificate for `<prefix>.<domain>` while there is a domain.
+    pub fn set_prefixes(&self, mut prefixes: Vec<String>) {
+        prefixes.sort();
+        prefixes.dedup();
+        let mut names = write(&self.names);
+        names.prefixes = prefixes;
+        self.refresh(&mut names);
+    }
+
+    /// The uploaded certificate, or none. Names it covers need no ACME certificate.
+    pub fn set_custom(&self, custom: Option<Custom>) {
+        let mut names = write(&self.names);
+        names.custom = custom;
+        self.refresh(&mut names);
+    }
+
+    pub fn domain(&self) -> Option<String> {
+        read(&self.names).domain.clone()
+    }
+
+    pub fn custom(&self) -> Option<CertInfo> {
+        read(&self.names)
+            .custom
+            .as_ref()
+            .map(|custom| custom.info.clone())
+    }
+
+    /// The pinned certificate, which answers connections by address.
+    pub fn own_info(&self) -> &CertInfo {
+        &self.own_info
+    }
+
+    /// The names with an ACME task, sorted.
+    pub fn acme_names(&self) -> Vec<String> {
+        read(&self.names).issuers.keys().cloned().collect()
+    }
+
+    /// The certificate state of `name`.
+    pub fn name_cert(&self, name: &str) -> NameCert {
+        let names = read(&self.names);
+        if let Some(custom) = names.custom.as_ref().filter(|c| c.info.covers(name)) {
+            let status = if custom.info.expired() {
+                CertStatus::Error
+            } else {
+                CertStatus::Active
+            };
+            return NameCert {
+                status,
+                certificate: Some(custom.info.clone()),
+                error: custom
+                    .info
+                    .expired()
+                    .then(|| "the uploaded certificate has expired".to_owned()),
+            };
         }
+        match names.issuers.get(&name.to_ascii_lowercase()) {
+            Some(issuer) => lock(&issuer.seen).view(),
+            None => NameCert {
+                status: CertStatus::Error,
+                certificate: None,
+                error: Some(format!("{name} has no certificate task")),
+            },
+        }
+    }
+
+    /// Starts an ACME task for each wanted name that the uploaded certificate does not cover; stops the rest.
+    fn refresh(&self, names: &mut Names) {
+        let wanted: Vec<String> = names
+            .wanted()
+            .into_iter()
+            .filter(|name| !names.custom.as_ref().is_some_and(|c| c.info.covers(name)))
+            .collect();
+        names.issuers.retain(|name, _| wanted.contains(name));
+        for name in wanted {
+            if let Entry::Vacant(slot) = names.issuers.entry(name) {
+                let issuer = start_issuer(&self.authority, slot.key());
+                slot.insert(issuer);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn set_issuer(
+        &self,
+        name: &str,
+        resolver: Arc<dyn ResolvesServerCert>,
+        issued: Option<CertInfo>,
+    ) {
+        let seen = Arc::new(Mutex::new(Seen {
+            issued,
+            error: None,
+        }));
+        write(&self.names).issuers.insert(
+            name.to_owned(),
+            Issuer {
+                resolver,
+                seen,
+                task: None,
+            },
+        );
     }
 }
 
-/// The names the self-signed certificate covers: every address, loopback, `localhost` and the domain.
-pub fn names(hosts: &[IpAddr], domain: Option<&str>) -> Vec<String> {
+/// Starts getting and renewing the certificate for `name` with TLS-ALPN-01.
+#[cfg_attr(test, mutants::skip)]
+fn start_issuer(authority: &Authority, name: &str) -> Issuer {
+    private_dir(&authority.cache);
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let cache = Watched {
+        dir: DirCache::new(authority.cache.clone()),
+        seen: Arc::clone(&seen),
+    };
+    let state = acme_config(authority, name).cache(cache).state();
+    let resolver: Arc<dyn ResolvesServerCert> = state.resolver();
+    info!(%name, directory = %authority.directory, "asking for a certificate");
+    Issuer {
+        resolver,
+        task: Some(tokio::spawn(follow(
+            state,
+            Arc::clone(&seen),
+            name.to_owned(),
+        ))),
+        seen,
+    }
+}
+
+#[cfg_attr(test, mutants::skip)]
+fn acme_config(authority: &Authority, name: &str) -> AcmeConfig<Infallible> {
+    let mut config = AcmeConfig::new_with_provider([name], Arc::new(crypto_provider()))
+        .directory(&authority.directory);
+    if let Some(client) = &authority.client {
+        config = config.client_tls_config(Arc::clone(client));
+    }
+    if let Some(contact) = &authority.contact {
+        config = config.contact_push(format!("mailto:{contact}"));
+    }
+    config
+}
+
+/// Drives the ACME state of `name`, noting the last error until an event succeeds.
+#[cfg_attr(test, mutants::skip)]
+async fn follow(mut state: AcmeState<io::Error>, seen: Arc<Mutex<Seen>>, name: String) {
+    while let Some(event) = state.next().await {
+        record(&seen, &name, &event);
+    }
+}
+
+fn record(seen: &Mutex<Seen>, name: &str, event: &Result<impl Debug, impl Display>) {
+    let error = event.as_ref().err().map(ToString::to_string);
+    info!(%name, event = ?event.as_ref().ok(), error, "certificate");
+    lock(seen).error = error;
+}
+
+/// Creates `dir`, mode 0700, warning when it cannot.
+#[cfg_attr(test, mutants::skip)]
+fn private_dir(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let made = fs::create_dir_all(dir)
+        .and_then(|()| fs::set_permissions(dir, fs::Permissions::from_mode(0o700)));
+    if let Err(error) = made {
+        warn!(%error, path = %dir.display(), "cannot create the certificate cache");
+    }
+}
+
+/// The names the self-signed certificate covers: every address, loopback and `localhost`.
+/// Not the domain: connections by name get the domain's own certificate, and the pinned one never changes with it.
+pub fn names(hosts: &[IpAddr]) -> Vec<String> {
     let mut names: Vec<String> = hosts.iter().map(IpAddr::to_string).collect();
     names.extend(["127.0.0.1", "localhost"].map(str::to_owned));
-    names.extend(domain.map(str::to_owned));
     names.sort();
     names.dedup();
     names
 }
 
-/// Uses `tls_cert`/`tls_key` when both are configured. Otherwise uses the pair in `data_dir/tls`,
-/// generating a self-signed one when there is none or when `names` changed since it was made.
+/// Uses `tls_cert`/`tls_key` when both are configured. Otherwise uses the pair in `data_dir/tls`, generating a
+/// self-signed one when there is none or when it lacks one of `names` (so a removed name keeps the pin).
+/// Also loads the uploaded certificate, and the ACME authority from `[acme]`.
 pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, SetupError> {
-    if let (Some(cert), Some(key)) = (&config.tls_cert, &config.tls_key) {
-        return load(cert, key);
+    let authority = Authority::from_config(config)?;
+    let tls = if let (Some(cert), Some(key)) = (&config.tls_cert, &config.tls_key) {
+        load(cert, key, Source::Custom, authority)?
+    } else {
+        let (cert, key) = self_signed(&config.data_dir.join("tls"), names)?;
+        load(&cert, &key, Source::SelfSigned, authority)?
+    };
+    match load_custom(&config.data_dir) {
+        Ok(custom) => tls.resolver.set_custom(custom),
+        Err(error) => warn!(error = %error.chain(), "cannot load the uploaded certificate"),
     }
-    let dir = config.data_dir.join("tls");
+    Ok(tls)
+}
+
+/// The self-signed pair in `dir`, made again when missing or when it lacks one of `names`.
+fn self_signed(dir: &Path, names: &[String]) -> Result<(PathBuf, PathBuf), SetupError> {
     let cert = dir.join("cert.pem");
     let key = dir.join("key.pem");
     let names_file = dir.join("names");
-    let wanted = names.join("\n");
     let current = read_text(&names_file).unwrap_or_default();
-    if !cert.exists() || current != wanted {
-        info!(names = %wanted.replace('\n', ","), "creating a self-signed certificate");
+    let covered = names
+        .iter()
+        .all(|name| current.lines().any(|line| line == name));
+    if !cert.exists() || !covered {
+        let wanted = names.join("\n");
+        info!(names = %names.join(","), "creating a self-signed certificate");
         let Generated {
             cert: certificate,
             signing_key,
@@ -152,7 +643,7 @@ pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, Se
         write_private(&cert, certificate.pem().as_bytes())?;
         write_private(&names_file, wanted.as_bytes())?;
     }
-    load(&cert, &key)
+    Ok((cert, key))
 }
 
 fn pem_error(path: &Path) -> impl FnOnce(PemError) -> SetupError + use<> {
@@ -181,19 +672,108 @@ pub fn fingerprint(config: &Config) -> Result<String, SetupError> {
     read_chain(&cert).map(|(_, fingerprint)| fingerprint)
 }
 
-fn load(cert: &Path, key: &Path) -> Result<ServerTls, SetupError> {
+fn load(
+    cert: &Path,
+    key: &Path,
+    source: Source,
+    authority: Authority,
+) -> Result<ServerTls, SetupError> {
     let (chain, fingerprint) = read_chain(cert)?;
+    let leaf = chain.first().ok_or_else(|| SetupError::NoCertificate {
+        path: cert.to_owned(),
+    })?;
+    let own_info = CertInfo::parse(source, leaf)?;
     let key = PrivateKeyDer::from_pem_file(key).map_err(pem_error(key))?;
     let signing = crypto_provider().key_provider.load_private_key(key)?;
     let own = Arc::new(CertifiedKey::new(chain, signing));
     own.keys_match()?;
     Ok(ServerTls {
         fingerprint,
-        resolver: Arc::new(CertResolver {
-            own,
-            acme: RwLock::new(None),
-        }),
+        resolver: Arc::new(CertResolver::new(own, own_info, authority)),
     })
+}
+
+/// An uploaded chain and key that parse and belong together.
+fn build_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
+    let invalid = |message: String| SetupError::Invalid {
+        code: "invalid_certificate",
+        message,
+    };
+    let chain = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| invalid(format!("cert_pem is not PEM: {error}")))?;
+    let leaf = chain
+        .first()
+        .ok_or_else(|| invalid("cert_pem holds no CERTIFICATE block".to_owned()))?;
+    let info = CertInfo::parse(Source::Custom, leaf)?;
+    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+        .map_err(|error| invalid(format!("key_pem holds no private key: {error}")))?;
+    let signing = crypto_provider()
+        .key_provider
+        .load_private_key(key)
+        .map_err(|error| invalid(format!("the private key cannot sign: {error}")))?;
+    let key = Arc::new(CertifiedKey::new(chain, signing));
+    key.keys_match().map_err(|_mismatch| {
+        invalid("the private key does not belong to the certificate".to_owned())
+    })?;
+    Ok(Custom { key, info })
+}
+
+/// Checks an uploaded certificate chain and key: PEM, matching, not expired, naming at least one DNS name.
+pub fn parse_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
+    let custom = build_custom(cert_pem, key_pem)?;
+    if custom.info.expired() {
+        return Err(SetupError::Invalid {
+            code: "certificate_expired",
+            message: format!(
+                "the certificate expired on {}",
+                custom.info.not_after.to_rfc3339()
+            ),
+        });
+    }
+    if custom
+        .info
+        .names
+        .iter()
+        .all(|name| name.parse::<IpAddr>().is_ok())
+    {
+        return Err(SetupError::Invalid {
+            code: "invalid_certificate",
+            message: "the certificate names no DNS name; connections by address keep the pinned certificate"
+                .to_owned(),
+        });
+    }
+    Ok(custom)
+}
+
+/// Saves an uploaded certificate in `data_dir/tls`, mode 0600, so it survives restarts.
+pub fn save_custom(data_dir: &Path, cert_pem: &str, key_pem: &str) -> Result<(), SetupError> {
+    let dir = data_dir.join("tls");
+    write_private(&dir.join(CUSTOM_KEY), key_pem.as_bytes())?;
+    write_private(&dir.join(CUSTOM_CERT), cert_pem.as_bytes())
+}
+
+/// Deletes the uploaded certificate; a missing one is fine.
+pub fn remove_custom(data_dir: &Path) -> Result<(), SetupError> {
+    for file in [CUSTOM_CERT, CUSTOM_KEY] {
+        let path = data_dir.join("tls").join(file);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => return Err(SetupError::File { path, source }),
+        }
+    }
+    Ok(())
+}
+
+/// The saved uploaded certificate, if any. An expired one still loads, so its state shows.
+fn load_custom(data_dir: &Path) -> Result<Option<Custom>, SetupError> {
+    let cert = data_dir.join("tls").join(CUSTOM_CERT);
+    if !cert.exists() {
+        return Ok(None);
+    }
+    let key = data_dir.join("tls").join(CUSTOM_KEY);
+    build_custom(&read_text(&cert)?, &read_text(&key)?).map(Some)
 }
 
 #[cfg(test)]
@@ -204,9 +784,12 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::Arc;
+    use std::time::Duration;
 
     use omz_core::Config;
+    use omz_core::acme::Acme;
     use omz_core::crypto::crypto_provider;
+    use rcgen::{CertificateParams, KeyPair, date_time_ymd};
     use rustls::pki_types::pem::PemObject;
     use rustls::pki_types::{CertificateDer, ServerName};
     use rustls::server::{ClientHello, ResolvesServerCert};
@@ -215,8 +798,12 @@ mod tests {
     use rustls_acme::AcmeConfig;
     use rustls_acme::caches::NoCache;
     use sha2::{Digest, Sha256};
+    use tokio::time::sleep;
 
-    use super::{fingerprint, load_or_create, names};
+    use super::{
+        CertInfo, CertStatus, Seen, Source, fingerprint, load_custom, load_or_create, names,
+        parse_custom, remove_custom, root_client, save_custom,
+    };
     use crate::SetupError;
     use crate::client::pinned_tls_config;
 
@@ -237,6 +824,23 @@ mod tests {
 
     fn leaf(dir: &Path) -> CertificateDer<'static> {
         CertificateDer::from_pem_file(dir.join("tls/cert.pem")).unwrap()
+    }
+
+    /// A certificate and key in PEM for `names`, valid until `year`.
+    fn pem_pair(names: &[&str], year: i32) -> (String, String) {
+        let mut params =
+            CertificateParams::new(names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>())
+                .unwrap();
+        params.not_before = date_time_ymd(2020, 1, 1);
+        params.not_after = date_time_ymd(year, 1, 1);
+        let key = KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+        (cert.pem(), key.serialize_pem())
+    }
+
+    fn sha(pem: &str) -> String {
+        let der = CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
+        hex::encode(Sha256::digest(der))
     }
 
     /// Runs a TLS handshake in memory; true only when the server shows the certificate with `fingerprint`.
@@ -274,21 +878,18 @@ mod tests {
     }
 
     #[test]
-    fn names_cover_addresses_loopback_and_domain_once() {
+    fn names_cover_addresses_and_loopback_but_not_the_domain() {
         assert_eq!(
-            names(
-                &[ip("203.0.113.7"), ip("127.0.0.1")],
-                Some("work.example.com")
-            ),
-            ["127.0.0.1", "203.0.113.7", "localhost", "work.example.com"]
+            names(&[ip("203.0.113.7"), ip("127.0.0.1")]),
+            ["127.0.0.1", "203.0.113.7", "localhost"]
         );
-        assert_eq!(names(&[], None), ["127.0.0.1", "localhost"]);
+        assert_eq!(names(&[]), ["127.0.0.1", "localhost"]);
     }
 
     #[test]
-    fn the_pair_is_reused_until_the_names_change() {
+    fn the_pair_is_kept_while_it_covers_every_name() {
         let dir = tempfile::tempdir().unwrap();
-        let first_names = names(&[ip("203.0.113.7"), ip("10.0.0.5")], None);
+        let first_names = names(&[ip("203.0.113.7"), ip("10.0.0.5")]);
         let first = load_or_create(&config(dir.path()), &first_names).unwrap();
         let again = load_or_create(&config(dir.path()), &first_names).unwrap();
         assert_eq!(first.fingerprint, again.fingerprint);
@@ -305,8 +906,19 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600);
+        let info = first.resolver().own_info();
+        assert_eq!(info.source, Source::SelfSigned);
+        assert_eq!(info.issuer, "rcgen self signed cert");
+        assert_eq!(
+            info.names,
+            ["10.0.0.5", "127.0.0.1", "203.0.113.7", "localhost"]
+        );
 
-        let moved = names(&[ip("198.51.100.9"), ip("10.0.0.5")], None);
+        let fewer = names(&[ip("10.0.0.5")]);
+        let kept = load_or_create(&config(dir.path()), &fewer).unwrap();
+        assert_eq!(kept.fingerprint, first.fingerprint);
+
+        let moved = names(&[ip("198.51.100.9"), ip("10.0.0.5")]);
         let changed = load_or_create(&config(dir.path()), &moved).unwrap();
         assert_ne!(changed.fingerprint, first.fingerprint);
         assert!(contains(&leaf(dir.path()), &[198, 51, 100, 9]));
@@ -316,18 +928,17 @@ mod tests {
     #[test]
     fn configured_paths_win_over_the_generated_pair() {
         let generated = tempfile::tempdir().unwrap();
-        let own = load_or_create(&config(generated.path()), &names(&[], None)).unwrap();
+        let own = load_or_create(&config(generated.path()), &names(&[])).unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         let config = Config {
             tls_cert: Some(generated.path().join("tls/cert.pem")),
             tls_key: Some(generated.path().join("tls/key.pem")),
             ..config(elsewhere.path())
         };
-        let other_names = names(&[ip("203.0.113.7")], None);
-        assert_eq!(
-            load_or_create(&config, &other_names).unwrap().fingerprint,
-            own.fingerprint
-        );
+        let other_names = names(&[ip("203.0.113.7")]);
+        let loaded = load_or_create(&config, &other_names).unwrap();
+        assert_eq!(loaded.fingerprint, own.fingerprint);
+        assert_eq!(loaded.resolver().own_info().source, Source::Custom);
         assert!(!elsewhere.path().join("tls").exists());
     }
 
@@ -356,8 +967,8 @@ mod tests {
         ));
         let one = tempfile::tempdir().unwrap();
         let two = tempfile::tempdir().unwrap();
-        load_or_create(&config(one.path()), &names(&[], None)).unwrap();
-        load_or_create(&config(two.path()), &names(&[], None)).unwrap();
+        load_or_create(&config(one.path()), &names(&[])).unwrap();
+        load_or_create(&config(two.path()), &names(&[])).unwrap();
         let mixed = Config {
             tls_cert: Some(one.path().join("tls/cert.pem")),
             tls_key: Some(two.path().join("tls/key.pem")),
@@ -367,12 +978,33 @@ mod tests {
             load_or_create(&mixed, &[]),
             Err(SetupError::Tls(_))
         ));
+        let bad_root = Config {
+            acme: Acme {
+                ca_root: Some(dir.path().join("no-root.pem")),
+                ..Acme::default()
+            },
+            ..config(one.path())
+        };
+        assert!(matches!(
+            load_or_create(&bad_root, &[]),
+            Err(SetupError::Pem { .. })
+        ));
     }
 
     #[test]
-    fn serves_the_own_certificate_until_one_is_issued_for_the_domain() {
+    fn a_test_authority_root_is_read_from_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        let tls = load_or_create(&config(dir.path()), &names(&[], None)).unwrap();
+        let (cert, _key) = pem_pair(&["ca.example.test"], 2090);
+        let root = dir.path().join("root.pem");
+        assert!(root_client(&root).is_err());
+        fs::write(&root, &cert).unwrap();
+        assert!(root_client(&root).is_ok());
+    }
+
+    #[test]
+    fn serves_the_own_certificate_until_one_is_issued_for_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
         let server = tls.server_config().unwrap();
         assert_eq!(
             server.alpn_protocols,
@@ -391,7 +1023,7 @@ mod tests {
             "localhost",
             &[]
         ));
-        assert!(handshake(
+        assert!(!handshake(
             Arc::clone(&server),
             fp,
             "work.example.com",
@@ -403,7 +1035,7 @@ mod tests {
                 .cache(NoCache::<io::Error, io::Error>::default())
                 .state();
         tls.resolver()
-            .set_acme("work.example.com", state.resolver(), None);
+            .set_issuer("work.example.com", state.resolver(), None);
         assert!(handshake(
             Arc::clone(&server),
             fp,
@@ -417,9 +1049,13 @@ mod tests {
             "work.example.com",
             &[b"acme-tls/1"]
         ));
+        assert_eq!(
+            tls.resolver().name_cert("work.example.com").status,
+            CertStatus::Issuing
+        );
     }
 
-    /// Stands in for Let's Encrypt once it has issued a certificate.
+    /// Stands in for the ACME authority once it has issued a certificate.
     #[derive(Debug)]
     struct Issued(Arc<CertifiedKey>);
 
@@ -430,14 +1066,18 @@ mod tests {
     }
 
     #[test]
-    fn the_issued_certificate_answers_for_the_domain_only() {
+    fn the_issued_certificate_answers_for_its_name_only() {
         let dir = tempfile::tempdir().unwrap();
-        let tls = load_or_create(&config(dir.path()), &names(&[], None)).unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
         let other = tempfile::tempdir().unwrap();
-        let issued =
-            load_or_create(&config(other.path()), &names(&[], Some("work.example.com"))).unwrap();
+        let issued = load_or_create(&config(other.path()), &names(&[])).unwrap();
         let fake = Arc::new(Issued(Arc::clone(&issued.resolver.own)));
-        tls.resolver().set_acme("work.example.com", fake, None);
+        let info = CertInfo {
+            source: Source::Acme,
+            ..issued.resolver.own_info().clone()
+        };
+        tls.resolver()
+            .set_issuer("work.example.com", fake, Some(info.clone()));
         let server = tls.server_config().unwrap();
         assert!(handshake(
             Arc::clone(&server),
@@ -463,5 +1103,180 @@ mod tests {
             "other.example.com",
             &[]
         ));
+        let state = tls.resolver().name_cert("WORK.example.com");
+        assert_eq!(state.status, CertStatus::Active);
+        assert_eq!(state.certificate, Some(info));
+        assert_eq!(
+            tls.resolver().name_cert("other.example.com").status,
+            CertStatus::Error
+        );
+    }
+
+    #[test]
+    fn an_uploaded_certificate_answers_by_name_and_the_pin_by_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[ip("203.0.113.7")])).unwrap();
+        let (cert, key) = pem_pair(&["work.example.com", "*.work.example.com"], 2090);
+        let custom = parse_custom(&cert, &key).unwrap();
+        assert_eq!(custom.info.source, Source::Custom);
+        assert_eq!(
+            custom.info.names,
+            ["work.example.com", "*.work.example.com"]
+        );
+        assert_eq!(
+            custom.info.not_after.to_rfc3339(),
+            "2090-01-01T00:00:00+00:00"
+        );
+        tls.resolver().set_custom(Some(custom.clone()));
+        let server = tls.server_config().unwrap();
+        let uploaded = sha(&cert);
+        for name in ["work.example.com", "chat.work.example.com"] {
+            assert!(
+                handshake(Arc::clone(&server), &uploaded, name, &[]),
+                "{name}"
+            );
+        }
+        for name in ["a.b.work.example.com", "other.example.com", "203.0.113.7"] {
+            assert!(
+                handshake(Arc::clone(&server), &tls.fingerprint, name, &[]),
+                "{name}"
+            );
+        }
+        let state = tls.resolver().name_cert("chat.work.example.com");
+        assert_eq!(state.status, CertStatus::Active);
+        assert_eq!(state.certificate, Some(custom.info));
+        assert_eq!(
+            tls.resolver().custom().map(|c| c.source),
+            Some(Source::Custom)
+        );
+        tls.resolver().set_custom(None);
+        assert!(handshake(server, &tls.fingerprint, "work.example.com", &[]));
+        assert_eq!(tls.resolver().custom(), None);
+    }
+
+    #[test]
+    fn uploads_are_checked() {
+        let (cert, key) = pem_pair(&["work.example.com"], 2090);
+        let (_other_cert, other_key) = pem_pair(&["work.example.com"], 2090);
+        let (old_cert, old_key) = pem_pair(&["work.example.com"], 2021);
+        let (ip_cert, ip_key) = pem_pair(&["203.0.113.7"], 2090);
+        let code = |cert: &str, key: &str| match parse_custom(cert, key) {
+            Err(SetupError::Invalid { code, .. }) => code,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(code("junk", &key), "invalid_certificate");
+        assert_eq!(code(&cert, "junk"), "invalid_certificate");
+        assert_eq!(code(&cert, &other_key), "invalid_certificate");
+        assert_eq!(code(&old_cert, &old_key), "certificate_expired");
+        assert_eq!(code(&ip_cert, &ip_key), "invalid_certificate");
+        assert!(parse_custom(&cert, &key).is_ok());
+    }
+
+    #[test]
+    fn uploads_are_saved_loaded_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(load_custom(dir.path()).unwrap().is_none());
+        let (cert, key) = pem_pair(&["work.example.com"], 2090);
+        save_custom(dir.path(), &cert, &key).unwrap();
+        let mode = fs::metadata(dir.path().join("tls/custom-key.pem"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        assert_eq!(
+            tls.resolver().custom().map(|c| c.names),
+            Some(vec!["work.example.com".to_owned()])
+        );
+        let (old_cert, old_key) = pem_pair(&["old.example.com"], 2021);
+        save_custom(dir.path(), &old_cert, &old_key).unwrap();
+        let expired = load_custom(dir.path()).unwrap().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        tls.resolver().set_custom(Some(expired));
+        let state = tls.resolver().name_cert("old.example.com");
+        assert_eq!(state.status, CertStatus::Error);
+        assert!(state.error.is_some());
+        remove_custom(dir.path()).unwrap();
+        remove_custom(dir.path()).unwrap();
+        assert!(load_custom(dir.path()).unwrap().is_none());
+        fs::write(dir.path().join("tls/custom-cert.pem"), "junk").unwrap();
+        assert!(load_custom(dir.path()).is_err());
+        assert!(load_or_create(&config(dir.path()), &names(&[])).is_ok());
+    }
+
+    #[test]
+    fn wildcards_cover_one_label() {
+        let info = CertInfo {
+            source: Source::Custom,
+            names: vec!["*.example.com".to_owned(), "exact.test".to_owned()],
+            issuer: "x".to_owned(),
+            not_after: chrono::Utc::now(),
+        };
+        assert!(info.covers("a.example.com"));
+        assert!(info.covers("EXACT.test"));
+        assert!(!info.covers("example.com"));
+        assert!(!info.covers(".example.com"));
+        assert!(!info.covers("a.b.example.com"));
+        assert!(!info.covers("a.exact.test"));
+    }
+
+    #[test]
+    fn a_name_is_issuing_until_issued_and_failing_after_an_error_without_one() {
+        let mut seen = Seen::default();
+        assert_eq!(seen.view().status, CertStatus::Issuing);
+        seen.error = Some("refused".to_owned());
+        assert_eq!(seen.view().status, CertStatus::Error);
+        let mut info = CertInfo {
+            source: Source::Acme,
+            names: vec!["work.example.com".to_owned()],
+            issuer: "x".to_owned(),
+            not_after: chrono::Utc::now() + chrono::Duration::days(30),
+        };
+        seen.issued = Some(info.clone());
+        assert_eq!(seen.view().status, CertStatus::Active);
+        assert_eq!(seen.view().error.as_deref(), Some("refused"));
+        info.not_after = chrono::Utc::now() - chrono::Duration::days(1);
+        seen.issued = Some(info);
+        assert_eq!(seen.view().status, CertStatus::Error);
+    }
+
+    #[tokio::test]
+    async fn the_domain_and_prefixes_get_one_task_per_name_not_covered_by_the_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            acme: Acme {
+                directory: Some("https://127.0.0.1:1/directory".to_owned()),
+                ..Acme::default()
+            },
+            ..config(dir.path())
+        };
+        let tls = load_or_create(&config, &names(&[])).unwrap();
+        let resolver = tls.resolver();
+        resolver.set_prefixes(vec!["chat".to_owned(), "erp".to_owned(), "chat".to_owned()]);
+        assert_eq!(resolver.acme_names(), Vec::<String>::new());
+        resolver.set_domain(Some("work.example.com".to_owned()));
+        assert_eq!(resolver.domain().as_deref(), Some("work.example.com"));
+        assert_eq!(
+            resolver.acme_names(),
+            [
+                "chat.work.example.com",
+                "erp.work.example.com",
+                "work.example.com"
+            ]
+        );
+        let (cert, key) = pem_pair(&["*.work.example.com"], 2090);
+        resolver.set_custom(Some(parse_custom(&cert, &key).unwrap()));
+        assert_eq!(resolver.acme_names(), ["work.example.com"]);
+        let mut status = resolver.name_cert("work.example.com").status;
+        for _ in 0..100 {
+            if status == CertStatus::Error {
+                break;
+            }
+            sleep(Duration::from_millis(50)).await;
+            status = resolver.name_cert("work.example.com").status;
+        }
+        assert_eq!(status, CertStatus::Error);
+        resolver.set_domain(None);
+        assert_eq!(resolver.acme_names(), Vec::<String>::new());
     }
 }

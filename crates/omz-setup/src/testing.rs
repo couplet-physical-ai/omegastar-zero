@@ -52,7 +52,7 @@ pub(crate) fn config(dir: &TempDir) -> Config {
 
 pub(crate) fn fixture_with(saved: Saved, config: Config, dir: TempDir) -> Fixture {
     let address: IpAddr = "203.0.113.7".parse().unwrap();
-    let tls = tls::load_or_create(&config, &tls::names(&[address], None)).unwrap();
+    let tls = tls::load_or_create(&config, &tls::names(&[address])).unwrap();
     let app = AppState::new(config, Vec::new(), setup_authenticator).unwrap();
     let setup = Setup::new(Parts {
         app,

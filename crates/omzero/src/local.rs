@@ -76,7 +76,7 @@ mod tests {
             ..Config::default()
         };
         assert!(client_for(&config).is_err());
-        let tls = load_or_create(&config, &names(&[], None)).unwrap();
+        let tls = load_or_create(&config, &names(&[])).unwrap();
         local_admin::rotate(dir.path()).unwrap();
         let client = client_for(&config).unwrap();
         assert_eq!(client.base, "https://127.0.0.1:7555");
