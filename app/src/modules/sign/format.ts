@@ -22,6 +22,12 @@ export const RECIPIENT_STATUS: Record<RecipientStatus, { label: string; tone: To
   declined: { label: "Declined", tone: "error" },
 };
 
+/** A recipient's status in words: `waiting` means a copy at completion for cc, a later turn for everyone else. */
+export function recipientStatus(status: RecipientStatus, role: Role): { label: string; tone: Tone } {
+  if (status === "waiting") return { label: role === "cc" ? "Gets a copy when complete" : "Waiting for earlier signers", tone: "neutral" };
+  return RECIPIENT_STATUS[status];
+}
+
 export const ROLES: readonly Role[] = ["signer", "approver", "viewer", "cc"];
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -100,6 +106,23 @@ export function formatWhen(value: string | null | undefined, now = new Date()): 
   const days = Math.round(hours / 24);
   if (days < 7) return `${days} d ago`;
   return formatDate(value);
+}
+
+/** "in 6 days", "in 3 hours", "2 days ago": the distance from `now`, in the person's language. */
+export function formatRelative(value: string, now = Date.now()): string {
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return value;
+  const seconds = (at - now) / 1000;
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  const format = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size || unit === "minute") return format.format(Math.round(seconds / size), unit);
+  }
+  return format.format(0, "minute");
 }
 
 export function formatBytes(size: number): string {

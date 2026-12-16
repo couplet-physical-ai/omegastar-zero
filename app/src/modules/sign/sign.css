@@ -529,6 +529,24 @@
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
+.sign-links__row--dead,
+.sign-links__row--dead .sign-links__url {
+  color: var(--muted);
+}
+.sign-links__row--dead .sign-links__url {
+  background: transparent;
+  text-decoration: line-through;
+}
+.sign-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
 .sign-links__actions {
   display: flex;
   flex-wrap: wrap;

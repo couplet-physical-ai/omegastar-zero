@@ -1,9 +1,10 @@
-import { type ReactNode, createContext, useContext, useState } from "react";
+import { type ReactNode, createContext, useContext, useId, useState } from "react";
 
-import { Button, Dialog, StatusDot, Textarea, initials } from "../../ui";
+import { Button, Dialog, Input, StatusDot, Textarea, initials } from "../../ui";
 import { Icon } from "../../ui/Icon";
-import { DOCUMENT_STATUS, RECIPIENT_STATUS, colorClass } from "./format";
-import type { DocumentStatus, Info, RecipientStatus } from "./types";
+import { errorText } from "./api";
+import { DOCUMENT_STATUS, colorClass, recipientStatus } from "./format";
+import type { DocumentStatus, Info, RecipientStatus, Role } from "./types";
 
 export interface SignContextValue {
   info: Info;
@@ -28,8 +29,8 @@ export function DocStatus({ status }: { status: DocumentStatus }) {
   return <StatusDot tone={meta.tone} label={meta.label} />;
 }
 
-export function PersonStatus({ status }: { status: RecipientStatus }) {
-  const meta = RECIPIENT_STATUS[status];
+export function PersonStatus({ status, role }: { status: RecipientStatus; role: Role }) {
+  const meta = recipientStatus(status, role);
   return <StatusDot tone={meta.tone} label={meta.label} />;
 }
 
@@ -149,6 +150,75 @@ export function CopyLink({ text, label, children = "Copy link" }: { text: string
       <Icon name={copied ? "check" : "copy"} size={14} />
       {copied ? "Copied" : children}
     </button>
+  );
+}
+
+/** Every signing link as one line per person, "Name — url", for pasting into a chat or a text. */
+export const allLinksText = (people: ReadonlyArray<{ name: string; signing_url: string | null }>): string =>
+  people
+    .filter((person) => person.signing_url)
+    .map((person) => `${person.name} — ${person.signing_url}`)
+    .join("\n");
+
+/** A small dialog that renames a document or a template. */
+export function RenameDialog({ title, what, onSave, onClose }: { title: string; what: string; onSave: (title: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const save = async () => {
+    const next = value.trim();
+    if (!next) {
+      setError("A title is needed.");
+      return;
+    }
+    if (next === title) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(next);
+    } catch (failure) {
+      setError(errorText(failure));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Rename ${what}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={busy} onClick={() => void save()}>
+            Rename
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="sign-stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="ui-field">
+          <label className="ui-field__label" htmlFor={id}>
+            Title
+          </label>
+          <Input id={id} value={value} onChange={(event) => setValue(event.target.value)} aria-invalid={error ? true : undefined} />
+        </div>
+        {error ? (
+          <p className="sign-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
   );
 }
 

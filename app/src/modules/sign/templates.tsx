@@ -5,7 +5,7 @@ import { useLoad } from "../../shell/useLoad";
 import { Button, Checkbox, Dialog, EmptyState, Icon, Input, SearchField, Select, Skeleton, Switch, useToast } from "../../ui";
 import { errorText, signApi } from "./api";
 import { FIELD_LABEL, ROLE_LABEL, formatDateTime, formatWhen, plural } from "./format";
-import { Confirm, CopyLink, RecipientMark, Section, useSign } from "./parts";
+import { Confirm, CopyLink, RecipientMark, RenameDialog, Section, useSign } from "./parts";
 import { paths } from "./routes";
 import type { Distribution, FieldType, Template, TemplateSummary } from "./types";
 
@@ -321,6 +321,7 @@ export function TemplateDetail({ id }: { id: string }) {
   const loaded = useLoad(() => signApi.template(id), `${id}/${version}`);
   const [using, setUsing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const template = loaded.data;
   if (loaded.error && !template) {
     return loaded.error.status === 404 ? (
@@ -364,6 +365,7 @@ export function TemplateDetail({ id }: { id: string }) {
             <Button icon="settings" onClick={() => navigate(paths.templateEdit(template.id))}>
               Edit fields
             </Button>
+            <Button onClick={() => setRenaming(true)}>Rename</Button>
             <Button variant="ghost" icon="trash" onClick={() => setDeleting(true)}>
               Delete
             </Button>
@@ -402,6 +404,19 @@ export function TemplateDetail({ id }: { id: string }) {
         </Section>
       </div>
       {using ? <UseDialog template={template} onClose={() => setUsing(false)} /> : null}
+      {renaming ? (
+        <RenameDialog
+          title={template.title}
+          what="template"
+          onClose={() => setRenaming(false)}
+          onSave={async (title) => {
+            await signApi.updateTemplate(template.id, { title });
+            setRenaming(false);
+            toast({ message: `Renamed to ${title}`, tone: "ok" });
+            changed();
+          }}
+        />
+      ) : null}
       {deleting ? (
         <Confirm
           title={`Delete “${template.title}”?`}

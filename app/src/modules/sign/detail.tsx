@@ -4,14 +4,14 @@ import { Link, useRouter } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
 import { Button, EmptyState, Icon, Menu, type MenuEntry, Select, Skeleton, useToast } from "../../ui";
 import { errorText, signApi } from "./api";
-import { ROLE_LABEL, formatBytes, formatDateTime, formatWhen, plural } from "./format";
-import { Confirm, CopyLink, DocStatus, KeyValues, PersonStatus, RecipientMark, Section, fileName, saveFile, useSign } from "./parts";
+import { ROLE_LABEL, formatBytes, formatDateTime, formatRelative, formatWhen, plural } from "./format";
+import { Confirm, CopyLink, DocStatus, KeyValues, PersonStatus, RecipientMark, RenameDialog, Section, allLinksText, fileName, saveFile, useSign } from "./parts";
 import { paths } from "./routes";
 import { SendDialog } from "./send";
 import type { FileKind, Share, SignDocument } from "./types";
 import { PdfPages, usePdf } from "./viewer";
 
-type Pending = "send" | "void" | "delete" | null;
+type Pending = "send" | "void" | "delete" | "rename" | null;
 
 function Recipients({ doc }: { doc: SignDocument }) {
   const sequential = doc.signing_order === "sequential";
@@ -30,7 +30,7 @@ function Recipients({ doc }: { doc: SignDocument }) {
             <div className="sign-recipient__meta">
               <span className="sign-wrap">{person.email}</span>
               <span>{ROLE_LABEL[person.role]}</span>
-              <PersonStatus status={person.status} />
+              <PersonStatus status={person.status} role={person.role} />
               {person.signed_at ? <span>{formatDateTime(person.signed_at)}</span> : null}
             </div>
             {person.rejection_reason ? <p className="sign-recipient__reason">Declined: “{person.rejection_reason}”</p> : null}
@@ -67,6 +67,35 @@ function Timeline({ id }: { id: string }) {
   );
 }
 
+/** When a share link stops working: "expires in 6 days (Dec 22, 2026, 3:00 PM)", or that it already did. */
+function expiryText(share: Share, now: number): string {
+  const absolute = formatDateTime(share.expires_at);
+  if (share.revoked_at) return `Revoked ${formatRelative(share.revoked_at, now)} (${formatDateTime(share.revoked_at)})`;
+  const relative = formatRelative(share.expires_at, now);
+  return Date.parse(share.expires_at) > now ? `Expires ${relative} (${absolute})` : `Expired ${relative} (${absolute})`;
+}
+
+function ShareRow({ share, now, onRevoke }: { share: Share; now: number; onRevoke: () => void }) {
+  const dead = Boolean(share.revoked_at) || Date.parse(share.expires_at) <= now;
+  return (
+    <li className={dead ? "sign-links__row sign-links__row--dead" : "sign-links__row"}>
+      <span className="sign-links__who sign-small">
+        {dead ? <span className="sign-tag">{share.revoked_at ? "Revoked" : "Expired"}</span> : null}
+        {expiryText(share, now)} · {plural(share.views, "view")} · by {share.created_by.name}
+      </span>
+      <code className="sign-links__url">{share.url}</code>
+      {dead ? null : (
+        <span className="sign-links__actions">
+          <CopyLink text={share.url} label={`Copy share link expiring ${formatDateTime(share.expires_at)}`} />
+          <Button size="sm" variant="ghost" onClick={onRevoke}>
+            Revoke
+          </Button>
+        </span>
+      )}
+    </li>
+  );
+}
+
 function Shares({ doc }: { doc: SignDocument }) {
   const { version, changed } = useSign();
   const toast = useToast();
@@ -89,7 +118,9 @@ function Shares({ doc }: { doc: SignDocument }) {
       setBusy(false);
     }
   };
-  const live = (shares.data?.items ?? []).filter((share) => !share.revoked_at && Date.parse(share.expires_at) > now);
+  const items = shares.data?.items ?? [];
+  const live = (share: Share) => !share.revoked_at && Date.parse(share.expires_at) > now;
+  const sorted = [...items.filter(live), ...items.filter((share) => !live(share))];
   return (
     <>
       <p className="sign-muted">Anyone with a share link can view and download the signed PDF until it expires.</p>
@@ -114,25 +145,14 @@ function Shares({ doc }: { doc: SignDocument }) {
         <p className="sign-error" role="alert">
           Share links could not be loaded. {errorText(shares.error)}
         </p>
-      ) : live.length ? (
+      ) : sorted.length ? (
         <ul className="sign-links" aria-label="Share links">
-          {live.map((share) => (
-            <li key={share.id} className="sign-links__row">
-              <span className="sign-links__who sign-small">
-                Expires {formatDateTime(share.expires_at)} · {plural(share.views, "view")} · by {share.created_by.name}
-              </span>
-              <code className="sign-links__url">{share.url}</code>
-              <span className="sign-links__actions">
-                <CopyLink text={share.url} label={`Copy share link expiring ${formatDateTime(share.expires_at)}`} />
-                <Button size="sm" variant="ghost" onClick={() => setRevoking(share)}>
-                  Revoke
-                </Button>
-              </span>
-            </li>
+          {sorted.map((share) => (
+            <ShareRow key={share.id} share={share} now={now} onRevoke={() => setRevoking(share)} />
           ))}
         </ul>
       ) : shares.data ? (
-        <p className="sign-muted">No live share links.</p>
+        <p className="sign-muted">No share links yet.</p>
       ) : null}
       {revoking ? (
         <Confirm
@@ -202,6 +222,7 @@ function Header({ doc, onAction, download }: { doc: SignDocument; onAction: (act
             <Button icon="settings" onClick={() => navigate(paths.documentEdit(doc.id))}>
               Edit fields
             </Button>
+            <Button onClick={() => onAction("rename")}>Rename</Button>
           </>
         ) : null}
         {write && doc.status === "pending" ? (
@@ -290,6 +311,13 @@ function Body({ doc, reload }: { doc: SignDocument; reload: () => void }) {
           <Section
             id="sign-recipients"
             title={doc.signing_order === "sequential" ? "Recipients, in signing order" : "Recipients"}
+            actions={
+              doc.recipients.filter((person) => person.signing_url).length > 1 ? (
+                <CopyLink text={allLinksText(doc.recipients)} label="Copy all signing links">
+                  Copy all links
+                </CopyLink>
+              ) : null
+            }
           >
             <Recipients doc={doc} />
           </Section>
@@ -318,6 +346,18 @@ function Body({ doc, reload }: { doc: SignDocument; reload: () => void }) {
         </section>
       </div>
       {pending === "send" ? <SendDialog doc={doc} onClose={() => setPending(null)} onSent={() => { reload(); changed(); }} /> : null}
+      {pending === "rename" ? (
+        <RenameDialog
+          title={doc.title}
+          what="document"
+          onClose={() => setPending(null)}
+          onSave={async (title) => {
+            await signApi.updateDocument(doc.id, { title });
+            toast({ message: `Renamed to ${title}`, tone: "ok" });
+            done();
+          }}
+        />
+      ) : null}
       {pending === "void" ? (
         <Confirm
           title={`Void “${doc.title}”?`}

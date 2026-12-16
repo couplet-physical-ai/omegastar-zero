@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { Button, Dialog, Input, Textarea, useToast } from "../../ui";
 import { errorText, signApi } from "./api";
 import { ROLE_LABEL } from "./format";
-import { CopyLink, useSign } from "./parts";
+import { CopyLink, allLinksText, useSign } from "./parts";
 import type { Distribution, Recipient, SignDocument } from "./types";
 
 export interface SendDialogProps {
@@ -19,6 +19,14 @@ export function SigningLinks({ recipients }: { recipients: readonly Recipient[] 
   const linked = recipients.filter((person) => person.signing_url);
   if (!linked.length) return <p className="sign-muted">No one has a signing link: copies go out once everyone has signed.</p>;
   return (
+    <div className="sign-stack">
+      {linked.length > 1 ? (
+        <div>
+          <CopyLink text={allLinksText(linked)} label="Copy all signing links">
+            Copy all links
+          </CopyLink>
+        </div>
+      ) : null}
     <ul className="sign-links">
       {linked.map((person) => (
         <li key={person.id} className="sign-links__row">
@@ -27,7 +35,7 @@ export function SigningLinks({ recipients }: { recipients: readonly Recipient[] 
             <span className="sign-muted">
               {" "}
               · {ROLE_LABEL[person.role]}
-              {person.status === "waiting" ? " · their turn comes later" : ""}
+              {person.status === "waiting" ? " · waiting for earlier signers" : ""}
             </span>
           </span>
           <code className="sign-links__url">{person.signing_url}</code>
@@ -35,6 +43,7 @@ export function SigningLinks({ recipients }: { recipients: readonly Recipient[] 
         </li>
       ))}
     </ul>
+    </div>
   );
 }
 

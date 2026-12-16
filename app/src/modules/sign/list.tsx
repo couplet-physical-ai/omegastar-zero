@@ -44,7 +44,7 @@ function Recipients({ doc }: { doc: DocumentSummary }) {
           <span className="sign-people__name" title={`${person.email} · ${ROLE_LABEL[person.role]}`}>
             {person.name}
           </span>
-          <PersonStatus status={person.status} />
+          <PersonStatus status={person.status} role={person.role} />
         </li>
       ))}
     </ul>
