@@ -231,9 +231,11 @@ pub(crate) fn place(
 }
 
 fn taken(message: String) -> SetupError {
-    SetupError::Core(Error::Conflict {
+    SetupError::Core(Error::Domain {
+        status: StatusCode::CONFLICT,
         code: "hostname_taken",
         message,
+        hint: "Pick another prefix or port, or remove the other service's host first.",
     })
 }
 

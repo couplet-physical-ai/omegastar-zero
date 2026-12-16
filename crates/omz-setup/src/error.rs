@@ -134,11 +134,9 @@ impl From<SetupError> for Error {
                 "setup_step_not_expected",
                 "Read GET /api/setup/state: `needs` names the input the server waits for.",
             ),
-            SetupError::Invalid { code, .. } => domain(
-                StatusCode::BAD_REQUEST,
-                code,
-                "Check the request against the setup API reference.",
-            ),
+            SetupError::Invalid { code, .. } => {
+                domain(StatusCode::BAD_REQUEST, code, invalid_hint(code))
+            }
             SetupError::Core(_)
             | SetupError::File { .. }
             | SetupError::Toml { .. }
@@ -160,6 +158,23 @@ impl From<SetupError> for Error {
                 "Check the server log, then retry the step.",
             ),
         }
+    }
+}
+
+/// What to do about a refused request, by its code.
+fn invalid_hint(code: &str) -> &'static str {
+    match code {
+        "invalid_certificate" => {
+            "Send the PEM certificate chain, leaf first, and the PEM private key that belongs to it."
+        }
+        "certificate_expired" => "Upload a certificate that is valid now.",
+        "invalid_domain" => "Use a DNS name such as work.example.com.",
+        "domain_required" => "Set the domain first with server.domain.set.",
+        "invalid_google_client" => {
+            "Copy the client ID and secret of a Web application OAuth client from the Google Cloud console."
+        }
+        "invalid_hostname" => "Use one DNS label as the prefix, and host:port as the upstream.",
+        _ => "Check the request against the API reference.",
     }
 }
 
@@ -229,6 +244,29 @@ mod tests {
             let error = Error::from(error);
             assert_eq!(error.status(), status);
             assert_eq!(error.body().error.code, code);
+        }
+    }
+
+    #[test]
+    fn refused_requests_say_what_to_send_instead() {
+        let hint = |code| {
+            let message = String::new();
+            Error::from(SetupError::Invalid { code, message })
+                .body()
+                .error
+                .hint
+        };
+        let expected = [
+            ("invalid_certificate", "PEM private key"),
+            ("certificate_expired", "valid now"),
+            ("invalid_domain", "work.example.com"),
+            ("domain_required", "server.domain.set"),
+            ("invalid_google_client", "Google Cloud console"),
+            ("invalid_hostname", "host:port"),
+            ("invalid_config", "API reference"),
+        ];
+        for (code, part) in expected {
+            assert!(hint(code).contains(part), "{code}: {}", hint(code));
         }
     }
 

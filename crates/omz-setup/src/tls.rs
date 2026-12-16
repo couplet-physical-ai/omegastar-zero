@@ -566,9 +566,16 @@ fn acme_config(authority: &Authority, name: &str) -> AcmeConfig<Infallible> {
         config = config.client_tls_config(Arc::clone(client));
     }
     if let Some(contact) = &authority.contact {
-        config = config.contact_push(format!("mailto:{contact}"));
+        config = config.contact_push(contact_uri(contact));
     }
     config
+}
+
+/// The ACME contact URI for `contact`, written with or without `mailto:`.
+fn contact_uri(contact: &str) -> String {
+    let address = contact.trim();
+    let address = address.strip_prefix("mailto:").unwrap_or(address);
+    format!("mailto:{address}")
 }
 
 /// Drives the ACME state of `name`, noting the last error until an event succeeds.
@@ -805,11 +812,20 @@ mod tests {
     use tokio::time::sleep;
 
     use super::{
-        CertInfo, CertStatus, Seen, Source, fingerprint, load_custom, load_or_create, names,
-        parse_custom, remove_custom, root_client, save_custom,
+        CertInfo, CertStatus, Seen, Source, contact_uri, fingerprint, load_custom, load_or_create,
+        names, parse_custom, remove_custom, root_client, save_custom,
     };
     use crate::SetupError;
     use crate::client::pinned_tls_config;
+
+    #[test]
+    fn the_acme_contact_is_a_mailto_uri_however_it_is_written() {
+        assert_eq!(contact_uri("ops@example.com"), "mailto:ops@example.com");
+        assert_eq!(
+            contact_uri(" mailto:ops@example.com "),
+            "mailto:ops@example.com"
+        );
+    }
 
     fn contains(der: &[u8], needle: &[u8]) -> bool {
         der.windows(needle.len()).any(|window| window == needle)
