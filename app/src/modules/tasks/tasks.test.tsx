@@ -111,18 +111,10 @@ async function choose(select: HTMLSelectElement, value: string) {
 const button = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === text) ?? null;
 
-/**
- * axe-core on the rendered page. Contrast needs real layout and is checked in the browser pass. The shared
- * MentionInput puts `role="combobox"` on its textarea (the ARIA 1.2 combobox pattern), which axe's
- * HTML-in-ARIA table does not list for textarea; that one finding belongs to ui/people.tsx, not Tasks.
- */
+/** axe-core on the rendered page. Contrast needs real layout and is checked in the browser pass. */
 async function expectAccessible(host: Element) {
   const result = await axe.run(host, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
-  const found = result.violations.flatMap((violation) =>
-    violation.nodes
-      .filter((node) => !(violation.id === "aria-allowed-role" && node.html.startsWith("<textarea") && node.html.includes('role="combobox"')))
-      .map((node) => `${violation.id}: ${node.target.join(" ")}`),
-  );
+  const found = result.violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id}: ${node.target.join(" ")}`));
   expect(found).toEqual([]);
 }
 
