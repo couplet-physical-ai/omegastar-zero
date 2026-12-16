@@ -459,12 +459,15 @@ async fn post_or_cancel<T>(
         let (state, id) = (state.clone(), id.clone());
         async move {
             let current = session.frappe.get(kind.doctype(), &id).await?;
-            let done = if posting == Posting::Submit {
-                api::draft(kind, &current)?;
-                session.frappe.submit(kind.doctype(), &id).await?
-            } else {
-                api::submitted(kind, &current)?;
-                session.frappe.cancel(kind.doctype(), &id).await?
+            let done = match posting {
+                Posting::Submit => {
+                    api::draft(kind, &current)?;
+                    session.frappe.submit(kind.doctype(), &id).await?
+                }
+                Posting::Cancel => {
+                    api::submitted(kind, &current)?;
+                    session.frappe.cancel(kind.doctype(), &id).await?
+                }
             };
             api::one(&state, &session, kind, done, convert).await
         }
