@@ -1,0 +1,820 @@
+#[cfg(test)]
+#[expect(clippy::too_many_lines, reason = "each test walks one flow end to end")]
+mod tests {
+    use std::env;
+    use std::str::FromStr;
+
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Method, Request, StatusCode, header};
+    use omz_core::actor::{Membership, MembershipFuture};
+    use omz_core::auth::setup_authenticator;
+    use omz_core::{Actor, AppState, Config, Db, ModuleSpec};
+    use serde_json::{Value, json};
+    use sqlx::postgres::{PgConnectOptions, PgPool};
+    use sqlx::{AssertSqlSafe, ConnectOptions};
+    use tower::ServiceExt;
+    use uuid::Uuid;
+
+    const ADA: Uuid = Uuid::from_u128(0xa1);
+    const BOB: Uuid = Uuid::from_u128(0xb2);
+    const CAROL: Uuid = Uuid::from_u128(0xc3);
+    const ROOT: Uuid = Uuid::from_u128(0xd4);
+    const ENG: Uuid = Uuid::from_u128(0x100);
+
+    struct TestDb {
+        admin: PgPool,
+        name: String,
+        url: String,
+    }
+
+    impl TestDb {
+        async fn create() -> Option<Self> {
+            let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
+                eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
+                return None;
+            };
+            let admin = PgPool::connect(&base).await.unwrap();
+            let name = format!("omz_docs_core_{}", Uuid::now_v7().simple());
+            sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+                .execute(&admin)
+                .await
+                .unwrap();
+            let url = PgConnectOptions::from_str(&base)
+                .unwrap()
+                .database(&name)
+                .to_url_lossy()
+                .to_string();
+            Some(Self { admin, name, url })
+        }
+
+        async fn close(self) {
+            sqlx::query(AssertSqlSafe(format!(
+                "DROP DATABASE {} WITH (FORCE)",
+                self.name
+            )))
+            .execute(&self.admin)
+            .await
+            .unwrap();
+        }
+    }
+
+    fn modules() -> Vec<ModuleSpec> {
+        vec![omz_identity::spec(), omz_people::spec(), crate::spec()]
+    }
+
+    fn membership(_: &AppState, _: Uuid) -> MembershipFuture<'_> {
+        Box::pin(async move {
+            Ok(Membership {
+                email: String::new(),
+                groups: Vec::new(),
+            })
+        })
+    }
+
+    struct App {
+        db: TestDb,
+        router: Router,
+        pool: PgPool,
+    }
+
+    async fn app() -> Option<App> {
+        let db = TestDb::create().await?;
+        let state = AppState::new(Config::default(), modules(), setup_authenticator).unwrap();
+        state
+            .attach_db(Db::connect(&db.url).await.unwrap())
+            .await
+            .unwrap();
+        state.set_membership(membership).unwrap();
+        let pool = state.db().unwrap().pool().clone();
+        sqlx::query("INSERT INTO omz.people_departments (id, name) VALUES ($1, 'Engineering')")
+            .bind(ENG)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO omz.people (id, email, name, department_id, active) \
+             SELECT id, lower(name) || '@example.org', name, dept, true \
+             FROM unnest($1::uuid[], $2::text[], $3::uuid[]) AS t(id, name, dept)",
+        )
+        .bind(vec![ADA, BOB, CAROL, ROOT])
+        .bind(vec!["Ada", "Bob", "Carol", "Root"])
+        .bind(vec![Some(ENG), Some(ENG), None, None])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let router = (crate::spec().routes)(state);
+        Some(App { db, router, pool })
+    }
+
+    fn actor(id: Uuid) -> Actor {
+        let mut roles = vec!["docs:read".to_owned(), "docs:write".to_owned()];
+        if id == ROOT {
+            roles.push("admin".to_owned());
+        }
+        Actor::User {
+            id,
+            email: String::new(),
+            roles,
+        }
+    }
+
+    impl App {
+        async fn raw(
+            &self,
+            who: Uuid,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value, String) {
+            let mut request = Request::builder().method(method).uri(uri);
+            if body.is_some() {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+            }
+            let payload = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+            let mut request = request.body(payload).unwrap();
+            request.extensions_mut().insert(actor(who));
+            let response = self.router.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let etag = response
+                .headers()
+                .get(header::ETAG)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            (status, value, etag)
+        }
+
+        async fn call(
+            &self,
+            who: Uuid,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let (status, value, _) = self.raw(who, method, uri, body).await;
+            (status, value)
+        }
+
+        async fn ok(&self, who: Uuid, method: Method, uri: &str, body: Option<Value>) -> Value {
+            let (status, value) = self.call(who, method.clone(), uri, body).await;
+            assert!(status.is_success(), "{method} {uri}: {status} {value}");
+            value
+        }
+
+        async fn space(&self, who: Uuid, key: &str, grants: Option<Value>) -> Value {
+            let mut body = json!({"key": key, "name": format!("Space {key}")});
+            if let Some(g) = grants {
+                body["grants"] = g;
+            }
+            self.ok(who, Method::POST, "/api/v1/docs/spaces", Some(body))
+                .await
+        }
+
+        async fn page(&self, who: Uuid, key: &str, title: &str, parent: Option<&Value>) -> Uuid {
+            let body = json!({"space_key": key, "title": title, "parent_id": parent,
+                "format": "markdown", "content": format!("# {title}\n\nbody of {title}")});
+            id(&self
+                .ok(who, Method::POST, "/api/v1/docs/pages", Some(body))
+                .await)
+        }
+    }
+
+    fn id(v: &Value) -> Uuid {
+        v["id"]
+            .as_str()
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .unwrap()
+    }
+
+    fn code(v: &Value) -> &str {
+        v["error"]["code"].as_str().unwrap_or_default()
+    }
+
+    fn keys_of(list: &Value) -> Vec<String> {
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["key"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn titles(list: &Value) -> Vec<String> {
+        let mut out: Vec<String> = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["title"].as_str().map(str::to_owned))
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[tokio::test]
+    async fn the_first_me_makes_one_personal_space_that_admins_never_see() {
+        let Some(app) = app().await else {
+            return;
+        };
+        let me = app.ok(ADA, Method::GET, "/api/v1/docs/me", None).await;
+        let personal = me["personal_space"]["key"].as_str().unwrap().to_owned();
+        assert_eq!(personal, "~ada");
+        assert_eq!(me["person"]["id"], json!(ADA));
+        assert_eq!(me["counts"]["starred"], json!(0));
+        let again = app.ok(ADA, Method::GET, "/api/v1/docs/me", None).await;
+        assert_eq!(again["personal_space"], me["personal_space"]);
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM omz.docs_spaces WHERE kind = 'personal'")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 1);
+        let mine = app.ok(ADA, Method::GET, "/api/v1/docs/spaces", None).await;
+        assert!(keys_of(&mine).contains(&personal));
+        for who in [ROOT, BOB] {
+            let listed = app.ok(who, Method::GET, "/api/v1/docs/spaces", None).await;
+            assert!(!keys_of(&listed).contains(&personal), "{who}");
+            let (status, _) = app
+                .call(who, Method::GET, "/api/v1/docs/spaces/~ada", None)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{who}");
+        }
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::DELETE,
+                "/api/v1/docs/spaces/~ada?confirm=~ada",
+                None,
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_personal_space_kept")
+        );
+        let home = app.page(ADA, "~ada", "Notes", None).await;
+        let (status, _) = app
+            .call(
+                ROOT,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{home}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn spaces_are_made_changed_deleted_and_restored() {
+        let Some(app) = app().await else {
+            return;
+        };
+        let made = app.space(ADA, "ENG", None).await;
+        assert_eq!(made["kind"], json!("team"));
+        assert!(made["home_page_id"].is_string());
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                "/api/v1/docs/spaces",
+                Some(json!({"key": "ENG", "name": "Again"})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_space_key_taken")
+        );
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                "/api/v1/docs/spaces",
+                Some(json!({"key": "no way", "name": "Bad"})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_space_key_invalid")
+        );
+        let (status, _, etag) = app
+            .raw(BOB, Method::GET, "/api/v1/docs/spaces/ENG", None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_ne!(etag, "");
+        let mut request = Request::get("/api/v1/docs/spaces/ENG")
+            .header(header::IF_NONE_MATCH, etag)
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(actor(BOB));
+        let cached = app.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        let rename = Some(json!({"name": "Engineering"}));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::PATCH,
+                "/api/v1/docs/spaces/ENG",
+                rename.clone(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let renamed = app
+            .ok(ADA, Method::PATCH, "/api/v1/docs/spaces/ENG", rename)
+            .await;
+        assert_eq!(renamed["name"], json!("Engineering"));
+        let (status, _) = app
+            .call(
+                CAROL,
+                Method::PATCH,
+                "/api/v1/docs/spaces/ENG",
+                Some(json!({"home_page_id": Uuid::now_v7()})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::PATCH,
+                "/api/v1/docs/spaces/ENG",
+                Some(json!({"home_page_id": Uuid::now_v7()})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::UNPROCESSABLE_ENTITY, "docs_home_page_invalid")
+        );
+        let (status, body) = app
+            .call(ADA, Method::DELETE, "/api/v1/docs/spaces/ENG", None)
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_confirm_required")
+        );
+        app.ok(
+            ADA,
+            Method::DELETE,
+            "/api/v1/docs/spaces/ENG?confirm=ENG",
+            None,
+        )
+        .await;
+        let (status, _) = app
+            .call(ADA, Method::GET, "/api/v1/docs/spaces/ENG", None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = app
+            .call(ADA, Method::POST, "/api/v1/docs/spaces/ENG/restore", None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        app.ok(ROOT, Method::POST, "/api/v1/docs/spaces/ENG/restore", None)
+            .await;
+        let listed = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/spaces", None)
+            .await;
+        assert!(keys_of(&listed).contains(&"ENG".to_owned()));
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn pages_are_written_read_listed_and_moved() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let parent = json!(a);
+        let b = app.page(ADA, "ENG", "Beta", Some(&parent)).await;
+        let c = app.page(BOB, "ENG", "Gamma", Some(&json!(b))).await;
+        let (status, _) = app
+            .call(
+                CAROL,
+                Method::POST,
+                "/api/v1/docs/pages",
+                Some(json!({"space_key": "ENG", "title": "Nope"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let md = app
+            .ok(
+                CAROL,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{a}?format=markdown"),
+                None,
+            )
+            .await;
+        assert!(
+            md["content"].as_str().unwrap().contains("body of Alpha"),
+            "{md}"
+        );
+        assert_eq!(md["space"]["key"], json!("ENG"));
+        let json_page = app
+            .ok(ADA, Method::GET, &format!("/api/v1/docs/pages/{c}"), None)
+            .await;
+        assert_eq!(json_page["content"]["type"], json!("doc"));
+        assert_eq!(json_page["ancestors"].as_array().map(Vec::len), Some(2));
+        let patched = app
+            .ok(
+                ADA,
+                Method::PATCH,
+                &format!("/api/v1/docs/pages/{a}"),
+                Some(json!({"title": "Alpha 2"})),
+            )
+            .await;
+        assert_eq!(patched["title"], json!("Alpha 2"));
+        let (status, _) = app
+            .call(
+                CAROL,
+                Method::PATCH,
+                &format!("/api/v1/docs/pages/{a}"),
+                Some(json!({"title": "x"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::PUT,
+                &format!("/api/v1/docs/pages/{a}"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::METHOD_NOT_ALLOWED, "docs_method_moved")
+        );
+        let tree = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(tree["next_cursor"], Value::Null);
+        assert_eq!(tree["truncated"], json!(false));
+        assert_eq!(titles(&tree), ["Alpha 2", "Beta", "Gamma", "Overview"]);
+        let kids = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{a}/children"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&kids), ["Beta"]);
+        let up = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{c}/ancestors"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&up), ["Alpha 2", "Beta"]);
+        let down = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{a}/descendants?depth=2"),
+                None,
+            )
+            .await;
+        assert_eq!(down.to_string().matches("Gamma").count(), 1, "{down}");
+        let moved = app
+            .ok(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{b}/move"),
+                Some(json!({"parent_id": null})),
+            )
+            .await;
+        assert_eq!(moved["parent_id"], Value::Null);
+        assert_eq!(moved["access_pinned"], json!(false));
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{b}/move"),
+                Some(json!({"parent_id": c})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_move_cycle")
+        );
+        let after = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_ne!(after["tree_rev"], tree["tree_rev"]);
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn copies_take_their_subtree_and_refuse_to_widen_without_admin() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(
+            ADA,
+            "SEC",
+            Some(
+                json!([{"principal": format!("person:{ADA}"), "level": "admin"},
+            {"principal": format!("person:{BOB}"), "level": "edit"}]),
+            ),
+        )
+        .await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        app.page(ADA, "ENG", "Beta", Some(&json!(a))).await;
+        let copied = app
+            .ok(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{a}/copy"),
+                Some(json!({"include_children": true})),
+            )
+            .await;
+        assert_eq!(copied["title"], json!("Copy of Alpha"));
+        assert_eq!(copied["child_count"], json!(1));
+        let secret = app.page(ADA, "SEC", "Secret", None).await;
+        let uri = format!("/api/v1/docs/pages/{secret}/copy");
+        let (status, body) = app
+            .call(BOB, Method::POST, &uri, Some(json!({"space_key": "ENG"})))
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_copy_widens")
+        );
+        let (status, body) = app
+            .call(
+                BOB,
+                Method::POST,
+                &uri,
+                Some(json!({"space_key": "ENG", "dry_run": true})),
+            )
+            .await;
+        assert_eq!((status, body), (StatusCode::OK, json!({"widens": true})));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::POST,
+                &uri,
+                Some(json!({"space_key": "ENG", "widen": true})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                &uri,
+                Some(json!({"space_key": "ENG", "widen": true, "title": "Declassified"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["space_key"], json!("ENG"));
+        let narrow = app
+            .ok(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{a}/copy"),
+                Some(json!({"space_key": "SEC", "parent_id": null})),
+            )
+            .await;
+        assert_eq!(narrow["space_key"], json!("SEC"));
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn trash_restores_and_purges_and_purged_ids_stay_retired() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let page = format!("/api/v1/docs/pages/{a}");
+        app.ok(BOB, Method::DELETE, &page, None).await;
+        let (status, _) = app.call(ADA, Method::GET, &page, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, body) = app.call(ADA, Method::GET, "/api/v1/docs/trash", None).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_space_required")
+        );
+        let trash = app
+            .ok(ADA, Method::GET, "/api/v1/docs/trash?space=ENG", None)
+            .await;
+        assert_eq!(titles(&trash), ["Alpha"]);
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::DELETE,
+                &format!("/api/v1/docs/pages/{}/forever", Uuid::now_v7()),
+                None,
+            )
+            .await;
+        assert!(status.is_client_error(), "{status} {body}");
+        app.ok(ADA, Method::POST, &format!("{page}/restore"), None)
+            .await;
+        app.ok(ADA, Method::GET, &page, None).await;
+        let (status, body) = app
+            .call(ADA, Method::DELETE, &format!("{page}/forever"), None)
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_not_trashed")
+        );
+        app.ok(ADA, Method::DELETE, &page, None).await;
+        let (status, _) = app
+            .call(BOB, Method::DELETE, &format!("{page}/forever"), None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = app
+            .call(ADA, Method::DELETE, &format!("{page}/forever"), None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                "/api/v1/docs/pages",
+                Some(json!({"id": a, "space_key": "ENG", "title": "Again"})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_id_retired")
+        );
+        let (status, _) = app
+            .call(ADA, Method::POST, &format!("{page}/restore"), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn templates_are_written_by_admins_and_make_pages() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let made = app
+            .ok(
+                ADA,
+                Method::POST,
+                "/api/v1/docs/templates",
+                Some(json!({"space_key": "ENG", "name": "Runbook", "markdown": "# Steps"})),
+            )
+            .await;
+        let t = id(&made);
+        assert_eq!(made["space"]["key"], json!("ENG"));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::POST,
+                "/api/v1/docs/templates",
+                Some(json!({"name": "Global", "markdown": "x"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        app.ok(
+            ROOT,
+            Method::POST,
+            "/api/v1/docs/templates",
+            Some(json!({"name": "Global", "markdown": "x"})),
+        )
+        .await;
+        let globals = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/templates", None)
+            .await;
+        assert_eq!(titles_named(&globals), ["Global"]);
+        let both = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/templates?space=ENG", None)
+            .await;
+        assert_eq!(titles_named(&both), ["Global", "Runbook"]);
+        let read = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/templates/{t}"),
+                None,
+            )
+            .await;
+        assert_eq!(read["content"]["type"], json!("doc"));
+        let used = app
+            .ok(
+                BOB,
+                Method::POST,
+                &format!("/api/v1/docs/templates/{t}/use"),
+                Some(json!({"space_key": "ENG"})),
+            )
+            .await;
+        assert_eq!(used["title"], json!("Runbook"));
+        let page = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{}?format=markdown", id(&used)),
+                None,
+            )
+            .await;
+        assert!(page["content"].as_str().unwrap().contains("Steps"));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::PATCH,
+                &format!("/api/v1/docs/templates/{t}"),
+                Some(json!({"name": "Mine"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let renamed = app
+            .ok(
+                ADA,
+                Method::PATCH,
+                &format!("/api/v1/docs/templates/{t}"),
+                Some(json!({"name": "Runbook 2", "icon": ""})),
+            )
+            .await;
+        assert_eq!(renamed["name"], json!("Runbook 2"));
+        let (status, _) = app
+            .call(
+                ADA,
+                Method::DELETE,
+                &format!("/api/v1/docs/templates/{t}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = app
+            .call(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/templates/{t}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        app.db.close().await;
+    }
+
+    fn titles_named(list: &Value) -> Vec<String> {
+        let mut out: Vec<String> = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str().map(str::to_owned))
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[tokio::test]
+    async fn stars_and_visits_are_per_person() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let star = format!("/api/v1/docs/pages/{a}/star");
+        app.ok(BOB, Method::PUT, &star, None).await;
+        app.ok(BOB, Method::PUT, &star, None).await;
+        app.ok(BOB, Method::PUT, "/api/v1/docs/spaces/ENG/star", None)
+            .await;
+        let starred = app.ok(BOB, Method::GET, "/api/v1/docs/starred", None).await;
+        assert_eq!(
+            starred["items"].as_array().map(Vec::len),
+            Some(2),
+            "{starred}"
+        );
+        let me = app.ok(BOB, Method::GET, "/api/v1/docs/me", None).await;
+        assert_eq!(me["counts"]["starred"], json!(2));
+        let none = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/starred", None)
+            .await;
+        assert_eq!(none["items"], json!([]));
+        app.ok(BOB, Method::DELETE, &star, None).await;
+        app.ok(BOB, Method::DELETE, "/api/v1/docs/spaces/ENG/star", None)
+            .await;
+        let empty = app.ok(BOB, Method::GET, "/api/v1/docs/starred", None).await;
+        assert_eq!(empty["items"], json!([]));
+        app.ok(CAROL, Method::GET, &format!("/api/v1/docs/pages/{a}"), None)
+            .await;
+        let recent = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/recent", None)
+            .await;
+        assert_eq!(titles(&recent), ["Alpha"]);
+        let edited = app
+            .ok(CAROL, Method::GET, "/api/v1/docs/recent?edited=true", None)
+            .await;
+        assert_eq!(edited["items"], json!([]));
+        let theirs = app.ok(BOB, Method::GET, "/api/v1/docs/recent", None).await;
+        assert_eq!(theirs["items"], json!([]));
+        app.ok(
+            BOB,
+            Method::GET,
+            &format!("/api/v1/docs/pages/{a}?visit=false"),
+            None,
+        )
+        .await;
+        let quiet = app.ok(BOB, Method::GET, "/api/v1/docs/recent", None).await;
+        assert_eq!(quiet["items"], json!([]));
+        app.db.close().await;
+    }
+}
