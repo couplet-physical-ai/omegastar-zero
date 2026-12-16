@@ -971,6 +971,20 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
         crate::catchup::sweep(&state).await.unwrap(),
         crate::catchup::Caught::default()
     );
+    assert!(live::rooms(&state).unwrap().evict_now(second));
+    store_row(&kit, second, yrs::Update::EMPTY_V1).await;
+    assert_eq!(
+        crate::catchup::sweep(&state).await.unwrap(),
+        crate::catchup::Caught {
+            unchanged: 1,
+            ..crate::catchup::Caught::default()
+        }
+    );
+    assert_eq!(
+        crate::catchup::sweep(&state).await.unwrap(),
+        crate::catchup::Caught::default(),
+        "an unchanged derive still moves the page past its rows"
+    );
     let loaded: Vec<Uuid> = live::rooms(&state)
         .unwrap()
         .all()

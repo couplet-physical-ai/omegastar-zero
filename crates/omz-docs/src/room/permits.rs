@@ -84,6 +84,8 @@ mod tests {
         drop(held);
         assert!(p.try_acquire().is_some());
         assert_eq!(Permits::new("z", 0).capacity(), 1);
+        let three = Permits::new("three", 3);
+        assert_eq!((three.capacity(), three.available()), (3, 3));
     }
 
     #[test]
