@@ -9,7 +9,7 @@ import { webTransport } from "../../api/transport";
 import { RouterProvider } from "../../shell/router";
 import { SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
-import { fieldError, storedDrafts } from "../../ui/form/testing";
+import { fieldError, storedDrafts, unmarkedFields } from "../../ui/form/testing";
 import { isoDay } from "./state";
 import { createTasksMock, type MockMode } from "./mockServer";
 import TasksModule, { tasksRoute } from "./index";
@@ -122,6 +122,8 @@ async function expectAccessible(host: Element) {
 const posts = () => mock.log.filter((request) => request.method === "POST");
 
 const focused = () => document.activeElement as HTMLElement | null;
+/** The visible text of a control's label, its Required or Optional mark included. */
+const labelText = (control: Element | null | undefined) => (control ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`)?.textContent : null);
 const panel = () => document.querySelector<HTMLDialogElement>("dialog.tasks-panel[open]");
 
 beforeEach(() => {
@@ -238,6 +240,8 @@ describe("my tasks", () => {
     await press(document.body, "n");
     const field = host.querySelector<HTMLInputElement>("[data-tasks-quick-add]");
     expect(focused()).toBe(field);
+    expect(field?.getAttribute("aria-required")).toBe("true");
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field as HTMLInputElement, "Call the transformer vendor");
     await act(async () => field?.form?.requestSubmit());
     await until(() => byText("Call the transformer vendor"), "new task");
@@ -272,6 +276,11 @@ describe("projects", () => {
     await click(button("New project") as Element);
     const dialog = await until(() => document.querySelector("dialog[open]"), "dialog");
     const [name, key] = [...dialog.querySelectorAll<HTMLInputElement>("input")];
+    await until(() => focused() === name, "focus on the name");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect([labelText(name), labelText(key), labelText(dialog.querySelector("textarea"))]).toEqual(["NameRequired", "KeyRequired", "DescriptionOptional"]);
+    expect(name?.getAttribute("aria-required")).toBe("true");
+    expect(name?.required).toBe(true);
     await type(name as HTMLInputElement, "Battery yard");
     expect(key?.value).toBe("BY");
     await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
@@ -404,6 +413,9 @@ describe("task panel", () => {
     await click(dialog.querySelector('[aria-label="Clear due date"]') as Element);
     expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ due_date: null });
     const composer = dialog.querySelector<HTMLTextAreaElement>('textarea[aria-label="New comment"]') as HTMLTextAreaElement;
+    expect(composer.getAttribute("aria-required")).toBe("true");
+    expect(dialog.querySelector(".tasks-panel__title")?.getAttribute("aria-required")).toBe("true");
+    expect(unmarkedFields(document.body)).toEqual([]);
     await type(composer, "Done with the first half.");
     await press(composer, "Enter", { ctrlKey: true });
     await until(() => dialog.querySelectorAll(".tasks-comment").length === 3, "new comment");
@@ -479,6 +491,21 @@ describe("server answers and live updates", () => {
     await until(() => byText("Order the inverters"), "everything loaded again after lagging");
   });
 
+  it("shows another person's rename in the open panel until you type a title of your own", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    const title = await until(() => dialog.querySelector<HTMLTextAreaElement>(".tasks-panel__title"), "title");
+    await until(() => title.value === "Write the commissioning checklist", "the title");
+    mock.elsewhere.saveTask("OPS-3", { title: "Write the startup checklist" });
+    await act(async () => mock.emit("task.updated", event("task.updated", "OPS-3")));
+    await until(() => title.value === "Write the startup checklist", "the other person's title");
+    await type(title, "Write my own checklist");
+    mock.elsewhere.saveTask("OPS-3", { title: "Write the shutdown checklist" });
+    await act(async () => mock.emit("task.updated", event("task.updated", "OPS-3")));
+    await wait(50);
+    expect(title.value).toBe("Write my own checklist");
+  });
+
   it("drops a task someone else deleted and closes its panel", async () => {
     await mount("/tasks?task=OPS-3");
     await until(panel, "panel");
@@ -521,6 +548,8 @@ describe("server answers and live updates", () => {
     await click(await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker button")].find((one) => one.textContent?.includes("Add new label")), "new label"));
     const creator = await until(() => [...document.querySelectorAll("dialog[open]")].find((one) => one.textContent?.includes("New label")), "label dialog");
     const input = creator.querySelector<HTMLInputElement>('input[name="name"]') as HTMLInputElement;
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(labelText(input)).toBe("NameRequired");
     await type(input, "Permits");
     await act(async () => input.form?.requestSubmit());
     await wait(80);

@@ -581,9 +581,9 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       if (method === "GET" && !a) return ok(hosts.map((host) => ({ ...host })));
       if (method === "POST" && !a) {
         const input = body as { url?: string; token_id?: string; token_secret?: string };
-        if (!input?.url || !input.url.startsWith("https://")) return { status: 422, body: { error: { code: "invalid", message: "Enter the host's https:// address", hint: "", fields: { url: "Enter the host's https:// address" } } } };
-        if (!input.token_id?.includes("!")) return { status: 422, body: { error: { code: "invalid", message: "A token id looks like user@realm!name", hint: "", fields: { token_id: "A token id looks like user@realm!name" } } } };
-        if (!input.token_secret) return { status: 422, body: { error: { code: "invalid", message: "Paste the token secret", hint: "", fields: { token_secret: "Paste the token secret" } } } };
+        if (!input?.url || !input.url.startsWith("https://")) return { status: 400, body: { error: { code: "invalid_url", message: "Enter the host's https:// address", hint: "", fields: { url: "Enter the host's https:// address" } } } };
+        if (!input.token_id?.includes("!")) return { status: 400, body: { error: { code: "invalid", message: "A token id looks like user@realm!name", hint: "", fields: { token_id: "A token id looks like user@realm!name" } } } };
+        if (!input.token_secret) return { status: 400, body: { error: { code: "token_required", message: "Paste the token secret", hint: "", fields: { token_secret: "Paste the token secret" } } } };
         if (input.url.includes("unreachable")) return fail(502, "host_unreachable", "The host did not answer on port 8006.");
         codes.set("manual", { code: "manual", expires_at: iso(now + 600), command: "" });
         const host = enroll("manual");

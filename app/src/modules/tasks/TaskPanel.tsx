@@ -9,6 +9,7 @@ import {
   Chip,
   Dialog,
   EmptyState,
+  FieldError,
   formKey,
   FormStatus,
   IconButton,
@@ -29,7 +30,7 @@ import { useSaveTask } from "./actions";
 import { isNotSetUp, tasksApi } from "./api";
 import { labelCreator } from "./creators";
 import { usePeople, useTaskChanges, useTasks } from "./data";
-import { FieldError } from "./parts";
+import { bound } from "./parts";
 import { projectPath } from "./Projects";
 import { commentBody, taskTitle } from "./rules";
 import { orderStatuses, PRIORITIES, timeAgo } from "./state";
@@ -66,14 +67,10 @@ function TitleField({ task, onEscape }: { task: Task; onEscape: () => void }) {
     formKey: formKey("tasks", "title", task.id),
     initial: { title: task.title },
     rules: { title: taskTitle },
-    serverCodes: { invalid_title: "title" },
+    // Someone else's rename shows here until this person types.
+    followInitial: true,
     onSubmit: (values: { title: string }) => send({ title: values.title.trim() }),
   });
-  const [was, setWas] = useState(task.title);
-  if (task.title !== was) {
-    setWas(task.title);
-    if (!form.dirty) form.reset({ title: task.title });
-  }
   const field = form.input("title");
   const commit = () => {
     if (!form.dirty || form.submitting) return;
@@ -105,7 +102,7 @@ function TitleField({ task, onEscape }: { task: Task; onEscape: () => void }) {
           }
         }}
       />
-      <FieldError id={field.id} error={form.errors.title} />
+      <FieldError field={bound(form.field("title"))} />
     </form>
   );
 }
@@ -147,7 +144,7 @@ function DescriptionEditor({ task, onDone, onEscape }: { task: Task; onDone: () 
           }
         }}
       />
-      <FieldError id={field.id} error={field.error} />
+      <FieldError field={bound(field)} />
       <div className="tasks-desc__actions">
         <span className="tasks-hint">Ctrl + Enter saves, Esc cancels</span>
         <Button
@@ -241,7 +238,6 @@ function Comments({ task }: { task: Task }) {
     formKey: formKey("tasks", "comment", task.id),
     initial: { body: "" },
     rules: { body: commentBody },
-    serverCodes: { invalid_body: "body" },
     afterSuccess: "reset",
     onSubmit: (values: { body: string }) => tasksApi.comment(task.ref, values.body.trim()),
     onSuccess: (comment) => setComments((all) => [...(all ?? []), comment]),
@@ -295,6 +291,8 @@ function Comments({ task }: { task: Task }) {
           id={body.id}
           name={body.name}
           aria-label="New comment"
+          required={body.required}
+          aria-required={body.required || undefined}
           aria-invalid={body.error ? true : undefined}
           aria-describedby={body.describedBy}
           value={body.value}
@@ -308,7 +306,7 @@ function Comments({ task }: { task: Task }) {
             }
           }}
         />
-        <FieldError id={body.id} error={body.error} />
+        <FieldError field={bound(body)} />
         <div className="tasks-composer__actions">
           <span className="tasks-hint">Ctrl + Enter sends</span>
           <SubmitButton form={form} size="sm">

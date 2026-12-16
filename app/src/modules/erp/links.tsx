@@ -3,11 +3,11 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { Link } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
-import { Button, FormDialog, formKey, Icon, IconButton, type IconName, Skeleton, TextField, useForm, useToast, validate } from "../../ui";
+import { Button, FieldGroup, FormDialog, formKey, type FormRules, Icon, IconButton, type IconName, Skeleton, TextField, useForm, useToast } from "../../ui";
 import { erpApi } from "./api";
-import { LookupField, renameFields, withChecks } from "./fields";
-import { type LookupOption, errorText, useDialogFocus, useReturnFocus } from "./parts";
-import { linkTarget } from "./rules";
+import { firstRadio, LookupField, renameFields } from "./fields";
+import { type LookupOption, errorText, useReturnFocus } from "./parts";
+import { linkAddress } from "./rules";
 import type { DoctypeSlug, ErpLink, LinkKind } from "./types";
 
 const KIND_ICON: Record<LinkKind, IconName> = { task: "task", chat: "chat", doc: "doc" };
@@ -50,12 +50,22 @@ interface LinkValues {
   title: string;
 }
 
+const KIND_CHOICE: Record<LinkKind, string> = { doc: "Docs page", task: "Task", chat: "Chat topic" };
+
+/** A Docs page needs the page; a task or chat needs its pasted address and a title, as `links.rs` `checked` asks. */
+const linkRules: FormRules<LinkValues> = {
+  kind: { required: true, label: "Link a" },
+  doc: { required: (values) => values.kind === "doc", label: "Page" },
+  address: linkAddress(targetFromAddress),
+  title: { required: (values) => values.kind !== "doc" },
+};
+
 function AddLink({ doctype, id, onClose, onAdded }: { doctype: DoctypeSlug; id: string; onClose: () => void; onAdded: (link: ErpLink) => void }) {
   useReturnFocus();
-  useDialogFocus('[name="kind"]:checked');
   const form = useForm({
     formKey: formKey("erp", "link", doctype, id),
     initial: { kind: "doc" as LinkKind, doc: null, address: "", title: "" },
+    rules: linkRules,
     onSubmit: async (values: LinkValues) => {
       const target = values.kind === "doc" ? (values.doc?.id ?? "") : (targetFromAddress(values.kind, values.address) ?? "");
       const title = values.title.trim() || (values.kind === "doc" ? (values.doc?.label ?? "") : "");
@@ -70,30 +80,29 @@ function AddLink({ doctype, id, onClose, onAdded }: { doctype: DoctypeSlug; id: 
     onSuccess: (link) => onAdded(link),
   });
   const { kind } = form.values;
-  const checked = withChecks(form, {}, (values) =>
-    validate(
-      values,
-      values.kind === "doc"
-        ? { doc: { required: true, label: "Page" } }
-        : { address: linkTarget(values.kind, (text) => targetFromAddress(values.kind as "task" | "chat", text)), title: { required: true } },
-      form.labels,
-    ),
-  );
   const choose = (next: LinkKind) => {
     form.set("kind", next);
+    // A server error stays until its own field changes; a new kind asks for other fields, so it goes too.
     for (const name of ["doc", "address", "title"] as const) form.setError(name, null);
   };
   return (
-    <FormDialog form={checked} title={`Link to ${id}`} submit="Link" onClose={onClose} className="erp-form">
-      <fieldset className="erp-choice">
-        <legend>Link a</legend>
-        {(["doc", "task", "chat"] as const).map((value) => (
-          <label key={value}>
-            <input type="radio" name="kind" checked={kind === value} onChange={() => choose(value)} />
-            {value === "doc" ? "Docs page" : value === "task" ? "Task" : "Chat topic"}
-          </label>
-        ))}
-      </fieldset>
+    <FormDialog form={form} title={`Link to ${id}`} submit="Link" onClose={onClose} className="erp-form">
+      <FieldGroup name="kind" label="Link a" className="erp-choice">
+        {(field) =>
+          (["doc", "task", "chat"] as const).map((value, index) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="kind"
+                checked={kind === value}
+                onChange={() => choose(value)}
+                {...(index === 0 ? firstRadio(field) : {})}
+              />
+              {KIND_CHOICE[value]}
+            </label>
+          ))
+        }
+      </FieldGroup>
       {kind === "doc" ? (
         <LookupField
           name="doc"
@@ -101,7 +110,7 @@ function AddLink({ doctype, id, onClose, onAdded }: { doctype: DoctypeSlug; id: 
           search={searchDocs}
           placeholder="Search pages"
           onPick={(option) => {
-            if (option && !form.values.title.trim()) form.set("title", option.label);
+            if (option) form.patch((values) => (values.title.trim() ? {} : { title: option.label }));
           }}
         />
       ) : (

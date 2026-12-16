@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToastProvider } from "../../ui";
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { PveProvider, resetPveClient } from "./data";
 import { EnrollPanel, ManualForm, ThresholdsForm } from "./Hosts";
 
@@ -18,6 +18,8 @@ function page(form = <ManualForm />) {
 }
 
 const field = (host: HTMLElement, name: string) => host.querySelector(`[name="${name}"]`) as HTMLInputElement;
+/** The visible text of a control's label, its Required or Optional mark included. */
+const labelText = (control: Element) => document.querySelector(`label[for="${CSS.escape(control.id)}"]`)?.textContent;
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -40,14 +42,21 @@ describe("Add a host by hand", () => {
       return { status: 200, body: [] };
     });
     let host = await render(page());
+    expect(unmarkedFields(host)).toEqual([]);
+    expect([labelText(field(host, "url")), labelText(field(host, "tokenId")), labelText(field(host, "tokenSecret")), labelText(field(host, "fingerprint"))]).toEqual([
+      "AddressRequired",
+      "Token idRequired",
+      "Token secretRequired",
+      "Certificate fingerprintOptional",
+    ]);
     await type(field(host, "url"), "https://pve1.lan:8006");
-    await type(field(host, "apiId"), "omz@pve!omz");
+    await type(field(host, "tokenId"), "omz@pve!omz");
     await type(field(host, "tokenSecret"), SECRET);
     await submit(field(host, "url"));
 
-    expect(fieldError(field(host, "apiId"))).toBe("No such token on the host.");
+    expect(fieldError(field(host, "tokenId"))).toBe("No such token on the host.");
     expect(field(host, "url").value).toBe("https://pve1.lan:8006");
-    expect(field(host, "apiId").value).toBe("omz@pve!omz");
+    expect(field(host, "tokenId").value).toBe("omz@pve!omz");
     expect(field(host, "tokenSecret").value).toBe(SECRET);
     expect(storedDrafts()).toContain("omz@pve!omz");
     expect(storedDrafts()).not.toContain(SECRET);
@@ -55,7 +64,7 @@ describe("Add a host by hand", () => {
     await unmount();
     host = await render(page());
     expect(field(host, "url").value).toBe("https://pve1.lan:8006");
-    expect(field(host, "apiId").value).toBe("omz@pve!omz");
+    expect(field(host, "tokenId").value).toBe("omz@pve!omz");
     expect(field(host, "tokenSecret").value).toBe("");
 
     await type(field(host, "tokenSecret"), SECRET);
@@ -71,11 +80,11 @@ describe("Add a host by hand", () => {
     const calls = fakeApi(() => ({ status: 200, body: [] }));
     const host = await render(page());
     await type(field(host, "url"), "http://pve1.lan");
-    await type(field(host, "apiId"), "omz");
+    await type(field(host, "tokenId"), "omz");
     await type(field(host, "fingerprint"), "AB:CD");
     await submit(field(host, "url"));
     expect(fieldError(field(host, "url"))).toBe("Use https://, the way the host's web interface answers.");
-    expect(fieldError(field(host, "apiId"))).toBe("A token id reads user@realm!name, such as omz@pve!omz.");
+    expect(fieldError(field(host, "tokenId"))).toBe("A token id reads user@realm!name, such as omz@pve!omz.");
     expect(fieldError(field(host, "tokenSecret"))).toBe("Token secret is required.");
     expect(fieldError(field(host, "fingerprint"))).toBe("A fingerprint is 32 bytes of hex, as pvenode cert info prints it.");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
@@ -92,6 +101,10 @@ describe("Alert settings", () => {
     const host = await render(page(<ThresholdsForm />));
     await settle(20);
     expect(field(host, "cpu").value).toBe("90");
+    expect(unmarkedFields(host)).toEqual([]);
+    expect(labelText(field(host, "poll"))).toBe("Check everyRequired");
+    expect(field(host, "poll").required).toBe(true);
+    expect(labelText(host.querySelector('[role="switch"]') as Element)).toBe("Notify adminsOptional");
     await type(field(host, "poll"), "1");
     await submit(field(host, "poll"));
     expect(fieldError(field(host, "poll"))).toBe("Check every must be at least 2.");
@@ -117,7 +130,9 @@ describe("Enroll command", () => {
     await click(button(host, "Create enroll command"));
     await settle(20);
     await click(button(host, "The hosts reach this server at another address?"));
-    fakeApi(({ method, path }) => (method === "POST" && path === "/api/v1/proxmox/enroll-codes" ? invalid("invalid_address", "127.0.0.1 is not an address Proxmox nodes can reach") : { status: 200, body: [] }));
+    fakeApi(({ method, path }) => (method === "POST" && path === "/api/v1/proxmox/enroll-codes" ? invalid("invalid_address", "Use an address the Proxmox nodes reach", { address: "127.0.0.1 is not an address Proxmox nodes can reach" }) : { status: 200, body: [] }));
+    expect(unmarkedFields(host)).toEqual([]);
+    expect(labelText(field(host, "address"))).toBe("Hosts reach this server atRequired");
     await type(field(host, "address"), "127.0.0.1");
     await submit(field(host, "address"));
     expect(fieldError(field(host, "address"))).toBe("127.0.0.1 is not an address Proxmox nodes can reach.");
