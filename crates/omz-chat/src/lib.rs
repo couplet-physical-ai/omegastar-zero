@@ -3,6 +3,7 @@
 mod accounts;
 mod api;
 mod crypto;
+mod meetings;
 mod push;
 mod routes;
 mod storage;
@@ -12,6 +13,7 @@ use omz_core::ModuleSpec;
 use sqlx::migrate::Migrator;
 
 pub use accounts::{ChatRole, bootstrap, deactivate, provision, set_avatar};
+pub use meetings::{post, set_video_calls};
 pub use push::{person_for_chat_user, register_push_token};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");

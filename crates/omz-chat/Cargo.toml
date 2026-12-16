@@ -24,6 +24,7 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+mutants.workspace = true
 tower.workspace = true
 
 [lints]
