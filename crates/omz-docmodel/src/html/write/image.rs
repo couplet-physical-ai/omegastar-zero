@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Images (the editor's `views/media.tsx` `ImageView`): nothing loads from a third party. An attachment is an
 //! `<img>` of the attachment URL, an https `src` one through `image_proxy`, else the pending box links the original.
 use super::{W, doc_url_ok, int, site_relative};

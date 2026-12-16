@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The four mention shapes read the same from JSON, markdown, HTML, Yjs and a Confluence import (label only is an
 //! unresolved mention); an address is inert input: no renderer shows it and the import never keeps one (STRIP).
 #![expect(

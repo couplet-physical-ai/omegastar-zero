@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 // Writes crates/omz-docmodel/tests/yjs_surrogate/case_*.json: what real Yjs (13.6.33) does when text is split inside a UTF-16
 // surrogate pair, for tests/yrs_yjs_equal.rs. Deterministic (fixed seeds and clientIDs); usage in README.md.
 import fs from "node:fs";

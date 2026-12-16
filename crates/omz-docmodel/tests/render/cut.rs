@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The cut: a page past the page limits renders a marker where the read stopped, in every format, and reports the
 //! first element left out as `Damage.cut` (`was_cut()`); a page read whole has no cut and no marker.
 #![expect(

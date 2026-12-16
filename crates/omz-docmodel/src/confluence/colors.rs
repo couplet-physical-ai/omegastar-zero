@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! CSS colours (rgb, hex, names, Atlassian design tokens) → the schema's colour tokens, by hue.
 use crate::attrs::float_to_u64;
 

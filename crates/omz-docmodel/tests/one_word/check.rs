@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What a one-word write-back may change in Yjs: the token's characters in its text run, nothing else. Every
 //! element and text run keeps its item; characters are tracked by the item a sticky index (a comment anchor) holds.
 #![expect(

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Repair's attr rule (docs-editor's, shared through `schema/attr-cases.json`): keep a value the editor accepts,
 //! clamp a finite number of the right kind into range, reset anything else to its default. Each change is noted.
 use super::tally::Found;

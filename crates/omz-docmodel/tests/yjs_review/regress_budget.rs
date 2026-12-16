@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Pages past `MAX_NODES` or `MAX_TEXT`: `read_y` stops at one element, every write stops at the same one, so what
 //! lies past it is never deleted, moved or rewritten, and the read always validates.
 #![expect(

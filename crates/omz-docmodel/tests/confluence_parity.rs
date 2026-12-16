@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! 1:1 parity mappings on synthetic bodies: math numbering, Forge macros, citations, captions, view snapshots of
 //! dynamic macros, emoji, colours, panels, wide layouts, relative links and marks on inline atoms.
 #[cfg(test)]

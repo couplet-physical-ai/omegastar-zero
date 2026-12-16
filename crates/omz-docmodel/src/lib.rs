@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Docs document model: the Tiptap schema mirror, validation, the Yjs (y-prosemirror) mapping,
 //! markdown/HTML/Confluence conversion, block ops and diffs, and the page access, space key, link preview
 //! and image sniffing rules. Pure: no IO, no async, no database.

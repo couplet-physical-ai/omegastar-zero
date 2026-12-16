@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! LaTeX Math beyond single formulas: numbered blocks (`\tag{n}`) and their references, the equation table and
 //! units; also the shared builders for math atoms and blocks (classic macros and their Forge versions).
 use super::cx::{Cx, Fl, Item, Target, atom, node, para, text};

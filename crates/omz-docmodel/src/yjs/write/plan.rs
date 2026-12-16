@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The structural edit of one parent: which old children go, and which new nodes go into which slot (slot `s` is
 //! before old child `s`; the last slot is the end). Unread children and reduced holders stay where they are.
 use super::Cx;

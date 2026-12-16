@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Navigation and reuse macros: child pages, page trees, excerpts and includes, Jira, profiles, roadmaps.
 use super::cx::{Cx, Fl, Item, Target, atom, cut16, node, para, text};
 use super::links::{card_ok, link_mark, page_key, page_kind, pct_decode, safe_link, user_kind};

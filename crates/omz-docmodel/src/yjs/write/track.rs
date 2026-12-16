@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What a tracked write did, for `write_y_checked`'s `Written`: the elements it reduced and, per block whose attr
 //! fix it may have changed (its fix scope edited, or deleted with its id written again), that fix before the write.
 use super::keep::read_id;

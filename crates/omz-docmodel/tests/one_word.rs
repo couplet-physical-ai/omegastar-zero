@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! One-word write-backs (docs-qa ONE-WORD) in markdown, HTML and JSON: the page reads as the edit, every Yjs element
 //! and text run keeps its item, only the word's characters are rewritten; an unedited write changes nothing.
 #![expect(

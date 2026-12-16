@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 
 ## `to_html` and the editor's canonical static HTML
 

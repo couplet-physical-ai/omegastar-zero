@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Regressions from adversarial review 1 for the write-back and the markdown reader (findings 5, 7, 8, 10, 15),
 //! each the reviewer's repro adapted to the current API.
 #![expect(

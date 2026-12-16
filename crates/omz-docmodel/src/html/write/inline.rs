@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Inline content: marks stay open across adjacent nodes that share them (like `ProseMirror`'s serializer), inline
 //! atoms are `span.node-<type>.os-node` views (the editor's `views/inline.tsx`).
 use super::{W, doc_url_ok, value_text};

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Schema nodes from directives, block-id comments, list items and table rows.
 use super::super::syntax::{Carrier, Dir};
 use crate::attrs;

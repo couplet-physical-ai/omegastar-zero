@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Property: arbitrary JSON in every attr of every node and mark of the every-node fixture, repaired, renders only
 //! the `style` values and `class` tokens the HTML writer builds from its own tables.
 use super::rows::fixture;

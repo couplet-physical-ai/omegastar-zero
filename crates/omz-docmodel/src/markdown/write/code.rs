@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Code-like blocks (code, math, diagram) as fences or `$$` lines, and plain images as `![alt](src "caption")`.
 use super::escape;
 use super::inert;

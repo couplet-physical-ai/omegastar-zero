@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The line rewriter: block directives and block-id comments become `<!--sentinel-->` lines, inline directives
 //! `'sentinel'`. Code and raw HTML spans (from a first parse) are left as they are.
 use super::super::syntax;

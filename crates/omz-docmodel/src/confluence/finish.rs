@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! After the walk: node budget, repair with deterministic ids, placeholders renumbered in document order, and
 //! the final block ids of refs, notes, anchors and excerpts.
 use super::cx::Cx;

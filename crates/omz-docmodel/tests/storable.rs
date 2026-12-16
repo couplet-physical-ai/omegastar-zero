@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Everything the crate returns for storage fits PostgreSQL. Verified on native PostgreSQL 18.6 (UTF8): `text`
 //! refuses only U+0000 and `jsonb` only the `\u0000` escape (plus lone surrogates, which a Rust `String` cannot hold).
 #[cfg(test)]

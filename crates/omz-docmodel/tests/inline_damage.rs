@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! DAMAGED-DROP: whole-page writes never delete an inline element the read could not show; an edited block that
 //! lost its placeholder is refused by `check_unread_inline` before `write_y` (then nothing is written).
 #[cfg(test)]

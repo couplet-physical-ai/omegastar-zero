@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A container's Yjs children as the writer sees them: each normalized alone at its absolute depth, then the
 //! parent's content fitted once over all of them (never child by child); what the read left out is never touched.
 use super::budget::Budget;

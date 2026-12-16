@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The markdown dialect: the every-node fixture, the documented lossy cases and the docs-survive property
 //! (syntax, snapshots and hostile input are in `markdown_syntax.rs`).
 #![expect(

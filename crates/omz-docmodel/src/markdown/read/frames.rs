@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Finishing blocks and containers: textblocks, code, directive fences, block-id comments and the frame stack.
 use super::super::scan::Kind;
 use super::super::syntax::Carrier;

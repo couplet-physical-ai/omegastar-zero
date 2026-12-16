@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Closed attr values: the shared cases (the editor's `schema/attr-cases.json`, plus this crate's own rows) through `repair` and `validate`; hostile values never reach a `style` or `class`; the reviewer's probe.
 #[cfg(test)]
 #[path = "attr_cases/html.rs"]

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The document tree (`ProseMirror` JSON shape) and the result types of the public API.
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

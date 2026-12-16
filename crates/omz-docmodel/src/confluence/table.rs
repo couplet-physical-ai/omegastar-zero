@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Tables: header cells, spans, `colgroup` widths, highlight colours, number column and layout.
 use super::NoteKind;
 use super::colors;

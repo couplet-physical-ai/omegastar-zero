@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Doc → markdown: every block renders to lines; containers prefix or fence their children's lines.
 mod atoms;
 mod code;

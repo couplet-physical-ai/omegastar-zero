@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Review-1 repros for nested lists, list items and columns (finding 1) and big integers (finding 6).
 #![expect(
     clippy::needless_pass_by_value,

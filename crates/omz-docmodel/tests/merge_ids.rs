@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Ids a write-back gives new blocks never name another block, now or before: a new block takes neither a block id
 //! the stored page holds (deleted in the same write) nor one an earlier write gave a block since deleted.
 use omz_docmodel::{

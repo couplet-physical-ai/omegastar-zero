@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Which current node a new node continues: the one its block id names, if the format writes that id (anywhere in
 //! the page), else, for nodes whose ids the format cannot carry, the node at the same position of an aligned parent.
 use super::index::{Index, blocks};

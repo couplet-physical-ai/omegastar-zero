@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Two passes over the new tree's block-level nodes in pre-order: `plan` records and grants claims (order in
 //! `Claim`), `Build` assembles the result from the grants (rules in `rules.md`).
 use super::edited;

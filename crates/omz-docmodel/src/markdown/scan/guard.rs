@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! pulldown-cmark pads pipe-table rows to the delimiter row's width, so a few kilobytes can ask for millions of
 //! cells: this textual pass runs first and defuses too-wide or too-long pipe tables (they read as text).
 use super::rewrite::container_prefix;

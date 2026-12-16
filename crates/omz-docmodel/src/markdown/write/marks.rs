@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! One mark span: `**…**`/`_…_`/`~~…~~` when the delimiters can open and close there, else the HTML tag.
 use super::escape::{can_close, can_open};
 use crate::model::Mark;

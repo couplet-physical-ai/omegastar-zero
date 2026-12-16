@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Yjs pages with unread inline elements planted between text runs (any JSON tree, known node types or not), and
 //! what a test sees of them: each element's item and string, and each textblock as a line with `[tag]` tokens.
 #![expect(

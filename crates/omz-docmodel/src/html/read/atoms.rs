@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Atom nodes (inline atoms and leaf blocks): `data-*` attrs plus what the element's own markup says, both for the
 //! `DocStatic` views (`span.os-status > span.os-status-text`, …) and the older `data-type` elements.
 use super::blocks::{find, find_by};

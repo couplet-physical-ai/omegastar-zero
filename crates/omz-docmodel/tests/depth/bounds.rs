@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The limits at their edges: the server's room limit (64 Yjs levels, values nested 128 arrays/maps: every block of
 //! such a page deletes by id on a 1 MiB stack), the crate's delete limit (128 levels, 256 nested), and far past both.
 #![expect(

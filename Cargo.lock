@@ -3321,6 +3321,7 @@ name = "omz-docmodel"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "hex",
  "html5ever 0.39.0",
  "proptest",
  "pulldown-cmark",

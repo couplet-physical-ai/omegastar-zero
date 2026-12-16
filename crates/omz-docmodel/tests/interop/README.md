@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 # docmodel ⇄ y-tiptap interop
 
 `interop.mjs` runs the editor's real Yjs binding (`yjs` 13.6.33, `@tiptap/y-tiptap` 3.3.0) over a ProseMirror schema built from `contract/docs/schema/schema.json` exactly like `pm.ts` (attr validators included).

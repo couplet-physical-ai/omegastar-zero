@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Attribute values checked exactly like the editor's `attrError` (the editor's app/src/modules/docs/schema/pm.ts):
 //! a value the client would refuse makes y-prosemirror delete the element, so the server never writes one.
 use crate::schema::{AttrSpec, AttrType};

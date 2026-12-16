@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 // Byte-level interop between omz-docmodel (yrs) and the editor's real stack: yjs + @tiptap/y-tiptap 3.3.0
 // over a ProseMirror schema built from schema.json exactly like the editor's app/src/modules/docs/schema/pm.ts.
 //   node interop.mjs gen <dir>    write JS-produced updates + expected JSON (committed as fixtures)

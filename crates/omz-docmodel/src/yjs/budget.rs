@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The page limits (`MAX_NODES`, `MAX_TEXT`) as one budget spent in read order. `write_y` resumes each container's
 //! read from the state the page read reached there, so it stops at the same element as `read_y`.
 use crate::model::Node;

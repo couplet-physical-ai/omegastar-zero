@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The page read back block by block for markdown write-backs: a top-level block whose markdown the agent left
 //! byte for byte (and whose id it carries) is its own canon; only the other blocks are read back, each alone.
 use crate::model::{Doc, Node};

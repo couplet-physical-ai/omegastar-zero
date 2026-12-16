@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! New Yjs content from model nodes: elements, attributes (JSON values, null never stored), text runs with marks.
 //! Children are inserted back to front at index 0, so building a node costs O(children), not O(children²).
 use crate::model::{Mark, Node};

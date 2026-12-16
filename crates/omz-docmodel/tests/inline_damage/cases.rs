@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Hand cases: an unknown inline element (`futureInline` between runs) and a lossy atom (an entityLink without kind
 //! and id, read as its label `@Ana`) under word edits, unchanged saves, removed placeholders and omitted blocks, in every format.
 #![expect(

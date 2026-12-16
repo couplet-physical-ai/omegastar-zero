@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Lookup tables: element handlers, mark tags, code languages, file types, classic emoticons.
 use super::flow::Handler;
 use super::{adf, inline, layout, links, lists, macros, media, table, textblocks as tb};

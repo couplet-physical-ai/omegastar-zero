@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! STRIP (overseer ruling): no mention stores or shows an address. `normalize_mentions` is the one write and derive
 //! rule, renderers drop `email` from old content, and the Confluence converter never writes one.
 #![expect(

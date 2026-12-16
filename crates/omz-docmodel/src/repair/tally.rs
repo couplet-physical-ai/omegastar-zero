@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What `repair` changed in place without dropping anything (attr values clamped or reset, U+0000 removed), by
 //! block, for the Yjs read's `Damage`.
 use serde_json::Value;

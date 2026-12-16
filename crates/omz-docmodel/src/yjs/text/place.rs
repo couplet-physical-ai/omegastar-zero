@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Where each opaque child of a textblock goes in the new inline content, and the editable windows between them.
 //! The write (`update_inline`) and the pre-write check (`unread_kids`) both place through here, so they agree.
 use super::{Kind, Seg};

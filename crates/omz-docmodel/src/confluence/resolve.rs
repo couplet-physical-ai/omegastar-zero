@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Placeholders: their formats, where they live, `resolve_refs` (importer pass 2) and `has_placeholders`.
 use super::cx::node;
 use super::{Resolution, ResolveError, SourceRef};

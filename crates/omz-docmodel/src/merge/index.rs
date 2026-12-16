@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The current page as a flat pre-order index of its block-level nodes: each with its canon (the same node read
 //! back through the format), depth and subtree end, plus a block-id map. Built once, so pairing is O(1) a node.
 use crate::model::Node;

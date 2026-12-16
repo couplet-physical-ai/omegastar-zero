@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Numbered figures and citations from Confluence apps: `captioneditem` / `caption-ref`, and `doi-cite` /
 //! `single-cite-plain` with their bibliography `cite-summary` (numbers from `Numbers`, in page order).
 use super::cx::{Cx, Fl, Item, Target, cut16, node, para, text};

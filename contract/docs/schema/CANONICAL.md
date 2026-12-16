@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 # Canonical static HTML (the contract with the server's `to_html`)
 
 `<DocStatic>` is the authority for how a document looks without the editor: it is parity-tested against the live editor (`parity.test.tsx`).

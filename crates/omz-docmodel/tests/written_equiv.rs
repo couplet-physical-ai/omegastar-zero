@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! `write_y_checked` takes `Written` from what its write did. Over generated, damaged, one-word and fixed-attr pages
 //! it is checked against a raw scan of the page after the write, the read-derived oracle, and the oracle's Yjs state.
 #![expect(

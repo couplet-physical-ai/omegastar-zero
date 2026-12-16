@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Stale whole-page writes: the agent's block-level changes (base → mine) applied onto the current page, so a
 //! save made while someone types elsewhere goes through. Rules: the crate README, "Stale whole-page writes".
 mod build;

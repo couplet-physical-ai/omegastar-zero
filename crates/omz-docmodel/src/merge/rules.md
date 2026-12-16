@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 Write-back of a page an agent read in a lossy format (markdown, HTML): blocks the agent did not touch are kept exactly as stored, so `write_y` leaves their Yjs items, comment anchors and concurrent edits alone; in a block the agent edited, what it left as the format showed it stays as stored too (its type, attrs, the text around the edit).
 
 `current` is the stored page, `canon` the page read back through the format, `new` the agent's text read as a tree with its block ids as written (duplicates included).

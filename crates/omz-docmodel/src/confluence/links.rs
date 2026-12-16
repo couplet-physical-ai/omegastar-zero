@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Links: `a href`, `ac:link` (pages, blog posts, attachments, users, spaces, same-page anchors), wiki URLs.
 use super::cx::{Cx, Fl, Item, Target, atom, text};
 use super::flow::collapse;

@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 Markdown in and out: GitHub-flavoured markdown plus a few generic directives (remark-directive syntax).
 
 `from_markdown` never fails: anything it does not understand stays text, and the result goes through `repair`, so it is always a valid `Doc`.

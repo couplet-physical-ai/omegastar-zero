@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The shared span vector (contract/docs/schema, shared with the editor; the docs server reads it too): `model_reads` is
 //! what this crate's Yjs read gives a stored span, derived from the editor's attr-cases.json rule; both are checked.
 #![expect(

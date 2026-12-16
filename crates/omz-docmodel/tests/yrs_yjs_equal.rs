@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Patched yrs (vendor/yrs) against real Yjs 13.6.33 where text is split inside a UTF-16 surrogate pair. Fixtures:
 //! `tests/yjs_surrogate` (`case_*.json` from its `gen.mjs`; `split-fixtures.json` from docs-qa).
 #![expect(

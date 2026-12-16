@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What the reader reports beside the document: unreadable, lossy and unknown content, the cut, and the nearest
 //! readable block holding each of them.
 use super::{Reader, is_inline};

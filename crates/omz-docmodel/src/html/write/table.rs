@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Tables as the editor frames them: `div.tableWrapper` (block id, numbered, layout) around a `table` whose
 //! `colgroup` and width come from the first row's `colwidth`s (the editor's `tableFrame`, `tableDom.ts`).
 use super::W;

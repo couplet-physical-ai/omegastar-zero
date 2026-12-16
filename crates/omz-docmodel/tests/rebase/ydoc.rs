@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Yjs helpers: a page loaded from a document, and the Yjs items each block id sits on, to check that writing a
 //! rebase result leaves the typist's items alone.
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The write-back id rule as a property (markdown, HTML): whatever the agent edits, moves, deletes, copies or pastes,
 //! every id that still exists names the same block, untouched blocks stay exact (and keep their Yjs elements).
 #![expect(

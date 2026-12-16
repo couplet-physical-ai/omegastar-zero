@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The markdown dialect's syntax: output snapshots, escaping, raw HTML, hostile input and output stability.
 #![expect(
     clippy::unnecessary_wraps,

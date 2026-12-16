@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! README "Content the server cannot read", rule 1: an unread element (unknown or unreadable, block or inline, at
 //! any depth) is never deleted, moved or rewritten by a write; only a `delete` by id of a block holding it removes it.
 #![expect(

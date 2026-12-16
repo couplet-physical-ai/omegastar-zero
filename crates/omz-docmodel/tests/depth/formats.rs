@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! 10 000-deep JSON, markdown, HTML and Confluence input on a 1 MiB stack: refused (JSON) or read within
 //! `MAX_DEPTH` with the deep part flattened (markdown, HTML, Confluence).
 use super::{DEEP, assert_bounded, small};

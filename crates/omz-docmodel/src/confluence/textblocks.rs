@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Plain HTML blocks: paragraphs, headings (and their anchors), quotes, rules, breaks, `pre`, code blocks.
 use super::cx::{Cx, Fl, Item, node, para};
 use super::flow::visible;

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Conversion state (notes, refs, anchors, deterministic block ids) and the flow context passed down the tree.
 use super::dom::Dom;
 use super::numbers::Numbers;

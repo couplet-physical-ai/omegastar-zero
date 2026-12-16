@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! One side's changes against the base, per node: its own content, its place among its siblings (a longest
 //! increasing subsequence keeps the most nodes in place, like `write_y`), and whether anything below changed.
 use super::tree::{ROOT, Tree, own_eq};

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A mention names its person by id (a bare uuid) and stores no address (`mention.email` is `stripOnWrite`). Every
 //! write and derive runs `normalize_mentions`; read copies show current names (`name_mentions`).
 use crate::model::{Doc, Mark, Node};

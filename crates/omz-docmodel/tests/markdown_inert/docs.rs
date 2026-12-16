@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Documents with hostile strings in every place `to_markdown` writes text: runs (plain and marked), code spans,
 //! inline and block math, atom labels and attributes, directive attributes, headings, list items, cells, alt text.
 #![expect(

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Time bounds measured as the calling thread's CPU time (Linux `/proc/thread-self/schedstat`), so they hold on a
 //! loaded or niced box; wall time where that file does not exist.
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]

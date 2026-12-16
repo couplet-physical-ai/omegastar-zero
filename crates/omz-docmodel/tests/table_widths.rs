@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Table widths exactly as the editor paints them (`tableDom.ts` at docs-editor 8d85e635): a `colwidth` of 0 is a
 //! column without a width in every writer, and the painted table width is capped at 50,000 px.
 #![expect(

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Block ops by blockId (REST `POST /pages/{id}/ops`, MCP `edit_doc_page`). A batch runs on an in-memory copy and
 //! is written with `write_y` only if every op succeeds: all or nothing.
 mod guard;

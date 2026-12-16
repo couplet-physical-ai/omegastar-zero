@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! One attr case row (the editor's `schema/attr-cases.json` shape) run through `repair` and `validate`.
 #![expect(
     clippy::needless_pass_by_value,

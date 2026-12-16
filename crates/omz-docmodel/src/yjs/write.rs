@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Document → Yjs with minimal change: blocks matched by blockId keep their Yjs items and are updated in place.
 //! Content the reader could not read is never deleted, moved or rewritten (crate README).
 mod anchors;

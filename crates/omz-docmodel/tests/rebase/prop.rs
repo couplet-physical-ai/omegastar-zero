@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Generated cases: a random page, a random agent edit set (mine) and a typist edit set (current). Disjoint sets
 //! rebase to the model "current with the agent's edits"; overlapping ones fail naming exactly the overlap.
 #![expect(

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Images: pasted `<img>`, `<figure>`, our `figure.os-image` (attrs as `data-*`, natural size on the `<img>`,
 //! the pending box's link) and the older `figure[data-type=image]`. A refused `src` leaves its alt text.
 use super::blocks::{find, find_by};

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Holders: read blocks with content the reader could not read inside, at any depth. A write never removes such
 //! content: a holder the new document drops, retypes or moves stays in place, reduced to it (README).
 use super::{Cx, reconcile, textlike};

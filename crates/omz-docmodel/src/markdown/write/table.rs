@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Tables: GFM pipes when every cell is one plain paragraph, else a `:::table` of `::tr` rows and cell containers.
 use super::super::PageTitle;
 use super::inline::{self, Ctx};

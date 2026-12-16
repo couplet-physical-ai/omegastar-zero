@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A paired subtree the format reads back in another shape (lists past its reader's depth): when the agent kept
 //! that shape and changed only attrs and inline content of nodes with ids, the stored subtree takes the changes.
 use super::edited::{attrs, textlike};

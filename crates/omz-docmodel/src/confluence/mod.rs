@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Confluence storage format (XHTML) → `Doc`. Pure and offline: every page, attachment, user, space and wiki URL
 //! becomes a placeholder `SourceRef` that the importer resolves later with `resolve_refs` (contract: imported-refs.md).
 mod adf;

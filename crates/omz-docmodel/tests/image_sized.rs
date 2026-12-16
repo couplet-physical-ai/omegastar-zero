@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Images with and without a stored size against the editor's golden `image-sized.canonical.html` (rendered with a
 //! file URL service answering `/files/<attachmentId>`), and the pending box for external images.
 #![expect(

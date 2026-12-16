@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Inline content: text runs are `XmlText`, atoms are elements. An element the reader cannot show as itself (unknown,
 //! missing a required attr, in code, holding children or deep values) is opaque: kept, only runs between are edited.
 mod place;

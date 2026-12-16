@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Random edit sets for the two sides of a rebase. Each side records what it touched: subtrees it deleted or
 //! moved (`del`), blocks whose own content it changed (`own`) and the blocks its inserts are anchored to.
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]

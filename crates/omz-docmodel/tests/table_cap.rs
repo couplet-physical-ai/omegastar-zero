@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The cells-per-table cap (`MAX_TABLE_CELLS`): writes never create or grow a table past it, a stored table over it
 //! is never refused, cut or dropped, reads report it (`Damage.oversized_tables`), and exports write every cell.
 #![expect(

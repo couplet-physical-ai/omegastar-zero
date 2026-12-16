@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! An edited textblock keeps its stored inline nodes outside the one window where the agent's read differs from
 //! the page read back (canon), when the canon holds the stored text and atoms in order (marks may differ).
 use crate::model::{Mark, Node};

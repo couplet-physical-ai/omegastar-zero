@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! U+0000: `validate` and `check_storable` refuse it with `invalid_character`; every reader removes it and the
 //! Yjs read counts it; ops never store it.
 #![expect(

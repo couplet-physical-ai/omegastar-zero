@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! docs-qa's DAMAGED-DROP steps (captured on a server with docmodel d7c8c03, older than 09e52e7): the Yjs state
 //! before the PUT, the PUT body, and what the server does with it now.
 #![expect(

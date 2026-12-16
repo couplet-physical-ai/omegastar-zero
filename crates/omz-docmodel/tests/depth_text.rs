@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Text past the depth bound, through every writer: each token ends on the page or held unread in Yjs, never in
 //! neither (a writer refuses typed or stores what the reader reads or holds); validate and the reader agree at 48.
 use omz_docmodel::{

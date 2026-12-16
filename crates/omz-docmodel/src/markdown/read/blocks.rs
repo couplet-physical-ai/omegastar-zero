@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Finished textblocks and leaf blocks: paragraphs (split around images), math blocks, headings, code, quotes.
 use super::nodes::paragraph;
 use crate::model::Node;

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The pre-write check of whole-page writes: an edited textblock must keep the placeholder of every inline element
 //! the read could not show (`@Ana`, `<!-- os-unknown -->`), else the write is refused (README, unread content).
 mod by_reading;

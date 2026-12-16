@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Inline content as a stream of units (a character with its marks, or one inline atom), compared and sliced by
 //! byte offsets: no per-character allocation, so a multi-megabyte paragraph costs a few copies of its text.
 use crate::model::{Mark, Node};

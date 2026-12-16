@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The Yjs writer against review 1: reviewer repros, `read_y(write_y(edit(d))) == edit(d)` over generated documents
 //! for every block op and whole-document write, and y-tiptap taking every resulting Yjs state unchanged.
 #![expect(

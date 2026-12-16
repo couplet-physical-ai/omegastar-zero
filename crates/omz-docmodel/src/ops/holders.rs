@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Rule 1 for block ops: only a `delete` of a block or of an ancestor removes content the server cannot read. A
 //! batch whose result drops, retypes, reparents or reorders a block holding some (a holder) is refused.
 use super::{BlockOp, OpError};

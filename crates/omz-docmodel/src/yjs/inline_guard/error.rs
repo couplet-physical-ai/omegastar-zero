@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The refusal of `check_unread_inline`: which edited blocks lost which placeholders, with a code and a hint.
 use crate::render::marker::MD_UNKNOWN;
 use serde::Serialize;

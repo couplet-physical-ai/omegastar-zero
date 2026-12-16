@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Code blocks as the editor's `CodeBlockView`: head (title, language label, the emptied actions span), body
 //! (`pre > code > div`) and one line-number span per line.
 use super::{W, inline};

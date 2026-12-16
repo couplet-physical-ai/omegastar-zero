@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A block the agent added never takes an id current gained since the base (another writer's new block, or a
 //! deterministic id from an earlier write-back): such ids in `mine` are re-issued before anything is compared.
 use super::tree::Tree;

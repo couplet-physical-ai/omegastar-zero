@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Plain text (search, excerpts), the heading outline and the references a page holds, and the storable check.
 use crate::model::{Doc, Heading, Node, Refs, SchemaError, SchemaErrorCode};
 use crate::render::marker;

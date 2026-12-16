@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Word list paragraphs (`style="mso-list:l0 level2 lfo1"`) regrouped into nested lists. The typed bullet or number
 //! (`mso-list:Ignore`) only decides bullet vs ordered; numbering restarts at 1.
 use super::LIMIT;

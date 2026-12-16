@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The editor's fixtures this crate tests against are the ones its goldens were rendered from: each matches its
 //! `.sha256` file (`sha256sum -c` format: `<64 hex>  <file name>`).
 use sha2::{Digest, Sha256};

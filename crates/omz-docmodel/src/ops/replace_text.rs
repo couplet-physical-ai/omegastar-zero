@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! `replace_text`: first occurrence of a string in a block's text. Inline atoms (mentions, page links) split the
 //! text, so a match never spans one; the replacement takes the marks of the first matched character.
 use super::OpError;

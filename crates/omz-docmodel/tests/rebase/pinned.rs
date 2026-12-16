@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The overseer's pinned rules, one named test each (unread content: `unread.rs`).
 use super::edits::{Op, new_child};
 use super::hand::{conflicts, del, doc, ed, ins, li, mv, ok, p, text, ul};

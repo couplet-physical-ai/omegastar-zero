@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! How tall what a Yjs element holds is (children, attribute values, text embeds and formats, nested values),
 //! measured with a heap stack. yrs deletes, collects and drops recursively, so no subtree taller goes to it.
 use crate::schema::schema;

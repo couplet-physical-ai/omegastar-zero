@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Contextual, minimal escaping of text: only characters that would change meaning get a backslash.
 use super::super::{emoji, syntax};
 

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! URL helpers: scheme detection (the editor's scheme regex; the full rule is `attrs::url_allowed`), hosts, embed
 //! providers.
 

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The test oracle of `write_y_checked`: its `Written` as it was first computed, by reading the page (a full read
 //! before the write, a walk of the page after it, another full read when the page had attr fixes).
 use super::written::{

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The Tiptap schema mirror: `contract/docs/schema/schema.json` (owned by the editor), read at first use.
 use crate::content::ContentExpr;
 use serde::Deserialize;

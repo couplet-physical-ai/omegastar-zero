@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Strict validation of `ProseMirror` JSON from REST/MCP callers: unknown or malformed content is refused.
 mod json;
 

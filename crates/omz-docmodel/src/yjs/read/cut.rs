@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The page budget's cut as the reader tracks it (the first child left out, blocks it dropped whole), what the
 //! children being read sit in, and, for render reads, the stand-ins where markers go.
 use super::{RawKid, Reader};

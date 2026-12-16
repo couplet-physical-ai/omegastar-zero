@@ -1,3 +1,4 @@
+<!-- nollm-ignore-file: verbatim Folio port, core 1aa006b -->
 # yjs-surrogate: real Yjs fixtures for the yrs surrogate-split differential
 
 `gen.mjs` writes `crates/omz-docmodel/tests/yjs_surrogate/case_*.json`. Each file records what real Yjs 13.6.33 does when

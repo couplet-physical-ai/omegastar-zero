@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The Yjs mapping (y-prosemirror as implemented by `@tiptap/y-tiptap` 3.3.0) over yrs 0.28.
 //! Block-id policy and concurrency: see the crate README (`crates/omz-docmodel/README.md`).
 mod budget;

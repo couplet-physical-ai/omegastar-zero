@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Shared helpers: fixtures, conversion with validation, tree queries, and the "no text lost" check.
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]
 #![expect(

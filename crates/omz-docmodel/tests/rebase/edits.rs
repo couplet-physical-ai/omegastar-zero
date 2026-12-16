@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Block edits by id on a plain node tree: the model both sides' changes are made with, applied to the base for
 //! mine and current, and to current for the expected rebase result.
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]

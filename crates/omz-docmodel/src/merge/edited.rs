@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What an edited node keeps of the stored node it continues (rules.md, "Edited"): the stored type and attrs the
 //! agent left as read back, and in a textblock the stored inline content outside the agent's change.
 use super::inline;

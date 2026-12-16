@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Assembles the result top-down: each node takes its own content from the side that changed it (current when
 //! neither did), a leaf whole; children are current's list with the agent's moved and new runs at their anchors.
 use super::ConflictKind;

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Pre-pass: hides directive syntax and block-id comments from pulldown-cmark behind `MARKER index MARKER`
 //! sentinels; the input's own `MARKER`s are escaped as item 0, so no character is reserved (PUA-safe).
 mod guard;

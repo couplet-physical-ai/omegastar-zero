@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The docs-editor reviewer's probe, stored straight into Yjs by a hostile client: CSS in `textAlign` and a column
 //! width, quotes in a code language and a panel kind, huge spans, `constructor` / `__proto__` elements.
 use omz_docmodel::{

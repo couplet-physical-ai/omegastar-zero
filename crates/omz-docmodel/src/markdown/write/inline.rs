@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Inline content → markdown: marks become nested spans whose delimiters are chosen so they really open and close.
 //! Whitespace at the edges of `**`/`_`/`~~` spans moves outside them first (markdown cannot express it).
 use super::super::PageTitle;

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Walks of raw JSON that never recurse (`serde_json`'s own drop does): U+0000 anywhere, and nesting past what a
 //! valid document needs.
 use serde_json::Value;

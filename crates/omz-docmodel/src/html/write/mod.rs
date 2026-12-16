@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Document → static HTML in the structure of the editor's `DocStatic` (see `DIFFERENCES.md`). Every text and
 //! attribute value is escaped; URLs from the document are re-checked against the schema's schemes.
 mod blocks;

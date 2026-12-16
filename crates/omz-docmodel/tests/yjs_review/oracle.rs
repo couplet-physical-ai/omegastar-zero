@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The rule-1 oracle after a write: what the read may differ from the model by (holders kept in place, reduced to
 //! unread content), and nothing else.
 use super::harness::canon_json;

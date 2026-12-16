@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Inline content before writing: newlines as hard breaks, marks atoms cannot carry dropped, and whitespace at the
 //! edges of `**`/`_`/`~~` spans moved outside them (markdown cannot express it).
 use super::inline::DELIMITED;

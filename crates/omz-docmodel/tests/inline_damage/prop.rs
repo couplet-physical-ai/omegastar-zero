@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Random pages with unread inline elements planted in textblocks; every whole-page write (JSON, markdown, rendered
 //! markdown/HTML) of an edited read keeps them byte-identical in Yjs or is refused and writes nothing.
 #![expect(

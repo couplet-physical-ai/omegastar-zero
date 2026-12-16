@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Block ops on the in-memory tree: locate by id (stored, then derived alias), check the parent still fits its
 //! content expression, assign fresh ids to inserted blocks.
 use super::{BlockOp, OpError};

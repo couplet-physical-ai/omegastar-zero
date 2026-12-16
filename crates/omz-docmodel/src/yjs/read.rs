@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Yjs → document, the y-prosemirror way: element name = node type, attributes = attrs, text formatting = marks.
 mod cut;
 mod report;

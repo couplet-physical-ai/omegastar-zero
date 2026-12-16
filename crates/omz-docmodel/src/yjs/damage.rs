@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What a read could not represent faithfully, by block id, so block ops never silently drop it.
 use crate::model::Node;
 use crate::repair::{Fixes, clean_attrs, strip_nul};

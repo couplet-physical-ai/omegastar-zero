@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Output stays inert for renderers with raw HTML and GFM autolinks on: directive text escapes tag-like `<`,
 //! entity-like `&` and bare URLs; a comment that opens a line (an HTML block there) is never followed by a tag.
 use super::super::PageTitle;

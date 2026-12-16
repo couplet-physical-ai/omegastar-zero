@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Real markers of a body (markdown or HTML) per block id, by the crate's own reader: token `k` after occurrence `k`,
 //! with the marker (A) and without (B). A real one is skipped, so token `k` reads the same in both; typed ones not.
 use super::Marks;

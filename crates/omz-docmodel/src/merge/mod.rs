@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 #![doc = include_str!("rules.md")]
 mod canon;
 mod edited;

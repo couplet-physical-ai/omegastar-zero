@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! `ac:structured-macro` / `ac:macro`: parameter helpers, the dispatch table, and the text-like macros.
 use super::cx::{Cx, Fl, Item, Target, atom, cut16, node, opt_str, para};
 use super::flow::Handler;

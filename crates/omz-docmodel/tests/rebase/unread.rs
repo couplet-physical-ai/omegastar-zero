@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Pinned 2: content current cannot read (a newer editor's elements, a lossy entityLink) is carried through as stored,
 //! and an agent change to a block that gained such content since the base is `BothChanged` (`rebase_read`).
 use super::edits::Op;

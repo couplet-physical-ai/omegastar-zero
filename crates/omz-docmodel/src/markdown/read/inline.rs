@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The inline content of one textblock: marked text, atoms from directives, whitelisted HTML tags, images.
 use super::super::scan::{Kind, Piece, Pre};
 use super::super::syntax::{Carrier, Dir};

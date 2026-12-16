@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Stand-ins: known nodes a render read puts where markers go, so `repair` fits them like content (a table cell
 //! holding only an unknown element needs no filler paragraph); `swap` turns them into markers after the repair.
 use super::marker::{CUT, UNKNOWN, UNKNOWN_INLINE};

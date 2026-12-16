@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! List, task and decision items: the marker line carries the item's comment, then its first paragraph's text.
 use super::inline::{self, Ctx};
 use super::{Writer, atoms, family, indented, inert, needs_guard};

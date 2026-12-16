@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What a whole-page write left on the page that the written document does not hold, because the server cannot
 //! read it (or delete it): the reply names it, so the writer knows the page holds more than it sent.
 use super::places::Places;

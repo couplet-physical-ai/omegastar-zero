@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A consumer's view of `to_markdown`: pulldown-cmark with raw HTML on (GFM options, no math) must produce only the
 //! tags and links the document itself makes; bare `www.`/`scheme://` text (GFM autolinks) only inside its own URLs.
 #![expect(

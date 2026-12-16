@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Tables: rows from thead/tbody/tfoot or bare, `th` → tableHeader, spans, widths from `data-colwidth` or the
 //! colgroup (by position in the row; rowspans from earlier rows are not counted), Confluence cell highlights.
 use super::flow::Flow;

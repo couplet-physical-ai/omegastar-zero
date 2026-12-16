@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! A URL the rule refuses never fails a format read and never becomes page text: a link keeps its text, an image
 //! its alt text, a card or embed its title, else a placeholder naming at most the host; each one is counted.
 #![expect(

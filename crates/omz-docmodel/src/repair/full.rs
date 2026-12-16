@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! The cut `repair` makes in a caller's tree (input nested past anything it reads), reported as `Damage.cut` so it
 //! is never silent, and freed one node at a time (`Node`'s own drop recurses per level).
 use super::repair_counted;

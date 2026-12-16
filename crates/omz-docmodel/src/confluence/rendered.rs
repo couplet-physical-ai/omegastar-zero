@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! What Confluence renders on the server, parsed before the walk and converted by the same walker (`Cx::in_dom`):
 //! dynamic macro output from the page's `export_view` HTML, and HTML held in macro parameters (citations).
 use super::RefKind;

@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Block media: file and link card (the editor's `views/media.tsx`; images in `image.rs`, embeds in `embed.rs`).
 //! URLs come from the document (re-checked) or from options (attachments).
 use super::W;

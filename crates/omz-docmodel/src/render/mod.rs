@@ -1,3 +1,4 @@
+// nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Pages for display from Yjs: `read_full`'s document in HTML, markdown and text, plus markers where an element of
 //! a newer schema sits and where the page budget stopped the read (never in a public `Doc`, `validate` or schema).
 pub(crate) mod marker;
