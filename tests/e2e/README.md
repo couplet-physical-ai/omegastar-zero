@@ -4,6 +4,7 @@ Two suites check a real server the way people and agents use it:
 
 - `run.sh` finishes setup with the `omzero setup` commands, then checks every module over the HTTP API, the `omzero` CLI and MCP, as an admin, a member and an agent. It prints PASS or FAIL per module.
 - `ui.spec.ts` is a Playwright suite for the main flows of the web app, with an admin and a member in two browsers. It runs the setup wizard too when the server is still in setup mode.
+- `passkey/run.sh` checks passkeys, passwords and recovery against a local server and Keycloak with a software authenticator; see [passkey/README.md](passkey/README.md).
 
 Both talk to your own server and your own PostgreSQL.
 

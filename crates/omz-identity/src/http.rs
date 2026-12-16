@@ -68,6 +68,7 @@ impl<T> Items<T> {
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct PageQuery {
     /// Items per page, 50 by default, 200 at most.
     limit: Option<usize>,

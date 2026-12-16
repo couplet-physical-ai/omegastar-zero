@@ -319,6 +319,27 @@ mod tests {
             names("DELETE /api/v1/access/groups/{id}/members/{user_id}"),
             ["id", "user_id"]
         );
+        let (_, list) = ops
+            .iter()
+            .find(|(route, _)| route == "GET /api/me/passkeys")
+            .unwrap();
+        let page = serde_json::to_value(&list.parameters).unwrap();
+        let page: Vec<(&str, &str, bool)> = page
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p["name"].as_str().unwrap(),
+                    p["in"].as_str().unwrap(),
+                    p["required"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            page,
+            [("limit", "query", false), ("cursor", "query", false)]
+        );
         let schemas = &doc.components.as_ref().unwrap().schemas;
         for schema in [
             "Me",
