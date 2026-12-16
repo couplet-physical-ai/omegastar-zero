@@ -258,7 +258,9 @@ pub fn start(state: &AppState) {
 async fn watch(state: AppState) {
     let mut failing = false;
     loop {
-        match tick(&state).await {
+        let pass = tick(&state).await;
+        engines::note_pass(ID, &pass);
+        match pass {
             Ok(()) => failing = false,
             Err(error) if failing => debug!(%error, "the task engine is still not in step"),
             Err(error) => {

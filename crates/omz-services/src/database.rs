@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool};
 use url::Url;
 
-use crate::manifest::is_module_id;
+use crate::engines::EngineTls;
+use crate::manifest::{DatabaseDriver, is_module_id};
 
 /// How the service reaches its schema.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,26 +120,46 @@ pub(crate) async fn purge(state: &AppState, id: &str, access: &Access) -> Result
 
 /// The `DATABASE_URL` of the service: the server's database, as the service's role, or as the server
 /// with `search_path` set to the schema. `None` when `server` has no host.
-/// Of the server's parameters only `sslmode` stays, since drivers send others to PostgreSQL as settings.
-pub(crate) fn service_url(server: &Url, id: &str, access: &Access, password: &str) -> Option<Url> {
+/// None of the server's parameters stay, since drivers send unknown ones to PostgreSQL as settings;
+/// `tls` gives the TLS parameters in the words of the service's driver ([`tls_params`]).
+pub(crate) fn service_url(
+    server: &Url,
+    id: &str,
+    access: &Access,
+    password: &str,
+    tls: &[(&str, String)],
+) -> Option<Url> {
     let mut url = server.clone();
-    let kept: Vec<(String, String)> = server
-        .query_pairs()
-        .filter(|(key, value)| key == "sslmode" && !matches!(value.as_ref(), "prefer" | "allow"))
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
     url.set_query(None);
     if let Access::Own { role } = access {
         url.set_username(role).ok()?;
         url.set_password(Some(password)).ok()?;
     }
-    let shared =
-        (*access == Access::Shared).then(|| ("options".to_owned(), format!("-c search_path={id}")));
-    if !kept.is_empty() || shared.is_some() {
+    let shared = (*access == Access::Shared).then(|| ("options", format!("-c search_path={id}")));
+    if !tls.is_empty() || shared.is_some() {
         url.query_pairs_mut()
-            .extend_pairs(kept.iter().chain(shared.iter()));
+            .extend_pairs(tls.iter().cloned().chain(shared));
     }
     Some(url)
+}
+
+/// Where a service finds the database's root certificate, which it gets in `DATABASE_CA` and writes there
+/// before it connects; `sslrootcert` in its `DATABASE_URL` names this file.
+pub(crate) fn ca_file(id: &str) -> String {
+    format!("/tmp/omz-{id}-database-ca.pem")
+}
+
+/// The TLS parameters of service `id`'s `DATABASE_URL`: the server's own TLS, as `driver` reads it.
+pub(crate) fn tls_params(
+    id: &str,
+    driver: DatabaseDriver,
+    tls: &EngineTls,
+) -> Vec<(&'static str, String)> {
+    let file = ca_file(id);
+    match driver {
+        DatabaseDriver::Libpq => tls.libpq(&file),
+        DatabaseDriver::NodePostgres => tls.node_postgres(&file),
+    }
 }
 
 /// The server's own connection string, from its pool.
@@ -150,7 +171,9 @@ pub(crate) fn server_url(state: &AppState) -> Result<Url> {
 mod tests {
     use url::Url;
 
-    use super::{Access, role_name, service_url};
+    use super::{Access, ca_file, role_name, service_url, tls_params};
+    use crate::engines::EngineTls;
+    use crate::manifest::DatabaseDriver;
 
     #[test]
     fn role_names_tell_databases_apart() {
@@ -162,18 +185,49 @@ mod tests {
     }
 
     #[test]
-    fn own_access_swaps_the_credentials_and_keeps_tls() {
+    fn own_access_swaps_the_credentials_and_takes_the_drivers_tls() {
         let server = Url::parse(
-            "postgres://omz:pw@db.example.com:5432/omz?statement-cache-capacity=100&sslmode=require&application_name=omz&options=-c%20search_path%3Domz",
+            "postgres://omz:pw@db.example.com:5432/omz?statement-cache-capacity=100&sslmode=prefer&application_name=omz&options=-c%20search_path%3Domz",
         )
         .unwrap();
         let own = Access::Own {
             role: "omz_svc_hello_abc123".into(),
         };
-        let url = service_url(&server, "hello", &own, "s3cret").unwrap();
+        let tls = tls_params("hello", DatabaseDriver::Libpq, &EngineTls::NoVerify);
+        let url = service_url(&server, "hello", &own, "s3cret", &tls).unwrap();
         assert_eq!(
             url.as_str(),
             "postgres://omz_svc_hello_abc123:s3cret@db.example.com:5432/omz?sslmode=require"
+        );
+        let tls = tls_params("hello", DatabaseDriver::NodePostgres, &EngineTls::NoVerify);
+        let url = service_url(&server, "hello", &own, "s3cret", &tls).unwrap();
+        assert_eq!(url.query(), Some("sslmode=no-verify"));
+    }
+
+    #[test]
+    fn a_checked_certificate_comes_from_the_services_own_file() {
+        let checked = EngineTls::Verify {
+            ca: Some("-----BEGIN CERTIFICATE-----".to_owned()),
+            host: true,
+        };
+        assert_eq!(ca_file("hello"), "/tmp/omz-hello-database-ca.pem");
+        assert_eq!(
+            tls_params("hello", DatabaseDriver::Libpq, &checked),
+            [
+                ("sslmode", "verify-full".to_owned()),
+                ("sslrootcert", "/tmp/omz-hello-database-ca.pem".to_owned())
+            ]
+        );
+        assert_eq!(
+            tls_params("hello", DatabaseDriver::NodePostgres, &checked),
+            [
+                ("sslmode", "verify-full".to_owned()),
+                ("sslrootcert", "/tmp/omz-hello-database-ca.pem".to_owned())
+            ]
+        );
+        assert_eq!(
+            tls_params("hello", DatabaseDriver::Libpq, &EngineTls::Off),
+            [("sslmode", "disable".to_owned())]
         );
     }
 
@@ -183,7 +237,7 @@ mod tests {
             "postgres://omz:pw@db.example.com:5432/omz?sslmode=prefer&statement-cache-capacity=100",
         )
         .unwrap();
-        let url = service_url(&server, "hello", &Access::Shared, "unused").unwrap();
+        let url = service_url(&server, "hello", &Access::Shared, "unused", &[]).unwrap();
         assert_eq!(url.username(), "omz");
         assert_eq!(url.password(), Some("pw"));
         let pairs: Vec<(String, String)> = url
@@ -194,19 +248,19 @@ mod tests {
             pairs,
             [("options".to_owned(), "-c search_path=hello".to_owned())]
         );
-        let allowed = Url::parse("postgres://omz:pw@db.example.com/omz?sslmode=allow").unwrap();
-        let own = Access::Own { role: "r".into() };
+        let tls = [("sslmode", "require".to_owned())];
+        let url = service_url(&server, "hello", &Access::Shared, "unused", &tls).unwrap();
         assert_eq!(
-            service_url(&allowed, "hello", &own, "p").unwrap().query(),
-            None
+            url.query(),
+            Some("sslmode=require&options=-c+search_path%3Dhello")
         );
-        let bare = Url::parse("postgres://omz:pw@db.example.com/omz").unwrap();
+        let bare = Url::parse("postgres://omz:pw@db.example.com/omz?sslmode=verify-full").unwrap();
         let own = Access::Own { role: "r".into() };
         assert_eq!(
-            service_url(&bare, "hello", &own, "p").unwrap().query(),
+            service_url(&bare, "hello", &own, "p", &[]).unwrap().query(),
             None
         );
         let socket = Url::parse("postgres:omz").unwrap();
-        assert_eq!(service_url(&socket, "hello", &own, "p"), None);
+        assert_eq!(service_url(&socket, "hello", &own, "p", &[]), None);
     }
 }

@@ -17,10 +17,12 @@ use std::sync::{PoisonError, RwLock};
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, Result};
 use omz_runtime::{Backend, Endpoint, Policy, Runtime, RuntimeError, ServiceSpec};
+use serde::Serialize;
 use sqlx::postgres::PgSslMode;
 use sqlx::{AssertSqlSafe, PgPool};
 use tokio::fs;
 use url::Url;
+use utoipa::ToSchema;
 
 use crate::database::{role_name, server_url};
 use crate::manifest::is_module_id;
@@ -76,6 +78,46 @@ pub fn find(id: &str) -> Option<&'static dyn Engine> {
         .iter()
         .find(|engine| engine.id() == id)
         .copied()
+}
+
+/// Why each engine is not running, by module id: the error of its last pass, until a pass succeeds.
+static PROBLEMS: RwLock<Vec<(String, EngineProblem)>> = RwLock::new(Vec::new());
+
+/// What kept an engine from running on its last pass, such as a database user without `CREATEROLE`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EngineProblem {
+    /// The error code, such as `engine_database_unavailable`.
+    pub code: String,
+    pub message: String,
+    /// What an admin does about it.
+    pub hint: String,
+}
+
+/// Keeps how the last pass of `id`'s engine ended, for its status: the error, or nothing once it worked.
+pub fn note_pass<T>(id: &str, result: &Result<T>) {
+    let mut problems = PROBLEMS.write().unwrap_or_else(PoisonError::into_inner);
+    problems.retain(|(known, _)| known != id);
+    if let Err(error) = result {
+        let detail = error.body().error;
+        problems.push((
+            id.to_owned(),
+            EngineProblem {
+                code: detail.code,
+                message: detail.message,
+                hint: detail.hint,
+            },
+        ));
+    }
+}
+
+/// Why `id`'s engine did not run on its last pass; `None` when it ran or has not tried.
+pub fn problem(id: &str) -> Option<EngineProblem> {
+    PROBLEMS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(known, _)| known == id)
+        .map(|(_, problem)| problem.clone())
 }
 
 /// Starts `spec` on `runtime` unless `policy` keeps what runs, and answers where its port named `http` answers.
@@ -228,6 +270,22 @@ impl EngineTls {
         }
     }
 
+    /// The query parameters that give a libpq-style driver this TLS: libpq itself, sqlx, pgx, JDBC, asyncpg,
+    /// Prisma or postgres.js, which encrypt without checking the certificate on `require`.
+    /// The driver reads the root certificate from `ca_file`.
+    pub fn libpq(&self, ca_file: &str) -> Vec<(&'static str, String)> {
+        let mode = |value: &str| ("sslmode", value.to_owned());
+        let checked = |host: bool| mode(if host { "verify-full" } else { "verify-ca" });
+        match self {
+            Self::Off => vec![mode("disable")],
+            Self::NoVerify => vec![mode("require")],
+            Self::Verify { ca: None, host } => vec![checked(*host)],
+            Self::Verify { ca: Some(_), host } => {
+                vec![checked(*host), ("sslrootcert", ca_file.to_owned())]
+            }
+        }
+    }
+
     /// The root certificate the engine needs, in PEM.
     pub fn ca(&self) -> Option<&str> {
         match self {
@@ -313,8 +371,8 @@ pub async fn provision_database(state: &AppState, id: &str) -> Result<EngineData
     )
     .fetch_one(pool)
     .await?;
-    if !(may_create_role && may_create_db) {
-        return Err(cannot_provision(&db));
+    if let Some(missing) = missing_privileges((may_create_role, may_create_db)) {
+        return Err(cannot_provision(&db, missing));
     }
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
@@ -372,15 +430,27 @@ async fn run(pool: &PgPool, sql: String) -> Result<()> {
     Ok(())
 }
 
-fn cannot_provision(db: &EngineDatabase) -> Error {
+/// What the server's database user lacks to make an engine's database, from whether it may create
+/// roles and databases; `None` when it lacks nothing.
+const fn missing_privileges(may: (bool, bool)) -> Option<&'static str> {
+    match may {
+        (true, true) => None,
+        (false, false) => Some("CREATEROLE and CREATEDB"),
+        (false, true) => Some("CREATEROLE"),
+        (true, false) => Some("CREATEDB"),
+    }
+}
+
+/// The error for a database user who lacks `missing` to make `db`.
+fn cannot_provision(db: &EngineDatabase, missing: &str) -> Error {
     Error::Domain {
         status: StatusCode::SERVICE_UNAVAILABLE,
         code: "engine_database_unavailable",
         message: format!(
-            "the server's database user may not create the role {} and the database {}",
+            "the server's database user has no {missing}, so it cannot create the role {} and the database {}",
             db.role, db.name
         ),
-        hint: "Give the server's database user CREATEROLE and CREATEDB, then try again.",
+        hint: "Give the server's database user CREATEROLE and CREATEDB (ALTER ROLE <user> CREATEROLE CREATEDB); the server tries again within a minute.",
     }
 }
 
@@ -397,8 +467,8 @@ mod tests {
     use url::form_urlencoded::byte_serialize;
 
     use super::{
-        EngineDatabase, EngineTls, RootCertificate, Wire, database_name, find, http_addr, quoted,
-        register, root_certificate,
+        EngineDatabase, EngineTls, RootCertificate, Wire, cannot_provision, database_name, find,
+        http_addr, missing_privileges, note_pass, problem, quoted, register, root_certificate,
     };
     use crate::engines::{Engine, EngineFuture};
     use omz_core::AppState;
@@ -568,6 +638,68 @@ mod tests {
         assert_eq!(format!("{full:?}"), "Verify { ca: true, host: true }");
         assert_eq!(format!("{:?}", EngineTls::Off), "Off");
         assert_eq!(format!("{:?}", EngineTls::NoVerify), "NoVerify");
+    }
+
+    #[test]
+    fn the_last_pass_of_an_engine_is_its_problem_until_one_works() {
+        let db = EngineDatabase {
+            name: "omz_zzpass".to_owned(),
+            role: "omz_svc_zzpass_abc123".to_owned(),
+            password: "pw".to_owned(),
+        };
+        assert_eq!(problem("zzpass"), None);
+        assert_eq!(missing_privileges((true, true)), None);
+        let missing = |may| missing_privileges(may).unwrap();
+        note_pass::<()>(
+            "zzpass",
+            &Err(cannot_provision(&db, missing((false, true)))),
+        );
+        note_pass::<()>(
+            "zzother",
+            &Err(cannot_provision(&db, missing((true, false)))),
+        );
+        let found = problem("zzpass").unwrap();
+        assert_eq!(found.code, "engine_database_unavailable");
+        assert_eq!(
+            found.message,
+            "the server's database user has no CREATEROLE, so it cannot create the role omz_svc_zzpass_abc123 and the database omz_zzpass"
+        );
+        assert!(found.hint.contains("ALTER ROLE"), "{}", found.hint);
+        assert!(problem("zzother").unwrap().message.contains("no CREATEDB,"));
+        note_pass("zzpass", &Ok(()));
+        assert_eq!(problem("zzpass"), None);
+        assert!(problem("zzother").is_some());
+        let both = cannot_provision(&db, missing((false, false)))
+            .body()
+            .error
+            .message;
+        assert!(both.contains("no CREATEROLE and CREATEDB,"), "{both}");
+    }
+
+    #[test]
+    fn libpq_drivers_get_require_unless_the_server_checks_the_certificate() {
+        let params = |tls: &EngineTls| {
+            tls.libpq("/tmp/ca.pem")
+                .into_iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        };
+        let ca = || Some(PEM.to_owned());
+        assert_eq!(params(&EngineTls::Off), "sslmode=disable");
+        assert_eq!(params(&EngineTls::NoVerify), "sslmode=require");
+        let system = |host| EngineTls::Verify { ca: None, host };
+        assert_eq!(params(&system(false)), "sslmode=verify-ca");
+        assert_eq!(params(&system(true)), "sslmode=verify-full");
+        let own = |host| EngineTls::Verify { ca: ca(), host };
+        assert_eq!(
+            params(&own(false)),
+            "sslmode=verify-ca&sslrootcert=/tmp/ca.pem"
+        );
+        assert_eq!(
+            params(&own(true)),
+            "sslmode=verify-full&sslrootcert=/tmp/ca.pem"
+        );
     }
 
     #[test]

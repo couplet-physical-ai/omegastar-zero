@@ -60,7 +60,8 @@ The [Hello service example](https://github.com/couplet-physical-ai/omegastar-zer
 | `permissions` | no | `<id>:<name>` permissions beyond `<id>:read`, `<id>:write` and `<id>:admin`, each with what it allows. |
 | `roles` | no | Permissions of this module the built-in `member` and `guest` roles get. `admin` always holds them all. |
 | `database` | no | `true` gives the module a schema of its own and `DATABASE_URL`. |
-| `secrets` | no | Environment variables the server generates once (64 hex characters) and keeps encrypted, such as encryption keys; `services.secret_set` replaces one. Upper case; not `PORT`, `HOST`, `DATABASE_URL`, `PATH` or `OMZ_…`. |
+| `database_driver` | no | With `database: true`: how the module's PostgreSQL driver reads `sslmode`, so `DATABASE_URL` asks for TLS in its words. `node-postgres` (the default, for `pg`) or `libpq` (libpq itself and the drivers that read it the same way: Bun's SQL, sqlx, pgx, psycopg, JDBC, Prisma). See [Database TLS](#database-tls). |
+| `secrets` | no | Environment variables the server generates once (64 hex characters) and keeps encrypted, such as encryption keys; `services.secret_set` replaces one. Upper case; not `PORT`, `HOST`, `DATABASE_URL`, `DATABASE_CA`, `PATH` or `OMZ_…`. |
 | `connections` | no | The [connections](../modules/connections.md) the module uses, for admins to read. |
 | `events.webhook` | no | A path the server posts events to; see [Events](#events). |
 | `events.types` | no | Which events; all of them when left out. |
@@ -112,11 +113,26 @@ Every step runs again safely, so `update` fixes a failed install. A change runs 
 | `OMZ_JWKS_URL` | `$OMZ_URL/.well-known/jwks.json`, the key set that verifies `X-Omz-Actor`. |
 | `OMZ_PUBLIC_URL` | The URL people reach the server at, for links in mail and the like. |
 | `OMZ_UI_BASE` | `/modules/<id>/ui/`, where the app loads the module's UI files. |
-| `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema. Of the server's URL parameters only `sslmode` stays. |
+| `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema, with the server's own TLS ([Database TLS](#database-tls)). None of the server's other URL parameters stay. |
+| `DATABASE_CA` | With `database: true`, when the server checks the database's certificate against a root certificate of its own: that certificate, in PEM. |
 | `OMZ_DB_SCHEMA` | With `database: true`: the schema name, the same as the id. |
 | each of `secrets` | Its generated value. |
 
 The role owns its schema and can reach nothing else: not the server's tables, not other modules' schemas. When the server's database user has neither `CREATEROLE` nor superuser, the module gets the server's own credentials with `options=-c search_path=<id>` instead, and `services.get` shows `db_role: null`.
+
+### Database TLS
+
+`DATABASE_URL` connects the way the server's own `[database] url` does, the same as the server's engines. `database_driver` says how to write that for the module's driver:
+
+| The server's connection | `node-postgres` (default) | `libpq` |
+|-------------------------|---------------------------|---------|
+| no TLS (`sslmode=disable`, or `prefer` to a PostgreSQL without TLS) | `sslmode=disable` | `sslmode=disable` |
+| TLS, certificate not checked (`prefer` or `require`) | `sslmode=no-verify` | `sslmode=require` |
+| `verify-ca`, or `require`, with a root certificate | `uselibpqcompat=true&sslmode=verify-ca&sslrootcert=<file>` | `sslmode=verify-ca&sslrootcert=<file>` |
+| `verify-full` with a root certificate | `sslmode=verify-full&sslrootcert=<file>` | `sslmode=verify-full&sslrootcert=<file>` |
+| `verify-ca` or `verify-full` against the system's roots | `sslmode=verify-full` | `sslmode=verify-ca` or `sslmode=verify-full` |
+
+node-postgres reads `require` as `verify-full`, and libpq refuses `no-verify`, so a module on the wrong setting cannot connect over TLS. With a root certificate, `<file>` is `/tmp/omz-<id>-database-ca.pem`: the module writes `DATABASE_CA` there before it connects.
 
 ### Runtime
 

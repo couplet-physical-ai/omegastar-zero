@@ -29,6 +29,7 @@ use crate::model::{
 use crate::params::{PageQuery, ProjectsQuery, SearchQuery, SortOrder, TaskSort, TasksQuery};
 use crate::people::{self, Role, Synced};
 use omz_runtime::images::KANEO as IMAGE;
+use omz_services::engines::{self, EngineProblem};
 
 pub(crate) const READ: &str = "tasks:read";
 pub(crate) const WRITE: &str = "tasks:write";
@@ -1528,6 +1529,9 @@ pub(crate) struct EngineStatus {
     hooked_projects: i64,
     /// Where the engine sends events.
     hook_url: Option<String>,
+    /// Why the engine is not in step: what failed on the server's last pass, such as a database user
+    /// without `CREATEROLE` or `CREATEDB`; `null` once a pass works.
+    problem: Option<EngineProblem>,
 }
 
 #[utoipa::path(get, path = "/api/v1/tasks/admin/status", operation_id = "tasks.admin_status", tag = "tasks",
@@ -1562,6 +1566,7 @@ async fn admin_status(State(state): State<AppState>, actor: Actor) -> Result<Jso
         keys,
         hooked_projects,
         hook_url: hooks::url(&state).await.ok(),
+        problem: engines::problem(crate::ID),
     }))
 }
 

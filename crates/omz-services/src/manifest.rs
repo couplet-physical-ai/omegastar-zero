@@ -49,7 +49,7 @@ const RESERVED: [&str; 25] = [
     "catalog",
 ];
 /// Environment variables the server sets itself, which declared secrets may not shadow.
-const SERVER_ENV: [&str; 4] = ["PORT", "HOST", "DATABASE_URL", "PATH"];
+const SERVER_ENV: [&str; 5] = ["PORT", "HOST", "DATABASE_URL", "DATABASE_CA", "PATH"];
 
 /// A service module's manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -81,6 +81,9 @@ pub struct Manifest {
     /// Whether the service gets a schema of its own in the server's database.
     #[serde(default)]
     pub database: bool,
+    /// The driver family the service reads `DATABASE_URL` with, which decides how the URL asks for TLS.
+    #[serde(default, skip_serializing_if = "DatabaseDriver::is_node_postgres")]
+    pub database_driver: DatabaseDriver,
     /// Environment variables the server generates once and keeps, such as encryption keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
@@ -141,6 +144,29 @@ pub struct Events {
 
 fn default_health() -> String {
     "/healthz".to_owned()
+}
+
+/// How a service's PostgreSQL driver reads `sslmode`, which decides how its `DATABASE_URL` asks for TLS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DatabaseDriver {
+    /// node-postgres (`pg`), as the server's engines: it checks the certificate on `require`,
+    /// so an unchecked connection gets `sslmode=no-verify`.
+    #[default]
+    NodePostgres,
+    /// libpq and the drivers that read `sslmode` as it does, such as Bun's SQL, sqlx, pgx, psycopg, JDBC and
+    /// Prisma: an unchecked connection gets `sslmode=require`.
+    Libpq,
+}
+
+impl DatabaseDriver {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes a reference"
+    )]
+    const fn is_node_postgres(&self) -> bool {
+        matches!(self, Self::NodePostgres)
+    }
 }
 
 fn is_word(text: &str, max: usize) -> bool {
@@ -350,6 +376,11 @@ impl Manifest {
                 "each needs a description",
             );
         }
+        check(
+            self.database || self.database_driver.is_node_postgres(),
+            "database_driver",
+            "only means something with \"database\": true",
+        );
         let known = self.all_permissions();
         for (role, granted) in &self.roles {
             check(
@@ -396,7 +427,7 @@ pub(crate) fn invalid(message: &str) -> Error {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Manifest, is_module_id};
+    use super::{DatabaseDriver, Manifest, is_module_id};
 
     fn base() -> Value {
         json!({
@@ -450,6 +481,35 @@ mod tests {
             ]
         );
         assert_eq!(serde_json::to_value(&parsed).unwrap()["database"], true);
+        assert_eq!(parsed.database_driver, DatabaseDriver::NodePostgres);
+        assert_eq!(
+            serde_json::to_value(&parsed)
+                .unwrap()
+                .get("database_driver"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_libpq_service_says_so_and_only_with_a_database() {
+        let libpq = with("/database_driver", json!("libpq"));
+        let parsed = Manifest::parse(libpq.to_string().as_bytes()).unwrap();
+        assert_eq!(parsed.database_driver, DatabaseDriver::Libpq);
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap()["database_driver"],
+            "libpq"
+        );
+        let node = with("/database_driver", json!("node-postgres"));
+        let parsed = Manifest::parse(node.to_string().as_bytes()).unwrap();
+        assert_eq!(parsed.database_driver, DatabaseDriver::NodePostgres);
+        let mut without = libpq;
+        without["database"] = json!(false);
+        let found = problems(&without);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("database_driver: "), "{found:?}");
+        let unknown = with("/database_driver", json!("odbc"));
+        let error = Manifest::parse(unknown.to_string().as_bytes()).unwrap_err();
+        assert_eq!(error.status().as_u16(), 422);
     }
 
     #[test]
@@ -490,6 +550,7 @@ mod tests {
             ("/roles", json!({"admin": ["procure:read"]}), "roles"),
             ("/roles", json!({"member": ["people:read"]}), "roles"),
             ("/secrets", json!(["PORT"]), "secrets"),
+            ("/secrets", json!(["DATABASE_CA"]), "secrets"),
             ("/secrets", json!(["OMZ_TOKEN"]), "secrets"),
             ("/secrets", json!(["lower"]), "secrets"),
             ("/connections", json!(["Bad Name"]), "connections"),

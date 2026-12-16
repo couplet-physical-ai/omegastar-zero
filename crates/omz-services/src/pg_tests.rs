@@ -988,6 +988,8 @@ async fn the_service_environment_names_everything_it_needs() {
         "{}",
         vars["DATABASE_URL"]
     );
+    let tls = engines::database_tls(&h.state).await.unwrap();
+    assert_eq!(vars.get("DATABASE_CA").map(String::as_str), tls.ca());
     assert_eq!(vars["SIGNING_KEY"].len(), 64);
     let again: BTreeMap<String, String> = install::environment(&h.state, &row, "omz_k_tok")
         .await
@@ -1050,7 +1052,7 @@ async fn install_provisions_then_records_a_failed_deploy_and_purge_cleans_up() {
         .unwrap()
         .unwrap();
     let server = server_url(&h.state).unwrap();
-    let url = service_url(&server, "zzinstall", &row.access().unwrap(), &password).unwrap();
+    let url = service_url(&server, "zzinstall", &row.access().unwrap(), &password, &[]).unwrap();
     let own = PgPool::connect(url.as_str()).await.unwrap();
     sqlx::query("CREATE TABLE greetings (id int)")
         .execute(&own)
@@ -1540,7 +1542,7 @@ async fn without_createrole_a_module_shares_the_server_s_user_in_its_own_schema(
             .unwrap();
     assert!(schema);
     let server = server_url(&h.state).unwrap();
-    let url = service_url(&server, "zzshared", &access, "unused").unwrap();
+    let url = service_url(&server, "zzshared", &access, "unused", &[]).unwrap();
     assert_eq!(url.username(), user);
     let shared = PgPool::connect(url.as_str()).await.unwrap();
     sqlx::query("CREATE TABLE notes (id int)")
@@ -1573,9 +1575,63 @@ async fn a_quote_in_a_password_stays_inside_it() {
     let Some(h) = harness().await else { return };
     let access = provision(&h.state, "zzquote", "it's").await.unwrap();
     let server = server_url(&h.state).unwrap();
-    let url = service_url(&server, "zzquote", &access, "it's").unwrap();
+    let url = service_url(&server, "zzquote", &access, "it's", &[]).unwrap();
     PgPool::connect(url.as_str()).await.unwrap().close().await;
     purge(&h.state, "zzquote", &access).await.unwrap();
+    h.temp.drop().await;
+}
+
+/// Whether the connection `pool` hands out uses TLS.
+async fn uses_tls(pool: &PgPool) -> bool {
+    sqlx::query_scalar(
+        "SELECT coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The `DATABASE_URL` service `zztls` starts with when its manifest names `driver`.
+async fn tls_service_url(h: &Harness, access: &Access, driver: &str) -> String {
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest(
+        "zztls",
+        &json!({"database": true, "database_driver": driver}),
+    );
+    store::save(pool, &manifest, &Source::Inline, 17556, Some(access))
+        .await
+        .unwrap();
+    let row = store::get(pool, "zztls").await.unwrap();
+    let vars: BTreeMap<String, String> = install::environment(&h.state, &row, "t")
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    vars["DATABASE_URL"].clone()
+}
+
+#[tokio::test]
+async fn a_service_reaches_its_schema_over_the_servers_tls() {
+    let Some(h) = harness().await else { return };
+    let tls = engines::database_tls(&h.state).await.unwrap();
+    let server_tls = uses_tls(h.state.db().unwrap().pool()).await;
+    assert_eq!(server_tls, tls != engines::EngineTls::Off, "{tls:?}");
+    let password = store::ensure_secret(&h.state, "zztls", store::DB_PASSWORD)
+        .await
+        .unwrap();
+    let access = provision(&h.state, "zztls", &password).await.unwrap();
+    let libpq = tls_service_url(&h, &access, "libpq").await;
+    let service = PgPool::connect(&libpq).await.unwrap();
+    assert_eq!(uses_tls(&service).await, server_tls, "{libpq}");
+    service.close().await;
+    let node = tls_service_url(&h, &access, "node-postgres").await;
+    let mode = match tls {
+        engines::EngineTls::Off => "sslmode=disable",
+        engines::EngineTls::NoVerify => "sslmode=no-verify",
+        engines::EngineTls::Verify { .. } => "sslmode=verify-",
+    };
+    assert!(node.contains(mode), "{node}");
+    purge(&h.state, "zztls", &access).await.unwrap();
     h.temp.drop().await;
 }
 

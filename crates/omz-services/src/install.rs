@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::catalog;
 use crate::database::{self, Access};
+use crate::engines;
 use crate::manifest::{Manifest, invalid};
 use crate::openapi::{filter, parse};
 use crate::runtime::{self, DAEMON_HOST, Fetch, Kind, healthy, wait_healthy};
@@ -389,14 +390,20 @@ pub(crate) async fn environment(
     ];
     if let Some(access) = row.access() {
         let password = store::ensure_secret(state, id, DB_PASSWORD).await?;
-        let url = database::service_url(&database::server_url(state)?, id, &access, &password)
-            .ok_or_else(|| {
+        let tls = engines::database_tls(state).await?;
+        let params = database::tls_params(id, manifest.database_driver, &tls);
+        let server = database::server_url(state)?;
+        let url =
+            database::service_url(&server, id, &access, &password, &params).ok_or_else(|| {
                 bad(
                     "no_database_host",
                     "the server's database URL has no host".into(),
                 )
             })?;
         vars.push(("DATABASE_URL".to_owned(), url.to_string()));
+        if let Some(ca) = tls.ca() {
+            vars.push(("DATABASE_CA".to_owned(), ca.to_owned()));
+        }
         vars.push(("OMZ_DB_SCHEMA".to_owned(), id.clone()));
     }
     for name in &manifest.secrets {

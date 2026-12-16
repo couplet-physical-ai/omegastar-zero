@@ -14,6 +14,7 @@
   "permissions": { "hello:greet": "Send greetings to people" },
   "roles": { "member": ["hello:read"] },
   "database": true,
+  "database_driver": "libpq",
   "secrets": ["HELLO_SIGNING_KEY"],
   "events": { "webhook": "/omz/events", "types": ["person.created", "person.deactivated"] }
 }
