@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::net::TcpListener as StdListener;
+use std::process::Command as Process;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -38,8 +39,10 @@ use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::backup::is_backup_of;
 use crate::crypto::{decrypt, encrypt};
 use crate::database::{Access, provision, purge, role_name, server_url, service_url};
+use crate::engines::{self, Engine as ModuleEngine, EngineFuture};
 use crate::install::{self, InstallBody, Purge, pick_port};
 use crate::manifest::{Manifest, Ui};
 use crate::store::{self, Source, Status};
@@ -61,11 +64,18 @@ struct TempDb {
 /// Drops `name` and every role a test made for it.
 /// Module roles carry the database's tag, and the shared-credentials test adds `<name>_plain`.
 async fn remove_database(admin: &PgPool, name: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(AssertSqlSafe(format!(
-        "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
-    )))
-    .execute(admin)
-    .await?;
+    let engines: Vec<String> =
+        sqlx::query_scalar("SELECT datname::text FROM pg_database WHERE starts_with(datname, $1)")
+            .bind(format!("{name}_"))
+            .fetch_all(admin)
+            .await?;
+    for database in engines.iter().map(String::as_str).chain([name]) {
+        sqlx::query(AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {database} WITH (FORCE)"
+        )))
+        .execute(admin)
+        .await?;
+    }
     let tag = role_name("x", name).replacen("omz_svc_x", "", 1);
     let roles: Vec<String> = sqlx::query_scalar(
         "SELECT rolname::text FROM pg_roles \
@@ -216,7 +226,7 @@ struct Harness {
     temp: TempDb,
     state: AppState,
     app: Router,
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
 }
 
 async fn harness() -> Option<Harness> {
@@ -252,7 +262,7 @@ async fn harness_on(temp: TempDb, url: &str) -> Harness {
         temp,
         state,
         app,
-        _data: data,
+        data,
     }
 }
 
@@ -1717,4 +1727,209 @@ async fn a_test_that_stops_early_leaves_no_database_or_role_behind() {
     .await
     .unwrap();
     assert_eq!(left, (0, 0));
+}
+
+/// An engine that writes down when the admin operations stop and start it.
+#[derive(Debug)]
+struct Recording {
+    calls: Mutex<Vec<&'static str>>,
+}
+
+impl Recording {
+    fn push(&self, call: &'static str) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl ModuleEngine for Recording {
+    fn id(&self) -> &'static str {
+        "zzengine"
+    }
+    fn stop<'a>(&'a self, _state: &'a AppState) -> EngineFuture<'a, ()> {
+        self.push("stop");
+        Box::pin(async { Ok(()) })
+    }
+    fn start<'a>(&'a self, _state: &'a AppState) -> EngineFuture<'a, ()> {
+        self.push("start");
+        Box::pin(async { Ok(()) })
+    }
+    fn logs<'a>(&'a self, _state: &'a AppState, lines: u32) -> EngineFuture<'a, String> {
+        Box::pin(async move { Ok(format!("engine said {lines}")) })
+    }
+}
+
+static RECORDING: Recording = Recording {
+    calls: Mutex::new(Vec::new()),
+};
+
+const ADMIN_USER: Option<&str> = Some("Bearer user:admin");
+
+async fn sql(pool: &PgPool, statement: &str) {
+    sqlx::query(AssertSqlSafe(statement.to_owned()))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn notes(url: &str) -> Vec<String> {
+    let pool = PgPool::connect(url).await.unwrap();
+    let notes = sqlx::query_scalar("SELECT body FROM notes ORDER BY body")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    notes
+}
+
+/// Backs up `id` as an admin and answers the file name.
+async fn back_up(h: &Harness, id: &str) -> String {
+    let uri = format!("/api/v1/services/{id}/backups");
+    let (status, _, made) = call(&h.app, "POST", &uri, ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert!(made["bytes"].as_u64().unwrap() > 0, "{made}");
+    let file = made["file"].as_str().unwrap().to_owned();
+    assert!(is_backup_of(id, &file), "{file}");
+    assert!(h.data.path().join("backups").join(id).join(&file).is_file());
+    file
+}
+
+#[tokio::test]
+async fn an_engine_database_is_provisioned_once_and_found_again() {
+    let Some(h) = harness().await else { return };
+    let db = engines::provision_database(&h.state, "zzengine")
+        .await
+        .unwrap();
+    assert_eq!(db.name, format!("{}_zzengine", h.temp.name));
+    assert_eq!(db.role, role_name("zzengine", &h.temp.name));
+    let again = engines::provision_database(&h.state, "zzengine")
+        .await
+        .unwrap();
+    assert_eq!(again, db);
+    let found = engines::engine_database(&h.state, "zzengine")
+        .await
+        .unwrap();
+    assert_eq!(found, Some(db));
+    let none = engines::engine_database(&h.state, "zzother").await.unwrap();
+    assert_eq!(none, None);
+    let refused = engines::provision_database(&h.state, "Bad Id").await;
+    assert!(refused.is_err());
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn an_engine_database_is_backed_up_and_restored_while_the_engine_is_stopped() {
+    let Some(h) = harness().await else { return };
+    engines::register(&RECORDING);
+    let db = engines::provision_database(&h.state, "zzengine")
+        .await
+        .unwrap();
+    let url = db.url(&server_url(&h.state).unwrap()).unwrap().to_string();
+    let own = PgPool::connect(&url).await.unwrap();
+    sql(&own, "CREATE TABLE notes (body text)").await;
+    sql(&own, "INSERT INTO notes VALUES ('kept')").await;
+    let file = back_up(&h, "zzengine").await;
+    assert!(
+        RECORDING.calls().is_empty(),
+        "a backup leaves the engine running"
+    );
+    sql(&own, "INSERT INTO notes VALUES ('lost')").await;
+    own.close().await;
+    let body = Some(json!({"file": file}));
+    let uri = "/api/v1/services/zzengine/restore";
+    let (status, _, restored) = call(&h.app, "POST", uri, ADMIN_USER, body).await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(restored["file"], json!(file));
+    assert_eq!(RECORDING.calls(), ["stop", "start"]);
+    assert_eq!(notes(&url).await, ["kept"]);
+    let uri = "/api/v1/services/zzengine/logs?lines=7";
+    let (status, _, logs) = call(&h.app, "GET", uri, ADMIN_USER, None).await;
+    assert_eq!(
+        (status, logs),
+        (StatusCode::OK, json!({"text": "engine said 7"}))
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn backups_and_restores_refuse_members_strange_files_and_unknown_modules() {
+    let Some(h) = harness().await else { return };
+    engines::register(&RECORDING);
+    engines::provision_database(&h.state, "zzengine")
+        .await
+        .unwrap();
+    let restore = "/api/v1/services/zzengine/restore";
+    let member = Some("Bearer user:member");
+    for (path, body, auth, expected) in [
+        (
+            "/api/v1/services/zzengine/backups",
+            None,
+            member,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            restore,
+            Some(json!({"file": "x.dump"})),
+            member,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            restore,
+            Some(json!({"file": "../x.dump"})),
+            ADMIN_USER,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            restore,
+            Some(json!({"file": "zzengine-1.dump"})),
+            ADMIN_USER,
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            restore,
+            Some(json!({})),
+            ADMIN_USER,
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/v1/services/zznothing/backups",
+            None,
+            ADMIN_USER,
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, _, answer) = call(&h.app, "POST", path, auth, body).await;
+        assert_eq!(status, expected, "{path}: {answer}");
+    }
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_service_module_backup_holds_its_schema_only() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    running(&h.state, &manifest("zzplain", &json!({})), 1).await;
+    let uri = "/api/v1/services/zzplain/backups";
+    let (status, _, answer) = call(&h.app, "POST", uri, ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"]["code"], json!("no_module_data"));
+
+    let access = provision(&h.state, "zzdata", "pw").await.unwrap();
+    running(&h.state, &manifest("zzdata", &json!({"database": true})), 2).await;
+    sql(pool, "CREATE TABLE zzdata.items (n int)").await;
+    let file = back_up(&h, "zzdata").await;
+    let path = h.data.path().join("backups/zzdata").join(file);
+    let listed = Process::new("pg_restore")
+        .arg("--list")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let listing = String::from_utf8_lossy(&listed.stdout);
+    assert!(listing.contains("TABLE zzdata items"), "{listing}");
+    assert!(!listing.contains("services_modules"), "{listing}");
+    purge(&h.state, "zzdata", &access).await.unwrap();
+    h.temp.drop().await;
 }

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use crate::engines;
 use crate::install::{self, InstallBody, Purge, plugin_id};
 use crate::manifest::Manifest;
 use crate::runtime::{self, Kind};
@@ -274,7 +275,7 @@ pub(crate) struct Logs {
 }
 
 #[utoipa::path(get, path = "/api/v1/services/{id}/logs", tag = "services", operation_id = "services.logs",
-    summary = "Read the last lines a service module wrote (admin)",
+    summary = "Read the last lines a service module or a built-in engine wrote (admin)",
     params(("id" = String, Path, description = "Module id"),
         ("lines" = Option<u32>, Query, description = "How many lines, 200 by default and 2000 at most")),
     responses((status = 200, body = Logs)))]
@@ -285,8 +286,13 @@ pub(crate) async fn logs(
     Query(query): Query<LogQuery>,
 ) -> Result<Json<Logs>> {
     actor.require(ADMIN)?;
-    let row = store::get(state.db()?.pool(), &id).await?;
     let lines = query.lines.unwrap_or(200).clamp(1, MAX_LOG_LINES);
+    if let Some(engine) = engines::find(&id) {
+        return Ok(Json(Logs {
+            text: engine.logs(&state, lines).await?,
+        }));
+    }
+    let row = store::get(state.db()?.pool(), &id).await?;
     Ok(Json(Logs {
         text: runtime::logs(&row.manifest, lines).await?,
     }))

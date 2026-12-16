@@ -3456,6 +3456,7 @@ dependencies = [
  "omz-core",
  "omz-identity",
  "omz-platform",
+ "percent-encoding",
  "rand_core 0.6.4",
  "reqwest",
  "ring",

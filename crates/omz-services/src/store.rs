@@ -253,7 +253,7 @@ pub(crate) async fn ports(conn: impl PgExecutor<'_>) -> Result<Vec<u16>> {
 }
 
 /// The kept secret `name` of `module`.
-pub(crate) async fn secret(state: &AppState, module: &str, name: &str) -> Result<Option<String>> {
+pub async fn secret(state: &AppState, module: &str, name: &str) -> Result<Option<String>> {
     let stored: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT value FROM omz.services_secrets WHERE module = $1 AND name = $2",
     )
@@ -270,12 +270,8 @@ pub(crate) async fn secret(state: &AppState, module: &str, name: &str) -> Result
     }
 }
 
-pub(crate) async fn put_secret(
-    state: &AppState,
-    module: &str,
-    name: &str,
-    value: &str,
-) -> Result<()> {
+/// Keeps `value` as secret `name` of `module`, sealed with the server key, over any earlier value.
+pub async fn put_secret(state: &AppState, module: &str, name: &str, value: &str) -> Result<()> {
     let sealed = encrypt(state, value.as_bytes()).await?;
     sqlx::query(
         "INSERT INTO omz.services_secrets (module, name, value) VALUES ($1, $2, $3) \
@@ -290,7 +286,7 @@ pub(crate) async fn put_secret(
 }
 
 /// The kept secret `name`, made from 32 random bytes the first time.
-pub(crate) async fn ensure_secret(state: &AppState, module: &str, name: &str) -> Result<String> {
+pub async fn ensure_secret(state: &AppState, module: &str, name: &str) -> Result<String> {
     if let Some(value) = secret(state, module, name).await? {
         return Ok(value);
     }

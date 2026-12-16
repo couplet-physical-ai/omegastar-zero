@@ -1,0 +1,397 @@
+//! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive under
+//! `<data_dir>/backups/<id>/`. An installed service module's data is its schema in the server's
+//! database; a built-in engine's is its own database (see [`crate::engines`]).
+
+use std::io;
+use std::path::{Path as FsPath, PathBuf};
+use std::process::Stdio;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use omz_core::{Actor, AppState, Error, Result};
+use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
+use tokio::fs;
+use tokio::process::Command;
+use tokio::spawn;
+use tracing::{info, warn};
+use url::Url;
+use utoipa::ToSchema;
+
+use crate::database::server_url;
+use crate::engines::{self, Engine, EngineDatabase};
+use crate::manifest::Manifest;
+use crate::{runtime, store};
+
+const ADMIN: &str = "services:admin";
+
+/// A backup file of a module.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Backup {
+    /// Module id.
+    pub id: String,
+    /// The file name under `<data_dir>/backups/<id>/`, which `services.restore` takes.
+    pub file: String,
+    pub bytes: u64,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Which backup to restore.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub(crate) struct RestoreBody {
+    /// A file name `services.backup` answered.
+    file: String,
+}
+
+/// What a restore put back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub(crate) struct Restored {
+    id: String,
+    file: String,
+    finished_at: DateTime<Utc>,
+}
+
+/// Where a module keeps its data, and how to stop and start what uses it.
+#[derive(Debug)]
+enum Holder {
+    Engine {
+        engine: &'static dyn Engine,
+        database: EngineDatabase,
+    },
+    Schema {
+        manifest: Box<Manifest>,
+        role: Option<String>,
+    },
+}
+
+#[utoipa::path(post, path = "/api/v1/services/{id}/backups", tag = "services", operation_id = "services.backup",
+    summary = "Back up a module's data: an installed service module's schema or a built-in engine's database (admin)",
+    description = "Writes a pg_dump archive under the server's data directory and answers its file name, which services.restore takes. The module keeps running.",
+    params(("id" = String, Path, description = "Module id")),
+    responses((status = 201, body = Backup)))]
+pub(crate) async fn backup(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<Backup>)> {
+    actor.require(ADMIN)?;
+    let made = finish(async move { create(&state, &id).await }).await?;
+    Ok((StatusCode::CREATED, Json(made)))
+}
+
+#[utoipa::path(post, path = "/api/v1/services/{id}/restore", tag = "services", operation_id = "services.restore",
+    summary = "Replace a module's data with a backup services.backup made (admin)",
+    description = "Stops the module, restores the archive over its schema or database, and starts it again. Data written after the backup is lost.",
+    params(("id" = String, Path, description = "Module id")),
+    request_body = RestoreBody,
+    extensions(("x-omz-destructive" = json!(true))),
+    responses((status = 200, body = Restored)))]
+pub(crate) async fn restore(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+    bytes: Bytes,
+) -> Result<Json<Restored>> {
+    actor.require(ADMIN)?;
+    let wanted: RestoreBody =
+        serde_json::from_slice(&bytes).map_err(|error| Error::BadRequest {
+            code: "invalid_body",
+            message: format!("send {{\"file\": \"<name services.backup answered>\"}}: {error}"),
+        })?;
+    let restored = finish(async move { put_back(&state, &id, &wanted.file).await }).await?;
+    Ok(Json(restored))
+}
+
+/// Runs `work` to its end even when the caller goes away, since stopping halfway leaves a module down.
+async fn finish<T: Send + 'static>(
+    work: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    spawn(work).await.map_err(|error| Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "backup_failed",
+        message: format!("the backup or restore stopped: {error}"),
+        hint: "Check the server log, then services.get or the module's status.",
+    })?
+}
+
+async fn holder(state: &AppState, id: &str) -> Result<Holder> {
+    if let Some(engine) = engines::find(id) {
+        let database = engines::engine_database(state, id)
+            .await?
+            .ok_or(Error::NotFound {
+                what: "engine database",
+            })?;
+        return Ok(Holder::Engine { engine, database });
+    }
+    let row = store::get(state.db()?.pool(), id).await?;
+    if !row.manifest.database {
+        return Err(Error::BadRequest {
+            code: "no_module_data",
+            message: format!("{id} keeps no data in the server's database"),
+        });
+    }
+    Ok(Holder::Schema {
+        manifest: Box::new(row.manifest),
+        role: row.db_role,
+    })
+}
+
+/// The connection string and the arguments that pick the module's data out of it.
+fn source(state: &AppState, id: &str, holder: &Holder) -> Result<(Url, Vec<String>)> {
+    let server = server_url(state)?;
+    match holder {
+        Holder::Engine { database, .. } => {
+            let url = database.url(&server).ok_or_else(|| no_url(id))?;
+            Ok((url, vec!["--no-owner".to_owned()]))
+        }
+        Holder::Schema { .. } => Ok((
+            for_libpq(&server),
+            vec![format!("--schema={id}"), "--no-owner".to_owned()],
+        )),
+    }
+}
+
+pub(crate) fn backup_dir(data_dir: &FsPath, id: &str) -> PathBuf {
+    data_dir.join("backups").join(id)
+}
+
+pub(crate) fn file_name(id: &str, at: DateTime<Utc>) -> String {
+    format!("{id}-{}.dump", at.format("%Y%m%dT%H%M%S%3fZ"))
+}
+
+/// Whether `file` is a plain file name of a backup of `id`, with no directory in it.
+pub(crate) fn is_backup_of(id: &str, file: &str) -> bool {
+    FsPath::new(file).file_name().and_then(|name| name.to_str()) == Some(file)
+        && file
+            .strip_prefix(id)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .and_then(|rest| rest.strip_suffix(".dump"))
+            .is_some_and(|stamp| !stamp.is_empty() && !stamp.contains(".."))
+}
+
+async fn create(state: &AppState, id: &str) -> Result<Backup> {
+    let holder = holder(state, id).await?;
+    let (url, options) = source(state, id, &holder)?;
+    let dir = backup_dir(&state.config().data_dir, id);
+    fs::create_dir_all(&dir)
+        .await
+        .map_err(|error| failed(&error))?;
+    let created_at = Utc::now();
+    let file = file_name(id, created_at);
+    let path = dir.join(&file);
+    let mut args = vec![
+        "--format=custom".to_owned(),
+        format!("--file={}", path.display()),
+    ];
+    args.extend(options);
+    run_tool("pg_dump", &url, &args).await?;
+    let bytes = fs::metadata(&path)
+        .await
+        .map_err(|error| failed(&error))?
+        .len();
+    info!(module = id, file, bytes, "backed up");
+    Ok(Backup {
+        id: id.to_owned(),
+        file,
+        bytes,
+        created_at,
+    })
+}
+
+async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
+    if !is_backup_of(id, file) {
+        return Err(Error::BadRequest {
+            code: "invalid_backup",
+            message: format!("{file} is not the name of a backup of {id}"),
+        });
+    }
+    let path = backup_dir(&state.config().data_dir, id).join(file);
+    if !fs::try_exists(&path).await.unwrap_or(false) {
+        return Err(Error::NotFound { what: "backup" });
+    }
+    let holder = holder(state, id).await?;
+    let (url, options) = source(state, id, &holder)?;
+    let mut args = vec![
+        "--clean".to_owned(),
+        "--if-exists".to_owned(),
+        "--single-transaction".to_owned(),
+        "--exit-on-error".to_owned(),
+    ];
+    args.extend(options);
+    if let Holder::Schema {
+        role: Some(role), ..
+    } = &holder
+    {
+        args.push(format!("--role={role}"));
+    }
+    args.push(path.display().to_string());
+    stop(state, &holder).await?;
+    let restored = run_tool("pg_restore", &url, &args).await;
+    let started = start(state, &holder).await;
+    restored?;
+    started?;
+    info!(module = id, file, "restored");
+    Ok(Restored {
+        id: id.to_owned(),
+        file: file.to_owned(),
+        finished_at: Utc::now(),
+    })
+}
+
+async fn stop(state: &AppState, holder: &Holder) -> Result<()> {
+    match holder {
+        Holder::Engine { engine, .. } => engine.stop(state).await,
+        Holder::Schema { manifest, .. } => runtime::stop(manifest).await,
+    }
+}
+
+async fn start(state: &AppState, holder: &Holder) -> Result<()> {
+    match holder {
+        Holder::Engine { engine, .. } => engine.start(state).await,
+        Holder::Schema { manifest, .. } => runtime::start(manifest).await,
+    }
+}
+
+/// `url` with only the parameters libpq knows: `sslmode`, not the pool's own settings.
+pub(crate) fn for_libpq(url: &Url) -> Url {
+    let tls: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(key, _)| key == "sslmode")
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    let mut kept = url.clone();
+    kept.set_query(None);
+    if !tls.is_empty() {
+        kept.query_pairs_mut().extend_pairs(tls);
+    }
+    kept
+}
+
+/// The connection string without its password, which goes in `PGPASSWORD` instead of the command line.
+pub(crate) fn split_password(url: &Url) -> (Url, Option<String>) {
+    let password = url
+        .password()
+        .map(|encoded| percent_decode_str(encoded).decode_utf8_lossy().into_owned());
+    let mut bare = url.clone();
+    if bare.set_password(None).is_err() {
+        return (url.clone(), password);
+    }
+    (bare, password)
+}
+
+/// Runs `pg_dump` or `pg_restore` against `url` and fails with what it wrote when it exits non-zero.
+#[cfg_attr(test, mutants::skip)]
+async fn run_tool(program: &str, url: &Url, args: &[String]) -> Result<()> {
+    let (bare, password) = split_password(url);
+    let mut command = Command::new(program);
+    command
+        .arg(format!("--dbname={bare}"))
+        .args(args)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    if let Some(password) = password {
+        command.env("PGPASSWORD", password);
+    }
+    let output = command.output().await.map_err(|error| Error::Domain {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        code: "backup_tool_missing",
+        message: format!("cannot run {program}: {error}"),
+        hint: "Install the PostgreSQL client tools (pg_dump and pg_restore) of the database's major version or newer.",
+    })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    warn!(program, status = ?output.status, text, "backup tool failed");
+    Err(Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "backup_failed",
+        message: format!("{program} failed: {text}"),
+        hint: "A version mismatch needs PostgreSQL client tools of the database's major version or newer.",
+    })
+}
+
+fn no_url(id: &str) -> Error {
+    Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "backup_failed",
+        message: format!("no connection string for the database of {id}"),
+        hint: "The server's database URL needs a host.",
+    }
+}
+
+fn failed(error: &io::Error) -> Error {
+    Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "backup_failed",
+        message: format!("cannot write the backup: {error}"),
+        hint: "Check that the server may write to its data directory.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use chrono::{TimeZone, Utc};
+    use url::Url;
+
+    use super::{backup_dir, file_name, for_libpq, is_backup_of, split_password};
+
+    #[test]
+    fn backups_are_named_by_module_and_time() {
+        let at = Utc.with_ymd_and_hms(2026, 12, 16, 9, 30, 5).unwrap();
+        assert_eq!(file_name("tasks", at), "tasks-20261216T093005000Z.dump");
+        assert_eq!(
+            backup_dir(Path::new("/srv/omz"), "tasks"),
+            Path::new("/srv/omz/backups/tasks")
+        );
+    }
+
+    #[test]
+    fn only_plain_names_of_the_module_are_backups() {
+        assert!(is_backup_of("tasks", "tasks-20261216T093005000Z.dump"));
+        for bad in [
+            "tasks-.dump",
+            "tasks.dump",
+            "other-20261216T093005000Z.dump",
+            "tasks-1.sql",
+            "../tasks-1.dump",
+            "tasks-../x.dump",
+            "tasks-a..b.dump",
+            "x/tasks-1.dump",
+        ] {
+            assert!(!is_backup_of("tasks", bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn libpq_gets_only_the_tls_mode() {
+        let pool =
+            Url::parse("postgres://u:p@h/omz?statement-cache-capacity=100&sslmode=verify-full")
+                .unwrap();
+        assert_eq!(
+            for_libpq(&pool).as_str(),
+            "postgres://u:p@h/omz?sslmode=verify-full"
+        );
+        let bare = Url::parse("postgres://u:p@h/omz?statement-cache-capacity=100").unwrap();
+        assert_eq!(for_libpq(&bare).as_str(), "postgres://u:p@h/omz");
+    }
+
+    #[test]
+    fn the_password_leaves_the_command_line() {
+        let url =
+            Url::parse("postgres://r:p%40ss@127.0.0.1:5432/omz_tasks?sslmode=require").unwrap();
+        let (bare, password) = split_password(&url);
+        assert_eq!(
+            bare.as_str(),
+            "postgres://r@127.0.0.1:5432/omz_tasks?sslmode=require"
+        );
+        assert_eq!(password.as_deref(), Some("p@ss"));
+        let none = Url::parse("postgres://r@127.0.0.1/omz").unwrap();
+        assert_eq!(split_password(&none), (none.clone(), None));
+    }
+}
