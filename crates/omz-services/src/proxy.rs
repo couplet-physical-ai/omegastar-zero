@@ -142,7 +142,7 @@ async fn actor_token(
     let key_id = match actor {
         Actor::User { .. } => None,
         Actor::ApiKey { key_id, .. } => Some(*key_id),
-        Actor::Anonymous | Actor::Setup => return Ok(None),
+        Actor::Anonymous | Actor::Setup | Actor::LocalRoot => return Ok(None),
     };
     let me = omz_identity::me(state, actor).await?;
     let kind = match (agent, key_id) {

@@ -27,6 +27,7 @@ omzero --help
 | `omzero api <METHOD> <PATH>` | Your computer | Sends one request to any path. |
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
 | `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL or an image. |
+| `omzero server domain\|certificate\|google\|hostnames …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server. See [Server administration](#server-administration). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
 | `omzero install` | The VM, as root | Installs or upgrades the server. |
@@ -137,6 +138,40 @@ omzero api POST /api/v1/chat/user_uploads --file file=@plan.pdf
 
 `--file <field>=@<path>` sends a multipart form with that file, as the generated upload commands do; repeat it for more files, and add text fields with `--field <name>=<value>`. `--data` cannot be combined with them.
 
+## Server administration
+
+`omzero server` changes how a set-up server is reached. Each command is one operation of the server API (`contract/server-api.md`) and needs an admin.
+
+| Command | Operation | What it does |
+|---------|-----------|--------------|
+| `omzero server domain show` | `server.domain.show` | Domain, certificate status, issuer and expiry, Google redirect URI, service hosts. |
+| `omzero server domain check <domain>` | `server.domain.check` | Read-only preflight: DNS against the server's addresses, port 443, advice. |
+| `omzero server domain set <domain> [--skip-checks] [--no-meetings] [--no-wait]` | `server.domain.set` | Sets or changes the domain without a restart; waits for the certificate and the services. |
+| `omzero server domain remove [--no-wait]` | `server.domain.remove` | Back to the address and the pinned certificate. |
+| `omzero server certificate set --cert <pem> --key <pem>` | `server.certificate.set` | Serves your own certificate for the names it covers. |
+| `omzero server certificate remove` | `server.certificate.remove` | Stops using it. |
+| `omzero server google set --client-id <id>` | `server.google.set` | Turns Google sign-in on; the secret comes from `--client-secret`, `OMZ_GOOGLE_CLIENT_SECRET` or standard input. |
+| `omzero server google remove` | `server.google.remove` | Turns it off. |
+| `omzero server hostnames list` | `server.hostnames.list` | Services with a host of their own. |
+| `omzero server hostnames set <service> --prefix <label> --upstream <host:port> [--port <n>]` | `server.hostnames.set` | Serves a service at `<prefix>.<domain>` and on a dedicated port. |
+| `omzero server hostnames remove <service>` | `server.hostnames.remove` | Stops serving it there. |
+
+```sh
+omzero server domain check work.example.com
+omzero server domain set work.example.com
+OMZ_GOOGLE_CLIENT_SECRET='…' omzero server google set --client-id 1234-abc.apps.googleusercontent.com
+omzero server hostnames set erp --prefix erp --upstream 10.0.0.5:8080
+omzero --json server domain show | jq .certificate
+```
+
+`check` prints what to fix in plain words, and `set` refuses with the same advice (`409 domain_not_ready`) until the check passes. After a change, `set` and `remove` print `waiting: …` lines on standard error until the certificate and the services are ready. Then they print the new state. `--timeout <seconds>` caps the wait; the default is 180 seconds. The exit status is 1 when `check` finds the domain not ready, or when the change ends with a certificate or service error.
+
+A profile saved for the server's address follows the server to its domain. Once the domain has a certificate the system trusts, the next command rewrites the profile's URL to `https://<domain>` and drops the pinned fingerprint. It says so on standard error.
+
+### On the server, as root
+
+Root on the VM runs every command without signing in, through local root access: `sudo omzero server domain set work.example.com` works even when no admin can sign in. `omzero` reads the local admin token the daemon writes to `/var/lib/omegastar-zero/local-admin.token` and calls the server over `127.0.0.1` with the pinned certificate. It does this on its own when run as root on the VM, unless `OMZ_URL` or `OMZ_PROFILE` names another server; `--local` or `OMZ_LOCAL=1` asks for it explicitly. The audit log records these changes as `local_root`.
+
 ## Credentials the CLI sends
 
-The CLI sends the profile's API key, else its app session, else its setup token while setup is not finished. Each request goes over HTTPS; with a fingerprint in the profile, the CLI accepts only the certificate whose SHA-256 matches it.
+The CLI sends the profile's API key, else its app session, else its setup token while setup is not finished. With local root access it sends `Authorization: Local <token>` instead. Each request goes over HTTPS; with a fingerprint in the profile, the CLI accepts only the certificate whose SHA-256 matches it.

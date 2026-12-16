@@ -16,7 +16,8 @@ Both need an API key. Make one under **Settings → API keys**, or let `omzero l
 - One tool per operation in `/api/openapi.json`. Its name is the operation id with dots turned into underscores: `people_list`, `connections_proxy`, `docs_page_create`, `x_assets_create`.
 - Its description is the operation's summary and description, followed by the method and path.
 - Its input schema holds the path and query parameters by name, and the request body under `body`.
-- Tools for `GET` operations are marked read-only.
+- Every tool carries MCP annotations. `GET` operations are read-only. `DELETE` operations are destructive and idempotent. `PUT` operations are idempotent. Other writes leave `destructiveHint` unset, which clients treat as "may be destructive".
+- An operation can override its method. `x-omz-read-only: true` in its OpenAPI entry marks a `POST` that only reads, such as a search or a preflight check. `x-omz-destructive: true` marks any operation destructive. In Rust: `#[utoipa::path(post, …, extensions(("x-omz-read-only" = json!(true))))]`.
 - Three fixed tools: `whoami` (your account, roles and permissions), `list_modules`, and `api_request`, which sends any method to any path for anything the other tools do not cover.
 
 The tool list follows the live API description. Turning a module off removes its tools, and creating a config API in the Builder adds its tools the next time the client lists them.
@@ -24,6 +25,35 @@ The tool list follows the live API description. Turning a module off removes its
 Each call runs in-process through the server's normal routes, with the caller's `Authorization` header, so permissions and the audit log work exactly as they do for the app. A failed call returns a tool error whose text names the error code, the message and the hint.
 
 The MCP endpoint runs in stateless mode and answers with JSON. Anonymous requests get `401`. The `mcp` module can be turned off under **Settings → Modules**.
+
+## Server administration tools
+
+An admin's agent can move a server to a domain, upload a certificate and turn on Google sign-in with these tools (`contract/server-api.md`):
+
+| Tool | Annotations | What it does |
+|------|-------------|--------------|
+| `server_domain_show` | read-only | Domain, certificate status, issuer and expiry, `google.redirect_uri`, the `apply` job, service hosts. |
+| `server_domain_check` | read-only | Preflight of `{domain}`: DNS records against the server's addresses, port 443, `ready` and `advice`. |
+| `server_domain_set` | idempotent | Sets `{domain, skip_checks?, meetings?}`; answers `202` and moves the services in the background. |
+| `server_domain_remove` | destructive, idempotent | Removes the domain. |
+| `server_certificate_set` | idempotent | Serves `{cert_pem, key_pem}` for the DNS names it covers. |
+| `server_certificate_remove` | destructive, idempotent | Stops using the uploaded certificate. |
+| `server_google_set` | idempotent | Turns Google sign-in on with `{client_id, client_secret}`. |
+| `server_google_remove` | destructive, idempotent | Turns it off. |
+| `server_hostnames_list` | read-only | Services with a host of their own. |
+| `server_hostnames_set` | idempotent | Gives `{service}` a host: `{prefix, upstream, port?}`. |
+| `server_hostnames_remove` | destructive, idempotent | Takes it away. |
+
+A domain change follows the same steps as a person would take: check, read the advice, set, then poll `server_domain_show` until `status` is `active` and `apply.status` is `done`.
+
+```json
+{"name": "server_domain_check", "arguments": {"body": {"domain": "work.example.com"}}}
+{"name": "server_domain_set", "arguments": {"body": {"domain": "work.example.com"}}}
+{"name": "server_domain_show", "arguments": {}}
+{"name": "server_hostnames_set", "arguments": {"service": "erp", "body": {"prefix": "erp", "upstream": "10.0.0.5:8080"}}}
+```
+
+`server_domain_set` answers `409 domain_not_ready` with the advice as the message while the check fails; `skip_checks: true` overrides it, for a private network with an uploaded certificate.
 
 ## Print a ready configuration
 

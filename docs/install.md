@@ -15,15 +15,17 @@ You install the server once on a Linux VM, then pair the desktop app or a browse
 **A PostgreSQL database that you own**
 
 - PostgreSQL 14 or newer, reachable from the VM.
-- One empty database and a role that may create schemas in it. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services. Nothing is written outside them.
+- One empty database with the UTF-8 encoding, and a role that may create schemas in it. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services. Nothing is written outside them.
 - `max_connections` of at least 60. The daemon and the three services each keep a pool. Setup still runs with fewer, but it shows a warning on the database step.
 
 For example, as a superuser:
 
 ```sql
 CREATE ROLE omz LOGIN PASSWORD 'choose-a-long-password';
-CREATE DATABASE omz OWNER omz;
+CREATE DATABASE omz OWNER omz ENCODING 'UTF8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8' TEMPLATE template0;
 ```
+
+A cluster created without a locale gives new databases the `SQL_ASCII` encoding, which setup refuses; the `ENCODING` clause above avoids that. Check an existing database with `SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = 'omz';`, which must say `UTF8`.
 
 The connection string is then `postgres://omz:choose-a-long-password@db.example.com:5432/omz`. Make sure `pg_hba.conf` and any firewall in front of the database let the VM connect.
 
@@ -140,6 +142,8 @@ omzero setup domain work.example.com
 omzero setup domain --skip
 ```
 
+With a domain, Meetings turns on at `meet.<domain>` when setup completes; `--no-meetings` leaves it off. You can skip the domain now and add it later without reinstalling: see [Domain, certificates and Google sign-in after setup](#domain-certificates-and-google-sign-in-after-setup).
+
 ## 6. Google sign-in (optional)
 
 Google sign-in needs a domain. Password sign-in stays available either way.
@@ -169,7 +173,7 @@ OMZ_GOOGLE_CLIENT_SECRET='…' omzero setup sso --google-client-id '1234-abc.app
 omzero setup sso --skip
 ```
 
-Setup is the place to choose the domain and Google sign-in. **Settings → Server** in the app shows both afterwards.
+Both can be changed after setup with `omzero server domain` and `omzero server google`, below.
 
 ## 7. First admin
 
@@ -191,6 +195,50 @@ The CLI saves the key in its profile. Setup is complete, the setup token stops w
   ```
 
   Give the password with `--password` or `OMZ_PASSWORD`. Without a domain, it shows the server's certificate fingerprint and asks whether to trust it; `--yes` trusts it without asking, and `--fingerprint ab12…` pins one you already know. See [CLI](agents/cli.md).
+
+## Domain, certificates and Google sign-in after setup
+
+Add, change or remove the domain at any time, from your computer with an admin profile or on the VM as root (`sudo omzero server …` needs no sign-in). The server switches without a restart: it starts serving port 443, gets the certificate from Let's Encrypt, and moves sign-in, Vaultwarden, Zulip and Meetings to the domain in the background. The CLI waits until that is done.
+
+1. Point DNS at the server. An `A` record for the domain to the address `omzero server domain show` prints. Add a wildcard `*.<domain>` record as well if services will get hosts of their own, such as `meet.<domain>`.
+2. Open TCP port 443 to the internet in the VM's firewall or security group. Let's Encrypt checks the domain on that port.
+3. Check, then set:
+
+   ```sh
+   omzero server domain check work.example.com
+   omzero server domain set work.example.com
+   omzero server domain show
+   ```
+
+   `check` says what is missing in plain words: no DNS record yet, a record that points somewhere else, port 443 closed. `set` runs the same check first and refuses until it passes; `--skip-checks` sets the domain anyway, for example on a private network with your own certificate. `--no-meetings` leaves Meetings off.
+
+For a trial without a DNS name of your own, use `<your address with dashes>.sslip.io`, for example `203-0-113-7.sslip.io`: it resolves to that address and Let's Encrypt issues certificates for it. `check` suggests the name for your server.
+
+Apps and the CLI paired by address move to the domain on their own once its certificate is issued.
+
+```sh
+omzero server domain remove      # back to https://<address>:7443; turn Google sign-in off first
+```
+
+Connections by address keep the pinned certificate throughout, and its fingerprint never changes.
+
+**Your own certificate.** On a private network, or with a certificate from your company's authority, upload it instead of using Let's Encrypt. It is served for the DNS names it covers (wildcards included); Let's Encrypt stops for those names.
+
+```sh
+omzero server certificate set --cert fullchain.pem --key privkey.pem
+omzero server certificate remove
+```
+
+The server checks that the key matches, that the certificate has not expired and that it names at least one DNS name, and uses it at once. To use your own ACME server instead of Let's Encrypt, set `[acme] directory = "https://…/directory"` in `/etc/omegastar-zero/server.toml`, then restart. Add `ca_root = "/path/to/root.pem"` when that server's certificate is not publicly trusted. `tls_cert` and `tls_key` in the same file replace the pinned self-signed certificate with your own files at the next start; paired clients must pair again, as its fingerprint changes.
+
+**Google sign-in.** It needs the domain. `omzero server domain show` prints the redirect URI to add to the Google OAuth client (section 6), then:
+
+```sh
+OMZ_GOOGLE_CLIENT_SECRET='…' omzero server google set --client-id '1234-abc.apps.googleusercontent.com'
+omzero server google remove
+```
+
+The same operations are in the API (`contract/server-api.md`) and in MCP as `server_domain_check`, `server_domain_set` and so on, so an agent can do all of this.
 
 ## Upgrade
 
@@ -245,11 +293,12 @@ On your computer, `omzero profile remove <name>` forgets the server, and `~/.con
 | `database_unreachable` | Check the host, port, password, `pg_hba.conf` and firewalls between the VM and the database. |
 | `database_no_create` | Grant the role `CREATE` on the database, or make it the owner. |
 | `database_too_old` | Use PostgreSQL 14 or newer. |
+| `database_not_utf8` | Create the database with `ENCODING 'UTF8'`, as shown under the requirements, and give setup its connection string. |
 
 **A step failed.** Its detail holds the error. Fix the cause, then press **Retry** next to the step in the app, or run `omzero api POST /api/setup/retry --data '{"step": "zulip"}'` with the step id.
 
 **Image downloads are slow.** The chat image is close to 1 GB. The progress moves with the bytes downloaded; a step that sits still for a long time usually means the VM cannot reach `docker.io` or `quay.io`.
 
-**The certificate for the domain does not arrive.** Check that the domain resolves to the VM's public address and that port 443 is reachable from the internet. Until the certificate is issued, the server keeps answering with the pinned one.
+**The certificate for the domain does not arrive.** Run `omzero server domain check <domain>`. It compares the DNS records with the server's addresses, tests port 443 and says what to fix. `omzero server domain show` has the error Let's Encrypt gave. The server retries on its own; until the certificate is issued, it keeps answering with the pinned one.
 
 **Google sign-in fails with a redirect error.** The redirect URI in the Google console must match `https://<domain>/kc/realms/omz/broker/google/endpoint` exactly, including the scheme and without a trailing slash.

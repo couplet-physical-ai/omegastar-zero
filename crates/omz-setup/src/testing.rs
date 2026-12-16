@@ -47,17 +47,19 @@ pub(crate) fn config(dir: &TempDir) -> Config {
     };
     config.keycloak.admin_password = Some(Secret::new("kcpw"));
     config.vault.admin_password = Some(Secret::new("vwtoken"));
+    config.acme.directory = Some("https://127.0.0.1:1/directory".to_owned());
     config
 }
 
 pub(crate) fn fixture_with(saved: Saved, config: Config, dir: TempDir) -> Fixture {
     let address: IpAddr = "203.0.113.7".parse().unwrap();
-    let tls = tls::load_or_create(&config, &tls::names(&[address], None)).unwrap();
+    let tls = tls::load_or_create(&config, &tls::names(&[address])).unwrap();
     let app = AppState::new(config, Vec::new(), setup_authenticator).unwrap();
     let setup = Setup::new(Parts {
         app,
         config_path: dir.path().join("server.toml"),
         address,
+        hosts: vec![address],
         pairing_code: CODE.to_owned(),
         tls,
         saved,

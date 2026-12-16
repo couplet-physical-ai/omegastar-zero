@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fmt, fs, io};
 
 use serde::Deserialize;
+
+use crate::acme::Acme;
 use toml::de;
 
 pub const DEFAULT_PATH: &str = "/etc/omegastar-zero/server.toml";
@@ -26,6 +28,7 @@ pub struct Config {
     pub keycloak: Service,
     pub vault: Service,
     pub zulip: Service,
+    pub acme: Acme,
 }
 
 /// A bundled service reached over the local network, with its admin credentials.
@@ -94,6 +97,7 @@ impl Default for Config {
             keycloak: Service::default(),
             vault: Service::default(),
             zulip: Service::default(),
+            acme: Acme::default(),
         }
     }
 }
@@ -146,6 +150,7 @@ impl Config {
         self.keycloak.apply_env("KEYCLOAK", &env);
         self.vault.apply_env("VAULT", &env);
         self.zulip.apply_env("ZULIP", &env);
+        self.acme.apply_env(&env);
         Ok(())
     }
 }

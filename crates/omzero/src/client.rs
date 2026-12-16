@@ -1,11 +1,17 @@
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use omz_mcp::ops::{ApiRequest, Payload, multipart};
-use omz_profile::{Overrides, Profile, Profiles, Resolved, pinned_client};
+use omz_profile::{
+    Overrides, PUBLIC_URL_HEADER, Profile, Profiles, Resolved, Secret, domain_switch, pinned_client,
+};
+use omz_setup::local_admin::SCHEME;
 use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
+
+use crate::local;
 
 /// A failed API call, shown as code, message and hint; exits 1.
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +45,9 @@ pub(crate) fn usage(message: impl Into<String>) -> UsageError {
     }
 }
 
+/// Set once this process tried moving its profile to the server's domain.
+static FOLLOWED: AtomicBool = AtomicBool::new(false);
+
 /// Which credential a request carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Auth {
@@ -54,6 +63,10 @@ pub(crate) struct Client {
     pub(crate) base: String,
     http: reqwest::Client,
     profile: Profile,
+    /// The local admin token, which replaces every other credential.
+    local: Option<Secret>,
+    /// The saved profile this client came from, which follows the server to its domain.
+    saved_as: Option<String>,
 }
 
 impl Client {
@@ -63,12 +76,49 @@ impl Client {
             base: profile.url.trim_end_matches('/').to_owned(),
             http,
             profile,
+            local: None,
+            saved_as: None,
         })
     }
 
-    /// The client of the profile in use, after `OMZ_*` overrides.
+    /// A client that sends the local admin `token` to the server `profile` points at.
+    pub(crate) fn local(profile: Profile, token: Secret) -> Result<Self> {
+        Ok(Self {
+            local: Some(token),
+            ..Self::new(profile)?
+        })
+    }
+
+    /// Local root access when wanted (see [`crate::local::wanted`]), else the profile in use after `OMZ_*` overrides.
     pub(crate) fn from_env() -> Result<Self> {
-        Self::new(resolve()?.profile)
+        if local::wanted() {
+            return local::client();
+        }
+        let overrides = Overrides::from_env();
+        let resolved = Profiles::load()?.resolve(&overrides)?;
+        Self::resolved(resolved, &overrides)
+    }
+
+    /// The client for `resolved`. Only a saved profile used as saved follows the server to its domain.
+    fn resolved(resolved: Resolved, overrides: &Overrides) -> Result<Self> {
+        let from_file = overrides.url.is_none() && overrides.fingerprint.is_none();
+        Ok(Self {
+            saved_as: from_file.then_some(resolved.name),
+            ..Self::new(resolved.profile)?
+        })
+    }
+
+    /// The pinned certificate fingerprint, if any.
+    #[cfg(test)]
+    pub(crate) fn pinned(&self) -> Option<&str> {
+        self.profile.fingerprint.as_deref()
+    }
+
+    /// The `Authorization` header of local root access, if this client uses it.
+    pub(crate) fn local_header(&self) -> Option<String> {
+        self.local
+            .as_ref()
+            .map(|token| format!("{SCHEME}{}", token.expose()))
     }
 
     /// Sends `request` and returns the JSON answer; `null` for an empty one.
@@ -80,7 +130,10 @@ impl Client {
             .http
             .request(method, &url)
             .header(ACCEPT, "application/json");
-        if let Some(value) = authorization(&self.profile, auth) {
+        if let Some(value) = self
+            .local_header()
+            .or_else(|| authorization(&self.profile, auth))
+        {
             builder = builder.header(AUTHORIZATION, value);
         }
         match &request.body {
@@ -96,6 +149,11 @@ impl Client {
             .await
             .with_context(|| format!("cannot reach {url}"))?;
         let status = response.status();
+        let public_url = response
+            .headers()
+            .get(PUBLIC_URL_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let bytes = response.bytes().await.context("reading the answer")?;
         let value: Value = if bytes.is_empty() {
             Value::Null
@@ -104,10 +162,55 @@ impl Client {
                 .unwrap_or_else(|_text| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
         };
         if status.is_success() {
+            if let Some(public_url) = public_url {
+                self.follow_domain(&public_url).await;
+            }
             Ok(value)
         } else {
             Err(api_error(status.as_u16(), &value).into())
         }
+    }
+}
+
+impl Client {
+    /// Moves the saved profile from the server's address to its domain, once per process,
+    /// when the server names the domain and its certificate verifies (`contract/profile.md`).
+    #[cfg_attr(test, mutants::skip)]
+    async fn follow_domain(&self, public_url: &str) {
+        let Some(name) = self.saved_as.as_deref() else {
+            return;
+        };
+        if self.local.is_some() || FOLLOWED.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let Some(moved) = domain_switch(&self.profile, public_url).await else {
+            return;
+        };
+        let saved = Profiles::load().and_then(|mut profiles| {
+            if follow(&mut profiles, name, &self.profile.url, &moved.url) {
+                profiles.save()?;
+            }
+            Ok(())
+        });
+        match saved {
+            Ok(()) => eprintln!(
+                "profile {name} now uses {}: the server's domain has a trusted certificate",
+                moved.url
+            ),
+            Err(error) => eprintln!("warning: cannot update profile {name}: {error}"),
+        }
+    }
+}
+
+/// Points profile `name` at `to` without a pinned certificate when it still points at `from`.
+fn follow(profiles: &mut Profiles, name: &str, from: &str, to: &str) -> bool {
+    match profiles.profiles.get_mut(name) {
+        Some(profile) if profile.url == from => {
+            to.clone_into(&mut profile.url);
+            profile.fingerprint = None;
+            true
+        }
+        Some(_) | None => false,
     }
 }
 
@@ -160,5 +263,64 @@ pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiReques
         method: method.to_ascii_uppercase(),
         uri: uri.to_owned(),
         body: body.map(Payload::Json),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use omz_profile::{Overrides, Profile, Profiles, Resolved, Secret};
+
+    use super::{Client, follow};
+
+    #[test]
+    fn only_a_saved_profile_used_as_saved_follows_the_domain() {
+        let resolved = || Resolved {
+            name: "work".into(),
+            profile: Profile {
+                url: "https://203.0.113.7:7443".into(),
+                ..Profile::default()
+            },
+        };
+        let saved = Client::resolved(resolved(), &Overrides::default()).unwrap();
+        assert_eq!(saved.saved_as.as_deref(), Some("work"));
+        let url = Overrides {
+            url: Some("https://203.0.113.8:7443".into()),
+            ..Overrides::default()
+        };
+        assert_eq!(Client::resolved(resolved(), &url).unwrap().saved_as, None);
+        let pin = Overrides {
+            fingerprint: Some("ab".repeat(32)),
+            ..Overrides::default()
+        };
+        assert_eq!(Client::resolved(resolved(), &pin).unwrap().saved_as, None);
+    }
+
+    #[test]
+    fn a_saved_profile_follows_the_server_to_its_domain_once() {
+        let mut profiles = Profiles::default();
+        profiles.upsert(
+            "work",
+            Profile {
+                url: "https://203.0.113.7:7443".into(),
+                fingerprint: Some("ab".repeat(32)),
+                api_key: Some(Secret::new("omz_k")),
+                ..Profile::default()
+            },
+        );
+        let from = "https://203.0.113.7:7443";
+        let to = "https://work.example.com";
+        assert!(!follow(&mut profiles, "other", from, to));
+        assert!(follow(&mut profiles, "work", from, to));
+        let work = &profiles.profiles["work"];
+        assert_eq!(work.url, to);
+        assert_eq!(work.fingerprint, None);
+        assert_eq!(work.api_key, Some(Secret::new("omz_k")));
+        assert!(!follow(
+            &mut profiles,
+            "work",
+            from,
+            "https://elsewhere.example.com"
+        ));
+        assert_eq!(profiles.profiles["work"].url, to);
     }
 }

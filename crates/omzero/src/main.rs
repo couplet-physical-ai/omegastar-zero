@@ -5,9 +5,11 @@ mod bridge;
 mod client;
 mod dynamic;
 mod install;
+mod local;
 mod modules_cmd;
 mod pair;
 mod render;
+mod server_cmd;
 mod setup_cmd;
 mod status;
 
@@ -37,6 +39,9 @@ struct Cli {
     /// Print raw JSON answers instead of tables
     #[arg(long, global = true)]
     json: bool,
+    /// Local root access to the server on this machine; automatic for root there
+    #[arg(long, global = true)]
+    local: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -96,6 +101,11 @@ enum Command {
         #[command(subcommand)]
         command: setup_cmd::SetupCommand,
     },
+    /// The domain, certificates, Google sign-in and service hosts of a set-up server
+    Server {
+        #[command(subcommand)]
+        command: server_cmd::ServerCommand,
+    },
     /// Install, list, update, switch and remove service modules
     Modules {
         #[command(subcommand)]
@@ -133,7 +143,11 @@ async fn main() -> ExitCode {
         .with_writer(io::stderr)
         .with_ansi(io::stderr().is_terminal())
         .init();
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    if cli.local {
+        local::force();
+    }
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if let Some(api) = error.downcast_ref::<ApiError>() {
@@ -216,6 +230,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Modules { command } => modules_cmd::run(command, output).await?,
+        Command::Server { command } => return server_cmd::run(command, output).await,
         Command::Dynamic(args) => dynamic::run(&args, output).await?,
     }
     Ok(())

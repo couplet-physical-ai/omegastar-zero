@@ -41,7 +41,7 @@ fn authorize(setup: &Setup, actor: &Actor) -> Result<(), Error> {
         });
     }
     match actor {
-        Actor::Setup => Ok(()),
+        Actor::Setup | Actor::LocalRoot => Ok(()),
         Actor::Anonymous => Err(Error::Unauthorized),
         Actor::User { .. } | Actor::ApiKey { .. } => Err(Error::Forbidden {
             permission: "setup".to_owned(),
@@ -159,10 +159,12 @@ async fn connect(setup: &Setup, dsn: Dsn) -> Result<String, SetupError> {
 struct DomainInput {
     /// A DNS name pointing at this server, or null to keep the address and pinned certificate.
     domain: Option<String>,
+    /// Turn on Meetings at `meet.<domain>` when setup completes; default true. Ignored without a domain.
+    meetings: Option<bool>,
 }
 
 /// A lowercase DNS name of at least two labels whose last label is not numeric.
-fn valid_domain(text: &str) -> Result<String, SetupError> {
+pub(crate) fn valid_domain(text: &str) -> Result<String, SetupError> {
     let domain = text.trim().trim_end_matches('.').to_ascii_lowercase();
     let labels: Vec<&str> = domain.split('.').collect();
     let label_ok = |label: &&str| {
@@ -201,7 +203,11 @@ async fn domain(
             start_input(&setup, Need::Domain)?;
             setup.settle(StepId::Domain, Ok("skipped")).await;
         }
-        Some(text) => setup.choose_domain(valid_domain(&text)?).await,
+        Some(text) => {
+            let domain = valid_domain(&text)?;
+            setup.want_meetings(input.meetings);
+            setup.choose_domain(domain).await;
+        }
     }
     Ok(Json(setup.state_with_code()))
 }

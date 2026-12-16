@@ -4,12 +4,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use omz_core::config::Secret;
+use sha2::{Digest, Sha256};
 use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::SetupError;
 use crate::database::Dsn;
-use crate::podman::{exists, is_root, logs, run, running};
+use crate::podman::{exists, is_root, logs, pull_cli, run, running};
 use crate::serverfile::Secrets;
 
 pub(crate) const KEYCLOAK_IMAGE: &str = "quay.io/keycloak/keycloak:26.8.2";
@@ -76,11 +77,44 @@ pub(crate) struct ServiceEnv {
     pub(crate) push: Vec<(&'static str, String)>,
 }
 
-/// Whether a running container is kept or always replaced.
+/// Whether a running container is kept, replaced when its command changed, or always replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Recreate {
     IfStopped,
+    IfChanged,
     Always,
+}
+
+/// What starting a service did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Started {
+    Kept,
+    Created,
+}
+
+/// Label holding a digest of the commands a container or pod was made with.
+const SPEC_LABEL: &str = "omzero.spec";
+
+fn fingerprint(commands: &[Vec<String>]) -> String {
+    let mut digest = Sha256::new();
+    for arg in commands.iter().flatten() {
+        digest.update(arg.as_bytes());
+        digest.update([0]);
+    }
+    hex::encode(digest.finalize())
+}
+
+/// The fingerprint of `commands`, and `commands` with it as a label on the first one, which makes the container or pod.
+fn labelled(mut commands: Vec<Vec<String>>) -> (String, Vec<Vec<String>>) {
+    let fingerprint = fingerprint(&commands);
+    if let Some(first) = commands.first_mut() {
+        let at = first.len().min(2);
+        first.splice(
+            at..at,
+            ["--label".to_owned(), format!("{SPEC_LABEL}={fingerprint}")],
+        );
+    }
+    (fingerprint, commands)
 }
 
 fn env_args(pairs: &[(&str, &str)]) -> Vec<String> {
@@ -293,40 +327,111 @@ async fn ensure_volume(name: &str) -> Result<(), SetupError> {
     Ok(())
 }
 
+/// The fingerprint label of a container or pod (`kind`), if it exists and has one.
+#[cfg_attr(test, mutants::skip)]
+async fn spec_label(kind: &str, name: &str) -> Option<String> {
+    let format = match kind {
+        "pod" => format!("{{{{index .Labels \"{SPEC_LABEL}\"}}}}"),
+        _ => format!("{{{{index .Config.Labels \"{SPEC_LABEL}\"}}}}"),
+    };
+    run(&[kind, "inspect", "--format", &format, name], COMMAND_LIMIT)
+        .await
+        .ok()
+        .filter(|label| !label.is_empty() && label != "<no value>")
+}
+
+/// Pulls each image that is missing, so a replaced container is down only while it restarts.
+#[cfg_attr(test, mutants::skip)]
+async fn ensure_images(images: &[&str]) -> Result<(), SetupError> {
+    for image in images {
+        if !exists("image", image).await? {
+            info!(image, "pulling");
+            pull_cli(image).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the container or pod `name` may stay as it is.
+#[cfg_attr(test, mutants::skip)]
+async fn keep(kind: &str, name: &str, wanted: &str, recreate: Recreate) -> bool {
+    let running = if kind == "pod" {
+        pod_running().await
+    } else {
+        running(name).await
+    };
+    match recreate {
+        Recreate::IfStopped => running,
+        Recreate::IfChanged => running && spec_label(kind, name).await.as_deref() == Some(wanted),
+        Recreate::Always => false,
+    }
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn run_all(commands: &[Vec<String>]) -> Result<Started, SetupError> {
+    for args in commands {
+        podman_args(args).await?;
+    }
+    Ok(Started::Created)
+}
+
 /// Starts a host-network container unless it already runs and may be kept.
 #[cfg_attr(test, mutants::skip)]
 async fn start_container(
     name: &str,
-    args: &[String],
+    image: &str,
+    args: Vec<String>,
     recreate: Recreate,
-) -> Result<(), SetupError> {
-    if recreate == Recreate::IfStopped && running(name).await {
-        return Ok(());
+) -> Result<Started, SetupError> {
+    let (wanted, commands) = labelled(vec![args]);
+    if keep("container", name, &wanted, recreate).await {
+        return Ok(Started::Kept);
     }
+    ensure_images(&[image]).await?;
     run(&["rm", "--force", "--ignore", name], COMMAND_LIMIT).await?;
     info!(container = name, "starting");
-    podman_args(args).await
+    run_all(&commands).await
 }
 
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn start_keycloak(env: &ServiceEnv, recreate: Recreate) -> Result<(), SetupError> {
-    start_container(KEYCLOAK_CONTAINER, &keycloak_args(env), recreate).await
+pub(crate) async fn start_keycloak(
+    env: &ServiceEnv,
+    recreate: Recreate,
+) -> Result<Started, SetupError> {
+    start_container(
+        KEYCLOAK_CONTAINER,
+        KEYCLOAK_IMAGE,
+        keycloak_args(env),
+        recreate,
+    )
+    .await
 }
 
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn start_vaultwarden(
     env: &ServiceEnv,
     recreate: Recreate,
-) -> Result<(), SetupError> {
+) -> Result<Started, SetupError> {
     ensure_volume("omz-vault-data").await?;
-    start_container(VAULTWARDEN_CONTAINER, &vaultwarden_args(env), recreate).await
+    start_container(
+        VAULTWARDEN_CONTAINER,
+        VAULTWARDEN_IMAGE,
+        vaultwarden_args(env),
+        recreate,
+    )
+    .await
 }
 
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn start_zulip(env: &ServiceEnv, recreate: Recreate) -> Result<(), SetupError> {
-    if recreate == Recreate::IfStopped && pod_running().await {
-        return Ok(());
+pub(crate) async fn start_zulip(
+    env: &ServiceEnv,
+    recreate: Recreate,
+) -> Result<Started, SetupError> {
+    let (wanted, commands) = labelled(zulip_commands(env));
+    if keep("pod", ZULIP_POD, &wanted, recreate).await {
+        return Ok(Started::Kept);
     }
+    ensure_images(&[ZULIP_IMAGE, REDIS_IMAGE, MEMCACHED_IMAGE, RABBITMQ_IMAGE]).await?;
     run(
         &["pod", "rm", "--force", "--ignore", ZULIP_POD],
         COMMAND_LIMIT,
@@ -334,10 +439,7 @@ pub(crate) async fn start_zulip(env: &ServiceEnv, recreate: Recreate) -> Result<
     .await?;
     ensure_volume("omz-zulip-data").await?;
     info!(pod = ZULIP_POD, "starting");
-    for args in zulip_commands(env) {
-        podman_args(&args).await?;
-    }
-    Ok(())
+    run_all(&commands).await
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -348,35 +450,6 @@ async fn pod_running() -> bool {
         }
     }
     true
-}
-
-/// Whether a container environment, as `KEY=value` lines, already holds every `wanted` pair.
-pub(crate) fn has_env(current: &[String], wanted: &[(&str, String)]) -> bool {
-    wanted
-        .iter()
-        .all(|(key, value)| current.iter().any(|line| *line == format!("{key}={value}")))
-}
-
-/// The environment of the running Zulip container; empty when it cannot be read.
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn zulip_env() -> Vec<String> {
-    let listed = run(
-        &[
-            "inspect",
-            "--format",
-            "{{json .Config.Env}}",
-            ZULIP_CONTAINER,
-        ],
-        COMMAND_LIMIT,
-    )
-    .await;
-    match listed {
-        Ok(json) => serde_json::from_str(json.trim()).unwrap_or_default(),
-        Err(error) => {
-            warn!(error = %error.chain(), "cannot read the Zulip container settings");
-            Vec::new()
-        }
-    }
 }
 
 /// Starts every container setup made that is not running, as `podman-restart.service` does at boot.
@@ -457,7 +530,9 @@ pub(crate) async fn wait_healthy(
 mod tests {
     use omz_core::config::Secret;
 
-    use super::{Public, ServiceEnv, has_env, keycloak_args, vaultwarden_args, zulip_commands};
+    use super::{
+        Public, ServiceEnv, fingerprint, keycloak_args, labelled, vaultwarden_args, zulip_commands,
+    };
     use crate::database::Dsn;
     use crate::serverfile::Secrets;
 
@@ -576,18 +651,21 @@ mod tests {
     }
 
     #[test]
-    fn zulip_settings_are_current_only_when_every_pair_is_set() {
-        let wanted = [
-            ("SETTING_A", "1".to_owned()),
-            ("SECRETS_b", "two".to_owned()),
-        ];
-        let lines = |list: &[&str]| list.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
-        assert!(has_env(
-            &lines(&["X=0", "SECRETS_b=two", "SETTING_A=1"]),
-            &wanted
-        ));
-        assert!(!has_env(&lines(&["SETTING_A=1"]), &wanted));
-        assert!(!has_env(&lines(&["SETTING_A=1", "SECRETS_b=old"]), &wanted));
-        assert!(has_env(&[], &[]));
+    fn the_label_changes_with_any_argument_and_marks_the_first_command() {
+        let base = vec![vec!["run".to_owned(), "-d".to_owned(), "x".to_owned()]];
+        let (print, commands) = labelled(base.clone());
+        assert_eq!(print.len(), 64);
+        assert_eq!(
+            commands[0],
+            ["run", "-d", "--label", &format!("omzero.spec={print}"), "x"]
+        );
+        assert_eq!(fingerprint(&base), print);
+        let other = vec![vec!["run".to_owned(), "-dx".to_owned()]];
+        assert_ne!(fingerprint(&other), print);
+        let pod = labelled(zulip_commands(&env(None))).1;
+        assert!(has(&pod[0], "--label"));
+        assert!(pod[1..].iter().all(|command| !has(command, "--label")));
+        let moved = labelled(zulip_commands(&env(Some("work.example.com")))).0;
+        assert_ne!(moved, labelled(zulip_commands(&env(None))).0);
     }
 }

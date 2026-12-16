@@ -182,7 +182,7 @@ fn may_register(actor: &Actor, body: &[u8]) -> bool {
     };
     match actor {
         Actor::User { email: own, .. } => own.trim().eq_ignore_ascii_case(email.trim()),
-        Actor::Anonymous | Actor::ApiKey { .. } | Actor::Setup => false,
+        Actor::Anonymous | Actor::ApiKey { .. } | Actor::Setup | Actor::LocalRoot => false,
     }
 }
 

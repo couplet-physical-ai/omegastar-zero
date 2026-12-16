@@ -2,6 +2,7 @@
 //! It reads and writes the profile file (`contract/profile.md`), decodes pairing codes
 //! (`contract/pairing.md`) and builds HTTPS clients that pin the server's certificate.
 
+mod domain;
 mod file;
 mod pairing;
 mod tls;
@@ -11,6 +12,7 @@ use std::{io, result};
 
 use toml::{de, ser};
 
+pub use domain::{PUBLIC_URL_HEADER, domain_switch, switch_target};
 pub use file::{
     DEFAULT_PROFILE, Overrides, Profile, Profiles, Resolved, Secret, default_path, path_from,
 };

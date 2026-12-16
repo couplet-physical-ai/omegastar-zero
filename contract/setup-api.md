@@ -17,6 +17,7 @@ Every request may carry one of:
 | Cookie `omz_session` | The app, after signing in. |
 | `Authorization: Bearer omz_…` | API keys, for the CLI, agents and scripts. |
 | `Authorization: Setup <token>` | Setup endpoints, until setup completes. |
+| `Authorization: Local <token>` | Root on the server machine, over the loopback only; see [server-api.md](server-api.md#local-root-access). |
 
 A request without credentials is anonymous. Credentials that do not check out get `401 unauthorized`.
 
@@ -67,11 +68,15 @@ A server-sent event stream. The first event carries the current state; each late
 
 Body `{"url": "postgres://user:password@host:5432/db"}`. The server connects (10 second limit), checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer, creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60. The services then start on that database.
 
-Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`.
+Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`.
 
 ### `POST /api/setup/domain`
 
-Body `{"domain": "work.example.com"}`, or `{"domain": null}` to keep using the address and the pinned certificate. With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt (TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server). Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
+Body `{"domain": "work.example.com", "meetings": true}`, or `{"domain": null}` to keep using the address and the pinned certificate. `meetings` (optional, default true) turns Meetings on at `meet.<domain>` when setup completes.
+
+With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt. Let's Encrypt checks with TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server. Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
+
+After setup, `PUT /api/v1/server/domain` changes or removes the domain (`contract/server-api.md`).
 
 ### `POST /api/setup/sso`
 

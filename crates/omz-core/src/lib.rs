@@ -2,6 +2,7 @@
 //! It holds configuration, application state, the database pool and the migration runner.
 //! It also holds the error type, the request actor, pagination, the audit log, settings and the module contract.
 
+pub mod acme;
 pub mod actor;
 pub mod audit;
 pub mod auth;

@@ -3,15 +3,19 @@
 mod api;
 pub mod client;
 mod database;
+pub mod domain;
 mod driver;
 mod error;
 mod files;
 pub mod host;
+pub mod hostnames;
+pub mod local_admin;
 mod machine;
 pub mod pairing;
 mod peers;
 mod podman;
 mod registry;
+mod server_api;
 pub mod serverfile;
 pub mod services;
 pub mod state;
@@ -60,12 +64,21 @@ pub fn spec() -> ModuleSpec {
         default_enabled: true,
         migrator: Some(&MIGRATOR),
         routes: |_state| {
-            SETUP
-                .get()
-                .map_or_else(Router::new, |setup| api::router(setup.clone()))
+            SETUP.get().map_or_else(Router::new, |setup| {
+                api::router(setup.clone()).merge(server_api::router(setup.clone()))
+            })
         },
-        openapi: api::SetupApi::openapi,
+        openapi: || {
+            let mut openapi = api::SetupApi::openapi();
+            openapi.merge(server_api::ServerApi::openapi());
+            openapi
+        },
     }
+}
+
+/// The running setup, once [`start`] made it.
+pub(crate) fn running() -> Option<&'static Setup> {
+    SETUP.get()
 }
 
 /// What [`prepare`] found out before the server state exists.
@@ -103,7 +116,7 @@ pub async fn prepare_for(
     install_crypto_provider();
     serverfile::complete(&mut config, config_path)?;
     let hosts = host::detect(public).await;
-    let names = tls::names(&hosts, config.domain.as_deref());
+    let names = tls::names(&hosts);
     let tls = tls::load_or_create(&config, &names)?;
     Ok((
         config,
@@ -120,12 +133,6 @@ pub async fn prepare_for(
 pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupError> {
     let config = app.config();
     let code = pairing_code(config, &prepared);
-    if let Some(domain) = &config.domain {
-        prepared
-            .tls
-            .resolver()
-            .enable_acme(domain, config.data_dir.join("acme"));
-    }
     let setup = Setup::new(Parts {
         app: app.clone(),
         config_path: prepared.config_path,
@@ -134,10 +141,13 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
             .first()
             .copied()
             .unwrap_or(IpAddr::from([127, 0, 0, 1])),
+        hosts: prepared.hosts,
         pairing_code: code.encode(),
         tls: prepared.tls,
         saved: machine::load(app).await,
     });
+    setup.tls().resolver().set_domain(setup.current_domain());
+    load_hostnames(&setup).await;
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
@@ -148,6 +158,16 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
         tokio::spawn(upgrade::run(setup.clone()));
     }
     Ok(setup)
+}
+
+/// The service hosts from the database, once there is one.
+async fn load_hostnames(setup: &Setup) {
+    if setup.app().db().is_ok() {
+        match hostnames::list(setup.app()).await {
+            Ok(entries) => setup.set_hostnames(entries),
+            Err(error) => warn!(%error, "cannot read the service hosts"),
+        }
+    }
 }
 
 async fn run_setup(setup: &Setup, code: &PairingCode) -> Result<(), SetupError> {
@@ -187,7 +207,7 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::{prepare_for, spec, start};
+    use super::{prepare_for, running, spec, start};
     use crate::host::PublicIp;
     use crate::{pairing, tls};
 
@@ -217,6 +237,7 @@ mod tests {
         let (dir, app, prepared) = prepared_app().await;
         let fingerprint = prepared.fingerprint().to_owned();
         let setup = start(&app, prepared).await.unwrap();
+        assert!(running().is_some());
         let code = pairing::load(dir.path()).unwrap();
         assert_eq!(code.v, 1);
         assert_eq!(code.h.first().map(String::as_str), Some("203.0.113.7"));

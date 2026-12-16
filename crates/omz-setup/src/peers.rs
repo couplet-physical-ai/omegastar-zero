@@ -32,6 +32,12 @@ pub(crate) async fn configure_google(
     omz_identity::configure_google(app, Some(google)).await
 }
 
+/// Turns Google sign-in off; nothing happens when it is off.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn disable_google(app: &AppState) -> Result<(), Error> {
+    omz_identity::configure_google(app, None).await
+}
+
 /// Creates the first admin with every bundled account, then a session and an API key for them.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn create_admin(

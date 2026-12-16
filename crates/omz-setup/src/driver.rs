@@ -185,9 +185,9 @@ async fn start(
         env.push = peers::chat_push_env(setup.app()).await?;
     }
     match step {
-        StepId::Keycloak => start_keycloak(&env, recreate).await?,
-        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await?,
-        StepId::Zulip => start_zulip(&env, recreate).await?,
+        StepId::Keycloak => start_keycloak(&env, recreate).await.map(drop)?,
+        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await.map(drop)?,
+        StepId::Zulip => start_zulip(&env, recreate).await.map(drop)?,
         StepId::Images
         | StepId::Database
         | StepId::Identity
@@ -269,8 +269,7 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
     };
     save_domain(setup.config_path(), &domain)?;
     setup.announce_domain(&domain);
-    let cache = setup.app().config().data_dir.join("acme");
-    setup.tls().resolver().enable_acme(&domain, cache);
+    setup.tls().resolver().set_domain(Some(domain.clone()));
     let url = setup.public().base_url;
     peers::set_public_url(setup.app(), &url).await?;
     setup.progress(StepId::Domain, 30, "restarting Vaultwarden");
