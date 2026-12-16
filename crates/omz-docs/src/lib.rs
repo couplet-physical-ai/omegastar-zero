@@ -1,6 +1,8 @@
 //! Docs: spaces of pages with searchable `ProseMirror` content, revisions, comments and attachments.
 
 pub mod access;
+#[cfg(test)]
+mod access_pg_tests;
 pub mod blobs;
 pub mod caller;
 pub mod catchup;
