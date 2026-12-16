@@ -8,6 +8,11 @@ pub const ZULIP: &str = "docker.io/zulip/docker-zulip:11.6-0";
 pub const REDIS: &str = "docker.io/library/redis:8.12.2-alpine";
 pub const MEMCACHED: &str = "docker.io/library/memcached:1.6.47-alpine";
 pub const RABBITMQ: &str = "docker.io/library/rabbitmq:4.1.8";
+pub const JITSI_PROSODY: &str = "ghcr.io/jitsi/prosody:stable-11509-2";
+pub const JITSI_JICOFO: &str = "ghcr.io/jitsi/jicofo:stable-11509-2";
+pub const JITSI_JVB: &str = "ghcr.io/jitsi/jvb:stable-11509-2";
+pub const JITSI_WEB: &str = "ghcr.io/jitsi/web:stable-11509-2";
+pub const COTURN: &str = "docker.io/coturn/coturn:4.7.0";
 
 /// Every bundled image, smallest first so most downloads finish early.
 pub const BUNDLED: [&str; 6] = [MEMCACHED, REDIS, VAULTWARDEN, RABBITMQ, KEYCLOAK, ZULIP];

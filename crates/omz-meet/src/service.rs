@@ -5,10 +5,10 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use omz_core::{AppState, Result, settings};
-use omz_runtime::{Backend, Endpoint, Health, Policy, Runtime, RuntimeError, ServiceSpec};
+use omz_runtime::{Backend, Endpoint, Health, Policy, Runtime, ServiceSpec};
 use omz_setup::domain::{self, BoxFuture, DomainService};
-use omz_setup::hostnames::{self, Hostname};
-use omz_setup::{Setup, SetupError};
+use omz_setup::endpoints::serve_on_host;
+use omz_setup::{Setup, SetupError, hostnames};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep};
@@ -124,20 +124,16 @@ async fn chat_button(state: &AppState, domain: Option<&str>) {
     }
 }
 
-/// Starts the pod for `plan` and waits until it answers; returns where its web app listens.
+/// Starts the pod for `plan` and waits until it answers.
 #[cfg_attr(test, mutants::skip)]
-async fn start(state: &AppState, plan: &Plan) -> Result<SocketAddr, MeetError> {
+async fn start(state: &AppState, plan: &Plan) -> Result<ServiceSpec, MeetError> {
     let secrets = Secrets::load_or_create(&state.config().data_dir)?;
     let runtime = Runtime::from_config(state.config());
     let spec = pod::spec(plan, &secrets);
     let applied = runtime.ensure(&spec, Policy::IfChanged).await?;
     info!(?applied, domain = plan.domain, "meetings starting");
     wait_ready(state, &runtime, &spec).await?;
-    let endpoints = runtime.endpoints(&spec).await?;
-    Ok(endpoint(&endpoints, WEB).ok_or(RuntimeError::NoAddress {
-        service: pod::SERVICE.to_owned(),
-        what: "web",
-    })?)
+    Ok(spec)
 }
 
 /// Starts the meeting pod for `domain`, serves it at `meet.<domain>` and remembers it is on.
@@ -153,17 +149,8 @@ pub(crate) async fn turn_on(
         advertise: advertise(&kept.advertise_ips, address, outgoing_ip()),
         turn: kept.turn,
     };
-    let web = start(state, &plan).await?;
-    hostnames::register(
-        state,
-        Hostname {
-            service: ID.to_owned(),
-            prefix: PREFIX.to_owned(),
-            upstream: web.to_string(),
-            port: None,
-        },
-    )
-    .await?;
+    let spec = start(state, &plan).await?;
+    serve_on_host(state, ID, PREFIX, &spec, WEB).await?;
     kept.domain = Some(domain.to_owned());
     save(state, &kept).await?;
     chat_button(state, Some(domain)).await;
@@ -249,7 +236,7 @@ impl DomainService for Meet {
     }
 }
 
-/// Adds Meetings to the domain flow, and once the server runs, brings the pod in line with the saved state:
+/// Adds Meetings to the domain flow. Once the server runs, it brings the pod in line with the saved state:
 /// started again after a restart or an upgrade, or removed when the domain went away.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) fn register() {

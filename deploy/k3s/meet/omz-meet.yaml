@@ -70,7 +70,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "5262caad3810d6c7d1fb3251396d9e948b17e390e9aaae6d341caed4157de707"
+      "omzero.io/spec": "bf4dded47b498a768781344bc94ab6fc18ac2f54fb7e2323b1e600a35aa13214"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -92,7 +92,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "5262caad3810d6c7d1fb3251396d9e948b17e390e9aaae6d341caed4157de707"
+          "omzero.io/spec": "bf4dded47b498a768781344bc94ab6fc18ac2f54fb7e2323b1e600a35aa13214"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",
@@ -258,32 +258,7 @@
               "requests": {
                 "memory": "64Mi"
               }
-            },
-            "securityContext": {
-              "readOnlyRootFilesystem": true
-            },
-            "volumeMounts": [
-              {
-                "mountPath": "/run",
-                "name": "scratch-meet-prosody-0"
-              },
-              {
-                "mountPath": "/tmp",
-                "name": "scratch-meet-prosody-1"
-              },
-              {
-                "mountPath": "/config",
-                "name": "scratch-meet-prosody-2"
-              },
-              {
-                "mountPath": "/prosody-plugins-custom",
-                "name": "scratch-meet-prosody-3"
-              },
-              {
-                "mountPath": "/var/lib/prosody",
-                "name": "scratch-meet-prosody-4"
-              }
-            ]
+            }
           },
           {
             "env": [
@@ -415,24 +390,7 @@
               "requests": {
                 "memory": "192Mi"
               }
-            },
-            "securityContext": {
-              "readOnlyRootFilesystem": true
-            },
-            "volumeMounts": [
-              {
-                "mountPath": "/run",
-                "name": "scratch-meet-jicofo-0"
-              },
-              {
-                "mountPath": "/tmp",
-                "name": "scratch-meet-jicofo-1"
-              },
-              {
-                "mountPath": "/config",
-                "name": "scratch-meet-jicofo-2"
-              }
-            ]
+            }
           },
           {
             "env": [
@@ -580,24 +538,7 @@
               "requests": {
                 "memory": "256Mi"
               }
-            },
-            "securityContext": {
-              "readOnlyRootFilesystem": true
-            },
-            "volumeMounts": [
-              {
-                "mountPath": "/run",
-                "name": "scratch-meet-jvb-0"
-              },
-              {
-                "mountPath": "/tmp",
-                "name": "scratch-meet-jvb-1"
-              },
-              {
-                "mountPath": "/config",
-                "name": "scratch-meet-jvb-2"
-              }
-            ]
+            }
           },
           {
             "env": [
@@ -729,28 +670,7 @@
               "requests": {
                 "memory": "64Mi"
               }
-            },
-            "securityContext": {
-              "readOnlyRootFilesystem": true
-            },
-            "volumeMounts": [
-              {
-                "mountPath": "/run",
-                "name": "scratch-meet-web-0"
-              },
-              {
-                "mountPath": "/tmp",
-                "name": "scratch-meet-web-1"
-              },
-              {
-                "mountPath": "/config",
-                "name": "scratch-meet-web-2"
-              },
-              {
-                "mountPath": "/storage",
-                "name": "scratch-meet-web-3"
-              }
-            ]
+            }
           },
           {
             "args": [
@@ -798,94 +718,11 @@
               "requests": {
                 "memory": "32Mi"
               }
-            },
-            "securityContext": {
-              "readOnlyRootFilesystem": true
-            },
-            "volumeMounts": [
-              {
-                "mountPath": "/run",
-                "name": "scratch-meet-turn-0"
-              },
-              {
-                "mountPath": "/tmp",
-                "name": "scratch-meet-turn-1"
-              }
-            ]
+            }
           }
         ],
         "enableServiceLinks": false,
-        "hostname": "omz-meet",
-        "volumes": [
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-prosody-0"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-prosody-1"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-prosody-2"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-prosody-3"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-prosody-4"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jicofo-0"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jicofo-1"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jicofo-2"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jvb-0"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jvb-1"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-jvb-2"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-web-0"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-web-1"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-web-2"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-web-3"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-turn-0"
-          },
-          {
-            "emptyDir": {},
-            "name": "scratch-meet-turn-1"
-          }
-        ]
+        "hostname": "omz-meet"
       }
     }
   }

@@ -1,17 +1,15 @@
 //! The `omz-meet` service: Prosody, Jicofo, the video bridge, the web app and optionally a TURN server,
-//! in one pod that shares its loopback. Nothing in it needs keeping, so every writable path is scratch space.
+//! in one pod that shares its loopback. Nothing in it needs keeping, so it has no volumes.
 
 use std::net::IpAddr;
 
 use omz_core::config::Secret;
-use omz_runtime::{Container, HostPort, Port, Probe, Protocol, ServiceSpec, Target};
+use omz_runtime::{Container, HostPort, Port, Probe, Protocol, ServiceSpec, Target, images};
 
 use crate::secrets::Secrets;
 use crate::token::{AUDIENCE, ISSUER};
 
 pub(crate) const SERVICE: &str = "omz-meet";
-const TAG: &str = "stable-11509-2";
-const TURN_IMAGE: &str = "docker.io/coturn/coturn:4.7.0";
 /// The bridge's media port, UDP, on every host address.
 pub(crate) const MEDIA_PORT: u16 = 10000;
 /// TURN over TCP, on every host address, when TURN is on.
@@ -31,7 +29,6 @@ pub(crate) const COLIBRI: &str = "colibri";
 pub(crate) const JICOFO: &str = "jicofo";
 /// TURN relay ports. Relays stay inside the pod, so they are not published.
 const RELAY_PORTS: (u16, u16) = (49160, 49200);
-const SCRATCH: [&str; 2] = ["/run", "/tmp"];
 
 /// The bridge container, for logs.
 pub(crate) const BRIDGE: Target<'static> = Target {
@@ -53,10 +50,6 @@ impl Plan {
     pub(crate) fn meet_host(&self) -> String {
         format!("meet.{}", self.domain)
     }
-}
-
-fn image(name: &str) -> String {
-    format!("ghcr.io/jitsi/{name}:{TAG}")
 }
 
 fn pairs(list: &[(&str, String)]) -> Vec<(String, String)> {
@@ -109,20 +102,14 @@ fn shared_env(plan: &Plan) -> Vec<(String, String)> {
 
 fn jitsi(
     name: &str,
+    image: &str,
     plan: &Plan,
     secrets: Vec<(String, Secret)>,
-    extra: &[&str],
     memory_mib: u32,
 ) -> Container {
-    let mut container = Container::new(&format!("meet-{name}"), &image(name));
+    let mut container = Container::new(&format!("meet-{name}"), image);
     container.env = shared_env(plan);
     container.secret_env = secrets;
-    container.read_only = true;
-    container.scratch = SCRATCH
-        .iter()
-        .chain(extra)
-        .map(|path| (*path).to_owned())
-        .collect();
     container.memory_mib = Some(memory_mib);
     container
 }
@@ -132,7 +119,7 @@ fn secret(key: &str, value: &str) -> (String, Secret) {
 }
 
 fn turn(secrets: &Secrets) -> Container {
-    let mut container = Container::new("meet-turn", TURN_IMAGE);
+    let mut container = Container::new("meet-turn", images::COTURN);
     container.args = [
         "-n".to_owned(),
         format!("--listening-port={TURN_PORT}"),
@@ -152,8 +139,6 @@ fn turn(secrets: &Secrets) -> Container {
     ]
     .to_vec();
     container.secret_env = vec![secret("TURN_SECRET", &secrets.turn)];
-    container.read_only = true;
-    container.scratch = SCRATCH.iter().map(|path| (*path).to_owned()).collect();
     container.host_ports = vec![HostPort {
         port: TURN_PORT,
         protocol: Protocol::Tcp,
@@ -180,25 +165,19 @@ pub(crate) fn spec(plan: &Plan, secrets: &Secrets) -> ServiceSpec {
     if plan.turn {
         prosody_secrets.push(secret("TURN_CREDENTIALS", &secrets.turn));
     }
-    let prosody = jitsi(
-        "prosody",
-        plan,
-        prosody_secrets,
-        &["/config", "/prosody-plugins-custom", "/var/lib/prosody"],
-        256,
-    );
+    let prosody = jitsi("prosody", images::JITSI_PROSODY, plan, prosody_secrets, 256);
     let jicofo = jitsi(
         "jicofo",
+        images::JITSI_JICOFO,
         plan,
         vec![secret("JICOFO_AUTH_PASSWORD", &secrets.jicofo)],
-        &["/config"],
         768,
     );
     let mut jvb = jitsi(
         "jvb",
+        images::JITSI_JVB,
         plan,
         vec![secret("JVB_AUTH_PASSWORD", &secrets.jvb)],
-        &["/config"],
         1024,
     );
     jvb.host_ports = vec![HostPort {
@@ -209,7 +188,7 @@ pub(crate) fn spec(plan: &Plan, secrets: &Secrets) -> ServiceSpec {
         port: COLIBRI_PORT,
         path: "/about/health".to_owned(),
     });
-    let mut web = jitsi("web", plan, Vec::new(), &["/config", "/storage"], 256);
+    let mut web = jitsi("web", images::JITSI_WEB, plan, Vec::new(), 256);
     web.readiness = Some(Probe::Http {
         port: WEB_PORT,
         path: "/".to_owned(),
@@ -379,7 +358,7 @@ mod tests {
         clippy::cognitive_complexity,
         reason = "one assertion per setting of the pod, in the order the spec lists them"
     )]
-    fn the_pod_runs_four_hardened_containers_behind_the_meet_host() {
+    fn the_pod_runs_four_containers_behind_the_meet_host() {
         let made = spec(&plan(), &secrets());
         assert_eq!(made.name, "omz-meet");
         assert!(!made.host_network);
@@ -389,16 +368,21 @@ mod tests {
             names,
             ["meet-prosody", "meet-jicofo", "meet-jvb", "meet-web"]
         );
-        for container in &made.containers {
-            assert!(container.read_only, "{}", container.name);
-            assert!(container.scratch.contains(&"/run".to_owned()));
-            assert!(container.scratch.contains(&"/tmp".to_owned()));
-            assert!(
-                container.image.ends_with(":stable-11509-2"),
-                "{}",
-                container.image
-            );
-        }
+        let pinned: Vec<&str> = made.containers.iter().map(|c| c.image.as_str()).collect();
+        assert_eq!(
+            pinned,
+            [
+                "ghcr.io/jitsi/prosody:stable-11509-2",
+                "ghcr.io/jitsi/jicofo:stable-11509-2",
+                "ghcr.io/jitsi/jvb:stable-11509-2",
+                "ghcr.io/jitsi/web:stable-11509-2"
+            ]
+        );
+        assert!(
+            made.containers
+                .iter()
+                .all(|c| c.host_ports.is_empty() || c.name == "meet-jvb")
+        );
         assert_eq!(
             env(&made, "meet-web", "PUBLIC_URL"),
             Some("https://meet.work.example.com")
@@ -481,7 +465,6 @@ mod tests {
             .find(|c| c.name == "meet-turn")
             .unwrap();
         assert_eq!(turn.image, "docker.io/coturn/coturn:4.7.0");
-        assert!(turn.read_only);
         assert_eq!(
             turn.host_ports,
             [HostPort {
