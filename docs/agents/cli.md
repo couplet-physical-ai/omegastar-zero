@@ -27,7 +27,7 @@ omzero --help
 | `omzero api <METHOD> <PATH>` | Your computer | Sends one request to any path. |
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
 | `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL or an image. |
-| `omzero server domain\|certificate\|google\|hostnames …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server. See [Server administration](#server-administration). |
+| `omzero server domain\|certificate\|google\|hostnames\|runtime …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server, and runs its bundled services. See [Server administration](#server-administration) and [The bundled services](#the-bundled-services). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
 | `omzero install` | The VM, as root | Installs or upgrades the server. `--runtime k3s` runs the bundled services on the K3s cluster the VM is a node of; see [K3s](../k3s.md). |
