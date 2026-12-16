@@ -96,15 +96,19 @@ async function violations(scope: Element) {
   return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
 }
 
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
 beforeEach(() => {
   resetPveClient();
   if (!HTMLDialogElement.prototype.showModal) {
-    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
-      this.setAttribute("open", "");
-    };
-    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
-      this.removeAttribute("open");
-    };
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = closeDialog;
   }
 });
 
