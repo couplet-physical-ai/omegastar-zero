@@ -26,8 +26,8 @@ pub const RESTORED: &str = "docs.page_version_restored";
 /// snapshot, no write and no audit row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Restored {
-    /// The page's `content_rev` after the restore; null while the write is not stored yet (202), or when its
-    /// derive did not finish in time (it still lands)
+    /// The page's `content_rev` after the restore.
+    /// Null while the write is not stored yet (202), or when its derive missed its wait (it still lands)
     pub content_rev: Option<i64>,
     /// The `restore` snapshot of the head taken before restoring; n for a no-op
     pub version: i32,

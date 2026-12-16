@@ -248,8 +248,9 @@ fn lag_all(streams: &Streams) {
     }
 }
 
-/// Sends one event to every stream whose reader may see it now, with `access` frames first for what changed; after
-/// an access change or a move, re-checks what each stream was told about in that space.
+/// Sends one event to every stream whose reader may see it now.
+/// Each stream gets `access` frames first for the levels that changed.
+/// An access change or a move then re-checks what each stream was told about in that space.
 pub async fn send(state: &AppState, streams: &Streams, event: DocsEvent) -> Result<()> {
     let subs: Vec<Arc<Sub>> = streams.subs().values().cloned().collect();
     if subs.is_empty() {
@@ -287,8 +288,8 @@ fn readers(subs: &[Arc<Sub>]) -> Vec<Reader> {
     subs.iter().map(|sub| sub.reader()).collect()
 }
 
-// A person's own event: present = it hears it. A purge: the space it names now (the page was decided inside the
-// purge, by its `viewers`).
+// A person's own event: present = it hears it.
+// A purge: the space it names now; its `viewers` decided the page inside the purge.
 async fn decide(state: &AppState, subs: &[Arc<Sub>], target: &Target) -> Result<Levels> {
     let (page, space) = match *target {
         Target::Person(person) => {
@@ -308,7 +309,7 @@ async fn decide(state: &AppState, subs: &[Arc<Sub>], target: &Target) -> Result<
     filter::levels(&mut conn, &readers(subs), page, space).await
 }
 
-// Every told page now in `space` (and `space` itself) its stream can no longer see: one null each, then forgotten.
+// Every told page in `space`, or the space itself, its stream cannot see now: one null each, then forgotten.
 async fn recheck_told(state: &AppState, subs: &[Arc<Sub>], space: Uuid) -> Result<()> {
     let told: Vec<(i32, Uuid)> = subs
         .iter()
@@ -387,8 +388,9 @@ fn level_change(sub: &Sub, told: &mut Told, item: Option<Item>, now: Option<i16>
     now.is_some()
 }
 
-// A purge reaches only streams told about the page: `deleted` if they could view it inside the purge (or admin its
-// space now) and still see its space, else one bare null.
+// A purge reaches only streams told about the page.
+// They hear `deleted` when they could view it inside the purge or admin its space now, and still see the space.
+// Any other told stream gets one bare null.
 fn gone(
     sub: &Sub,
     (page, space): (Uuid, Uuid),

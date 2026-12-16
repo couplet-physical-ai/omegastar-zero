@@ -310,8 +310,8 @@ fn ruled(current: &Doc, doc: &Doc) -> Result<usize> {
     Ok(changes.len())
 }
 
-/// A whole-page write's target: markdown and HTML land onto the current document, so blocks they did not touch
-/// stay as stored; JSON keeps untouched blocks through `write_y`.
+/// A whole-page write's target: markdown and HTML land onto the current document.
+/// Blocks they leave alone stay as stored; JSON keeps such blocks through `write_y`.
 pub fn parse_onto(format: Format, content: Value, current: &Doc) -> Result<Doc> {
     match format {
         Format::Markdown => Ok(from_markdown_onto(current, &text(content)?)),

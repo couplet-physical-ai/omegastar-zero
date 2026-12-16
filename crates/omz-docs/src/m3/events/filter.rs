@@ -119,7 +119,7 @@ impl Item {
     }
 }
 
-/// The space whose told pages (and itself) every stream re-checks after this event: access changes and moves.
+/// The space every stream re-checks its told pages and the space itself in, after an access change or a move.
 pub fn rechecks(event: &DocsEvent) -> Option<Uuid> {
     match event {
         DocsEvent::Tree {
@@ -296,8 +296,9 @@ pub struct Reader {
     pub keys: Arc<[String]>,
 }
 
-/// One reader's level now on the page and on the space a frame names (`None` = cannot see it; space 0 = seen only
-/// through its pages, or the named page lives there).
+/// One reader's level now on the page and on the space a frame names.
+/// `None` means it cannot see it.
+/// A space at 0 is seen only through its pages, or holds the named page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
     pub page: Option<i16>,
@@ -381,7 +382,7 @@ pub async fn levels(
     Ok((seen, at))
 }
 
-/// Of the told ids (reader, id), those now in `space` (its pages, and itself) that their reader can no longer see.
+/// The told ids (reader, id) in `space`, its pages or the space itself, that their reader cannot see now.
 pub async fn hidden(
     conn: &mut PgConnection,
     readers: &[Reader],

@@ -55,7 +55,7 @@ pub fn errored(room: &Arc<DocRoom>, e: &omz_core::Error) {
     }
 }
 
-/// The page's derive started failing.
+/// Counts a page whose derive fails.
 pub fn failing(room: &Arc<DocRoom>) {
     if let Some(state) = room.store().state() {
         health::counters(&state)
