@@ -174,3 +174,15 @@ impl Gauge {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::compact_bytes;
+
+    #[test]
+    fn a_bounded_document_compacts_at_half_its_bound() {
+        assert_eq!(compact_bytes(Some(32 << 20)), Some(16 << 20));
+        assert_eq!(compact_bytes(Some(7)), Some(3));
+        assert_eq!(compact_bytes(None), None);
+    }
+}
