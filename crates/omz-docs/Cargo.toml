@@ -11,16 +11,24 @@ rust-version.workspace = true
 utoipa.workspace = true
 axum = { workspace = true, features = ["multipart"] }
 chrono.workspace = true
+hex.workspace = true
 omz-core.workspace = true
+omz-docmodel.workspace = true
+omz-identity.workspace = true
 omz-notify.workspace = true
+omz-services.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+omz-people.workspace = true
+tempfile.workspace = true
 tower.workspace = true
 
 [lints]

@@ -53,13 +53,10 @@ mod tests {
             let options = PgConnectOptions::from_str(&base).unwrap().database(&name);
             let url = options.to_url_lossy().to_string();
             let db = Db::connect(&url).await.unwrap();
-            run_migrations(&db, &[&omz_core::MIGRATOR, crate::spec().migrator.unwrap()])
-                .await
-                .unwrap();
-            sqlx::query("CREATE TABLE omz.people (id uuid PRIMARY KEY, email text NOT NULL, name text NOT NULL)")
-                .execute(db.pool())
-                .await
-                .unwrap();
+            let modules = [omz_identity::spec(), omz_people::spec(), crate::spec()];
+            let mut migrators = vec![&omz_core::MIGRATOR];
+            migrators.extend(modules.iter().filter_map(|m| m.migrator));
+            run_migrations(&db, &migrators).await.unwrap();
             Some(Self {
                 admin,
                 name,

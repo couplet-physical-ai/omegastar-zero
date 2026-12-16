@@ -108,9 +108,9 @@ async fn spaces(State(state): State<AppState>, actor: Actor) -> Result<Json<Item
     store::require_read(&actor)?;
     let rows = sqlx::query_as::<_, Space>(
         "SELECT s.id, s.key, s.name, s.description, s.icon, s.visibility, s.created_by, s.created_at, s.updated_at \
-         FROM omz.docs_spaces s WHERE s.visibility = 'everyone' OR s.created_by = $1 OR $3 OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2)) \
+         FROM omz.docs_v1_spaces s WHERE s.visibility = 'everyone' OR s.created_by = $1 OR $3 OR \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2)) \
          ORDER BY s.name, s.key",
     )
     .bind(actor.person())
@@ -133,7 +133,7 @@ async fn space_create(
     let id = Uuid::now_v7();
     let mut tx = state.db()?.pool().begin().await?;
     let space = sqlx::query_as::<_, Space>(
-        "INSERT INTO omz.docs_spaces (id, key, name, description, icon, visibility, created_by) \
+        "INSERT INTO omz.docs_v1_spaces (id, key, name, description, icon, visibility, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) \
          RETURNING id, key, name, description, icon, visibility, created_by, created_at, updated_at",
     )
@@ -172,7 +172,7 @@ async fn space_update(
     store::require_space_write(state.db()?.pool(), id, &actor).await?;
     let mut tx = state.db()?.pool().begin().await?;
     let space = sqlx::query_as::<_, Space>(
-        "UPDATE omz.docs_spaces SET name = $2, description = $3, icon = $4, updated_at = now() WHERE id = $1 \
+        "UPDATE omz.docs_v1_spaces SET name = $2, description = $3, icon = $4, updated_at = now() WHERE id = $1 \
          RETURNING id, key, name, description, icon, visibility, created_by, created_at, updated_at",
     )
     .bind(id)
@@ -203,14 +203,14 @@ async fn space_access_get(
     let pool = state.db()?.pool();
     let id = store::space_by_key(pool, &key, &actor).await?;
     let visibility =
-        sqlx::query_scalar::<_, String>("SELECT visibility FROM omz.docs_spaces WHERE id = $1")
+        sqlx::query_scalar::<_, String>("SELECT visibility FROM omz.docs_v1_spaces WHERE id = $1")
             .bind(id)
             .fetch_one(pool)
             .await?;
-    let members = sqlx::query_as::<_, (Uuid, String)>("SELECT person_id, level FROM omz.docs_space_members WHERE space_id = $1 ORDER BY person_id")
+    let members = sqlx::query_as::<_, (Uuid, String)>("SELECT person_id, level FROM omz.docs_v1_space_members WHERE space_id = $1 ORDER BY person_id")
         .bind(id).fetch_all(pool).await?;
     let groups = sqlx::query_as::<_, (String, String)>(
-        "SELECT group_key, level FROM omz.docs_space_groups WHERE space_id = $1 ORDER BY group_key",
+        "SELECT group_key, level FROM omz.docs_v1_space_groups WHERE space_id = $1 ORDER BY group_key",
     )
     .bind(id)
     .fetch_all(pool)
@@ -246,22 +246,22 @@ async fn space_access(
     let id = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
     store::require_space_manager(state.db()?.pool(), id, &actor).await?;
     let mut tx = state.db()?.pool().begin().await?;
-    sqlx::query("UPDATE omz.docs_spaces SET visibility = $2, updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE omz.docs_v1_spaces SET visibility = $2, updated_at = now() WHERE id = $1")
         .bind(id)
         .bind(input.visibility.as_str())
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM omz.docs_space_members WHERE space_id = $1")
+    sqlx::query("DELETE FROM omz.docs_v1_space_members WHERE space_id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM omz.docs_space_groups WHERE space_id = $1")
+    sqlx::query("DELETE FROM omz.docs_v1_space_groups WHERE space_id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
     insert_space_access(&mut tx, id, &input.members, &input.groups).await?;
     audit_tx(&mut tx, &actor, "docs.space_access_update", &format!("space:{id}"), &json!({"visibility":input.visibility.as_str(),"members":input.members.len(),"groups":input.groups.len()})).await?;
-    let space = sqlx::query_as::<_, Space>("SELECT id, key, name, description, icon, visibility, created_by, created_at, updated_at FROM omz.docs_spaces WHERE id = $1")
+    let space = sqlx::query_as::<_, Space>("SELECT id, key, name, description, icon, visibility, created_by, created_at, updated_at FROM omz.docs_v1_spaces WHERE id = $1")
         .bind(id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(space))
@@ -277,7 +277,7 @@ async fn page_list(
     let space = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
     let pages = sqlx::query_as::<_, Page>(
         "SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at \
-         FROM omz.docs_pages WHERE space_id = $1 AND deleted_at IS NULL ORDER BY parent_id NULLS FIRST, position, id",
+         FROM omz.docs_v1_pages WHERE space_id = $1 AND deleted_at IS NULL ORDER BY parent_id NULLS FIRST, position, id",
     ).bind(space).fetch_all(state.db()?.pool()).await?;
     Ok(Json(Items::all(pages)))
 }
@@ -300,13 +300,13 @@ async fn page_create(
     let (content, text) = store::format_content(format, input_content)?;
     let position = match input.position {
         Some(position) => position,
-        None => sqlx::query_scalar::<_, i64>("SELECT coalesce(max(position), 0) + 1024 FROM omz.docs_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL")
+        None => sqlx::query_scalar::<_, i64>("SELECT coalesce(max(position), 0) + 1024 FROM omz.docs_v1_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL")
             .bind(space_id).bind(input.parent_id).fetch_one(pool).await?,
     };
     let id = Uuid::now_v7();
     let mut tx = pool.begin().await?;
     let page = sqlx::query_as::<_, Page>(
-        "INSERT INTO omz.docs_pages (id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by) \
+        "INSERT INTO omz.docs_v1_pages (id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) \
          RETURNING id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at",
     ).bind(id).bind(space_id).bind(input.parent_id).bind(position).bind(input.title.trim()).bind(content).bind(text).bind(person)
@@ -337,7 +337,7 @@ async fn page_get(
     let page = page_by_id(pool, id).await?;
     let person = store::person_id(&actor)?;
     let mut tx = pool.begin().await?;
-    sqlx::query("INSERT INTO omz.docs_recent_views (page_id, person_id, viewed_at) VALUES ($1, $2, now()) ON CONFLICT (page_id, person_id) DO UPDATE SET viewed_at = now()")
+    sqlx::query("INSERT INTO omz.docs_v1_recent_views (page_id, person_id, viewed_at) VALUES ($1, $2, now()) ON CONFLICT (page_id, person_id) DO UPDATE SET viewed_at = now()")
         .bind(id).bind(person).execute(&mut *tx).await?;
     audit_tx(
         &mut tx,
@@ -398,10 +398,10 @@ async fn page_update(
         tx.rollback().await?;
         return Ok(Json(latest).into_response());
     }
-    sqlx::query("INSERT INTO omz.docs_revisions (page_id, version, title, content, author_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (page_id, version) DO NOTHING")
+    sqlx::query("INSERT INTO omz.docs_v1_revisions (page_id, version, title, content, author_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (page_id, version) DO NOTHING")
         .bind(id).bind(latest.version).bind(&latest.title).bind(&latest.content).bind(latest.updated_by).execute(&mut *tx).await?;
     let updated = sqlx::query_as::<_, Page>(
-        "UPDATE omz.docs_pages SET title = $2, parent_id = $3, position = $4, content = $5, plain_text = $6, \
+        "UPDATE omz.docs_v1_pages SET title = $2, parent_id = $3, position = $4, content = $5, plain_text = $6, \
          updated_by = $7, updated_at = now(), version = version + 1 WHERE id = $1 \
          RETURNING id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at",
     ).bind(id).bind(input.title.trim()).bind(input.parent_id).bind(position).bind(content).bind(text).bind(person)
@@ -431,9 +431,9 @@ async fn page_trash(
     store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_pages WHERE id = $1 UNION ALL \
-         SELECT p.id FROM omz.docs_pages p JOIN subtree s ON p.parent_id = s.id) \
-         UPDATE omz.docs_pages SET deleted_at = now() WHERE id IN (SELECT id FROM subtree)",
+        "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_v1_pages WHERE id = $1 UNION ALL \
+         SELECT p.id FROM omz.docs_v1_pages p JOIN subtree s ON p.parent_id = s.id) \
+         UPDATE omz.docs_v1_pages SET deleted_at = now() WHERE id IN (SELECT id FROM subtree)",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -464,7 +464,7 @@ async fn page_move(
     validate_parent_change(pool, id, space_id, input.parent_id).await?;
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "UPDATE omz.docs_pages SET parent_id = $2, position = $3, updated_at = now() WHERE id = $1",
+        "UPDATE omz.docs_v1_pages SET parent_id = $2, position = $3, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(input.parent_id)
@@ -503,7 +503,7 @@ async fn revisions(
         current: true,
         author: None,
     }];
-    rows.extend(sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_revisions WHERE page_id = $1 AND version < $2 ORDER BY version DESC")
+    rows.extend(sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_v1_revisions WHERE page_id = $1 AND version < $2 ORDER BY version DESC")
         .bind(id).bind(page.version).fetch_all(pool).await?);
     let people = store::people(pool, rows.iter().map(|row| row.author_id)).await?;
     for row in &mut rows {
@@ -525,13 +525,13 @@ async fn revision_restore(
     store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     let current = page_for_update(&mut tx, id).await?;
-    let revision = sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_revisions WHERE page_id = $1 AND version = $2")
+    let revision = sqlx::query_as::<_, Revision>("SELECT page_id, version, title, content, author_id, created_at FROM omz.docs_v1_revisions WHERE page_id = $1 AND version = $2")
         .bind(id).bind(version).fetch_optional(&mut *tx).await?.ok_or(Error::NotFound { what: "revision" })?;
-    sqlx::query("INSERT INTO omz.docs_revisions (page_id, version, title, content, author_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+    sqlx::query("INSERT INTO omz.docs_v1_revisions (page_id, version, title, content, author_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
         .bind(id).bind(current.version).bind(&current.title).bind(&current.content).bind(current.updated_by).execute(&mut *tx).await?;
     let text = markdown::plain_text(&revision.content);
     let page = sqlx::query_as::<_, Page>(
-        "UPDATE omz.docs_pages SET title = $2, content = $3, plain_text = $4, updated_by = $5, \
+        "UPDATE omz.docs_v1_pages SET title = $2, content = $3, plain_text = $4, updated_by = $5, \
          updated_at = now(), version = version + 1 WHERE id = $1 \
          RETURNING id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at",
     ).bind(id).bind(&revision.title).bind(&revision.content).bind(text).bind(person)
@@ -557,7 +557,7 @@ async fn comments(
     store::require_read(&actor)?;
     store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
     let pool = state.db()?.pool();
-    let mut rows = sqlx::query_as::<_, Comment>("SELECT id, page_id, anchor_text, body, author_id, resolved, created_at FROM omz.docs_comments WHERE page_id = $1 ORDER BY created_at, id")
+    let mut rows = sqlx::query_as::<_, Comment>("SELECT id, page_id, anchor_text, body, author_id, resolved, created_at FROM omz.docs_v1_comments WHERE page_id = $1 ORDER BY created_at, id")
         .bind(id).fetch_all(pool).await?;
     let people = store::people(pool, rows.iter().map(|row| row.author_id)).await?;
     for row in &mut rows {
@@ -580,7 +580,7 @@ async fn comment_create(
     let comment_id = Uuid::now_v7();
     let mut tx = state.db()?.pool().begin().await?;
     let mut comment = sqlx::query_as::<_, Comment>(
-        "INSERT INTO omz.docs_comments (id, page_id, anchor_text, body, author_id) VALUES ($1, $2, $3, $4, $5) \
+        "INSERT INTO omz.docs_v1_comments (id, page_id, anchor_text, body, author_id) VALUES ($1, $2, $3, $4, $5) \
          RETURNING id, page_id, anchor_text, body, author_id, resolved, created_at",
     ).bind(comment_id).bind(id).bind(input.anchor_text.as_deref()).bind(input.body.trim()).bind(person)
         .fetch_one(&mut *tx).await?;
@@ -611,7 +611,7 @@ async fn comment_resolve(
     store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
     let mut tx = state.db()?.pool().begin().await?;
     let changed =
-        sqlx::query("UPDATE omz.docs_comments SET resolved = $3 WHERE id = $1 AND page_id = $2")
+        sqlx::query("UPDATE omz.docs_v1_comments SET resolved = $3 WHERE id = $1 AND page_id = $2")
             .bind(comment_id)
             .bind(id)
             .bind(input.resolved)
@@ -658,11 +658,11 @@ async fn recent(State(state): State<AppState>, actor: Actor) -> Result<Json<Item
     store::require_read(&actor)?;
     let person = store::person_id(&actor)?;
     let rows = sqlx::query_as::<_, RecentPage>(
-        "SELECT p.id, s.key AS space_key, p.title, r.viewed_at FROM omz.docs_recent_views r \
-         JOIN omz.docs_pages p ON p.id = r.page_id JOIN omz.docs_spaces s ON s.id = p.space_id \
+        "SELECT p.id, s.key AS space_key, p.title, r.viewed_at FROM omz.docs_v1_recent_views r \
+         JOIN omz.docs_v1_pages p ON p.id = r.page_id JOIN omz.docs_v1_spaces s ON s.id = p.space_id \
          WHERE r.person_id = $1 AND p.deleted_at IS NULL AND (s.visibility = 'everyone' OR s.created_by = $1 OR $3 OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
          ORDER BY r.viewed_at DESC LIMIT 100",
     ).bind(person).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
@@ -674,11 +674,11 @@ async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<I
     store::require_read(&actor)?;
     let person = store::person_id(&actor)?;
     let rows = sqlx::query_as::<_, RecentPage>(
-        "SELECT p.id, s.key AS space_key, p.title, f.created_at AS viewed_at FROM omz.docs_favorites f \
-         JOIN omz.docs_pages p ON p.id = f.page_id JOIN omz.docs_spaces s ON s.id = p.space_id \
+        "SELECT p.id, s.key AS space_key, p.title, f.created_at AS viewed_at FROM omz.docs_v1_favorites f \
+         JOIN omz.docs_v1_pages p ON p.id = f.page_id JOIN omz.docs_v1_spaces s ON s.id = p.space_id \
          WHERE f.person_id = $1 AND p.deleted_at IS NULL AND (s.visibility = 'everyone' OR s.created_by = $1 OR $3 OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
-         EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
+         EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
          ORDER BY f.created_at DESC LIMIT 100",
     ).bind(person).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
@@ -711,12 +711,12 @@ async fn search(
         "SELECT p.id, s.key AS space_key, p.parent_id, p.title, \
          ts_headline('simple', p.plain_text, websearch_to_tsquery('simple', $1), 'MaxWords=24, MinWords=8') AS excerpt, \
          ts_rank(p.search_vector, websearch_to_tsquery('simple', $1)) AS rank, p.version, p.updated_at \
-         FROM omz.docs_pages p JOIN omz.docs_spaces s ON s.id = p.space_id \
+         FROM omz.docs_v1_pages p JOIN omz.docs_v1_spaces s ON s.id = p.space_id \
          WHERE p.deleted_at IS NULL AND p.search_vector @@ websearch_to_tsquery('simple', $1) \
          AND ($2::text IS NULL OR s.key = $2) AND \
          (s.visibility = 'everyone' OR s.created_by = $3 OR $5 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $3) OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($4))) \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $3) OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($4))) \
          ORDER BY rank DESC, p.updated_at DESC, p.id LIMIT $6 OFFSET $7",
     ).bind(q).bind(query.space.as_deref()).bind(actor.person()).bind(store::role_keys(&actor))
         .bind(actor.can("admin") || actor.can("docs:admin")).bind(limit + 1).bind(offset)
@@ -739,10 +739,10 @@ async fn trash_list(State(state): State<AppState>, actor: Actor) -> Result<Json<
     store::require_read(&actor)?;
     let rows = sqlx::query_as::<_, Page>(
         "SELECT p.id, p.space_id, p.parent_id, p.position, p.title, p.content, p.plain_text, p.created_by, p.updated_by, p.updated_at, p.version, p.deleted_at \
-         FROM omz.docs_pages p JOIN omz.docs_spaces s ON s.id = p.space_id WHERE p.deleted_at IS NOT NULL AND \
+         FROM omz.docs_v1_pages p JOIN omz.docs_v1_spaces s ON s.id = p.space_id WHERE p.deleted_at IS NOT NULL AND \
          (s.visibility = 'everyone' OR s.created_by = $1 OR $3 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $1) OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($2))) \
          ORDER BY p.deleted_at DESC, p.id",
     ).bind(actor.person()).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
@@ -761,9 +761,9 @@ async fn trash_restore(
     store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     let changed = sqlx::query(
-        "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_pages WHERE id = $1 UNION ALL \
-         SELECT p.id FROM omz.docs_pages p JOIN subtree s ON p.parent_id = s.id) \
-         UPDATE omz.docs_pages SET deleted_at = NULL WHERE id IN (SELECT id FROM subtree)",
+        "WITH RECURSIVE subtree(id) AS (SELECT id FROM omz.docs_v1_pages WHERE id = $1 UNION ALL \
+         SELECT p.id FROM omz.docs_v1_pages p JOIN subtree s ON p.parent_id = s.id) \
+         UPDATE omz.docs_v1_pages SET deleted_at = NULL WHERE id IN (SELECT id FROM subtree)",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -797,7 +797,7 @@ async fn trash_purge(
     store::page_space(pool, id, &actor, PageStatus::Trash).await?;
     let mut tx = pool.begin().await?;
     let changed =
-        sqlx::query("DELETE FROM omz.docs_pages WHERE id = $1 AND deleted_at IS NOT NULL")
+        sqlx::query("DELETE FROM omz.docs_v1_pages WHERE id = $1 AND deleted_at IS NOT NULL")
             .bind(id)
             .execute(&mut *tx)
             .await?
@@ -828,7 +828,7 @@ async fn template_list(
 ) -> Result<Json<Items<Template>>> {
     store::require_read(&actor)?;
     let space_id = store::space_by_key(state.db()?.pool(), &key, &actor).await?;
-    let rows = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_templates WHERE space_id = $1 ORDER BY created_at, id")
+    let rows = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_v1_templates WHERE space_id = $1 ORDER BY created_at, id")
         .bind(space_id).fetch_all(state.db()?.pool()).await?;
     Ok(Json(Items::all(rows)))
 }
@@ -857,7 +857,7 @@ async fn template_create(
     let template_id = Uuid::now_v7();
     let mut tx = pool.begin().await?;
     let template = sqlx::query_as::<_, Template>(
-        "INSERT INTO omz.docs_templates (id, space_id, title, description, content, created_by) VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO omz.docs_v1_templates (id, space_id, title, description, content, created_by) VALUES ($1, $2, $3, $4, $5, $6) \
          RETURNING id, space_id, title, description, content, created_by, created_at",
     ).bind(template_id).bind(space_id).bind(input.title.trim()).bind(input.description.trim()).bind(page.content).bind(person)
         .fetch_one(&mut *tx).await?;
@@ -884,18 +884,18 @@ async fn template_use(
     let person = store::person_id(&actor)?;
     store::validate_title(&input.title)?;
     let pool = state.db()?.pool();
-    let template = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_templates WHERE id = $1")
+    let template = sqlx::query_as::<_, Template>("SELECT id, space_id, title, description, content, created_by, created_at FROM omz.docs_v1_templates WHERE id = $1")
         .bind(id).fetch_optional(pool).await?.ok_or(Error::NotFound { what: "template" })?;
     store::space_id(pool, template.space_id, &actor).await?;
     store::require_space_write(pool, template.space_id, &actor).await?;
     validate_parent(pool, template.space_id, input.parent_id).await?;
-    let position = sqlx::query_scalar::<_, i64>("SELECT coalesce(max(position), 0) + 1024 FROM omz.docs_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL")
+    let position = sqlx::query_scalar::<_, i64>("SELECT coalesce(max(position), 0) + 1024 FROM omz.docs_v1_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL")
         .bind(template.space_id).bind(input.parent_id).fetch_one(pool).await?;
     let page_id = Uuid::now_v7();
     let text = markdown::plain_text(&template.content);
     let mut tx = pool.begin().await?;
     let page = sqlx::query_as::<_, Page>(
-        "INSERT INTO omz.docs_pages (id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by) \
+        "INSERT INTO omz.docs_v1_pages (id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) \
          RETURNING id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at",
     ).bind(page_id).bind(template.space_id).bind(input.parent_id).bind(position).bind(input.title.trim()).bind(template.content).bind(text).bind(person)
@@ -927,7 +927,7 @@ async fn template_patch(
     store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
     let template = sqlx::query_as::<_, Template>(
-        "UPDATE omz.docs_templates SET title = coalesce($2, title), description = coalesce($3, description) WHERE id = $1 \
+        "UPDATE omz.docs_v1_templates SET title = coalesce($2, title), description = coalesce($3, description) WHERE id = $1 \
          RETURNING id, space_id, title, description, content, created_by, created_at",
     )
     .bind(id)
@@ -958,7 +958,7 @@ async fn template_delete(
     let space_id = template_space(pool, id, &actor).await?;
     store::require_space_write(pool, space_id, &actor).await?;
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM omz.docs_templates WHERE id = $1")
+    sqlx::query("DELETE FROM omz.docs_v1_templates WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -977,7 +977,7 @@ async fn template_delete(
 /// The space of a template the actor can see.
 async fn template_space(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<Uuid> {
     let space_id =
-        sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM omz.docs_templates WHERE id = $1")
+        sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM omz.docs_v1_templates WHERE id = $1")
             .bind(id)
             .fetch_optional(pool)
             .await?
@@ -1010,7 +1010,7 @@ async fn attachment_upload(
     })?;
     let mut tx = state.db()?.pool().begin().await?;
     let attachment = sqlx::query_as::<_, Attachment>(
-        "INSERT INTO omz.docs_attachments (id, page_id, file_name, content_type, bytes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO omz.docs_v1_attachments (id, page_id, file_name, content_type, bytes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6) \
          RETURNING id, page_id, file_name, content_type, octet_length(bytes) AS size, uploaded_by, created_at",
     ).bind(attachment_id).bind(id).bind(&file_name).bind(&content_type).bind(&body).bind(person)
         .fetch_one(&mut *tx).await?;
@@ -1034,7 +1034,7 @@ async fn attachment_get(
 ) -> Result<Response> {
     store::require_read(&actor)?;
     let row = sqlx::query_as::<_, (Uuid, String, String, Vec<u8>)>(
-        "SELECT a.page_id, a.file_name, a.content_type, a.bytes FROM omz.docs_attachments a WHERE a.id = $1",
+        "SELECT a.page_id, a.file_name, a.content_type, a.bytes FROM omz.docs_v1_attachments a WHERE a.id = $1",
     ).bind(id).fetch_optional(state.db()?.pool()).await?.ok_or(Error::NotFound { what: "attachment" })?;
     store::page_space(state.db()?.pool(), row.0, &actor, PageStatus::Current).await?;
     let mut response = Response::new(Body::from(row.3));
@@ -1075,10 +1075,10 @@ async fn favorite_change(
     store::page_space(state.db()?.pool(), id, actor, PageStatus::Current).await?;
     let mut tx = state.db()?.pool().begin().await?;
     if matches!(change, FavoriteChange::Add) {
-        sqlx::query("INSERT INTO omz.docs_favorites (page_id, person_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+        sqlx::query("INSERT INTO omz.docs_v1_favorites (page_id, person_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(id).bind(person).execute(&mut *tx).await?;
     } else {
-        sqlx::query("DELETE FROM omz.docs_favorites WHERE page_id = $1 AND person_id = $2")
+        sqlx::query("DELETE FROM omz.docs_v1_favorites WHERE page_id = $1 AND person_id = $2")
             .bind(id)
             .bind(person)
             .execute(&mut *tx)
@@ -1102,7 +1102,7 @@ async fn insert_space_access(
 ) -> Result<()> {
     for member in members {
         let (person, level) = member.parts();
-        sqlx::query("INSERT INTO omz.docs_space_members (space_id, person_id, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, person_id) DO UPDATE SET level = EXCLUDED.level")
+        sqlx::query("INSERT INTO omz.docs_v1_space_members (space_id, person_id, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, person_id) DO UPDATE SET level = EXCLUDED.level")
             .bind(id).bind(person).bind(level.as_str()).execute(&mut **tx).await?;
     }
     for group in groups {
@@ -1114,7 +1114,7 @@ async fn insert_space_access(
                 message: "group keys must contain 1 to 200 characters".to_owned(),
             });
         }
-        sqlx::query("INSERT INTO omz.docs_space_groups (space_id, group_key, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, group_key) DO UPDATE SET level = EXCLUDED.level")
+        sqlx::query("INSERT INTO omz.docs_v1_space_groups (space_id, group_key, level) VALUES ($1, $2, $3) ON CONFLICT (space_id, group_key) DO UPDATE SET level = EXCLUDED.level")
             .bind(id).bind(key).bind(level.as_str()).execute(&mut **tx).await?;
     }
     Ok(())
@@ -1122,7 +1122,7 @@ async fn insert_space_access(
 
 async fn validate_parent(pool: &PgPool, space_id: Uuid, parent_id: Option<Uuid>) -> Result<()> {
     if let Some(parent_id) = parent_id {
-        let valid = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM omz.docs_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL)")
+        let valid = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM omz.docs_v1_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL)")
             .bind(parent_id).bind(space_id).fetch_one(pool).await?;
         if !valid {
             return Err(Error::BadRequest {
@@ -1143,8 +1143,8 @@ async fn validate_parent_change(
     validate_parent(pool, space_id, parent_id).await?;
     if let Some(parent_id) = parent_id {
         let cycle = sqlx::query_scalar::<_, bool>(
-            "WITH RECURSIVE ancestors(id, parent_id) AS (SELECT id, parent_id FROM omz.docs_pages WHERE id = $2 \
-             UNION ALL SELECT p.id, p.parent_id FROM omz.docs_pages p JOIN ancestors a ON p.id = a.parent_id) \
+            "WITH RECURSIVE ancestors(id, parent_id) AS (SELECT id, parent_id FROM omz.docs_v1_pages WHERE id = $2 \
+             UNION ALL SELECT p.id, p.parent_id FROM omz.docs_v1_pages p JOIN ancestors a ON p.id = a.parent_id) \
              SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = $1)",
         )
         .bind(page_id)
@@ -1162,7 +1162,7 @@ async fn validate_parent_change(
 }
 
 async fn page_by_id(pool: &PgPool, id: Uuid) -> Result<Page> {
-    sqlx::query_as::<_, Page>("SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at FROM omz.docs_pages WHERE id = $1 AND deleted_at IS NULL")
+    sqlx::query_as::<_, Page>("SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at FROM omz.docs_v1_pages WHERE id = $1 AND deleted_at IS NULL")
         .bind(id).fetch_optional(pool).await?.ok_or(Error::NotFound { what: "page" })
 }
 
@@ -1182,7 +1182,7 @@ fn unchanged(
 }
 
 async fn page_for_update(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Page> {
-    sqlx::query_as::<_, Page>("SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at FROM omz.docs_pages WHERE id = $1 AND deleted_at IS NULL FOR UPDATE")
+    sqlx::query_as::<_, Page>("SELECT id, space_id, parent_id, position, title, content, plain_text, created_by, updated_by, updated_at, version, deleted_at FROM omz.docs_v1_pages WHERE id = $1 AND deleted_at IS NULL FOR UPDATE")
         .bind(id).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound { what: "page" })
 }
 

@@ -1,7 +1,9 @@
-use std::iter;
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
+use std::{fmt, iter};
 
 use serde::Serialize;
 use sqlx::migrate::Migrator;
@@ -36,6 +38,18 @@ struct Inner {
     authenticator: Authenticator,
     membership: OnceLock<MembershipLookup>,
     ready: AtomicBool,
+    extensions: Extensions,
+}
+
+/// One value per type that a module keeps for the life of the state ([`AppState::extension`]).
+#[derive(Default)]
+struct Extensions(Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>);
+
+impl fmt::Debug for Extensions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner).len();
+        f.debug_struct("Extensions").field("held", &held).finish()
+    }
 }
 
 impl AppState {
@@ -61,6 +75,7 @@ impl AppState {
                 authenticator,
                 membership: OnceLock::new(),
                 ready: AtomicBool::new(false),
+                extensions: Extensions::default(),
             }),
         })
     }
@@ -119,6 +134,27 @@ impl AppState {
         self.inner.authenticator
     }
 
+    /// The state's one value of type `T`, made by `init` on first use; every clone of the state shares it.
+    /// A module keeps what its routes and background tasks share here. `init` must not call `extension`.
+    pub fn extension<T: Any + Send + Sync>(&self, init: impl FnOnce() -> T) -> Arc<T> {
+        let mut held = self
+            .inner
+            .extensions
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let found = held
+            .get(&TypeId::of::<T>())
+            .and_then(|value| Arc::clone(value).downcast::<T>().ok());
+        if let Some(value) = found {
+            return value;
+        }
+        let value = Arc::new(init());
+        let erased: Arc<dyn Any + Send + Sync> = Arc::<T>::clone(&value);
+        held.insert(TypeId::of::<T>(), erased);
+        value
+    }
+
     /// Installs how [`AppState::membership`] finds people. A second call is a `membership_already_set` conflict.
     pub fn set_membership(&self, lookup: MembershipLookup) -> Result<()> {
         if self.inner.membership.set(lookup).is_ok() {
@@ -159,6 +195,7 @@ mod tests {
     use std::future::ready;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::sync::Arc;
     use std::thread;
 
     use axum::Router;
@@ -211,6 +248,25 @@ mod tests {
             email: format!("{}@example.com", person.simple()),
             groups: vec!["/teams/ops".into()],
         })))
+    }
+
+    #[test]
+    fn an_extension_is_made_once_per_type_and_shared_by_clones() {
+        let state = state();
+        let first = state.extension(|| String::from("hub"));
+        #[expect(
+            clippy::redundant_clone,
+            reason = "the test needs a second handle on the same state"
+        )]
+        let again = state.clone().extension(|| String::from("other"));
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(*again, "hub");
+        assert_eq!(*state.extension(|| 7_u32), 7);
+        assert_eq!(*state.extension(|| 8_u32), 7);
+        assert_eq!(*state.extension(String::new), "hub");
+        assert!(format!("{state:?}").contains("held: 2"));
+        let fresh = AppState::new(Config::default(), Vec::new(), setup_authenticator).unwrap();
+        assert_eq!(*fresh.extension(|| 9_u32), 9);
     }
 
     #[tokio::test]

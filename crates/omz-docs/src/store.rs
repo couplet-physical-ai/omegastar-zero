@@ -62,10 +62,10 @@ pub(crate) async fn people(
 
 pub(crate) async fn space_by_key(pool: &PgPool, key: &str, actor: &Actor) -> Result<Uuid> {
     let id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM omz.docs_spaces WHERE key = $1 AND \
+        "SELECT id FROM omz.docs_v1_spaces WHERE key = $1 AND \
          (visibility = 'everyone' OR created_by = $2 OR $4 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = docs_spaces.id AND m.person_id = $2) OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = docs_spaces.id AND g.group_key = ANY($3)))",
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = docs_v1_spaces.id AND m.person_id = $2) OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = docs_v1_spaces.id AND g.group_key = ANY($3)))",
     )
     .bind(key)
     .bind(actor.person())
@@ -83,11 +83,11 @@ pub(crate) async fn page_space(
     status: PageStatus,
 ) -> Result<Uuid> {
     let space_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT s.id FROM omz.docs_pages p JOIN omz.docs_spaces s ON s.id = p.space_id \
+        "SELECT s.id FROM omz.docs_v1_pages p JOIN omz.docs_v1_spaces s ON s.id = p.space_id \
          WHERE p.id = $1 AND ($5 OR p.deleted_at IS NULL) AND \
          (s.visibility = 'everyone' OR s.created_by = $2 OR $4 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $2) OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3)))",
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $2) OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3)))",
     )
     .bind(page_id)
     .bind(actor.person())
@@ -109,10 +109,10 @@ pub(crate) async fn space_id(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<(
 
 pub(crate) async fn space_visible(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<bool> {
     let visible = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces s WHERE s.id = $1 AND \
+        "SELECT EXISTS (SELECT 1 FROM omz.docs_v1_spaces s WHERE s.id = $1 AND \
          (s.visibility = 'everyone' OR s.created_by = $2 OR $4 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $2) OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3))))",
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $2) OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3))))",
     )
     .bind(id)
     .bind(actor.person())
@@ -127,10 +127,10 @@ pub(crate) async fn space_visible(pool: &PgPool, id: Uuid, actor: &Actor) -> Res
 /// A members-only space needs its creator, a write member, or a role listed as a write group.
 pub(crate) async fn require_space_write(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<()> {
     let allowed = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces s WHERE s.id = $1 AND \
+        "SELECT EXISTS (SELECT 1 FROM omz.docs_v1_spaces s WHERE s.id = $1 AND \
          (s.visibility = 'everyone' OR s.created_by = $2 OR $4 OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = $2 AND m.level = 'write') OR \
-          EXISTS (SELECT 1 FROM omz.docs_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3) AND g.level = 'write')))",
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $2 AND m.level = 'write') OR \
+          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($3) AND g.level = 'write')))",
     )
     .bind(id)
     .bind(actor.person())
@@ -156,7 +156,7 @@ pub(crate) async fn require_space_manager(pool: &PgPool, id: Uuid, actor: &Actor
         return Ok(());
     }
     let creator =
-        sqlx::query_scalar::<_, Uuid>("SELECT created_by FROM omz.docs_spaces WHERE id = $1")
+        sqlx::query_scalar::<_, Uuid>("SELECT created_by FROM omz.docs_v1_spaces WHERE id = $1")
             .bind(id)
             .fetch_one(pool)
             .await?;

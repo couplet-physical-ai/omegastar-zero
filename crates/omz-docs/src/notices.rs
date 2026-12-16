@@ -37,10 +37,10 @@ async fn readers_named(pool: &PgPool, space: Uuid, names: &[String]) -> Vec<Uuid
         return Vec::new();
     }
     let found = sqlx::query_scalar(
-        "SELECT p.id FROM omz.people p, omz.docs_spaces s WHERE s.id = $2 \
+        "SELECT p.id FROM omz.people p, omz.docs_v1_spaces s WHERE s.id = $2 \
          AND (lower(p.email) = ANY($1) OR lower(split_part(p.email, '@', 1)) = ANY($1)) \
          AND (s.visibility = 'everyone' OR s.created_by = p.id OR EXISTS \
-         (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = p.id))",
+         (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = p.id))",
     )
     .bind(names)
     .bind(space)
@@ -99,7 +99,7 @@ pub(crate) async fn commented(state: &AppState, comment: &Comment) {
     let Ok(db) = state.db() else { return };
     let pool = db.pool();
     let page: Option<(String, Uuid, Uuid)> =
-        sqlx::query_as("SELECT title, space_id, created_by FROM omz.docs_pages WHERE id = $1")
+        sqlx::query_as("SELECT title, space_id, created_by FROM omz.docs_v1_pages WHERE id = $1")
             .bind(comment.page_id)
             .fetch_optional(pool)
             .await
@@ -113,12 +113,13 @@ pub(crate) async fn commented(state: &AppState, comment: &Comment) {
     let heading = format!("{who} mentioned you in a comment on {title}");
     let notice = mention(by, heading, &comment.body, comment.page_id);
     tell(state, &mentioned, by, &notice).await;
-    let commenters: Vec<Uuid> =
-        sqlx::query_scalar("SELECT DISTINCT author_id FROM omz.docs_comments WHERE page_id = $1")
-            .bind(comment.page_id)
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
+    let commenters: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT author_id FROM omz.docs_v1_comments WHERE page_id = $1",
+    )
+    .bind(comment.page_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
     let mut watchers: Vec<Uuid> = commenters.into_iter().chain([author]).collect();
     watchers.sort_unstable();
     watchers.dedup();
@@ -198,16 +199,17 @@ mod tests {
             .to_url_lossy();
         let state = AppState::new(
             Config::default(),
-            vec![crate::spec(), omz_notify::spec()],
+            vec![
+                omz_identity::spec(),
+                omz_people::spec(),
+                crate::spec(),
+                omz_notify::spec(),
+            ],
             setup_authenticator,
         )
         .unwrap();
         state
             .attach_db(Db::connect(url.as_str()).await.unwrap())
-            .await
-            .unwrap();
-        sqlx::query("CREATE TABLE omz.people (id uuid PRIMARY KEY, email text NOT NULL, name text NOT NULL)")
-            .execute(state.db().unwrap().pool())
             .await
             .unwrap();
         Some(Fixture {

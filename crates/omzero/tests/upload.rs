@@ -75,7 +75,10 @@ mod tests {
         url.set_path(&name);
         let state = AppState::new(
             Config::default(),
-            vec![omz_docs::spec(), omz_mcp::spec()],
+            omz_server::modules::all()
+                .into_iter()
+                .filter(|spec| ["access", "people", "docs", "mcp"].contains(&spec.id))
+                .collect(),
             authenticate,
         )
         .unwrap();
@@ -140,12 +143,13 @@ mod tests {
             ),
             "{uploaded}"
         );
-        let stored: Vec<u8> =
-            sqlx::query_scalar("SELECT bytes FROM omz.docs_attachments WHERE page_id = $1::uuid")
-                .bind(page_id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let stored: Vec<u8> = sqlx::query_scalar(
+            "SELECT bytes FROM omz.docs_v1_attachments WHERE page_id = $1::uuid",
+        )
+        .bind(page_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(stored, b"first notes");
 
         pool.close().await;
