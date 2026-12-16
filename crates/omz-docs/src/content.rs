@@ -257,3 +257,144 @@ fn publish(room: &DocRoom, client: u64, clock: u32, json: &str) {
         tracing::debug!(error = %e, "agent presence update refused");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use omz_docmodel::{BlockChange, ChangeKind, OpError, SchemaError, SchemaErrorCode};
+    use serde_json::json;
+
+    use super::{
+        Format, MAX_CONTENT_BYTES, MAX_DIFF_WORK, MAX_TABLE_CELLS, StatusCode, Wrote,
+        invalid_content, op_failed, parse, within_diff_bound,
+    };
+    use omz_core::Error;
+
+    fn status_code(e: &Error) -> (StatusCode, &'static str) {
+        if let Error::Domain { status, code, .. } = e {
+            return (*status, code);
+        }
+        if let Error::BadRequest { code, .. } = e {
+            return (StatusCode::BAD_REQUEST, code);
+        }
+        (StatusCode::INTERNAL_SERVER_ERROR, "unexpected")
+    }
+
+    fn schema(code: SchemaErrorCode) -> SchemaError {
+        SchemaError {
+            code,
+            path: "/content/0".into(),
+            message: "bad".into(),
+            limit: Some(7),
+            block_id: Some("t1".into()),
+        }
+    }
+
+    #[test]
+    fn a_write_is_200_once_stored_and_202_before() {
+        let stored = Wrote {
+            content_rev: Some(1),
+            stored: true,
+        };
+        let pending = Wrote {
+            content_rev: None,
+            stored: false,
+        };
+        assert_eq!(stored.status(), StatusCode::OK);
+        assert_eq!(pending.status(), StatusCode::ACCEPTED);
+        assert_eq!(MAX_CONTENT_BYTES, 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn schema_errors_map_to_their_codes() {
+        let other = invalid_content(&schema(SchemaErrorCode::UnknownNode));
+        assert_eq!(
+            status_code(&other),
+            (StatusCode::BAD_REQUEST, "docs_invalid_content")
+        );
+        let table = invalid_content(&schema(SchemaErrorCode::TableTooLarge));
+        assert_eq!(
+            status_code(&table),
+            (StatusCode::UNPROCESSABLE_ENTITY, "docs_table_too_large")
+        );
+        assert!(format!("{table:?}").contains("table t1 would hold more than 7 cells"));
+    }
+
+    #[test]
+    fn op_errors_map_to_their_codes() {
+        let invalid = OpError::InvalidContent {
+            index: 0,
+            error: schema(SchemaErrorCode::UnknownNode),
+        };
+        assert_eq!(
+            status_code(&op_failed(&invalid)),
+            (StatusCode::BAD_REQUEST, "docs_invalid_content")
+        );
+        let locked = OpError::BlockNotEditable {
+            index: 1,
+            block_id: "b".into(),
+            reason: "newer node".into(),
+        };
+        assert_eq!(
+            status_code(&op_failed(&locked)),
+            (StatusCode::CONFLICT, "docs_block_not_editable")
+        );
+        let big = OpError::TableTooLarge {
+            index: 2,
+            block_id: "t".into(),
+            limit: MAX_TABLE_CELLS,
+        };
+        let e = op_failed(&big);
+        assert_eq!(
+            status_code(&e),
+            (StatusCode::UNPROCESSABLE_ENTITY, "docs_table_too_large")
+        );
+        assert!(format!("{e:?}").contains("op 2: table t would hold"));
+        let missing = OpError::NotAllowed {
+            index: 3,
+            message: "no".into(),
+        };
+        assert_eq!(
+            status_code(&op_failed(&missing)),
+            (StatusCode::CONFLICT, "docs_op_failed")
+        );
+    }
+
+    #[test]
+    fn markdown_and_html_must_be_strings() {
+        let md = parse(Format::Markdown, json!("# Title\n\nbody words")).unwrap();
+        assert!(format!("{md:?}").contains("body words"));
+        let html = parse(Format::Html, json!("<p>html words</p>")).unwrap();
+        assert!(format!("{html:?}").contains("html words"));
+        let refused = parse(Format::Markdown, json!(3)).unwrap_err();
+        assert_eq!(
+            status_code(&refused),
+            (StatusCode::BAD_REQUEST, "docs_invalid_content")
+        );
+        assert!(parse(Format::Json, json!({"type": "nope"})).is_err());
+    }
+
+    #[test]
+    fn the_diff_bound_counts_placed_blocks_times_old_blocks() {
+        let placed = |kind: ChangeKind| BlockChange {
+            change: kind,
+            block_id: None,
+            before_index: None,
+            after_index: None,
+            before: None,
+            after: None,
+        };
+        let two = [placed(ChangeKind::Added), placed(ChangeKind::Moved)];
+        assert!(within_diff_bound(&two, MAX_DIFF_WORK / 2).is_ok());
+        let over = within_diff_bound(&two, MAX_DIFF_WORK / 2 + 1).unwrap_err();
+        assert_eq!(
+            status_code(&over),
+            (StatusCode::PAYLOAD_TOO_LARGE, "docs_too_large")
+        );
+        let kept = [
+            placed(ChangeKind::Removed),
+            placed(ChangeKind::Changed),
+            placed(ChangeKind::Removed),
+        ];
+        assert!(within_diff_bound(&kept, usize::MAX).is_ok());
+    }
+}
