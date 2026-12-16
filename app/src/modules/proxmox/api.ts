@@ -42,7 +42,9 @@ export const pveApi = {
   addHost: (body: HostAdd) => api.post<Host>(`${PVE_ROOT}/hosts`, body),
   removeHost: (id: string) => api.del<void>(`${PVE_ROOT}/hosts/${enc(id)}`),
   testHost: (id: string) => api.post<HostTest>(`${PVE_ROOT}/hosts/${enc(id)}/test`),
-  enrollCode: () => api.post<EnrollCode>(`${PVE_ROOT}/enroll-codes`, {}),
+  /** `address`: where the Proxmox nodes reach this server, when that is not the address the browser uses. */
+  enrollCode: (address?: string) =>
+    api.post<EnrollCode>(`${PVE_ROOT}/enroll-codes${address ? `?address=${enc(address)}` : ""}`, {}),
 };
 
 const EVENT_TYPES: ReadonlySet<string> = new Set(["snapshot", "node", "guest", "alert", "alert_cleared"]);

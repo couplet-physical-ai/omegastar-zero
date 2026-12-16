@@ -22,13 +22,15 @@ function minutesLeft(expires: string, now: number): number {
 export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolean; onAdded?: (host: Host) => void }) {
   const client = useQueryClient();
   const [code, setCode] = useState<EnrollCode | null>(null);
+  const [address, setAddress] = useState("");
+  const [otherAddress, setOtherAddress] = useState(false);
   const [added, setAdded] = useState<Host | null>(null);
   const known = useRef<ReadonlySet<string> | null>(null);
   const waiting = code !== null && added === null;
   const hosts = useHosts(waiting);
   const now = useNow(10_000);
   const create = useMutation({
-    mutationFn: pveApi.enrollCode,
+    mutationFn: () => pveApi.enrollCode(address.trim() || undefined),
     onSuccess: (next) => {
       known.current = new Set((client.getQueryData<Host[]>(keys.hosts) ?? hosts.data ?? []).map((host) => host.id));
       setAdded(null);
@@ -55,13 +57,14 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
   }, [waiting, hosts.data, client, onAdded]);
 
   const expired = code ? minutesLeft(code.expires_at, now) === 0 : false;
+  const addressError = create.error instanceof ApiError && create.error.code === "invalid_address" ? create.error.message : undefined;
   return (
     <div className="pve-enroll">
       <p className="pve-enroll__lead">
         Run this as root on any Proxmox node. It creates a read-only API user and token on the host and sends them here; every node of a cluster joins at
         once.
       </p>
-      {create.error ? <LoadError text={errorText(create.error)} onRetry={() => create.mutate()} /> : null}
+      {create.error && !addressError ? <LoadError text={errorText(create.error)} onRetry={() => create.mutate()} /> : null}
       {!code ? (
         <div>
           <Button variant="primary" icon="terminal" busy={create.isPending} onClick={() => create.mutate()}>
@@ -76,6 +79,26 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
             </code>
             <CopyButton text={code.command} label="Copy command" />
           </div>
+          {otherAddress ? (
+            <form
+              className="pve-enroll__address"
+              onSubmit={(event) => {
+                event.preventDefault();
+                create.mutate();
+              }}
+            >
+              <Field label="Hosts reach this server at" hint="An address or name with its port, as the Proxmox nodes see it" error={addressError}>
+                {(id) => <Input id={id} mono value={address} onChange={(event) => setAddress(event.target.value)} placeholder="10.0.0.5:7443" autoComplete="off" />}
+              </Field>
+              <Button type="submit" busy={create.isPending} disabled={!address.trim()}>
+                Update command
+              </Button>
+            </form>
+          ) : (
+            <button type="button" className="pve-link-btn" onClick={() => setOtherAddress(true)}>
+              The hosts reach this server at another address?
+            </button>
+          )}
           <div className="pve-enroll__state" aria-live="polite">
             {added ? (
               <>

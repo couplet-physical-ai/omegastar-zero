@@ -1246,3 +1246,14 @@
   color: var(--link);
   font-size: var(--fs-sm);
 }
+
+.pve-enroll__address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2) var(--s-3);
+}
+
+.pve-enroll__address .ui-field {
+  flex: 0 1 320px;
+}
