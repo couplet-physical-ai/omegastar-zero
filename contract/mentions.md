@@ -38,20 +38,22 @@ A reader that does not know a kind keeps the mention as text and shows it as `@L
 
 ## Rich text
 
-Docs pages are ProseMirror documents. A mention there is a text node `@Label` with a link mark whose `href` is `kind:id`:
+Docs page bodies and Docs comment bodies are ProseMirror documents. A mention there is the schema's inline `mention` node, which names its person by id and keeps the label as written:
 
 ```json
-{"type": "text", "text": "@Ada Lovelace", "marks": [{"type": "link", "attrs": {"href": "person:0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4"}}]}
+{"type": "mention", "attrs": {"id": "0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4", "label": "Ada Lovelace"}}
 ```
 
-The page's Markdown export writes that as `[@Ada Lovelace](person:0193a8c4-…)`, which reads back as the same mention.
+The id is a bare lowercase person uuid; a node without one is shown as `@Label` and notifies nobody. The server drops any `email` attribute on write and fills in current names on read. The Rust reader is `omz_docmodel::mentions(doc)`: the person ids, each once, in document order.
+
+The body's Markdown export writes the node as `@[Ada Lovelace](person:0193a8c4-…)`. Markdown sent to Docs reads that markup, and the `[@Ada Lovelace](person:…)` link form, back as the same node. A comment sent as Markdown text and one sent as a ProseMirror document mention the same people. Other kinds (`doc`, `task`) stay ordinary links in the body.
 
 ## Who is notified
 
 The module that stores the text notifies, through omz-notify, the people it newly mentions, and nobody twice for one save:
 
-- A Docs page notifies the people it mentions by id who the previous version did not mention. It also notifies people named the older way, `@name`, outside mention links; `name` is the part of an email before `@`, or a whole email. Only people who may read the page's space hear of it.
-- A Docs comment notifies every person it mentions by id or by `@name`, again only readers of the space.
+- A Docs page notifies the people its body newly mentions by id: a save tells only people the page did not already name, so saving again tells nobody. Only people who may view the page hear of it, as `docs.mention`.
+- A Docs comment notifies the people it newly mentions by id, again only people who may view the page; editing a comment tells only people the edit adds.
 - Any other module calls `POST /api/v1/mentions/notify` (below), which tells the people a text mentions, as the caller.
 
 The writer is never told about their own mention.

@@ -83,7 +83,7 @@ fn page_mentions(document: &Value) -> (Vec<String>, Vec<Uuid>) {
 /// Tells people newly mentioned in `page` by `by`, who saved it over the content `before`.
 pub(crate) async fn page_saved(state: &AppState, by: Uuid, page: &Page, before: Option<&Value>) {
     let Ok(db) = state.db() else { return };
-    let (earlier_names, earlier_ids) = before.map(page_mentions).unwrap_or_default();
+    let (earlier_names, earlier_ids) = before.map_or_default(page_mentions);
     let (names, ids) = page_mentions(&page.content);
     let new_names: Vec<String> = names
         .into_iter()

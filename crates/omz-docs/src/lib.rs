@@ -7,13 +7,16 @@ pub mod db;
 pub mod error;
 mod handlers;
 pub mod hub;
+pub mod m3;
 mod markdown;
 pub mod model;
 mod notices;
 #[cfg(test)]
 mod pg_tests;
 pub mod principals;
+pub mod share;
 mod store;
+pub mod watch;
 
 pub use hub::{Docs, start};
 
@@ -37,12 +40,15 @@ pub fn spec() -> ModuleSpec {
 }
 
 fn routes(state: AppState) -> axum::Router {
-    handlers::routes(state.clone()).merge(principals::routes(state))
+    handlers::routes(state.clone())
+        .merge(m3::routes(state.clone()))
+        .merge(principals::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
     let mut doc = handlers::ApiDoc::openapi();
     doc.merge(principals::Operations::openapi());
+    doc.merge(m3::Operations::openapi());
     doc
 }
 
