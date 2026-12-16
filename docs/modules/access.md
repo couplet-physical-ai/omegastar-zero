@@ -9,6 +9,41 @@ Access is sign-in and authorization: accounts, sessions, API keys, roles and gro
 - **Email and password** through `POST /api/auth/login`, which sets the session cookie `omz_session`. The desktop app and the CLI send the session as `Authorization: Bearer omz_s_…` instead.
 - **Google**, when it was set up during [install](../install.md#6-google-sign-in-optional). The browser goes through `/api/auth/google/start`, Keycloak and Google, and comes back to `/api/auth/callback`.
 - `GET /api/auth/providers` tells which methods are on. `POST /api/auth/logout` ends the session.
+- **Passkeys**, on a server with a [domain](../install.md). The sign-in page offers the passkeys your browser, phone or password manager holds for the server, through `/api/auth/passkey/start`.
+
+The full API is in [contract/auth-api.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/auth-api.md).
+
+## Passkeys
+
+A passkey signs you in with your fingerprint, face or device PIN instead of a password. Browsers allow passkeys only for a domain name, so a server reached by IP address does not offer them. `GET /api/me/security` then answers `passkeys_available: false` with the reason `no_domain`. They come on by themselves once the server has a domain.
+
+To go passwordless:
+
+1. Sign in once with your password.
+2. Add a passkey in your account settings, or with `omzero account passkeys add`. The server sends your browser to Keycloak, where your device creates the passkey, and then back to the app.
+3. Sign out and sign in again with the passkey.
+4. Optionally, stop using a password, in the same settings or with `omzero account password --remove`. From then on only your passkeys sign you in.
+
+You can name, rename and delete passkeys. The last way into an account cannot be deleted: with no password and one passkey, deleting it answers `409 last_credential`. Add a second passkey or set a password first.
+
+The desktop and mobile apps and `omzero login --passkey` use the system browser for the ceremony. The app asks the server for a link and opens it, then collects the session once you are done.
+
+## Passwords
+
+Change your password in your account settings, or with `omzero account password`, giving the current one first. On a passkey-only account the same command sets a first password; this needs a signed-in session, not an API key. `omzero account password --remove` stops using it, which needs at least one passkey. Keycloak's password policy applies to every new password.
+
+## Locked out
+
+An admin resets the password of someone who lost it on the Access page, with `omzero access user-password-reset <id>`, or over MCP. The server makes up a temporary password and shows it once. The person signs in with it and chooses a new one; their passkeys stay. For a lost phone or laptop, the admin removes the person's passkeys instead, after making sure they still have a password.
+
+When no admin can sign in, root on the server machine can still reset any password:
+
+```sh
+sudo omzero admin reset-password ada@example.com
+sudo omzero admin clear-passkeys ada@example.com
+```
+
+Both use the server's [local root access](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/server-api.md#local-root-access), so they work without a profile and without signing in. Every reset and removal is in the audit log.
 
 ## API keys
 
@@ -37,6 +72,8 @@ omzero keys delete 0193…
 | Permission | Allows |
 |------------|--------|
 | `access:read` | List users, roles, permissions, groups and their members. |
+| `access:read` | See how a person signs in: password, passkeys and linked accounts. |
 | `access:admin` | Create, change and delete custom roles and groups, change group members, and set the roles of people and groups. |
+| `access:admin` | Reset a person's password and remove their passkeys. |
 
 Managing your own API keys needs no permission.

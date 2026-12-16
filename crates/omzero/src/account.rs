@@ -13,7 +13,8 @@ use omz_profile::{
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use crate::client::{ApiError, Auth, Client, request, usage};
+use crate::client::{ApiError, Auth, Client, request, resolve, usage};
+use crate::local;
 use crate::render::{Output, render};
 
 /// How often `omzero login --passkey` asks whether the browser has finished.
@@ -366,11 +367,32 @@ pub(crate) enum PasskeysCommand {
 /// Runs `omzero account …` against the profile in use.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn account(command: AccountCommand, output: Output) -> Result<()> {
-    let text = account_with(&Client::from_env()?, command, output, open_browser).await?;
+    let client = match command {
+        AccountCommand::Password(_) if !local::wanted() => {
+            Client::new(session_first(resolve()?.profile))?
+        }
+        AccountCommand::Show | AccountCommand::Password(_) | AccountCommand::Passkeys { .. } => {
+            Client::from_env()?
+        }
+    };
+    let text = account_with(&client, command, output, open_browser).await?;
     if !text.is_empty() {
         println!("{text}");
     }
     Ok(())
+}
+
+/// `profile` sending its app session rather than its API key, when it has one: only a session may
+/// set the first password of a passkey-only account.
+fn session_first(profile: Profile) -> Profile {
+    if profile.session.is_some() {
+        Profile {
+            api_key: None,
+            ..profile
+        }
+    } else {
+        profile
+    }
 }
 
 async fn call(client: &Client, method: &str, uri: &str, body: Option<Value>) -> Result<Value> {
@@ -520,13 +542,13 @@ mod tests {
     use axum::http::StatusCode;
     use axum::routing::{get, patch, post};
     use axum::{Json, Router};
-    use omz_profile::Profile;
+    use omz_profile::{Profile, Secret};
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
 
     use super::{
         AccountCommand, PasskeysCommand, PasswordArgs, account_with, browser_sign_in, code, colons,
-        host_of, password_sign_in,
+        host_of, password_sign_in, session_first,
     };
     use crate::client::Client;
     use crate::render::Output;
@@ -695,6 +717,24 @@ mod tests {
             current: current.map(str::to_owned),
             new: new.map(str::to_owned),
         })
+    }
+
+    #[test]
+    fn password_commands_send_the_session_when_there_is_one() {
+        let both = Profile {
+            url: "https://work.example.com".to_owned(),
+            api_key: Some(Secret::new("omz_k_key")),
+            session: Some(Secret::new("omz_s_session")),
+            ..Profile::default()
+        };
+        let chosen = session_first(both.clone());
+        assert_eq!(chosen.api_key, None);
+        assert_eq!(chosen.session, both.session);
+        let key_only = Profile {
+            session: None,
+            ..both
+        };
+        assert_eq!(session_first(key_only.clone()).api_key, key_only.api_key);
     }
 
     #[tokio::test]

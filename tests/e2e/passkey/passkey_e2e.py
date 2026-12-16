@@ -285,6 +285,20 @@ def cli_pass():
         refused.returncode == 1 and "last_credential" in refused.stderr,
         refused.stderr,
     )
+    chosen = f"set from the cli {RUN}"
+    set_first = omzero("account", "password", "--new", chosen, env=env, check=False)
+    expect(
+        "omzero account password sets a first password with the profile's session",
+        set_first.returncode == 0 and "Password set." in set_first.stdout,
+        set_first.stderr,
+    )
+    expect("the password from the CLI signs in", login(EMAIL, chosen)[0] == 200)
+    removed = omzero("account", "password", "--remove", env=env, check=False)
+    expect(
+        "omzero account password --remove goes back to passkeys only",
+        removed.returncode == 0 and login(EMAIL, chosen)[0] == 401,
+        removed.stderr,
+    )
 
 
 def mcp_pass(admin_session, person):
@@ -323,6 +337,12 @@ def mcp_pass(admin_session, person):
     expect("me_passkey_rename", renamed is not None and renamed["label"] == "Phone (agent)", raw)
     gone, raw = tool(ada_key, "me_passkey_delete", {"id": passkey})
     expect("me_passkey_delete refuses the last way in", gone is None and "last_credential" in raw, raw)
+    set_first, raw = tool(ada_key, "me_password_set", {"body": {"new": f"from an agent {RUN}"}})
+    expect(
+        "an API key cannot give a passkey-only account a password",
+        set_first is None and "session_required" in raw,
+        raw,
+    )
     status, admin_key = api("POST", "/api/keys", admin_session, {"name": f"e2e admin {RUN}"})
     assert status == 201, admin_key
     seen, raw = tool(admin_key["token"], "access_user_security", {"id": person})
