@@ -150,7 +150,8 @@ fn seed() -> String {
             {"type":"text","text":" with "},
             {"type":"text","text":"care","marks":[{"type":"bold"},{"type":"italic"}]},
             {"type":"hardBreak"},
-            {"type":"text","text":"x = 1","marks":[{"type":"code"}]}]},
+            {"type":"text","text":"x = 1","marks":[{"type":"code"}]},
+            {"type":"text","text":" cc @ana and @ghost."}]},
         {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"tag the build"}]}]}]},
         {"type":"orderedList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"ship it"}]}]}]},
         {"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"tests green"}]}]}]},
@@ -166,7 +167,7 @@ fn seed() -> String {
     let first = simple("first page body");
     let child = simple("child body");
     let bin = simple("trashed body");
-    let ops = simple("secret ops plan");
+    let ops = simple("secret ops plan for @dan");
     let rev1 = simple("draft one");
     format!(
         "{people}
@@ -200,7 +201,7 @@ fn seed() -> String {
         INSERT INTO omz.docs_comments (id, page_id, anchor_text, body, author_id, resolved, created_at) VALUES
           ('{C_ANA}', '{P_RICH}', 'the build', 'Can you check this, [@Bo Li](person:{BO})?', '{ANA}', true,
            '2026-02-10T00:00:00Z'),
-          ('{C_GONE}', '{P_RICH}', NULL, 'old **note**', '{GONE}', false, '2026-02-11T00:00:00Z');
+          ('{C_GONE}', '{P_RICH}', NULL, 'old **note** for @Dan', '{GONE}', false, '2026-02-11T00:00:00Z');
         INSERT INTO omz.docs_favorites (page_id, person_id) VALUES ('{P_RICH}', '{ANA}'), ('{P_RICH}', '{GONE}');
         INSERT INTO omz.docs_recent_views (page_id, person_id, viewed_at) VALUES
           ('{P_FIRST}', '{ANA}', '2026-02-20T00:00:00Z');
@@ -271,6 +272,16 @@ async fn grants(pool: &PgPool, space: Uuid) -> Vec<(String, i16)> {
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+/// The document the collaborative editor reads from Yjs state `state`.
+fn editor_reads(state: &[u8]) -> omz_docmodel::Doc {
+    let ydoc = yrs::Doc::new();
+    let frag = ydoc.get_or_insert_xml_fragment(omz_docmodel::FRAGMENT);
+    ydoc.transact_mut()
+        .apply_update(yrs::Update::decode_v1(state).unwrap())
+        .unwrap();
+    omz_docmodel::read_y(&ydoc.transact(), &frag)
 }
 
 #[tokio::test]
@@ -423,6 +434,7 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     for part in [
         "# Release checklist",
         &format!("@[Bo Li](person:{BO})"),
+        &format!("cc @[Ana Diaz](person:{ANA}) and @ghost."),
         &format!("(/api/v1/docs/attachments/{A_TXT}/content)"),
         "**_care_**",
         "`x = 1`",
@@ -499,6 +511,15 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
         "{text}"
     );
 
+    let bodies: Vec<(Uuid, Value)> = sqlx::query_as("SELECT id, content_json FROM omz.docs_pages")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bodies.len(), 7);
+    for (id, json) in bodies {
+        let doc = omz_docmodel::validate(json.clone()).unwrap();
+        assert_eq!(editor_reads(&super::y_state(&doc)).to_json(), json, "{id}");
+    }
     let hits: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM omz.docs_pages WHERE search @@ websearch_to_tsquery('english', $1) ORDER BY id",
     )
@@ -584,12 +605,7 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let ydoc = yrs::Doc::new();
-    let frag = ydoc.get_or_insert_xml_fragment(omz_docmodel::FRAGMENT);
-    ydoc.transact_mut()
-        .apply_update(yrs::Update::decode_v1(&state_doc).unwrap())
-        .unwrap();
-    let read = omz_docmodel::read_y(&ydoc.transact(), &frag);
+    let read = editor_reads(&state_doc);
     assert_eq!(omz_docmodel::to_text(&read).trim(), "draft one");
 
     let comments: Vec<(Uuid, Uuid, String, String, Option<String>, bool, Option<Uuid>, Option<Uuid>, bool)> =
@@ -616,10 +632,10 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
         (gone.0, gone.5, gone.6, gone.7, gone.8),
         (C_GONE, false, None, None, true)
     );
-    assert!(gone.3.contains("old note"), "{}", gone.3);
+    assert!(gone.3.contains("old note for @Dan Ito"), "{}", gone.3);
 
     let mentions: Vec<(Option<Uuid>, Uuid, Option<Uuid>)> = sqlx::query_as(
-        "SELECT comment_id, person_id, mentioned_by FROM omz.docs_mentions WHERE page_id = $1 ORDER BY comment_id NULLS FIRST",
+        "SELECT comment_id, person_id, mentioned_by FROM omz.docs_mentions WHERE page_id = $1 ORDER BY comment_id NULLS FIRST, person_id",
     )
     .bind(P_RICH)
     .fetch_all(&pool)
@@ -627,8 +643,20 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     .unwrap();
     assert_eq!(
         mentions,
-        [(None, BO, Some(BO)), (Some(C_ANA), BO, Some(ANA))]
+        [
+            (None, ANA, Some(BO)),
+            (None, BO, Some(BO)),
+            (Some(C_ANA), BO, Some(ANA)),
+            (Some(C_GONE), DAN, None),
+        ]
     );
+    let ops_mentions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM omz.docs_mentions WHERE page_id = $1")
+            .bind(P_OPS)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ops_mentions, 0, "dan could not read the ops space in v0.1");
 
     let stars: Vec<(Uuid, String, Uuid)> =
         sqlx::query_as("SELECT person_id, target_kind, target_id FROM omz.docs_stars")

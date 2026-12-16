@@ -29,6 +29,7 @@ use crate::config;
 use crate::db::Tx;
 use crate::hub::hub;
 use crate::pages::{self, Prepared};
+use content::{Person, Refs};
 use plan::{Placed, Shape, bounded};
 
 /// The setting that records a finished conversion, with its counts.
@@ -276,6 +277,50 @@ async fn space_grants(
     Ok(grants)
 }
 
+/// For each v0.1 space, the `@name`s that named one person who could read it in v0.1: anyone in an `everyone`
+/// space, else its creator and members. A name is a lower-case email address or its part before the `@`; a name
+/// two such people share is left out, so its text stays text.
+async fn names(pool: &PgPool) -> Result<HashMap<Uuid, HashMap<String, Person>>> {
+    let rows: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT s.id, p.id, lower(p.email), p.name FROM omz.docs_v1_spaces s JOIN omz.people p \
+           ON s.visibility = 'everyone' OR s.created_by = p.id OR EXISTS \
+           (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = p.id)",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut seen: HashMap<Uuid, HashMap<String, Option<Person>>> = HashMap::new();
+    for (space, id, email, name) in rows {
+        let local = email.split('@').next().unwrap_or_default().to_owned();
+        let names = seen.entry(space).or_default();
+        for key in [email, local].into_iter().filter(|k| !k.is_empty()) {
+            let person = Person {
+                id,
+                name: name.clone(),
+            };
+            names
+                .entry(key)
+                .and_modify(|at| {
+                    if at.as_ref().is_some_and(|p| p.id != id) {
+                        *at = None;
+                    }
+                })
+                .or_insert(Some(person));
+        }
+    }
+    Ok(seen
+        .into_iter()
+        .map(|(space, names)| {
+            (
+                space,
+                names
+                    .into_iter()
+                    .filter_map(|(k, p)| p.map(|p| (k, p)))
+                    .collect(),
+            )
+        })
+        .collect())
+}
+
 #[derive(FromRow)]
 struct V1Shape {
     id: Uuid,
@@ -287,6 +332,7 @@ struct V1Shape {
 
 async fn all_pages(state: &AppState, people: &HashSet<Uuid>, report: &mut Report) -> Result<()> {
     let pool = state.db()?.pool();
+    let names = names(pool).await?;
     let shapes: Vec<V1Shape> = sqlx::query_as(
         "SELECT id, space_id, parent_id, position, deleted_at IS NOT NULL AS trashed FROM omz.docs_v1_pages",
     )
@@ -315,7 +361,7 @@ async fn all_pages(state: &AppState, people: &HashSet<Uuid>, report: &mut Report
         let mut tx = pool.begin().await?;
         for id in batch {
             if let Some(at) = placed.get(id) {
-                page(state, &mut tx, (*id, at), people, report).await?;
+                page(state, &mut tx, (*id, at), (people, &names), report).await?;
             }
         }
         tx.commit().await?;
@@ -343,7 +389,7 @@ async fn page(
     state: &AppState,
     tx: &mut Tx,
     (id, at): (Uuid, &Placed),
-    people: &HashSet<Uuid>,
+    (people, names): (&HashSet<Uuid>, &HashMap<Uuid, HashMap<String, Person>>),
     report: &mut Report,
 ) -> Result<()> {
     let row: Option<V1Page> = sqlx::query_as(
@@ -363,8 +409,11 @@ async fn page(
         return Ok(());
     };
     let files = files(state, tx, row.id, people).await?;
-    let map: HashMap<Uuid, Uuid> = files.iter().map(|f| (f.id, f.file)).collect();
-    let converted = content::page(&row.content, &map, &row.plain_text);
+    let refs = Refs {
+        files: files.iter().map(|f| (f.id, f.file)).collect(),
+        names: names.get(&row.space_id).cloned().unwrap_or_default(),
+    };
+    let converted = content::page(&row.content, &refs, &row.plain_text);
     let prepared = pages::prepare(&converted.doc).ok();
     if converted.damaged > 0 || prepared.is_none() {
         report.damaged.push(row.id);
@@ -383,8 +432,8 @@ async fn page(
         known(people, row.updated_by),
     )
     .await?;
-    report.versions += versions(tx, row.id, &map, people).await?;
-    report.comments += comments(tx, row.id, people).await?;
+    report.versions += versions(tx, row.id, &refs, people).await?;
+    report.comments += comments(tx, row.id, &refs, people).await?;
     report.pages += 1;
     Ok(())
 }
@@ -554,12 +603,7 @@ struct V1Revision {
 }
 
 /// Each v0.1 revision of `page` as an automatic version with the same number, author and time.
-async fn versions(
-    tx: &mut Tx,
-    page: Uuid,
-    files: &HashMap<Uuid, Uuid>,
-    people: &HashSet<Uuid>,
-) -> Result<u64> {
+async fn versions(tx: &mut Tx, page: Uuid, refs: &Refs, people: &HashSet<Uuid>) -> Result<u64> {
     let rows: Vec<V1Revision> = sqlx::query_as(
         "SELECT version, title, content, author_id, created_at FROM omz.docs_v1_revisions \
          WHERE page_id = $1 ORDER BY version",
@@ -569,7 +613,7 @@ async fn versions(
     .await?;
     let mut last = 0;
     for row in &rows {
-        let doc = content::page(&row.content, files, &content::all_text(&row.content)).doc;
+        let doc = content::page(&row.content, refs, &content::all_text(&row.content)).doc;
         sqlx::query(
             "INSERT INTO omz.docs_page_versions (page_id, number, kind, title, content_json, state, content_rev, \
                author_id, contributors, created_at) \
@@ -619,7 +663,8 @@ struct V1Comment {
 }
 
 /// Each v0.1 comment of `page` as a page-level thread of its own; its quoted text is kept as the quote.
-async fn comments(tx: &mut Tx, page: Uuid, people: &HashSet<Uuid>) -> Result<u64> {
+/// `@name` and `[@Name](person:<uuid>)` mentions become mention nodes.
+async fn comments(tx: &mut Tx, page: Uuid, refs: &Refs, people: &HashSet<Uuid>) -> Result<u64> {
     let rows: Vec<V1Comment> = sqlx::query_as(
         "SELECT id, anchor_text, body, author_id, resolved, created_at FROM omz.docs_v1_comments \
          WHERE page_id = $1 ORDER BY created_at, id",
@@ -628,7 +673,8 @@ async fn comments(tx: &mut Tx, page: Uuid, people: &HashSet<Uuid>) -> Result<u64
     .fetch_all(&mut **tx)
     .await?;
     for row in &rows {
-        let doc = omz_docmodel::from_markdown(&content::comment_markdown(&row.body));
+        let read = omz_docmodel::from_markdown(&content::comment_markdown(&row.body));
+        let doc = content::page(&read.to_json(), refs, &row.body).doc;
         let author = known(people, row.author_id);
         let imported = author.map_or_else(
             || Some(json!({"source": "omz-v0.1", "author_id": row.author_id})),
@@ -687,7 +733,7 @@ async fn templates(pool: &PgPool) -> Result<u64> {
     for row in &rows {
         let doc = content::page(
             &row.content,
-            &HashMap::new(),
+            &Refs::default(),
             &content::all_text(&row.content),
         )
         .doc;

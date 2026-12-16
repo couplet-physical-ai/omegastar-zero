@@ -1,16 +1,18 @@
 //! v0.1 page and comment content in the v0.2 document schema.
 //!
 //! v0.1 stored Tiptap JSON from `StarterKit`, link, task list, table and image. It is a subset of the schema.
-//! This module rewrites the four differences.
-//! A mention was `@Name` text under a `person:<uuid>` link.
-//! An image pointed at `/api/v1/docs/attachments/{id}`.
-//! Links and images carried Tiptap attrs the schema does not have: `target`, `rel`, `class`, `title`, `height`.
-//! Blocks carried no ids.
+//! This module rewrites the four differences:
+//!
+//! - A mention was `@name` text, or `@Name` text under a `person:<uuid>` link.
+//! - An image pointed at `/api/v1/docs/attachments/{id}`.
+//! - Links and images carried Tiptap attrs the schema does not have: `target`, `rel`, `class`, `title`, `height`.
+//! - Blocks carried no ids.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use omz_docmodel::{Doc, Node};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 /// Where v0.1 served an attachment's bytes.
@@ -20,6 +22,22 @@ const V1_ATTACHMENT: &str = "/api/v1/docs/attachments/";
 pub(crate) const UNREADABLE: &str = "This block could not be converted from the previous version of Docs. Its text is \
 kept below, and the original is kept in the docs_v1 tables.";
 
+/// A person a v0.1 `@name` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Person {
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+}
+
+/// What a v0.1 document points at, in v0.2 terms.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Refs {
+    /// v0.1 attachment ids and their v0.2 file ids.
+    pub(crate) files: HashMap<Uuid, Uuid>,
+    /// Lower-case email addresses and their parts before the `@`, each naming one person who could read the space.
+    pub(crate) names: HashMap<String, Person>,
+}
+
 /// A converted document and how many of its top-level blocks needed more than the v0.1 rewrites.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Converted {
@@ -27,9 +45,9 @@ pub(crate) struct Converted {
     pub(crate) damaged: usize,
 }
 
-/// `json`, a v0.1 page body, as a v0.2 document. `files` maps v0.1 attachment ids to their v0.2 file ids.
+/// `json`, a v0.1 page body, as a v0.2 document.
 /// A body that is not a document becomes one panel holding `fallback_text`.
-pub(crate) fn page(json: &Value, files: &HashMap<Uuid, Uuid>, fallback_text: &str) -> Converted {
+pub(crate) fn page(json: &Value, refs: &Refs, fallback_text: &str) -> Converted {
     let Some(blocks) = json.get("content").and_then(Value::as_array) else {
         let empty = json.get("type").and_then(Value::as_str) == Some("doc")
             && json.get("content").is_none();
@@ -47,7 +65,7 @@ pub(crate) fn page(json: &Value, files: &HashMap<Uuid, Uuid>, fallback_text: &st
     let mut damaged = 0;
     let mut kept = Vec::with_capacity(blocks.len());
     for (i, block) in blocks.iter().enumerate() {
-        let block = rewrite(block, files);
+        let block = rewrite(block, refs);
         if omz_docmodel::validate_blocks(vec![block.clone()], &format!("/content/{i}")).is_err() {
             damaged += 1;
         }
@@ -106,7 +124,7 @@ fn collect_text(v: &Value, out: &mut Vec<String>) {
 
 /// `v` with v0.1 mentions as mention nodes and v0.1 attachment images as file images.
 /// Links to v0.1 attachments move to the v0.2 content route.
-pub(crate) fn rewrite(v: &Value, files: &HashMap<Uuid, Uuid>) -> Value {
+pub(crate) fn rewrite(v: &Value, refs: &Refs) -> Value {
     let Value::Object(map) = v else {
         return v.clone();
     };
@@ -118,7 +136,7 @@ pub(crate) fn rewrite(v: &Value, files: &HashMap<Uuid, Uuid>) -> Value {
         let value = match key.as_str() {
             "content" => value.as_array().map_or_else(
                 || value.clone(),
-                |items| Value::Array(items.iter().map(|i| rewrite(i, files)).collect()),
+                |items| Value::Array(items.iter().flat_map(|i| expand(i, refs)).collect()),
             ),
             "marks" => value.as_array().map_or_else(
                 || value.clone(),
@@ -129,9 +147,99 @@ pub(crate) fn rewrite(v: &Value, files: &HashMap<Uuid, Uuid>) -> Value {
         out.insert(key.clone(), value);
     }
     if out.get("type").and_then(Value::as_str) == Some("image") {
-        image(&mut out, files);
+        image(&mut out, &refs.files);
     }
     Value::Object(out)
+}
+
+/// `v` rewritten, with a plain text node split around the `@name` mentions it holds.
+fn expand(v: &Value, refs: &Refs) -> Vec<Value> {
+    split_names(v, refs).unwrap_or_else(|| vec![rewrite(v, refs)])
+}
+
+fn split_names(v: &Value, refs: &Refs) -> Option<Vec<Value>> {
+    if v.get("type").and_then(Value::as_str) != Some("text") {
+        return None;
+    }
+    let marks = v
+        .get("marks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let skip = marks
+        .iter()
+        .any(|m| matches!(m.get("type").and_then(Value::as_str), Some("link" | "code")));
+    if skip {
+        return None;
+    }
+    let text = v.get("text").and_then(Value::as_str)?;
+    let found: Vec<(Range<usize>, &Person)> = at_names(text)
+        .into_iter()
+        .filter_map(|(span, name)| refs.names.get(&name).map(|p| (span, p)))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    let piece = |part: &str| {
+        let mut node = Map::new();
+        node.insert("type".to_owned(), Value::String("text".to_owned()));
+        node.insert("text".to_owned(), Value::String(part.to_owned()));
+        if !marks.is_empty() {
+            node.insert("marks".to_owned(), Value::Array(marks.clone()));
+        }
+        Value::Object(node)
+    };
+    let mut out = Vec::with_capacity(found.len() * 2 + 1);
+    let mut from = 0;
+    for (span, person) in found {
+        if let Some(part) = text.get(from..span.start).filter(|p| !p.is_empty()) {
+            out.push(piece(part));
+        }
+        let label = text.get(span.start + 1..span.end).unwrap_or_default();
+        let label = if person.name.trim().is_empty() {
+            label
+        } else {
+            person.name.trim()
+        };
+        out.push(
+            json!({"type": "mention", "attrs": {"id": person.id.to_string(), "label": label}}),
+        );
+        from = span.end;
+    }
+    if let Some(part) = text.get(from..).filter(|p| !p.is_empty()) {
+        out.push(piece(part));
+    }
+    Some(out)
+}
+
+/// Each `@name` in `text` as v0.1 found it, with its byte range and its lower-case name.
+/// The `@` does not follow a letter or digit.
+/// The name starts with a letter or digit, runs over letters, digits and `._%+-@`, and drops a trailing `.` or `@`.
+/// A name inside an earlier one is left out.
+pub(crate) fn at_names(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut found = Vec::new();
+    let mut previous = ' ';
+    let mut free = 0;
+    for (at, c) in text.char_indices() {
+        if c == '@' && !previous.is_alphanumeric() && at >= free {
+            let rest = text.get(at + 1..).unwrap_or_default();
+            let len: usize = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || "._%+-@".contains(*c))
+                .map(char::len_utf8)
+                .sum();
+            let name = rest
+                .get(..len)
+                .unwrap_or_default()
+                .trim_end_matches(['.', '@']);
+            if name.starts_with(char::is_alphanumeric) {
+                free = at + 1 + name.len();
+                found.push((at..free, name.to_lowercase()));
+            }
+        }
+        previous = c;
+    }
+    found
 }
 
 /// A text node under a `person:<uuid>` link, as the mention node of that person.
@@ -261,7 +369,10 @@ mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    use super::{UNREADABLE, all_text, comment_markdown, page, rewrite, v1_attachment};
+    use super::{
+        Person, Refs, UNREADABLE, all_text, at_names, comment_markdown, page, rewrite,
+        v1_attachment,
+    };
 
     const ANA: &str = "0193a1b2-0000-7000-8000-0000000000a1";
 
@@ -273,7 +384,7 @@ mod tests {
             {"type":"text","text":"x","marks":[{"type":"link","attrs":{"href":"person:nope"}}]},
             {"type":"text","text":"y","marks":[{"type":"bold"}]}
         ]});
-        let out = rewrite(&v, &HashMap::new());
+        let out = rewrite(&v, &Refs::default());
         assert_eq!(
             out["content"][1],
             json!({"type":"mention","attrs":{"id":ANA,"label":"Ana Diaz"}})
@@ -282,26 +393,29 @@ mod tests {
         assert_eq!(out["content"][3]["type"], "text");
         let bare = rewrite(
             &json!({"type":"text","text":"@","marks":[{"type":"link","attrs":{"href":format!("person:{ANA}")}}]}),
-            &HashMap::new(),
+            &Refs::default(),
         );
         assert_eq!(bare, json!({"type":"mention","attrs":{"id":ANA}}));
         let not_a_link = json!({"type":"text","text":"a","marks":[{"type":"italic","attrs":{"href":format!("person:{ANA}")}}]});
-        assert_eq!(rewrite(&not_a_link, &HashMap::new()), not_a_link);
+        assert_eq!(rewrite(&not_a_link, &Refs::default()), not_a_link);
         let web = json!({"type":"text","text":"a","marks":[{"type":"link","attrs":{"href":"https://example.org",
             "target":"_blank","rel":"noopener","class":null,"title":"t"}}]});
         assert_eq!(
-            rewrite(&web, &HashMap::new())["marks"],
+            rewrite(&web, &Refs::default())["marks"],
             json!([{"type":"link","attrs":{"href":"https://example.org"}}])
         );
         let bare_link = json!({"type":"text","text":"a","marks":[{"type":"link"}]});
-        assert_eq!(rewrite(&bare_link, &HashMap::new()), bare_link);
+        assert_eq!(rewrite(&bare_link, &Refs::default()), bare_link);
     }
 
     #[test]
     fn attachment_images_point_at_their_file_and_links_at_the_content_route() {
         let att = Uuid::from_u128(0xe1);
         let file = Uuid::from_u128(0xf1);
-        let files = HashMap::from([(att, file)]);
+        let files = Refs {
+            files: HashMap::from([(att, file)]),
+            ..Refs::default()
+        };
         let v = json!({"type":"doc","content":[
             {"type":"image","attrs":{"src":format!("/api/v1/docs/attachments/{att}"),"alt":null,"title":"a.png"}},
             {"type":"image","attrs":{"src":format!("/api/v1/docs/attachments/{att}"),"alt":"kept"}},
@@ -367,7 +481,7 @@ mod tests {
               {"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":1,"rowspan":1,"colwidth":null},"content":[{"type":"paragraph","content":[{"type":"text","text":"cell"}]}]}]}]},
             {"type":"image","attrs":{"src":"https://example.org/a.png","alt":"pic","title":"t"}}
         ]});
-        let out = page(&v, &HashMap::new(), "");
+        let out = page(&v, &Refs::default(), "");
         assert_eq!(out.damaged, 0);
         let kinds: Vec<&str> = out.doc.blocks().iter().map(|b| b.kind.as_str()).collect();
         assert_eq!(
@@ -411,7 +525,7 @@ mod tests {
             "just a string",
             {"content":[{"text":"no type"}]}
         ]});
-        let out = page(&v, &HashMap::new(), "");
+        let out = page(&v, &Refs::default(), "");
         assert_eq!(out.damaged, 3);
         let panels: Vec<_> = out
             .doc
@@ -435,7 +549,7 @@ mod tests {
             json!({"type":"doc","content":"x"}),
             json!(null),
         ] {
-            let out = page(&v, &HashMap::new(), "line one\n\n  line two  ");
+            let out = page(&v, &Refs::default(), "line one\n\n  line two  ");
             assert_eq!(out.damaged, 1, "{v}");
             let blocks = out.doc.blocks();
             assert_eq!(blocks.len(), 1);
@@ -449,7 +563,7 @@ mod tests {
                 .collect();
             assert_eq!(lines, [UNREADABLE, "line one", "line two"]);
         }
-        let empty = page(&json!({"type":"doc"}), &HashMap::new(), "ignored");
+        let empty = page(&json!({"type":"doc"}), &Refs::default(), "ignored");
         assert_eq!(empty.damaged, 0);
         assert_eq!(omz_docmodel::to_text(&empty.doc).trim(), "");
         assert_eq!(empty.doc.blocks().len(), 1);
@@ -500,9 +614,92 @@ mod tests {
         assert_eq!(omz_docmodel::mentions(&doc), [id]);
         let v = json!({"type":"doc","content":[{"type":"paragraph","content":[
             {"type":"text","text":"@Ana","marks":[{"type":"link","attrs":{"href":format!("person:{id}")}}]}]}]});
-        let out = page(&v, &HashMap::new(), "");
+        let out = page(&v, &Refs::default(), "");
         assert_eq!(out.damaged, 0);
         assert_eq!(omz_docmodel::mentions(&out.doc), [id]);
         assert!(omz_docmodel::to_markdown(&out.doc).contains(&format!("@[Ana](person:{id})")));
+    }
+
+    #[test]
+    fn at_names_are_found_where_v1_found_them() {
+        let names = |text: &str| -> Vec<(usize, usize, String)> {
+            at_names(text)
+                .into_iter()
+                .map(|(r, n)| (r.start, r.end, n))
+                .collect()
+        };
+        assert_eq!(
+            names("ping @mara and @Carl."),
+            [(5, 10, "mara".into()), (15, 20, "carl".into())]
+        );
+        assert_eq!(
+            names("(@mara@example.com)"),
+            [(1, 18, "mara@example.com".into())]
+        );
+        assert_eq!(
+            names("mail ada@example.com or @ or @@x"),
+            [(30, 32, "x".into())]
+        );
+        assert_eq!(names("@ada_l-b+c%"), [(0, 11, "ada_l-b+c%".into())]);
+        assert_eq!(names("end @x@."), [(4, 6, "x".into())]);
+        assert_eq!(names("é@ü @Ünï"), [(6, 12, "ünï".into())]);
+        assert_eq!(names("@a.@b"), [(0, 5, "a.@b".into())]);
+        assert_eq!(names(""), []);
+    }
+
+    fn people() -> Refs {
+        let ana = Person {
+            id: Uuid::parse_str(ANA).unwrap(),
+            name: "Ana Diaz".into(),
+        };
+        let bo = Person {
+            id: Uuid::from_u128(0xb0),
+            name: " ".into(),
+        };
+        Refs {
+            names: [
+                ("ana".into(), ana.clone()),
+                ("ana@example.org".into(), ana),
+                ("bo".into(), bo),
+            ]
+            .into(),
+            ..Refs::default()
+        }
+    }
+
+    #[test]
+    fn known_at_names_become_mentions_in_plain_text_only() {
+        let bo = Uuid::from_u128(0xb0).to_string();
+        let v = json!({"type":"paragraph","content":[
+            {"type":"text","text":"hi @ana, @Bo and @zed","marks":[{"type":"bold"}]},
+            {"type":"text","text":"@ana@example.org"},
+            {"type":"text","text":"@ana","marks":[{"type":"code"}]},
+            {"type":"text","text":"@ana","marks":[{"type":"link","attrs":{"href":"https://e"}}]},
+            {"type":"text","text":"no one @zed"},
+            {"type":"hardBreak"}
+        ]});
+        let out = rewrite(&v, &people());
+        assert_eq!(
+            out["content"],
+            json!([
+                {"type":"text","text":"hi ","marks":[{"type":"bold"}]},
+                {"type":"mention","attrs":{"id":ANA,"label":"Ana Diaz"}},
+                {"type":"text","text":", ","marks":[{"type":"bold"}]},
+                {"type":"mention","attrs":{"id":bo,"label":"Bo"}},
+                {"type":"text","text":" and @zed","marks":[{"type":"bold"}]},
+                {"type":"mention","attrs":{"id":ANA,"label":"Ana Diaz"}},
+                {"type":"text","text":"@ana","marks":[{"type":"code"}]},
+                {"type":"text","text":"@ana","marks":[{"type":"link","attrs":{"href":"https://e"}}]},
+                {"type":"text","text":"no one @zed"},
+                {"type":"hardBreak"}
+            ])
+        );
+        let doc = page(&json!({"type":"doc","content":[v]}), &people(), "");
+        assert_eq!(doc.damaged, 0);
+        assert_eq!(omz_docmodel::mentions(&doc.doc).len(), 2);
+        assert_eq!(
+            rewrite(&json!({"type":"text"}), &people()),
+            json!({"type":"text"})
+        );
     }
 }
