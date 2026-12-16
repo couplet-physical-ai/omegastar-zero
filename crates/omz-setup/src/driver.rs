@@ -185,9 +185,9 @@ async fn start(
         env.push = peers::chat_push_env(setup.app()).await?;
     }
     match step {
-        StepId::Keycloak => start_keycloak(&env, recreate).await?,
-        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await?,
-        StepId::Zulip => start_zulip(&env, recreate).await?,
+        StepId::Keycloak => start_keycloak(&env, recreate).await.map(drop)?,
+        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await.map(drop)?,
+        StepId::Zulip => start_zulip(&env, recreate).await.map(drop)?,
         StepId::Images
         | StepId::Database
         | StepId::Identity
