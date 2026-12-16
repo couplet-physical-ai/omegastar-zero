@@ -296,7 +296,9 @@ fn redis_script(port: u16, keep: Keep) -> String {
     )
 }
 
-/// MariaDB, on the pod's loopback.
+/// MariaDB, on the pod's loopback. It has no readiness probe: K3s probes the pod's address, where MariaDB
+/// does not listen, so a TCP probe would keep the pod from ever being ready. The backend waits for MariaDB itself,
+/// and the front end's probe says when the ERP answers.
 fn database(secrets: &Secrets) -> Container {
     let mut db = Container::new("erp-db", images::ERP_MARIADB);
     db.args = [
@@ -314,7 +316,6 @@ fn database(secrets: &Secrets) -> Container {
         Secret::new(secrets.db_root.clone()),
     )];
     db.mounts = vec![mount("omz-erp-db", "/var/lib/mysql")];
-    db.readiness = Some(Probe::Tcp { port: DB_PORT });
     db.memory_mib = Some(1536);
     db
 }
@@ -466,7 +467,7 @@ mod tests {
         let db = &found.containers[0];
         assert_eq!(db.image, images::ERP_MARIADB);
         assert!(db.args.contains(&"--bind-address=127.0.0.1".to_owned()));
-        assert_eq!(db.readiness, Some(Probe::Tcp { port: 8583 }));
+        assert_eq!(db.readiness, None);
         assert_eq!(db.secret_env[0].1.expose(), "root-pw");
     }
 
