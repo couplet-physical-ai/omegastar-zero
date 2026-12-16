@@ -295,7 +295,7 @@ export function DetailPanel({ info, doctype, id, version, onClose, onChanged, on
               {"state" in doc ? <Status doc={doc} /> : null}
               {party && doctype !== "supplier" ? <span>{party}</span> : null}
               {doctype === "item" ? <span className="erp-mono">{doc.id}</span> : null}
-              {due ? <span className={overdue ? "erp-overdue" : undefined}>Due {formatDate(due, loc)}</span> : null}
+              {due ? <span className={overdue ? "erp-overdue" : undefined}>{overdue ? "Overdue since" : "Due"} {formatDate(due, loc)}</span> : null}
             </div>
             {amount ? <div className="erp-panel__total">{formatMoney(amount, loc)}</div> : null}
             {actions.length || forms.length ? (

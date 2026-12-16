@@ -24,7 +24,9 @@ export function useReturnFocus(): void {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
       setTimeout(() => {
-        if (origin?.isConnected && !document.querySelector("dialog[open]")) origin.focus();
+        const now = document.activeElement;
+        const free = !now || now === document.body || !now.isConnected;
+        if (free && origin?.isConnected && !document.querySelector("dialog[open]")) origin.focus();
       });
     };
   }, []);

@@ -11,14 +11,26 @@ import type { Bill, DoctypeSlug, Invoice, Item, Payment, PurchaseOrder, Supplier
 
 type Row = DocTypes[DoctypeSlug];
 
-function Title({ main, sub, mono }: { main: ReactNode; sub?: ReactNode; mono?: boolean }) {
+function Title({ main, sub, mono }: { main: ReactNode; sub?: string | readonly (string | null | undefined)[] | null; mono?: boolean }) {
+  const parts = (typeof sub === "string" ? [sub] : (sub ?? [])).filter((part): part is string => Boolean(part));
   return (
     <span className="erp-row-title">
       <span className="erp-row-title__main">{main}</span>
-      {sub ? <span className={mono ? "erp-row-title__sub erp-mono" : "erp-row-title__sub"}>{sub}</span> : null}
+      {parts.length ? (
+        <span className={mono ? "erp-row-title__sub erp-mono" : "erp-row-title__sub"}>
+          {parts.map((part, index) => (
+            <span key={part}>
+              {index ? " · " : ""}
+              <span className="erp-nowrap">{part}</span>
+            </span>
+          ))}
+        </span>
+      ) : null}
     </span>
   );
 }
+
+const day = (value: string | null | undefined) => <span className="erp-nowrap">{formatDate(value, locale())}</span>;
 
 function Progress({ value, label }: { value: number; label: string }) {
   const clamped = Math.max(0, Math.min(100, value));
@@ -35,7 +47,12 @@ function Progress({ value, label }: { value: number; label: string }) {
 function Due({ doc }: { doc: Bill | Invoice }) {
   if (!doc.due_date) return null;
   const late = doc.state === "submitted" && compareDecimals(doc.outstanding.amount, "0") > 0 && doc.due_date < todayDate();
-  return <span className={late ? "erp-overdue" : undefined}>{formatDate(doc.due_date, locale())}</span>;
+  if (!late) return <span className="erp-nowrap">{formatDate(doc.due_date, locale())}</span>;
+  return (
+    <span className="erp-overdue erp-nowrap">
+      {formatDate(doc.due_date, locale())} · late
+    </span>
+  );
 }
 
 const money = (value: Parameters<typeof formatMoney>[0]) => <span className="erp-num">{formatMoney(value, locale())}</span>;
@@ -46,14 +63,14 @@ export function columnsFor(doctype: DoctypeSlug): ErpColumn<Row>[] {
     case "purchase_order":
       return [
         { key: "order", header: "Order", render: (row) => <Title main={(row as PurchaseOrder).supplier_name} sub={row.id} mono /> },
-        { key: "required", header: "Required by", render: (row) => formatDate((row as PurchaseOrder).required_by, locale()) },
+        { key: "required", header: "Required by", render: (row) => day((row as PurchaseOrder).required_by) },
         { key: "received", header: "Received", render: (row) => ((row as PurchaseOrder).state === "submitted" ? <Progress value={(row as PurchaseOrder).received_percent} label="Received" /> : <span className="erp-muted">—</span>) },
         { key: "status", header: "Status", render: (row) => <Status doc={row as PurchaseOrder} /> },
         { key: "total", header: "Total", align: "right", render: (row) => money((row as PurchaseOrder).total) },
       ];
     case "bill":
       return [
-        { key: "bill", header: "Bill", render: (row) => <Title main={(row as Bill).supplier_name} sub={[row.id, (row as Bill).bill_no].filter(Boolean).join(" · ")} mono /> },
+        { key: "bill", header: "Bill", render: (row) => <Title main={(row as Bill).supplier_name} sub={[row.id, (row as Bill).bill_no]} mono /> },
         { key: "due", header: "Due", render: (row) => <Due doc={row as Bill} /> },
         { key: "status", header: "Status", render: (row) => <Status doc={row as Bill} /> },
         { key: "outstanding", header: "Outstanding", align: "right", phoneHidden: true, render: (row) => money((row as Bill).outstanding) },
@@ -70,7 +87,7 @@ export function columnsFor(doctype: DoctypeSlug): ErpColumn<Row>[] {
     case "payment":
       return [
         { key: "payment", header: "Payment", render: (row) => <Title main={(row as Payment).party_name} sub={row.id} mono /> },
-        { key: "date", header: "Date", render: (row) => formatDate((row as Payment).date, locale()) },
+        { key: "date", header: "Date", render: (row) => day((row as Payment).date) },
         { key: "type", header: "Direction", render: (row) => ((row as Payment).type === "pay" ? "Paid out" : "Received") },
         { key: "mode", header: "Mode", render: (row) => (row as Payment).mode ?? "" },
         { key: "amount", header: "Amount", align: "right", render: (row) => money((row as Payment).amount) },

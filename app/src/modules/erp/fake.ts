@@ -178,8 +178,9 @@ export function createFakeErp(options: { today?: string; info?: Partial<ErpInfo>
     ["ACC-PINV-2026-00002", "PUR-ORD-2026-00002", "Paid", "DSF-2026-118"],
     ["ACC-PINV-2026-00003", "PUR-ORD-2026-00003", "Unpaid", "MEDIA-1T-INV"],
     ["ACC-PINV-2026-00004", "PUR-ORD-2026-00005", "Unpaid", "ML-77801"],
-  ].map(([id, poId, status, billNo]) => {
+  ].map(([id, poId, status, billNo], index) => {
     const po = pos.find((row) => row.id === poId);
+    const billDate = addDays(today, -36 + index * 11);
     const lines = po?.lines ?? [];
     const paid = status === "Paid";
     return {
@@ -187,9 +188,9 @@ export function createFakeErp(options: { today?: string; info?: Partial<ErpInfo>
       supplier: po?.supplier ?? "",
       supplier_name: po?.supplier_name ?? "",
       bill_no: billNo as string,
-      bill_date: today,
-      posting_date: today,
-      due_date: addDays(today, 30),
+      bill_date: billDate,
+      posting_date: billDate,
+      due_date: addDays(billDate, 30),
       purchase_order: poId as string,
       receipts: [`MAT-PRE-2026-0000${(id as string).slice(-1)}`],
       total: total(lines),

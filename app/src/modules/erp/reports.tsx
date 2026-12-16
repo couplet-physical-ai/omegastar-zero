@@ -39,11 +39,16 @@ function ResultTable({ report, result }: { report: Report; result: ReportResult 
   const totals = result.totals;
   const foot = totals ? (
     <tr>
-      {result.columns.map((column, index) => (
-        <td key={column.key} className={column.type === "money" || column.type === "number" ? "erp-right" : undefined} data-label={index === 0 ? undefined : column.label}>
-          {index === 0 ? "Total" : <span className="erp-num">{formatCell(column, totals[column.key], result.currency)}</span>}
-        </td>
-      ))}
+      {result.columns.map((column, index) => {
+        const text = index === 0 ? "Total" : formatCell(column, totals[column.key], result.currency);
+        const numeric = column.type === "money" || column.type === "number";
+        const className = [numeric ? "erp-right" : "", text ? "" : "erp-cell-empty"].filter(Boolean).join(" ") || undefined;
+        return (
+          <td key={column.key} className={className} data-label={index === 0 ? undefined : column.label}>
+            {index === 0 ? text : <span className="erp-num">{text}</span>}
+          </td>
+        );
+      })}
     </tr>
   ) : undefined;
   return <ErpTable columns={columns} rows={rows} rowKey={(row) => row.key} label={report.name} foot={foot} />;

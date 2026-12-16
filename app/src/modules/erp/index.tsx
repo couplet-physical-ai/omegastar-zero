@@ -4,7 +4,7 @@ import { isEnabled } from "../../shell/nav";
 import { useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, PageHeader, Skeleton, Tabs, useToast } from "../../ui";
+import { Button, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast } from "../../ui";
 import { erpApi } from "./api";
 import { ApprovalsView } from "./approvals";
 import { DetailPanel, deskLink } from "./detail";
@@ -21,12 +21,17 @@ import "./erp.css";
 /** The id of the server module that serves ERP. */
 export const ERP_MODULE = "erp";
 
-function TabText({ tab, info }: { tab: TabId; info: ErpInfo }) {
+function tabCount(tab: TabId, info: ErpInfo): number | undefined {
   const count = tab === "approvals" ? info.counts?.approvals : tab === "reports" ? undefined : info.counts?.[LIST_KINDS[tab].count];
+  return tab === "approvals" && !count ? undefined : count;
+}
+
+function TabText({ tab, info }: { tab: TabId; info: ErpInfo }) {
+  const count = tabCount(tab, info);
   return (
     <>
       {tabLabel(tab)}
-      {count !== undefined && (tab !== "approvals" || count > 0) ? (
+      {count !== undefined ? (
         <span className={tab === "approvals" ? "erp-tab-count erp-tab-count--due" : "erp-tab-count"}>
           <span className="erp-sr"> (</span>
           {count}
@@ -79,17 +84,20 @@ function Workspace({ info, onChanged }: { info: ErpInfo; onChanged: () => void }
     open(doctype, id);
   };
 
+  const facts = [info.company, info.currency].filter((fact): fact is string => Boolean(fact));
+  if (info.user) facts.push(`Signed in to the books as ${info.user.name}`);
   const description = (
     <span className="erp-sub">
-      {info.company ? <span>{info.company}</span> : null}
-      {info.company && info.currency ? <span className="erp-sub__sep" aria-hidden="true">·</span> : null}
-      {info.currency ? <span>{info.currency}</span> : null}
-      {info.user ? (
-        <>
-          <span className="erp-sub__sep" aria-hidden="true">·</span>
-          <span>Signed in to the books as {info.user.name}</span>
-        </>
-      ) : null}
+      {facts.map((fact, index) => (
+        <span key={fact} className={info.user && index === facts.length - 1 ? "erp-sub__user" : undefined}>
+          {index ? (
+            <span className="erp-sub__sep" aria-hidden="true">
+              ·{" "}
+            </span>
+          ) : null}
+          {fact}
+        </span>
+      ))}
     </span>
   );
 
@@ -115,6 +123,17 @@ function Workspace({ info, onChanged }: { info: ErpInfo; onChanged: () => void }
         onChange={(next) => navigate(routePath(next as TabId))}
         tabs={tabs.map((id) => ({ id, label: <TabText tab={id} info={info} /> }))}
       />
+      <label className="erp-section-pick">
+        <span className="erp-sr">ERP section</span>
+        <Select
+          value={tab}
+          onChange={(next) => navigate(routePath(next as TabId))}
+          options={tabs.map((id) => {
+            const count = tabCount(id, info);
+            return { value: id, label: count === undefined ? tabLabel(id) : `${tabLabel(id)} (${count})` };
+          })}
+        />
+      </label>
       <div className={detailId ? "erp-body erp-body--detail" : "erp-body"} role="tabpanel" aria-label={tabLabel(tab)}>
         {tab === "approvals" ? (
           <ApprovalsView version={version} onOpen={open} onChanged={changed} />
