@@ -79,8 +79,8 @@ const columnWidth = (column: { width?: number | string }, total: number): number
   typeof column.width === "number" ? column.width : typeof column.width === "string" && column.width.endsWith("%") ? (parseFloat(column.width) / 100) * total : 0;
 
 /**
- * The columns that fit `width`: every priority-0 column, then priority 1, 2 and 3 in turn while the
- * columns without a width keep at least 240px. A phone card shows priority 0 only.
+ * The columns that fit `width`: every priority-0 column, then priority 1, 2 and 3 in turn
+ * while the columns without a width keep at least 240px. A phone card shows priority 0 only.
  */
 export function fitColumns<C extends { pri?: number; width?: number | string }>(columns: readonly C[], width: number): C[] {
   if (width <= PHONE) return columns.filter((column) => (column.pri ?? 0) === 0);
