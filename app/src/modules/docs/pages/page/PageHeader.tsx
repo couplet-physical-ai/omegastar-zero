@@ -2,7 +2,7 @@
 // one quiet meta line: owner, last update, verified, who else is here, and the room's state when it isn't live.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { formKey, useForm } from "../../../../ui";
+import { type FieldBinding, FieldError, formKey, useForm } from "../../../../ui";
 import { pageTitle } from "../../rules";
 import { withWords } from "../../host/connect";
 import { sayError } from "../../data/codeWords";
@@ -241,12 +241,12 @@ function TitleField({ page }: { page: Page }) {
 /** The title, edited in place: saved on Enter or leaving it. A refused rename keeps what was typed, with why under it. */
 function EditTitle({ page }: { page: Page }) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
-  const focused = useRef(false);
   const form = useForm({
     formKey: formKey("docs", "title", page.id),
     initial: { title: page.title },
     rules: { title: pageTitle },
-    serverCodes: { docs_text_too_long: "title" },
+    // PATCH /pages/{id} names title in error.fields. A rename from elsewhere shows until this one is typed.
+    followInitial: true,
     onSubmit: async ({ title }: { title: string }) => {
       try {
         return await renamePage(page.space_key, page.id, title.trim());
@@ -258,13 +258,6 @@ function EditTitle({ page }: { page: Page }) {
   });
   const title = form.field("title");
   const draft = title.value;
-  // A rename from elsewhere shows, unless this one is being typed or sent.
-  const seen = useRef(page.title);
-  useEffect(() => {
-    if (seen.current === page.title) return;
-    seen.current = page.title;
-    if (!focused.current && !form.submitting && !form.errors.title && !form.message) form.reset({ title: page.title });
-  });
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useEffect(() => fit(ref.current), [draft]);
   useRefit(ref, true);
@@ -298,20 +291,21 @@ function EditTitle({ page }: { page: Page }) {
         aria-label="Page title"
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${title.id}-error` : undefined}
+        aria-required={title.required || undefined}
         spellCheck
-        onFocus={() => (focused.current = true)}
-        onBlur={() => {
-          focused.current = false;
-          save();
-        }}
+        onBlur={save}
         onChange={(e) => title.onChange(e.target.value.replace(/\n/g, " "))}
         onKeyDown={key}
       />
-      {error && (
-        <p className="dx-title-error ui-field__error" id={`${title.id}-error`} role="alert">
-          {error}
+      {title.error ? (
+        <div className="dx-title-error" role="alert">
+          <FieldError field={title as FieldBinding} />
+        </div>
+      ) : form.message ? (
+        <p className="dx-title-error" id={`${title.id}-error`} role="alert">
+          {form.message}
         </p>
-      )}
+      ) : null}
     </>
   );
 }

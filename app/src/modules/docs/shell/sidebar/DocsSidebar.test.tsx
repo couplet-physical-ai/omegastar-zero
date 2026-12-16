@@ -8,7 +8,6 @@ import { ConnectError } from "../../host/connect";
 import { setDocsTransport } from "../../data/store";
 import type { DocSpace, ListOut, Me } from "../../data/types";
 import { docsHref, docsRef, lastDocsSpace } from "../nav";
-import { TAKEN_HINT } from "./fakeSpaces";
 import { KEY_RULE, suggestKey } from "./spaceKey";
 import { docsServer, docsSession, mountColumn, opened } from "./testing";
 import { setDocsOwner } from "../../host/docsHost";
@@ -163,7 +162,7 @@ describe("Create a space", () => {
     s.addSpace("LAB", "Old lab");
     fireEvent.change(key, { target: { value: "LAB" } });
     await act(async () => fireEvent.click(create));
-    expect(await within(dlg).findByText(`Another space already uses LAB. Pick a different key. ${TAKEN_HINT}`)).toBeTruthy();
+    expect(await within(dlg).findByText("Another space already uses LAB. Pick a different key.")).toBeTruthy();
 
     fireEvent.change(key, { target: { value: "PTL" } });
     fireEvent.change(within(dlg).getByLabelText(/^What it's for/), { target: { value: "Bench tests for the pump line" } });

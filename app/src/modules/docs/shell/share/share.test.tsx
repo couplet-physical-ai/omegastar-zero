@@ -14,6 +14,10 @@ import { grantOf, PERSONAL_ONLY, refusal, setPageAccess, setSpaceAccess } from "
 import { ConnectError } from "../../host/connect";
 import { ShareDialog } from "./ShareDialog";
 import { RequestAccess } from "./RequestAccess";
+import { PermissionsProvider } from "../../../../ui";
+import { fakeApi, unmarkedFields } from "../../../../ui/form/testing";
+import { useTransport } from "../../../../api/client";
+import { webTransport } from "../../../../api/transport";
 
 const clip = vi.hoisted(() => ({ write: vi.fn(async (_text: string) => true) }));
 vi.mock("../../host/shell", async (orig) => ({ ...(await orig<typeof import("../../host/shell")>()), writeClipboard: clip.write }));
@@ -381,16 +385,86 @@ describe("ShareDialog: the shared principal picker", () => {
   });
 });
 
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+const options = () => screen.queryAllByRole("option").map((o) => o.textContent);
+
+describe("ShareDialog: Add new from the picker", () => {
+  it("ends with Add new for each kind the person may create; a team made there by keyboard is picked and added as team:<id>", async () => {
+    // The shared create dialog is a native <dialog>, which jsdom opens only by attribute.
+    HTMLDialogElement.prototype.showModal ??= showModal;
+    HTMLDialogElement.prototype.close ??= closeDialog;
+    const made = fakeApi((c) => (c.method === "POST" && c.path.endsWith("/teams") ? { status: 201, body: { id: "0190a1b2-0000-7000-8000-00000000000a", name: (c.body as { name: string }).name, description: "" } } : undefined));
+    try {
+      s.addSpace("ENG", "Engineering", "admin");
+      const p = s.addPage("ENG", "Roadmap");
+      render(
+        <PermissionsProvider can={(permission) => permission === "people:write"}>
+          <ShareDialog target={{ kind: "page", page: s.page(p.id) }} onClose={onClose} />
+        </PermissionsProvider>,
+      );
+      const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+      expect(box.getAttribute("aria-required")).toBe("true");
+      fireEvent.change(box, { target: { value: "Ops crew" } });
+      await waitFor(() => expect(options()).toContain("Add new team…"));
+      const adds = options().filter((o) => o?.startsWith("Add new"));
+      expect(adds).toEqual(["Add new person…", "Add new department…", "Add new team…"]);
+      const team = screen.getAllByRole("option").find((o) => o.textContent === "Add new team…")!;
+      for (let i = 0; i < 10 && box.getAttribute("aria-activedescendant") !== team.id; i++) fireEvent.keyDown(box, { key: "ArrowDown" });
+      expect(box.getAttribute("aria-activedescendant")).toBe(team.id);
+      fireEvent.keyDown(box, { key: "Enter" });
+      const dialog = await screen.findByRole("dialog", { name: "New team" });
+      expect(unmarkedFields(dialog)).toEqual([]);
+      expect((within(dialog).getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Ops crew");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create team" }));
+      await waitFor(() => expect(made.some((c) => c.method === "POST" && c.path.endsWith("/teams"))).toBe(true));
+      await waitFor(() => expect(document.querySelector(".ui-person-chip")?.textContent).toContain("Ops crew"));
+      const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
+      expect(add.disabled).toBe(false);
+      fireEvent.click(add);
+      await waitFor(() => expect(share.writes.at(-1)?.body.grants).toContainEqual({ principal: "team:0190a1b2-0000-7000-8000-00000000000a", level: "view" }));
+    } finally {
+      useTransport(webTransport);
+    }
+  });
+
+  it("offers no Add new to someone who may create nothing, and group and role only to Access admins", async () => {
+    s.addSpace("ENG", "Engineering", "admin");
+    const p = s.addPage("ENG", "Roadmap");
+    const view = openPage(p.id);
+    const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(box, { target: { value: "o" } });
+    await screen.findByRole("listbox", { name: "Matches" });
+    expect(options().filter((o) => o?.startsWith("Add new"))).toEqual([]);
+    view.unmount();
+    render(
+      <PermissionsProvider can={(permission) => permission === "access:admin"}>
+        <ShareDialog target={{ kind: "page", page: s.page(p.id) }} onClose={onClose} />
+      </PermissionsProvider>,
+    );
+    const again = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(again, { target: { value: "o" } });
+    await waitFor(() => expect(options().filter((o) => o?.startsWith("Add new"))).toEqual(["Add new group…", "Add new role…"]));
+  });
+});
+
 describe("RequestAccess", () => {
   it("posts the level and the note, then says who will see it", async () => {
     s.addSpace("ENG", "Engineering", null);
     const p = s.addPage("ENG", "Secret");
     const done = vi.fn();
-    render(<RequestAccess pageId={p.id} onDone={done} />);
+    const view = render(<RequestAccess pageId={p.id} onDone={done} />);
+    expect(unmarkedFields(view.container)).toEqual([]);
+    expect(screen.getByRole("group", { name: /^Ask for/ }).querySelector("legend")?.textContent).toBe("Ask forRequired");
+    expect(select("Access to ask for").getAttribute("aria-required")).toBe("true");
     const lvl = select("Access to ask for");
     expect(lvl.value).toBe("view");
     fireEvent.change(lvl, { target: { value: "comment" } });
-    fireEvent.change(screen.getByLabelText("Note for the page's owners"), { target: { value: "  For the design review  " } });
+    fireEvent.change(screen.getByLabelText(/^Note for the page's owners/), { target: { value: "  For the design review  " } });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     expect(await screen.findByText("Asked. The page's owners will see your request.")).toBeTruthy();
     expect(share.writes.map(({ call, body }) => ({ call, body }))).toEqual([{ call: `POST /pages/${p.id}/access-requests`, body: { level: "comment", message: "For the design review" } }]);
@@ -405,7 +479,7 @@ describe("RequestAccess: a refusal", () => {
     s.failNext = { match: /^POST \/pages\/.*\/access-requests$/, error: new ConnectError({ status: 400, code: "bad_request", message: "message is at most 1000 characters", hint: "" }) };
     const view = render(<RequestAccess pageId={p.id} />);
     fireEvent.change(select("Access to ask for"), { target: { value: "edit" } });
-    const note = screen.getByLabelText("Note for the page's owners") as HTMLTextAreaElement;
+    const note = screen.getByLabelText(/^Note for the page's owners/) as HTMLTextAreaElement;
     fireEvent.change(note, { target: { value: "For the design review" } });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(note.getAttribute("aria-invalid")).toBe("true"));
@@ -414,7 +488,7 @@ describe("RequestAccess: a refusal", () => {
     expect(select("Access to ask for").value).toBe("edit");
     view.unmount();
     render(<RequestAccess pageId={p.id} />);
-    const again = screen.getByLabelText("Note for the page's owners") as HTMLTextAreaElement;
+    const again = screen.getByLabelText(/^Note for the page's owners/) as HTMLTextAreaElement;
     expect(again.value).toBe("For the design review");
     expect(select("Access to ask for").value).toBe("edit");
     fireEvent.change(again, { target: { value: "x".repeat(1001) } });

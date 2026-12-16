@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../../../../ui/form/testing";
+import { fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../../../ui/form/testing";
 import { setDocsTransport } from "../../data/store";
 import type { DocSpace } from "../../data/types";
 import { KEY_RULE } from "../../rules";
@@ -9,6 +9,7 @@ import { CreateSpaceDialog } from "./CreateSpaceDialog";
 const SPACES = "/api/v1/docs/spaces";
 const TAKEN_HINT = "Pick another key; keys of deleted spaces stay reserved until the space is purged.";
 const field = (name: string) => document.querySelector(`[name="${name}"]`) as HTMLInputElement;
+const mark = (name: string) => field(name).labels?.[0]?.querySelector(".ui-field__mark")?.textContent;
 
 let made: DocSpace[];
 const dialog = () => <CreateSpaceDialog onClose={() => undefined} onCreated={(s) => made.push(s)} />;
@@ -60,9 +61,24 @@ describe("Create a space", () => {
     expect(storedDrafts()).toBe("");
   });
 
+  it("a taken key as the server answers it now (400, error.fields.key) shows on the key in people's words", async () => {
+    fakeApi(({ method, path }) => {
+      if (method === "GET" && path === SPACES) return { status: 200, body: { items: [], next_cursor: null } };
+      if (method === "POST" && path === SPACES) return invalid("docs_space_key_taken", "Another space uses this key", { key: "Another space uses this key" });
+      return undefined;
+    });
+    await render(dialog());
+    await type(field("name"), "Pump test lab");
+    await submit(field("name"));
+    expect(fieldError(field("key"))).toBe("Another space already uses PTL. Pick a different key.");
+    expect(document.querySelector(".ui-form__message")).toBeNull();
+  });
+
   it("checks the name and the key on the page before anything is sent", async () => {
     const calls = fakeApi(({ method, path }) => (method === "GET" && path === SPACES ? { status: 200, body: { items: [{ key: "ENG", name: "Engineering" }], next_cursor: null } } : undefined));
     await render(dialog());
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect([mark("name"), mark("key"), mark("description")]).toEqual(["Required", "Required", "Optional"]);
     await submit(field("name"));
     expect(fieldError(field("name"))).toBe("Name is required.");
     expect(fieldError(field("key"))).toBe("Key is required.");

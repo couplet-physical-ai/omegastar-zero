@@ -5,7 +5,7 @@ import { useState } from "react";
 import { formKey, useForm } from "../../../../ui";
 import { ConfirmDialog, Field, FormDialog } from "../../host/ui";
 import type { DocSpace } from "../../data/types";
-import { spaceServerCodes, spaceSettingsRules, type SpaceSettingsValues } from "../../rules";
+import { spaceSettingsRules, type SpaceSettingsValues } from "../../rules";
 import { deleteSpace, updateSpace } from "./spaceActions";
 
 export function SpaceSettings({ space, onClose, onDeleted }: { space: DocSpace; onClose(): void; onDeleted(): void }) {
@@ -14,7 +14,6 @@ export function SpaceSettings({ space, onClose, onDeleted }: { space: DocSpace; 
     formKey: formKey("docs", "space-settings", space.key),
     initial: { name: space.name, description: space.description, icon: space.icon ?? "" },
     rules: spaceSettingsRules,
-    serverCodes: spaceServerCodes,
     onSubmit: (v: SpaceSettingsValues) => updateSpace(space.key, { name: v.name.trim(), description: v.description.trim(), icon: v.icon.trim() }),
     onSuccess: () => onClose(),
   });

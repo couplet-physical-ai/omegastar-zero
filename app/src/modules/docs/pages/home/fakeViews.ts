@@ -12,7 +12,7 @@ const now = () => new Date().toISOString();
 const KEY = /^[A-Z][A-Z0-9]{1,15}$/;
 const keyRe = "([A-Z][A-Z0-9]{1,15}|~[a-z0-9._-]+)";
 const idRe = "([0-9a-f-]{36})";
-const err = (status: number, code: string, message: string) => new ConnectError({ status, code, message, hint: "" });
+const err = (status: number, code: string, message: string, fields?: Record<string, string>) => new ConnectError({ status, code, message, hint: "", ...(fields ? { fields } : {}) });
 const notFound = () => err(404, "not_found", "Not found");
 
 /** What the view routes keep beside the server (tests reach in to arrange). */
@@ -83,8 +83,8 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
   s.on("POST", /^\/spaces$/, (_m, b) => {
     if (b.kind === "personal") return s.ownSpace();
     const key = String(b.key ?? "");
-    if (!KEY.test(key)) throw err(400, "docs_space_key_invalid", "That key isn't valid");
-    if (s.spaces.has(key)) throw err(409, "docs_space_key_taken", "That key is taken");
+    if (!KEY.test(key)) throw err(400, "docs_space_key_invalid", "Use 2 to 16 characters", { key: "Use 2 to 16 characters" });
+    if (s.spaces.has(key)) throw err(400, "docs_space_key_taken", "Another space uses this key", { key: "Another space uses this key" });
     const sp = s.addSpace(key, String(b.name ?? ""));
     sp.description = String(b.description ?? "");
     sp.icon = typeof b.icon === "string" && b.icon ? b.icon : null;

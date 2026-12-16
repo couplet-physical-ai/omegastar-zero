@@ -7,7 +7,7 @@ import { type CreateFormProps, type Creator, formKey, type SelectOption, useForm
 import { Field, FormDialog } from "../../host/ui";
 import { useSpaces } from "../../data/hooks";
 import type { DocSpace } from "../../data/types";
-import { spaceRules, spaceServerCodes, type SpaceValues } from "../../rules";
+import { spaceRules, type SpaceValues } from "../../rules";
 import { createSpace } from "./spaceActions";
 import { cleanKey, spaceError, suggestKey } from "./spaceKey";
 
@@ -26,7 +26,7 @@ export function CreateSpaceDialog({ initialName = "", onClose, onCreated }: Crea
     formKey: formKey("docs", "space", "new"),
     initial: { name: initialName, key: suggestKey(initialName, taken), keyEdited: false, description: "" },
     rules,
-    serverCodes: spaceServerCodes,
+    // POST /spaces names key, name, description and icon in error.fields; `spaceError` words a taken or malformed key.
     onSubmit: async (v: SpaceValues) => {
       try {
         return await createSpace({ kind: "team", name: v.name.trim(), key: v.key, description: v.description.trim() || undefined });
@@ -37,7 +37,7 @@ export function CreateSpaceDialog({ initialName = "", onClose, onCreated }: Crea
     onSuccess: (space) => onCreated(space),
   });
   const { key } = form.values;
-  const rename = (name: string) => form.patch(form.values.keyEdited ? { name } : { name, key: suggestKey(name, taken) });
+  const rename = (name: string) => form.patch((v) => (v.keyEdited ? { name } : { name, key: suggestKey(name, taken) }));
   return (
     <FormDialog form={form} title="Create a space" submit="Create space" onClose={onClose} className="docs-create-space" formClassName="docs-create-form">
       <Field name="name" label="Name" placeholder="Field operations" onValue={rename} autoFocus />

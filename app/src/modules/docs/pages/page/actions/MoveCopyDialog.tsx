@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AlertCircle, CornerLeftUp, Lock } from "lucide-react";
-import { formKey, useCreateEntry, useForm, useFormContext } from "../../../../../ui";
+import { type FieldBinding, fieldAria, FieldError, FieldGroup, FieldLabel, FieldMark, formKey, useCreateEntry, useForm, useFormContext } from "../../../../../ui";
 import { FormDialog } from "../../../host/ui";
 import type { PageRef } from "../../../host/omega";
 import { asConnectError, withWords } from "../../../host/connect";
@@ -65,8 +65,9 @@ function MoveCopyForm({ page, mode, onClose, onDone }: MoveCopyDialogProps) {
   const form = useForm({
     formKey: formKey("docs", mode, page.id),
     initial: { space: page.space_key, parent: page.parent_id ?? TOP, title: `Copy of ${page.title || "Untitled"}`, children: false, attachments: true, labels: true },
-    rules: { title: { ...pageTitle, label: "Title of the copy", required: mode === "copy" } },
-    serverCodes: mode === "copy" ? { docs_text_too_long: "title" } : {},
+    rules: { space: { label: "Space", required: true }, title: { ...pageTitle, label: "Title of the copy", required: mode === "copy" } },
+    // `POST /pages/{id}/move` names parent_id, `POST /pages/{id}/copy` names title.
+    serverFields: { parent_id: "parent", space_key: "space" },
     onSubmit: async (v: MoveCopyValues): Promise<PageRef | null> => {
       const parent = v.parent || null;
       try {
@@ -230,24 +231,28 @@ function SpacePicker({ spaces, current, value, onChange }: { spaces: DocSpace[] 
     return (spaces ?? []).filter((s) => fit(s) && hit(s)).map((s): Row => ({ id: s.key, label: s.name, depth: 0, glyph: spaceGlyph(s), hint: s.kind === "personal" ? "Personal" : undefined }));
   }, [spaces, q, current]);
   return (
-    <div className="dx-mc-block">
-      <label className="dx-mc-label" htmlFor="dx-mc-space-q">Space</label>
-      <input id="dx-mc-space-q" className="field" value={q} placeholder="Find a space" onChange={(e) => setQ(e.target.value)} onKeyDown={keepEnter} />
-      {!spaces ? (
-        <Skeleton rows={3} />
-      ) : (
-        <PickList
-          label="Spaces"
-          rows={rows}
-          value={value}
-          onChange={onChange}
-          empty="No space matches, or you can't add pages there."
-          className="dx-mc-spaces"
-          create={entry.allowed ? { label: entry.label, start: () => entry.start(q.trim()) } : undefined}
-        />
+    <FieldGroup name="space" label="Space" className="dx-mc-block">
+      {(field) => (
+        <>
+          <input id="dx-mc-space-q" className="field" value={q} placeholder="Find a space" aria-label="Find a space" onChange={(e) => setQ(e.target.value)} onKeyDown={keepEnter} />
+          {!spaces ? (
+            <Skeleton rows={3} />
+          ) : (
+            <PickList
+              field={field}
+              label="Spaces"
+              rows={rows}
+              value={value}
+              onChange={onChange}
+              empty="No space matches, or you can't add pages there."
+              className="dx-mc-spaces"
+              create={entry.allowed ? { label: entry.label, start: () => entry.start(q.trim()) } : undefined}
+            />
+          )}
+          {entry.dialog}
+        </>
       )}
-      {entry.dialog}
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -267,16 +272,19 @@ function ParentPicker({ page, mode, tree, spaceName, value, onChange }: ParentPi
   const top: Row = { id: TOP, label: `Top level of ${spaceName}`, depth: 0, glyph: <CornerLeftUp size={14} className="dx-glyph" aria-hidden /> };
   const shown = q.trim() ? rows : [top, ...rows];
   return (
-    <div className="dx-mc-block">
-      <label className="dx-mc-label" htmlFor="dx-mc-page-q">Put it under</label>
-      <input id="dx-mc-page-q" className="field" value={q} placeholder="Filter pages" onChange={(e) => setQ(e.target.value)} onKeyDown={keepEnter} />
-      {!tree.data && !tree.error && <Skeleton rows={5} />}
-      {!tree.data && tree.error && <p className="dx-mc-hint">Couldn't load this space's pages.</p>}
-      {tree.data && (
-        <PickList label="Pages" rows={shown.slice(0, MAX_ROWS)} value={value ?? TOP} onChange={(id) => onChange(id || null)} empty="No page matches." className="dx-mc-pages" />
+    <FieldGroup name="parent" label="Put it under" className="dx-mc-block">
+      {(field) => (
+        <>
+          <input id="dx-mc-page-q" className="field" value={q} placeholder="Filter pages" aria-label="Filter pages" onChange={(e) => setQ(e.target.value)} onKeyDown={keepEnter} />
+          {!tree.data && !tree.error && <Skeleton rows={5} />}
+          {!tree.data && tree.error && <p className="dx-mc-hint">Couldn't load this space's pages.</p>}
+          {tree.data && (
+            <PickList field={field} label="Pages" rows={shown.slice(0, MAX_ROWS)} value={value ?? TOP} onChange={(id) => onChange(id || null)} empty="No page matches." className="dx-mc-pages" />
+          )}
+          {shown.length > MAX_ROWS && <p className="dx-mc-hint">Showing {MAX_ROWS} of {shown.length.toLocaleString("en-US")} pages. Type to find the one you want.</p>}
+        </>
       )}
-      {shown.length > MAX_ROWS && <p className="dx-mc-hint">Showing {MAX_ROWS} of {shown.length.toLocaleString("en-US")} pages. Type to find the one you want.</p>}
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -307,18 +315,19 @@ function CopyOptions({ page }: { page: MoveCopyDialogProps["page"] }) {
   const box = (key: "children" | "attachments" | "labels", label: ReactNode, disabled = false) => {
     const f = form.field(key);
     return (
-      <label className="dx-mc-check">
-        <input type="checkbox" name={f.name} checked={f.value === true && !disabled} disabled={disabled} onChange={(e) => f.onChange(e.target.checked)} />
+      <label className="dx-mc-check" htmlFor={f.id}>
+        <input type="checkbox" id={f.id} name={f.name} checked={f.value === true && !disabled} disabled={disabled} onChange={(e) => f.onChange(e.target.checked)} {...fieldAria(f)} />
         {label}
+        <FieldMark required={f.required} />
       </label>
     );
   };
   const title = form.input("title");
   return (
     <div className="dx-mc-block">
-      <label className="dx-mc-label" htmlFor={title.id}>Title of the copy</label>
+      <FieldLabel field={form.field("title")}>Title of the copy</FieldLabel>
       <input className="field" {...title} />
-      {form.errors.title && <p className="dx-mc-error ui-field__error" id={`${title.id}-error`}>{form.errors.title}</p>}
+      <FieldError field={form.field("title")} />
       <div className="dx-mc-checks" role="group" aria-label="Copy along">
         {box("children", page.child_count ? `Pages under it (${page.child_count})` : "Pages under it (none)", !page.child_count)}
         {box("attachments", "Attachments")}
@@ -330,6 +339,8 @@ function CopyOptions({ page }: { page: MoveCopyDialogProps["page"] }) {
 
 /** A single-choice list (listbox): ↑ ↓ Home End move the choice; the list is one Tab stop. */
 interface PickListProps {
+  /** The form field the list chooses: its id (where an error moves the focus) and its required and error state. */
+  field?: FieldBinding;
   label: string;
   rows: Row[];
   value: string;
@@ -340,7 +351,7 @@ interface PickListProps {
   create?: { label: string; start(): void };
 }
 
-function PickList({ label, rows, value, onChange, empty, className, create }: PickListProps) {
+function PickList({ field, label, rows, value, onChange, empty, className, create }: PickListProps) {
   const id = useId();
   const box = useRef<HTMLUListElement | null>(null);
   const [onCreate, setOnCreate] = useState(false);
@@ -376,7 +387,15 @@ function PickList({ label, rows, value, onChange, empty, className, create }: Pi
   return (
     <>
       {!rows.length && <p className="dx-mc-hint">{empty}</p>}
-      <ul ref={box} className={`dx-pick ${className ?? ""}`} role="listbox" aria-label={label} tabIndex={0} aria-activedescendant={onCreate || !rows.length ? `${id}-new` : at >= 0 ? `${id}-${at}` : undefined} onKeyDown={key}>
+      <ul
+        ref={box}
+        id={field?.id}
+        aria-required={field?.required || undefined}
+        aria-invalid={field?.error ? true : undefined}
+        aria-describedby={field?.describedBy}
+        className={`dx-pick ${className ?? ""}`}
+        role="listbox"
+        aria-label={label} tabIndex={0} aria-activedescendant={onCreate || !rows.length ? `${id}-new` : at >= 0 ? `${id}-${at}` : undefined} onKeyDown={key}>
         {rows.map((r, i) => (
           <li key={r.id || "top"} id={`${id}-${i}`} data-row={CSS_ID(r.id)} role="option" aria-selected={r.id === value} className="dx-pick-row" style={{ paddingLeft: 8 + r.depth * 16 }} onClick={() => onChange(r.id)}>
             {r.glyph}

@@ -102,7 +102,7 @@ const CREATE_VALUE = "\u0000create";
  * the list ends with "Add new space…" for people who may create one, and the new space is picked. */
 export function SpaceSelect({ value, onChange, spaces, any, label = "Space", id, className, required, create, name, onBlur, ...aria }: {
   value: string; onChange(v: string): void; spaces: DocSpace[]; any?: string; label?: string; id?: string; className?: string; required?: boolean;
-  create?: Creator<SelectOption>; name?: string; onBlur?(): void; "aria-invalid"?: true; "aria-describedby"?: string;
+  create?: Creator<SelectOption>; name?: string; onBlur?(): void; "aria-invalid"?: true; "aria-describedby"?: string; "aria-required"?: true;
 }) {
   const entry = useCreateEntry(create, (made: SelectOption) => onChange(made.value));
   const yours = spaces.find((s) => isYours(s, undefined));
@@ -156,8 +156,10 @@ function more(hits: Choice[], row: Choice, next: Choice[]): Choice[] {
  * A text field that suggests as you type (person, page): ↓ ↑ move, Enter picks, Escape closes the list (not the
  * dialog around it). `value` shows as the field's text; × clears it.
  */
-export function Typeahead({ label, placeholder, search, value, onPick, id, className }: {
+export function Typeahead({ label, placeholder, search, value, onPick, id, className, ...aria }: {
   label: string; placeholder?: string; search(q: string): Promise<Choice[]>; value: Choice | null; onPick(c: Choice | null): void; id?: string; className?: string;
+  /** A form field's state, from `fieldAria`. */
+  required?: boolean; "aria-required"?: true; "aria-invalid"?: true; "aria-describedby"?: string;
 }) {
   const auto = useId();
   const fieldId = id ?? `ta${auto}`;
@@ -220,6 +222,7 @@ export function Typeahead({ label, placeholder, search, value, onPick, id, class
         onFocus={() => text === null && !value && setText("")}
         onBlur={() => setTimeout(() => setText(null), 120)}
         onKeyDown={key}
+        {...aria}
       />
       {value && text === null && (
         <button type="button" className="dv-ta-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => pick(null)}>

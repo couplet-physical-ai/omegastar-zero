@@ -140,6 +140,8 @@ describe("CommentsPanel", () => {
     await screen.findByText("No comments yet");
     s.latency = 40;
     const el = box("Comment on this page");
+    // A box with no visible label: required is told by the attribute alone.
+    expect(el.getAttribute("aria-required")).toBe("true");
     type(el, "Ship it on Friday");
     send(el);
     expect(screen.getByText("Ship it on Friday")).toBeTruthy();
@@ -279,6 +281,7 @@ describe("CommentsPanel", () => {
     render(<Harness />);
     await screen.findByText("Who owns the valve?");
     const reply = box("Reply to Grace Hopper");
+    expect(reply.getAttribute("aria-required")).toBe("true");
     fireEvent.focus(reply);
     type(reply, "Ops does");
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
@@ -493,6 +496,7 @@ describe("CommentsPanel", () => {
     fireEvent.click(within(thread(t.id)!).getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const el = box("Edit comment");
+    expect(el.getAttribute("aria-required")).toBe("true");
     expect(el.value).toBe("Valve is 3/4 inch");
     type(el, "Valve is 1 inch");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

@@ -10,6 +10,7 @@ import type * as T from "../../data/types";
 import { installViewRoutes } from "../home/fakeViews";
 import { viewProps } from "../home/viewTesting";
 import DocsSpacePage from "./DocsSpacePage";
+import { unmarkedFields } from "../../../../ui/form/testing";
 
 let s: FakeDocsServer;
 let eng: T.DocSpace;
@@ -104,6 +105,7 @@ describe("Doc space", () => {
     render(<DocsSpacePage {...props} />);
     fireEvent.click(await screen.findByRole("button", { name: /Space settings/ }));
     let dialog = screen.getByRole("dialog", { name: "Space settings" });
+    expect(unmarkedFields(dialog)).toEqual([]);
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Engineering & Test" } });
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
     expect(await screen.findByRole("heading", { level: 1, name: "Engineering & Test" })).toBeTruthy();
@@ -119,6 +121,7 @@ describe("Doc space", () => {
     fireEvent.click(screen.getByRole("button", { name: /Space settings/ }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Space settings" })).getByRole("button", { name: "Delete space" }));
     dialog = screen.getByRole("alertdialog", { name: /Delete Engineering & Test/ });
+    expect(unmarkedFields(dialog)).toEqual([]);
     const del = within(dialog).getByRole("button", { name: "Delete space" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText(/^Type ENG to confirm/), { target: { value: "ENG" } });

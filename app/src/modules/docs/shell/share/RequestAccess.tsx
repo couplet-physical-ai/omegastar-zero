@@ -2,7 +2,7 @@
 // "requested" (no existence leak), so the confirmation is the same for every page id.
 
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { formKey, useForm } from "../../../../ui";
+import { type FieldBinding, fieldAria, FieldError, FieldGroup, FieldLabel, formKey, useForm } from "../../../../ui";
 import { Check } from "lucide-react";
 import { docs } from "../../data/store";
 import { asConnectError, withWords } from "../../host/connect";
@@ -39,7 +39,7 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
   const form = useForm({
     formKey: formKey("docs", "access-request", pageId),
     initial: { level: current ? (options.at(-1) ?? "edit") : "view", message: "" } as AskValues,
-    rules: { message: requestNote },
+    rules: { level: { label: "Access to ask for", required: true }, message: { ...requestNote, label: "Note for the page's owners" } },
     serverCodes: { bad_request: "message" },
     onSubmit: async ({ level, message }: AskValues) => {
       const note = message.trim();
@@ -56,11 +56,12 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
     },
     onSuccess: () => (setSent(true), onDone?.()),
   });
-  const level = form.field("level");
+  const levelId = form.field("level").id;
   const note = form.input("message");
+  const noteField = form.field("message") as FieldBinding;
   useEffect(() => {
-    if (autoFocus) document.getElementById(level.id)?.focus();
-  }, [autoFocus, level.id]);
+    if (autoFocus) document.getElementById(levelId)?.focus();
+  }, [autoFocus, levelId]);
   if (sent) {
     return (
       <p className={`dx-ask-done ${className ?? ""}`} role="status">
@@ -77,25 +78,14 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
   const problem = form.message ? (said ?? { title: form.message, hint: "" }) : null;
   return (
     <form {...form.formProps} className={`dx-ask ${className ?? ""}`} aria-label="Ask for access">
-      <div className="dx-ask-row">
-        <span className="dx-ask-label" aria-hidden>
-          Ask for
-        </span>
-        <LevelSelect id={level.id} value={level.value} levels={options} label="Access to ask for" onChange={(l) => level.onChange(l as Askable)} />
+      <FieldGroup form={form} name="level" label="Ask for" className="dx-ask-row">
+        {(level) => <LevelSelect id={level.id} value={level.value as Askable} levels={options} label="Access to ask for" onChange={(l) => level.onChange(l as Askable)} {...fieldAria(level)} />}
+      </FieldGroup>
+      <div className="dx-ask-field">
+        <FieldLabel field={noteField}>Note for the page's owners</FieldLabel>
+        <textarea className="field dx-ask-note" rows={2} placeholder="Add a note for the owners" {...note} onKeyDown={submitKey} />
+        <FieldError field={noteField} />
       </div>
-      <textarea
-        className="field dx-ask-note"
-        rows={2}
-        aria-label="Note for the page's owners"
-        placeholder="Add a note for the owners (optional)"
-        {...note}
-        onKeyDown={submitKey}
-      />
-      {form.errors.message && (
-        <p className="dx-share-problem ui-field__error" id={`${note.id}-error`}>
-          {form.errors.message}
-        </p>
-      )}
       <RefusalLine refusal={problem} />
       <div className="dx-ask-actions">
         <button type="submit" className="btn primary" disabled={form.submitting}>

@@ -1,7 +1,7 @@
 // The link form (Mod-K, toolbar, bubble, card Edit): Link first, then optional Text. A URL typed into Text is the
 // link; empty Text makes a smart link (page title). Words in the Link field search pages (a page link chip).
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { type InputProps, useForm } from "../../../../../../../ui";
+import { FieldMark, type InputProps, useForm } from "../../../../../../../ui";
 import { LoaderCircle, Unlink } from "lucide-react";
 import { MenuList, step, type MenuEntry } from "../../../../ui/MenuList";
 import type { DocServices, PageHit } from "../../../../types";
@@ -87,7 +87,10 @@ function UrlField({ inputRef, input, hits, active, setActive, error, onPick }: U
   const open = hits.length > 0;
   return (
     <>
-      <label className="os-fmt-field" htmlFor={input.id}>Link</label>
+      <label className="os-fmt-field" htmlFor={input.id}>
+        Link
+        <FieldMark required={input.required} />
+      </label>
       <input
         ref={inputRef}
         className="os-field"
@@ -167,6 +170,9 @@ export function LinkForm(p: LinkFormProps) {
     rules: {
       href: {
         label: "Link",
+        // Needed unless the URL went into Text, which then is the link.
+        required: (v) => splitTyped(v.text, v.href).raw === v.href,
+        requiredMessage: urlError(""),
         check: (_, v) => {
           const { raw } = splitTyped(v.text, v.href);
           return normalizeHref(raw) ? null : urlError(raw);
@@ -217,7 +223,10 @@ export function LinkForm(p: LinkFormProps) {
     <form {...form.formProps} className="os-fmt-form" role="group" aria-label={p.value.existing ? "Edit link" : "Add link"} onKeyDown={onKey}>
       <UrlField inputRef={urlRef} input={form.input("href")} hits={hits} active={active} setActive={setActive} error={form.errors.href} onPick={pick} />
       <div className="os-fmt-labelrow">
-        <label className="os-fmt-field" htmlFor={text.id}>Text</label>
+        <label className="os-fmt-field" htmlFor={text.id}>
+          Text
+          <FieldMark required={text.required} />
+        </label>
         <TitleButton fetching={title.fetching} onClick={title.fill} />
       </div>
       <input ref={textRef} className="os-field" type="text" placeholder="Page title (automatic)" autoComplete="off" {...text} />

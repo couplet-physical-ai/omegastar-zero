@@ -5,7 +5,7 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { Form, FormField, type FormApi, type FormValues, SubmitButton } from "../../../ui";
+import { fieldAria, Form, FormField, type FormApi, type FormValues, SubmitButton } from "../../../ui";
 
 const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(" ");
 
@@ -241,7 +241,10 @@ export interface FieldProps {
 
 const textOf = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
-/** A labelled field of a shared form, drawn the Docs way; its value, rule, hint and error come from the form. */
+/**
+ * A labelled field of a shared form, drawn the Docs way; its value, rule, hint and error come from the form, and its
+ * label says Required or Optional from the same rule (`FormField`).
+ */
 export function Field({ name, label, hint, placeholder, type = "text", options = [], rows, className, autoFocus, list, clean, onValue, form }: FieldProps) {
   return (
     <FormField name={name} label={label} hint={hint} className={className} form={form}>
@@ -256,9 +259,7 @@ export function Field({ name, label, hint, placeholder, type = "text", options =
           name: f.name,
           value: textOf(f.value),
           onBlur: f.onBlur,
-          "aria-invalid": f.error ? (true as const) : undefined,
-          "aria-describedby": f.describedBy,
-          "aria-required": f.required ? (true as const) : undefined,
+          ...fieldAria(f),
           "data-autofocus": autoFocus ? "" : undefined,
         };
         if (type === "select") {

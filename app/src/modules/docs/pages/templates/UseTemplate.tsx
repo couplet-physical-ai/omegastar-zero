@@ -2,7 +2,7 @@
 // the template's {{date}}, {{me}} and {{space}}; the new page opens as soon as it exists.
 
 import { useMemo, useState } from "react";
-import { FormField, formKey, useForm } from "../../../../ui";
+import { fieldAria, FormField, formKey, useForm } from "../../../../ui";
 import { Button, Dialog, Field, FormDialog } from "../../host/ui";
 import { withWords } from "../../host/connect";
 import { savedAnyway, sayError } from "../../data/codeWords";
@@ -34,7 +34,8 @@ export function UseTemplate({ template, spaces, initialSpace, onClose, onCreated
     formKey: formKey("docs", "use-template", template.id),
     initial: { title: "", space: choices.some((s) => s.key === initialSpace) ? initialSpace : (choices[0]?.key ?? ""), parentId: "", parentLabel: "" },
     rules: { title: pageTitle, space: { label: "Space", required: true } },
-    serverCodes: { docs_text_too_long: "title" },
+    // POST /templates/{id}/use makes the page as POST /pages does: it names title and parent_id in error.fields.
+    serverFields: { parent_id: "parentId", space_key: "space" },
     onSubmit: async (v: UseValues): Promise<Page | null> => {
       try {
         return await createPage({ space: v.space, parent: v.parentId || null, template: template.id, title: v.title.trim() || undefined });
@@ -81,15 +82,13 @@ export function UseTemplate({ template, spaces, initialSpace, onClose, onCreated
             onChange={(v) => form.patch({ space: v, parentId: "", parentLabel: "" })}
             onBlur={f.onBlur}
             spaces={choices}
-            required
             create={spaceCreator}
-            aria-invalid={f.error ? true : undefined}
-            aria-describedby={f.describedBy}
+            {...fieldAria(f)}
           />
         )}
       </FormField>
       <FormField name="parentId" label="Inside" className="osui-field">
-        {(f) => <Typeahead id={f.id} label="Inside" placeholder="Top level of the space" search={search} value={parent} onPick={(c) => form.patch({ parentId: c?.id ?? "", parentLabel: c?.label ?? "" })} />}
+        {(f) => <Typeahead id={f.id} label="Inside" placeholder="Top level of the space" search={search} value={parent} onPick={(c) => form.patch({ parentId: c?.id ?? "", parentLabel: c?.label ?? "" })} {...fieldAria(f)} />}
       </FormField>
     </FormDialog>
   );

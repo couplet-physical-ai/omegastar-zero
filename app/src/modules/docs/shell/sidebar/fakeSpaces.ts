@@ -7,7 +7,8 @@ import type { FakeDocsServer } from "../../data/fake";
 import type * as T from "../../data/types";
 
 const KEY = /^[A-Z][A-Z0-9]{1,15}$/;
-export const TAKEN_HINT = "Keys of deleted spaces stay reserved for 30 days.";
+/** What the server says under every refusal that names its fields: for API callers, never shown to people. */
+export const FIELDS_HINT = "Fix the fields named in error.fields and send the request again.";
 
 function made(s: FakeDocsServer, key: string, name: string, description = ""): T.DocSpace {
   const sp = s.addSpace(key, name);
@@ -23,8 +24,8 @@ const make = (s: FakeDocsServer) => (key: string, name: string) => made(s, key, 
 function createSpace(s: FakeDocsServer, b: Record<string, unknown>): T.DocSpace {
   if (b.kind === "personal") return s.ownSpace(make(s));
   const key = String(b.key ?? "");
-  if (!KEY.test(key)) throw new ConnectError({ status: 400, code: "docs_space_key_invalid", message: "That key isn't valid", hint: "" });
-  if (s.spaces.has(key)) throw new ConnectError({ status: 409, code: "docs_space_key_taken", message: "That key is taken", hint: TAKEN_HINT });
+  if (!KEY.test(key)) throw new ConnectError({ status: 400, code: "docs_space_key_invalid", message: "Use 2 to 16 characters", hint: FIELDS_HINT, fields: { key: "Use 2 to 16 characters" } });
+  if (s.spaces.has(key)) throw new ConnectError({ status: 400, code: "docs_space_key_taken", message: "Another space uses this key", hint: FIELDS_HINT, fields: { key: "Another space uses this key" } });
   return made(s, key, String(b.name ?? key), String(b.description ?? ""));
 }
 
