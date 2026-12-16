@@ -356,6 +356,30 @@ describe("projects", () => {
     expect(mock.log.find((request) => request.method === "POST")?.body).toEqual({ title: "Check the relay settings", status: "in-review" });
   });
 
+  it("keeps the typed title when adding fails and shows why under the field", async () => {
+    const host = await mount("/tasks/projects/pr-ops");
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    const field = host.querySelector<HTMLInputElement>("[data-tasks-quick-add]") as HTMLInputElement;
+    await act(async () => field.form?.requestSubmit());
+    await wait(30);
+    expect(fieldError(field)).toBe("Title is required.");
+    expect(posts()).toHaveLength(0);
+    const real = mock.handle;
+    mock.handle = (method, url, body) =>
+      method === "POST" ? { status: 400, body: { error: { code: "invalid_title", message: "title is required", hint: "", fields: { title: "title cannot be only a mention" } } } } : real(method, url, body);
+    await type(field, "Check the relay settings");
+    await act(async () => field.form?.requestSubmit());
+    await until(() => fieldError(field), "the title error");
+    expect(fieldError(field)).toBe("Title cannot be only a mention.");
+    expect(field.value).toBe("Check the relay settings");
+    expect(storedDrafts()).toContain("Check the relay settings");
+    mock.handle = real;
+    await act(async () => field.form?.requestSubmit());
+    await until(() => byText("Check the relay settings"), "card");
+    expect(field.value).toBe("");
+    expect(storedDrafts()).toBe("");
+  });
+
   it("filters the board by priority", async () => {
     const host = await mount("/tasks/projects/pr-ops");
     await until(() => host.querySelector(".tasks-card"), "cards");

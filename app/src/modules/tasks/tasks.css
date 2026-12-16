@@ -147,6 +147,12 @@
 
 /* quick add */
 
+.tasks-quick-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .tasks-quick {
   display: flex;
   align-items: center;

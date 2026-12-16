@@ -1,8 +1,19 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
-import { Avatar, cx, type PersonRef } from "../../ui";
+import { Avatar, cx, Icon, type PersonRef } from "../../ui";
 import { dueState, dueText, isoDay, listMove, priorityInfo } from "./state";
 import type { Label, Priority, Status, Task } from "./types";
+
+/** A headless form field's error, red under the control; `id` is the field's id from `form.input` or `form.field`. */
+export function FieldError({ id, error }: { id: string; error: string | undefined }) {
+  if (!error) return null;
+  return (
+    <span className="ui-field__error" id={`${id}-error`}>
+      <Icon name="alert" size={13} />
+      {error}
+    </span>
+  );
+}
 
 /** Today as `YYYY-MM-DD`, fixed for the life of the screen. */
 export function useToday(): string {
