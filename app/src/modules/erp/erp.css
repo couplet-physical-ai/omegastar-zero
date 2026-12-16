@@ -206,6 +206,23 @@
   background: var(--accent-soft);
 }
 
+/* The tinted row costs the status colours some contrast; a little of the text colour wins it back in both themes. */
+.erp-row--selected .ui-status.ui-tone--ok {
+  color: color-mix(in srgb, var(--ok) 80%, var(--text));
+}
+.erp-row--selected .ui-status.ui-tone--warn {
+  color: color-mix(in srgb, var(--warn) 80%, var(--text));
+}
+.erp-row--selected .ui-status.ui-tone--error {
+  color: color-mix(in srgb, var(--error) 80%, var(--text));
+}
+.erp-row--selected .ui-status.ui-tone--info {
+  color: color-mix(in srgb, var(--info) 80%, var(--text));
+}
+.erp-row--selected .ui-status.ui-tone--neutral {
+  color: color-mix(in srgb, var(--muted) 80%, var(--text));
+}
+
 .erp-row-title {
   display: flex;
   flex-direction: column;
