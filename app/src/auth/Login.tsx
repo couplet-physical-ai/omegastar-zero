@@ -131,7 +131,7 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl, native
   const failed = handoff.state.phase === "failed" ? handoff.state.message : returned;
   const quick = methods.passkey || methods.google;
   return (
-    <div className="login moment">
+    <main className="login moment">
       <MarkBackdrop />
       <div className="login__card">
         <div className="login__brand">
@@ -228,6 +228,6 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl, native
           </Button>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }
