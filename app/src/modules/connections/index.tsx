@@ -6,6 +6,8 @@ import {
   Button,
   Dialog,
   EmptyState,
+  fieldAria,
+  FieldGroup,
   FormDialog,
   formKey,
   PageHeader,
@@ -29,10 +31,9 @@ import {
   type ConnectionValues,
   connectionRules,
   connectionServerCodes,
-  missingParameter,
   type RequestValues,
   requestRules,
-  requestServerCodes,
+  usesParameter,
 } from "./rules";
 import type { AccessLevel } from "./state";
 import "./connections.css";
@@ -373,30 +374,34 @@ function RequestDialog({ slug, onClose, onSent }: { slug: string; onClose: () =>
     formKey: formKey("connections", "request", slug),
     initial: { level: "read", reason: "" } as RequestValues,
     rules: requestRules,
-    serverCodes: requestServerCodes,
     onSubmit: (values: RequestValues) => api.post(`${root}/requests`, { connection_slug: slug, level: values.level, reason: values.reason }),
     onSuccess: onSent,
   });
-  const level = form.field("level");
   return (
     <FormDialog form={form} title={`Request access to ${slug}`} submit="Send request" onClose={onClose} className="connections-form">
-      <fieldset className="connections-choice-fieldset">
-        <legend>Access level</legend>
-        <div className="connections-choice-list">
-          {accessLevels.map((item) => (
-            <label className="connections-choice" key={item.id}>
-              <input type="radio" name="request-level" value={item.id} checked={level.value === item.id} onChange={() => level.onChange(item.id)} />
-              <span><strong>{item.label}</strong><small>{item.detail}</small></span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <FieldGroup name="level" label="Access level" className="connections-choice-fieldset">
+        {(level) => (
+          <div className="connections-choice-list">
+            {accessLevels.map((item, index) => (
+              <label className="connections-choice" key={item.id}>
+                <input
+                  type="radio"
+                  name="request-level"
+                  value={item.id}
+                  checked={level.value === item.id}
+                  onChange={() => level.onChange(item.id)}
+                  {...(index === 0 ? { id: level.id, ...fieldAria(level) } : {})}
+                />
+                <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+              </label>
+            ))}
+          </div>
+        )}
+      </FieldGroup>
       <TextAreaField name="reason" label="Reason for access" rows={4} />
     </FormDialog>
   );
 }
-
-const usesParameter = (kind: AuthKind): boolean => kind === "header" || kind === "query";
 
 function ConnectionDialog({
   slug,
@@ -419,8 +424,6 @@ function ConnectionDialog({
     rules: connectionRules,
     serverCodes: connectionServerCodes,
     onSubmit: async (values: ConnectionValues) => {
-      const missing = missingParameter(values);
-      if (missing) throw missing;
       const input = {
         name: values.name.trim(),
         slug: values.slug.trim(),
@@ -441,29 +444,30 @@ function ConnectionDialog({
     onSuccess: onSaved,
   });
   const kind = form.values.auth_kind;
-  const chosenGroups = form.field("groups");
   return (
     <FormDialog form={form} wide title={slug ? `Edit ${slug}` : "Add a connection"} submit={slug ? "Save changes" : "Create connection"} onClose={onClose} className="connections-form">
       <TextField name="name" label="Name" />
       <TextField name="slug" label="Slug" hint="Lowercase letters, numbers, and hyphens." />
       <TextField name="base_url" label="Upstream base URL" type="url" placeholder="https://service.example" hint="Use the service root, without a query string or credentials." />
-      <fieldset className="connections-choice-fieldset">
-        <legend>Authentication</legend>
-        <div className="connections-auth-options">
-          {authKinds.map((item) => (
-            <label className="connections-auth-option" key={item.id}>
-              <input
-                type="radio"
-                name="auth-kind"
-                value={item.id}
-                checked={kind === item.id}
-                onChange={() => form.patch({ auth_kind: item.id, auth_parameter: usesParameter(item.id) ? form.values.auth_parameter : "" })}
-              />
-              <span>{item.label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <FieldGroup name="auth_kind" label="Authentication" className="connections-choice-fieldset">
+        {(field) => (
+          <div className="connections-auth-options">
+            {authKinds.map((item, index) => (
+              <label className="connections-auth-option" key={item.id}>
+                <input
+                  type="radio"
+                  name="auth-kind"
+                  value={item.id}
+                  checked={kind === item.id}
+                  onChange={() => form.patch((values) => ({ auth_kind: item.id, auth_parameter: usesParameter(item.id) ? values.auth_parameter : "" }))}
+                  {...(index === 0 ? { id: field.id, ...fieldAria(field) } : {})}
+                />
+                <span>{item.label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </FieldGroup>
       {usesParameter(kind) ? <TextField name="auth_parameter" label={kind === "header" ? "Header name" : "Query parameter"} /> : null}
       <SecretField
         name="secret"
@@ -478,10 +482,9 @@ function ConnectionDialog({
         placeholder="Search people by name or email"
         create={personCreator}
       />
-      <fieldset className="connections-choice-fieldset">
-        <legend>Approver groups</legend>
-        <GroupPicker groups={groups} value={chosenGroups.value} onChange={chosenGroups.onChange} />
-      </fieldset>
+      <FieldGroup name="groups" label="Approver groups" className="connections-choice-fieldset">
+        {(field) => <GroupPicker groups={groups} field={field} />}
+      </FieldGroup>
     </FormDialog>
   );
 }

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import MeetingsPage from "./index";
 
 const ME: Me = { id: "me", email: "me@example.org", name: "Me", roles: ["member"], permissions: ["meet:write"], photo_url: null };
@@ -54,12 +54,15 @@ describe("Start a meeting", () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "POST" && path === "/api/v1/meet/rooms") {
         attempt += 1;
-        if (attempt === 1) return invalid("invalid_title", "the title must be 1 to 200 characters");
+        if (attempt === 1) return invalid("invalid_title", "the title was not accepted", { title: "the title must be 1 to 200 characters" });
         return { status: 201, body: ROOM };
       }
       return lists(path);
     });
     await openStart();
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(title());
+    expect(title().getAttribute("aria-required")).toBe("true");
     await type(title(), "Weekly review");
     await click(document.querySelector('dialog [role="switch"]'));
     await submit(title());
@@ -89,5 +92,17 @@ describe("Start a meeting", () => {
     await click(document.querySelector('dialog [aria-label="Close"]'));
     await click(button(host, "Start meeting"));
     expect(title().value).toBe("Planning");
+  });
+
+  it("shows a schedule the server turns down on Starts", async () => {
+    fakeApi(({ method, path }) => {
+      if (method === "POST" && path === "/api/v1/meet/rooms") return invalid("invalid_schedule", "the schedule was not accepted", { ends_at: "End after the start" });
+      return lists(path);
+    });
+    await openStart();
+    await type(title(), "Planning");
+    await type(document.querySelector('dialog [name="when"]'), "2026-12-17T09:30");
+    await submit(title());
+    expect(fieldError(document.querySelector('dialog [name="when"]'))).toBe("End after the start.");
   });
 });

@@ -1,4 +1,4 @@
-import { Checkbox } from "../../ui";
+import { Checkbox, type FieldBinding, fieldAria } from "../../ui";
 
 export { lookupPerson, PersonChip, type PersonRef, photoPath, searchPeople, shortId } from "../../shared/people";
 
@@ -9,26 +9,23 @@ export interface GroupRef {
   parent_id?: string | null;
 }
 
-/** Picks groups from the identity groups (teams and departments). */
-export function GroupPicker({
-  groups,
-  value,
-  onChange,
-}: {
-  groups: GroupRef[];
-  value: string[];
-  onChange: (ids: string[]) => void;
-}) {
+/**
+ * Picks groups from the identity groups (teams and departments), as the checkboxes of a `FieldGroup`: the first one
+ * takes the field's id and aria, so the focus lands there when the group has an error.
+ */
+export function GroupPicker({ groups, field }: { groups: GroupRef[]; field: FieldBinding }) {
   const choices = approverGroups(groups);
   if (!choices.length) return <p className="connections-muted">No groups yet.</p>;
+  const value = Array.isArray(field.value) ? (field.value as string[]) : [];
   return (
     <div className="connections-group-options">
-      {choices.map((group) => (
+      {choices.map((group, index) => (
         <Checkbox
           key={group.id}
           label={group.path || group.name}
           checked={value.includes(group.id)}
-          onChange={(checked) => onChange(checked ? [...value, group.id] : value.filter((item) => item !== group.id))}
+          onChange={(checked) => field.onChange(checked ? [...value, group.id] : value.filter((item) => item !== group.id))}
+          {...(index === 0 ? { id: field.id, ...fieldAria(field) } : {})}
         />
       ))}
     </div>

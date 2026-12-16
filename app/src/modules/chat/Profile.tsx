@@ -1,12 +1,12 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
-import { Form, FormField, formKey, SelectField, TextField, useForm } from "../../ui";
+import { FieldMark, Form, FormField, formKey, SelectField, TextField, useForm } from "../../ui";
 import { clampCrop, type CropState, sourceRect } from "./crop";
 import { EmojiPicker } from "./EmojiPicker";
 import { Avatar, EmojiGlyph, Icon, Modal, Popover } from "./parts";
 import { type ChatState, presenceOf } from "./reducer";
-import { type ProfileValues, profileRules, profileServerCodes, profileServerFields } from "./rules";
+import { type ProfileValues, profileRules, profileServerFields } from "./rules";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
 import { chatErrorMessage } from "./zulip";
 
@@ -223,7 +223,6 @@ function ProfileForm({
     initial,
     rules: profileRules,
     serverFields: profileServerFields,
-    serverCodes: profileServerCodes,
     onSubmit: async (values: ProfileValues) => {
       const id = encodeURIComponent(personId);
       await api.patch(`/api/v1/people/${id}`, {
@@ -345,7 +344,10 @@ function ProfileForm({
           {loadError ? <p className="chat-muted chat-small">Could not load your People profile: {loadError}</p> : null}
         </Form>
         <div className="chat-photo-col">
-          <span className="chat-field-label">Profile photo</span>
+          <span className="chat-field-label">
+            Profile photo
+            <FieldMark required={false} />
+          </span>
           {image ? (
             <>
               <div

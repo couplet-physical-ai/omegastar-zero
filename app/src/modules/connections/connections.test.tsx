@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import ConnectionsPage from "./index";
 
 const CONNECTION = {
@@ -27,6 +27,9 @@ function lists(path: string) {
 }
 
 const field = (name: string) => document.querySelector(`dialog [name="${name}"]`) as HTMLInputElement;
+/** The Required or Optional mark of the field whose label or legend starts with `text`. */
+const mark = (text: string) =>
+  [...document.querySelectorAll("dialog .ui-field__label")].find((label) => label.textContent?.startsWith(text))?.querySelector(".ui-field__mark")?.textContent;
 
 async function open(label: string) {
   const host = await render(<ConnectionsPage />);
@@ -53,6 +56,8 @@ describe("Add a connection", () => {
       return lists(path);
     });
     await open("Add connection");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(field("name"));
     await type(field("name"), "Billing");
     await type(field("slug"), "billing");
     await type(field("base_url"), "https://billing.example");
@@ -92,20 +97,49 @@ describe("Add a connection", () => {
     await type(field("name"), "Billing");
     await type(field("slug"), "billing");
     await type(field("base_url"), "https://billing.example");
+    expect(mark("Authentication")).toBe("Required");
+    expect(mark("Upstream secret")).toBe("Optional");
+    expect(mark("Approver groups")).toBe("Optional");
     await click(document.querySelector('dialog input[name="auth-kind"][value="header"]'));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(mark("Header name")).toBe("Required");
+    expect(field("auth_parameter").getAttribute("aria-required")).toBe("true");
     await submit(field("name"));
     expect(fieldError(field("auth_parameter"))).toBe("Header name is required.");
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
+
+    await click(document.querySelector('dialog input[name="auth-kind"][value="query"]'));
+    await submit(field("name"));
+    expect(fieldError(field("auth_parameter"))).toBe("Query parameter is required.");
+    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+  });
+
+  it("shows the field the server names when it turns a value down", async () => {
+    fakeApi(({ method, path }) => {
+      if (method === "POST" && path === "/api/v1/connections") return invalid("invalid_auth_parameter", "auth_parameter is not a valid header name", { auth_parameter: "use a valid HTTP header name" });
+      return lists(path);
+    });
+    await open("Add connection");
+    await type(field("name"), "Billing");
+    await type(field("slug"), "billing");
+    await type(field("base_url"), "https://billing.example");
+    await click(document.querySelector('dialog input[name="auth-kind"][value="query"]'));
+    await type(field("auth_parameter"), "key");
+    await submit(field("name"));
+    expect(fieldError(field("auth_parameter"))).toBe("Use a valid HTTP header name.");
   });
 });
 
 describe("Request access", () => {
   it("keeps the reason when the server turns it down and shows why on the field", async () => {
     const calls = fakeApi(({ method, path }) => {
-      if (method === "POST" && path === "/api/v1/connections/requests") return invalid("invalid_reason", "reason must contain 1 to 2000 characters");
+      if (method === "POST" && path === "/api/v1/connections/requests") return invalid("invalid_reason", "A reason is required", { reason: "reason must contain 1 to 2000 characters" });
       return lists(path);
     });
     await open("Request access");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(mark("Access level")).toBe("Required");
+    expect(document.activeElement).toBe(document.querySelector('dialog input[name="request-level"][value="read"]'));
     await submit(field("reason"));
     expect(fieldError(field("reason"))).toBe("Reason for access is required.");
     expect(calls.some((call) => call.method === "POST")).toBe(false);

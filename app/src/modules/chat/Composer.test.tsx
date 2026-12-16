@@ -52,6 +52,8 @@ describe("Message composer", () => {
       return undefined;
     });
     await render(composer);
+    expect(text().getAttribute("aria-required")).toBe("true");
+    expect(topic().hasAttribute("aria-required")).toBe(false);
     await type(topic(), "Plans");
     await type(text(), "See you at 10");
     await click(sendButton());
@@ -65,6 +67,7 @@ describe("Message composer", () => {
     await render(composer);
     expect(text().value).toBe("See you at 10");
     expect(topic().value).toBe("Plans");
+    expect(document.body.textContent).not.toContain("Your unsaved entries are back.");
 
     await click(sendButton());
     await settle();

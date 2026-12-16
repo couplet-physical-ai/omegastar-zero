@@ -41,8 +41,9 @@ export const composeRules: FormRules<ComposeValues> = {
   topic: { label: "Topic", maxLength: MAX_TOPIC },
 };
 
+/** An edit keeps some text: emptying a message is what Delete is for. */
 export const editRules: FormRules<{ content: string }> = {
-  content: { label: "Message", maxLength: MAX_MESSAGE },
+  content: { label: "Message", required: true, requiredMessage: "Write the message, or delete it instead.", maxLength: MAX_MESSAGE },
 };
 
 export interface NewDmValues {
@@ -50,7 +51,7 @@ export interface NewDmValues {
 }
 
 export const newDmRules: FormRules<NewDmValues> = {
-  people: { label: "People", required: true },
+  people: { label: "People", required: true, requiredMessage: "Pick at least one person." },
 };
 
 export interface ProfileValues {
@@ -70,12 +71,8 @@ export const profileRules: FormRules<ProfileValues> = {
   statusText: { label: "Status", maxLength: MAX_STATUS_TEXT },
 };
 
+/**
+ * People's `error.fields` names for the profile's fields (`PATCH /api/v1/people/{id}`); `name`, `title`, `pronouns`
+ * and `timezone` are the form's own names. A refused photo names `file`, which the form reports as a photo failure.
+ */
 export const profileServerFields = { status_text: "statusText", status_emoji: "statusEmoji" } as const;
-export const profileServerCodes = {
-  invalid_name: "name",
-  invalid_title: "title",
-  invalid_pronouns: "pronouns",
-  invalid_timezone: "timezone",
-  invalid_status_text: "statusText",
-  invalid_status_emoji: "statusEmoji",
-} as const;
