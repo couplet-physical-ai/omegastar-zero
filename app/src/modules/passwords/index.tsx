@@ -1,15 +1,13 @@
 import "./passwords.css";
 
-import { useState } from "react";
-
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Field, Input, PageHeader, Spinner } from "../../ui";
+import { Button, EmptyState, Form, PageHeader, SecretField, Spinner, SubmitButton, useForm } from "../../ui";
 import { BiometricUnlockButton } from "./BiometricControls";
-import { VaultError } from "./bitwarden";
+import { masterServerCodes, MIN_MASTER, setupRules, type SetupValues, unlockRules, type UnlockValues } from "./rules";
 import { deviceId, newVaultApi, setVault, useVault } from "./session";
-import { type UnlockKey, VaultSession, WrongPasswordError } from "./vault";
+import { type UnlockKey, VaultSession } from "./vault";
 import { VaultView } from "./VaultView";
 
 /** What `GET /api/v1/passwords/status` answers. */
@@ -23,14 +21,7 @@ export interface PasswordsStatus {
   shared_admin?: boolean;
 }
 
-const MIN_MASTER = 12;
 const DEVICE_NAME = "Omegastar Zero";
-
-function problem(error: unknown): string {
-  if (error instanceof WrongPasswordError) return error.message;
-  if (error instanceof ApiError || error instanceof VaultError) return error.message;
-  return error instanceof Error ? error.message : String(error);
-}
 
 async function unlock(email: string, password: string): Promise<void> {
   setVault(await VaultSession.unlock(newVaultApi(), email, password, { deviceId: deviceId(), deviceName: DEVICE_NAME }));
@@ -42,83 +33,50 @@ async function unlockWithKey(email: string, key: UnlockKey): Promise<void> {
 
 function SetupForm({ status, onDone }: { status: PasswordsStatus; onDone: () => void }) {
   const { me } = useSession();
-  const [password, setPassword] = useState("");
-  const [again, setAgain] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const tooShort = password.length > 0 && password.length < MIN_MASTER;
-  const mismatch = again.length > 0 && again !== password;
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
+  const form = useForm({
+    // Master passwords are secrets, so these forms keep no draft.
+    formKey: null,
+    initial: { masterPassword: "", repeatPassword: "" },
+    rules: setupRules,
+    secret: ["masterPassword", "repeatPassword"],
+    onSubmit: async (values: SetupValues) => {
       if (status.account === "none") await api.post("/api/v1/passwords/enroll");
-      await VaultSession.register(newVaultApi(), status.email, me.name || status.email, password);
-      await unlock(status.email, password);
-      onDone();
-    } catch (caught) {
-      setError(problem(caught));
-      setBusy(false);
-    }
-  };
+      await VaultSession.register(newVaultApi(), status.email, me.name || status.email, values.masterPassword);
+      await unlock(status.email, values.masterPassword);
+    },
+    onSuccess: onDone,
+  });
   return (
-    <form
-      className="pw-gate"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
+    <Form form={form} className="pw-gate" aria-label="Set up your vault">
       <h2>Set up your vault</h2>
       <p className="pw-muted">
         Choose a master password for {status.email}. It encrypts your vault on this device and never reaches the server, so nobody
         can reset it for you.
       </p>
-      <Field label="Master password" error={tooShort ? `Use at least ${MIN_MASTER} characters.` : undefined}>
-        <Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-      </Field>
-      <Field label="Repeat it" error={mismatch ? "The two passwords differ." : (error ?? undefined)}>
-        <Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-      </Field>
-      <Button type="submit" variant="primary" busy={busy} disabled={password.length < MIN_MASTER || again !== password}>
-        Create vault
-      </Button>
-    </form>
+      <SecretField name="masterPassword" label="Master password" hint={`At least ${MIN_MASTER} characters.`} autoFocus />
+      <SecretField name="repeatPassword" label="Repeat it" />
+      <SubmitButton>Create vault</SubmitButton>
+    </Form>
   );
 }
 
 function UnlockForm({ email }: { email: string }) {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await unlock(email, password);
-    } catch (caught) {
-      setError(problem(caught));
-      setBusy(false);
-    }
-  };
+  const form = useForm({
+    formKey: null,
+    initial: { masterPassword: "" },
+    rules: unlockRules,
+    secret: ["masterPassword"],
+    serverCodes: masterServerCodes,
+    onSubmit: (values: UnlockValues) => unlock(email, values.masterPassword),
+  });
   return (
-    <form
-      className="pw-gate"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
+    <Form form={form} className="pw-gate" aria-label="Unlock your vault">
       <h2>Unlock your vault</h2>
       <BiometricUnlockButton email={email} onKey={(key) => unlockWithKey(email, key)} />
       <p className="pw-muted">Enter the master password for {email}.</p>
-      <Field label="Master password" error={error ?? undefined}>
-        <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-      </Field>
-      <Button type="submit" variant="primary" icon="lock" busy={busy} disabled={!password}>
-        Unlock
-      </Button>
-    </form>
+      <SecretField name="masterPassword" label="Master password" autoComplete="current-password" autoFocus />
+      <SubmitButton icon="lock">Unlock</SubmitButton>
+    </Form>
   );
 }
 

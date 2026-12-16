@@ -1,8 +1,9 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { haptic } from "../../mobile/native";
-import { Button, Dialog, Field, IconButton, Input, StatusDot } from "../../ui";
+import { Button, Dialog, Form, IconButton, SecretField, StatusDot, SubmitButton, useForm } from "../../ui";
 import { biometricUnlock, biometryLabel } from "./biometric";
+import { masterServerCodes, unlockRules, type UnlockValues } from "./rules";
 import { deviceId, newVaultApi } from "./session";
 import { type UnlockKey, VaultSession, WrongPasswordError } from "./vault";
 
@@ -81,9 +82,30 @@ export function BiometricSwitch({ email }: { email: string }) {
   const [label, setLabel] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The master password is a secret, so this form keeps no draft.
+  const form = useForm({
+    formKey: null,
+    initial: { masterPassword: "" },
+    rules: unlockRules,
+    serverCodes: masterServerCodes,
+    afterSuccess: "reset",
+    onSubmit: async (values: UnlockValues) => {
+      if (!bio) return;
+      const api = newVaultApi();
+      const key = await VaultSession.unlockKey(api, email, values.masterPassword);
+      const check = await VaultSession.unlockWithKey(api, email, key, { deviceId: deviceId(), deviceName: DEVICE_NAME });
+      check.lock();
+      await bio.enable(email, key);
+    },
+    onSuccess: () => {
+      setEnabled(true);
+      haptic("success");
+      setOpen(false);
+      setError(null);
+    },
+  });
   useEffect(() => {
     if (!bio) return undefined;
     let live = true;
@@ -101,27 +123,8 @@ export function BiometricSwitch({ email }: { email: string }) {
   if (!bio || !label) return null;
   const close = () => {
     setOpen(false);
-    setPassword("");
+    form.discard();
     setError(null);
-  };
-  const turnOn = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const api = newVaultApi();
-      const key = await VaultSession.unlockKey(api, email, password);
-      const check = await VaultSession.unlockWithKey(api, email, key, { deviceId: deviceId(), deviceName: DEVICE_NAME });
-      check.lock();
-      await bio.enable(email, key);
-      setEnabled(true);
-      haptic("success");
-      close();
-    } catch (failure) {
-      setError(failure instanceof WrongPasswordError ? failure.message : problem(failure));
-    } finally {
-      setBusy(false);
-    }
   };
   const turnOff = async () => {
     setBusy(true);
@@ -148,9 +151,7 @@ export function BiometricSwitch({ email }: { email: string }) {
               Turn off
             </Button>
           ) : (
-            <Button type="submit" form="pw-bio-form" variant="primary" busy={busy} disabled={!password}>
-              Turn on
-            </Button>
+            <SubmitButton form={form}>Turn on</SubmitButton>
           )
         }
       >
@@ -161,15 +162,13 @@ export function BiometricSwitch({ email }: { email: string }) {
             {error ? <StatusDot tone="error" label={error} /> : null}
           </>
         ) : (
-          <form id="pw-bio-form" onSubmit={(event) => void turnOn(event)}>
+          <Form form={form} aria-label={`Unlock with ${label}`}>
             <p className="pw-muted">
               Open your vault with {label} on this iPhone. Your vault key goes into the keychain, where only {label} or the passcode can read
               it. Confirm with your master password.
             </p>
-            <Field label="Master password" error={error ?? undefined}>
-              <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </Field>
-          </form>
+            <SecretField name="masterPassword" label="Master password" autoComplete="current-password" />
+          </Form>
         )}
       </Dialog>
     </>

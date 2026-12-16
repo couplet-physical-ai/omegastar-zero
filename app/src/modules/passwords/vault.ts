@@ -245,6 +245,9 @@ export function tokenSubject(token: string): string {
 }
 
 export class WrongPasswordError extends Error {
+  /** Lets a form put the message on the master password field. */
+  readonly code = "wrong_password";
+
   constructor() {
     super("That master password is not right.");
     this.name = "WrongPasswordError";
