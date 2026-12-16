@@ -4,6 +4,7 @@ import { api, setSetupToken } from "../api/client";
 import type { Health } from "../host";
 import { ProgressPanel } from "../setup/ProgressPanel";
 import { ScreenHead } from "../setup/screens";
+import { rememberWebSetupToken } from "../setup/Wizard";
 import { asSetupState, type SetupState, stalledOn } from "../setup/state";
 import { Logo, MarkBackdrop } from "../shell/Logo";
 import { Button, CopyButton, StatusDot } from "../ui";
@@ -48,6 +49,12 @@ function useProgress(): { state: SetupState | null; code: string | null; ready: 
   return { state, code, ready };
 }
 
+/** Finishes setup in this browser: the wizard at `/` picks up the token from the link, so no pasting is needed. */
+export function continueHere(token: string | null, go: (path: string) => void = (path) => window.location.assign(path)): void {
+  if (token) rememberWebSetupToken(token);
+  go("/");
+}
+
 /** `/install`: the server's setup progress and, with the link's token, the pairing code. */
 export function InstallPage() {
   const [token] = useState(() => {
@@ -88,7 +95,7 @@ export function InstallPage() {
                     <CopyButton text={code} />
                   </div>
                   <code className="install__code">{code}</code>
-                  <p className="install__hint">Paste this code into the Omegastar Zero app.</p>
+                  <p className="install__hint">Paste this code into the Omegastar Zero app, or finish setup in this browser.</p>
                 </section>
               ) : (
                 <p className="install__hint">
@@ -97,8 +104,15 @@ export function InstallPage() {
               )}
               {state?.needs ? (
                 <p className="install__status">
-                  <StatusDot tone="warn" label="Waiting for you" /> Continue in the app with the pairing code.
+                  <StatusDot tone="warn" label="Waiting for you" /> Continue here, or in the app with the pairing code.
                 </p>
+              ) : null}
+              {!stalled ? (
+                <div className="install__actions">
+                  <Button variant="primary" icon="arrowRight" onClick={() => continueHere(token)}>
+                    Continue here
+                  </Button>
+                </div>
               ) : null}
               {stalled ? (
                 <p className="install__status">

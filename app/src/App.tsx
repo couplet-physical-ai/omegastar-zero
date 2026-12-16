@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
+import { asProviders, loadProviders } from "./api/auth";
 import { api, ApiError, setSetupToken } from "./api/client";
 import { Login, type Providers } from "./auth/Login";
 import { desktop, type Health, type Profile } from "./host";
@@ -36,7 +37,7 @@ async function signedIn(profile: Profile | null): Promise<Stage> {
   } catch (failure) {
     if (failure instanceof ApiError && failure.code === "service_starting") return { kind: "starting" };
     if (!(failure instanceof ApiError) || failure.status !== 401) throw failure;
-    const providers = await api.get<Providers>("/api/auth/providers").catch(() => ({ password: true, google: false }));
+    const providers = await loadProviders().catch(() => asProviders(undefined));
     return { kind: "login", providers, profile };
   }
 }

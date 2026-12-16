@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core APIs and the app's own server and profile commands",
+  "description": "The main window: core APIs, the app's own server and profile commands, and opening web pages in the system browser",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -11,6 +11,7 @@
     "allow-omz-request",
     "allow-omz-stream",
     "allow-omz-stream-cancel",
-    "native:default"
+    "native:default",
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }, { "url": "http://*" }] }
   ]
 }

@@ -14,6 +14,7 @@ import {
   type Column,
 } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
+import { SignInActions } from "./SignInActions";
 import { mergeEffectiveAccess, type AccessRole, type AccessUser, type UserRoleSummary } from "./state";
 
 interface Items<T> {
@@ -241,6 +242,7 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
               )}
             </div>
             <EffectiveAccess userRoles={userRoles} roles={roles} />
+            {canAdmin ? <SignInActions key={selectedUser.id} user={selectedUser} /> : null}
           </>
         ) : (
           <EmptyState title="Select a person" body="Effective access and role assignments will appear here." />

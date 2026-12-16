@@ -9,6 +9,11 @@ Access is sign-in and authorization: accounts, sessions, API keys, roles and gro
 - **Email and password** through `POST /api/auth/login`, which sets the session cookie `omz_session`. The desktop app and the CLI send the session as `Authorization: Bearer omz_s_…` instead.
 - **Google**, when it was set up during [install](../install.md#6-google-sign-in-optional). The browser goes through `/api/auth/google/start`, Keycloak and Google, and comes back to `/api/auth/callback`.
 - `GET /api/auth/providers` tells which methods are on. `POST /api/auth/logout` ends the session.
+- **Passkeys**, once the server has an active domain: browsers refuse them on a server reached by an IP address. The sign-in page then offers **Sign in with a passkey** first. The web app goes through `/api/auth/passkey/start`. The desktop and phone apps open the system browser through `/api/auth/handoff` and collect the session when it finishes. Google sign-in in the apps takes the same route.
+
+**Settings → Security** shows how you sign in. Add, rename or delete a passkey there, change or set your password, or stop using a password once you have a passkey. The server never lets you remove your last way in.
+
+An admin helps someone who is locked out from their entry under **Access → People & roles**. **Reset password** shows a new password once; by default it is temporary, and the person chooses their own at the next sign-in. **Clear passkeys** removes their passkeys after a lost device, once they have a password to sign in with.
 
 ## API keys
 

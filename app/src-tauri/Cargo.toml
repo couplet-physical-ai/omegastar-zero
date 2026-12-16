@@ -23,6 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.4", features = [] }
 tauri-plugin-native = { path = "plugins/native" }
+tauri-plugin-opener = "2.7.3"
 thiserror.workspace = true
 
 # Desktop only: in-app updates from GitHub Releases, and a restart after one is installed.

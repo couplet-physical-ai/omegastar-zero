@@ -1,0 +1,87 @@
+/* Settings, Security: passkeys and the password in the same raised groups as Modules */
+
+.security__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-1);
+}
+
+.security__meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.security__blocked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+.security__blocked:last-child {
+  border-bottom: none;
+}
+
+.security__blocked-text {
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.security__blocked-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.security__waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+  color: var(--text-2);
+}
+
+.security__waiting > span:not(.ui-spinner) {
+  flex: 1 1 220px;
+}
+
+.security__error {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--fs-sm);
+}
+
+.ui-dialog .security__error {
+  margin-top: var(--s-3);
+}
+
+.security__error--row {
+  padding: var(--s-3) var(--s-4) 0;
+}
+
+@media (max-width: 640px) {
+  .security .ui-list-item {
+    flex-wrap: wrap;
+  }
+
+  .security .ui-list-item__main {
+    flex-basis: calc(100% - 44px);
+  }
+
+  .security__actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 40px;
+  }
+}
+
+.security .ui-list-item__meta {
+  white-space: normal;
+  text-wrap: pretty;
+}

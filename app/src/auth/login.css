@@ -1,0 +1,46 @@
+/* sign-in: the browser handoff that replaces the buttons while the system browser finishes */
+
+.login__error {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--fs-sm);
+}
+
+.login__handoff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  text-align: center;
+}
+
+.login__handoff-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-heading);
+}
+
+.login__handoff-text {
+  margin: 0;
+  color: var(--text-2);
+  line-height: var(--lh-prose);
+  text-wrap: pretty;
+}
+
+.login__handoff-wait {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.login__handoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}

@@ -103,6 +103,8 @@ The pairing code holds the server's addresses, its port, the setup token and the
 
     Open the link the installer printed, `https://<address>:7443/install#t=<token>`. The token sits in the URL fragment, which the browser never sends to the server. Without a domain, the server uses a self-signed certificate and the browser shows a warning that you must accept once; the desktop app avoids it.
 
+    The page follows setup as it runs. When setup waits for you, press **Continue here** to finish it in the same browser.
+
 === "CLI"
 
     ```sh
@@ -170,6 +172,8 @@ omzero setup sso --skip
 ```
 
 Setup is the place to choose the domain and Google sign-in. **Settings → Server** in the app shows both afterwards.
+
+An admin can change them there later without running setup again. Add, change or remove the domain after a DNS check, upload a certificate for a private network, or turn Google sign-in on or off. Once the domain is active, the desktop and phone apps offer to switch their saved server from the address to the domain.
 
 ## 7. First admin
 
