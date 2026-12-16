@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use axum::body::Bytes;
 use tokio::sync::{Notify, RwLock, RwLockReadGuard, RwLockWriteGuard, broadcast, watch};
 use uuid::Uuid;
+use yrs::encoding::read::Error as ReadError;
+use yrs::error::UpdateError;
 use yrs::sync::{Awareness, AwarenessUpdate, Message, SyncMessage};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
@@ -314,9 +316,16 @@ pub fn replay_stored(kind: &str, id: Uuid, stored: &Stored) -> Result<(Depths, O
 }
 
 // Why one stored row was not applied.
+#[derive(Debug, thiserror::Error)]
 enum RowError {
+    #[error("refused by the depth check")]
     Refused(Refusal),
-    Unreadable(String),
+    #[error("the update does not decode: {0}")]
+    Undecodable(#[from] ReadError),
+    #[error("the update does not apply: {0}")]
+    Unappliable(#[from] UpdateError),
+    #[error("the decoder panicked")]
+    Panicked,
 }
 
 fn replay_row(
@@ -326,16 +335,16 @@ fn replay_row(
 ) -> result::Result<(), RowError> {
     let added = depths.check(blob).map_err(RowError::Refused)?;
     let applied = panic::catch_unwind(AssertUnwindSafe(|| {
-        let update = Update::decode_v1(blob).map_err(|e| e.to_string())?;
-        txn.apply_update(update).map_err(|e| e.to_string())
+        let update = Update::decode_v1(blob)?;
+        txn.apply_update(update).map_err(RowError::from)
     }));
     match applied {
         Ok(Ok(())) => {
             depths.commit(added);
             Ok(())
         }
-        Ok(Err(e)) => Err(RowError::Unreadable(e)),
-        Err(_) => Err(RowError::Unreadable("the decoder panicked".into())),
+        Ok(Err(e)) => Err(e),
+        Err(_panic) => Err(RowError::Panicked),
     }
 }
 
@@ -355,7 +364,9 @@ fn stored_refusal(kind: &str, id: Uuid, seq: i64, why: RowError) -> Result<Strin
         RowError::Refused(Refusal::TableTooLarge(key)) => {
             format!("stored row {seq} sets {key} out of range")
         }
-        RowError::Unreadable(why) => format!("stored row {seq} cannot be read ({why})"),
+        why @ (RowError::Undecodable(_) | RowError::Unappliable(_) | RowError::Panicked) => {
+            format!("stored row {seq} cannot be read ({why})")
+        }
     };
     tracing::error!(kind, %id, seq, reason, "a stored row the room cannot place: the room is held read-only");
     Ok(reason)
@@ -704,16 +715,18 @@ impl<S: RoomStore> Room<S> {
     }
 
     // The write lock (behind another open's load, maybe) and this open's own load both end by `deadline`.
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "the dropped error only says the other side is gone or the wait ended"
-    )]
     async fn loaded_write(&self, deadline: Deadline) -> Result<WriteGuard<'_>> {
         let mut g = match self.doc.try_write() {
             Ok(g) => g,
             Err(_) => time::timeout_at(deadline, self.doc.write())
                 .await
-                .map_err(|_| open_expired(S::KIND, self.id, "another open's load"))?,
+                .map_err(|elapsed| {
+                    open_expired(
+                        S::KIND,
+                        self.id,
+                        &format!("another open's load ({elapsed})"),
+                    )
+                })?,
         };
         self.check_open()?;
         if g.is_none() {
@@ -744,10 +757,6 @@ impl<S: RoomStore> Room<S> {
     }
 
     /// Read guard over the loaded document (loads it on first use, answering `db_busy` past [`ROOM_LOAD_WAIT`]).
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "the dropped error only says the other side is gone or the wait ended"
-    )]
     pub async fn read(&self) -> Result<RwLockReadGuard<'_, DocState>> {
         self.touch();
         let deadline = self.ctx.loads.deadline();
@@ -756,7 +765,13 @@ impl<S: RoomStore> Room<S> {
                 Ok(g) => g,
                 Err(_) => time::timeout_at(deadline, self.doc.read())
                     .await
-                    .map_err(|_| open_expired(S::KIND, self.id, "another open's load"))?,
+                    .map_err(|elapsed| {
+                        open_expired(
+                            S::KIND,
+                            self.id,
+                            &format!("another open's load ({elapsed})"),
+                        )
+                    })?,
             };
             self.check_open()?;
             if let Ok(mapped) = RwLockReadGuard::try_map(g, Option::as_ref) {
@@ -764,7 +779,10 @@ impl<S: RoomStore> Room<S> {
             }
         }
         let g = self.loaded_write(deadline).await?.downgrade();
-        RwLockReadGuard::try_map(g, Option::as_ref).map_err(|_| internal("failed to load"))
+        RwLockReadGuard::try_map(g, Option::as_ref).map_err(|unloaded| {
+            drop(unloaded);
+            internal("failed to load")
+        })
     }
 
     /// Read guard over the document if it is loaded; never loads (safe while the caller holds a transaction).

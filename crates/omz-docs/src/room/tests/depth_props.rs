@@ -45,7 +45,6 @@ use yrs::{
     XmlTextRef,
 };
 
-// ---------------------------------------------------------------------------------------------------------------
 // Knobs, threads and the 64 KiB scanner thread
 
 /// Multiplies every case count (`ROOM_DEPTH_SOAK=10` runs a 10x soak).
@@ -165,7 +164,6 @@ fn within_bound(p: &Probe, len: usize) -> bool {
     p.ns <= 2_000 * len as u128 + 50_000
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Hand-made lib0-v1 updates (for inputs no yrs client would produce)
 
 const TYPE: u8 = 7;
@@ -273,7 +271,6 @@ fn string_body(s: &str) -> Vec<u8> {
     b
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // The server side, as room.rs drives it: admit, apply, record what the transaction produced
 
 const SERVER: u64 = 1;
@@ -395,7 +392,6 @@ fn hexes(updates: &[&[u8]]) -> String {
         .join(" ")
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // yrs as the oracle: walk the document and compare every depth it shows with the index
 
 const ROOTS: [&str; 4] = ["m", "a", "t", "x"];
@@ -609,7 +605,6 @@ fn assert_exact(doc: &Doc, depths: &Depths, context: &str) -> Seen {
     seen
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // (4) Crafted deep inputs: refused with the right reason on the 64 KiB thread, never crashed
 
 fn expect(
@@ -832,7 +827,6 @@ fn the_engine_recursion_follows_the_scanner_depth() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Disagreements with yrs found here: each test was a failing repro before the fix in src/room/depth
 
 /// One local transaction of `doc`, as the update it produced.
@@ -1141,7 +1135,6 @@ fn a_parent_that_is_not_a_type_is_an_error_not_a_crash() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Random content of every kind Canvas and Docs use: maps, arrays, rich text, XML, Any values, non-BMP strings
 
 const KEYS: [&str; 5] = ["k0", "k1", "k2", "k3", "k4"];
@@ -1457,7 +1450,6 @@ fn edit_once(txn: &mut TransactionMut<'_>, rng: &mut SmallRng) {
     edit_node(txn, rng, &node, MAX_NESTING - own as u8);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Several clients exchanging updates in random orders; the server takes them as a room does
 
 struct Client {
@@ -1855,7 +1847,6 @@ fn print_tally(name: &str, t: &Tally) {
     eprintln!("{name}: structs the server took: {:?}", t.placed);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // (1) Differential: scanner depth == yrs depth; (2) the index == the one rebuilt from a snapshot
 
 fn case_seed(salt: u64, case: usize) -> u64 {
@@ -1941,7 +1932,6 @@ fn long_run_index_equals_rebuilt() {
     });
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // (3) Mutation fuzz on real updates
 
 /// Real updates from random cases, each with the server it met, plus crafted deep ones against an empty server.

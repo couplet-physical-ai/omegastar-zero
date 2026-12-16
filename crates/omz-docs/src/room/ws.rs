@@ -452,16 +452,15 @@ fn close_for<S: RoomStore>(e: &Error) -> (u16, &'static str) {
 }
 
 /// Decodes every y-protocol message in one WebSocket frame.
-#[expect(
-    clippy::map_err_ignore,
-    reason = "the dropped error only says the other side is gone or the wait ended"
-)]
 pub fn decode_frame(bytes: &[u8]) -> Result<Vec<Message>> {
     panic::catch_unwind(|| {
         let mut decoder = DecoderV1::new(Cursor::new(bytes));
         MessageReader::new(&mut decoder).collect::<result::Result<Vec<_>, _>>()
     })
-    .map_err(|_| super::bad_update("undecodable message".into()))?
+    .map_err(|panic| {
+        drop(panic);
+        super::bad_update("undecodable message".into())
+    })?
     .map_err(|e| super::bad_update(format!("undecodable message: {e}")))
 }
 
@@ -658,15 +657,11 @@ fn pinned_state(json: &str, me: &Identity) -> Pinned {
     Pinned::Keep(Arc::from(v.to_string()))
 }
 
-#[expect(
-    clippy::map_err_ignore,
-    reason = "the dropped error only says the other side is gone or the wait ended"
-)]
 async fn send_direct(direct: &mpsc::Sender<Outgoing>, msg: Vec<u8>) -> Result<()> {
     direct
         .send(Outgoing::Data(Bytes::from(msg)))
         .await
-        .map_err(|_| super::internal("peer writer gone"))
+        .map_err(|gone| super::internal(&format!("peer writer gone: {gone}")))
 }
 
 struct Outbound {

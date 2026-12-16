@@ -1,6 +1,7 @@
 //! Content conversion (markdown / HTML / JSON parsing, merging and diffing) runs on the blocking pool, never on the
 //! async runtime: at most 2 large and 8 small conversions at once, each waiting a bounded time for its slot.
 
+use std::error;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -64,10 +65,6 @@ impl Gates {
     }
 
     /// A slot sized by `input_bytes`, for blocking work its holder runs (and drops the slot) itself.
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "the dropped error only says the other side is gone or the wait ended"
-    )]
     pub async fn slot(&self, input_bytes: usize) -> Result<OwnedSemaphorePermit> {
         let gate = if input_bytes > LARGE_INPUT {
             &self.large
@@ -75,7 +72,8 @@ impl Gates {
             &self.small
         };
         let slot = time::timeout(self.wait, Arc::clone(gate).acquire_owned()).await;
-        slot.map_err(|_| busy())?.map_err(|_| busy())
+        slot.map_err(|elapsed| busy_after(&elapsed))?
+            .map_err(|closed| busy_after(&closed))
     }
 }
 
@@ -87,6 +85,11 @@ pub async fn off_runtime<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'stat
 }
 
 /// `503 docs_busy`: every conversion slot stayed taken (the docs router adds `Retry-After: 1`).
+fn busy_after(why: &dyn error::Error) -> Error {
+    tracing::debug!(error = %why, "no conversion slot");
+    busy()
+}
+
 pub fn busy() -> Error {
     Error::Domain {
         status: StatusCode::SERVICE_UNAVAILABLE,

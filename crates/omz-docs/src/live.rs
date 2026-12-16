@@ -191,9 +191,8 @@ pub fn routes(state: AppState) -> Router {
 }
 
 #[expect(
-    clippy::map_err_ignore,
     clippy::too_many_arguments,
-    reason = "the dropped error only says the other side is gone or the wait ended; ported verbatim from Folio; each argument is a distinct room input"
+    reason = "ported verbatim from Folio; each argument is a distinct room input"
 )]
 async fn upgrade(
     State(st): State<AppState>,
@@ -208,9 +207,9 @@ async fn upgrade(
     let c = Caller::resolve(&st, &actor, origin).await?;
     c.read()?;
     let level = acl::page(&st, &c, id).await?.level;
-    let ws = ws.map_err(|_| Error::BadRequest {
+    let ws = ws.map_err(|rejection| Error::BadRequest {
         code: "docs_not_websocket",
-        message: "expected a WebSocket upgrade".into(),
+        message: format!("expected a WebSocket upgrade: {rejection}"),
     })?;
     let room = room(&st, id)?;
     drop(room.read().await?);
