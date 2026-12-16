@@ -2,7 +2,9 @@
 //! Each test makes its own database and skips when the variable is not set.
 
 use std::collections::BTreeMap;
+use std::fs as std_fs;
 use std::net::TcpListener as StdListener;
+use std::path::Path as FsPath;
 use std::process::Command as Process;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -42,7 +44,7 @@ use uuid::Uuid;
 use crate::backup::is_backup_of;
 use crate::crypto::{decrypt, encrypt};
 use crate::database::{Access, provision, purge, role_name, server_url, service_url};
-use crate::engines::{self, Engine as ModuleEngine, EngineFuture};
+use crate::engines::{self, Engine as ModuleEngine, EngineFuture, OwnBackup};
 use crate::install::{self, InstallBody, Purge, pick_port};
 use crate::manifest::{Manifest, Ui};
 use crate::store::{self, Source, Status};
@@ -1766,6 +1768,50 @@ static RECORDING: Recording = Recording {
     calls: Mutex::new(Vec::new()),
 };
 
+/// An engine whose data lives outside PostgreSQL: it writes its backups itself and notes the restores.
+#[derive(Debug)]
+struct Keeping {
+    restored: Mutex<Vec<String>>,
+}
+
+impl ModuleEngine for Keeping {
+    fn id(&self) -> &'static str {
+        "zzkeeping"
+    }
+    fn stop<'a>(&'a self, _state: &'a AppState) -> EngineFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn start<'a>(&'a self, _state: &'a AppState) -> EngineFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn logs<'a>(&'a self, _state: &'a AppState, _lines: u32) -> EngineFuture<'a, String> {
+        Box::pin(async { Ok(String::new()) })
+    }
+    fn own_backup(&self) -> Option<&dyn OwnBackup> {
+        Some(self)
+    }
+}
+
+impl OwnBackup for Keeping {
+    fn backup<'a>(&'a self, _state: &'a AppState, file: &'a FsPath) -> EngineFuture<'a, ()> {
+        Box::pin(async move {
+            std_fs::write(file, b"the engine's own archive").unwrap();
+            Ok(())
+        })
+    }
+    fn restore<'a>(&'a self, _state: &'a AppState, file: &'a FsPath) -> EngineFuture<'a, ()> {
+        Box::pin(async move {
+            let content = std_fs::read_to_string(file).unwrap();
+            self.restored.lock().unwrap().push(content);
+            Ok(())
+        })
+    }
+}
+
+static KEEPING: Keeping = Keeping {
+    restored: Mutex::new(Vec::new()),
+};
+
 const ADMIN_USER: Option<&str> = Some("Bearer user:admin");
 
 async fn sql(pool: &PgPool, statement: &str) {
@@ -1850,6 +1896,29 @@ async fn an_engine_database_is_backed_up_and_restored_while_the_engine_is_stoppe
     assert_eq!(
         (status, logs),
         (StatusCode::OK, json!({"text": "engine said 7"}))
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn an_engine_with_its_own_data_writes_and_reads_its_backups_itself() {
+    let Some(h) = harness().await else { return };
+    engines::register(&KEEPING);
+    let file = back_up(&h, "zzkeeping").await;
+    let path = h.data.path().join("backups/zzkeeping").join(&file);
+    assert_eq!(
+        std_fs::read_to_string(&path).unwrap(),
+        "the engine's own archive"
+    );
+    let body = Some(json!({"file": file}));
+    let uri = "/api/v1/services/zzkeeping/restore";
+    let (status, _, restored) = call(&h.app, "POST", uri, ADMIN_USER, body).await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(restored["id"], json!("zzkeeping"));
+    assert_eq!(restored["file"], json!(file));
+    assert_eq!(
+        *KEEPING.restored.lock().unwrap(),
+        ["the engine's own archive"]
     );
     h.temp.drop().await;
 }
