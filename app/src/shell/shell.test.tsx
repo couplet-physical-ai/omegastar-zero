@@ -112,7 +112,7 @@ describe("the shell's sidebar and account button", () => {
     await act(async () => more()?.click());
     expect(more()?.getAttribute("aria-expanded")).toBe("true");
     expect(named(host, "#sidebar-more")?.hidden).toBe(false);
-    expect(texts(host, "#sidebar-more a")).toEqual(["people", "access", "Settings"]);
+    expect(texts(host, "#sidebar-more a")).toEqual(["ERP", "People", "Access", "Settings"]);
     expect(await violations()).toEqual([]);
     act(() => root?.unmount());
     document.body.replaceChildren();
@@ -125,13 +125,13 @@ describe("the shell's sidebar and account button", () => {
   it("lays the nav out as the server says, and the phone tab bar follows it", async () => {
     layout = { source: "personal", pinned: ["people", "chat", "docs", "access", "tasks"], more: ["nowhere"] };
     const host = await mount("/people");
-    expect(texts(host, ".sidebar__group > a")).toEqual(["people", "chat", "docs", "access", "tasks"]);
-    expect(texts(host, "#sidebar-more a")).toEqual(["Settings"]);
-    expect(texts(host, ".tabbar > a")).toEqual(["people", "chat", "docs", "access"]);
+    expect(texts(host, ".sidebar__group > a")).toEqual(["People", "Chat", "Docs", "Access", "Tasks"]);
+    expect(texts(host, "#sidebar-more a")).toEqual(["ERP", "Settings"]);
+    expect(texts(host, ".tabbar > a")).toEqual(["People", "Chat", "Docs", "Access"]);
     const phoneMore = named(host, "#tabbar-more-button");
     expect(named(host, "#tabbar-more")?.hidden).toBe(true);
     await act(async () => phoneMore?.click());
     expect(phoneMore?.getAttribute("aria-expanded")).toBe("true");
-    expect(texts(host, "#tabbar-more a")).toEqual(["tasks", "Settings"]);
+    expect(texts(host, "#tabbar-more a")).toEqual(["Tasks", "ERP", "Settings"]);
   });
 });
