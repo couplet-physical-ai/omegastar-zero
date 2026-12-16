@@ -1,3 +1,18 @@
+/** One add-on of `services.catalog`. */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  summary: string;
+  image: string;
+  license: string;
+  installed: boolean;
+}
+
+/** The add-ons offered for install: the catalog's entries that are not installed yet. */
+export function offered(items: readonly CatalogEntry[]): CatalogEntry[] {
+  return items.filter((entry) => !entry.installed);
+}
+
 /** The body of `services.install`: a source (manifest URL or image), or a pasted manifest. */
 export type InstallRequest = { body: { source: string } | { manifest: unknown } } | { error: string };
 

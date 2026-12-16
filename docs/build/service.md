@@ -85,7 +85,7 @@ omzero modules remove procure                     # keeps its schema, role passw
 omzero modules remove procure --purge             # also drops its schema, role and secrets
 ```
 
-The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one.
+The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one. The same page lists the add-ons of `services.catalog` that are not installed yet, each with an Install button.
 
 Installing runs these steps and stops at the first failure, which `services.get` then shows as `status: failed` with the reason in `detail`:
 
