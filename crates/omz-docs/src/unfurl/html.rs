@@ -7,6 +7,27 @@ use std::collections::HashMap;
 pub const TITLE_CHARS: usize = 200;
 pub const SUMMARY_CHARS: usize = 300;
 
+/// Characters kept of a declared image, icon or canonical URL.
+pub const URL_CHARS: usize = 2048;
+const IMAGE_KEYS: [&str; 5] = [
+    "og:image:secure_url",
+    "og:image",
+    "og:image:url",
+    "twitter:image",
+    "twitter:image:src",
+];
+
+/// A `<link rel="… icon …">`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Icon {
+    /// The rel tokens, lower-cased
+    pub rel: Vec<String>,
+    pub href: String,
+    pub sizes: String,
+    /// The declared type, lower-cased
+    pub kind: String,
+}
+
 /// The fields a preview takes from a head.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Head {
@@ -15,6 +36,12 @@ pub struct Head {
     pub site_name: Option<String>,
     pub og_type: Option<String>,
     pub canonical: Option<String>,
+    /// The declared preview image, not yet resolved or checked
+    pub image: Option<String>,
+    pub image_width: Option<String>,
+    pub image_height: Option<String>,
+    /// Icons in document order
+    pub icons: Vec<Icon>,
 }
 
 /// True when the bytes from `from` on hold `</head>` or `<body` (any case): the head is over.
@@ -35,6 +62,7 @@ pub fn head(body: &[u8]) -> Head {
     let mut metas: HashMap<String, String> = HashMap::new();
     let mut title = None;
     let mut canonical = None;
+    let mut icons = Vec::new();
     let mut rest = text.as_ref();
     while let Some(open) = rest.find('<') {
         let Some(after) = rest.get(open + 1..) else {
@@ -60,10 +88,13 @@ pub fn head(body: &[u8]) -> Head {
             }
             "link" => {
                 let attrs = attributes(tag.get(name.len()..).unwrap_or_default());
-                let rel = attrs.get("rel").map(|rel| rel.to_ascii_lowercase());
-                if rel.as_deref() == Some("canonical") && canonical.is_none() {
+                let rel = attrs
+                    .get("rel")
+                    .map_or_default(|rel| rel.to_ascii_lowercase());
+                if rel == "canonical" && canonical.is_none() {
                     canonical = attrs.get("href").cloned();
                 }
+                icons.extend(icon(&rel, &attrs));
             }
             "title" if title.is_none() => {
                 let end = rest
@@ -94,8 +125,34 @@ pub fn head(body: &[u8]) -> Head {
         ),
         site_name: pick(&["og:site_name"], TITLE_CHARS),
         og_type: pick(&["og:type"], TITLE_CHARS),
-        canonical: pick(&["og:url"], 2048).or(canonical),
+        canonical: pick(&["og:url"], URL_CHARS).or(canonical),
+        image: pick(&IMAGE_KEYS, URL_CHARS),
+        image_width: pick(&["og:image:width"], 16),
+        image_height: pick(&["og:image:height"], 16),
+        icons,
     }
+}
+
+// An icon link: a rel naming `icon` (`icon`, `shortcut icon`, `apple-touch-icon…`) and an href.
+fn icon(rel: &str, attrs: &HashMap<String, String>) -> Option<Icon> {
+    let tokens: Vec<String> = rel.split_whitespace().map(str::to_owned).collect();
+    if !tokens
+        .iter()
+        .any(|t| t == "icon" || t.starts_with("apple-touch-icon"))
+    {
+        return None;
+    }
+    let href = clip(&decode(attrs.get("href")?), URL_CHARS);
+    if href.is_empty() {
+        return None;
+    }
+    let attr = |name: &str| attrs.get(name).map_or_default(|v| v.to_ascii_lowercase());
+    Some(Icon {
+        rel: tokens,
+        href,
+        sizes: attr("sizes"),
+        kind: attr("type"),
+    })
 }
 
 // `name="value"`, `name='value'` and `name=value` pairs after the tag name, names lower-cased.
@@ -227,6 +284,7 @@ mod tests {
                 site_name: Some("Example".to_owned()),
                 og_type: Some("article".to_owned()),
                 canonical: Some("https://example.com/c".to_owned()),
+                ..Head::default()
             }
         );
         let plain = head(b"<html><head><title>\n  Plain &#x41;&#66; &bogus; &\n</title></head>");
@@ -315,5 +373,45 @@ mod tests {
         );
         assert_eq!(attributes(r#" q="open"#), map(&[("q", "open")]));
         assert_eq!(attributes(""), HashMap::new());
+    }
+
+    #[test]
+    fn heads_give_images_sizes_and_icons() {
+        let found = head(
+            br#"<head><meta property="og:image" content="/a.png?x=1&amp;y=2">
+<meta property="og:image:secure_url" content="https://cdn.example.com/a.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<link rel="icon" href="/f.png" sizes="32x32" type="IMAGE/PNG"><link rel="stylesheet" href="/s.css">
+<link rel="apple-touch-icon-precomposed" href="/t.png"><link rel="shortcut icon" href="">
+<link rel="icon"></head>"#,
+        );
+        assert_eq!(
+            found.image.as_deref(),
+            Some("https://cdn.example.com/a.png")
+        );
+        assert_eq!(
+            (found.image_width.as_deref(), found.image_height.as_deref()),
+            (Some("1200"), Some("630"))
+        );
+        assert_eq!(
+            found.icons,
+            vec![
+                super::Icon {
+                    rel: vec!["icon".to_owned()],
+                    href: "/f.png".to_owned(),
+                    sizes: "32x32".to_owned(),
+                    kind: "image/png".to_owned(),
+                },
+                super::Icon {
+                    rel: vec!["apple-touch-icon-precomposed".to_owned()],
+                    href: "/t.png".to_owned(),
+                    sizes: String::new(),
+                    kind: String::new(),
+                },
+            ]
+        );
+        let plain = head(br#"<head><meta name="twitter:image" content="/b.jpg"></head>"#);
+        assert_eq!(plain.image.as_deref(), Some("/b.jpg"));
+        assert_eq!(head(b"<head></head>").image, None);
     }
 }
