@@ -43,7 +43,10 @@ impl Kids {
 
     /// True when child `k` may be updated in place.
     pub fn in_place(&self, k: usize) -> bool {
-        matches!(self.kids.get(k).map(|kid| &kid.old), Some(Old::Read { in_place: true, .. }))
+        matches!(
+            self.kids.get(k).map(|kid| &kid.old),
+            Some(Old::Read { in_place: true, .. })
+        )
     }
 
     /// True when some child is not read as itself (so the read content may hold fillers).
@@ -66,7 +69,11 @@ pub(super) fn read_kids<T: ReadTxn, F: XmlFragment>(
     let mut candidates: Vec<(Node, usize)> = Vec::new();
     let mut shells: Vec<(XmlOut, Option<String>, Budget)> = Vec::with_capacity(raw.len());
     for (i, (y, kid)) in raw.into_iter().enumerate() {
-        let inner = if let RawKid::Element(_, b) = &kid { *b } else { Budget::spent() };
+        let inner = if let RawKid::Element(_, b) = &kid {
+            *b
+        } else {
+            Budget::spent()
+        };
         let tag = element_tag(&y);
         shells.push((y, tag, inner));
         candidates.extend(normalized(kid, depth).into_iter().map(|n| (n, i)));
@@ -75,16 +82,27 @@ pub(super) fn read_kids<T: ReadTxn, F: XmlFragment>(
     let kids = shells
         .into_iter()
         .zip(fates)
-        .map(|((y, tag, inner), fate)| Kid { y, old: old_of(fate, &read, tag), inner })
+        .map(|((y, tag, inner), fate)| Kid {
+            y,
+            old: old_of(fate, &read, tag),
+            inner,
+        })
         .collect();
-    Kids { kids, read, end: reader.budget }
+    Kids {
+        kids,
+        read,
+        end: reader.budget,
+    }
 }
 
 /// What one raw child reads as on its own: nothing for unread or unreadable ones.
 fn normalized(kid: RawKid, depth: usize) -> Vec<Node> {
     match kid {
         RawKid::Element(n, _) if !is_unreadable_block(&n) => normalize_node(n, depth),
-        RawKid::Text(nodes) => nodes.into_iter().flat_map(|n| normalize_node(n, depth)).collect(),
+        RawKid::Text(nodes) => nodes
+            .into_iter()
+            .flat_map(|n| normalize_node(n, depth))
+            .collect(),
         RawKid::Element(..) | RawKid::Skip => Vec::new(),
     }
 }
@@ -92,7 +110,9 @@ fn normalized(kid: RawKid, depth: usize) -> Vec<Node> {
 fn old_of(fate: Fate, read: &[Node], tag: Option<String>) -> Old {
     match fate {
         Fate::Kept(at) => {
-            let in_place = read.get(at).is_some_and(|n| tag.as_deref() == Some(n.kind.as_str()));
+            let in_place = read
+                .get(at)
+                .is_some_and(|n| tag.as_deref() == Some(n.kind.as_str()));
             Old::Read { at, in_place }
         }
         Fate::Wrapped => Old::Reshaped,

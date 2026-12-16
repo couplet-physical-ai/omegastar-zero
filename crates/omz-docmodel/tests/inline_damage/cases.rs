@@ -2,8 +2,8 @@
 //! and id, read as its label `@Ana`) under word edits, unchanged saves, removed placeholders and omitted blocks, in every format.
 use super::page::{Seen, edit, line, page, save, save_plain, state, unread, without};
 use omz_docmodel::{
-    Doc, HtmlOpts, MarkdownOpts, PageRead, WriteSource, from_html_onto, from_markdown_onto, read_full, render_page,
-    to_html, to_markdown_with,
+    Doc, HtmlOpts, MarkdownOpts, PageRead, WriteSource, from_html_onto, from_markdown_onto,
+    read_full, render_page, to_html, to_markdown_with,
 };
 use serde_json::{Value, json};
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
@@ -69,12 +69,19 @@ impl Pg {
 
     /// Every planted element is still there: the same Yjs item, attrs and content, in the same block.
     pub fn intact(&self) {
-        assert_eq!(unread(&self.y, &self.f), self.before, "an unread inline element changed");
+        assert_eq!(
+            unread(&self.y, &self.f),
+            self.before,
+            "an unread inline element changed"
+        );
     }
 }
 
 pub fn ids() -> MarkdownOpts<'static> {
-    MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }
+    MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    }
 }
 
 fn md_doc(pg: &Pg, md: &str) -> Doc {
@@ -111,14 +118,18 @@ fn json_word_edit_keeps_the_lossy_link_and_its_text_once() {
 fn markdown_without_markers_keeps_lossy_and_refuses_unknown_edits() {
     let pg = fresh(true);
     let md = pg.md().replace("about the plan", "about the PLAN");
-    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("{e}"));
+    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("{e}"));
     pg.intact();
     assert_eq!(pg.line(PM), "Ping [entityLink] about the PLAN");
     let s0 = state(&pg.y);
     let md = pg.md().replace("world and more", "world and MORE");
     let err = save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).err();
     let err = err.unwrap_or_else(|| panic!("not refused:\n{md}"));
-    assert_eq!((err.block_ids(), err.blocks[0].placeholders.clone()), (vec![PU], vec![MARKER.to_string()]));
+    assert_eq!(
+        (err.block_ids(), err.blocks[0].placeholders.clone()),
+        (vec![PU], vec![MARKER.to_string()])
+    );
     assert!(state(&pg.y) == s0, "a refused write changed the page");
 }
 
@@ -127,8 +138,11 @@ fn rendered_markdown_markers_are_read_as_nothing() {
     let pg = fresh(true);
     let md = pg.rendered_md();
     assert_eq!(md.matches("<!-- os-unknown -->").count(), 2, "{md}");
-    let md = md.replace("world and more", "world and MORE").replace("item ", "item one ");
-    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("{e}"));
+    let md = md
+        .replace("world and more", "world and MORE")
+        .replace("item ", "item one ");
+    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("{e}"));
     pg.intact();
     assert_eq!(pg.line(PU), "Hello [futureInline]world and MORE");
     assert_eq!(pg.line(PL), "item one [futureInline] tail");
@@ -137,7 +151,8 @@ fn rendered_markdown_markers_are_read_as_nothing() {
 #[test]
 fn html_word_edits_keep_both() {
     let pg = fresh(false);
-    let html = to_html(&pg.read().doc, &HtmlOpts::default()).replace("about the plan", "about the PLAN");
+    let html =
+        to_html(&pg.read().doc, &HtmlOpts::default()).replace("about the plan", "about the PLAN");
     let next = from_html_onto(&pg.read().doc, &html);
     save(&pg.y, &pg.f, &next, WriteSource::Html(&html)).unwrap_or_else(|e| panic!("{e}"));
     pg.intact();
@@ -168,13 +183,28 @@ fn unchanged_saves_write_nothing_in_every_format() {
     let html = to_html(&read.doc, &HtmlOpts::default());
     let saves: [(&str, Doc, WriteSource<'_>); 4] = [
         ("json", read.doc.clone(), WriteSource::Json),
-        ("markdown", from_markdown_onto(&read.doc, &md), WriteSource::Markdown(&md)),
-        ("rendered markdown", from_markdown_onto(&read.doc, &rmd), WriteSource::Markdown(&rmd)),
-        ("html", from_html_onto(&read.doc, &html), WriteSource::Html(&html)),
+        (
+            "markdown",
+            from_markdown_onto(&read.doc, &md),
+            WriteSource::Markdown(&md),
+        ),
+        (
+            "rendered markdown",
+            from_markdown_onto(&read.doc, &rmd),
+            WriteSource::Markdown(&rmd),
+        ),
+        (
+            "html",
+            from_html_onto(&read.doc, &html),
+            WriteSource::Html(&html),
+        ),
     ];
     for (name, next, source) in saves {
         save(&pg.y, &pg.f, &next, source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(state(&pg.y) == s0, "{name}: an unchanged save changed the Yjs state");
+        assert!(
+            state(&pg.y) == s0,
+            "{name}: an unchanged save changed the Yjs state"
+        );
     }
 }
 
@@ -183,15 +213,23 @@ fn removing_the_lossy_text_from_an_edited_block_is_refused() {
     let pg = fresh(true);
     let s0 = state(&pg.y);
     let next = edit(&pg.read().doc, PM, "@Ana about", "about");
-    let err = save(&pg.y, &pg.f, &next, WriteSource::Json).err().unwrap_or_else(|| panic!("not refused"));
+    let err = save(&pg.y, &pg.f, &next, WriteSource::Json)
+        .err()
+        .unwrap_or_else(|| panic!("not refused"));
     assert_eq!(err.block_ids(), [PM]);
     assert_eq!(err.blocks[0].placeholders, ["@Ana"]);
     assert_eq!(err.code(), "unread_content");
     assert!(err.hint().contains("`@Ana`"), "{}", err.hint());
     assert!(state(&pg.y) == s0, "a refused write changed the page");
-    let md = pg.md().replace("Ping @Ana about the plan", "Ping about the PLAN");
+    let md = pg
+        .md()
+        .replace("Ping @Ana about the plan", "Ping about the PLAN");
     let err = save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).err();
-    assert_eq!(err.map(|e| e.block_ids().join(",")), Some(PM.to_string()), "{md}");
+    assert_eq!(
+        err.map(|e| e.block_ids().join(",")),
+        Some(PM.to_string()),
+        "{md}"
+    );
     assert!(state(&pg.y) == s0, "a refused write changed the page");
 }
 
@@ -207,14 +245,18 @@ fn write_y_alone_never_deletes_the_element_whose_placeholder_went() {
 fn removing_a_real_marker_from_an_edited_block_is_refused() {
     let pg = fresh(true);
     let s0 = state(&pg.y);
-    let md = pg.rendered_md().replacen("<!-- os-unknown -->", "", 1).replace("world and more", "world and MORE");
+    let md = pg
+        .rendered_md()
+        .replacen("<!-- os-unknown -->", "", 1)
+        .replace("world and more", "world and MORE");
     let err = save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).err();
     let err = err.unwrap_or_else(|| panic!("not refused:\n{md}"));
     assert_eq!(err.block_ids(), [PU]);
     assert_eq!(err.blocks[0].placeholders, ["<!-- os-unknown -->"]);
     assert!(state(&pg.y) == s0, "a refused write changed the page");
     let md = pg.rendered_md().replacen("<!-- os-unknown -->", "", 1);
-    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("unedited: {e}"));
+    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("unedited: {e}"));
     assert!(state(&pg.y) == s0, "a block left as it was changed");
 }
 
@@ -224,13 +266,20 @@ fn removing_a_real_marker_from_an_edited_block_is_refused() {
 fn json_edits_touching_the_unknown_inline_are_refused() {
     let pg = fresh(true);
     let s0 = state(&pg.y);
-    let touching = [(PU, "Hello world and more", "Bye"), (PL, "item ", "item one "), (PL, " tail", "tail")];
+    let touching = [
+        (PU, "Hello world and more", "Bye"),
+        (PL, "item ", "item one "),
+        (PL, " tail", "tail"),
+    ];
     for (id, from, to) in touching {
         let next = edit(&pg.read().doc, id, from, to);
         let err = save(&pg.y, &pg.f, &next, WriteSource::Json).err();
         let err = err.unwrap_or_else(|| panic!("`{from}` -> `{to}` not refused"));
         assert_eq!(err.block_ids(), [id]);
-        assert!(err.blocks[0].ambiguous && err.blocks[0].placeholders.is_empty(), "{err:?}");
+        assert!(
+            err.blocks[0].ambiguous && err.blocks[0].placeholders.is_empty(),
+            "{err:?}"
+        );
         assert!(err.hint().contains(MARKER), "{}", err.hint());
         assert!(state(&pg.y) == s0, "a refused write changed the page");
     }
@@ -239,13 +288,20 @@ fn json_edits_touching_the_unknown_inline_are_refused() {
     pg.intact();
     assert_eq!(pg.line(PU), "Hi, hello [futureInline]world and more");
     let pg = fresh(true);
-    let sided =
-        [(PU, "Hello ", "Hi", "Hi[futureInline]world and more"), (PL, " tail", "-tail", "item [futureInline]-tail")];
+    let sided = [
+        (PU, "Hello ", "Hi", "Hi[futureInline]world and more"),
+        (PL, " tail", "-tail", "item [futureInline]-tail"),
+    ];
     for (id, from, to, want) in sided {
         let next = edit(&pg.read().doc, id, from, to);
-        save(&pg.y, &pg.f, &next, WriteSource::Json).unwrap_or_else(|e| panic!("`{from}` -> `{to}`: {e}"));
+        save(&pg.y, &pg.f, &next, WriteSource::Json)
+            .unwrap_or_else(|e| panic!("`{from}` -> `{to}`: {e}"));
         pg.intact();
-        assert_eq!(pg.line(id), want, "the change lies entirely on one side in every alignment");
+        assert_eq!(
+            pg.line(id),
+            want,
+            "the change lies entirely on one side in every alignment"
+        );
     }
 }
 
@@ -270,7 +326,11 @@ fn omitting_a_block_keeps_its_unread_inline_in_every_format() {
     for f in 0..3 {
         let pg = fresh(true);
         let (next, body) = make(&pg, f);
-        let source = [WriteSource::Json, WriteSource::Markdown(&body), WriteSource::Html(&body)][f];
+        let source = [
+            WriteSource::Json,
+            WriteSource::Markdown(&body),
+            WriteSource::Html(&body),
+        ][f];
         save(&pg.y, &pg.f, &next, source).unwrap_or_else(|e| panic!("format {f}: {e}"));
         pg.intact();
         assert_eq!(pg.line(PU), "[futureInline]", "format {f}");
@@ -282,8 +342,19 @@ fn omitting_a_block_keeps_its_unread_inline_in_every_format() {
 fn reads_mark_the_damage() {
     let pg = fresh(true);
     let read = pg.read();
-    assert!(read.damage.lossy.contains_key(PM) && read.damage.lossy.contains_key(PU), "{:?}", read.damage);
-    assert_eq!(read.damage.unknown.iter().filter(|u| u.in_block.as_deref() == Some(PU)).count(), 1);
+    assert!(
+        read.damage.lossy.contains_key(PM) && read.damage.lossy.contains_key(PU),
+        "{:?}",
+        read.damage
+    );
+    assert_eq!(
+        read.damage
+            .unknown
+            .iter()
+            .filter(|u| u.in_block.as_deref() == Some(PU))
+            .count(),
+        1
+    );
     assert_eq!(pg.line(PU), UNKNOWN_LINE);
     assert_eq!(pg.line(PM), LINK_LINE);
 }
@@ -293,26 +364,41 @@ fn reads_mark_the_damage() {
 #[test]
 fn insertion_at_the_element_follows_the_marker() {
     let pg = fresh(true);
-    let md = pg.rendered_md().replace("item <!-- os-unknown --> tail", "item one <!-- os-unknown --> tail");
+    let md = pg.rendered_md().replace(
+        "item <!-- os-unknown --> tail",
+        "item one <!-- os-unknown --> tail",
+    );
     assert!(md.contains("item one <!-- os-unknown --> tail"), "{md}");
-    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("{e}"));
+    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("{e}"));
     pg.intact();
     assert_eq!(pg.line(PL), "item one [futureInline] tail");
-    let md = pg.rendered_md().replace("item one <!-- os-unknown --> tail", "item one <!-- os-unknown -->two tail");
-    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("{e}"));
+    let md = pg.rendered_md().replace(
+        "item one <!-- os-unknown --> tail",
+        "item one <!-- os-unknown -->two tail",
+    );
+    save(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(pg.line(PL), "item one [futureInline]two tail");
     let pg = fresh(true);
     let next = edit(&pg.read().doc, PL, "item ", "item one ");
     let err = save(&pg.y, &pg.f, &next, WriteSource::Json).err();
-    assert!(err.is_some_and(|e| e.blocks[0].ambiguous), "a JSON insertion at the element must be refused");
+    assert!(
+        err.is_some_and(|e| e.blocks[0].ambiguous),
+        "a JSON insertion at the element must be refused"
+    );
 }
 
 /// The two-call form (check, then plain `write_y`) keeps the elements too; only the marker position is lost.
 #[test]
 fn check_then_plain_write_y_keeps_the_elements() {
     let pg = fresh(true);
-    let md = pg.rendered_md().replace("world and more", "world and MORE").replace("item ", "item one ");
-    save_plain(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md)).unwrap_or_else(|e| panic!("{e}"));
+    let md = pg
+        .rendered_md()
+        .replace("world and more", "world and MORE")
+        .replace("item ", "item one ");
+    save_plain(&pg.y, &pg.f, &md_doc(&pg, &md), WriteSource::Markdown(&md))
+        .unwrap_or_else(|e| panic!("{e}"));
     pg.intact();
     assert_eq!(pg.line(PU), "Hello [futureInline]world and MORE");
 }
@@ -322,7 +408,10 @@ fn check_then_plain_write_y_keeps_the_elements() {
 fn insertion_at_the_element_follows_the_html_marker() {
     let pg = fresh(true);
     let span = "<span class=\"os-unknown\">Content this version cannot show</span>";
-    let html = pg.rendered_html().replace(&format!("item {span} tail"), &format!("item one {span} tail"));
+    let html = pg.rendered_html().replace(
+        &format!("item {span} tail"),
+        &format!("item one {span} tail"),
+    );
     assert!(html.contains(&format!("item one {span}")), "{html}");
     let next = from_html_onto(&pg.read().doc, &html);
     save(&pg.y, &pg.f, &next, WriteSource::Html(&html)).unwrap_or_else(|e| panic!("{e}"));

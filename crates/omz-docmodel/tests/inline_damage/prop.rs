@@ -2,14 +2,16 @@
 //! markdown/HTML) of an edited read keeps them byte-identical in Yjs or is refused and writes nothing.
 use super::page::{UNREAD, page, state, unread};
 use omz_docmodel::{
-    Doc, HtmlOpts, MarkdownOpts, WriteSource, check_unread_inline, from_html_onto, from_markdown_onto, read_full,
-    render_page, to_markdown_with, validate, write_y_checked,
+    Doc, HtmlOpts, MarkdownOpts, WriteSource, check_unread_inline, from_html_onto,
+    from_markdown_onto, read_full, render_page, to_markdown_with, validate, write_y_checked,
 };
 use serde_json::{Value, json};
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
 const STEPS: usize = 3;
-const WORDS: &[&str] = &["alpha", "beta", "gamma", "delta", "plan", "note", "x", "*", "_", "<", "&", "[", "`", "é"];
+const WORDS: &[&str] = &[
+    "alpha", "beta", "gamma", "delta", "plan", "note", "x", "*", "_", "<", "&", "[", "`", "é",
+];
 const MARKER: &str = "<!-- os-unknown -->";
 const SPAN: &str = "<span class=\"os-unknown\">Content this version cannot show</span>";
 
@@ -60,10 +62,16 @@ impl Gen {
 
     fn block(&mut self) -> Value {
         match self.rng.below(7) {
-            0 => json!({"type": "heading", "attrs": {"blockId": self.id(), "level": 2}, "content": self.inline()}),
+            0 => {
+                json!({"type": "heading", "attrs": {"blockId": self.id(), "level": 2}, "content": self.inline()})
+            }
             1 => self.list(),
-            2 => json!({"type": "blockquote", "attrs": {"blockId": self.id()}, "content": [self.para()]}),
-            3 => json!({"type": "codeBlock", "attrs": {"blockId": self.id()}, "content": self.inline()}),
+            2 => {
+                json!({"type": "blockquote", "attrs": {"blockId": self.id()}, "content": [self.para()]})
+            }
+            3 => {
+                json!({"type": "codeBlock", "attrs": {"blockId": self.id()}, "content": self.inline()})
+            }
             4 => self.table(),
             _ => self.para(),
         }
@@ -82,8 +90,9 @@ impl Gen {
 
     fn table(&mut self) -> Value {
         let cell = |g: &mut Gen| json!({"type": "tableCell", "content": [g.para()]});
-        let rows: Vec<Value> =
-            (0..2).map(|_| json!({"type": "tableRow", "content": [cell(self), cell(self)]})).collect();
+        let rows: Vec<Value> = (0..2)
+            .map(|_| json!({"type": "tableRow", "content": [cell(self), cell(self)]}))
+            .collect();
         json!({"type": "table", "attrs": {"blockId": self.id()}, "content": rows})
     }
 
@@ -103,7 +112,9 @@ impl Gen {
     }
 
     fn run(&mut self) -> Value {
-        let words: Vec<&str> = (0..1 + self.rng.below(4)).map(|_| self.rng.word()).collect();
+        let words: Vec<&str> = (0..1 + self.rng.below(4))
+            .map(|_| self.rng.word())
+            .collect();
         let text = format!(" {} ", words.join(" "));
         if self.rng.chance(20) {
             return json!({"type": "text", "text": text, "marks": [{"type": "bold"}]});
@@ -143,7 +154,10 @@ impl Write {
 }
 
 pub fn run(seed: u64) -> Result<(), String> {
-    let mut g = Gen { rng: Rng::new(seed), n: 0 };
+    let mut g = Gen {
+        rng: Rng::new(seed),
+        n: 0,
+    };
     let (y, f) = page(&g.doc(), g.rng.chance(50));
     let planted = unread(&y, &f);
     for step in 0..STEPS {
@@ -155,7 +169,9 @@ pub fn run(seed: u64) -> Result<(), String> {
             return Err(format!("{tag}: {e}"));
         }
         match &refused {
-            Some(_) if state(&y) != s0 => return Err(format!("{tag}: refused but the page changed")),
+            Some(_) if state(&y) != s0 => {
+                return Err(format!("{tag}: refused but the page changed"));
+            }
             None if unread(&y, &f) != planted => {
                 return Err(format!(
                     "{tag}: an unread element changed\nbefore {planted:?}\nafter {:?}\nbody:\n{}",
@@ -168,7 +184,10 @@ pub fn run(seed: u64) -> Result<(), String> {
         if let (Some(text), None) = (&w.removed, &refused)
             && still_edited(&y, &f, &w, text)
         {
-            return Err(format!("{tag}: removing `{text}` from a kept, edited block was not refused\n{}", w.body));
+            return Err(format!(
+                "{tag}: removing `{text}` from a kept, edited block was not refused\n{}",
+                w.body
+            ));
         }
     }
     Ok(())
@@ -177,10 +196,16 @@ pub fn run(seed: u64) -> Result<(), String> {
 /// The server's write (`write_y_checked`; the check alone must agree): `Some(error)` when refused.
 fn save(y: &YDoc, f: &XmlFragmentRef, w: &Write) -> Option<String> {
     let mut txn = y.transact_mut();
-    let alone = check_unread_inline(&txn, f, &w.next, w.source()).err().map(|e| e.to_string());
-    let done = write_y_checked(&mut txn, f, &w.next, w.source()).err().map(|e| e.to_string());
+    let alone = check_unread_inline(&txn, f, &w.next, w.source())
+        .err()
+        .map(|e| e.to_string());
+    let done = write_y_checked(&mut txn, f, &w.next, w.source())
+        .err()
+        .map(|e| e.to_string());
     if alone != done {
-        return Some(format!("DISAGREE: check {alone:?} vs write_y_checked {done:?}"));
+        return Some(format!(
+            "DISAGREE: check {alone:?} vs write_y_checked {done:?}"
+        ));
     }
     done
 }
@@ -189,9 +214,13 @@ fn save(y: &YDoc, f: &XmlFragmentRef, w: &Write) -> Option<String> {
 /// and type) edited. A retyped or dropped block is the holder rule's (kept, reduced), not a refusal.
 fn still_edited(y: &YDoc, f: &XmlFragmentRef, w: &Write, text: &str) -> bool {
     let after = read_full(&y.transact(), f);
-    let Some(held) = block_with(after.doc.root(), text) else { return false };
+    let Some(held) = block_with(after.doc.root(), text) else {
+        return false;
+    };
     let same = |n: &&omz_docmodel::Node| n.kind == held.kind;
-    find_id(w.next.root(), held.block_id().unwrap_or("")).filter(same).is_some_and(|n| !plain(n).contains(text))
+    find_id(w.next.root(), held.block_id().unwrap_or(""))
+        .filter(same)
+        .is_some_and(|n| !plain(n).contains(text))
 }
 
 fn block_with<'a>(n: &'a omz_docmodel::Node, text: &str) -> Option<&'a omz_docmodel::Node> {
@@ -213,7 +242,10 @@ fn plain(n: &omz_docmodel::Node) -> String {
 }
 
 fn ids() -> MarkdownOpts<'static> {
-    MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }
+    MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    }
 }
 
 /// A random edit of a fresh read, in a random format.
@@ -228,11 +260,19 @@ fn write(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Write {
     };
     let (body, removed) = edit_body(&body, format, rng);
     let next = match format {
-        0 => serde_json::from_str::<Value>(&body).ok().and_then(|v| validate(v).ok()).unwrap_or(read.doc.clone()),
+        0 => serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| validate(v).ok())
+            .unwrap_or(read.doc.clone()),
         3 => from_html_onto(&read.doc, &body),
         _ => from_markdown_onto(&read.doc, &body),
     };
-    Write { next, body, format, removed }
+    Write {
+        next,
+        body,
+        format,
+        removed,
+    }
 }
 
 /// Word edits, a removed placeholder (a lossy `@Name<n>` or a marker), text moved to the end, or nothing.
@@ -253,14 +293,22 @@ fn edit_body(body: &str, format: usize, rng: &mut Rng) -> (String, Option<String
 fn word_edit(s: &str, rng: &mut Rng) -> String {
     let w = ["alpha", "beta", "gamma", "delta", "plan", "note"][rng.below(6)];
     let hits: Vec<usize> = s.match_indices(w).map(|(i, _)| i).collect();
-    let Some(&at) = hits.get(rng.below(hits.len().max(1))) else { return s.to_string() };
-    let to = if rng.chance(50) { w.to_uppercase() } else { format!("{w} new") };
+    let Some(&at) = hits.get(rng.below(hits.len().max(1))) else {
+        return s.to_string();
+    };
+    let to = if rng.chance(50) {
+        w.to_uppercase()
+    } else {
+        format!("{w} new")
+    };
     format!("{}{to}{}", &s[..at], &s[at + w.len()..])
 }
 
 fn move_word(s: &str, rng: &mut Rng) -> String {
     let w = ["alpha", "beta", "gamma", "delta"][rng.below(4)];
-    let Some(at) = s.find(&format!(" {w} ")) else { return s.to_string() };
+    let Some(at) = s.find(&format!(" {w} ")) else {
+        return s.to_string();
+    };
     let rest = format!("{}{}", &s[..at], &s[at + w.len() + 1..]);
     let end = rest[at..].find(['\n', '"']).map_or(rest.len(), |e| at + e);
     format!("{} {w}{}", &rest[..end], &rest[end..])
@@ -287,17 +335,35 @@ fn remove_marker(s: &mut String, format: usize, rng: &mut Rng) {
 #[test]
 #[ignore = "a debug printer for one seed (DD_SEED=…, --nocapture); no assertion"]
 fn debug_seed() {
-    let seed: u64 = std::env::var("DD_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let mut g = Gen { rng: Rng::new(seed), n: 0 };
+    let seed: u64 = std::env::var("DD_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let mut g = Gen {
+        rng: Rng::new(seed),
+        n: 0,
+    };
     let doc = g.doc();
-    eprintln!("DOC {}", serde_json::to_string_pretty(&doc).unwrap_or_default());
+    eprintln!(
+        "DOC {}",
+        serde_json::to_string_pretty(&doc).unwrap_or_default()
+    );
     let (y, f) = page(&doc, g.rng.chance(50));
     let w = write(&y, &f, &mut g.rng);
     let read = read_full(&y.transact(), &f);
-    eprintln!("READ {}", serde_json::to_string_pretty(&read.doc.to_json()).unwrap_or_default());
+    eprintln!(
+        "READ {}",
+        serde_json::to_string_pretty(&read.doc.to_json()).unwrap_or_default()
+    );
     eprintln!("BODY {}\nREMOVED {:?}", w.body, w.removed);
-    eprintln!("NEXT {}", serde_json::to_string_pretty(&w.next.to_json()).unwrap_or_default());
+    eprintln!(
+        "NEXT {}",
+        serde_json::to_string_pretty(&w.next.to_json()).unwrap_or_default()
+    );
     eprintln!("SAVE {:?}", save(&y, &f, &w));
     let after = read_full(&y.transact(), &f);
-    eprintln!("AFTER {}", serde_json::to_string_pretty(&after.doc.to_json()).unwrap_or_default());
+    eprintln!(
+        "AFTER {}",
+        serde_json::to_string_pretty(&after.doc.to_json()).unwrap_or_default()
+    );
 }

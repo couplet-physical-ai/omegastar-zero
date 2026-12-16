@@ -58,7 +58,10 @@ impl Cx<'_> {
             self.kid(kid, &fl, &mut items);
             spans.push((n0..self.notes.len(), i0..items.len()));
         }
-        (self.group_mapped(items, &para(Vec::new()), Mode::Doc).0, spans)
+        (
+            self.group_mapped(items, &para(Vec::new()), Mode::Doc).0,
+            spans,
+        )
     }
 
     /// All children of `el` as items.
@@ -110,7 +113,11 @@ impl Cx<'_> {
             out.push(Item::Inline(Node::text(&t, Vec::new())));
         }
         if !fl.inline {
-            return self.group(out, &para(Vec::new())).into_iter().map(Item::Block).collect();
+            return self
+                .group(out, &para(Vec::new()))
+                .into_iter()
+                .map(Item::Block)
+                .collect();
         }
         out
     }
@@ -135,7 +142,12 @@ impl Cx<'_> {
     }
 
     /// Groups items into blocks (each with the index of its first item) and returns the unbound targets.
-    fn group_mapped(&mut self, items: Vec<Item>, proto: &Node, mode: Mode) -> (Vec<(Node, usize)>, Vec<Target>) {
+    fn group_mapped(
+        &mut self,
+        items: Vec<Item>,
+        proto: &Node,
+        mode: Mode,
+    ) -> (Vec<(Node, usize)>, Vec<Target>) {
         let mut g = Grouper::default();
         for (i, it) in items.into_iter().enumerate() {
             match it {
@@ -190,7 +202,9 @@ impl Cx<'_> {
     /// Targets after the last block bind to it; with no block at all they go back to the caller.
     fn leftover(&mut self, g: &mut Grouper) -> Vec<Target> {
         let pending = std::mem::take(&mut g.pending);
-        let Some((last, _)) = g.out.last_mut().filter(|_| !pending.is_empty()) else { return pending };
+        let Some((last, _)) = g.out.last_mut().filter(|_| !pending.is_empty()) else {
+            return pending;
+        };
         let id = self.ensure_id(last);
         for t in pending {
             self.bind(t, &id);
@@ -251,7 +265,11 @@ pub fn clean_run(run: Vec<Node>) -> Vec<Node> {
     for mut n in run {
         if n.is_text() {
             let t = n.text.take().unwrap_or_default();
-            let t = if space { t.trim_start_matches(' ').to_string() } else { t };
+            let t = if space {
+                t.trim_start_matches(' ').to_string()
+            } else {
+                t
+            };
             space = t.ends_with(' ') || (space && t.is_empty());
             n.text = Some(t);
         } else {
@@ -268,7 +286,11 @@ pub fn clean_run(run: Vec<Node>) -> Vec<Node> {
 }
 
 fn trim_last(out: &mut [Node]) {
-    if let Some(t) = out.last_mut().filter(|n| n.is_text()).and_then(|n| n.text.as_mut()) {
+    if let Some(t) = out
+        .last_mut()
+        .filter(|n| n.is_text())
+        .and_then(|n| n.text.as_mut())
+    {
         let keep = t.trim_end_matches(' ').len();
         t.truncate(keep);
     }

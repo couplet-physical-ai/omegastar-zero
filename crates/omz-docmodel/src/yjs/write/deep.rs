@@ -31,7 +31,11 @@ pub fn value_fits<T: ReadTxn>(txn: &T, v: Out) -> bool {
 /// deleted by id; block ops refuse that delete first).
 pub fn tall<T: ReadTxn>(txn: &T, kids: &Kids, pair: &[Option<usize>]) -> Vec<bool> {
     let gone = |k: &Kid, p: &Option<usize>| p.is_none() && !matches!(k.old, Old::Keep);
-    kids.kids.iter().zip(pair).map(|(k, p)| gone(k, p) && !fits(txn, &k.y)).collect()
+    kids.kids
+        .iter()
+        .zip(pair)
+        .map(|(k, p)| gone(k, p) && !fits(txn, &k.y))
+        .collect()
 }
 
 /// True when `y` holds nothing but its attributes (no child) and those fit: an inline atom the writer may delete.
@@ -53,7 +57,11 @@ fn within<T: ReadTxn>(txn: &T, root: Out) -> bool {
         }
         match v {
             Out::Any(a) => stack.extend(any_kids(&a).map(|k| (level, nesting + 1, Out::Any(k)))),
-            other => stack.extend(inner(txn, &other).into_iter().map(|k| (step(&k, level), 0, k))),
+            other => stack.extend(
+                inner(txn, &other)
+                    .into_iter()
+                    .map(|k| (step(&k, level), 0, k)),
+            ),
         }
     }
     true
@@ -62,7 +70,11 @@ fn within<T: ReadTxn>(txn: &T, root: Out) -> bool {
 /// The level of `k` inside a shared type at `level`: a plain value is no level of its own (yrs never recurses into
 /// one to delete it; dropping it is counted as nesting).
 fn step(k: &Out, level: usize) -> usize {
-    if matches!(k, Out::Any(_)) { level } else { level + 1 }
+    if matches!(k, Out::Any(_)) {
+        level
+    } else {
+        level + 1
+    }
 }
 
 fn any_kids(a: &Any) -> Box<dyn Iterator<Item = Any> + '_> {
@@ -76,8 +88,15 @@ fn any_kids(a: &Any) -> Box<dyn Iterator<Item = Any> + '_> {
 /// What a shared type holds one level down.
 fn inner<T: ReadTxn>(txn: &T, v: &Out) -> Vec<Out> {
     match v {
-        Out::YXmlElement(e) => e.children(txn).map(Out::from).chain(attrs(txn, e)).collect(),
-        Out::YXmlText(t) => attrs(txn, t).into_iter().chain(embeds(t.diff(txn, YChange::identity))).collect(),
+        Out::YXmlElement(e) => e
+            .children(txn)
+            .map(Out::from)
+            .chain(attrs(txn, e))
+            .collect(),
+        Out::YXmlText(t) => attrs(txn, t)
+            .into_iter()
+            .chain(embeds(t.diff(txn, YChange::identity)))
+            .collect(),
         Out::YXmlFragment(f) => f.children(txn).map(Out::from).collect(),
         Out::YText(t) => embeds(t.diff(txn, YChange::identity)),
         Out::YArray(a) => a.iter(txn).collect(),
@@ -97,19 +116,31 @@ fn embeds(diff: Vec<yrs::types::text::Diff<YChange>>) -> Vec<Out> {
         if !matches!(d.insert, Out::Any(Any::String(_))) {
             out.push(d.insert);
         }
-        out.extend(d.attributes.into_iter().flat_map(|a| a.into_values().map(Out::Any)));
+        out.extend(
+            d.attributes
+                .into_iter()
+                .flat_map(|a| a.into_values().map(Out::Any)),
+        );
     }
     out
 }
 
 /// The first block (in document order) whose read id is in `deleted` and that holds more than the limits allow.
-pub fn too_deep_to_delete<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef, deleted: &HashSet<String>) -> Option<String> {
+pub fn too_deep_to_delete<T: ReadTxn>(
+    txn: &T,
+    frag: &XmlFragmentRef,
+    deleted: &HashSet<String>,
+) -> Option<String> {
     if deleted.is_empty() {
         return None;
     }
     let owners = Owners::scan(txn, frag);
     let mut reader = Reader::new(txn, &owners, Budget::spent());
-    let mut stack: Vec<(XmlElementRef, usize)> = elements(txn, frag).into_iter().rev().map(|e| (e, 2)).collect();
+    let mut stack: Vec<(XmlElementRef, usize)> = elements(txn, frag)
+        .into_iter()
+        .rev()
+        .map(|e| (e, 2))
+        .collect();
     while let Some((el, depth)) = stack.pop() {
         if depth >= MAX_DEPTH || schema().node(el.tag()).is_none() {
             continue;
@@ -132,5 +163,14 @@ fn read_id<T: ReadTxn>(reader: &mut Reader<'_, T>, txn: &T, el: &XmlElementRef) 
 }
 
 fn elements<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F) -> Vec<XmlElementRef> {
-    parent.children(txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None }).collect()
+    parent
+        .children(txn)
+        .filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some(e)
+            } else {
+                None
+            }
+        })
+        .collect()
 }

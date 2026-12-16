@@ -16,7 +16,8 @@ pub struct Touch {
 
 impl Touch {
     pub fn any(&self, ids: &[String]) -> bool {
-        ids.iter().any(|i| self.del.contains(i) || self.own.contains(i) || self.anchor.contains(i))
+        ids.iter()
+            .any(|i| self.del.contains(i) || self.own.contains(i) || self.anchor.contains(i))
     }
 }
 
@@ -40,7 +41,12 @@ impl Side {
     }
 
     pub fn new(name: &'static str) -> Side {
-        Side { ops: Vec::new(), touch: Touch::default(), name, next: 0 }
+        Side {
+            ops: Vec::new(),
+            touch: Touch::default(),
+            name,
+            next: 0,
+        }
     }
 
     pub fn touch_any(&self, ids: &[String]) -> bool {
@@ -62,7 +68,11 @@ pub struct Gen {
 
 impl Gen {
     pub fn new(inv: Inventory, seed: u64) -> Gen {
-        Gen { inv, r: Rng::new(seed), removed: Default::default() }
+        Gen {
+            inv,
+            r: Rng::new(seed),
+            removed: Default::default(),
+        }
     }
 
     /// Up to `n` random edits for `s` that keep clear of everything `o` touched.
@@ -72,7 +82,13 @@ impl Gen {
                 return;
             }
             let k = self.r.below(5);
-            let Some(b) = (if k == 3 { self.pick_parent() } else { self.pick_block() }) else { return };
+            let Some(b) = (if k == 3 {
+                self.pick_parent()
+            } else {
+                self.pick_block()
+            }) else {
+                return;
+            };
             let _ = match k {
                 0 => self.text(s, o, &b),
                 1 => self.attr(s, o, &b, 1),
@@ -84,7 +100,8 @@ impl Gen {
     }
 
     fn pick_block(&mut self) -> Option<Block> {
-        (!self.inv.blocks.is_empty()).then(|| self.inv.blocks[self.r.below(self.inv.blocks.len())].clone())
+        (!self.inv.blocks.is_empty())
+            .then(|| self.inv.blocks[self.r.below(self.inv.blocks.len())].clone())
     }
 
     fn pick_parent(&mut self) -> Option<Block> {
@@ -93,11 +110,17 @@ impl Gen {
     }
 
     pub fn text(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
-        let editable = super::inventory::TEXT.contains(&b.kind.as_str()) || b.kind == "table" && b.has_para;
-        let free = !o.touch.del.contains(&b.id) && !o.touch.own.contains(&b.id) && !s.touch.del.contains(&b.id);
+        let editable =
+            super::inventory::TEXT.contains(&b.kind.as_str()) || b.kind == "table" && b.has_para;
+        let free = !o.touch.del.contains(&b.id)
+            && !o.touch.own.contains(&b.id)
+            && !s.touch.del.contains(&b.id);
         (editable && free && !s.touch.own.contains(&b.id)).then_some(())?;
         let text = format!("{} edit {}", s.name, self.r.below(1000));
-        s.ops.push(Op::Text { id: b.id.clone(), text });
+        s.ops.push(Op::Text {
+            id: b.id.clone(),
+            text,
+        });
         s.touch.own.insert(b.id.clone());
         s.touch.own.extend(b.inner.iter().cloned());
         Some(())
@@ -105,17 +128,26 @@ impl Gen {
 
     /// `turn` picks the new value (two sides with different turns never set the same one).
     pub fn attr(&mut self, s: &mut Side, o: &Side, b: &Block, turn: i64) -> Option<()> {
-        let free = !o.touch.del.contains(&b.id) && !o.touch.own.contains(&b.id) && !s.touch.del.contains(&b.id);
+        let free = !o.touch.del.contains(&b.id)
+            && !o.touch.own.contains(&b.id)
+            && !s.touch.del.contains(&b.id);
         (free && !s.touch.own.contains(&b.id)).then_some(())?;
         let (key, value) = next_attr(b, turn)?;
-        s.ops.push(Op::Attr { id: b.id.clone(), key: key.into(), value });
+        s.ops.push(Op::Attr {
+            id: b.id.clone(),
+            key: key.into(),
+            value,
+        });
         s.touch.own.insert(b.id.clone());
         Some(())
     }
 
     fn removable(&mut self, s: &Side, o: &Side, b: &Block) -> Option<()> {
-        let left = b.siblings.saturating_sub(*self.removed.get(&b.parent_key()).unwrap_or(&0));
-        (b.removable && left > 1 && !o.touch.any(&b.subtree) && !s.touch.any(&b.subtree)).then_some(())
+        let left = b
+            .siblings
+            .saturating_sub(*self.removed.get(&b.parent_key()).unwrap_or(&0));
+        (b.removable && left > 1 && !o.touch.any(&b.subtree) && !s.touch.any(&b.subtree))
+            .then_some(())
     }
 
     pub fn delete(&mut self, s: &mut Side, o: &Side, b: &Block) -> Option<()> {
@@ -142,8 +174,14 @@ impl Gen {
         let after = self.anchor(s, o, parent)?;
         let id = s.fresh();
         let node = new_child(&parent.kind, &id, &format!("{} insert", s.name));
-        s.touch.anchor.insert(after.clone().unwrap_or_else(|| parent.id.clone()));
-        s.ops.push(Op::Insert { parent: parent.key(), after, node });
+        s.touch
+            .anchor
+            .insert(after.clone().unwrap_or_else(|| parent.id.clone()));
+        s.ops.push(Op::Insert {
+            parent: parent.key(),
+            after,
+            node,
+        });
         Some(())
     }
 
@@ -161,9 +199,15 @@ impl Gen {
         self.removable(s, o, b)?;
         let after = self.anchor(s, o, &p)?;
         *self.removed.entry(b.parent_key()).or_default() += 1;
-        s.touch.anchor.insert(after.clone().unwrap_or_else(|| p.id.clone()));
+        s.touch
+            .anchor
+            .insert(after.clone().unwrap_or_else(|| p.id.clone()));
         s.touch.del.extend(b.subtree.iter().cloned());
-        s.ops.push(Op::Move { id: b.id.clone(), parent: p.key(), after });
+        s.ops.push(Op::Move {
+            id: b.id.clone(),
+            parent: p.key(),
+            after,
+        });
         Some(())
     }
 }
@@ -173,13 +217,25 @@ fn next_attr(b: &Block, turn: i64) -> Option<(&'static str, Value)> {
     let a = &b.attrs;
     let int = |k: &str| a.get(k).and_then(Value::as_i64).unwrap_or(0);
     let pick = |vals: &[&str], k: &str| {
-        let i = vals.iter().position(|v| a.get(k).and_then(Value::as_str) == Some(*v)).unwrap_or(0) as i64;
+        let i = vals
+            .iter()
+            .position(|v| a.get(k).and_then(Value::as_str) == Some(*v))
+            .unwrap_or(0) as i64;
         json!(vals[((i + turn) as usize) % vals.len()])
     };
     Some(match b.kind.as_str() {
         "heading" => ("level", json!((int("level") - 1 + turn) % 6 + 1)),
-        "taskItem" => ("checked", json!(!a.get("checked").and_then(Value::as_bool).unwrap_or(false))),
-        "panel" => ("kind", pick(&["info", "note", "tip", "warning", "error", "success"], "kind")),
+        "taskItem" => (
+            "checked",
+            json!(!a.get("checked").and_then(Value::as_bool).unwrap_or(false)),
+        ),
+        "panel" => (
+            "kind",
+            pick(
+                &["info", "note", "tip", "warning", "error", "success"],
+                "kind",
+            ),
+        ),
         "orderedList" => ("start", json!(int("start") + turn)),
         "decisionItem" => ("state", pick(&["decided", "undecided"], "state")),
         "codeBlock" => ("language", json!(format!("lang{turn}"))),

@@ -40,21 +40,37 @@ pub struct Fl {
 
 impl Fl {
     pub fn doc() -> Fl {
-        Fl { at_doc: true, ..Fl::default() }
+        Fl {
+            at_doc: true,
+            ..Fl::default()
+        }
     }
 
     /// A container adding `levels` output levels: marks reset, block context, no longer directly in `doc`.
     pub fn nest(&self, levels: usize) -> Fl {
-        Fl { marks: Vec::new(), out: self.out + levels, rec: self.rec, at_doc: false, inline: false }
+        Fl {
+            marks: Vec::new(),
+            out: self.out + levels,
+            rec: self.rec,
+            at_doc: false,
+            inline: false,
+        }
     }
 
     /// The inside of a paragraph or heading.
     pub fn text(&self) -> Fl {
-        Fl { out: self.out + 1, inline: true, ..self.clone() }
+        Fl {
+            out: self.out + 1,
+            inline: true,
+            ..self.clone()
+        }
     }
 
     pub fn deeper(&self) -> Fl {
-        Fl { rec: self.rec + 1, ..self.clone() }
+        Fl {
+            rec: self.rec + 1,
+            ..self.clone()
+        }
     }
 
     pub fn too_deep(&self) -> bool {
@@ -62,14 +78,20 @@ impl Fl {
     }
 
     pub fn with_mark(&self, m: Mark) -> Fl {
-        Fl { marks: add_mark(&self.marks, m), ..self.clone() }
+        Fl {
+            marks: add_mark(&self.marks, m),
+            ..self.clone()
+        }
     }
 }
 
 /// The inner mark wins a conflict (sub inside sup), except that nothing overrides an enclosing `code`.
 fn add_mark(marks: &[Mark], m: Mark) -> Vec<Mark> {
     let mut out: Vec<Mark> = marks.iter().filter(|o| o.kind != m.kind).cloned().collect();
-    if out.iter().any(|o| o.kind == "code" && excludes(&o.kind, &m.kind)) {
+    if out
+        .iter()
+        .any(|o| o.kind == "code" && excludes(&o.kind, &m.kind))
+    {
         return out;
     }
     out.retain(|o| !excludes(&m.kind, &o.kind) && !excludes(&o.kind, &m.kind));
@@ -79,7 +101,9 @@ fn add_mark(marks: &[Mark], m: Mark) -> Vec<Mark> {
 
 fn excludes(a: &str, b: &str) -> bool {
     let s = schema();
-    let (Some((_, spec)), Some((bi, _))) = (s.mark(a), s.mark(b)) else { return false };
+    let (Some((_, spec)), Some((bi, _))) = (s.mark(a), s.mark(b)) else {
+        return false;
+    };
     spec.excludes.contains(&bi)
 }
 
@@ -131,7 +155,10 @@ impl<'a> Cx<'a> {
 
     /// Runs `f` with another parsed document as `dom` (the page view, an HTML parameter), then restores it.
     pub fn in_dom<T>(&mut self, dom: &'a Dom, view: bool, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = (std::mem::replace(&mut self.dom, dom), std::mem::replace(&mut self.in_view, view));
+        let saved = (
+            std::mem::replace(&mut self.dom, dom),
+            std::mem::replace(&mut self.in_view, view),
+        );
         let out = f(self);
         (self.dom, self.in_view) = saved;
         out
@@ -139,7 +166,12 @@ impl<'a> Cx<'a> {
 
     pub fn note(&mut self, kind: NoteKind, name: &str, detail: &str) {
         let name = safe_token(name, 64).unwrap_or_else(|| "unnamed".into());
-        self.notes.push(ImportNote { kind, name, detail: detail.to_string(), block_id: None });
+        self.notes.push(ImportNote {
+            kind,
+            name,
+            detail: detail.to_string(),
+            block_id: None,
+        });
     }
 
     /// Adds the note unless one with the same kind and name exists (page-wide conditions).
@@ -158,7 +190,13 @@ impl<'a> Cx<'a> {
     }
 
     /// Registers a reference and returns its (provisional) placeholder; `finish` renumbers in document order.
-    pub fn add_ref(&mut self, kind: RefKind, node: &str, attr: &str, text: Option<String>) -> String {
+    pub fn add_ref(
+        &mut self,
+        kind: RefKind,
+        node: &str,
+        attr: &str,
+        text: Option<String>,
+    ) -> String {
         let placeholder = super::resolve::format_ph(super::resolve::ph_kind(node), self.refs.len());
         let text = text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         let r = SourceRef {
@@ -179,7 +217,8 @@ impl<'a> Cx<'a> {
             return id.to_string();
         }
         let id = self.fresh_id();
-        node.attrs.insert("blockId".into(), Value::String(id.clone()));
+        node.attrs
+            .insert("blockId".into(), Value::String(id.clone()));
         id
     }
 
@@ -196,14 +235,25 @@ impl<'a> Cx<'a> {
     /// Binds an `anchor` macro (deep link `#b-<id>`) or an excerpt start to a block.
     pub fn bind(&mut self, target: Target, block_id: &str) {
         match target {
-            Target::Anchor(name) => self.anchors.push(SourceAnchor { name, block_id: block_id.into(), heading: false }),
-            Target::Excerpt(name) => self.excerpts.push(SourceExcerpt { name, block_id: block_id.into() }),
+            Target::Anchor(name) => self.anchors.push(SourceAnchor {
+                name,
+                block_id: block_id.into(),
+                heading: false,
+            }),
+            Target::Excerpt(name) => self.excerpts.push(SourceExcerpt {
+                name,
+                block_id: block_id.into(),
+            }),
         }
     }
 
     /// A heading's own anchor (deep link `#h-<id>`).
     pub fn heading_anchor(&mut self, name: String, block_id: &str) {
-        self.anchors.push(SourceAnchor { name, block_id: block_id.into(), heading: true });
+        self.anchors.push(SourceAnchor {
+            name,
+            block_id: block_id.into(),
+            heading: true,
+        });
     }
 
     /// Gives the anchors that found no block inside this container's body to the container itself.
@@ -242,7 +292,10 @@ fn fnv(bytes: &[u8]) -> u64 {
 
 /// Builds an element node from `(attr, value)` pairs.
 pub fn node(kind: &str, attrs: &[(&str, Value)], content: Vec<Node>) -> Node {
-    let map: Map<String, Value> = attrs.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
+    let map: Map<String, Value> = attrs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), v.clone()))
+        .collect();
     Node::element(kind, map, content)
 }
 
@@ -276,5 +329,6 @@ pub fn cut16(s: &str, max: usize) -> String {
 }
 
 pub fn opt_str(s: Option<String>) -> Value {
-    s.filter(|v| !v.is_empty()).map_or(Value::Null, Value::String)
+    s.filter(|v| !v.is_empty())
+        .map_or(Value::Null, Value::String)
 }

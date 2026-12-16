@@ -69,7 +69,10 @@ fn with_extras(r: &mut Reader<'_>, el: El<'_>, kind: &'static str) -> (&'static 
     if let Some((_, extra)) = EXTRAS.iter().find(|(k, _)| *k == kind) {
         extra(r, el, &mut attrs);
     }
-    let embeddable = attrs.get("url").and_then(Value::as_str).and_then(crate::urls::embed_provider);
+    let embeddable = attrs
+        .get("url")
+        .and_then(Value::as_str)
+        .and_then(crate::urls::embed_provider);
     match (kind, embeddable) {
         ("embed", Some(p)) => {
             attrs.insert("provider".into(), p.into());
@@ -88,26 +91,47 @@ fn set_if_missing(attrs: &mut Attrs, key: &str, value: Option<String>) {
 
 /// The element's own `href`, else the first link inside it (the view's foot link or card).
 fn href<'d>(r: &Reader<'d>, el: El<'d>) -> Option<&'d str> {
-    el.attr("href").or_else(|| find_by(r.dom, el.id, &|e| e.name == "a" && e.attr("href").is_some())?.attr("href"))
+    el.attr("href").or_else(|| {
+        find_by(r.dom, el.id, &|e| e.name == "a" && e.attr("href").is_some())?.attr("href")
+    })
 }
 
 fn url_from_link(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
-    set_if_missing(attrs, "url", href(r, el).map(|h| crate::urls::as_written_pasted(h).to_string()));
+    set_if_missing(
+        attrs,
+        "url",
+        href(r, el).map(|h| crate::urls::as_written_pasted(h).to_string()),
+    );
 }
 
 /// The url of a link card or embed when the schema's rule refuses it.
 fn refused_url(kind: &str, attrs: &Attrs) -> Option<String> {
-    let url = attrs.get("url").and_then(Value::as_str).filter(|_| matches!(kind, "embed" | "linkCard"))?;
+    let url = attrs
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|_| matches!(kind, "embed" | "linkCard"))?;
     (!crate::attrs::url_ok_for(kind, "url", url)).then(|| url.to_string())
 }
 
 /// A card or embed whose URL is refused: a paragraph of its visible title or label, else a placeholder naming at
 /// most the host; the URL itself never becomes text.
 fn refused_card(r: &mut Reader<'_>, el: El<'_>, flow: &mut Flow, url: &str) {
-    r.refuse(if el.has_class("os-embed") { "embed" } else { "card" }, url);
-    let text = label_of(r.dom, el).and_then(|id| crate::urls::safe_title(&collapse(&r.raw_text(id)), url));
+    r.refuse(
+        if el.has_class("os-embed") {
+            "embed"
+        } else {
+            "card"
+        },
+        url,
+    );
+    let text =
+        label_of(r.dom, el).and_then(|id| crate::urls::safe_title(&collapse(&r.raw_text(id)), url));
     let text = text.unwrap_or_else(|| crate::urls::removed_link(url));
-    let para = r.node("paragraph", Attrs::new(), vec![Node::text(&text, Vec::new())]);
+    let para = r.node(
+        "paragraph",
+        Attrs::new(),
+        vec![Node::text(&text, Vec::new())],
+    );
     flow.block(para);
 }
 
@@ -115,7 +139,13 @@ fn refused_card(r: &mut Reader<'_>, el: El<'_>, flow: &mut Flow, url: &str) {
 /// the older `a[data-type]` markup, the link itself.
 fn label_of(dom: &Dom, el: El<'_>) -> Option<usize> {
     let embed = el.has_class("os-embed");
-    let found = find_by(dom, el.id, &|e| if embed { e.name == "b" } else { e.has_class("os-linkcard-title") });
+    let found = find_by(dom, el.id, &|e| {
+        if embed {
+            e.name == "b"
+        } else {
+            e.has_class("os-linkcard-title")
+        }
+    });
     found.map(|e| e.id).or((el.name == "a").then_some(el.id))
 }
 
@@ -144,14 +174,22 @@ fn mention_label(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
 
 /// `…/d/<pageId>` deep links.
 fn page_from_href(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
-    let id = href(r, el).and_then(|h| h.split("/d/").nth(1)).map(|rest| rest.chars().take(36).collect());
+    let id = href(r, el)
+        .and_then(|h| h.split("/d/").nth(1))
+        .map(|rest| rest.chars().take(36).collect());
     set_if_missing(attrs, "pageId", id);
 }
 
 /// `datetime` on the element or on its `<time>`.
 fn date_from_time(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
-    let time = if el.name == "time" { Some(el) } else { find(r.dom, el.id, "time") };
-    let date = time.and_then(|t| t.attr("datetime")).map(|d| d.chars().take(10).collect());
+    let time = if el.name == "time" {
+        Some(el)
+    } else {
+        find(r.dom, el.id, "time")
+    };
+    let date = time
+        .and_then(|t| t.attr("datetime"))
+        .map(|d| d.chars().take(10).collect());
     set_if_missing(attrs, "date", date);
 }
 
@@ -160,7 +198,11 @@ fn status_text(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
     if attrs.contains_key("text") {
         return;
     }
-    let text = if el.has_class("is-empty") { String::new() } else { r.raw_text(el.id) };
+    let text = if el.has_class("is-empty") {
+        String::new()
+    } else {
+        r.raw_text(el.id)
+    };
     set_if_missing(attrs, "text", Some(fit(&text, 64)));
 }
 
@@ -169,8 +211,12 @@ fn status_text(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
 fn emoji(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
     set_if_missing(attrs, "name", el.attr("aria-label").map(String::from));
     let text = r.raw_text(el.id);
-    let shortcode = attrs.get("name").and_then(Value::as_str).map(|n| format!(":{n}:"));
-    let legacy_placeholder = !el.has_class("os-emoji") && shortcode.as_deref() == Some(text.as_str());
+    let shortcode = attrs
+        .get("name")
+        .and_then(Value::as_str)
+        .map(|n| format!(":{n}:"));
+    let legacy_placeholder =
+        !el.has_class("os-emoji") && shortcode.as_deref() == Some(text.as_str());
     if !text.is_empty() && !el.has_class("is-empty") && !legacy_placeholder {
         set_if_missing(attrs, "char", Some(text));
     }

@@ -118,13 +118,19 @@ pub fn tag_mark(el: El<'_>) -> Option<Mark> {
 
 /// Google Docs wraps a whole paste in `<b style="font-weight:normal" id="docs-internal-guid-…">`.
 fn is_docs_wrapper(el: El<'_>) -> bool {
-    el.name == "b" && el.attr("id").is_some_and(|id| id.starts_with("docs-internal-guid"))
+    el.name == "b"
+        && el
+            .attr("id")
+            .is_some_and(|id| id.starts_with("docs-internal-guid"))
 }
 
 fn mark(el: El<'_>, kind: &str) -> Option<Mark> {
     let (_, spec) = schema().mark(kind)?;
     let attrs = clean_attrs(&spec.attrs, read_attrs(el, &spec.attrs));
-    Some(Mark { kind: kind.to_string(), attrs })
+    Some(Mark {
+        kind: kind.to_string(),
+        attrs,
+    })
 }
 
 /// A link mark when `href` (without surrounding ASCII whitespace) passes the schema's URL rule.
@@ -134,12 +140,21 @@ pub fn link(href: &str) -> Option<Mark> {
     let mut given = Map::new();
     given.insert("href".into(), Value::String(href.to_string()));
     let attrs = clean_attrs(&spec.attrs, given);
-    attrs.get("href").is_some_and(Value::is_string).then(|| Mark { kind: "link".into(), attrs })
+    attrs
+        .get("href")
+        .is_some_and(Value::is_string)
+        .then(|| Mark {
+            kind: "link".into(),
+            attrs,
+        })
 }
 
 /// Every attr of node `kind` found as `data-<kebab-name>` on `el`.
 pub fn data_attrs(el: El<'_>, kind: &str) -> Attrs {
-    schema().node(kind).map(|(_, spec)| read_attrs(el, &spec.attrs)).unwrap_or_default()
+    schema()
+        .node(kind)
+        .map(|(_, spec)| read_attrs(el, &spec.attrs))
+        .unwrap_or_default()
 }
 
 fn read_attrs(el: El<'_>, specs: &[AttrSpec]) -> Attrs {
@@ -155,17 +170,24 @@ fn read_attrs(el: El<'_>, specs: &[AttrSpec]) -> Attrs {
 
 fn parse_value(kind: AttrType, raw: &str) -> Option<Value> {
     match kind {
-        AttrType::Integer | AttrType::Number => serde_json::from_str::<Number>(raw.trim()).ok().map(Value::Number),
+        AttrType::Integer | AttrType::Number => serde_json::from_str::<Number>(raw.trim())
+            .ok()
+            .map(Value::Number),
         AttrType::Boolean => raw.parse::<bool>().ok().map(Value::Bool),
         AttrType::IntegerArray => int_list(raw),
-        AttrType::Url => Some(Value::String(crate::urls::as_written_pasted(raw).to_string())),
+        AttrType::Url => Some(Value::String(
+            crate::urls::as_written_pasted(raw).to_string(),
+        )),
         _ => Some(Value::String(raw.to_string())),
     }
 }
 
 fn int_list(raw: &str) -> Option<Value> {
-    let items: Option<Vec<Value>> =
-        raw.split(',').take(1000).map(|s| s.trim().parse::<u64>().ok().map(Value::from)).collect();
+    let items: Option<Vec<Value>> = raw
+        .split(',')
+        .take(1000)
+        .map(|s| s.trim().parse::<u64>().ok().map(Value::from))
+        .collect();
     items.map(Value::Array)
 }
 
@@ -190,13 +212,22 @@ pub fn fit(s: &str, max: usize) -> String {
 /// `div.os-panel` (its head is decoration, its body a plain div) or the older `div[data-type=panel]`.
 fn panel(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
-    container(r, dom.children(el.id), ctx, flow, Node::element("panel", data_attrs(el, "panel"), Vec::new()));
+    container(
+        r,
+        dom.children(el.id),
+        ctx,
+        flow,
+        Node::element("panel", data_attrs(el, "panel"), Vec::new()),
+    );
 }
 
 /// Two or three `column`s directly in the doc; anything else keeps only the content.
 fn columns(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
-    let cols: Vec<El<'_>> = dom.child_els(el.id).filter(|c| c.attr("data-type") == Some("column")).collect();
+    let cols: Vec<El<'_>> = dom
+        .child_els(el.id)
+        .filter(|c| c.attr("data-type") == Some("column"))
+        .collect();
     if ctx.depth != 2 || !(2..=3).contains(&cols.len()) {
         return super::block(r, el, ctx, flow);
     }

@@ -28,8 +28,19 @@ const TEXT_BUDGET: usize = MAX_TEXT / 2;
 
 /// The blocks of a parsed page (before repair) and the URLs the read refused.
 pub fn read(dom: &Dom) -> (Vec<Node>, Vec<String>) {
-    let mut r = Reader { dom, nodes: 0, text: 0, refused: Vec::new() };
-    let ctx = Ctx { marks: Vec::new(), preserve: false, depth: 2, in_textblock: false, in_code: false };
+    let mut r = Reader {
+        dom,
+        nodes: 0,
+        text: 0,
+        refused: Vec::new(),
+    };
+    let ctx = Ctx {
+        marks: Vec::new(),
+        preserve: false,
+        depth: 2,
+        in_textblock: false,
+        in_code: false,
+    };
     let blocks = r.blocks_of(ROOT, &ctx);
     (blocks, r.refused)
 }
@@ -59,7 +70,11 @@ type Handler = fn(&mut Reader<'_>, El<'_>, &Ctx, &mut Flow);
 
 impl Ctx {
     fn deeper(&self, levels: usize) -> Ctx {
-        Ctx { depth: self.depth + levels, in_textblock: false, ..self.clone() }
+        Ctx {
+            depth: self.depth + levels,
+            in_textblock: false,
+            ..self.clone()
+        }
     }
 
     /// True when `levels` more nesting levels below this depth stay within the limit.
@@ -110,7 +125,14 @@ impl Reader<'_> {
     fn textblock_of(&mut self, id: usize, ctx: &Ctx, template: Node) -> Vec<Node> {
         self.nodes += 2;
         let mut inner = Flow::textblock(template);
-        self.walk_children(id, &Ctx { in_textblock: true, ..ctx.clone() }, &mut inner);
+        self.walk_children(
+            id,
+            &Ctx {
+                in_textblock: true,
+                ..ctx.clone()
+            },
+            &mut inner,
+        );
         inner.finish()
     }
 
@@ -151,7 +173,12 @@ impl Reader<'_> {
 
     /// A plain `<a href>` whose URL the link rule refuses: its text stays without the link, the URL is noted.
     fn note_link(&mut self, el: El<'_>) {
-        let Some(href) = el.attr("href").filter(|_| el.name == "a" && own::kind(el).is_none()) else { return };
+        let Some(href) = el
+            .attr("href")
+            .filter(|_| el.name == "a" && own::kind(el).is_none())
+        else {
+            return;
+        };
         if own::link(href).is_none() {
             self.refuse("link", href);
         }
@@ -165,7 +192,12 @@ impl Reader<'_> {
         }
     }
 
-    fn node(&mut self, kind: &str, attrs: Map<String, serde_json::Value>, content: Vec<Node>) -> Node {
+    fn node(
+        &mut self,
+        kind: &str,
+        attrs: Map<String, serde_json::Value>,
+        content: Vec<Node>,
+    ) -> Node {
         self.nodes += 2;
         Node::element(kind, attrs, content)
     }
@@ -187,7 +219,9 @@ impl Reader<'_> {
         while let Some(n) = stack.pop() {
             match (dom.text(n), dom.el(n)) {
                 (Some(t), _) => out.push_str(t),
-                (_, Some(e)) if e.name == "br" => out.push_str(if trailing_break(e) { "" } else { "\n" }),
+                (_, Some(e)) if e.name == "br" => {
+                    out.push_str(if trailing_break(e) { "" } else { "\n" })
+                }
                 _ => stack.extend(dom.children(n).iter().rev()),
             }
         }
@@ -198,7 +232,9 @@ impl Reader<'_> {
 fn conflicts(a: &Mark, b: &Mark) -> bool {
     let s = schema();
     match (s.mark(&a.kind), s.mark(&b.kind)) {
-        (Some((ai, aspec)), Some((bi, bspec))) => aspec.excludes.contains(&bi) || bspec.excludes.contains(&ai),
+        (Some((ai, aspec)), Some((bi, bspec))) => {
+            aspec.excludes.contains(&bi) || bspec.excludes.contains(&ai)
+        }
         _ => a.kind == b.kind,
     }
 }
@@ -241,7 +277,9 @@ fn context(el: El<'_>, st: &Style, ctx: Ctx) -> Ctx {
 }
 
 fn handler(el: El<'_>) -> Handler {
-    own::handler(el).or_else(|| foreign::handler(el)).unwrap_or_else(|| tags::by_tag(el.name))
+    own::handler(el)
+        .or_else(|| foreign::handler(el))
+        .unwrap_or_else(|| tags::by_tag(el.name))
 }
 
 /// Unwraps an inline-level element: its content joins the current run.
@@ -268,7 +306,9 @@ fn hard_break(r: &mut Reader<'_>, _: El<'_>, ctx: &Ctx, flow: &mut Flow) {
 fn container(r: &mut Reader<'_>, ids: &[usize], ctx: &Ctx, flow: &mut Flow, node: Node) {
     if !ctx.room(2) {
         flow.flush();
-        r.blocks_of_ids(ids, ctx).into_iter().for_each(|b| flow.block(b));
+        r.blocks_of_ids(ids, ctx)
+            .into_iter()
+            .for_each(|b| flow.block(b));
         return;
     }
     let mut node = node;

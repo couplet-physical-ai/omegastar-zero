@@ -45,9 +45,21 @@ fn download(w: &mut W<'_>, url: &str, name: &str) {
 
 /// `PDF · 121 KB`: the mime subtype and the size, as the editor shows them.
 fn file_meta(n: &Node) -> String {
-    let ext = n.attr_str("mime").and_then(|m| m.rsplit('/').next()).map(str::to_uppercase);
-    let size = n.attrs.get("size").and_then(Value::as_f64).map(format_bytes);
-    [ext, size].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+    let ext = n
+        .attr_str("mime")
+        .and_then(|m| m.rsplit('/').next())
+        .map(str::to_uppercase);
+    let size = n
+        .attrs
+        .get("size")
+        .and_then(Value::as_f64)
+        .map(format_bytes);
+    [ext, size]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The editor's `formatBytes` (JS rounding: halves round up).

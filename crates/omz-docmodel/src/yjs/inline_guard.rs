@@ -77,10 +77,21 @@ fn check_with<T: ReadTxn>(
     (marks, hints): (Option<&(Marks, &str)>, &Hints),
 ) -> Result<Vec<Left>, UnreadInline> {
     let (held, left) = (Vec::new(), Vec::new());
-    let mut walk = Walk { txn, owners: &pre.owners, next: index(next), hints, held, left };
+    let mut walk = Walk {
+        txn,
+        owners: &pre.owners,
+        next: index(next),
+        hints,
+        held,
+        left,
+    };
     walk.kids(&pre.kids, (2, true), &mut Vec::new());
     let blocks = refused(&walk.held, marks);
-    if blocks.is_empty() { Ok(walk.left) } else { Err(UnreadInline { blocks }) }
+    if blocks.is_empty() {
+        Ok(walk.left)
+    } else {
+        Err(UnreadInline { blocks })
+    }
 }
 
 /// Markers per block id as written (`""`: outside any block) and every id the source writes. `failed`: markers
@@ -117,9 +128,19 @@ pub(crate) struct Hints(HashMap<String, Vec<usize>>);
 impl Hints {
     /// Offsets for the blocks whose written length matches `next` (so the offsets point into the same text).
     fn of(marks: Option<&(Marks, &str)>, next: &HashMap<&str, &Node>) -> Hints {
-        let Some((m, _)) = marks else { return Hints::default() };
-        let fits = |id: &str| next.get(id).is_some_and(|n| m.len.get(id) == Some(&units(n)));
-        Hints(m.at.iter().filter(|(id, _)| fits(id)).map(|(id, v)| (id.clone(), v.clone())).collect())
+        let Some((m, _)) = marks else {
+            return Hints::default();
+        };
+        let fits = |id: &str| {
+            next.get(id)
+                .is_some_and(|n| m.len.get(id) == Some(&units(n)))
+        };
+        Hints(
+            m.at.iter()
+                .filter(|(id, _)| fits(id))
+                .map(|(id, v)| (id.clone(), v.clone()))
+                .collect(),
+        )
     }
 
     pub fn get(&self, id: &str) -> Option<&[usize]> {
@@ -129,7 +150,16 @@ impl Hints {
 
 /// Inline units of a textblock (a character, or one inline atom), as the writer counts them.
 fn units(n: &Node) -> usize {
-    n.content.iter().map(|c| if c.is_text() { c.text.as_deref().map_or(0, |t| t.chars().count()) } else { 1 }).sum()
+    n.content
+        .iter()
+        .map(|c| {
+            if c.is_text() {
+                c.text.as_deref().map_or(0, |t| t.chars().count())
+            } else {
+                1
+            }
+        })
+        .sum()
 }
 
 /// A read textblock holding unread inline elements: its read id and those of its ancestors (outermost first),
@@ -174,9 +204,18 @@ impl<T: ReadTxn> Walk<'_, T> {
 
     /// A read element: a textblock is checked when in place (`old`, its read node); a container below the limits
     /// is walked, as the page holds it.
-    fn element(&mut self, at: (&XmlElementRef, Budget), old: Option<&Node>, depth: usize, chain: &mut Vec<String>) {
+    fn element(
+        &mut self,
+        at: (&XmlElementRef, Budget),
+        old: Option<&Node>,
+        depth: usize,
+        chain: &mut Vec<String>,
+    ) {
         let tag = at.0.tag().to_string();
-        let pushed = old.and_then(Node::block_id).map(|id| chain.push(id.to_string())).is_some();
+        let pushed = old
+            .and_then(Node::block_id)
+            .map(|id| chain.push(id.to_string()))
+            .is_some();
         match old {
             Some(old) if textlike(&tag) => self.textblock(at, old, depth, chain),
             _ if textlike(&tag) || depth >= MAX_DEPTH || is_inline(&tag) => {}
@@ -190,27 +229,61 @@ impl<T: ReadTxn> Walk<'_, T> {
         }
     }
 
-    fn textblock(&mut self, at: (&XmlElementRef, Budget), old: &Node, depth: usize, chain: &[String]) {
-        let new = old.block_id().and_then(|id| self.next.get(id)).filter(|n| n.kind == old.kind);
+    fn textblock(
+        &mut self,
+        at: (&XmlElementRef, Budget),
+        old: &Node,
+        depth: usize,
+        chain: &[String],
+    ) {
+        let new = old
+            .block_id()
+            .and_then(|id| self.next.get(id))
+            .filter(|n| n.kind == old.kind);
         let edited = new.is_some_and(|n| n.content != old.content);
-        let content = new.filter(|_| edited).map_or(old.content.as_slice(), |n| n.content.as_slice());
+        let content = new
+            .filter(|_| edited)
+            .map_or(old.content.as_slice(), |n| n.content.as_slice());
         let hint = old.block_id().and_then(|id| self.hints.get(id));
-        let kids = unread_kids(self.txn, self.owners, at, (&old.kind, depth), (content, hint));
+        let kids = unread_kids(
+            self.txn,
+            self.owners,
+            at,
+            (&old.kind, depth),
+            (content, hint),
+        );
         if kids.is_empty() {
             return;
         }
         let code = schema().node(&old.kind).is_some_and(|(_, s)| s.code);
-        let unknown = if code { 0 } else { kids.iter().filter(|k| k.unknown).count() };
+        let unknown = if code {
+            0
+        } else {
+            kids.iter().filter(|k| k.unknown).count()
+        };
         let ambiguous = edited && kids.iter().any(|k| k.ambiguous);
-        let lost = kids.into_iter().filter(|k| !k.kept && !k.text.is_empty()).map(|k| k.text).collect();
+        let lost = kids
+            .into_iter()
+            .filter(|k| !k.kept && !k.text.is_empty())
+            .map(|k| k.text)
+            .collect();
         let (chain, present) = (chain.to_vec(), new.is_some());
-        self.held.push(Held { chain, unknown, present, edited, ambiguous, lost });
+        self.held.push(Held {
+            chain,
+            unknown,
+            present,
+            edited,
+            ambiguous,
+            lost,
+        });
     }
 }
 
 /// A node type whose children are inline content (or code text), as `write_y` edits it.
 fn textlike(kind: &str) -> bool {
-    schema().node(kind).is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
+    schema()
+        .node(kind)
+        .is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
 }
 
 /// Every node of `doc` with a block id, by id (the first holder; `Doc` ids are unique).
@@ -239,11 +312,19 @@ fn refused(held: &[Held], marks: Option<&(Marks, &str)>) -> Vec<UnreadBlock> {
         let s = scope(h);
         let mut placeholders = h.lost.clone();
         if let Some((m, marker)) = marks.filter(|_| h.unknown > 0) {
-            let short = m.failed || m.per_id.get(&s).copied().unwrap_or(0) < need.get(&s).copied().unwrap_or(0);
+            let short = m.failed
+                || m.per_id.get(&s).copied().unwrap_or(0) < need.get(&s).copied().unwrap_or(0);
             placeholders.extend(short.then(|| marker.to_string()));
         }
         let block_id = if s.is_empty() { own(h) } else { s };
-        add(&mut out, UnreadBlock { block_id, placeholders, ambiguous: h.ambiguous });
+        add(
+            &mut out,
+            UnreadBlock {
+                block_id,
+                placeholders,
+                ambiguous: h.ambiguous,
+            },
+        );
     }
     out
 }
@@ -254,7 +335,12 @@ fn own(h: &Held) -> String {
 
 /// The innermost id of the block or an ancestor that the source writes (`""` when none is written).
 fn visible(h: &Held, ids: &HashSet<String>) -> String {
-    h.chain.iter().rev().find(|id| ids.contains(*id)).cloned().unwrap_or_default()
+    h.chain
+        .iter()
+        .rev()
+        .find(|id| ids.contains(*id))
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn add(out: &mut Vec<UnreadBlock>, mut new: UnreadBlock) {
@@ -263,7 +349,10 @@ fn add(out: &mut Vec<UnreadBlock>, mut new: UnreadBlock) {
     }
     match out.iter_mut().find(|b| b.block_id == new.block_id) {
         Some(b) => {
-            let all = std::mem::take(&mut b.placeholders).into_iter().chain(new.placeholders).collect();
+            let all = std::mem::take(&mut b.placeholders)
+                .into_iter()
+                .chain(new.placeholders)
+                .collect();
             b.placeholders = dedup(all);
             b.ambiguous |= new.ambiguous;
         }

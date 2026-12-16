@@ -77,7 +77,8 @@ pub(super) fn write_y_tracked(
     let mut cx = Cx::new(&pre.owners, (&deleted, held), Some(hints));
     cx.track = Some(Track::new(doc.root()));
     let none: Option<Veto<'_, ()>> = None;
-    run(txn, frag, (doc, &pre.kids), cx, none).map_or_else(|()| Wrote::default(), |mut cx| cx.wrote())
+    run(txn, frag, (doc, &pre.kids), cx, none)
+        .map_or_else(|()| Wrote::default(), |mut cx| cx.wrote())
 }
 
 /// Sees the read ids of every block holding unread content before anything is written; an error stops the write.
@@ -106,7 +107,15 @@ impl<'a> Cx<'a> {
         hints: Option<&'a Hints>,
     ) -> Self {
         let (keep, reduced) = (Keeper::default(), HashSet::new());
-        Cx { owners, deleted, held, keep, hints, reduced, track: None }
+        Cx {
+            owners,
+            deleted,
+            held,
+            keep,
+            hints,
+            reduced,
+            track: None,
+        }
     }
 
     /// Enters an element the write edits (`id`: its read id); true when the tracker must `leave` it.
@@ -128,20 +137,33 @@ impl<'a> Cx<'a> {
     }
 
     /// Notes reduced child `k` of `kids` (at `depth`) with whether it holds unread content, before it is reduced.
-    fn note_reduced<T: ReadTxn>(&mut self, txn: &T, kids: &Kids, (k, depth): (usize, usize), el: &XmlElementRef) {
+    fn note_reduced<T: ReadTxn>(
+        &mut self,
+        txn: &T,
+        kids: &Kids,
+        (k, depth): (usize, usize),
+        el: &XmlElementRef,
+    ) {
         if self.track.is_none() {
             return;
         }
         let holds = keep::holds(txn, self, kids, (k, depth));
         if let Some(t) = &mut self.track {
-            t.reduced.push(Reduced { el: el.clone(), holds });
+            t.reduced.push(Reduced {
+                el: el.clone(),
+                holds,
+            });
         }
     }
 
     fn wrote(&mut self) -> Wrote {
         let t = self.track.take();
         let (reduced, fixed) = t.map(|t| (t.reduced, t.fixed)).unwrap_or_default();
-        Wrote { reduced, fixed, inserted: self.keep.take_inserted() }
+        Wrote {
+            reduced,
+            fixed,
+            inserted: self.keep.take_inserted(),
+        }
     }
 }
 
@@ -208,15 +230,27 @@ fn reconcile<F: XmlFragment>(
     depth: usize,
 ) {
     let pair = pairs(&*txn, cx, kids, new, depth);
-    for (k, j) in pair.iter().enumerate().filter_map(|(k, j)| Some((k, (*j)?))) {
-        let (Some(kid), Some(o), Some(n)) = (kids.kids.get(k), kids.node(k), new.get(j)) else { continue };
+    for (k, j) in pair
+        .iter()
+        .enumerate()
+        .filter_map(|(k, j)| Some((k, (*j)?)))
+    {
+        let (Some(kid), Some(o), Some(n)) = (kids.kids.get(k), kids.node(k), new.get(j)) else {
+            continue;
+        };
         if let (XmlOut::Element(el), true) = (&kid.y, kids.in_place(k)) {
             update_element(txn, cx, (el, kid.inner), (o, n), depth);
         }
     }
     let tall = deep::tall(&*txn, kids, &pair);
     let reduce = keep::reduced(&*txn, cx, kids, (&pair, &tall), depth);
-    for (k, (kid, _)) in kids.kids.iter().zip(&reduce).enumerate().filter(|(_, (_, r))| **r) {
+    for (k, (kid, _)) in kids
+        .kids
+        .iter()
+        .zip(&reduce)
+        .enumerate()
+        .filter(|(_, (_, r))| **r)
+    {
         if let XmlOut::Element(el) = &kid.y {
             cx.reduced.insert(super::values::item_id(el));
             cx.note_reduced(&*txn, kids, (k, depth), el);
@@ -233,7 +267,13 @@ fn reconcile<F: XmlFragment>(
 
 /// Pairs old child → new node: equal ones anchor (the longest run in order, holders first when one is at stake),
 /// then in each gap the same blockId (or, id-less, the next of the same kind) is paired to update in place.
-fn pairs<T: ReadTxn>(txn: &T, cx: &mut Cx<'_>, kids: &Kids, new: &[Node], depth: usize) -> Vec<Option<usize>> {
+fn pairs<T: ReadTxn>(
+    txn: &T,
+    cx: &mut Cx<'_>,
+    kids: &Kids,
+    new: &[Node],
+    depth: usize,
+) -> Vec<Option<usize>> {
     let exact = exact_pairs(kids, new);
     let pair = fill_gaps(kids, new, &longest_increasing(&exact));
     let displaced = keep::displaced(txn, cx, kids, (new, &pair), depth);
@@ -247,7 +287,10 @@ fn pairs<T: ReadTxn>(txn: &T, cx: &mut Cx<'_>, kids: &Kids, new: &[Node], depth:
 fn fill_gaps(kids: &Kids, new: &[Node], anchors: &[(usize, usize)]) -> Vec<Option<usize>> {
     let mut pair: Vec<Option<usize>> = vec![None; kids.kids.len()];
     let mut from = (0, 0);
-    for &(i, j) in anchors.iter().chain(std::iter::once(&(kids.kids.len(), new.len()))) {
+    for &(i, j) in anchors
+        .iter()
+        .chain(std::iter::once(&(kids.kids.len(), new.len())))
+    {
         for (a, b) in longest_increasing(&gap_pairs(kids, (from.0, i), new, (from.1, j))) {
             pair[a] = Some(b);
         }
@@ -261,15 +304,21 @@ fn fill_gaps(kids: &Kids, new: &[Node], anchors: &[(usize, usize)]) -> Vec<Optio
 
 /// Pairs (old i, new j) that read the same and whose blockIds agree, in old order.
 fn exact_pairs(kids: &Kids, new: &[Node]) -> Vec<(usize, usize)> {
-    let by_id: HashMap<&str, usize> =
-        new.iter().enumerate().filter_map(|(j, n)| n.block_id().map(|id| (id, j))).collect();
+    let by_id: HashMap<&str, usize> = new
+        .iter()
+        .enumerate()
+        .filter_map(|(j, n)| n.block_id().map(|id| (id, j)))
+        .collect();
     let mut pairs = Vec::new();
     let mut cursor = 0;
     for i in 0..kids.kids.len() {
         let Some(o) = kids.node(i) else { continue };
         let j = match o.block_id() {
             Some(id) => by_id.get(id).copied(),
-            None => new.get(cursor..).and_then(|rest| rest.iter().position(|n| same_read(o, n))).map(|p| p + cursor),
+            None => new
+                .get(cursor..)
+                .and_then(|rest| rest.iter().position(|n| same_read(o, n)))
+                .map(|p| p + cursor),
         };
         if let Some(j) = j.filter(|&j| new.get(j).is_some_and(|n| same_read(o, n))) {
             pairs.push((i, j));
@@ -280,19 +329,33 @@ fn exact_pairs(kids: &Kids, new: &[Node]) -> Vec<(usize, usize)> {
 }
 
 /// In-place candidates inside one gap: same blockId and kind, or (id-less) the next node of the same kind.
-fn gap_pairs(kids: &Kids, (a, b): (usize, usize), new: &[Node], (c, d): (usize, usize)) -> Vec<(usize, usize)> {
+fn gap_pairs(
+    kids: &Kids,
+    (a, b): (usize, usize),
+    new: &[Node],
+    (c, d): (usize, usize),
+) -> Vec<(usize, usize)> {
     let span = new.get(c..d).unwrap_or(&[]);
-    let by_id: HashMap<&str, usize> =
-        span.iter().enumerate().filter_map(|(j, n)| n.block_id().map(|id| (id, j + c))).collect();
+    let by_id: HashMap<&str, usize> = span
+        .iter()
+        .enumerate()
+        .filter_map(|(j, n)| n.block_id().map(|id| (id, j + c)))
+        .collect();
     let mut pairs = Vec::new();
     let mut next_free = c;
     for k in (a..b).filter(|&k| kids.in_place(k)) {
         let Some(o) = kids.node(k) else { continue };
         let j = match o.block_id() {
-            Some(id) => by_id.get(id).copied().filter(|&j| new.get(j).is_some_and(|n| n.kind == o.kind)),
+            Some(id) => by_id
+                .get(id)
+                .copied()
+                .filter(|&j| new.get(j).is_some_and(|n| n.kind == o.kind)),
             None => new
                 .get(next_free..d)
-                .and_then(|rest| rest.iter().position(|n| n.block_id().is_none() && n.kind == o.kind))
+                .and_then(|rest| {
+                    rest.iter()
+                        .position(|n| n.block_id().is_none() && n.kind == o.kind)
+                })
                 .map(|p| p + next_free),
         };
         if let Some(j) = j {
@@ -317,7 +380,11 @@ fn update_element(
         return;
     }
     let entered = cx.enter((el, inner, depth), old.block_id());
-    let mut set = new.attrs.iter().filter(|(k, v)| old.attrs.get(*k) != Some(*v)).peekable();
+    let mut set = new
+        .attrs
+        .iter()
+        .filter(|(k, v)| old.attrs.get(*k) != Some(*v))
+        .peekable();
     if set.peek().is_some() {
         cx.changed(&*txn);
     }
@@ -341,7 +408,13 @@ fn update_content(
     if textlike(&new.kind) {
         cx.changed(&*txn);
         let hint = cx.hints.zip(new.block_id()).and_then(|(h, id)| h.get(id));
-        update_inline_hinted(txn, cx.owners, (el, inner), (&new.kind, depth), (&new.content, hint));
+        update_inline_hinted(
+            txn,
+            cx.owners,
+            (el, inner),
+            (&new.kind, depth),
+            (&new.content, hint),
+        );
         return;
     }
     let kids = read_kids(&*txn, cx.owners, (el, &new.kind), depth + 1, inner);
@@ -350,7 +423,9 @@ fn update_content(
 
 /// A node type whose children are inline content (or code text): edited run by run, never as blocks.
 fn textlike(kind: &str) -> bool {
-    schema().node(kind).is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
+    schema()
+        .node(kind)
+        .is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
 }
 
 /// `old` (as read from Yjs) reads as `new`. A node the reader created (a filler, with no blockId) matches
@@ -373,5 +448,9 @@ fn same_attrs(old: &Node, new: &Node) -> bool {
     }
     let others = |n: &Node| n.attrs.keys().filter(|k| *k != "blockId").count();
     others(old) == others(new)
-        && old.attrs.iter().filter(|(k, _)| *k != "blockId").all(|(k, v)| new.attrs.get(k) == Some(v))
+        && old
+            .attrs
+            .iter()
+            .filter(|(k, _)| *k != "blockId")
+            .all(|(k, v)| new.attrs.get(k) == Some(v))
 }

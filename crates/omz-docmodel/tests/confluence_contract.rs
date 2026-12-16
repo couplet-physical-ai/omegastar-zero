@@ -4,8 +4,8 @@
 mod util;
 
 use omz_docmodel::{
-    ConfluenceCtx, Imported, NoteKind, RefKind, Resolution, from_confluence_storage, has_placeholders, outline, refs,
-    resolve_refs, to_text, validate,
+    ConfluenceCtx, Imported, NoteKind, RefKind, Resolution, from_confluence_storage,
+    has_placeholders, outline, refs, resolve_refs, to_text, validate,
 };
 use serde_json::{Map, json};
 use std::collections::BTreeSet;
@@ -24,23 +24,52 @@ fn page_ref(name: &str, extra: &str) -> String {
 
 #[test]
 fn includes_say_whole_page_or_excerpt() {
-    let named = page_ref("excerpt-include", "<ac:parameter ac:name=\"name\">limits</ac:parameter>");
-    let body = [page_ref("include", ""), page_ref("excerpt-include", ""), named].concat();
+    let named = page_ref(
+        "excerpt-include",
+        "<ac:parameter ac:name=\"name\">limits</ac:parameter>",
+    );
+    let body = [
+        page_ref("include", ""),
+        page_ref("excerpt-include", ""),
+        named,
+    ]
+    .concat();
     let imp = convert(&body);
     let kinds: Vec<(bool, Option<&str>)> = imp
         .refs
         .iter()
         .map(|r| match &r.kind {
-            RefKind::Page { whole_page, excerpt, .. } => (*whole_page, excerpt.as_deref()),
+            RefKind::Page {
+                whole_page,
+                excerpt,
+                ..
+            } => (*whole_page, excerpt.as_deref()),
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(kinds, [(true, None), (false, None), (false, Some("limits"))]);
-    assert!(imp.doc.blocks().iter().all(|b| b.kind == "include" && b.attrs["targetBlockId"].is_null()));
+    assert_eq!(
+        kinds,
+        [(true, None), (false, None), (false, Some("limits"))]
+    );
+    assert!(
+        imp.doc
+            .blocks()
+            .iter()
+            .all(|b| b.kind == "include" && b.attrs["targetBlockId"].is_null())
+    );
     let old = json!({"kind": "page", "content_id": null, "space_key": null, "title": "T", "posting_day": null,
         "anchor": null, "excerpt": null});
     let parsed: RefKind = serde_json::from_value(old).unwrap_or_else(|e| panic!("{e}"));
-    assert!(matches!(parsed, RefKind::Page { whole_page: false, .. }), "absent whole_page reads as false");
+    assert!(
+        matches!(
+            parsed,
+            RefKind::Page {
+                whole_page: false,
+                ..
+            }
+        ),
+        "absent whole_page reads as false"
+    );
 }
 
 #[test]
@@ -56,36 +85,49 @@ fn replace_with_page_link_keeps_block_ids() {
     assert_eq!(validate(doc.to_json()).as_ref(), Ok(&doc));
     assert!(!has_placeholders(&doc));
     let first = &doc.blocks()[0];
-    assert_eq!((first.kind.as_str(), first.block_id().map(String::from)), ("paragraph", include_id));
-    let links: Vec<_> = all_nodes(&doc).into_iter().filter(|n| n.kind == "pageLink").collect();
-    assert_eq!(links.len(), 2, "the include and the inline page link");
-    assert!(
-        links
-            .iter()
-            .all(|l| l.attr_str("pageId") == Some(PAGE_ID) && l.attr_str("targetBlockId") == Some("pn1aaaaaaa"))
+    assert_eq!(
+        (first.kind.as_str(), first.block_id().map(String::from)),
+        ("paragraph", include_id)
     );
+    let links: Vec<_> = all_nodes(&doc)
+        .into_iter()
+        .filter(|n| n.kind == "pageLink")
+        .collect();
+    assert_eq!(links.len(), 2, "the include and the inline page link");
+    assert!(links.iter().all(|l| l.attr_str("pageId") == Some(PAGE_ID)
+        && l.attr_str("targetBlockId") == Some("pn1aaaaaaa")));
     let text = to_text(&doc);
-    assert!(text.contains("custom body") && text.contains("wiki"), "link marks are removed, their text kept: {text}");
+    assert!(
+        text.contains("custom body") && text.contains("wiki"),
+        "link marks are removed, their text kept: {text}"
+    );
 }
 
 #[test]
 fn refused_values_are_typed_errors() {
     let imp = convert(&page_ref("include", ""));
-    let bad = |_: &omz_docmodel::SourceRef| Resolution::Set(Map::from_iter([("pageId".into(), json!("nope"))]));
-    let err = resolve_refs(&imp.doc, &imp.refs, bad).err().unwrap_or_else(|| panic!("must fail"));
+    let bad = |_: &omz_docmodel::SourceRef| {
+        Resolution::Set(Map::from_iter([("pageId".into(), json!("nope"))]))
+    };
+    let err = resolve_refs(&imp.doc, &imp.refs, bad)
+        .err()
+        .unwrap_or_else(|| panic!("must fail"));
     assert_eq!(
         (err.index, err.attr.as_str(), err.placeholder.as_str()),
         (0, "pageId", imp.refs[0].placeholder.as_str())
     );
-    let unknown = |_: &omz_docmodel::SourceRef| Resolution::Set(Map::from_iter([("colour".into(), json!("x"))]));
+    let unknown = |_: &omz_docmodel::SourceRef| {
+        Resolution::Set(Map::from_iter([("colour".into(), json!("x"))]))
+    };
     assert!(resolve_refs(&imp.doc, &imp.refs, unknown).is_err());
     let bad_link = |_: &omz_docmodel::SourceRef| Resolution::ReplaceWithPageLink {
         page_id: "x".into(),
         target_block_id: None,
     };
     assert!(resolve_refs(&imp.doc, &imp.refs, bad_link).is_err());
-    let ok =
-        resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(Map::from_iter([("pageId".into(), json!(PAGE_ID))])));
+    let ok = resolve_refs(&imp.doc, &imp.refs, |_| {
+        Resolution::Set(Map::from_iter([("pageId".into(), json!(PAGE_ID))]))
+    });
     assert!(ok.is_ok_and(|d| !has_placeholders(&d)));
 }
 
@@ -100,14 +142,20 @@ fn derived_text_never_shows_placeholders() {
         let heads: String = outline(&imp.doc).into_iter().map(|h| h.text).collect();
         let r = serde_json::to_string(&refs(&imp.doc)).unwrap_or_default();
         for hay in [&text, &heads, &r] {
-            assert!(!hay.contains("unresolved.invalid") && !hay.contains("00000000-0000-8000-8000-"), "{hay}");
+            assert!(
+                !hay.contains("unresolved.invalid") && !hay.contains("00000000-0000-8000-8000-"),
+                "{hay}"
+            );
         }
     }
     assert!(to_text(&convert(user).doc).contains("Ping @unknown user now."));
 }
 
 fn quiet(names: &[&str]) -> ConfluenceCtx {
-    ConfluenceCtx { quiet_macros: names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(), ..ctx() }
+    ConfluenceCtx {
+        quiet_macros: names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>(),
+        ..ctx()
+    }
 }
 
 #[test]
@@ -118,12 +166,21 @@ fn quiet_macros_show_one_line_and_keep_bodies() {
     assert!(to_text(&loud.doc).contains("spaces=WT"));
     let q = quiet(&["recently-updated"]);
     let imp = from_confluence_storage(bare, &q);
-    assert_eq!(to_text(&imp.doc), "[recently-updated \u{2014} not migrated]");
+    assert_eq!(
+        to_text(&imp.doc),
+        "[recently-updated \u{2014} not migrated]"
+    );
     let note = imp.notes.iter().find(|n| n.kind == NoteKind::UnmappedMacro);
-    assert_eq!(note.map(|n| (n.name.as_str(), n.detail.as_str())), Some(("recently-updated", "parameters: spaces")));
+    assert_eq!(
+        note.map(|n| (n.name.as_str(), n.detail.as_str())),
+        Some(("recently-updated", "parameters: spaces"))
+    );
     assert_eq!(loud.notes, imp.notes, "the same notes either way");
     let kept = from_confluence_storage(bodied, &q);
-    assert_eq!(to_text(&kept.doc), "[recently-updated \u{2014} not migrated]\nkeep me");
+    assert_eq!(
+        to_text(&kept.doc),
+        "[recently-updated \u{2014} not migrated]\nkeep me"
+    );
 }
 
 #[test]
@@ -151,7 +208,11 @@ fn quiet_set_never_loses_body_text() {
         let imp = from_confluence_storage(&body, &q);
         assert!(validate(imp.doc.to_json()).is_ok(), "{name}");
         assert_no_text_lost(&name, &body, &imp);
-        assert_eq!(imp.notes.len(), from_confluence_storage(&body, &ctx()).notes.len(), "{name}: same note count");
+        assert_eq!(
+            imp.notes.len(),
+            from_confluence_storage(&body, &ctx()).notes.len(),
+            "{name}: same note count"
+        );
     }
 }
 

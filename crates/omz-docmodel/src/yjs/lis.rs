@@ -29,7 +29,10 @@ mod tests {
 
     #[test]
     fn lis_keeps_order() {
-        assert_eq!(longest_increasing(&[(0, 2), (1, 0), (2, 1), (3, 3)]), vec![(1, 0), (2, 1), (3, 3)]);
+        assert_eq!(
+            longest_increasing(&[(0, 2), (1, 0), (2, 1), (3, 3)]),
+            vec![(1, 0), (2, 1), (3, 3)]
+        );
         assert!(longest_increasing(&[]).is_empty());
     }
 }

@@ -56,8 +56,16 @@ mod tests {
         for _ in 0..100_000 {
             v = Value::Array(vec![v]);
         }
-        assert!(!nests_within(&v, 104) && nests_within(&json!([[1]]), 3) && !nests_within(&json!([[1]]), 2));
-        assert!(!has_nul(&v) && has_nul(&json!({"a": [1, {"b\u{0}": 2}]})) && has_nul(&json!(["x\u{0}"])));
+        assert!(
+            !nests_within(&v, 104)
+                && nests_within(&json!([[1]]), 3)
+                && !nests_within(&json!([[1]]), 2)
+        );
+        assert!(
+            !has_nul(&v)
+                && has_nul(&json!({"a": [1, {"b\u{0}": 2}]}))
+                && has_nul(&json!(["x\u{0}"]))
+        );
         drop_flat(v);
     }
 }

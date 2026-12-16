@@ -1,6 +1,8 @@
 //! The markdown dialect: the every-node fixture, the documented lossy cases and the docs-survive property
 //! (syntax, snapshots and hostile input are in `markdown_syntax.rs`).
-use omz_docmodel::{Doc, MarkdownOpts, Node, from_markdown, repair, to_markdown, to_markdown_with, validate};
+use omz_docmodel::{
+    Doc, MarkdownOpts, Node, from_markdown, repair, to_markdown, to_markdown_with, validate,
+};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -13,7 +15,10 @@ fn fixture() -> Doc {
 }
 
 fn with_ids() -> MarkdownOpts<'static> {
-    MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }
+    MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    }
 }
 
 fn doc(json: Value) -> Doc {
@@ -23,7 +28,8 @@ fn doc(json: Value) -> Doc {
 /// `from_markdown` output must pass strict validation (required attrs, URLs, content).
 fn checked(md: &str) -> Doc {
     let d = from_markdown(md);
-    validate(d.to_json()).unwrap_or_else(|e| panic!("from_markdown made an invalid doc: {e}\n{md}"));
+    validate(d.to_json())
+        .unwrap_or_else(|e| panic!("from_markdown made an invalid doc: {e}\n{md}"));
     d
 }
 
@@ -53,9 +59,23 @@ fn hoist(nodes: Vec<Node>, kind: &str, leading: bool) -> Vec<Node> {
 
 fn peel(n: &mut Node, kind: &str, leading: bool) -> Option<Node> {
     let t = n.text.take().unwrap_or_default();
-    let core = if leading { t.trim_start() } else { t.trim_end() }.to_string();
-    let ws = if leading { &t[..t.len() - core.len()] } else { &t[core.len()..] };
-    let cut = (!ws.is_empty()).then(|| Node::text(ws, n.marks.iter().filter(|m| m.kind != kind).cloned().collect()));
+    let core = if leading {
+        t.trim_start()
+    } else {
+        t.trim_end()
+    }
+    .to_string();
+    let ws = if leading {
+        &t[..t.len() - core.len()]
+    } else {
+        &t[core.len()..]
+    };
+    let cut = (!ws.is_empty()).then(|| {
+        Node::text(
+            ws,
+            n.marks.iter().filter(|m| m.kind != kind).cloned().collect(),
+        )
+    });
     n.text = Some(core);
     cut
 }
@@ -72,7 +92,11 @@ fn hoist_tree(n: &mut Node, in_pipe_table: bool) {
     }
     if n.content.iter().any(|c| c.is_text()) {
         for kind in DELIMITED.iter().chain(&DELIMITED) {
-            n.content = hoist(hoist(std::mem::take(&mut n.content), kind, true), kind, false);
+            n.content = hoist(
+                hoist(std::mem::take(&mut n.content), kind, true),
+                kind,
+                false,
+            );
         }
     }
     let pipe = in_pipe_table || (n.kind == "table" && simple_table(n));
@@ -81,8 +105,12 @@ fn hoist_tree(n: &mut Node, in_pipe_table: bool) {
 
 fn plain_cell(c: &Node, head: bool) -> bool {
     let p = c.content.first();
-    let defaults =
-        [("colspan", json!(1)), ("rowspan", json!(1)), ("colwidth", Value::Null), ("background", Value::Null)];
+    let defaults = [
+        ("colspan", json!(1)),
+        ("rowspan", json!(1)),
+        ("colwidth", Value::Null),
+        ("background", Value::Null),
+    ];
     c.kind == if head { "tableHeader" } else { "tableCell" }
         && c.content.len() == 1
         && p.is_some_and(|p| p.kind == "paragraph" && p.attrs.get("indent") == Some(&json!(0)))
@@ -90,26 +118,36 @@ fn plain_cell(c: &Node, head: bool) -> bool {
 }
 
 fn align(r: &Node, col: usize) -> Option<&str> {
-    r.content.get(col).and_then(|c| c.content.first()).and_then(|p| p.attr_str("textAlign"))
+    r.content
+        .get(col)
+        .and_then(|c| c.content.first())
+        .and_then(|p| p.attr_str("textAlign"))
 }
 
 /// The writer's pipe-table rule (cell paragraph ids are not written for these).
 fn simple_table(t: &Node) -> bool {
     let width = t.content.first().map_or(0, |r| r.content.len());
-    let rows_ok = t
-        .content
-        .iter()
-        .enumerate()
-        .all(|(i, r)| r.content.len() == width && r.content.iter().all(|c| plain_cell(c, i == 0)));
+    let rows_ok =
+        t.content.iter().enumerate().all(|(i, r)| {
+            r.content.len() == width && r.content.iter().all(|c| plain_cell(c, i == 0))
+        });
     let head = |col| t.content.first().and_then(|h| align(h, col));
     let aligned = (0..width).all(|col| t.content.iter().all(|r| align(r, col) == head(col)));
-    let justify = t.content.iter().any(|r| (0..width).any(|col| align(r, col) == Some("justify")));
+    let justify = t
+        .content
+        .iter()
+        .any(|r| (0..width).any(|col| align(r, col) == Some("justify")));
     width > 0 && rows_ok && aligned && !justify
 }
 
 fn forget_cell_ids(n: &mut Node) {
     if n.kind == "table" && simple_table(n) {
-        for p in n.content.iter_mut().flat_map(|r| r.content.iter_mut()).flat_map(|c| c.content.iter_mut()) {
+        for p in n
+            .content
+            .iter_mut()
+            .flat_map(|r| r.content.iter_mut())
+            .flat_map(|c| c.content.iter_mut())
+        {
             p.attrs.insert("blockId".into(), Value::Null);
         }
     }
@@ -144,13 +182,27 @@ fn round_trip(d: &Doc) -> (String, Node) {
 /// as text when written `$…$`; it is written `:math{latex=…}` instead (markdown_inert proptest find, 2026-11-15).
 #[test]
 fn inline_math_with_a_lone_escaped_brace_survives_markdown() {
-    for latex in ["\\{}", "\\left\\{ x \\right.", "a\\{b", "\\}{", "\\{x\\}", "\\\\{}", "f(x) = \\{1\\}"] {
-        let d = doc(json!({"type": "doc", "content": [{"type": "paragraph", "content": [
+    for latex in [
+        "\\{}",
+        "\\left\\{ x \\right.",
+        "a\\{b",
+        "\\}{",
+        "\\{x\\}",
+        "\\\\{}",
+        "f(x) = \\{1\\}",
+    ] {
+        let d = doc(
+            json!({"type": "doc", "content": [{"type": "paragraph", "content": [
             {"type": "text", "text": "see "}, {"type": "math", "attrs": {"latex": latex}},
-            {"type": "text", "text": "x"}]}]}));
+            {"type": "text", "text": "x"}]}]}),
+        );
         let (md, back) = round_trip(&d);
         assert_eq!(back, expected(&d), "{latex}: {md}");
-        assert_eq!(to_markdown_with(&from_markdown(&md), &with_ids()), md, "{latex}: a fixed point");
+        assert_eq!(
+            to_markdown_with(&from_markdown(&md), &with_ids()),
+            md,
+            "{latex}: a fixed point"
+        );
     }
 }
 
@@ -166,7 +218,12 @@ fn every_node_survives_json_markdown_json() {
         .content
         .iter()
         .take(6)
-        .map(|n| (n.text.as_deref().unwrap_or(""), n.marks.iter().map(|m| m.kind.as_str()).collect()))
+        .map(|n| {
+            (
+                n.text.as_deref().unwrap_or(""),
+                n.marks.iter().map(|m| m.kind.as_str()).collect(),
+            )
+        })
         .collect();
     let hoisted = vec![
         ("bold", vec!["bold"]),
@@ -176,8 +233,15 @@ fn every_node_survives_json_markdown_json() {
         ("strike", vec!["strike"]),
         (" ", vec![]),
     ];
-    assert_eq!(runs, hoisted, "the only loss: edge spaces leave bold/italic/strike");
-    assert_eq!(to_markdown_with(&from_markdown(&md), &with_ids()), md, "ids-on output is a fixed point");
+    assert_eq!(
+        runs, hoisted,
+        "the only loss: edge spaces leave bold/italic/strike"
+    );
+    assert_eq!(
+        to_markdown_with(&from_markdown(&md), &with_ids()),
+        md,
+        "ids-on output is a fixed point"
+    );
 }
 
 #[test]
@@ -213,7 +277,11 @@ fn lossy_code_languages_are_exactly_these() {
     let back = checked(&to_markdown(&d));
     let kinds: Vec<&str> = back.blocks().iter().map(|b| b.kind.as_str()).collect();
     assert_eq!(kinds, ["diagram", "mathBlock", "paragraph"]);
-    let inline: Vec<&str> = back.blocks()[2].content.iter().map(|n| n.kind.as_str()).collect();
+    let inline: Vec<&str> = back.blocks()[2]
+        .content
+        .iter()
+        .map(|n| n.kind.as_str())
+        .collect();
     assert_eq!(inline, ["text", "hardBreak", "text"]);
 }
 
@@ -231,14 +299,35 @@ fn lossy_inline_cases_are_exactly_these() {
     ]}));
     let back = checked(&to_markdown_with(&d, &with_ids()));
     let p = &back.blocks()[0].content;
-    assert!(p[1].kind == "hardBreak" && p[1].marks.is_empty(), "hardBreak marks dropped");
+    assert!(
+        p[1].kind == "hardBreak" && p[1].marks.is_empty(),
+        "hardBreak marks dropped"
+    );
     assert_eq!(p[2].text.as_deref(), Some("b"), "text after a marked break");
-    assert!(p[3].kind == "date" && p[3].marks.is_empty(), "code mark on an atom dropped");
-    assert_eq!(p[4].attrs.get("label"), Some(&Value::Null), "empty label reads back null");
-    assert_eq!(p[4].attrs.get("email"), Some(&Value::Null), "a mention's address is never written");
-    assert!(back.blocks()[1].content.is_empty(), "a lone hard break reads back as an empty paragraph");
+    assert!(
+        p[3].kind == "date" && p[3].marks.is_empty(),
+        "code mark on an atom dropped"
+    );
+    assert_eq!(
+        p[4].attrs.get("label"),
+        Some(&Value::Null),
+        "empty label reads back null"
+    );
+    assert_eq!(
+        p[4].attrs.get("email"),
+        Some(&Value::Null),
+        "a mention's address is never written"
+    );
+    assert!(
+        back.blocks()[1].content.is_empty(),
+        "a lone hard break reads back as an empty paragraph"
+    );
     let cell = &back.blocks()[2].content[0].content[0].content[0];
-    assert_ne!(cell.block_id(), Some("cellpara1"), "pipe-table cell paragraphs get fresh ids");
+    assert_ne!(
+        cell.block_id(),
+        Some("cellpara1"),
+        "pipe-table cell paragraphs get fresh ids"
+    );
 }
 
 /// The first place two JSON trees differ, for readable property failures.
@@ -273,7 +362,8 @@ fn math_with_unbalanced_braces_round_trips() {
 
 /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown.txt`.
 fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-    let file = proptest::test_runner::FileFailurePersistence::Direct("proptest-regressions/markdown.txt");
+    let file =
+        proptest::test_runner::FileFailurePersistence::Direct("proptest-regressions/markdown.txt");
     Some(Box::new(file))
 }
 
@@ -337,7 +427,15 @@ seeds! {
 /// is all U+0020, so the writer must pad it (it used `trim()`, which also counts tab and NBSP as space).
 #[test]
 fn code_span_padding_counts_only_spaces() {
-    code_spans_survive(&[" \u{a0} ", "  \u{a0}  ", " \t ", " \t\u{a0}\u{2003} ", " a ", "\u{a0}", "\t"]);
+    code_spans_survive(&[
+        " \u{a0} ",
+        "  \u{a0}  ",
+        " \t ",
+        " \t\u{a0}\u{2003} ",
+        " a ",
+        "\u{a0}",
+        "\t",
+    ]);
 }
 
 /// Each span alone in a paragraph, a list item and a pipe-table cell.
@@ -346,7 +444,8 @@ fn code_spans_survive(texts: &[&str]) {
         let p = json!({"type": "paragraph", "content": [{"type": "text", "text": text, "marks": [{"type": "code"}]}]});
         let item = json!({"type": "bulletList", "content": [{"type": "listItem", "content": [p]}]});
         let row = json!({"type": "tableRow", "content": [{"type": "tableHeader", "content": [p]}]});
-        let d = doc(json!({"type": "doc", "content": [p, item, {"type": "table", "content": [row]}]}));
+        let d =
+            doc(json!({"type": "doc", "content": [p, item, {"type": "table", "content": [row]}]}));
         let lost = loss(&d);
         assert!(lost.is_none(), "{text:?}: {}", lost.unwrap_or_default());
     }
@@ -373,7 +472,8 @@ fn code_after_item_comment_is_code() {
         {"type": "mention", "attrs": {"id": "019a8f2e-7c1d-7a3b-9c2e-0123456789ac"}}
     ]);
     for list in ["bulletList", "orderedList"] {
-        let item = json!({"type": "listItem", "content": [{"type": "paragraph", "content": inline}]});
+        let item =
+            json!({"type": "listItem", "content": [{"type": "paragraph", "content": inline}]});
         let d = doc(json!({"type": "doc", "content": [{"type": list, "content": [item]}]}));
         let lost = loss(&d);
         assert!(lost.is_none(), "{list}: {}", lost.unwrap_or_default());

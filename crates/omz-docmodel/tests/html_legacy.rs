@@ -97,17 +97,38 @@ fn fixture() -> Doc {
 
 #[test]
 fn legacy_markup_reads_back_exactly() {
-    assert!(LEGACY.contains("<details data-type=\"expand\"") && LEGACY.contains("<a data-type=\"embed\""));
+    assert!(
+        LEGACY.contains("<details data-type=\"expand\"")
+            && LEGACY.contains("<a data-type=\"embed\"")
+    );
     assert_eq!(from_html(LEGACY), fixture());
 }
 
 #[test]
 fn legacy_trailing_breaks_and_placeholders_read_back() {
-    let doc = from_html("<div class=\"os-doc\"><p>a<br><br></p><pre data-type=\"mathBlock\">\n\nx</pre></div>");
-    let kinds: Vec<&str> = doc.blocks()[0].content.iter().map(|n| n.kind.as_str()).collect();
-    assert_eq!(kinds, ["text", "hardBreak"], "the second <br> was the browser's");
-    assert_eq!(doc.blocks()[1].plain_text(), "\nx", "the parser drops the newline written after <pre>");
+    let doc = from_html(
+        "<div class=\"os-doc\"><p>a<br><br></p><pre data-type=\"mathBlock\">\n\nx</pre></div>",
+    );
+    let kinds: Vec<&str> = doc.blocks()[0]
+        .content
+        .iter()
+        .map(|n| n.kind.as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["text", "hardBreak"],
+        "the second <br> was the browser's"
+    );
+    assert_eq!(
+        doc.blocks()[1].plain_text(),
+        "\nx",
+        "the parser drops the newline written after <pre>"
+    );
     let emoji = from_html("<span data-type=\"emoji\" data-name=\"rocket\">:rocket:</span>");
     let atom = &emoji.blocks()[0].content[0];
-    assert_eq!((atom.attr_str("name"), atom.attr_str("char")), (Some("rocket"), None), ":name: was a placeholder");
+    assert_eq!(
+        (atom.attr_str("name"), atom.attr_str("char")),
+        (Some("rocket"), None),
+        ":name: was a placeholder"
+    );
 }

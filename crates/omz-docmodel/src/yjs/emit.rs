@@ -11,7 +11,12 @@ use yrs::{Any, In, Text, TransactionMut, Xml, XmlElementPrelim, XmlElementRef, X
 pub const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Inserts `node` as an element at `index` of `parent` (clamped to the parent's length).
-pub fn insert_node<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, index: u32, node: &Node) -> XmlElementRef {
+pub fn insert_node<F: XmlFragment>(
+    txn: &mut TransactionMut,
+    parent: &F,
+    index: u32,
+    node: &Node,
+) -> XmlElementRef {
     let index = index.min(parent.len(txn));
     let el = parent.insert(txn, index, XmlElementPrelim::empty(node.kind.as_str()));
     for (k, v) in &node.attrs {
@@ -22,7 +27,12 @@ pub fn insert_node<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, index: 
 }
 
 /// Inserts `content` (text nodes grouped into one XmlText per run, other nodes as elements) at `index`.
-pub fn insert_children<F: XmlFragment>(txn: &mut TransactionMut, el: &F, index: u32, content: &[Node]) {
+pub fn insert_children<F: XmlFragment>(
+    txn: &mut TransactionMut,
+    el: &F,
+    index: u32,
+    content: &[Node],
+) {
     for group in groups(content).into_iter().rev() {
         match group {
             Group::Text(run) => insert_run(txn, el, index, run),
@@ -61,7 +71,12 @@ pub fn insert_run<F: XmlFragment>(txn: &mut TransactionMut, el: &F, index: u32, 
     let xt = el.insert(txn, index.min(el.len(txn)), XmlTextPrelim::new(""));
     for n in run {
         let at = xt.len(txn);
-        xt.insert_with_attributes(txn, at, n.text.as_deref().unwrap_or(""), mark_attrs(&n.marks));
+        xt.insert_with_attributes(
+            txn,
+            at,
+            n.text.as_deref().unwrap_or(""),
+            mark_attrs(&n.marks),
+        );
     }
 }
 
@@ -69,7 +84,10 @@ pub fn insert_run<F: XmlFragment>(txn: &mut TransactionMut, el: &F, index: u32, 
 /// delete (`write::deep`) stays.
 pub fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v: &Value) {
     let old = el.get_attribute(txn, k);
-    if old.clone().is_some_and(|o| !super::write::deep::value_fits(&*txn, o)) {
+    if old
+        .clone()
+        .is_some_and(|o| !super::write::deep::value_fits(&*txn, o))
+    {
         return;
     }
     if v.is_null() {
@@ -88,8 +106,11 @@ pub fn mark_attrs(marks: &[Mark]) -> yrs::types::Attrs {
     marks
         .iter()
         .map(|m| {
-            let attrs: HashMap<String, Any> =
-                m.attrs.iter().filter_map(|(k, v)| json_to_any(v).map(|a| (k.clone(), a))).collect();
+            let attrs: HashMap<String, Any> = m
+                .attrs
+                .iter()
+                .filter_map(|(k, v)| json_to_any(v).map(|a| (k.clone(), a)))
+                .collect();
             (Arc::from(m.kind.as_str()), Any::Map(Arc::new(attrs)))
         })
         .collect()
@@ -102,10 +123,17 @@ pub fn json_to_any(v: &Value) -> Option<Any> {
         Value::Number(n) if !(n.is_f64() || n.as_f64().is_some_and(|f| f.abs() <= MAX_SAFE)) => {
             n.as_f64().map(Any::from)
         }
-        Value::Array(a) => Some(Any::Array(a.iter().map(json_to_any).collect::<Option<Vec<Any>>>()?.into())),
+        Value::Array(a) => Some(Any::Array(
+            a.iter()
+                .map(json_to_any)
+                .collect::<Option<Vec<Any>>>()?
+                .into(),
+        )),
         Value::Object(m) => {
-            let map: Option<HashMap<String, Any>> =
-                m.iter().map(|(k, v)| json_to_any(v).map(|a| (k.clone(), a))).collect();
+            let map: Option<HashMap<String, Any>> = m
+                .iter()
+                .map(|(k, v)| json_to_any(v).map(|a| (k.clone(), a)))
+                .collect();
             Some(Any::Map(Arc::new(map?)))
         }
         _ => serde_json::from_value::<Any>(v.clone()).ok(),

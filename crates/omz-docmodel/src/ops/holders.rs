@@ -19,7 +19,12 @@ struct Place {
 
 /// Refuses the batch when its result `next` does not keep every holder (read ids `holders`) of the read page in
 /// place, as the same type, in the same order among the holders of its parent, unless a `delete` removed it.
-pub fn keeps(read: &PageRead, next: &Doc, holders: &HashSet<String>, ops: &[BlockOp]) -> Result<(), OpError> {
+pub fn keeps(
+    read: &PageRead,
+    next: &Doc,
+    holders: &HashSet<String>,
+    ops: &[BlockOp],
+) -> Result<(), OpError> {
     let before = places(read.doc.root(), holders);
     let after = places(next.root(), holders);
     let deleted = super::deleted_ids(ops, &read.aliases);
@@ -36,7 +41,11 @@ pub fn keeps(read: &PageRead, next: &Doc, holders: &HashSet<String>, ops: &[Bloc
             }
             Err(reason) => {
                 let index = op_index(ops, &read.aliases, id, &was.above);
-                return Err(OpError::UnreadContent { index, block_id: id.clone(), reason });
+                return Err(OpError::UnreadContent {
+                    index,
+                    block_id: id.clone(),
+                    reason,
+                });
             }
         }
     }
@@ -54,11 +63,19 @@ pub fn inline(
     if !ops.iter().any(|op| matches!(op, BlockOp::Replace { .. })) {
         return Ok(());
     }
-    let Err(refused) = check_unread_inline(txn, frag, next, WriteSource::Json) else { return Ok(()) };
-    let Some(b) = refused.blocks.first() else { return Ok(()) };
+    let Err(refused) = check_unread_inline(txn, frag, next, WriteSource::Json) else {
+        return Ok(());
+    };
+    let Some(b) = refused.blocks.first() else {
+        return Ok(());
+    };
     let above = ancestors(read.doc.root(), &b.block_id).unwrap_or_default();
     let index = op_index(ops, &read.aliases, &b.block_id, &above);
-    Err(OpError::UnreadContent { index, block_id: b.block_id.clone(), reason: inline_reason(read, b) })
+    Err(OpError::UnreadContent {
+        index,
+        block_id: b.block_id.clone(),
+        reason: inline_reason(read, b),
+    })
 }
 
 /// Names what the replacement does to the elements: the lossy texts it drops, the unknown elements it cannot side.
@@ -66,12 +83,26 @@ fn inline_reason(read: &PageRead, b: &UnreadBlock) -> String {
     let mut out = Vec::new();
     if !b.placeholders.is_empty() {
         let texts: Vec<String> = b.placeholders.iter().map(|p| format!("`{p}`")).collect();
-        out.push(format!("the replacement drops {}, the text of an element it cannot read", texts.join(", ")));
+        out.push(format!(
+            "the replacement drops {}, the text of an element it cannot read",
+            texts.join(", ")
+        ));
     }
     if b.ambiguous {
-        let here = |u: &&crate::yjs::UnknownElement| u.in_block.as_deref() == Some(b.block_id.as_str());
-        let tags: Vec<String> = read.damage.unknown.iter().filter(here).map(|u| format!("`{}`", u.tag)).collect();
-        let what = if tags.is_empty() { "an element".to_string() } else { tags.join(", ") };
+        let here =
+            |u: &&crate::yjs::UnknownElement| u.in_block.as_deref() == Some(b.block_id.as_str());
+        let tags: Vec<String> = read
+            .damage
+            .unknown
+            .iter()
+            .filter(here)
+            .map(|u| format!("`{}`", u.tag))
+            .collect();
+        let what = if tags.is_empty() {
+            "an element".to_string()
+        } else {
+            tags.join(", ")
+        };
         out.push(format!(
             "the replacement changes text around {what} it cannot read without saying which side it is on"
         ));
@@ -91,7 +122,9 @@ fn ancestors(node: &Node, id: &str) -> Option<Vec<String>> {
 
 /// The holder's rank in the result when it stays put (after `last`, the previous holder of its parent), else why not.
 fn verdict(was: &Place, now: Option<&Place>, last: Option<usize>) -> Result<usize, String> {
-    let Some(now) = now else { return Err("the batch leaves it out".into()) };
+    let Some(now) = now else {
+        return Err("the batch leaves it out".into());
+    };
     if now.kind != was.kind {
         return Err(format!("the batch makes it a `{}`", now.kind));
     }
@@ -105,21 +138,36 @@ fn verdict(was: &Place, now: Option<&Place>, last: Option<usize>) -> Result<usiz
 }
 
 /// The first `replace` of the holder or of a block above it (else the first `replace`).
-fn op_index(ops: &[BlockOp], aliases: &HashMap<String, String>, id: &str, above: &[String]) -> usize {
+fn op_index(
+    ops: &[BlockOp],
+    aliases: &HashMap<String, String>,
+    id: &str,
+    above: &[String],
+) -> usize {
     let hits = |t: &str| t == id || above.iter().any(|a| a == t);
-    let own = ops.iter().position(|op| replaced(op, aliases).is_some_and(hits));
-    own.or_else(|| ops.iter().position(|op| replaced(op, aliases).is_some())).unwrap_or(0)
+    let own = ops
+        .iter()
+        .position(|op| replaced(op, aliases).is_some_and(hits));
+    own.or_else(|| ops.iter().position(|op| replaced(op, aliases).is_some()))
+        .unwrap_or(0)
 }
 
 fn replaced<'a>(op: &'a BlockOp, aliases: &'a HashMap<String, String>) -> Option<&'a str> {
     match op {
-        BlockOp::Replace { block_id, .. } => Some(aliases.get(block_id).unwrap_or(block_id).as_str()),
+        BlockOp::Replace { block_id, .. } => {
+            Some(aliases.get(block_id).unwrap_or(block_id).as_str())
+        }
         _ => None,
     }
 }
 
 fn places(root: &Node, holders: &HashSet<String>) -> HashMap<String, Place> {
-    let mut walk = Walk { holders, rank: 0, above: Vec::new(), out: HashMap::new() };
+    let mut walk = Walk {
+        holders,
+        rank: 0,
+        above: Vec::new(),
+        out: HashMap::new(),
+    };
     walk.children(root, ("doc".to_string(), Vec::new()));
     walk.out
 }
@@ -138,8 +186,12 @@ impl Walk<'_> {
             self.rank += 1;
             let id = c.block_id().map(String::from);
             if let Some(id) = id.as_ref().filter(|id| self.holders.contains(*id)) {
-                let place =
-                    Place { kind: c.kind.clone(), parent: sig.clone(), rank: self.rank, above: self.above.clone() };
+                let place = Place {
+                    kind: c.kind.clone(),
+                    parent: sig.clone(),
+                    rank: self.rank,
+                    above: self.above.clone(),
+                };
                 self.out.insert(id.clone(), place);
             }
             let Some(id) = id else {

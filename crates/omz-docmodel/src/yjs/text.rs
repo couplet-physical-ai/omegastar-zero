@@ -5,7 +5,9 @@ mod place;
 use super::budget::Budget;
 use super::emit::{insert_node, mark_attrs, set_attr};
 use super::read::{Owners, RawKid, Reader};
-use super::units::{Piece, common_prefix, common_suffix, offset_len, pieces, same_units, slice, total};
+use super::units::{
+    Piece, common_prefix, common_suffix, offset_len, pieces, same_units, slice, total,
+};
 use super::write::deep::bare;
 use crate::model::Node;
 use crate::repair::{repair_children_at, repair_children_raw};
@@ -37,7 +39,15 @@ pub fn has_unread<T: ReadTxn>(
     (el, inner): (&XmlElementRef, Budget),
     (kind, depth): (&str, usize),
 ) -> bool {
-    read_segs(txn, (owners, inner), el, (kind, depth + 1), Some(OffsetKind::Bytes)).iter().any(|s| s.unread)
+    read_segs(
+        txn,
+        (owners, inner),
+        el,
+        (kind, depth + 1),
+        Some(OffsetKind::Bytes),
+    )
+    .iter()
+    .any(|s| s.unread)
 }
 
 /// Brings the inline children of `el` (a `kind` element at `depth`, read from the budget `inner`) to `new`, editing
@@ -66,11 +76,14 @@ pub fn update_inline_hinted(
     let olds: Vec<Vec<Piece<'_>>> = segs.iter().map(|s| pieces(&s.read)).collect();
     let old_all: Vec<Piece<'_>> = olds.iter().flatten().copied().collect();
     let new_all = pieces(new);
-    let Some(cut) = Cut::of(&old_all, &new_all) else { return };
+    let Some(cut) = Cut::of(&old_all, &new_all) else {
+        return;
+    };
     let placed = placements(&segs, &olds, &new_all, cut, &marked(&segs, kind, hint));
     for w in windows(&placed, &olds, segs.len(), cut).iter().rev() {
-        let old_segs: Vec<(&Seg, &[Piece<'_>])> =
-            (w.ys..w.ye).filter_map(|i| Some((segs.get(i)?, olds.get(i)?.as_slice()))).collect();
+        let old_segs: Vec<(&Seg, &[Piece<'_>])> = (w.ys..w.ye)
+            .filter_map(|i| Some((segs.get(i)?, olds.get(i)?.as_slice())))
+            .collect();
         update_window(txn, el, w.ys, &old_segs, &slice(&new_all, w.na, w.nb));
     }
 }
@@ -79,8 +92,18 @@ pub fn update_inline_hinted(
 fn marked(segs: &[Seg], kind: &str, hint: Option<&[usize]>) -> Vec<Option<usize>> {
     let code = schema().node(kind).is_some_and(|(_, s)| s.code);
     let is_marked = |s: &Seg| !code && s.kind == Kind::Opaque && is_unknown(&s.y);
-    let mut offsets = hint.filter(|h| h.len() == segs.iter().filter(|s| is_marked(s)).count()).map(|h| h.iter());
-    segs.iter().map(|s| if is_marked(s) { offsets.as_mut().and_then(|o| o.next().copied()) } else { None }).collect()
+    let mut offsets = hint
+        .filter(|h| h.len() == segs.iter().filter(|s| is_marked(s)).count())
+        .map(|h| h.iter());
+    segs.iter()
+        .map(|s| {
+            if is_marked(s) {
+                offsets.as_mut().and_then(|o| o.next().copied())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// An inline child of a textblock the reader did not read as itself, and what writing `new` keeps of it.
@@ -114,18 +137,33 @@ pub fn unread_kids<T: ReadTxn>(
     let fates: Vec<(bool, bool)> = match Cut::of(&old_all, &new_all) {
         Some(cut) => {
             let placed = placements(&segs, &olds, &new_all, cut, &marked(&segs, kind, hint));
-            placed.iter().map(|p| (p.found, p.touched && !p.hinted)).collect()
+            placed
+                .iter()
+                .map(|p| (p.found, p.touched && !p.hinted))
+                .collect()
         }
         None => vec![(true, false); segs.len()],
     };
-    let opaque = segs.iter().zip(&olds).filter(|(s, _)| s.kind == Kind::Opaque);
-    opaque.zip(fates).filter(|((s, _), _)| s.unread).map(|((s, old), fate)| unread_kid(s, old, fate)).collect()
+    let opaque = segs
+        .iter()
+        .zip(&olds)
+        .filter(|(s, _)| s.kind == Kind::Opaque);
+    opaque
+        .zip(fates)
+        .filter(|((s, _), _)| s.unread)
+        .map(|((s, old), fate)| unread_kid(s, old, fate))
+        .collect()
 }
 
 fn unread_kid(s: &Seg, old: &[Piece<'_>], (kept, guessed): (bool, bool)) -> UnreadKid {
     let text = plain(old);
     let ambiguous = guessed && text.is_empty();
-    UnreadKid { unknown: is_unknown(&s.y), text, kept, ambiguous }
+    UnreadKid {
+        unknown: is_unknown(&s.y),
+        text,
+        kept,
+        ambiguous,
+    }
 }
 
 fn is_unknown(y: &XmlOut) -> bool {
@@ -133,7 +171,15 @@ fn is_unknown(y: &XmlOut) -> bool {
 }
 
 fn plain(ps: &[Piece<'_>]) -> String {
-    ps.iter().filter_map(|p| if let Piece::Text(t, _) = p { Some(*t) } else { None }).collect()
+    ps.iter()
+        .filter_map(|p| {
+            if let Piece::Text(t, _) = p {
+                Some(*t)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Reads each Yjs child of a textblock on its own (inline content fits node by node, so this is the read).
@@ -151,8 +197,8 @@ fn read_segs<T: ReadTxn>(
         let (kind, read, unread) = match raw {
             RawKid::Text(nodes) => {
                 let read = repair_children_raw(kind, nodes, depth);
-                let exact =
-                    matches!(&y, XmlOut::Text(t) if exact(t.len(txn), &pieces(&read), offsets)) && bare(txn, &y);
+                let exact = matches!(&y, XmlOut::Text(t) if exact(t.len(txn), &pieces(&read), offsets))
+                    && bare(txn, &y);
                 (if exact { Kind::Text } else { Kind::Opaque }, read, false)
             }
             RawKid::Element(n, _) => {
@@ -163,7 +209,12 @@ fn read_segs<T: ReadTxn>(
             }
             RawKid::Skip => (Kind::Opaque, Vec::new(), true),
         };
-        out.push(Seg { y, kind, read, unread });
+        out.push(Seg {
+            y,
+            kind,
+            read,
+            unread,
+        });
     }
     out
 }
@@ -173,7 +224,9 @@ fn read_segs<T: ReadTxn>(
 fn exact(len: u32, ps: &[Piece<'_>], offsets: Option<OffsetKind>) -> bool {
     match offsets {
         Some(kind) => len == offset_len(kind, ps),
-        None => len == offset_len(OffsetKind::Bytes, ps) || len == offset_len(OffsetKind::Utf16, ps),
+        None => {
+            len == offset_len(OffsetKind::Bytes, ps) || len == offset_len(OffsetKind::Utf16, ps)
+        }
     }
 }
 
@@ -221,7 +274,13 @@ fn update_window(
     let ns = group(new);
     let pre = old.iter().zip(&ns).take_while(|(o, n)| equal(o, n)).count();
     let max = old.len().min(ns.len()) - pre;
-    let suf = old.iter().rev().zip(ns.iter().rev()).take(max).take_while(|(o, n)| equal(o, n)).count();
+    let suf = old
+        .iter()
+        .rev()
+        .zip(ns.iter().rev())
+        .take(max)
+        .take_while(|(o, n)| equal(o, n))
+        .count();
     let (om, nm) = (&old[pre..old.len() - suf], &ns[pre..ns.len() - suf]);
     if same_shape(om, nm) {
         om.iter().zip(nm).for_each(|(o, n)| edit_seg(txn, o, n));

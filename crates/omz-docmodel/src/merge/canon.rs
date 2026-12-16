@@ -16,11 +16,20 @@ pub fn same_source(
     if spans.len() != new.content.len() {
         return out;
     }
-    let tops: HashMap<&str, usize> =
-        current.blocks().iter().enumerate().filter_map(|(i, b)| b.block_id().map(|id| (id, i))).collect();
+    let tops: HashMap<&str, usize> = current
+        .blocks()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| b.block_id().map(|id| (id, i)))
+        .collect();
     for (j, (n, r)) in new.content.iter().zip(spans).enumerate() {
-        let Some(i) = n.block_id().and_then(|id| tops.get(id)).copied() else { continue };
-        let same = md.get(r.clone()).zip(chunks.get(i)).is_some_and(|(s, c)| s.trim_matches('\n') == c);
+        let Some(i) = n.block_id().and_then(|id| tops.get(id)).copied() else {
+            continue;
+        };
+        let same = md
+            .get(r.clone())
+            .zip(chunks.get(i))
+            .is_some_and(|(s, c)| s.trim_matches('\n') == c);
         if let Some(slot) = out.get_mut(i).filter(|s| same && s.is_none()) {
             *slot = Some(j);
         }

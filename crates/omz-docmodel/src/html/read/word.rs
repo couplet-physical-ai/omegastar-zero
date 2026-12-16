@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 pub const TAG: &str = "__msoList";
 
 pub fn tag(dom: &Dom, el: El<'_>, level: u32) -> Value {
-    let marker = find_by(dom, el.id, &|e| e.attr("style").is_some_and(|s| style::parse(s).mso_ignore));
+    let marker = find_by(dom, el.id, &|e| {
+        e.attr("style").is_some_and(|s| style::parse(s).mso_ignore)
+    });
     let ordered = marker.is_some_and(|m| is_ordered(&marker_text(dom, m)));
     json!({ "level": level.clamp(1, 9), "ordered": ordered })
 }
@@ -31,7 +33,10 @@ fn marker_text(dom: &Dom, el: El<'_>) -> String {
 fn is_ordered(marker: &str) -> bool {
     let m = marker.trim().trim_start_matches('(');
     let body = m.trim_end_matches(['.', ')']);
-    body.len() < m.len() && !body.is_empty() && body.len() <= 6 && body.chars().all(|c| c.is_ascii_alphanumeric())
+    body.len() < m.len()
+        && !body.is_empty()
+        && body.len() <= 6
+        && body.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 struct Open {
@@ -68,15 +73,24 @@ fn push_item(stack: &mut Vec<Open>, out: &mut Vec<Node>, para: Node, tag: &Value
     while stack.last().is_some_and(|o| o.level > level) {
         close_one(stack, out);
     }
-    if stack.last().is_some_and(|o| o.level == level && o.ordered != ordered) {
+    if stack
+        .last()
+        .is_some_and(|o| o.level == level && o.ordered != ordered)
+    {
         close_one(stack, out);
     }
     if !stack.last().is_some_and(|o| o.level == level) {
         let kind = if ordered { "orderedList" } else { "bulletList" };
-        stack.push(Open { level, ordered, list: Node::element(kind, Map::new(), Vec::new()) });
+        stack.push(Open {
+            level,
+            ordered,
+            list: Node::element(kind, Map::new(), Vec::new()),
+        });
     }
     if let Some(top) = stack.last_mut() {
-        top.list.content.push(Node::element("listItem", Map::new(), vec![para]));
+        top.list
+            .content
+            .push(Node::element("listItem", Map::new(), vec![para]));
     }
 }
 

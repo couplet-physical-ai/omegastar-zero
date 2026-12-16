@@ -14,22 +14,44 @@ pub fn paragraph(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     if let Some(level) = st.mso_level {
         attrs.insert(word::TAG.into(), word::tag(r.dom, el, level));
     }
-    textblock(r, el, ctx, flow, Node::element("paragraph", attrs, Vec::new()));
+    textblock(
+        r,
+        el,
+        ctx,
+        flow,
+        Node::element("paragraph", attrs, Vec::new()),
+    );
 }
 
 pub fn heading(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let st = el.attr("style").map(style::parse).unwrap_or_default();
     let mut attrs = data_attrs(el, "heading");
     align(el, &st, &mut attrs);
-    let level = el.name.strip_prefix('h').and_then(|d| d.parse::<u64>().ok()).unwrap_or(1);
+    let level = el
+        .name
+        .strip_prefix('h')
+        .and_then(|d| d.parse::<u64>().ok())
+        .unwrap_or(1);
     attrs.insert("level".into(), level.into());
-    textblock(r, el, ctx, flow, Node::element("heading", attrs, Vec::new()));
+    textblock(
+        r,
+        el,
+        ctx,
+        flow,
+        Node::element("heading", attrs, Vec::new()),
+    );
 }
 
 fn align(el: El<'_>, st: &Style, attrs: &mut Map<String, Value>) {
     let legacy = el.attr("align").map(str::to_ascii_lowercase);
-    let legacy = legacy.as_deref().filter(|a| matches!(*a, "center" | "right" | "justify"));
-    if let Some(a) = st.align.or(legacy).filter(|_| !attrs.contains_key("textAlign")) {
+    let legacy = legacy
+        .as_deref()
+        .filter(|a| matches!(*a, "center" | "right" | "justify"));
+    if let Some(a) = st
+        .align
+        .or(legacy)
+        .filter(|_| !attrs.contains_key("textAlign"))
+    {
         attrs.insert("textAlign".into(), a.into());
     }
 }
@@ -45,11 +67,21 @@ fn textblock(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow, templat
 
 pub fn quote(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let dom = r.dom;
-    container(r, dom.children(el.id), ctx, flow, Node::element("blockquote", data_attrs(el, "blockquote"), vec![]));
+    container(
+        r,
+        dom.children(el.id),
+        ctx,
+        flow,
+        Node::element("blockquote", data_attrs(el, "blockquote"), vec![]),
+    );
 }
 
 pub fn rule(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
-    let node = r.node("horizontalRule", data_attrs(el, "horizontalRule"), Vec::new());
+    let node = r.node(
+        "horizontalRule",
+        data_attrs(el, "horizontalRule"),
+        Vec::new(),
+    );
     flow.block(node);
 }
 
@@ -65,7 +97,11 @@ pub fn code_block(r: &mut Reader<'_>, pre: El<'_>, mut attrs: Map<String, Value>
         attrs.insert("language".into(), Value::String(lang));
     }
     let text = r.raw_text(pre.id);
-    let content = if text.is_empty() { Vec::new() } else { vec![Node::text(&text, Vec::new())] };
+    let content = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(&text, Vec::new())]
+    };
     let node = r.node("codeBlock", attrs, content);
     flow.block(node);
 }
@@ -73,15 +109,23 @@ pub fn code_block(r: &mut Reader<'_>, pre: El<'_>, mut attrs: Map<String, Value>
 /// `class="language-x"` (or `lang-x`) on the pre or its code, Confluence's `brush: x`, or `data-lang`.
 fn language(dom: &Dom, el: El<'_>) -> Option<String> {
     let code = dom.child_els(el.id).find(|c| c.name == "code");
-    let class = [Some(el), code]
-        .into_iter()
-        .flatten()
-        .find_map(|e| e.classes().find_map(|c| c.strip_prefix("language-").or_else(|| c.strip_prefix("lang-"))));
+    let class = [Some(el), code].into_iter().flatten().find_map(|e| {
+        e.classes().find_map(|c| {
+            c.strip_prefix("language-")
+                .or_else(|| c.strip_prefix("lang-"))
+        })
+    });
     let brush = || {
         let params = el.attr("data-syntaxhighlighter-params")?;
-        params.split(';').find_map(|kv| kv.trim().strip_prefix("brush:")).map(str::trim)
+        params
+            .split(';')
+            .find_map(|kv| kv.trim().strip_prefix("brush:"))
+            .map(str::trim)
     };
-    class.or_else(brush).or_else(|| el.attr("data-lang")).map(String::from)
+    class
+        .or_else(brush)
+        .or_else(|| el.attr("data-lang"))
+        .map(String::from)
 }
 
 /// The first descendant element named `name` (bounded search).
@@ -117,8 +161,19 @@ pub fn expand(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
         attrs.insert("title".into(), fit(&title, 500).into());
     }
     let skip = summary.map(|s| s.id);
-    let ids: Vec<usize> = dom.children(el.id).iter().copied().filter(|&c| Some(c) != skip).collect();
-    container(r, &ids, ctx, flow, Node::element("expand", attrs, Vec::new()));
+    let ids: Vec<usize> = dom
+        .children(el.id)
+        .iter()
+        .copied()
+        .filter(|&c| Some(c) != skip)
+        .collect();
+    container(
+        r,
+        &ids,
+        ctx,
+        flow,
+        Node::element("expand", attrs, Vec::new()),
+    );
 }
 
 /// The summary's text (exact for ours, folded for pastes) or the view's title (`input` value in the editor).
@@ -126,7 +181,11 @@ fn expand_title(r: &mut Reader<'_>, el: El<'_>, summary: Option<El<'_>>) -> Opti
     let own = el.attr("data-type") == Some("expand");
     if let Some(s) = summary {
         let text = r.raw_text(s.id);
-        return Some(if own { text } else { collapse(&text).trim().to_string() });
+        return Some(if own {
+            text
+        } else {
+            collapse(&text).trim().to_string()
+        });
     }
     let title = find_by(r.dom, el.id, &|e| e.has_class("os-expand-title"))?;
     match title.attr("value").filter(|_| title.name == "input") {

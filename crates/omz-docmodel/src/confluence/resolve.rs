@@ -49,12 +49,19 @@ pub fn format_ph(kind: PhKind, n: usize) -> String {
 
 pub fn parse_ph(s: &str) -> Option<(PhKind, usize)> {
     if let Some(hex) = s.strip_prefix(UUID_PREFIX).filter(|h| h.len() == 12) {
-        return usize::from_str_radix(hex, 16).ok().map(|n| (PhKind::Uuid, n));
+        return usize::from_str_radix(hex, 16)
+            .ok()
+            .map(|n| (PhKind::Uuid, n));
     }
-    if let Some(n) = s.strip_prefix(EMAIL_PREFIX).and_then(|r| r.strip_suffix(EMAIL_SUFFIX)) {
+    if let Some(n) = s
+        .strip_prefix(EMAIL_PREFIX)
+        .and_then(|r| r.strip_suffix(EMAIL_SUFFIX))
+    {
         return n.parse().ok().map(|n| (PhKind::Email, n));
     }
-    s.strip_prefix(HREF_REF).and_then(|n| n.parse().ok()).map(|n| (PhKind::Href, n))
+    s.strip_prefix(HREF_REF)
+        .and_then(|n| n.parse().ok())
+        .map(|n| (PhKind::Href, n))
 }
 
 pub(crate) fn is_placeholder(s: &str) -> bool {
@@ -83,8 +90,15 @@ pub fn visit_ph(node: &mut Node, f: &mut dyn FnMut(&mut String)) {
 /// True while any placeholder is left in a slot that can hold one (uuid ids, link href).
 pub fn has_placeholders(doc: &Doc) -> bool {
     fn any(n: &Node) -> bool {
-        let slots = PH_ATTRS.iter().filter(|(k, _)| *k == n.kind).filter_map(|(_, a)| n.attr_str(a));
-        let hrefs = n.marks.iter().filter(|m| m.kind == "link").filter_map(|m| m.attrs.get("href")?.as_str());
+        let slots = PH_ATTRS
+            .iter()
+            .filter(|(k, _)| *k == n.kind)
+            .filter_map(|(_, a)| n.attr_str(a));
+        let hrefs = n
+            .marks
+            .iter()
+            .filter(|m| m.kind == "link")
+            .filter_map(|m| m.attrs.get("href")?.as_str());
         slots.chain(hrefs).any(is_placeholder) || n.content.iter().any(any)
     }
     any(doc.root())
@@ -92,9 +106,24 @@ pub fn has_placeholders(doc: &Doc) -> bool {
 
 /// Applies `f`'s decision to every placeholder (one walk), drops `stripOnWrite` attrs (a `Set` mention email), then
 /// repairs with deterministic ids. Fails, writing nothing, on the first value the schema refuses.
-pub fn resolve_refs(doc: &Doc, refs: &[SourceRef], f: impl Fn(&SourceRef) -> Resolution) -> Result<Doc, ResolveError> {
-    let by_ph: HashMap<&str, usize> = refs.iter().enumerate().map(|(i, r)| (r.placeholder.as_str(), i)).collect();
-    let mut r = Resolver { refs, by_ph, f: &f, cache: vec![None; refs.len()], error: None, current: None };
+pub fn resolve_refs(
+    doc: &Doc,
+    refs: &[SourceRef],
+    f: impl Fn(&SourceRef) -> Resolution,
+) -> Result<Doc, ResolveError> {
+    let by_ph: HashMap<&str, usize> = refs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.placeholder.as_str(), i))
+        .collect();
+    let mut r = Resolver {
+        refs,
+        by_ph,
+        f: &f,
+        cache: vec![None; refs.len()],
+        error: None,
+        current: None,
+    };
     let mut root = doc.root().clone();
     root.content = r.nodes(std::mem::take(&mut root.content));
     match r.error {
@@ -127,9 +156,20 @@ impl<F: Fn(&SourceRef) -> Resolution> Resolver<'_, F> {
 
     /// Records the first refusal against the ref being applied.
     fn refuse(&mut self, refused: Option<(String, String)>) {
-        let (Some((attr, reason)), None, Some(i)) = (refused, &self.error, self.current) else { return };
-        let placeholder = self.refs.get(i).map(|r| r.placeholder.clone()).unwrap_or_default();
-        self.error = Some(ResolveError { index: i, placeholder, attr, reason });
+        let (Some((attr, reason)), None, Some(i)) = (refused, &self.error, self.current) else {
+            return;
+        };
+        let placeholder = self
+            .refs
+            .get(i)
+            .map(|r| r.placeholder.clone())
+            .unwrap_or_default();
+        self.error = Some(ResolveError {
+            index: i,
+            placeholder,
+            attr,
+            reason,
+        });
     }
 
     fn nodes(&mut self, nodes: Vec<Node>) -> Vec<Node> {
@@ -138,23 +178,39 @@ impl<F: Fn(&SourceRef) -> Resolution> Resolver<'_, F> {
 
     fn node(&mut self, mut n: Node) -> Vec<Node> {
         n.content = self.nodes(std::mem::take(&mut n.content));
-        n.marks = std::mem::take(&mut n.marks).into_iter().filter_map(|m| self.mark(m)).collect();
-        let ph = PH_ATTRS.iter().filter(|(k, _)| *k == n.kind).find_map(|(_, a)| n.attr_str(a).map(String::from));
-        let Some(res) = ph.and_then(|p| self.resolution(&p)) else { return vec![n] };
+        n.marks = std::mem::take(&mut n.marks)
+            .into_iter()
+            .filter_map(|m| self.mark(m))
+            .collect();
+        let ph = PH_ATTRS
+            .iter()
+            .filter(|(k, _)| *k == n.kind)
+            .find_map(|(_, a)| n.attr_str(a).map(String::from));
+        let Some(res) = ph.and_then(|p| self.resolution(&p)) else {
+            return vec![n];
+        };
         let (out, refused) = apply(n, res);
         self.refuse(refused);
         out
     }
 
     fn mark(&mut self, mut m: Mark) -> Option<Mark> {
-        let href = m.attrs.get("href").and_then(Value::as_str).filter(|_| m.kind == "link").map(String::from);
-        let Some(res) = href.and_then(|h| self.resolution(&h)) else { return Some(m) };
+        let href = m
+            .attrs
+            .get("href")
+            .and_then(Value::as_str)
+            .filter(|_| m.kind == "link")
+            .map(String::from);
+        let Some(res) = href.and_then(|h| self.resolution(&h)) else {
+            return Some(m);
+        };
         let refused = match res {
             Resolution::Keep => None,
             Resolution::Set(map) => set_mark_attrs(&mut m, map),
-            Resolution::ReplaceWithLink { href, .. } => {
-                set_mark_attrs(&mut m, Map::from_iter([("href".into(), Value::String(href))]))
-            }
+            Resolution::ReplaceWithLink { href, .. } => set_mark_attrs(
+                &mut m,
+                Map::from_iter([("href".into(), Value::String(href))]),
+            ),
             Resolution::ReplaceWithText(_)
             | Resolution::ReplaceWithParagraph(_)
             | Resolution::ReplaceWithPageLink { .. } => return None,
@@ -170,23 +226,36 @@ type Refused = Option<(String, String)>;
 /// Merges the given values into node `n`'s attrs: refused on the first value the schema refuses, an unknown attr,
 /// or when the node is left without a required attr (`NodeSpec::missing_required`).
 fn set_node_attrs(n: &mut Node, given: Map<String, Value>) -> Refused {
-    let Some((_, spec)) = schema().node(&n.kind) else { return set_attrs(&mut n.attrs, &[], given) };
-    set_attrs(&mut n.attrs, &spec.attrs, given).or_else(|| spec.missing_required(&n.attrs).map(incomplete))
+    let Some((_, spec)) = schema().node(&n.kind) else {
+        return set_attrs(&mut n.attrs, &[], given);
+    };
+    set_attrs(&mut n.attrs, &spec.attrs, given)
+        .or_else(|| spec.missing_required(&n.attrs).map(incomplete))
 }
 
 /// [`set_node_attrs`] for a mark (a link needs its `href`).
 fn set_mark_attrs(m: &mut Mark, given: Map<String, Value>) -> Refused {
-    let Some((_, spec)) = schema().mark(&m.kind) else { return set_attrs(&mut m.attrs, &[], given) };
-    set_attrs(&mut m.attrs, &spec.attrs, given).or_else(|| spec.missing_required(&m.attrs).map(incomplete))
+    let Some((_, spec)) = schema().mark(&m.kind) else {
+        return set_attrs(&mut m.attrs, &[], given);
+    };
+    set_attrs(&mut m.attrs, &spec.attrs, given)
+        .or_else(|| spec.missing_required(&m.attrs).map(incomplete))
 }
 
 fn incomplete(a: &AttrSpec) -> (String, String) {
-    (a.name.clone(), format!("required: needs a valid {}", a.needed()))
+    (
+        a.name.clone(),
+        format!("required: needs a valid {}", a.needed()),
+    )
 }
 
 /// Merges the given values, each in its stored form; the first one the schema refuses (or an unknown attr) is
 /// returned as `(attr, reason)`.
-fn set_attrs(attrs: &mut Map<String, Value>, specs: &[AttrSpec], given: Map<String, Value>) -> Refused {
+fn set_attrs(
+    attrs: &mut Map<String, Value>,
+    specs: &[AttrSpec],
+    given: Map<String, Value>,
+) -> Refused {
     for (k, v) in given {
         let Some(spec) = specs.iter().find(|s| s.name == k) else {
             return Some((k, "no such attr".into()));
@@ -224,7 +293,10 @@ fn apply(mut n: Node, res: Resolution) -> Applied {
             let marks = if inline { n.marks.clone() } else { Vec::new() };
             (replace(&n, inline, Node::text(&t, marks)), None)
         }
-        Resolution::ReplaceWithPageLink { page_id, target_block_id } => page_link(&n, inline, page_id, target_block_id),
+        Resolution::ReplaceWithPageLink {
+            page_id,
+            target_block_id,
+        } => page_link(&n, inline, page_id, target_block_id),
     }
 }
 
@@ -233,19 +305,29 @@ fn page_link(n: &Node, inline: bool, page_id: String, target: Option<String>) ->
     let mut link = node("pageLink", &[], Vec::new());
     let given = Map::from_iter([
         ("pageId".to_string(), Value::String(page_id)),
-        ("targetBlockId".to_string(), target.map_or(Value::Null, Value::String)),
+        (
+            "targetBlockId".to_string(),
+            target.map_or(Value::Null, Value::String),
+        ),
     ]);
     let refused = set_node_attrs(&mut link, given);
     if refused.is_some() || inline {
         return (vec![link], refused);
     }
     let id = n.attrs.get("blockId").cloned().unwrap_or(Value::Null);
-    (vec![node("paragraph", &[("blockId", id)], vec![link])], None)
+    (
+        vec![node("paragraph", &[("blockId", id)], vec![link])],
+        None,
+    )
 }
 
 /// An inline atom becomes `text` (nothing when empty); a block becomes a paragraph keeping its block id.
 fn replace(n: &Node, inline: bool, text: Node) -> Vec<Node> {
-    let content = if text.text.as_deref().is_some_and(|t| !t.is_empty()) { vec![text] } else { Vec::new() };
+    let content = if text.text.as_deref().is_some_and(|t| !t.is_empty()) {
+        vec![text]
+    } else {
+        Vec::new()
+    };
     if inline {
         return content;
     }

@@ -1,11 +1,16 @@
 //! The markdown dialect's syntax: output snapshots, escaping, raw HTML, hostile input and output stability.
-use omz_docmodel::{Doc, MarkdownOpts, Node, from_markdown, to_markdown, to_markdown_with, validate};
+use omz_docmodel::{
+    Doc, MarkdownOpts, Node, from_markdown, to_markdown, to_markdown_with, validate,
+};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 fn with_ids() -> MarkdownOpts<'static> {
-    MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }
+    MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    }
 }
 
 fn doc(json: Value) -> Doc {
@@ -15,7 +20,8 @@ fn doc(json: Value) -> Doc {
 /// `from_markdown` output must pass strict validation (required attrs, URLs, content).
 fn checked(md: &str) -> Doc {
     let d = from_markdown(md);
-    validate(d.to_json()).unwrap_or_else(|e| panic!("from_markdown made an invalid doc: {e}\n{md}"));
+    validate(d.to_json())
+        .unwrap_or_else(|e| panic!("from_markdown made an invalid doc: {e}\n{md}"));
     d
 }
 
@@ -27,10 +33,15 @@ const AGENT_MD: &str = "# Plan\n\n- one\n- two\n  1. nested\n\n| Name | Qty |\n|
 fn snapshot_heading_list_table_panel_mention() {
     let expect = "# Plan\n\n- one\n- two\n  1. nested\n\n| Name | Qty |\n| :-- | --: |\n| bolt | 4 |\n\n:::panel{kind=warning}\nCareful with **torque**\n:::\n\nHi :mention[Ana Ruiz], see :page[]{id=019a8f2e-7c1d-7a3b-9c2e-0123456789ab}.\n";
     assert_eq!(to_markdown(&checked(AGENT_MD)), expect);
-    let titled = |id: &str| (id == "019a8f2e-7c1d-7a3b-9c2e-0123456789ab").then(|| "Q3 Plan".to_string());
-    let opts = MarkdownOpts { page_title: Some(&titled), ..MarkdownOpts::default() };
+    let titled =
+        |id: &str| (id == "019a8f2e-7c1d-7a3b-9c2e-0123456789ab").then(|| "Q3 Plan".to_string());
+    let opts = MarkdownOpts {
+        page_title: Some(&titled),
+        ..MarkdownOpts::default()
+    };
     assert!(
-        to_markdown_with(&checked(AGENT_MD), &opts).contains(":page[Q3 Plan]{id=019a8f2e-7c1d-7a3b-9c2e-0123456789ab}")
+        to_markdown_with(&checked(AGENT_MD), &opts)
+            .contains(":page[Q3 Plan]{id=019a8f2e-7c1d-7a3b-9c2e-0123456789ab}")
     );
 }
 
@@ -58,9 +69,10 @@ fn snapshot_block_ids_and_hidden_attrs() {
 fn snapshot_directives_and_atoms() {
     let md = ":::::columns\n::::column{width=40}\n:::expand{title=\"Read me\"}\nx :date[2026-11-13] :status[Done]{tone=success} :emoji[🚀]{name=rocket} $x^2$\n:::\n::::\n\n:::column\n::toc{minLevel=1 maxLevel=3}\n:::\n:::::\n";
     assert_eq!(to_markdown(&checked(md)), md);
-    let short = checked("I :rocket: it :nope: <u>u</u> <sub>2</sub> <mark>m</mark> <span data-color=\"red\">r</span>");
-    let expect =
-        "I :emoji[🚀]{name=rocket} it :nope: <u>u</u> <sub>2</sub> <mark>m</mark> <span data-color=\"red\">r</span>\n";
+    let short = checked(
+        "I :rocket: it :nope: <u>u</u> <sub>2</sub> <mark>m</mark> <span data-color=\"red\">r</span>",
+    );
+    let expect = "I :emoji[🚀]{name=rocket} it :nope: <u>u</u> <sub>2</sub> <mark>m</mark> <span data-color=\"red\">r</span>\n";
     assert_eq!(to_markdown(&short), expect);
 }
 
@@ -68,13 +80,25 @@ fn snapshot_directives_and_atoms() {
 
 /// A textblock's text with hard breaks as newlines.
 fn lines(n: &Node) -> String {
-    n.content.iter().map(|c| if c.kind == "hardBreak" { "\n".to_string() } else { c.plain_text() }).collect()
+    n.content
+        .iter()
+        .map(|c| {
+            if c.kind == "hardBreak" {
+                "\n".to_string()
+            } else {
+                c.plain_text()
+            }
+        })
+        .collect()
 }
 
 #[test]
 fn escaping_is_minimal_and_round_trips() {
     let cases = [
-        ("2 * 3 * 4 and snake_case and AT&T", "2 * 3 * 4 and snake_case and AT&T"),
+        (
+            "2 * 3 * 4 and snake_case and AT&T",
+            "2 * 3 * 4 and snake_case and AT&T",
+        ),
         ("a*b*c", "a\\*b\\*c"),
         ("literal &amp; entity", "literal \\&amp; entity"),
         (":::panel", "\\:::panel"),
@@ -85,7 +109,10 @@ fn escaping_is_minimal_and_round_trips() {
         ("# not a heading", "\\# not a heading"),
         ("1. not a list", "1\\. not a list"),
         ("[x](not a link)", "\\[x](not a link)"),
-        (":mention[x]{email=a} and :rocket:", "\\:mention\\[x]{email=a} and \\:rocket:"),
+        (
+            ":mention[x]{email=a} and :rocket:",
+            "\\:mention\\[x]{email=a} and \\:rocket:",
+        ),
         ("  indented", "&#32; indented"),
         ("C:\\path", "C:\\path"),
         ("`tick`", "\\`tick\\`"),
@@ -105,21 +132,34 @@ fn text_that_looks_like_a_link_definition_keeps_its_paragraph() {
     let link = json!([{"type": "text", "text": "]:", "marks": [{"type": "link", "attrs": {"href": "https://x.io"}}, {"type": "code"}]}]);
     let d = doc(json!({"type": "doc", "content": [{"type": "paragraph", "content": link}]}));
     assert_eq!(to_markdown(&d), "<!-- indent=0 --> [`]:`](https://x.io)\n");
-    assert_eq!(checked(&to_markdown(&d)).blocks()[0].content, d.blocks()[0].content);
+    assert_eq!(
+        checked(&to_markdown(&d)).blocks()[0].content,
+        d.blocks()[0].content
+    );
 }
 
 #[test]
 fn raw_html_and_unknown_directives_stay_text() {
     let d = checked("<div onclick=\"x()\">\nhi\n</div>\n\n:::spoiler\nx\n:::\n\n::widget{a=1}\n");
     let texts: Vec<String> = d.blocks().iter().map(lines).collect();
-    assert_eq!(texts, ["<div onclick=\"x()\">\nhi\n</div>", ":::spoiler x", ":::", "::widget{a=1}"]);
+    assert_eq!(
+        texts,
+        [
+            "<div onclick=\"x()\">\nhi\n</div>",
+            ":::spoiler x",
+            ":::",
+            "::widget{a=1}"
+        ]
+    );
     let md = to_markdown(&d);
     assert_eq!(to_markdown(&from_markdown(&md)), md);
 }
 
 #[test]
 fn agents_may_skip_blank_lines_around_fences() {
-    let d = checked(":::panel{kind=tip}\n- a\n- b\n:::\n> q\n:::expand\n| a |\n| - |\n| 1 |\n:::\ntail");
+    let d = checked(
+        ":::panel{kind=tip}\n- a\n- b\n:::\n> q\n:::expand\n| a |\n| - |\n| 1 |\n:::\ntail",
+    );
     let kinds: Vec<&str> = d.blocks().iter().map(|b| b.kind.as_str()).collect();
     assert_eq!(kinds, ["panel", "blockquote", "expand", "paragraph"]);
     assert_eq!(d.blocks()[0].content[0].kind, "bulletList");
@@ -135,7 +175,11 @@ fn survives(label: &str, md: &str) -> Doc {
     let out = to_markdown(&d);
     let again = to_markdown(&from_markdown(&out));
     let took = t.elapsed();
-    assert!(took < Duration::from_secs(10), "{label}: {took:?} for {} bytes", md.len());
+    assert!(
+        took < Duration::from_secs(10),
+        "{label}: {took:?} for {} bytes",
+        md.len()
+    );
     assert_eq!(again, out, "{label}: output is a fixed point");
     d
 }
@@ -146,18 +190,30 @@ fn depth(n: &Node) -> usize {
 
 #[test]
 fn deep_nesting_is_flattened_not_fatal() {
-    let quote_lines: String = (1..=1000).map(|i| format!("{} x\n", ">".repeat(i))).collect();
+    let quote_lines: String = (1..=1000)
+        .map(|i| format!("{} x\n", ">".repeat(i)))
+        .collect();
     let cases = [
         ("quotes", format!("{}x", "> ".repeat(10_000))),
         ("bullets", format!("{}x", "- ".repeat(10_000))),
         ("ordered", format!("{}x", "1. ".repeat(10_000))),
-        ("fences", format!("{}x\n{}", ":::panel\n".repeat(10_000), ":::\n".repeat(10_000))),
+        (
+            "fences",
+            format!(
+                "{}x\n{}",
+                ":::panel\n".repeat(10_000),
+                ":::\n".repeat(10_000)
+            ),
+        ),
         ("mixed", format!("{}x", "> - 1. ".repeat(3_000))),
         ("quote lines", quote_lines),
     ];
     for (label, md) in cases {
         let d = survives(label, &md);
-        assert!(depth(d.root()) <= omz_docmodel::MAX_DEPTH, "{label} too deep");
+        assert!(
+            depth(d.root()) <= omz_docmodel::MAX_DEPTH,
+            "{label} too deep"
+        );
         assert!(d.root().plain_text().contains('x'), "{label} kept its text");
     }
 }
@@ -169,8 +225,14 @@ fn big_inputs_stay_linear() {
         table.push_str(&format!("| {i} | row *{i}* |\n"));
     }
     let cases = [
-        ("1 MB of prose", "lorem ipsum dolor sit amet ".repeat(40_000)),
-        ("1 MB of syntax", "a *b _c [d `e $f :g <h &i ~j |k \\l :date[ :::\n".repeat(20_000)),
+        (
+            "1 MB of prose",
+            "lorem ipsum dolor sit amet ".repeat(40_000),
+        ),
+        (
+            "1 MB of syntax",
+            "a *b _c [d `e $f :g <h &i ~j |k \\l :date[ :::\n".repeat(20_000),
+        ),
         ("open labels", ":date[".repeat(100_000)),
         ("many atoms", ":date[2026-11-13] :rocket: ".repeat(20_000)),
         ("5 000-row table", table),
@@ -179,13 +241,21 @@ fn big_inputs_stay_linear() {
         let d = survives(label, &md);
         assert!(!d.blocks().is_empty(), "{label}");
     }
-    let rows = survives("table", &format!("| a |\n| - |\n{}", "| x |\n".repeat(5_000)));
+    let rows = survives(
+        "table",
+        &format!("| a |\n| - |\n{}", "| x |\n".repeat(5_000)),
+    );
     assert_eq!(rows.blocks()[0].content.len(), 5_001);
 }
 
 fn urls(n: &Node, out: &mut Vec<String>) {
-    let attr_urls = ["href", "src", "url"].into_iter().filter_map(|k| n.attr_str(k));
-    let mark_urls = n.marks.iter().filter_map(|m| m.attrs.get("href").and_then(Value::as_str));
+    let attr_urls = ["href", "src", "url"]
+        .into_iter()
+        .filter_map(|k| n.attr_str(k));
+    let mark_urls = n
+        .marks
+        .iter()
+        .filter_map(|m| m.attrs.get("href").and_then(Value::as_str));
     out.extend(attr_urls.chain(mark_urls).map(String::from));
     n.content.iter().for_each(|c| urls(c, out));
 }
@@ -198,12 +268,22 @@ fn unsafe_urls_are_dropped_and_attrs_stay_data() {
     urls(d.root(), &mut found);
     assert_eq!(found, ["https://x.io", "https://ok.io/"]);
     let p = &d.blocks()[0];
-    assert!(p.content.iter().any(|n| n.kind == "mention" && n.attr_str("email") == Some("<script>")));
-    assert!(p.plain_text().starts_with("x pic "), "the unsafe link and image keep their text");
+    assert!(
+        p.content
+            .iter()
+            .any(|n| n.kind == "mention" && n.attr_str("email") == Some("<script>"))
+    );
+    assert!(
+        p.plain_text().starts_with("x pic "),
+        "the unsafe link and image keep their text"
+    );
     let inner = survives("inner", "::card{url=\"https://ok.io/a b\"}\n");
     let mut found = Vec::new();
     urls(inner.root(), &mut found);
-    assert!(found.is_empty(), "an inner ASCII space is refused, never trimmed or repaired: {found:?}");
+    assert!(
+        found.is_empty(),
+        "an inner ASCII space is refused, never trimmed or repaired: {found:?}"
+    );
 }
 
 fn hrefs(md: &str) -> Vec<String> {
@@ -216,18 +296,37 @@ fn hrefs(md: &str) -> Vec<String> {
 // written; an inner no-break space is refused by the URL rule and the link's text stays.
 #[test]
 fn nbsp_at_a_destination_edge_is_trimmed_and_inside_refused() {
-    assert_eq!(hrefs("[t](https://ok.io/\u{a0})\n"), ["https://ok.io/"], "trailing");
-    assert_eq!(hrefs("[l](\u{a0}https://ok.io/)\n"), ["https://ok.io/"], "leading");
+    assert_eq!(
+        hrefs("[t](https://ok.io/\u{a0})\n"),
+        ["https://ok.io/"],
+        "trailing"
+    );
+    assert_eq!(
+        hrefs("[l](\u{a0}https://ok.io/)\n"),
+        ["https://ok.io/"],
+        "leading"
+    );
     let inner = checked("[i](https://ok.io/a\u{a0}b)\n");
     let mut found = Vec::new();
     urls(inner.root(), &mut found);
-    assert!(found.is_empty(), "inner: refused, never encoded or repaired: {found:?}");
-    assert_eq!(inner.blocks()[0].plain_text(), "i", "inner: the link's text stays");
+    assert!(
+        found.is_empty(),
+        "inner: refused, never encoded or repaired: {found:?}"
+    );
+    assert_eq!(
+        inner.blocks()[0].plain_text(),
+        "i",
+        "inner: the link's text stays"
+    );
 }
 
 #[test]
 fn an_encoded_destination_is_never_encoded_twice() {
-    for href in ["https://ok.io/%C2%A0", "https://ok.io/100%25", "https://ok.io/%25C2%25A0"] {
+    for href in [
+        "https://ok.io/%C2%A0",
+        "https://ok.io/100%25",
+        "https://ok.io/%25C2%25A0",
+    ] {
         assert_eq!(hrefs(&format!("[x]({href})\n")), [href], "{href}");
     }
 }
@@ -237,11 +336,18 @@ fn a_control_or_ascii_space_in_a_destination_is_not_repaired() {
     let space = checked("[x](https://ok.io/a b)\n");
     let mut found = Vec::new();
     urls(space.root(), &mut found);
-    assert!(found.is_empty() && space.blocks()[0].plain_text().contains("https://ok.io/a b"), "{:?}", space.to_json());
+    assert!(
+        found.is_empty() && space.blocks()[0].plain_text().contains("https://ok.io/a b"),
+        "{:?}",
+        space.to_json()
+    );
     let ctl = checked("[x](https://ok.io/a\u{1}b)\n");
     let mut found = Vec::new();
     urls(ctl.root(), &mut found);
-    assert!(found.is_empty(), "a control character is never encoded into a link: {found:?}");
+    assert!(
+        found.is_empty(),
+        "a control character is never encoded into a link: {found:?}"
+    );
 }
 
 // Soak of 1fae61ea: the scanner's first parse read a directive line as paragraph text, so what cannot interrupt a
@@ -266,13 +372,18 @@ const AFTER_A_DIRECTIVE: [&str; 13] = [
 fn nodes(md: &str) -> Vec<Value> {
     let mut v = checked(md).to_json();
     strip_ids(&mut v);
-    v.get("content").and_then(Value::as_array).cloned().unwrap_or_default()
+    v.get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn strip_ids(v: &mut Value) {
     match v {
         Value::Object(m) => {
-            m.get_mut("attrs").and_then(Value::as_object_mut).map(|a| a.remove("blockId"));
+            m.get_mut("attrs")
+                .and_then(Value::as_object_mut)
+                .map(|a| a.remove("blockId"));
             m.values_mut().for_each(strip_ids);
         }
         Value::Array(a) => a.iter_mut().for_each(strip_ids),
@@ -287,15 +398,32 @@ fn soak_lines_after_a_directive_line_read_as_after_any_block() {
     for b in AFTER_A_DIRECTIVE {
         let alone = nodes(b);
         let after = |head: &str| [nodes(head), alone.clone()].concat();
-        assert_eq!(nodes(&format!("::toc\n{b}")), after("::toc\n"), "after a leaf line: {b:?}");
-        assert_eq!(nodes(&format!("{panel}{b}")), after(panel), "after a closing fence: {b:?}");
+        assert_eq!(
+            nodes(&format!("::toc\n{b}")),
+            after("::toc\n"),
+            "after a leaf line: {b:?}"
+        );
+        assert_eq!(
+            nodes(&format!("{panel}{b}")),
+            after(panel),
+            "after a closing fence: {b:?}"
+        );
         let inside = format!(":::panel{{kind=info}}\n{b}:::\n");
-        let held = nodes(&inside).first().and_then(|p| p.get("content")).cloned();
+        let held = nodes(&inside)
+            .first()
+            .and_then(|p| p.get("content"))
+            .cloned();
         assert_eq!(held, Some(Value::Array(alone)), "inside a panel: {b:?}");
         survives(b, &inside);
     }
     let soak = "[x](https://x.io/(a))<div>\n:::table\na<div>\n::::columns\n11. ::toc\n";
-    assert!(survives("soak", soak).to_json().to_string().contains("\"toc\""), "the toc stays a toc");
+    assert!(
+        survives("soak", soak)
+            .to_json()
+            .to_string()
+            .contains("\"toc\""),
+        "the toc stays a toc"
+    );
 }
 
 /// `levels` panels, each in the `11.` item of the one above: every level costs the first parse one more round.
@@ -312,15 +440,35 @@ fn nested_panels(levels: usize) -> String {
 /// reads as its text, the same on every read.
 #[test]
 fn nesting_past_the_first_parse_rounds_reads_as_text_and_stays_stable() {
-    let count = |d: &Doc, kind: &str| d.to_json().to_string().matches(&format!("\"type\":\"{kind}\"")).count();
+    let count = |d: &Doc, kind: &str| {
+        d.to_json()
+            .to_string()
+            .matches(&format!("\"type\":\"{kind}\""))
+            .count()
+    };
     let eight = survives("8 deep", &nested_panels(7));
-    assert_eq!((count(&eight, "panel"), count(&eight, "toc")), (7, 1), "eight deep settle");
+    assert_eq!(
+        (count(&eight, "panel"), count(&eight, "toc")),
+        (7, 1),
+        "eight deep settle"
+    );
     let nine = nested_panels(8);
     let d = survives("9 deep", &nine);
-    assert_eq!((count(&d, "panel"), count(&d, "toc")), (8, 0), "the ninth line deep reads as text");
-    assert!(d.to_json().to_string().contains("\"text\":\"::toc\""), "kept as its source text");
+    assert_eq!(
+        (count(&d, "panel"), count(&d, "toc")),
+        (8, 0),
+        "the ninth line deep reads as text"
+    );
+    assert!(
+        d.to_json().to_string().contains("\"text\":\"::toc\""),
+        "kept as its source text"
+    );
     let again = checked(&to_markdown(&d));
-    assert_eq!(to_markdown(&again), to_markdown(&d), "a second read gives the same");
+    assert_eq!(
+        to_markdown(&again),
+        to_markdown(&d),
+        "a second read gives the same"
+    );
 }
 
 /// Today's reading of a directive line inside a multi-line `<span`: pulldown-cmark takes no raw HTML there, so the
@@ -345,7 +493,9 @@ fn directive_lines_inside_code_and_html_stay_text() {
     for md in cases {
         let j = survives(md, md).to_json().to_string();
         assert!(
-            !j.contains("\"toc\"") && !j.contains("\"panel\"") && j.contains("::toc") == md.contains("::toc"),
+            !j.contains("\"toc\"")
+                && !j.contains("\"panel\"")
+                && j.contains("::toc") == md.contains("::toc"),
             "{md:?}: {j}"
         );
     }
@@ -354,7 +504,10 @@ fn directive_lines_inside_code_and_html_stay_text() {
 // Soak of 50c246ea: bold that starts with a symbol after a non-space (U+200B) did not open on the second read.
 #[test]
 fn soak_bold_symbol_after_zero_width_space_is_stable() {
-    survives("zwsp bold", ":::panel{kind=warning}\n\u{200b}<strong>\u{1f680}");
+    survives(
+        "zwsp bold",
+        ":::panel{kind=warning}\n\u{200b}<strong>\u{1f680}",
+    );
 }
 
 // ---- 2. stability: markdown → doc → markdown is a fixed point after one round ----
@@ -451,12 +604,30 @@ const FRAGMENTS: &[&str] = &[
 ];
 
 /// A block-directive line, then what cannot interrupt a paragraph, then a directive (the 1fae61ea soak's class).
-const TRAP_HEADS: &[&str] =
-    &[":::panel{kind=info}\n", ":::td\n", "::::columns\n", ":::expand{title=a}\n", ":::\n", "::toc\n"];
+const TRAP_HEADS: &[&str] = &[
+    ":::panel{kind=info}\n",
+    ":::td\n",
+    "::::columns\n",
+    ":::expand{title=a}\n",
+    ":::\n",
+    "::toc\n",
+];
 const TRAP_LONG: &[&str] = &["11. ", "10. x\n\n    ", "99) ", "123. a\n    "];
-const TRAP_OTHER: &[&str] =
-    &["2. x\n\n    ", "0. ", "7) x\n\n   ", "*\n  a\n\n    ", "-\n  a\n\n    ", "    ", "[a]: /u\n", "<x-y>\n"];
-const TRAP_TAILS: &[&str] = &["::toc\n", "::image{src=https://x.io/a.png}\n", ":::panel{kind=info}\n"];
+const TRAP_OTHER: &[&str] = &[
+    "2. x\n\n    ",
+    "0. ",
+    "7) x\n\n   ",
+    "*\n  a\n\n    ",
+    "-\n  a\n\n    ",
+    "    ",
+    "[a]: /u\n",
+    "<x-y>\n",
+];
+const TRAP_TAILS: &[&str] = &[
+    "::toc\n",
+    "::image{src=https://x.io/a.png}\n",
+    ":::panel{kind=info}\n",
+];
 
 fn trap() -> impl Strategy<Value = String> {
     let pick = |xs: &'static [&'static str]| prop::sample::select(xs).prop_map(String::from);
@@ -465,7 +636,10 @@ fn trap() -> impl Strategy<Value = String> {
 }
 
 fn soup() -> impl Strategy<Value = String> + Clone {
-    let frag = prop_oneof![prop::sample::select(FRAGMENTS).prop_map(String::from), "[a-z0-9 ]{1,8}"];
+    let frag = prop_oneof![
+        prop::sample::select(FRAGMENTS).prop_map(String::from),
+        "[a-z0-9 ]{1,8}"
+    ];
     prop::collection::vec(frag, 0..48).prop_map(|v| v.concat())
 }
 
@@ -480,12 +654,17 @@ pub fn markdown_ish() -> impl Strategy<Value = String> {
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a soak).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_syntax.txt`.
 fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-    let file = proptest::test_runner::FileFailurePersistence::Direct("proptest-regressions/markdown_syntax.txt");
+    let file = proptest::test_runner::FileFailurePersistence::Direct(
+        "proptest-regressions/markdown_syntax.txt",
+    );
     Some(Box::new(file))
 }
 

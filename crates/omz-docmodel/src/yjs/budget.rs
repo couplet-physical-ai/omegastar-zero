@@ -17,17 +17,30 @@ pub struct Budget {
 
 impl Budget {
     pub fn page(limit: usize) -> Self {
-        Budget { nodes: 0, text: 0, limit, cut: false }
+        Budget {
+            nodes: 0,
+            text: 0,
+            limit,
+            cut: false,
+        }
     }
 
     /// A budget nothing fits in: a read from it keeps every child as it is.
     pub fn spent() -> Self {
-        Budget { nodes: 0, text: 0, limit: 0, cut: true }
+        Budget {
+            nodes: 0,
+            text: 0,
+            limit: 0,
+            cut: true,
+        }
     }
 
     /// Takes `nodes` nodes and `text` bytes when they fit; otherwise the read stops here for good.
     pub fn take(&mut self, nodes: usize, text: usize) -> bool {
-        let (n, t) = (self.nodes.saturating_add(nodes), self.text.saturating_add(text));
+        let (n, t) = (
+            self.nodes.saturating_add(nodes),
+            self.text.saturating_add(text),
+        );
         self.cut = self.cut || n > self.limit || t > MAX_TEXT;
         if !self.cut {
             (self.nodes, self.text) = (n, t);
@@ -46,7 +59,9 @@ pub fn settle<R>(mut read: impl FnMut(Budget) -> (R, usize, usize)) -> R {
     let (mut limit, mut round) = (MAX_NODES - 1, 0);
     loop {
         let (out, size, used) = read(Budget::page(limit));
-        let Some(lower) = lower_limit(used, size, round) else { return out };
+        let Some(lower) = lower_limit(used, size, round) else {
+            return out;
+        };
         (limit, round) = (lower, round + 1);
     }
 }
@@ -56,7 +71,11 @@ fn lower_limit(used: usize, size: usize, round: usize) -> Option<usize> {
     if size <= MAX_NODES || used == 0 {
         return None;
     }
-    let lower = if round < 8 { used.saturating_mul(MAX_NODES) / size } else { used / 2 };
+    let lower = if round < 8 {
+        used.saturating_mul(MAX_NODES) / size
+    } else {
+        used / 2
+    };
     Some(lower.min(used - 1))
 }
 
@@ -82,18 +101,29 @@ pub fn own_text(kind: &str, attrs: &Map<String, Value>, in_code: bool, depth: us
         return 0;
     }
     let atom = Node::element(kind, attrs.clone(), Vec::new());
-    normalize_node(atom, depth).iter().filter_map(|n| n.text.as_ref()).map(String::len).sum()
+    normalize_node(atom, depth)
+        .iter()
+        .filter_map(|n| n.text.as_ref())
+        .map(String::len)
+        .sum()
 }
 
 /// A block the cut ran through is left out whole when it is a textblock (never shown in part) or a container whose
 /// read content would need fillers.
 pub fn cut_short<'n>(kind: &str, content: impl IntoIterator<Item = &'n Node>) -> bool {
     let s = schema();
-    let Some((_, spec)) = s.node(kind) else { return true };
+    let Some((_, spec)) = s.node(kind) else {
+        return true;
+    };
     if spec.code || spec.inline_content(s) {
         return true;
     }
-    let Some(expr) = &spec.content else { return false };
-    let types: Vec<usize> = content.into_iter().filter_map(|c| s.node(&c.kind).map(|(i, _)| i)).collect();
+    let Some(expr) = &spec.content else {
+        return false;
+    };
+    let types: Vec<usize> = content
+        .into_iter()
+        .filter_map(|c| s.node(&c.kind).map(|(i, _)| i))
+        .collect();
     !expr.matches(&types)
 }

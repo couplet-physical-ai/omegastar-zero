@@ -1,7 +1,8 @@
 //! The test oracle of `write_y_checked`: its `Written` as it was first computed, by reading the page (a full read
 //! before the write, a walk of the page after it, another full read when the page had attr fixes).
 use super::written::{
-    Kept, KeptWhy, Written, attr_of, deleted, element_id, ids_in_order, is_inline, left_out, reduced_why,
+    Kept, KeptWhy, Written, attr_of, deleted, element_id, ids_in_order, is_inline, left_out,
+    reduced_why,
 };
 use super::{Hints, Marks, UnreadInline, WriteSource, check_with, index, textlike};
 use crate::model::{Doc, Node};
@@ -28,7 +29,12 @@ pub fn write_y_checked_by_reading(
 ) -> Result<Written, UnreadInline> {
     let marks = Marks::of(source);
     let hints = Hints::of(marks.as_ref(), &index(next));
-    check_with(&*txn, &Pre::read(&*txn, frag), next, (marks.as_ref(), &hints))?;
+    check_with(
+        &*txn,
+        &Pre::read(&*txn, frag),
+        next,
+        (marks.as_ref(), &hints),
+    )?;
     let before = read_full(&*txn, frag);
     let reduced = write_y_hinted(txn, frag, next, Some(&hints));
     Ok(written_by_reading(&*txn, frag, (&before, next), &reduced))
@@ -44,16 +50,29 @@ fn written_by_reading<T: ReadTxn>(
 ) -> Written {
     let owners = Owners::scan(txn, frag);
     let kids = root_kids(txn, &owners, frag);
-    let mut walk = Walk { txn, owners: &owners, reduced, kept: Vec::new() };
+    let mut walk = Walk {
+        txn,
+        owners: &owners,
+        reduced,
+        kept: Vec::new(),
+    };
     walk.kids(&kids, (2, false), &mut Vec::new());
     let attrs_replaced = replaced(txn, frag, &before.damage.attr_fixes);
     let deleted = deleted(ids_in_order(before.doc.blocks()), next.root(), &walk.kept);
-    Written { kept: walk.kept, attrs_replaced, deleted }
+    Written {
+        kept: walk.kept,
+        attrs_replaced,
+        deleted,
+    }
 }
 
 /// The blocks still on the page whose fix the read after the write no longer reports (or reports for another attr:
 /// a block reports its first fix only), so their stored value was replaced.
-fn replaced<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef, fixes: &BTreeMap<String, String>) -> Vec<super::AttrReplaced> {
+fn replaced<T: ReadTxn>(
+    txn: &T,
+    frag: &XmlFragmentRef,
+    fixes: &BTreeMap<String, String>,
+) -> Vec<super::AttrReplaced> {
     if fixes.is_empty() {
         return Vec::new();
     }
@@ -62,8 +81,13 @@ fn replaced<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef, fixes: &BTreeMap<String,
     let mut stack: Vec<&Node> = now.doc.blocks().iter().rev().collect();
     while let Some(n) = stack.pop() {
         let was = n.block_id().and_then(|id| Some((id, fixes.get(id)?)));
-        if let Some((id, why)) = was.filter(|(id, why)| now.damage.attr_fixes.get(*id) != Some(*why)) {
-            out.push(super::AttrReplaced { id: id.to_string(), attr: attr_of(why) });
+        if let Some((id, why)) =
+            was.filter(|(id, why)| now.damage.attr_fixes.get(*id) != Some(*why))
+        {
+            out.push(super::AttrReplaced {
+                id: id.to_string(),
+                attr: attr_of(why),
+            });
         }
         stack.extend(n.content.iter().rev());
     }
@@ -86,7 +110,8 @@ impl<T: ReadTxn> Walk<'_, T> {
             path.push(k);
             any |= match (&kid.old, &kid.y) {
                 (Old::Keep, XmlOut::Element(el)) => {
-                    self.kept.push(left_out(self.txn, self.owners, (el, depth), path));
+                    self.kept
+                        .push(left_out(self.txn, self.owners, (el, depth), path));
                     true
                 }
                 (Old::Keep, _) => true,
@@ -99,12 +124,25 @@ impl<T: ReadTxn> Walk<'_, T> {
     }
 
     /// A read element: kept when the write reduced it (its reason told by what it still holds); walked below.
-    fn read(&mut self, el: &XmlElementRef, inner: Budget, (depth, need): (usize, bool), path: &mut Vec<usize>) -> bool {
+    fn read(
+        &mut self,
+        el: &XmlElementRef,
+        inner: Budget,
+        (depth, need): (usize, bool),
+        path: &mut Vec<usize>,
+    ) -> bool {
         let tag = el.tag().to_string();
-        let slot = self.reduced.contains(&item_id(el)).then(|| element_id(self.txn, self.owners, el, path)).map(|id| {
-            self.kept.push(Kept { id, why: KeptWhy::UnreadBlock });
-            self.kept.len() - 1
-        });
+        let slot = self
+            .reduced
+            .contains(&item_id(el))
+            .then(|| element_id(self.txn, self.owners, el, path))
+            .map(|id| {
+                self.kept.push(Kept {
+                    id,
+                    why: KeptWhy::UnreadBlock,
+                });
+                self.kept.len() - 1
+            });
         let holds = self.inside((el, &tag, inner), (depth, need || slot.is_some()), path);
         if let Some(k) = slot.and_then(|i| self.kept.get_mut(i)) {
             k.why = reduced_why(holds, textlike(&tag));

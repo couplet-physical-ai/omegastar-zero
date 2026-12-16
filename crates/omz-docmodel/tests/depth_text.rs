@@ -1,14 +1,17 @@
 //! Text past the depth bound, through every writer: each token ends on the page or held unread in Yjs, never in
 //! neither (a writer refuses typed or stores what the reader reads or holds); validate and the reader agree at 48.
 use omz_docmodel::{
-    BlockOp, ConfluenceCtx, Doc, FRAGMENT, MAX_DEPTH, Node, OpError, PageRead, SchemaErrorCode, WriteSource, apply_ops,
-    from_confluence_storage, from_html, from_markdown, read_full, repair_full, validate, write_y, write_y_checked,
+    BlockOp, ConfluenceCtx, Doc, FRAGMENT, MAX_DEPTH, Node, OpError, PageRead, SchemaErrorCode,
+    WriteSource, apply_ops, from_confluence_storage, from_html, from_markdown, read_full,
+    repair_full, validate, write_y, write_y_checked,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use yrs::types::xml::{XmlFragment, XmlOut};
-use yrs::{Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlFragmentRef, XmlTextPrelim};
+use yrs::{
+    Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlFragmentRef, XmlTextPrelim,
+};
 
 const KINDS: [&str; 5] = ["blockquote", "panel", "bulletList", "taskList", "expand"];
 
@@ -20,13 +23,20 @@ fn step(kind: &str, n: usize, tok: &str, inner: Option<Value>) -> (Value, usize)
     let id = |k: &str| json!(format!("{k}{n:07}x"));
     match kind {
         "bulletList" | "taskList" => {
-            let item = if kind == "bulletList" { "listItem" } else { "taskItem" };
+            let item = if kind == "bulletList" {
+                "listItem"
+            } else {
+                "taskItem"
+            };
             let mut attrs = json!({"blockId": id("i")});
             if item == "taskItem" {
                 attrs["checked"] = json!(false);
             }
             let li = json!({"type": item, "attrs": attrs, "content": content});
-            (json!({"type": kind, "attrs": {"blockId": id("l")}, "content": [li]}), 2)
+            (
+                json!({"type": kind, "attrs": {"blockId": id("l")}, "content": [li]}),
+                2,
+            )
         }
         _ => {
             let mut attrs = json!({"blockId": id("c")});
@@ -57,8 +67,7 @@ fn page(kinds: &[usize], target: usize) -> (Value, Vec<(String, usize)>) {
         toks.push((tok.clone(), at + 2));
         inner = Some(step(kind, n, &tok, inner).0);
     }
-    let top =
-        json!({"type": "paragraph", "attrs": {"blockId": "toppara01x"}, "content": [{"type": "text", "text": "top"}]});
+    let top = json!({"type": "paragraph", "attrs": {"blockId": "toppara01x"}, "content": [{"type": "text", "text": "top"}]});
     let content: Vec<Value> = std::iter::once(top).chain(inner).collect();
     (json!({"type": "doc", "content": content}), toks)
 }
@@ -70,7 +79,10 @@ fn raw_yjs(doc: &Value) -> (YDoc, XmlFragmentRef) {
     {
         let mut txn = y.transact_mut();
         for c in doc["content"].as_array().into_iter().flatten() {
-            let el = f.push_back(&mut txn, XmlElementPrelim::empty(c["type"].as_str().unwrap_or("paragraph")));
+            let el = f.push_back(
+                &mut txn,
+                XmlElementPrelim::empty(c["type"].as_str().unwrap_or("paragraph")),
+            );
             fill(&mut txn, &el, c);
         }
     }
@@ -86,7 +98,10 @@ fn fill(txn: &mut yrs::TransactionMut, el: &yrs::XmlElementRef, v: &Value) {
         if c["type"] == "text" {
             el.push_back(txn, XmlTextPrelim::new(c["text"].as_str().unwrap_or("")));
         } else {
-            let kid = el.push_back(txn, XmlElementPrelim::empty(c["type"].as_str().unwrap_or("paragraph")));
+            let kid = el.push_back(
+                txn,
+                XmlElementPrelim::empty(c["type"].as_str().unwrap_or("paragraph")),
+            );
             fill(txn, &kid, c);
         }
     }
@@ -117,12 +132,20 @@ fn page_text(d: &Doc) -> String {
 }
 
 /// Every token is on the page or held unread; none in neither.
-fn accounted(y: &YDoc, f: &XmlFragmentRef, toks: &[(String, usize)], what: &str) -> Result<PageRead, String> {
+fn accounted(
+    y: &YDoc,
+    f: &XmlFragmentRef,
+    toks: &[(String, usize)],
+    what: &str,
+) -> Result<PageRead, String> {
     let read = read_full(&y.transact(), f);
     let (on, held) = (page_text(&read.doc), held_text(y, f, &read));
     for (t, d) in toks {
         if !on.contains(t.as_str()) && !held.contains(t.as_str()) {
-            return Err(format!("{what}: {t} (text at depth {d}) is neither on the page nor held: {:?}", read.damage));
+            return Err(format!(
+                "{what}: {t} (text at depth {d}) is neither on the page nor held: {:?}",
+                read.damage
+            ));
         }
     }
     Ok(read)
@@ -143,7 +166,10 @@ fn stores_whole(doc: &Doc, what: &str) -> Result<(), String> {
     write_y(&mut y.transact_mut(), &f, doc);
     let back = read_full(&y.transact(), &f);
     if !back.damage.unreadable.is_empty() || !back.damage.lossy.is_empty() {
-        return Err(format!("{what}: an accepted document reads back with unread content: {:?}", back.damage));
+        return Err(format!(
+            "{what}: an accepted document reads back with unread content: {:?}",
+            back.damage
+        ));
     }
     (back.doc.to_json() == doc.to_json())
         .then_some(())
@@ -156,8 +182,12 @@ fn raw_path(json: &Value, toks: &[(String, usize)]) -> Result<(), String> {
     let mut edited = read.doc.to_json();
     edited["content"][0]["content"] = json!([{"type": "text", "text": "top edited"}]);
     let edited = validate(edited).map_err(|e| format!("read revalidates: {e}"))?;
-    for (doc, what) in [(&read.doc, "saving the read"), (&edited, "an edit elsewhere")] {
-        write_y_checked(&mut y.transact_mut(), &f, doc, WriteSource::Json).map_err(|e| format!("{what}: {e}"))?;
+    for (doc, what) in [
+        (&read.doc, "saving the read"),
+        (&edited, "an edit elsewhere"),
+    ] {
+        write_y_checked(&mut y.transact_mut(), &f, doc, WriteSource::Json)
+            .map_err(|e| format!("{what}: {e}"))?;
         accounted(&y, &f, toks, what)?;
     }
     stores_whole(&read.doc, "a copy of the read (copy, template, restore)")
@@ -195,7 +225,10 @@ fn markdown(kinds: &[usize], toks: &[(String, usize)]) -> String {
             _ => prefix.push_str("> "),
         }
         out.push_str(&format!("{prefix}{t}\n"));
-        prefix = prefix.chars().map(|c| if c == '>' { '>' } else { ' ' }).collect();
+        prefix = prefix
+            .chars()
+            .map(|c| if c == '>' { '>' } else { ' ' })
+            .collect();
         out.push_str(&format!("{}\n", prefix.trim_end()));
     }
     out
@@ -222,16 +255,26 @@ fn imported(doc: &Doc, toks: &[(String, usize)], what: &str) -> Result<(), Strin
 }
 
 fn ops_path(json: &Value, toks: &[(String, usize)]) -> Result<(), String> {
-    let Ok(doc) = validate(json.clone()) else { return Ok(()) };
+    let Ok(doc) = validate(json.clone()) else {
+        return Ok(());
+    };
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
     write_y(&mut y.transact_mut(), &f, &doc);
-    let deepest = toks.iter().max_by_key(|(_, d)| *d).map(|(t, _)| t.clone()).unwrap_or_default();
-    let n = deepest.get(3..6).and_then(|n| n.parse::<usize>().ok()).unwrap_or_default();
+    let deepest = toks
+        .iter()
+        .max_by_key(|(_, d)| *d)
+        .map(|(t, _)| t.clone())
+        .unwrap_or_default();
+    let n = deepest
+        .get(3..6)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or_default();
     let id = format!("p{n:08}x");
     let md = "- ins1q\n  - ins2q\n    > ins3q\n";
-    let ops: Vec<BlockOp> = serde_json::from_value(json!([{"op": "insert_after", "block_id": id, "markdown": md}]))
-        .map_err(|e| e.to_string())?;
+    let ops: Vec<BlockOp> =
+        serde_json::from_value(json!([{"op": "insert_after", "block_id": id, "markdown": md}]))
+            .map_err(|e| e.to_string())?;
     let before = y.transact().state_vector();
     let applied = apply_ops(&mut y.transact_mut(), &f, &ops);
     match applied {
@@ -247,7 +290,9 @@ fn ops_path(json: &Value, toks: &[(String, usize)]) -> Result<(), String> {
                 .ok_or_else(|| format!("ops stored unread: {:?}", read.damage))
         }
         Err(OpError::InvalidContent { error, .. }) if error.code == SchemaErrorCode::TooDeep => {
-            (y.transact().state_vector() == before).then_some(()).ok_or_else(|| "a refused op wrote".into())
+            (y.transact().state_vector() == before)
+                .then_some(())
+                .ok_or_else(|| "a refused op wrote".into())
         }
         Err(e) => Err(format!("apply_ops: {e}")),
     }
@@ -260,10 +305,20 @@ fn every_path(kinds: &[usize], target: usize) -> Result<(), String> {
     json_path(&json, &toks, deepest)?;
     lenient_path(&json, &toks)?;
     ops_path(&json, &toks)?;
-    imported(&from_markdown(&markdown(kinds, &toks)), &toks, "markdown import")?;
+    imported(
+        &from_markdown(&markdown(kinds, &toks)),
+        &toks,
+        "markdown import",
+    )?;
     imported(&from_html(&html(kinds, &toks)), &toks, "HTML import")?;
-    let storage = html(kinds, &toks).replace("<ol>", "<ul>").replace("</ol>", "</ul>");
-    imported(&from_confluence_storage(&storage, &ConfluenceCtx::default()).doc, &toks, "Confluence import")
+    let storage = html(kinds, &toks)
+        .replace("<ol>", "<ul>")
+        .replace("</ol>", "</ul>");
+    imported(
+        &from_confluence_storage(&storage, &ConfluenceCtx::default()).doc,
+        &toks,
+        "Confluence import",
+    )
 }
 
 proptest! {
@@ -278,7 +333,10 @@ proptest! {
 }
 
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 #[test]
@@ -305,8 +363,12 @@ fn validate_and_the_reader_agree_at_the_last_level() {
         for n in (0..MAX_DEPTH - 2).rev() {
             node = json!({"type": "blockquote", "attrs": {"blockId": format!("q{n:08}x")}, "content": [node]});
         }
-        let doc = validate(json!({"type": "doc", "content": [node]}))
-            .unwrap_or_else(|e| panic!("{}: an empty block at {MAX_DEPTH} is valid: {e}", leaf["type"]));
+        let doc = validate(json!({"type": "doc", "content": [node]})).unwrap_or_else(|e| {
+            panic!(
+                "{}: an empty block at {MAX_DEPTH} is valid: {e}",
+                leaf["type"]
+            )
+        });
         stores_whole(&doc, leaf["type"].as_str().unwrap_or("")).unwrap_or_else(|e| panic!("{e}"));
     }
     let mut node = json!({"type": "paragraph", "content": [{"type": "text", "text": "deep"}]});
@@ -314,7 +376,10 @@ fn validate_and_the_reader_agree_at_the_last_level() {
         node = json!({"type": "blockquote", "content": [node]});
     }
     let refused = validate(json!({"type": "doc", "content": [node]})).map(|_| ());
-    assert!(matches!(refused, Err(ref e) if e.code == SchemaErrorCode::TooDeep), "{refused:?}");
+    assert!(
+        matches!(refused, Err(ref e) if e.code == SchemaErrorCode::TooDeep),
+        "{refused:?}"
+    );
 }
 
 /// A raw Yjs peer writes an empty paragraph at `MAX_DEPTH`: it reads as itself, and saving the read is a no-op.
@@ -329,6 +394,7 @@ fn a_peers_empty_block_at_the_last_level_reads_and_stays() {
     assert!(read.damage.unreadable.is_empty(), "{:?}", read.damage);
     assert!(read.doc.find_block("leafpara1x").is_some());
     let sv = y.transact().state_vector();
-    write_y_checked(&mut y.transact_mut(), &f, &read.doc, WriteSource::Json).unwrap_or_else(|e| panic!("{e}"));
+    write_y_checked(&mut y.transact_mut(), &f, &read.doc, WriteSource::Json)
+        .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(y.transact().state_vector(), sv);
 }

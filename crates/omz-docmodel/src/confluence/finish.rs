@@ -15,10 +15,17 @@ const MAX_NOTES: usize = 5_000;
 
 pub fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spans) -> Imported {
     note_blocks(&mut cx, &mut blocks, spans);
-    let mut root = Node::element("doc", serde_json::Map::new(), blocks.into_iter().map(|(b, _)| b).collect());
+    let mut root = Node::element(
+        "doc",
+        serde_json::Map::new(),
+        blocks.into_iter().map(|(b, _)| b).collect(),
+    );
     let mut budget = MAX_OUT;
     if prune(&mut root, &mut budget) {
-        cx.invalid("output.size", "the page has too many elements; the end was dropped");
+        cx.invalid(
+            "output.size",
+            "the page has too many elements; the end was dropped",
+        );
     }
     if strip_atom_marks(&mut root) {
         cx.note_once(
@@ -32,19 +39,40 @@ pub fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spans) -> 
     let refs = renumber(&mut doc.0, std::mem::take(&mut cx.refs));
     let ids = block_ids(doc.root());
     let mut notes = std::mem::take(&mut cx.notes);
-    notes.iter_mut().filter(|n| n.block_id.as_ref().is_some_and(|b| !ids.contains(b))).for_each(|n| n.block_id = None);
+    notes
+        .iter_mut()
+        .filter(|n| n.block_id.as_ref().is_some_and(|b| !ids.contains(b)))
+        .for_each(|n| n.block_id = None);
     cap_notes(&mut notes);
-    let anchors: Vec<SourceAnchor> = cx.anchors.drain(..).filter(|a| ids.contains(&a.block_id)).collect();
-    let excerpts = cx.excerpts.drain(..).filter(|e| ids.contains(&e.block_id)).collect();
+    let anchors: Vec<SourceAnchor> = cx
+        .anchors
+        .drain(..)
+        .filter(|a| ids.contains(&a.block_id))
+        .collect();
+    let excerpts = cx
+        .excerpts
+        .drain(..)
+        .filter(|e| ids.contains(&e.block_id))
+        .collect();
     let refs = same_page_anchors(refs, &anchors, &cx.ctx.content_id);
-    Imported { doc, notes, refs, anchors, excerpts }
+    Imported {
+        doc,
+        notes,
+        refs,
+        anchors,
+        excerpts,
+    }
 }
 
 /// Each note gets the top-level block made from the source element it came from.
 fn note_blocks(cx: &mut Cx<'_>, blocks: &mut [(Node, usize)], spans: &Spans) {
     for (notes, items) in spans {
-        let Some(k) = span_block(blocks, items) else { continue };
-        let Some((block, _)) = blocks.get_mut(k) else { continue };
+        let Some(k) = span_block(blocks, items) else {
+            continue;
+        };
+        let Some((block, _)) = blocks.get_mut(k) else {
+            continue;
+        };
         let id = cx.ensure_id(block);
         for n in cx.notes.iter_mut().take(notes.end).skip(notes.start) {
             n.block_id = Some(id.clone());
@@ -126,7 +154,9 @@ fn renumber(root: &mut Node, refs: Vec<SourceRef>) -> Vec<SourceRef> {
     for block in &mut root.content {
         let top = block.block_id().map(String::from);
         visit_ph(block, &mut |v: &mut String| {
-            let Some((kind, old)) = parse_ph(v) else { return };
+            let Some((kind, old)) = parse_ph(v) else {
+                return;
+            };
             let new = *map.entry(old).or_insert_with(|| {
                 order.push((old, top.clone()));
                 order.len() - 1
@@ -136,7 +166,9 @@ fn renumber(root: &mut Node, refs: Vec<SourceRef>) -> Vec<SourceRef> {
     }
     let mut out = Vec::with_capacity(order.len());
     for (new, (old, top)) in order.into_iter().enumerate() {
-        let Some(mut r) = refs.get(old).cloned() else { continue };
+        let Some(mut r) = refs.get(old).cloned() else {
+            continue;
+        };
         r.placeholder = format_ph(ph_kind(&r.node), new);
         r.block_id = top;
         out.push(r);
@@ -157,14 +189,24 @@ fn block_ids(root: &Node) -> HashSet<String> {
 }
 
 /// Same-page anchor links name the anchor as recorded (`#Title-Heading`, `#Heading-text` → `Heading`).
-fn same_page_anchors(mut refs: Vec<SourceRef>, anchors: &[SourceAnchor], content_id: &str) -> Vec<SourceRef> {
+fn same_page_anchors(
+    mut refs: Vec<SourceRef>,
+    anchors: &[SourceAnchor],
+    content_id: &str,
+) -> Vec<SourceRef> {
     let names: HashSet<&str> = anchors.iter().map(|a| a.name.as_str()).collect();
     let mut keys: HashMap<String, &str> = HashMap::new();
     for a in anchors {
         keys.entry(anchor_key(&a.name)).or_insert(&a.name);
     }
     for r in &mut refs {
-        let RefKind::Page { content_id: Some(c), space_key: None, title: None, anchor: Some(a), .. } = &mut r.kind
+        let RefKind::Page {
+            content_id: Some(c),
+            space_key: None,
+            title: None,
+            anchor: Some(a),
+            ..
+        } = &mut r.kind
         else {
             continue;
         };
@@ -182,10 +224,19 @@ fn match_anchor(frag: &str, keys: &HashMap<String, &str>) -> Option<String> {
     if frag.len() > 512 {
         return None;
     }
-    let candidates = std::iter::once(frag).chain(frag.match_indices('-').filter_map(|(i, _)| frag.get(i + 1..)));
-    candidates.map(anchor_key).find_map(|k| keys.get(&k)).map(|n| (*n).to_string())
+    let candidates = std::iter::once(frag).chain(
+        frag.match_indices('-')
+            .filter_map(|(i, _)| frag.get(i + 1..)),
+    );
+    candidates
+        .map(anchor_key)
+        .find_map(|k| keys.get(&k))
+        .map(|n| (*n).to_string())
 }
 
 fn anchor_key(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
 }

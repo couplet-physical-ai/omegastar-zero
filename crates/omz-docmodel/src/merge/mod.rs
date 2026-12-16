@@ -20,10 +20,26 @@ use plan::Build;
 /// `from_markdown`, keeping every block of `current` that the markdown leaves unchanged (see the module rules).
 /// Use it for markdown write-backs of an existing page (PUT content, MCP page writes).
 pub fn from_markdown_onto(current: &Doc, markdown: &str) -> Doc {
-    let chunks = chunks(current, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let chunks = chunks(
+        current,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let (new, spans) = parse_spans(markdown);
-    let same = canon::same_source(current, &chunks, &new, spans.as_deref().unwrap_or_default(), markdown);
-    let read: Vec<Option<Node>> = chunks.iter().zip(&same).map(|(c, s)| s.is_none().then(|| parse_raw(c))).collect();
+    let same = canon::same_source(
+        current,
+        &chunks,
+        &new,
+        spans.as_deref().unwrap_or_default(),
+        markdown,
+    );
+    let read: Vec<Option<Node>> = chunks
+        .iter()
+        .zip(&same)
+        .map(|(c, s)| s.is_none().then(|| parse_raw(c)))
+        .collect();
     let blocks: Vec<Option<&Node>> = same
         .iter()
         .zip(&read)
@@ -39,7 +55,11 @@ pub fn from_markdown_onto(current: &Doc, markdown: &str) -> Doc {
 /// `from_markdown_onto` does for markdown. Use it for HTML write-backs of an existing page.
 pub fn from_html_onto(current: &Doc, html: &str) -> Doc {
     let canon = crate::html::parse_raw(&to_html(current, &HtmlOpts::default()));
-    merge(&Index::new(current.root(), &canon), &crate::html::parse_raw(html), current)
+    merge(
+        &Index::new(current.root(), &canon),
+        &crate::html::parse_raw(html),
+        current,
+    )
 }
 
 /// `new` with each subtree the format did not change (equal to the matching subtree of `canon`, which is `old`
@@ -69,14 +89,21 @@ fn merge(ix: &Index, new: &Node, current: &Doc) -> Doc {
     ids.avoid = all_ids(current.root());
     ids.fill(schema(), &mut root);
     let out = crate::markdown::fit(Doc(root));
-    if same_but_ids(out.root(), current.root()) { current.clone() } else { out }
+    if same_but_ids(out.root(), current.root()) {
+        current.clone()
+    } else {
+        out
+    }
 }
 
 /// `a` equals `b` but for block ids: such a write is a no-op (rules.md), every stored id stays.
 fn same_but_ids(a: &Node, b: &Node) -> bool {
     let mut stack = vec![(a, b)];
     while let Some((x, y)) = stack.pop() {
-        let same = x.kind == y.kind && x.text == y.text && x.marks == y.marks && attrs_but_id(x) == attrs_but_id(y);
+        let same = x.kind == y.kind
+            && x.text == y.text
+            && x.marks == y.marks
+            && attrs_but_id(x) == attrs_but_id(y);
         if !same || x.content.len() != y.content.len() {
             return false;
         }
@@ -97,5 +124,8 @@ fn all_ids(root: &Node) -> std::collections::HashSet<String> {
 }
 
 fn attrs_but_id(n: &Node) -> Vec<(&String, &serde_json::Value)> {
-    n.attrs.iter().filter(|(k, _)| k.as_str() != "blockId").collect()
+    n.attrs
+        .iter()
+        .filter(|(k, _)| k.as_str() != "blockId")
+        .collect()
 }

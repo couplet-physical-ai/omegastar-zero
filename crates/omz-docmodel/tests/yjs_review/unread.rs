@@ -5,12 +5,14 @@ use super::harness::{item_of, start};
 use super::opsgen::random_ops;
 use super::oracle::after_write;
 use omz_docmodel::{
-    BlockOp, Doc, HtmlOpts, MarkdownOpts, OpError, PageRead, apply_ops, apply_to_doc, from_html_onto,
-    from_markdown_onto, read_full, to_html, to_markdown_with, validate, write_y,
+    BlockOp, Doc, HtmlOpts, MarkdownOpts, OpError, PageRead, apply_ops, apply_to_doc,
+    from_html_onto, from_markdown_onto, read_full, to_html, to_markdown_with, validate, write_y,
 };
 use std::collections::{HashMap, HashSet};
 use yrs::types::xml::{XmlFragment, XmlOut};
-use yrs::{Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef};
+use yrs::{
+    Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef,
+};
 
 pub const EDITS: usize = 4;
 
@@ -33,7 +35,13 @@ const BLOCK_HOSTS: [&str; 10] = [
     "bulletList",
     "columns",
 ];
-pub const TEXT_HOSTS: [&str; 5] = ["paragraph", "heading", "decisionItem", "codeBlock", "mathBlock"];
+pub const TEXT_HOSTS: [&str; 5] = [
+    "paragraph",
+    "heading",
+    "decisionItem",
+    "codeBlock",
+    "mathBlock",
+];
 
 /// A generated page with 1-4 planted unread elements, and its read.
 pub struct Page {
@@ -49,14 +57,24 @@ pub fn page(seed: u64, salt: u64) -> Result<Page, String> {
     let planted = plant(&y, &f, &mut Rng::new(seed ^ salt));
     let known: HashSet<String> = super::harness::items(&y, &f).into_keys().collect();
     let read = read_full(&y.transact(), &f);
-    validate(read.doc.to_json()).map_err(|e| format!("seed {seed}: read with unread content: {e}"))?;
-    Ok(Page { y, f, planted, read, known })
+    validate(read.doc.to_json())
+        .map_err(|e| format!("seed {seed}: read with unread content: {e}"))?;
+    Ok(Page {
+        y,
+        f,
+        planted,
+        read,
+        known,
+    })
 }
 
 impl Page {
     /// Ids of every block holding a planted element.
     pub fn holders(&self) -> HashSet<String> {
-        self.planted.iter().flat_map(|p| p.holders.iter().cloned()).collect()
+        self.planted
+            .iter()
+            .flat_map(|p| p.holders.iter().cloned())
+            .collect()
     }
 }
 
@@ -67,16 +85,26 @@ pub fn run(seed: u64, edit: usize) -> Result<(), String> {
     let ops = random_ops(&pg.read.doc, &mut rng);
     let next = match edit {
         0 => return ops_case(&pg, &ops, false).map_err(|e| format!("{tag}: {e}")),
-        1 => apply_to_doc(&pg.read.doc, &Default::default(), &ops).map_or_else(|_| pg.read.doc.clone(), |r| r.0),
+        1 => apply_to_doc(&pg.read.doc, &Default::default(), &ops)
+            .map_or_else(|_| pg.read.doc.clone(), |r| r.0),
         2 => from_markdown_onto(&pg.read.doc, &touch(&md(&pg.read.doc))),
-        _ => from_html_onto(&pg.read.doc, &touch(&to_html(&pg.read.doc, &HtmlOpts::default()))),
+        _ => from_html_onto(
+            &pg.read.doc,
+            &touch(&to_html(&pg.read.doc, &HtmlOpts::default())),
+        ),
     };
     write_y(&mut pg.y.transact_mut(), &pg.f, &next);
     after_write(&pg, &next, &HashSet::new()).map_err(|e| format!("{tag}: {e}"))
 }
 
 pub fn md(d: &Doc) -> String {
-    to_markdown_with(d, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() })
+    to_markdown_with(
+        d,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    )
 }
 
 /// Runs `ops` through `apply_ops` and the model. A refusal writes nothing, and `unread_content` names a holder;
@@ -87,9 +115,13 @@ pub fn ops_case(pg: &Page, ops: &[BlockOp], must_refuse: bool) -> Result<(), Str
     let applied = apply_ops(&mut pg.y.transact_mut(), &pg.f, ops);
     let unchanged = pg.y.transact().state_vector() == sv;
     match (model, applied) {
-        (Ok(_), Ok(_)) if must_refuse => Err(format!("ops {ops:?} drop, retype or move a holder and were applied")),
+        (Ok(_), Ok(_)) if must_refuse => Err(format!(
+            "ops {ops:?} drop, retype or move a holder and were applied"
+        )),
         (Ok((d, _)), Ok(_)) => after_write(pg, &d, &deleted_by(ops)),
-        (_, Err(OpError::UnreadContent { block_id, .. })) if unchanged && pg.holders().contains(&block_id) => {
+        (_, Err(OpError::UnreadContent { block_id, .. }))
+            if unchanged && pg.holders().contains(&block_id) =>
+        {
             check_planted(pg, &HashSet::new())
         }
         (_, Err(OpError::BlockNotEditable { .. })) | (Err(_), Err(_)) if unchanged => Ok(()),
@@ -132,7 +164,11 @@ fn plant(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Vec<Planted> {
             };
             (el, holders.clone())
         };
-        out.push(Planted { item: item_of(&el), text: el.get_string(&txn), holders });
+        out.push(Planted {
+            item: item_of(&el),
+            text: el.get_string(&txn),
+            holders,
+        });
     }
     out
 }
@@ -145,15 +181,31 @@ fn plant_block<F: XmlFragment>(
 ) -> (XmlElementRef, Vec<String>) {
     let at = rng.below(host.len(txn) as usize + 1) as u32;
     let unknown = rng.chance(50);
-    let el = host.insert(txn, at, XmlElementPrelim::empty(if unknown { "futureBlock" } else { "linkCard" }));
-    el.insert_attribute(txn, "blockId", format!("{}{n:06}", if unknown { "fut" } else { "lcb" }));
+    let el = host.insert(
+        txn,
+        at,
+        XmlElementPrelim::empty(if unknown { "futureBlock" } else { "linkCard" }),
+    );
+    el.insert_attribute(
+        txn,
+        "blockId",
+        format!("{}{n:06}", if unknown { "fut" } else { "lcb" }),
+    );
     (el, Vec::new())
 }
 
-fn plant_inline(txn: &mut yrs::TransactionMut, host: &XmlElementRef, rng: &mut Rng) -> XmlElementRef {
+fn plant_inline(
+    txn: &mut yrs::TransactionMut,
+    host: &XmlElementRef,
+    rng: &mut Rng,
+) -> XmlElementRef {
     let at = rng.below(host.len(txn) as usize + 1) as u32;
     let unknown = rng.chance(50);
-    let el = host.insert(txn, at, XmlElementPrelim::empty(if unknown { "futureChip" } else { "entityLink" }));
+    let el = host.insert(
+        txn,
+        at,
+        XmlElementPrelim::empty(if unknown { "futureChip" } else { "entityLink" }),
+    );
     el.insert_attribute(txn, "label", "@Zed");
     el
 }
@@ -185,8 +237,18 @@ pub fn check_planted(pg: &Page, deleted: &HashSet<String>) -> Result<(), String>
         match live.get(&p.item) {
             Some(text) if *text == p.text => {}
             _ if excused => {}
-            Some(text) => return Err(format!("unread element {} rewritten: {:?} -> {text:?}", p.item, p.text)),
-            None => return Err(format!("unread element {} ({:?}, in {:?}) was deleted", p.item, p.text, p.holders)),
+            Some(text) => {
+                return Err(format!(
+                    "unread element {} rewritten: {:?} -> {text:?}",
+                    p.item, p.text
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "unread element {} ({:?}, in {:?}) was deleted",
+                    p.item, p.text, p.holders
+                ));
+            }
         }
     }
     Ok(())

@@ -1,14 +1,20 @@
 //! Ids a write-back gives new blocks never name another block, now or before: a new block takes neither a block id
 //! the stored page holds (deleted in the same write) nor one an earlier write gave a block since deleted.
 use omz_docmodel::{
-    Doc, FRAGMENT, MarkdownOpts, Node, WriteSource, from_markdown_onto, to_markdown_with, validate, write_y,
-    write_y_checked,
+    Doc, FRAGMENT, MarkdownOpts, Node, WriteSource, from_markdown_onto, to_markdown_with, validate,
+    write_y, write_y_checked,
 };
 use serde_json::json;
 use yrs::{Doc as YDoc, Transact};
 
 fn md(d: &Doc) -> String {
-    to_markdown_with(d, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() })
+    to_markdown_with(
+        d,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    )
 }
 
 fn start() -> Doc {
@@ -17,14 +23,20 @@ fn start() -> Doc {
 }
 
 fn ids(d: &Doc) -> Vec<String> {
-    d.blocks().iter().filter_map(|b| b.block_id().map(String::from)).collect()
+    d.blocks()
+        .iter()
+        .filter_map(|b| b.block_id().map(String::from))
+        .collect()
 }
 
 /// Write 1: the agent adds N after X. Returns the page and N's id.
 fn with_n() -> (Doc, String) {
     let page = start();
     let one = from_markdown_onto(&page, &format!("{}\nnew N\n", md(&page)));
-    let n = ids(&one).get(1).cloned().unwrap_or_else(|| panic!("N got no id: {:?}", one.to_json()));
+    let n = ids(&one)
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| panic!("N got no id: {:?}", one.to_json()));
     (one, n)
 }
 
@@ -35,7 +47,10 @@ fn a_block_added_where_one_was_deleted_in_the_same_write_gets_a_new_id() {
     let two = from_markdown_onto(&one, &format!("{}\nnew M\n", md(&start())));
     let m = ids(&two).get(1).cloned().unwrap_or_default();
     assert_ne!(m, n, "M took the id of N, deleted in the same write");
-    assert_eq!(two.blocks().get(1).map(|b| b.plain_text()), Some("new M".to_string()));
+    assert_eq!(
+        two.blocks().get(1).map(|b| b.plain_text()),
+        Some("new M".to_string())
+    );
 }
 
 /// Write 2 deletes N; write 3 adds M after X: M must not take N's old id either.
@@ -53,17 +68,26 @@ fn a_block_added_after_an_earlier_delete_gets_a_new_id() {
 /// P3 and pastes two copies of P0 in their place, in markdown and HTML.
 fn shape(p1: &str) -> (Doc, String, String) {
     let p = |id: &str, t: &str| {
-        let content = if t.is_empty() { json!([]) } else { json!([{"type": "text", "text": t}]) };
+        let content = if t.is_empty() {
+            json!([])
+        } else {
+            json!([{"type": "text", "text": t}])
+        };
         json!({"type": "paragraph", "attrs": {"blockId": id}, "content": content})
     };
     let page = json!({"type": "doc", "content": [p("pzero0001x", ""), p("pone00001x", "text"), p("ptwo00001x", ""),
         p("pthree001x", "")]});
     let page = validate(page).unwrap_or_else(|e| panic!("{e}"));
-    let copies = |s: String| s.replace("ptwo00001x", "pzero0001x").replace("pthree001x", "pzero0001x");
+    let copies = |s: String| {
+        s.replace("ptwo00001x", "pzero0001x")
+            .replace("pthree001x", "pzero0001x")
+    };
     let html = omz_docmodel::to_html(&page, &omz_docmodel::HtmlOpts::default());
     (
         page.clone(),
-        copies(md(&page)).replacen(">text<", &format!(">{p1}<"), 1).replacen("\ntext\n", &format!("\n{p1}\n"), 1),
+        copies(md(&page))
+            .replacen(">text<", &format!(">{p1}<"), 1)
+            .replacen("\ntext\n", &format!("\n{p1}\n"), 1),
         copies(html).replacen(">text<", &format!(">{p1}<"), 1),
     )
 }
@@ -87,20 +111,39 @@ fn the_same_shape_with_a_real_edit_deletes_p2_and_p3_in_both_formats() {
         let got = ids(d);
         assert_eq!(got.len(), 4, "{what}: {got:?}");
         assert_eq!(got[..2], ["pzero0001x", "pone00001x"], "{what}");
-        assert!(!got.iter().any(|i| i == "ptwo00001x" || i == "pthree001x"), "{what}: {got:?}");
+        assert!(
+            !got.iter().any(|i| i == "ptwo00001x" || i == "pthree001x"),
+            "{what}: {got:?}"
+        );
         assert_eq!(d.blocks()[1].plain_text(), "text edited", "{what}");
     }
-    assert_eq!(no_ids(&by_md), no_ids(&by_html), "both formats give the same page (the copies' new ids differ)");
+    assert_eq!(
+        no_ids(&by_md),
+        no_ids(&by_html),
+        "both formats give the same page (the copies' new ids differ)"
+    );
     let (y, f) = (YDoc::new(), FRAGMENT);
     let frag = y.get_or_insert_xml_fragment(f);
     write_y(&mut y.transact_mut(), &frag, &page);
-    let w = write_y_checked(&mut y.transact_mut(), &frag, &by_md, WriteSource::Markdown(&md));
+    let w = write_y_checked(
+        &mut y.transact_mut(),
+        &frag,
+        &by_md,
+        WriteSource::Markdown(&md),
+    );
     let w = w.unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(w.deleted, ["ptwo00001x", "pthree001x"], "the write names what it deleted");
+    assert_eq!(
+        w.deleted,
+        ["ptwo00001x", "pthree001x"],
+        "the write names what it deleted"
+    );
 }
 
 fn no_ids(d: &Doc) -> Vec<(String, String)> {
-    d.blocks().iter().map(|b| (b.kind.clone(), b.plain_text())).collect()
+    d.blocks()
+        .iter()
+        .map(|b| (b.kind.clone(), b.plain_text()))
+        .collect()
 }
 
 /// New ids are random but well formed: 10 characters of [0-9a-z], unique on the page.
@@ -108,18 +151,33 @@ fn no_ids(d: &Doc) -> Vec<(String, String)> {
 fn new_ids_keep_the_block_id_format_and_are_unique() {
     let (page, md, _) = shape("text edited");
     let got = ids(&from_markdown_onto(&page, &md));
-    assert!(got.iter().all(|i| i.len() == 10 && i.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())));
-    assert_eq!(got.iter().collect::<std::collections::HashSet<_>>().len(), got.len(), "{got:?}");
+    assert!(got.iter().all(|i| {
+        i.len() == 10
+            && i.bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+    }));
+    assert_eq!(
+        got.iter().collect::<std::collections::HashSet<_>>().len(),
+        got.len(),
+        "{got:?}"
+    );
 }
 
 /// The agent's write adding N after X with no id marker, as markdown and as HTML, written against `base`.
 fn add_n(base: &Doc) -> [(usize, String); 2] {
     let html = omz_docmodel::to_html(base, &omz_docmodel::HtmlOpts::default());
-    [(0, format!("{}\nnew N\n", md(base))), (1, html.replacen("alpha</p>", "alpha</p><p>new N</p>", 1))]
+    [
+        (0, format!("{}\nnew N\n", md(base))),
+        (1, html.replacen("alpha</p>", "alpha</p><p>new N</p>", 1)),
+    ]
 }
 
 fn onto(fmt: usize, cur: &Doc, text: &str) -> Doc {
-    if fmt == 0 { from_markdown_onto(cur, text) } else { omz_docmodel::from_html_onto(cur, text) }
+    if fmt == 0 {
+        from_markdown_onto(cur, text)
+    } else {
+        omz_docmodel::from_html_onto(cur, text)
+    }
 }
 
 fn texts(d: &Doc) -> Vec<String> {
@@ -133,7 +191,11 @@ fn retrying_the_same_write_back_is_a_no_op_in_both_formats() {
     for (fmt, text) in add_n(&page0) {
         let one = onto(fmt, &page0, &text);
         assert_eq!(texts(&one), ["alpha", "new N"]);
-        assert_eq!(onto(fmt, &one, &text), one, "format {fmt}: the retry changed the page");
+        assert_eq!(
+            onto(fmt, &one, &text),
+            one,
+            "format {fmt}: the retry changed the page"
+        );
     }
 }
 
@@ -147,7 +209,11 @@ fn a_two_way_retry_after_another_edit_writes_its_own_page() {
         let third = with_y(&one);
         let retry = onto(fmt, &third, &text);
         assert_eq!(texts(&retry), ["alpha", "new N"], "format {fmt}");
-        assert_ne!(ids(&retry)[1], ids(&one)[1], "format {fmt}: N is re-created");
+        assert_ne!(
+            ids(&retry)[1],
+            ids(&one)[1],
+            "format {fmt}: N is re-created"
+        );
     }
 }
 
@@ -160,17 +226,25 @@ fn a_retry_rebased_on_its_old_base_adds_the_block_twice_so_the_route_must_dedupe
         let one = onto(fmt, &page0, &text);
         let mine = onto(fmt, &page0, &text);
         for current in [one.clone(), with_y(&one)] {
-            let got = omz_docmodel::rebase_onto(&page0, &mine, &current).unwrap_or_else(|e| panic!("{e:?}"));
-            assert_eq!(texts(&got).iter().filter(|t| *t == "new N").count(), 2, "format {fmt}: {:?}", texts(&got));
+            let got = omz_docmodel::rebase_onto(&page0, &mine, &current)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            assert_eq!(
+                texts(&got).iter().filter(|t| *t == "new N").count(),
+                2,
+                "format {fmt}: {:?}",
+                texts(&got)
+            );
         }
     }
 }
 
 fn with_y(d: &Doc) -> Doc {
     let mut v = d.to_json();
-    let y =
-        json!({"type": "paragraph", "attrs": {"blockId": "thirdy001x"}, "content": [{"type": "text", "text": "Y"}]});
-    v["content"].as_array_mut().into_iter().for_each(|c| c.push(y.clone()));
+    let y = json!({"type": "paragraph", "attrs": {"blockId": "thirdy001x"}, "content": [{"type": "text", "text": "Y"}]});
+    v["content"]
+        .as_array_mut()
+        .into_iter()
+        .for_each(|c| c.push(y.clone()));
     validate(v).unwrap_or_else(|e| panic!("{e}"))
 }
 

@@ -4,7 +4,9 @@ use crate::pages::TOKEN;
 use std::collections::HashSet;
 use yrs::types::text::YChange;
 use yrs::types::xml::{XmlFragment, XmlOut};
-use yrs::{Any, Assoc, Doc as YDoc, ID, IndexedSequence, Out, ReadTxn, Snapshot, Transact, XmlFragmentRef};
+use yrs::{
+    Any, Assoc, Doc as YDoc, ID, IndexedSequence, Out, ReadTxn, Snapshot, Transact, XmlFragmentRef,
+};
 use yrs::{Text, XmlTextRef};
 
 /// One element (its tag) or text run (`#text`) of the page, in document order.
@@ -34,19 +36,43 @@ struct At<'p> {
 
 pub fn shot(y: &YDoc, f: &XmlFragmentRef, utf16: bool) -> Shot {
     let txn = y.transact();
-    let mut s = Shot { items: Vec::new(), edited: None, chars: Vec::new(), snap: txn.snapshot() };
-    walk(&txn, f, &At { parent: None, depth: 0, path: "" }, utf16, &mut s);
+    let mut s = Shot {
+        items: Vec::new(),
+        edited: None,
+        chars: Vec::new(),
+        snap: txn.snapshot(),
+    };
+    walk(
+        &txn,
+        f,
+        &At {
+            parent: None,
+            depth: 0,
+            path: "",
+        },
+        utf16,
+        &mut s,
+    );
     s
 }
 
 fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, at: &At<'_>, utf16: bool, s: &mut Shot) {
     for (k, c) in parent.children(txn).enumerate() {
         let path = format!("{}/{k}", at.path);
-        let item = |tag: &str, id: String| Item { tag: tag.to_string(), id, path: path.clone(), depth: at.depth };
+        let item = |tag: &str, id: String| Item {
+            tag: tag.to_string(),
+            id,
+            path: path.clone(),
+            depth: at.depth,
+        };
         match c {
             XmlOut::Element(e) => {
                 s.items.push(item(e.tag(), item_of(&e)));
-                let inner = At { parent: Some(s.items.len() - 1), depth: at.depth + 1, path: &path };
+                let inner = At {
+                    parent: Some(s.items.len() - 1),
+                    depth: at.depth + 1,
+                    path: &path,
+                };
                 walk(txn, &e, &inner, utf16, s);
             }
             XmlOut::Text(t) => {
@@ -76,21 +102,32 @@ fn plain<T: ReadTxn>(txn: &T, t: &XmlTextRef) -> String {
 
 /// Records each character's item. In a byte-offset doc a sticky index counts bytes against a UTF-16 clock, so only
 /// ASCII runs are checked there.
-fn chars<T: ReadTxn>(txn: &T, t: &XmlTextRef, (utf16, parent): (bool, Option<usize>), s: &mut Shot) {
+fn chars<T: ReadTxn>(
+    txn: &T,
+    t: &XmlTextRef,
+    (utf16, parent): (bool, Option<usize>),
+    s: &mut Shot,
+) {
     let text = plain(txn, t);
     if !utf16 && !text.is_ascii() {
         return;
     }
     let units = |p: &str| if utf16 { p.encode_utf16().count() } else { p.len() } as u32;
-    let token = text.find(TOKEN).map(|b| units(&text[..b])..units(&text[..b + TOKEN.len()]));
+    let token = text
+        .find(TOKEN)
+        .map(|b| units(&text[..b])..units(&text[..b + TOKEN.len()]));
     if token.is_some() {
         s.edited = parent;
     }
     let run = s.items.len() - 1;
     let mut at = 0;
     for ch in text.chars() {
-        if let Some(id) = t.sticky_index(txn, at, Assoc::After).and_then(|x| x.id().cloned()) {
-            s.chars.push((id, token.as_ref().is_some_and(|r| r.contains(&at)), run));
+        if let Some(id) = t
+            .sticky_index(txn, at, Assoc::After)
+            .and_then(|x| x.id().cloned())
+        {
+            s.chars
+                .push((id, token.as_ref().is_some_and(|r| r.contains(&at)), run));
         }
         at += if utf16 { ch.len_utf16() } else { ch.len_utf8() } as u32;
     }
@@ -115,7 +152,11 @@ pub fn lost(before: &Shot, after: &Shot) -> Vec<Lost> {
         }
         below = None;
         if !kept.contains(it.id.as_str()) {
-            out.push(Lost { tag: it.tag.clone(), place: place(it, edited), path: it.path.clone() });
+            out.push(Lost {
+                tag: it.tag.clone(),
+                place: place(it, edited),
+                path: it.path.clone(),
+            });
             below = Some(it.depth);
         }
     }
@@ -134,12 +175,21 @@ fn place(it: &Item, edited: Option<&Item>) -> &'static str {
 /// Characters deleted by the write other than the token's (`items` of `before` name their runs).
 pub fn deleted_chars(before: &Shot, after: &Shot) -> Vec<String> {
     let gone = |id: &ID| after.snap.delete_set.contains(id) && !before.snap.delete_set.contains(id);
-    let runs: HashSet<usize> =
-        before.chars.iter().filter(|(id, token, _)| !token && gone(id)).map(|(_, _, run)| *run).collect();
+    let runs: HashSet<usize> = before
+        .chars
+        .iter()
+        .filter(|(id, token, _)| !token && gone(id))
+        .map(|(_, _, run)| *run)
+        .collect();
     let mut out: Vec<String> = runs
         .into_iter()
         .filter_map(|r| before.items.get(r))
-        .map(|it| format!("characters deleted and rewritten in the text run at {}", it.path))
+        .map(|it| {
+            format!(
+                "characters deleted and rewritten in the text run at {}",
+                it.path
+            )
+        })
         .collect();
     out.sort();
     out
@@ -147,5 +197,6 @@ pub fn deleted_chars(before: &Shot, after: &Shot) -> Vec<String> {
 
 /// The whole Yjs state, to tell that a write changed nothing.
 pub fn state(y: &YDoc) -> Vec<u8> {
-    y.transact().encode_state_as_update_v1(&yrs::StateVector::default())
+    y.transact()
+        .encode_state_as_update_v1(&yrs::StateVector::default())
 }

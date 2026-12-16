@@ -1,8 +1,8 @@
 //! The agent write-back path: read as markdown with ids, edit one block, write the whole page back. Untouched
 //! blocks, including every shape the markdown dialect documents as lossy, must not change in Yjs at all.
 use omz_docmodel::{
-    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, from_html_onto, from_markdown, from_markdown_onto, read_y, to_html,
-    to_markdown_with, validate, write_y,
+    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, from_html_onto, from_markdown, from_markdown_onto,
+    read_y, to_html, to_markdown_with, validate, write_y,
 };
 use serde_json::{Value, json};
 use yrs::types::xml::XmlFragment;
@@ -21,8 +21,10 @@ fn page() -> Value {
     let bold = json!({"type": "text", "text": " bold edges ", "marks": [{"type": "bold"}]});
     let hard = json!({"type": "hardBreak", "marks": [{"type": "italic"}]});
     let mention = json!({"type": "mention", "attrs": {"email": "ana@example.com", "label": ""}});
-    let date = json!({"type": "date", "attrs": {"date": "2026-11-13"}, "marks": [{"type": "code"}]});
-    let cell = |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
+    let date =
+        json!({"type": "date", "attrs": {"date": "2026-11-13"}, "marks": [{"type": "code"}]});
+    let cell =
+        |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
     json!({"type": "doc", "content": [
         p("editme0001", json!([text("Ship on Friday")])),
         p("lossbold01", json!([text("a"), bold, text("b")])),
@@ -67,7 +69,11 @@ fn collect<T: ReadTxn>(txn: &T, n: &XmlOut, ids: &mut Vec<String>) {
         }
         XmlOut::Text(t) => {
             let b: &yrs::branch::Branch = t.as_ref();
-            ids.push(format!("{:?}{:?}", b.id(), yrs::GetString::get_string(t, txn)));
+            ids.push(format!(
+                "{:?}{:?}",
+                b.id(),
+                yrs::GetString::get_string(t, txn)
+            ));
         }
         XmlOut::Fragment(_) => {}
     }
@@ -76,15 +82,31 @@ fn collect<T: ReadTxn>(txn: &T, n: &XmlOut, ids: &mut Vec<String>) {
 #[test]
 fn lossy_shapes_are_lossy_through_plain_markdown() {
     let (_, _, doc) = load();
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
-    assert_ne!(from_markdown(&md), doc, "the fixture must exercise real lossy cases");
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
+    assert_ne!(
+        from_markdown(&md),
+        doc,
+        "the fixture must exercise real lossy cases"
+    );
 }
 
 #[test]
 fn agent_write_back_touches_only_the_edited_block() {
     let (y, frag, doc) = load();
     let before = items(&y, &frag);
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let edited = md.replacen("Ship on Friday", "Ship on Monday", 1);
     assert_ne!(edited, md);
     let next = from_markdown_onto(&doc, &edited);
@@ -93,7 +115,11 @@ fn agent_write_back_touches_only_the_edited_block() {
     let after = items(&y, &frag);
     assert_eq!(after.len(), before.len());
     assert_ne!(after[0], before[0], "the edited paragraph changed");
-    assert_eq!(after[1..], before[1..], "every untouched block keeps all of its Yjs items and text");
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "every untouched block keeps all of its Yjs items and text"
+    );
     let read = read_y(&y.transact(), &frag);
     assert_eq!(read.blocks()[1..], doc.blocks()[1..]);
     assert_eq!(read.blocks()[0].plain_text(), "Ship on Monday");
@@ -102,19 +128,46 @@ fn agent_write_back_touches_only_the_edited_block() {
 #[test]
 fn unchanged_markdown_is_a_no_op() {
     let (y, frag, doc) = load();
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let sv = y.transact().state_vector();
     write_y(&mut y.transact_mut(), &frag, &from_markdown_onto(&doc, &md));
-    assert_eq!(y.transact().state_vector(), sv, "writing back what was read changes nothing");
+    assert_eq!(
+        y.transact().state_vector(),
+        sv,
+        "writing back what was read changes nothing"
+    );
 }
 
 #[test]
 fn edited_lossy_block_is_rewritten_and_others_kept() {
     let (_, _, doc) = load();
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let next = from_markdown_onto(&doc, &md.replacen("line two", "line 2", 1));
-    assert!(next.find_block("losshard01").is_some_and(|b| b.plain_text().contains("line 2")));
-    for id in ["lossbold01", "lossatom01", "lossmerm01", "lossmath01", "lossonly01", "lossnl0001", "losstbl001"] {
+    assert!(
+        next.find_block("losshard01")
+            .is_some_and(|b| b.plain_text().contains("line 2"))
+    );
+    for id in [
+        "lossbold01",
+        "lossatom01",
+        "lossmerm01",
+        "lossmath01",
+        "lossonly01",
+        "lossnl0001",
+        "losstbl001",
+    ] {
         assert_eq!(next.find_block(id), doc.find_block(id), "{id} untouched");
     }
 }
@@ -122,9 +175,9 @@ fn edited_lossy_block_is_rewritten_and_others_kept() {
 #[test]
 fn nested_edits_keep_sibling_items_and_cells() {
     let bold = json!({"type": "text", "text": " edge ", "marks": [{"type": "bold"}]});
-    let item =
-        |id: &str, pid: &str, c: Value| json!({"type": "listItem", "attrs": {"blockId": id}, "content": [p(pid, c)]});
-    let cell = |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
+    let item = |id: &str, pid: &str, c: Value| json!({"type": "listItem", "attrs": {"blockId": id}, "content": [p(pid, c)]});
+    let cell =
+        |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
     let doc = validate(json!({"type": "doc", "content": [
         {"type": "bulletList", "attrs": {"blockId": "list000001"}, "content": [
             item("item000001", "ipara00001", json!([text("first")])),
@@ -136,16 +189,39 @@ fn nested_edits_keep_sibling_items_and_cells() {
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     write_y(&mut y.transact_mut(), &frag, &doc);
     let doc = read_y(&y.transact(), &frag);
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let edited = md.replacen("first", "1st", 1).replacen("Alpha", "Alef", 1);
     let next = from_markdown_onto(&doc, &edited);
-    assert_eq!(next.find_block("item000002"), doc.find_block("item000002"), "untouched item keeps its bold edges");
-    assert_eq!(next.find_block("cellp00002"), doc.find_block("cellp00002"), "untouched cell keeps its paragraph");
-    assert!(next.find_block("cellp00001").is_some_and(|b| b.plain_text() == "Alef"), "edited cell keeps its id");
+    assert_eq!(
+        next.find_block("item000002"),
+        doc.find_block("item000002"),
+        "untouched item keeps its bold edges"
+    );
+    assert_eq!(
+        next.find_block("cellp00002"),
+        doc.find_block("cellp00002"),
+        "untouched cell keeps its paragraph"
+    );
+    assert!(
+        next.find_block("cellp00001")
+            .is_some_and(|b| b.plain_text() == "Alef"),
+        "edited cell keeps its id"
+    );
     let before = items(&y, &frag);
     write_y(&mut y.transact_mut(), &frag, &next);
     let after = items(&y, &frag);
-    let tail = |v: &Vec<String>, k: &str| v.iter().skip_while(|s| !s.contains(k)).cloned().collect::<Vec<_>>();
+    let tail = |v: &Vec<String>, k: &str| {
+        v.iter()
+            .skip_while(|s| !s.contains(k))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     assert_eq!(tail(&after[1], "Beta"), tail(&before[1], "Beta"));
     assert_eq!(after[0].iter().filter(|s| s.contains("edge")).count(), 1);
     assert_eq!(read_y(&y.transact(), &frag), next);
@@ -153,32 +229,61 @@ fn nested_edits_keep_sibling_items_and_cells() {
 
 #[test]
 fn pipe_table_cells_keep_their_paragraphs() {
-    let head = |id: &str, t: &str| json!({"type": "tableHeader", "content": [p(id, json!([text(t)]))]});
-    let cell = |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
+    let head =
+        |id: &str, t: &str| json!({"type": "tableHeader", "content": [p(id, json!([text(t)]))]});
+    let cell =
+        |id: &str, t: &str| json!({"type": "tableCell", "content": [p(id, json!([text(t)]))]});
     let doc =
         validate(json!({"type": "doc", "content": [{"type": "table", "attrs": {"blockId": "table00001"}, "content": [
         {"type": "tableRow", "content": [head("headp00001", "Name"), head("headp00002", "Value")]},
         {"type": "tableRow", "content": [cell("cellp00001", "Alpha"), cell("cellp00002", "Beta")]}]}]}))
         .unwrap_or_else(|e| panic!("{e}"));
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
-    assert!(md.contains("| Name"), "a simple table is a pipe table: {md}");
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
+    assert!(
+        md.contains("| Name"),
+        "a simple table is a pipe table: {md}"
+    );
     let next = from_markdown_onto(&doc, &md.replacen("Alpha", "Alef", 1));
     for id in ["headp00001", "headp00002", "cellp00002"] {
         assert_eq!(next.find_block(id), doc.find_block(id), "{id} untouched");
     }
-    assert!(next.find_block("cellp00001").is_some_and(|b| b.plain_text() == "Alef"), "edited cell keeps its id");
+    assert!(
+        next.find_block("cellp00001")
+            .is_some_and(|b| b.plain_text() == "Alef"),
+        "edited cell keeps its id"
+    );
 }
 
 #[test]
 fn a_block_cannot_take_another_blocks_identity() {
     let (_, _, doc) = load();
-    let md = to_markdown_with(&doc, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &doc,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let stolen = format!("<!-- b:tailpara01 -->\nimpostor\n\n{md}");
     let next = from_markdown_onto(&doc, &stolen);
     assert!(validate(next.to_json()).is_ok());
-    let holders: Vec<String> =
-        next.blocks().iter().filter(|b| b.block_id() == Some("tailpara01")).map(|b| b.plain_text()).collect();
-    assert_eq!(holders, ["end"], "the original block keeps its id, the pasted one gets a fresh id");
+    let holders: Vec<String> = next
+        .blocks()
+        .iter()
+        .filter(|b| b.block_id() == Some("tailpara01"))
+        .map(|b| b.plain_text())
+        .collect();
+    assert_eq!(
+        holders,
+        ["end"],
+        "the original block keeps its id, the pasted one gets a fresh id"
+    );
     assert_eq!(next.find_block("tailpara01"), doc.find_block("tailpara01"));
 }
 
@@ -191,14 +296,25 @@ fn html_write_back_touches_only_the_edited_block() {
     assert_ne!(edited, html);
     let sv = y.transact().state_vector();
     write_y(&mut y.transact_mut(), &frag, &from_html_onto(&doc, &html));
-    assert_eq!(y.transact().state_vector(), sv, "writing back the HTML that was read changes nothing");
+    assert_eq!(
+        y.transact().state_vector(),
+        sv,
+        "writing back the HTML that was read changes nothing"
+    );
     let next = from_html_onto(&doc, &edited);
     assert!(validate(next.to_json()).is_ok());
     write_y(&mut y.transact_mut(), &frag, &next);
     let after = items(&y, &frag);
     assert_ne!(after[0], before[0], "the edited paragraph changed");
-    assert_eq!(after[1..], before[1..], "every untouched block keeps all of its Yjs items and text");
-    assert_eq!(read_y(&y.transact(), &frag).blocks()[0].plain_text(), "Ship on Monday");
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "every untouched block keeps all of its Yjs items and text"
+    );
+    assert_eq!(
+        read_y(&y.transact(), &frag).blocks()[0].plain_text(),
+        "Ship on Monday"
+    );
 }
 
 #[test]
@@ -208,8 +324,16 @@ fn html_block_cannot_take_another_blocks_identity() {
     let stolen = format!("<p data-block-id=\"tailpara01\">impostor</p>{html}");
     let next = from_html_onto(&doc, &stolen);
     assert!(validate(next.to_json()).is_ok());
-    let holders: Vec<String> =
-        next.blocks().iter().filter(|b| b.block_id() == Some("tailpara01")).map(|b| b.plain_text()).collect();
-    assert_eq!(holders, ["end"], "the original block keeps its id, the pasted one gets a fresh id");
+    let holders: Vec<String> = next
+        .blocks()
+        .iter()
+        .filter(|b| b.block_id() == Some("tailpara01"))
+        .map(|b| b.plain_text())
+        .collect();
+    assert_eq!(
+        holders,
+        ["end"],
+        "the original block keeps its id, the pasted one gets a fresh id"
+    );
     assert_eq!(next.find_block("tailpara01"), doc.find_block("tailpara01"));
 }

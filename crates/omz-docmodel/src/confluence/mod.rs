@@ -191,20 +191,33 @@ pub fn from_confluence_storage(xhtml: &str, ctx: &ConfluenceCtx) -> Imported {
 /// `blog-posts`, `contributors`, `contentbylabel`, `listlabels`) become a static copy of what that view shows.
 pub fn from_confluence(xhtml: &str, view: Option<&str>, ctx: &ConfluenceCtx) -> Imported {
     let mut nul = 0;
-    let body = if xhtml.contains('\0') { crate::repair::strip_nul(xhtml, &mut nul).into() } else { Cow::from(xhtml) };
+    let body = if xhtml.contains('\0') {
+        crate::repair::strip_nul(xhtml, &mut nul).into()
+    } else {
+        Cow::from(xhtml)
+    };
     let (input, cut) = parse::cap_input(&body);
     let parsed = parse::parse(input);
     let view = view.map(|v| v.replace('\0', ""));
     let rendered = rendered::Rendered::build(&parsed.dom, view.as_deref());
     let mut cx = cx::Cx::new(&parsed.dom, ctx, &rendered);
     if nul > 0 {
-        cx.lossy("text.nul", &format!("{nul} U+0000 (NUL) characters were removed (they cannot be stored)"));
+        cx.lossy(
+            "text.nul",
+            &format!("{nul} U+0000 (NUL) characters were removed (they cannot be stored)"),
+        );
     }
     if cut {
-        cx.invalid("input.size", "body larger than the converter limit; the rest was dropped");
+        cx.invalid(
+            "input.size",
+            "body larger than the converter limit; the rest was dropped",
+        );
     }
     if parsed.overflow {
-        cx.invalid("input.elements", "too many elements; later tags were read as text");
+        cx.invalid(
+            "input.elements",
+            "too many elements; later tags were read as text",
+        );
     }
     let (blocks, spans) = cx.doc_blocks();
     finish::finish(cx, blocks, &spans)

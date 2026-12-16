@@ -10,7 +10,10 @@ pub fn sort_marks(s: &Schema, marks: &mut [Mark]) -> Result<(), String> {
     for (i, a) in marks.iter().enumerate() {
         for b in &marks[i + 1..] {
             if excludes(s, a, b) {
-                return Err(format!("marks `{}` and `{}` cannot be combined", a.kind, b.kind));
+                return Err(format!(
+                    "marks `{}` and `{}` cannot be combined",
+                    a.kind, b.kind
+                ));
             }
         }
     }
@@ -18,7 +21,9 @@ pub fn sort_marks(s: &Schema, marks: &mut [Mark]) -> Result<(), String> {
 }
 
 fn excludes(s: &Schema, a: &Mark, b: &Mark) -> bool {
-    let (Some((ai, aspec)), Some((bi, bspec))) = (s.mark(&a.kind), s.mark(&b.kind)) else { return false };
+    let (Some((ai, aspec)), Some((bi, bspec))) = (s.mark(&a.kind), s.mark(&b.kind)) else {
+        return false;
+    };
     aspec.excludes.contains(&bi) || bspec.excludes.contains(&ai)
 }
 
@@ -64,7 +69,8 @@ pub fn fixup(node: &mut Node) {
     let provider = node.attr_str("url").and_then(urls::embed_provider);
     match provider {
         Some(p) => {
-            node.attrs.insert("provider".into(), Value::String(p.into()));
+            node.attrs
+                .insert("provider".into(), Value::String(p.into()));
         }
         None => {
             node.attrs.insert("url".into(), Value::Null);

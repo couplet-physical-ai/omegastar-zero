@@ -13,7 +13,10 @@ use serde_json::Value;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn doc(json: Value) -> Doc {
@@ -31,12 +34,19 @@ fn all_inert(d: &Doc) -> Result<(), String> {
     let title: &dyn Fn(&str) -> Option<String> = &hostile_title;
     let opts = [
         MarkdownOpts::default(),
-        MarkdownOpts { block_ids: true, ..MarkdownOpts::default() },
-        MarkdownOpts { block_ids: true, page_title: Some(title) },
+        MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+        MarkdownOpts {
+            block_ids: true,
+            page_title: Some(title),
+        },
     ];
     for o in &opts {
         let md = to_markdown_with(d, o);
-        oracle::inert(&md, &allowed).map_err(|e| format!("{e}\n(block ids {}) markdown:\n{md}", o.block_ids))?;
+        oracle::inert(&md, &allowed)
+            .map_err(|e| format!("{e}\n(block ids {}) markdown:\n{md}", o.block_ids))?;
     }
     Ok(())
 }
@@ -44,11 +54,19 @@ fn all_inert(d: &Doc) -> Result<(), String> {
 /// Pipe-table cell paragraphs get fresh ids (documented): ids of every cell paragraph are left out.
 fn cell_ids_out(v: &mut Value, in_cell: bool) {
     let Value::Object(m) = v else { return };
-    let cell = matches!(m.get("type").and_then(Value::as_str), Some("tableCell" | "tableHeader"));
+    let cell = matches!(
+        m.get("type").and_then(Value::as_str),
+        Some("tableCell" | "tableHeader")
+    );
     if in_cell && let Some(Value::Object(a)) = m.get_mut("attrs") {
         a.remove("blockId");
     }
-    for c in m.get_mut("content").and_then(Value::as_array_mut).into_iter().flatten() {
+    for c in m
+        .get_mut("content")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         cell_ids_out(c, cell);
     }
 }
@@ -71,7 +89,11 @@ fn emails_out(v: &mut Value) {
     if mention && let Some(Value::Object(a)) = m.get_mut("attrs") {
         a.insert("email".into(), Value::Null);
     }
-    m.get_mut("content").and_then(Value::as_array_mut).into_iter().flatten().for_each(emails_out);
+    m.get_mut("content")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .for_each(emails_out);
 }
 
 /// The document as markdown should read it back: `d` without mention addresses.
@@ -84,24 +106,34 @@ fn want_of(d: &Doc) -> Value {
 /// `from_markdown(to_markdown(d)) == d`: with block ids exactly (cell paragraphs aside) and the markdown a fixed
 /// point, without block ids up to ids.
 fn round_trips(d: &Doc) -> Result<(), String> {
-    let ids = MarkdownOpts { block_ids: true, ..MarkdownOpts::default() };
+    let ids = MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    };
     let md = to_markdown_with(d, &ids);
     let back = from_markdown(&md);
     if to_markdown_with(&back, &ids) != md {
-        return Err(format!("not a fixed point:\n{md}\nthen:\n{}", to_markdown_with(&back, &ids)));
+        return Err(format!(
+            "not a fixed point:\n{md}\nthen:\n{}",
+            to_markdown_with(&back, &ids)
+        ));
     }
     let (mut want, mut got) = (want_of(d), back.to_json());
     cell_ids_out(&mut want, false);
     cell_ids_out(&mut got, false);
     if want != got {
-        return Err(format!("with ids:\n want {want}\n got  {got}\nmarkdown:\n{md}"));
+        return Err(format!(
+            "with ids:\n want {want}\n got  {got}\nmarkdown:\n{md}"
+        ));
     }
     let md = to_markdown(d);
     let (mut want, mut got) = (want_of(d), from_markdown(&md).to_json());
     all_ids_out(&mut want);
     all_ids_out(&mut got);
     if want != got {
-        return Err(format!("without ids:\n want {want}\n got  {got}\nmarkdown:\n{md}"));
+        return Err(format!(
+            "without ids:\n want {want}\n got  {got}\nmarkdown:\n{md}"
+        ));
     }
     Ok(())
 }
@@ -188,7 +220,9 @@ fn hostile() -> impl Strategy<Value = String> {
 
 /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_inert.txt`.
 fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-    let file = proptest::test_runner::FileFailurePersistence::Direct("proptest-regressions/markdown_inert.txt");
+    let file = proptest::test_runner::FileFailurePersistence::Direct(
+        "proptest-regressions/markdown_inert.txt",
+    );
     Some(Box::new(file))
 }
 

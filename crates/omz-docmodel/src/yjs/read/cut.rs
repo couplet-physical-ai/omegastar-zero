@@ -38,41 +38,79 @@ pub struct Ctx {
 
 impl Ctx {
     /// The page fragment's children.
-    pub const PAGE: Ctx = Ctx { code: false, inline: false, blocks: true };
+    pub const PAGE: Ctx = Ctx {
+        code: false,
+        inline: false,
+        blocks: true,
+    };
 
     /// The children of a `kind` element.
     pub fn of(kind: &str) -> Ctx {
         let s = schema();
-        let Some((t, spec)) = s.node(kind) else { return Ctx { code: false, inline: false, blocks: false } };
-        Ctx { code: spec.code, inline: spec.code || spec.inline_content(s), blocks: takes_paragraph(t) }
+        let Some((t, spec)) = s.node(kind) else {
+            return Ctx {
+                code: false,
+                inline: false,
+                blocks: false,
+            };
+        };
+        Ctx {
+            code: spec.code,
+            inline: spec.code || spec.inline_content(s),
+            blocks: takes_paragraph(t),
+        }
     }
 }
 
 /// True when a paragraph fits in node type `t` as itself or wrapped once (a list item, a table cell, a column).
 fn takes_paragraph(t: usize) -> bool {
     static TABLE: OnceLock<Vec<bool>> = OnceLock::new();
-    TABLE.get_or_init(paragraph_table).get(t).copied().unwrap_or(false)
+    TABLE
+        .get_or_init(paragraph_table)
+        .get(t)
+        .copied()
+        .unwrap_or(false)
 }
 
 fn paragraph_table() -> Vec<bool> {
     let s = schema();
-    let Some((p, _)) = s.node("paragraph") else { return Vec::new() };
-    let starts =
-        |x: usize| s.nodes.get(x).and_then(|n| n.content.as_ref()).is_some_and(|c| c.step(&c.start(), p).is_some());
+    let Some((p, _)) = s.node("paragraph") else {
+        return Vec::new();
+    };
+    let starts = |x: usize| {
+        s.nodes
+            .get(x)
+            .and_then(|n| n.content.as_ref())
+            .is_some_and(|c| c.step(&c.start(), p).is_some())
+    };
     let takes = |x: usize| x == p || starts(x);
-    s.nodes.iter().map(|n| n.content.as_ref().is_some_and(|c| c.allowed.iter().any(|&x| takes(x)))).collect()
+    s.nodes
+        .iter()
+        .map(|n| {
+            n.content
+                .as_ref()
+                .is_some_and(|c| c.allowed.iter().any(|&x| takes(x)))
+        })
+        .collect()
 }
 
 impl<T: ReadTxn> Reader<'_, T> {
     /// Notes Yjs child `i` as left out by the budget when the cut came in it (`!was`) or nothing better is noted.
     pub(super) fn leave(&mut self, child: &XmlOut, i: usize, was: bool) {
-        let Some(block) = left_kind(child) else { return };
+        let Some(block) = left_kind(child) else {
+            return;
+        };
         let weaker = self.cut.left.as_ref().is_none_or(|l| block && !l.block);
         if !was || weaker {
             let mut path = self.path.clone();
             path.push(i);
             let holder = self.stack.last().cloned();
-            self.cut.left = Some(Left { y: child.clone(), path, block, holder });
+            self.cut.left = Some(Left {
+                y: child.clone(),
+                path,
+                block,
+                holder,
+            });
         }
     }
 
@@ -80,14 +118,18 @@ impl<T: ReadTxn> Reader<'_, T> {
     pub(super) fn cut_short_out(&mut self, id: Option<&str>) {
         self.cut.marked = false;
         if let Some(id) = id {
-            self.cut.gone.insert(id.to_string(), self.stack.last().cloned());
+            self.cut
+                .gone
+                .insert(id.to_string(), self.stack.last().cloned());
         }
     }
 
     /// Render reads: the stand-in of the unknown element just reported, inline in a textblock, else a block (none
     /// in code, none where no block fits: directly in a table or a decision list).
     pub(super) fn unknown_standin(&self, depth: usize) -> RawKid {
-        let Some(s) = self.render else { return RawKid::Skip };
+        let Some(s) = self.render else {
+            return RawKid::Skip;
+        };
         let node = match (self.ctx.inline, self.ctx.code) {
             (true, false) => s.inline(),
             _ if self.ctx.blocks && depth < MAX_DEPTH => s.block(false),
@@ -99,7 +141,9 @@ impl<T: ReadTxn> Reader<'_, T> {
     /// Render reads: the cut's stand-in, once, where the read stopped and a block fits; a container the cut leaves
     /// out whole takes it along, and the level above puts it again.
     pub(super) fn cut_standin(&mut self, depth: usize) -> Option<RawKid> {
-        let s = self.render.filter(|_| !self.cut.marked && self.ctx.blocks && depth < MAX_DEPTH)?;
+        let s = self
+            .render
+            .filter(|_| !self.cut.marked && self.ctx.blocks && depth < MAX_DEPTH)?;
         self.cut.marked = true;
         Some(RawKid::Element(s.block(true), Budget::spent()))
     }

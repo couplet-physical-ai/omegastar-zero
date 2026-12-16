@@ -80,14 +80,26 @@ const WORDS: &[&str] = &[
 const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
 const PERSON: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ac";
 const COLORS: &[&str] = &["gray", "red", "blue", "yellow", "pink"];
-const HREFS: &[&str] = &["https://x.io/a(b)", "mailto:a@x.io", "https://x.io/?a=1&b=2"];
+const HREFS: &[&str] = &[
+    "https://x.io/a(b)",
+    "mailto:a@x.io",
+    "https://x.io/?a=1&b=2",
+];
 /// Stored percent-encodings must come back as stored, never decoded or double-encoded.
-const ENCODED: &[&str] = &["https://x.io/a%C2%A0b", "https://x.io/100%25", "https://x.io/%25C2%25A0?q=%C2%A0"];
+const ENCODED: &[&str] = &[
+    "https://x.io/a%C2%A0b",
+    "https://x.io/100%25",
+    "https://x.io/%25C2%25A0?q=%C2%A0",
+];
 
 /// One draw, as `pick(HREFS)` was (k % 3 is the same), so old seeds keep their hrefs three times in four.
 fn href(r: &mut Rng) -> &'static str {
     let k = r.below(4 * HREFS.len());
-    if k >= 3 * HREFS.len() { ENCODED[k % ENCODED.len()] } else { HREFS[k % HREFS.len()] }
+    if k >= 3 * HREFS.len() {
+        ENCODED[k % ENCODED.len()]
+    } else {
+        HREFS[k % HREFS.len()]
+    }
 }
 
 fn text(r: &mut Rng) -> String {
@@ -102,7 +114,11 @@ fn opt<T: Into<Value>>(r: &mut Rng, v: T) -> Value {
 fn marks(r: &mut Rng) -> Vec<Value> {
     let link = json!({"type": "link", "attrs": {"href": href(r)}});
     if r.chance(12) {
-        return if r.chance(50) { vec![json!({"type": "code"})] } else { vec![link, json!({"type": "code"})] };
+        return if r.chance(50) {
+            vec![json!({"type": "code"})]
+        } else {
+            vec![link, json!({"type": "code"})]
+        };
     }
     let mut out = Vec::new();
     for kind in ["bold", "italic", "strike", "underline"] {
@@ -131,7 +147,9 @@ fn mention(r: &mut Rng) -> Value {
 fn atom(r: &mut Rng) -> Value {
     let attrs = match r.below(8) {
         0 => mention(r),
-        1 => json!({"type": "pageLink", "attrs": {"pageId": UUID, "targetBlockId": opt(r, "abcdefgh")}}),
+        1 => {
+            json!({"type": "pageLink", "attrs": {"pageId": UUID, "targetBlockId": opt(r, "abcdefgh")}})
+        }
         2 => {
             json!({"type": "entityLink", "attrs": {"kind": "part", "id": "P-1|2", "label": opt(r, "Bolt \"M8\"")}})
         }
@@ -140,7 +158,9 @@ fn atom(r: &mut Rng) -> Value {
             json!({"type": "status", "attrs": {"text": r.pick(&["", "In review", "a]b"]), "tone": r.pick(&["neutral", "info"])}})
         }
         5 => json!({"type": "emoji", "attrs": {"char": "🚀", "name": opt(r, "rocket")}}),
-        6 => json!({"type": "math", "attrs": {"latex": r.pick(&["x^2", "a $ b", " x", "\\frac{a}{b}", "{", ""])}}),
+        6 => {
+            json!({"type": "math", "attrs": {"latex": r.pick(&["x^2", "a $ b", " x", "\\frac{a}{b}", "{", ""])}})
+        }
         _ => return json!({"type": "hardBreak"}),
     };
     let mut a = attrs;
@@ -153,12 +173,22 @@ fn atom(r: &mut Rng) -> Value {
 pub fn inline(r: &mut Rng) -> Vec<Value> {
     let n = r.below(6);
     (0..n)
-        .map(|_| if r.chance(70) { json!({"type": "text", "text": text(r), "marks": marks(r)}) } else { atom(r) })
+        .map(|_| {
+            if r.chance(70) {
+                json!({"type": "text", "text": text(r), "marks": marks(r)})
+            } else {
+                atom(r)
+            }
+        })
         .collect()
 }
 
 fn textblock_attrs(r: &mut Rng) -> Value {
-    let align = if r.chance(20) { r.pick(&[json!("left"), json!("center"), json!("justify")]) } else { Value::Null };
+    let align = if r.chance(20) {
+        r.pick(&[json!("left"), json!("center"), json!("justify")])
+    } else {
+        Value::Null
+    };
     json!({"textAlign": align, "indent": if r.chance(15) { r.below(9) } else { 0 }})
 }
 
@@ -179,10 +209,19 @@ fn item(r: &mut Rng, depth: usize, kind: &str) -> Value {
 }
 
 fn list(r: &mut Rng, depth: usize) -> Value {
-    let (kind, item_kind) =
-        r.pick(&[("bulletList", "listItem"), ("orderedList", "listItem"), ("taskList", "taskItem")]);
-    let items: Vec<Value> = (0..1 + r.below(3)).map(|_| item(r, depth, item_kind)).collect();
-    let ty = if r.chance(20) { json!("a") } else { Value::Null };
+    let (kind, item_kind) = r.pick(&[
+        ("bulletList", "listItem"),
+        ("orderedList", "listItem"),
+        ("taskList", "taskItem"),
+    ]);
+    let items: Vec<Value> = (0..1 + r.below(3))
+        .map(|_| item(r, depth, item_kind))
+        .collect();
+    let ty = if r.chance(20) {
+        json!("a")
+    } else {
+        Value::Null
+    };
     json!({"type": kind, "attrs": {"start": r.pick(&[0, 1, 1, 7, 10]), "type": ty}, "content": items})
 }
 
@@ -207,8 +246,22 @@ fn container(r: &mut Rng, depth: usize) -> Value {
 }
 
 fn code(r: &mut Rng, _: usize) -> Value {
-    let body = r.pick(&["fn main() {}", "a\n\n  b\n", "```\nx", "", "x^2", "- y", "$$", "\\a\\\\", "graph TD"]);
-    let content = if body.is_empty() { json!([]) } else { json!([{"type": "text", "text": body}]) };
+    let body = r.pick(&[
+        "fn main() {}",
+        "a\n\n  b\n",
+        "```\nx",
+        "",
+        "x^2",
+        "- y",
+        "$$",
+        "\\a\\\\",
+        "graph TD",
+    ]);
+    let content = if body.is_empty() {
+        json!([])
+    } else {
+        json!([{"type": "text", "text": body}])
+    };
     match r.below(3) {
         0 => json!({"type": "mathBlock", "content": content}),
         1 => json!({"type": "diagram", "content": content}),
@@ -223,7 +276,11 @@ fn cell(r: &mut Rng, depth: usize, head: bool, simple: bool) -> Value {
         return json!({"type": kind, "content": [{"type": "paragraph", "content": inline(r)}]});
     }
     let content: Vec<Value> = (0..1 + r.below(2)).map(|_| block(r, depth + 2)).collect();
-    let colwidth = if r.chance(30) { json!([100, 200]) } else { Value::Null };
+    let colwidth = if r.chance(30) {
+        json!([100, 200])
+    } else {
+        Value::Null
+    };
     json!({"type": kind, "attrs": {"colspan": 1 + r.below(2), "colwidth": colwidth, "background": opt(r, "green")}, "content": content})
 }
 
@@ -255,8 +312,12 @@ fn leaf(r: &mut Rng, _: usize) -> Value {
         3 => {
             json!({"type": "file", "attrs": {"blobId": UUID, "name": "spec v2.pdf", "size": opt(r, 12), "mime": opt(r, "application/pdf")}})
         }
-        4 => json!({"type": "embed", "attrs": {"url": "https://www.youtube.com/watch?v=x", "height": opt(r, 300)}}),
-        5 => json!({"type": "linkCard", "attrs": {"url": r.pick(&["https://example.com/", "omegastar://page/1"])}}),
+        4 => {
+            json!({"type": "embed", "attrs": {"url": "https://www.youtube.com/watch?v=x", "height": opt(r, 300)}})
+        }
+        5 => {
+            json!({"type": "linkCard", "attrs": {"url": r.pick(&["https://example.com/", "omegastar://page/1"])}})
+        }
         6 => json!({"type": "toc", "attrs": {"minLevel": 2, "maxLevel": 4}}),
         _ => {
             json!({"type": r.pick(&["childPages", "include"]), "attrs": {"pageId": UUID, "depth": 2, "targetBlockId": opt(r, "abcdefgh")}})
@@ -288,6 +349,7 @@ pub fn doc(seed: u64) -> Doc {
     if r.chance(20) {
         blocks.push(columns(&mut r));
     }
-    let node: Node = serde_json::from_value(json!({"type": "doc", "content": blocks})).unwrap_or_default();
+    let node: Node =
+        serde_json::from_value(json!({"type": "doc", "content": blocks})).unwrap_or_default();
     repair(node)
 }

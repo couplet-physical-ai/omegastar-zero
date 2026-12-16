@@ -16,12 +16,25 @@ pub fn code_block(w: &mut W<'_>, n: &Node) {
     let (language, text) = (checked_language(n), n.plain_text());
     w.view("div", n, "div", class);
     if lines {
-        w.attr("style", &format!("--os-ln:{}", text.split('\n').count().to_string().len().max(2)));
+        w.attr(
+            "style",
+            &format!(
+                "--os-ln:{}",
+                text.split('\n').count().to_string().len().max(2)
+            ),
+        );
     }
     w.attr_opt("data-language", language);
     w.block_id(n);
     let title = n.attr_str("title").filter(|t| !t.is_empty());
-    w.data_attrs(n, if title.is_some() { CODE_SKIP_TITLED } else { CODE_SKIP });
+    w.data_attrs(
+        n,
+        if title.is_some() {
+            CODE_SKIP_TITLED
+        } else {
+            CODE_SKIP
+        },
+    );
     code_head(w, title, &language_label(language));
     w.raw("<div class=\"os-code-body\"><pre><code");
     if let Some(lang) = language {
@@ -65,10 +78,14 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("typescript", "TypeScript"),
     ("x86asm", "x86 Assembly"),
 ];
-const UPPER: &[&str] = &["css", "html", "ini", "json", "php", "scss", "sql", "toml", "vhdl", "xml", "yaml"];
+const UPPER: &[&str] = &[
+    "css", "html", "ini", "json", "php", "scss", "sql", "toml", "vhdl", "xml", "yaml",
+];
 
 fn language_label(id: Option<&str>) -> String {
-    let Some(id) = id.filter(|i| !i.is_empty()) else { return "Plain text".into() };
+    let Some(id) = id.filter(|i| !i.is_empty()) else {
+        return "Plain text".into();
+    };
     if let Some((_, label)) = LANGUAGES.iter().find(|(k, _)| *k == id) {
         return (*label).into();
     }
@@ -76,7 +93,10 @@ fn language_label(id: Option<&str>) -> String {
         return id.to_uppercase();
     }
     let mut chars = id.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// `div.os-code-head > span.os-code-title (+ span.os-code-lang) + span.os-code-actions` (its buttons are chrome).

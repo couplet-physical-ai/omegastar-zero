@@ -17,22 +17,31 @@ struct Step {
 
 fn step(raw: &str) -> Step {
     let fx: Value = serde_json::from_str(raw).unwrap_or_else(|e| panic!("fixture: {e}"));
-    let bytes = B64.decode(fx["state_before_v1_b64"].as_str().unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = B64
+        .decode(fx["state_before_v1_b64"].as_str().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{e}"));
     let bytes = kindless_link(bytes);
     let (y, f) = ydoc(true);
     {
         let update = Update::decode_v1(&bytes).unwrap_or_else(|e| panic!("update: {e}"));
         let mut txn = y.transact_mut();
-        txn.apply_update(update).unwrap_or_else(|e| panic!("apply: {e}"));
+        txn.apply_update(update)
+            .unwrap_or_else(|e| panic!("apply: {e}"));
     }
-    Step { y, f, body: fx["put_body"].clone() }
+    Step {
+        y,
+        f,
+        body: fx["put_body"].clone(),
+    }
 }
 
 /// Captured when d11 (`<mention id="person-ana" label="Ana">`) was unread; a label-only mention reads now, so d11
 /// is re-tagged in place as a kindless `entityLink` labelled `@Ana`: still unread, still the text `@Ana`.
 fn kindless_link(bytes: Vec<u8>) -> Vec<u8> {
-    let swaps: [(&[u8], &[u8]); 2] =
-        [(b"\x07mention(", b"\x0aentityLink("), (b"\x05label\x01w\x03Ana", b"\x05label\x01w\x04@Ana")];
+    let swaps: [(&[u8], &[u8]); 2] = [
+        (b"\x07mention(", b"\x0aentityLink("),
+        (b"\x05label\x01w\x03Ana", b"\x05label\x01w\x04@Ana"),
+    ];
     swaps.iter().fold(bytes, |b, (from, to)| swap(&b, from, to))
 }
 
@@ -53,7 +62,9 @@ fn qa(y: &YDoc, f: &XmlFragmentRef, qa: &str) -> Option<String> {
 fn find<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, qa: &str) -> Option<String> {
     for c in parent.children(txn) {
         let XmlOut::Element(e) = c else { continue };
-        if e.get_attribute(txn, "qa").is_some_and(|v| v.to_string(txn) == qa) {
+        if e.get_attribute(txn, "qa")
+            .is_some_and(|v| v.to_string(txn) == qa)
+        {
             return Some(e.get_string(txn));
         }
         if let Some(hit) = find(txn, &e, qa) {
@@ -71,7 +82,10 @@ fn next_doc(s: &Step) -> (Doc, Option<String>) {
             let md = s.body["content"].as_str().unwrap_or_default().to_string();
             (from_markdown_onto(&read.doc, &md), Some(md))
         }
-        _ => (validate(s.body["content"].clone()).unwrap_or_else(|e| panic!("put body: {e}")), None),
+        _ => (
+            validate(s.body["content"].clone()).unwrap_or_else(|e| panic!("put body: {e}")),
+            None,
+        ),
     }
 }
 
@@ -80,12 +94,18 @@ fn survives(raw: &str, id: &str, with_check: bool) {
     let before = qa(&s.y, &s.f, id).unwrap_or_else(|| panic!("{id} not in the fixture"));
     let (next, md) = next_doc(&s);
     if with_check {
-        let source = md.as_deref().map_or(WriteSource::Json, WriteSource::Markdown);
+        let source = md
+            .as_deref()
+            .map_or(WriteSource::Json, WriteSource::Markdown);
         save(&s.y, &s.f, &next, source).unwrap_or_else(|e| panic!("refused: {e}"));
     } else {
         write_y(&mut s.y.transact_mut(), &s.f, &next);
     }
-    assert_eq!(qa(&s.y, &s.f, id), Some(before), "{id} was deleted or changed");
+    assert_eq!(
+        qa(&s.y, &s.f, id),
+        Some(before),
+        "{id} was deleted or changed"
+    );
 }
 
 const JSON_LOSSY_HERE: &str = include_str!("fixtures/json_lossy_here.json");
@@ -111,13 +131,27 @@ fn docs_qa_steps_keep_their_elements_with_write_y_alone() {
 fn all_qa(y: &YDoc, f: &XmlFragmentRef) -> Vec<(String, String)> {
     let txn = y.transact();
     let mut out = Vec::new();
-    let mut stack: Vec<yrs::XmlElementRef> =
-        f.children(&txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None }).collect();
+    let mut stack: Vec<yrs::XmlElementRef> = f
+        .children(&txn)
+        .filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some(e)
+            } else {
+                None
+            }
+        })
+        .collect();
     while let Some(e) = stack.pop() {
         if let Some(v) = e.get_attribute(&txn, "qa") {
             out.push((v.to_string(&txn), e.get_string(&txn)));
         }
-        stack.extend(e.children(&txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None }));
+        stack.extend(e.children(&txn).filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some(e)
+            } else {
+                None
+            }
+        }));
     }
     out.sort();
     out
@@ -128,8 +162,14 @@ fn docs_qa_every_step_keeps_every_damaged_element() {
     let steps = [
         ("json_lossy_here", JSON_LOSSY_HERE),
         ("markdown_mention_here", MARKDOWN_MENTION_HERE),
-        ("json_omega_end", include_str!("fixtures/json_omega_end.json")),
-        ("markdown_alpha_one", include_str!("fixtures/markdown_alpha_one.json")),
+        (
+            "json_omega_end",
+            include_str!("fixtures/json_omega_end.json"),
+        ),
+        (
+            "markdown_alpha_one",
+            include_str!("fixtures/markdown_alpha_one.json"),
+        ),
         ("html_in_quote", include_str!("fixtures/html_in_quote.json")),
         ("html_item_one", include_str!("fixtures/html_item_one.json")),
     ];
@@ -140,11 +180,21 @@ fn docs_qa_every_step_keeps_every_damaged_element() {
         let read = read_full(&s.y.transact(), &s.f);
         let body = s.body["content"].as_str().unwrap_or_default().to_string();
         let (next, source) = match s.body["format"].as_str() {
-            Some("markdown") => (from_markdown_onto(&read.doc, &body), WriteSource::Markdown(&body)),
-            Some("html") => (omz_docmodel::from_html_onto(&read.doc, &body), WriteSource::Html(&body)),
+            Some("markdown") => (
+                from_markdown_onto(&read.doc, &body),
+                WriteSource::Markdown(&body),
+            ),
+            Some("html") => (
+                omz_docmodel::from_html_onto(&read.doc, &body),
+                WriteSource::Html(&body),
+            ),
             _ => (next_doc(&s).0, WriteSource::Json),
         };
         save(&s.y, &s.f, &next, source).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
-        assert_eq!(all_qa(&s.y, &s.f), before, "{name}: a damaged element changed");
+        assert_eq!(
+            all_qa(&s.y, &s.f),
+            before,
+            "{name}: a damaged element changed"
+        );
     }
 }

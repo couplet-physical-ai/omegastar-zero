@@ -42,26 +42,45 @@ pub fn size(n: &Node) -> usize {
 impl<'a> Index<'a> {
     /// `canon` is the whole page read back through the format.
     pub fn new(root: &'a Node, canon: &'a Node) -> Index<'a> {
-        let mut ix = Index { nodes: Vec::new(), by_id: HashMap::new() };
+        let mut ix = Index {
+            nodes: Vec::new(),
+            by_id: HashMap::new(),
+        };
         ix.add(root, Some(canon), None);
         ix
     }
 
     /// `blocks[i]` is the page's `i`-th block read back on its own (`None`: it did not read back as one block).
     pub fn with_blocks(root: &'a Node, blocks: &[Option<&'a Node>]) -> Index<'a> {
-        let mut ix = Index { nodes: Vec::new(), by_id: HashMap::new() };
-        ix.add_kids(root, None, Some(blocks.len()), None, |j| blocks.get(j).copied().flatten());
+        let mut ix = Index {
+            nodes: Vec::new(),
+            by_id: HashMap::new(),
+        };
+        ix.add_kids(root, None, Some(blocks.len()), None, |j| {
+            blocks.get(j).copied().flatten()
+        });
         ix
     }
 
     /// Children read back in place pair by position; when the round trip changed their count, by block id.
     fn add(&mut self, n: &'a Node, canon: Option<&'a Node>, parent: Option<usize>) {
-        let kids = canon.filter(|k| k.content.len() == n.content.len()).map(|k| &k.content);
+        let kids = canon
+            .filter(|k| k.content.len() == n.content.len())
+            .map(|k| &k.content);
         let by_id: HashMap<&str, &'a Node> = match (canon, kids) {
-            (Some(k), None) => k.content.iter().filter_map(|c| Some((c.block_id()?, c))).collect(),
+            (Some(k), None) => k
+                .content
+                .iter()
+                .filter_map(|c| Some((c.block_id()?, c)))
+                .collect(),
             _ => HashMap::new(),
         };
-        let moved = |j: usize| n.content.get(j).and_then(Node::block_id).and_then(|id| by_id.get(id).copied());
+        let moved = |j: usize| {
+            n.content
+                .get(j)
+                .and_then(Node::block_id)
+                .and_then(|id| by_id.get(id).copied())
+        };
         self.add_kids(n, canon, canon.map(|k| k.content.len()), parent, |j| {
             kids.map_or_else(|| moved(j), |k| k.get(j))
         });
@@ -77,7 +96,16 @@ impl<'a> Index<'a> {
     ) {
         let i = self.nodes.len();
         let depth = parent.and_then(|p| self.get(p)).map_or(0, |e| e.depth + 1);
-        self.nodes.push(Entry { node: n, canon, canon_len, depth, end: i + 1, parent, prev: None, next: None });
+        self.nodes.push(Entry {
+            node: n,
+            canon,
+            canon_len,
+            depth,
+            end: i + 1,
+            parent,
+            prev: None,
+            next: None,
+        });
         if let Some(id) = n.block_id() {
             self.by_id.entry(id).or_insert(i);
         }
@@ -118,7 +146,8 @@ impl<'a> Index<'a> {
 
     /// The round trip changed how many children node `i` has: its children cannot pair by position.
     pub fn reshaped(&self, i: usize) -> bool {
-        self.get(i).is_some_and(|e| e.canon_len.is_some_and(|l| l != e.node.content.len()))
+        self.get(i)
+            .is_some_and(|e| e.canon_len.is_some_and(|l| l != e.node.content.len()))
     }
 
     /// The node holding block id `id`.
@@ -129,7 +158,9 @@ impl<'a> Index<'a> {
     /// The indices of node `i`'s block-level children.
     pub fn children(&self, i: usize) -> Vec<usize> {
         let mut out = Vec::new();
-        let Some(end) = self.get(i).map(|e| e.end) else { return out };
+        let Some(end) = self.get(i).map(|e| e.end) else {
+            return out;
+        };
         let mut j = i + 1;
         while j < end {
             out.push(j);
@@ -140,8 +171,9 @@ impl<'a> Index<'a> {
 
     /// The node's id is written in the format (its canon carries it), so a new node may name it.
     pub fn visible(&self, i: usize) -> bool {
-        self.get(i)
-            .is_some_and(|e| e.node.block_id().is_some() && e.canon.and_then(Node::block_id) == e.node.block_id())
+        self.get(i).is_some_and(|e| {
+            e.node.block_id().is_some() && e.canon.and_then(Node::block_id) == e.node.block_id()
+        })
     }
 
     /// `n` (paired with node `i`) has `i`'s kind and as many children as `i` and its canon: children pair by position.
@@ -153,7 +185,9 @@ impl<'a> Index<'a> {
 
     /// `n` is node `i` as the format reads it back: the agent did not touch it.
     pub fn untouched(&self, i: usize, n: &Node) -> bool {
-        self.get(i).and_then(|e| e.canon).is_some_and(|k| std::ptr::eq(k, n) || same_content(k, n))
+        self.get(i)
+            .and_then(|e| e.canon)
+            .is_some_and(|k| std::ptr::eq(k, n) || same_content(k, n))
     }
 }
 
@@ -164,10 +198,16 @@ fn same_content(a: &Node, b: &Node) -> bool {
         && a.marks == b.marks
         && attrs_equal(a, b)
         && a.content.len() == b.content.len()
-        && a.content.iter().zip(&b.content).all(|(x, y)| same_content(x, y))
+        && a.content
+            .iter()
+            .zip(&b.content)
+            .all(|(x, y)| same_content(x, y))
 }
 
 pub fn attrs_equal(a: &Node, b: &Node) -> bool {
     let len = |n: &Node| n.attrs.len() - usize::from(n.attrs.contains_key("blockId"));
-    len(a) == len(b) && a.attrs.iter().all(|(k, v)| k == "blockId" || b.attrs.get(k) == Some(v))
+    len(a) == len(b)
+        && a.attrs
+            .iter()
+            .all(|(k, v)| k == "blockId" || b.attrs.get(k) == Some(v))
 }

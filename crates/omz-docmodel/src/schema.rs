@@ -154,7 +154,9 @@ impl AttrSpec {
 /// `requiredWithout` attr is absent or null too. Every reader, writer and repair asks this through its owner's spec.
 fn first_missing<'a>(specs: &'a [AttrSpec], attrs: &Map<String, Value>) -> Option<&'a AttrSpec> {
     let unset = |name: &str| attrs.get(name).is_none_or(Value::is_null);
-    specs.iter().find(|a| unset(&a.name) && (a.required || a.required_without.as_deref().is_some_and(unset)))
+    specs.iter().find(|a| {
+        unset(&a.name) && (a.required || a.required_without.as_deref().is_some_and(unset))
+    })
 }
 
 impl NodeSpec {
@@ -183,7 +185,9 @@ impl NodeSpec {
 
     /// True when the content expression admits text or inline nodes.
     pub fn inline_content(&self, schema: &Schema) -> bool {
-        self.content.as_ref().is_some_and(|c| c.allowed.iter().any(|&t| schema.nodes[t].inline))
+        self.content
+            .as_ref()
+            .is_some_and(|c| c.allowed.iter().any(|&t| schema.nodes[t].inline))
     }
 
     pub fn allows_mark(&self, mark: usize) -> bool {
@@ -257,8 +261,16 @@ struct RawMark {
 impl Schema {
     pub fn parse(src: &str) -> Result<Schema, String> {
         let raw: RawSchema = serde_json::from_str(src).map_err(|e| format!("schema.json: {e}"))?;
-        let fragment = raw.yjs.as_ref().map_or("default", |y| y.fragment.as_str()).to_string();
-        let mut s = Schema { version: raw.version, fragment, ..Schema::default() };
+        let fragment = raw
+            .yjs
+            .as_ref()
+            .map_or("default", |y| y.fragment.as_str())
+            .to_string();
+        let mut s = Schema {
+            version: raw.version,
+            fragment,
+            ..Schema::default()
+        };
         for n in &raw.nodes {
             s.node_index.insert(n.name.clone(), s.nodes.len());
             s.nodes.push(node_head(n)?);
@@ -266,9 +278,18 @@ impl Schema {
         for m in &raw.marks {
             s.mark_index.insert(m.name.clone(), s.marks.len());
             let attrs = compile_attrs(&m.attrs)?;
-            s.marks.push(MarkSpec { name: m.name.clone(), attrs, excludes: Vec::new(), dom: m.dom.clone() });
+            s.marks.push(MarkSpec {
+                name: m.name.clone(),
+                attrs,
+                excludes: Vec::new(),
+                dom: m.dom.clone(),
+            });
         }
-        s.top = s.node_index.get(&raw.top_node).copied().ok_or("schema.json: topNode is not a node")?;
+        s.top = s
+            .node_index
+            .get(&raw.top_node)
+            .copied()
+            .ok_or("schema.json: topNode is not a node")?;
         s.link_marks(&raw.marks)?;
         s.link_nodes(&raw.nodes)?;
         Ok(s)
@@ -278,7 +299,9 @@ impl Schema {
         for (i, m) in raw.iter().enumerate() {
             self.marks[i].excludes = match &m.excludes {
                 None => vec![i],
-                Some(list) => self.mark_list(list).ok_or_else(|| format!("mark {}: bad excludes", m.name))?,
+                Some(list) => self
+                    .mark_list(list)
+                    .ok_or_else(|| format!("mark {}: bad excludes", m.name))?,
             };
         }
         Ok(())
@@ -288,13 +311,15 @@ impl Schema {
         for (i, n) in raw.iter().enumerate() {
             if let Some(expr) = &n.content {
                 let resolve = |name: &str| self.resolve(name);
-                let c = ContentExpr::compile(expr, &resolve).map_err(|e| format!("node {}: {e}", n.name))?;
+                let c = ContentExpr::compile(expr, &resolve)
+                    .map_err(|e| format!("node {}: {e}", n.name))?;
                 self.nodes[i].content = Some(c);
             }
         }
         for (i, n) in raw.iter().enumerate() {
-            self.nodes[i].marks =
-                self.node_marks(i, n.marks.as_deref()).ok_or_else(|| format!("node {}: bad marks", n.name))?;
+            self.nodes[i].marks = self
+                .node_marks(i, n.marks.as_deref())
+                .ok_or_else(|| format!("node {}: bad marks", n.name))?;
         }
         Ok(())
     }
@@ -313,7 +338,9 @@ impl Schema {
         if list.trim() == "_" {
             return Some((0..self.marks.len()).collect());
         }
-        list.split_whitespace().map(|n| self.mark_index.get(n).copied()).collect()
+        list.split_whitespace()
+            .map(|n| self.mark_index.get(n).copied())
+            .collect()
     }
 
     /// A node name or group name → the node types it stands for (schema order).
@@ -321,8 +348,13 @@ impl Schema {
         if let Some(&i) = self.node_index.get(name) {
             return Some(vec![i]);
         }
-        let group: Vec<usize> =
-            self.nodes.iter().enumerate().filter(|(_, n)| n.groups.iter().any(|g| g == name)).map(|(i, _)| i).collect();
+        let group: Vec<usize> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.groups.iter().any(|g| g == name))
+            .map(|(i, _)| i)
+            .collect();
         if group.is_empty() { None } else { Some(group) }
     }
 
@@ -351,7 +383,13 @@ impl Schema {
 fn node_head(n: &RawNode) -> Result<NodeSpec, String> {
     Ok(NodeSpec {
         name: n.name.clone(),
-        groups: n.group.as_deref().unwrap_or("").split_whitespace().map(String::from).collect(),
+        groups: n
+            .group
+            .as_deref()
+            .unwrap_or("")
+            .split_whitespace()
+            .map(String::from)
+            .collect(),
         content: None,
         inline: n.inline || n.name == "text",
         atom: n.atom,
@@ -365,18 +403,34 @@ fn node_head(n: &RawNode) -> Result<NodeSpec, String> {
 
 fn compile_attrs(attrs: &[AttrSpec]) -> Result<Vec<AttrSpec>, String> {
     let unknown = |o: &String| !attrs.iter().any(|b| b.name == *o);
-    if let Some(a) = attrs.iter().find(|a| a.length_equals.as_ref().is_some_and(unknown)) {
-        return Err(format!("attr {}: lengthEquals names no attr of its owner", a.name));
+    if let Some(a) = attrs
+        .iter()
+        .find(|a| a.length_equals.as_ref().is_some_and(unknown))
+    {
+        return Err(format!(
+            "attr {}: lengthEquals names no attr of its owner",
+            a.name
+        ));
     }
-    if let Some(a) = attrs.iter().find(|a| a.required_without.as_ref().is_some_and(|o| !pairs_with(attrs, a, o))) {
-        return Err(format!("attr {}: requiredWithout names no other attr of its owner, or it is required", a.name));
+    if let Some(a) = attrs.iter().find(|a| {
+        a.required_without
+            .as_ref()
+            .is_some_and(|o| !pairs_with(attrs, a, o))
+    }) {
+        return Err(format!(
+            "attr {}: requiredWithout names no other attr of its owner, or it is required",
+            a.name
+        ));
     }
     attrs
         .iter()
         .map(|a| {
             let mut a = a.clone();
             if let Some(p) = &a.pattern {
-                a.regex = Some(regex::Regex::new(p).map_err(|e| format!("attr {}: bad pattern: {e}", a.name))?);
+                a.regex = Some(
+                    regex::Regex::new(p)
+                        .map_err(|e| format!("attr {}: bad pattern: {e}", a.name))?,
+                );
             }
             Ok(a)
         })
@@ -406,17 +460,35 @@ mod tests {
         let (bold, _) = s.mark("bold").unwrap_or_else(|| panic!("bold"));
         let (_, code) = s.mark("code").unwrap_or_else(|| panic!("code"));
         assert!(code.excludes.contains(&bold));
-        assert_eq!(s.resolve("block").map(|v| s.nodes[v[0]].name.clone()).as_deref(), Some("paragraph"));
+        assert_eq!(
+            s.resolve("block")
+                .map(|v| s.nodes[v[0]].name.clone())
+                .as_deref(),
+            Some("paragraph")
+        );
     }
 
     #[test]
     fn only_the_link_href_takes_relative_urls() {
         let s = schema();
-        let node_urls = s.nodes.iter().flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
-        let mark_urls = s.marks.iter().flat_map(|m| m.attrs.iter().map(move |a| (m.name.as_str(), a)));
+        let node_urls = s
+            .nodes
+            .iter()
+            .flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
+        let mark_urls = s
+            .marks
+            .iter()
+            .flat_map(|m| m.attrs.iter().map(move |a| (m.name.as_str(), a)));
         let mut relative: Vec<String> = Vec::new();
-        for (owner, a) in node_urls.chain(mark_urls).filter(|(_, a)| a.kind == AttrType::Url) {
-            assert!(!a.schemes.is_empty() && a.max_length == Some(2048), "{owner}.{}", a.name);
+        for (owner, a) in node_urls
+            .chain(mark_urls)
+            .filter(|(_, a)| a.kind == AttrType::Url)
+        {
+            assert!(
+                !a.schemes.is_empty() && a.max_length == Some(2048),
+                "{owner}.{}",
+                a.name
+            );
             if a.relative {
                 relative.push(format!("{owner}.{}", a.name));
             }
@@ -429,46 +501,88 @@ mod tests {
     fn colwidth_has_one_item_per_spanned_column() {
         for cell in ["tableCell", "tableHeader"] {
             let (_, spec) = schema().node(cell).unwrap_or_else(|| panic!("{cell}"));
-            let cw = spec.attr("colwidth").unwrap_or_else(|| panic!("{cell}.colwidth"));
-            assert_eq!((cw.max_items, cw.length_equals.as_deref()), (Some(1000), Some("colspan")), "{cell}");
+            let cw = spec
+                .attr("colwidth")
+                .unwrap_or_else(|| panic!("{cell}.colwidth"));
+            assert_eq!(
+                (cw.max_items, cw.length_equals.as_deref()),
+                (Some(1000), Some("colspan")),
+                "{cell}"
+            );
             assert_eq!((cw.min, cw.max), (Some(0.0), Some(10_000.0)), "{cell}");
-            assert!(spec.attr("colspan").is_some(), "{cell}: lengthEquals names an attr of the node");
+            assert!(
+                spec.attr("colspan").is_some(),
+                "{cell}: lengthEquals names an attr of the node"
+            );
         }
     }
 
     #[test]
     fn required_without_names_one_other_attr_of_a_non_required_attr() {
         let one = |email: &str| {
-            let attrs = format!(r#"[{{"name":"id","type":"string"}},{{"name":"email","type":"string"{email}}}]"#);
-            let nodes = format!(r#"[{{"name":"doc","content":"text*","attrs":[]}},{{"name":"text","attrs":{attrs}}}]"#);
+            let attrs = format!(
+                r#"[{{"name":"id","type":"string"}},{{"name":"email","type":"string"{email}}}]"#
+            );
+            let nodes = format!(
+                r#"[{{"name":"doc","content":"text*","attrs":[]}},{{"name":"text","attrs":{attrs}}}]"#
+            );
             Schema::parse(&format!(r#"{{"topNode":"doc","nodes":{nodes}}}"#)).map(|_| ())
         };
         assert_eq!(one(r#","requiredWithout":"id""#), Ok(()));
-        for bad in [r#","requiredWithout":"email""#, r#","requiredWithout":"name""#, r#","requiredWithout":"id email""#]
-        {
-            assert!(one(bad).is_err_and(|e| e.contains("requiredWithout")), "{bad}");
+        for bad in [
+            r#","requiredWithout":"email""#,
+            r#","requiredWithout":"name""#,
+            r#","requiredWithout":"id email""#,
+        ] {
+            assert!(
+                one(bad).is_err_and(|e| e.contains("requiredWithout")),
+                "{bad}"
+            );
         }
         assert!(one(r#","requiredWithout":"id","required":true"#).is_err());
-        let (_, m) = schema().node("mention").unwrap_or_else(|| panic!("mention"));
+        let (_, m) = schema()
+            .node("mention")
+            .unwrap_or_else(|| panic!("mention"));
         let email = m.attr("email").unwrap_or_else(|| panic!("mention.email"));
-        assert_eq!((email.required, email.required_without.as_deref(), email.strip_on_write), (false, None, true));
+        assert_eq!(
+            (
+                email.required,
+                email.required_without.as_deref(),
+                email.strip_on_write
+            ),
+            (false, None, true)
+        );
         assert_eq!(email.needed(), "`email`");
     }
 
     #[test]
     fn missing_required_reads_required_and_required_without() {
-        let (_, m) = schema().node("mention").unwrap_or_else(|| panic!("mention"));
+        let (_, m) = schema()
+            .node("mention")
+            .unwrap_or_else(|| panic!("mention"));
         let attrs = |v: Value| v.as_object().cloned().unwrap_or_default();
         let id = "0190a8f2-7c1d-7a3b-9c2e-0123456789ab";
         let missing = |v: Value| m.missing_required(&attrs(v)).map(|a| a.name.clone());
-        assert_eq!(missing(serde_json::json!({"id": id, "email": "a@x.io"})), None);
+        assert_eq!(
+            missing(serde_json::json!({"id": id, "email": "a@x.io"})),
+            None
+        );
         assert_eq!(missing(serde_json::json!({"id": id, "email": null})), None);
         assert_eq!(missing(serde_json::json!({"email": "a@x.io"})), None);
-        assert_eq!(missing(serde_json::json!({"id": null, "label": "Ana"})), None, "label only: an unresolved mention");
+        assert_eq!(
+            missing(serde_json::json!({"id": null, "label": "Ana"})),
+            None,
+            "label only: an unresolved mention"
+        );
         assert!(!m.has_required());
-        let (_, p) = schema().node("paragraph").unwrap_or_else(|| panic!("paragraph"));
+        let (_, p) = schema()
+            .node("paragraph")
+            .unwrap_or_else(|| panic!("paragraph"));
         assert!(!p.has_required());
         let (_, link) = schema().mark("link").unwrap_or_else(|| panic!("link"));
-        assert_eq!(link.missing_required(&Map::new()).map(|a| a.name.as_str()), Some("href"));
+        assert_eq!(
+            link.missing_required(&Map::new()).map(|a| a.name.as_str()),
+            Some("href")
+        );
     }
 }

@@ -24,7 +24,11 @@ struct Info {
 
 fn info(provider: Option<&str>) -> Option<Info> {
     let (_, label, ratio, video) = EMBEDS.iter().find(|(p, _, _, _)| Some(*p) == provider)?;
-    Some(Info { label, ratio: *ratio, video: *video })
+    Some(Info {
+        label,
+        ratio: *ratio,
+        video: *video,
+    })
 }
 
 /// `div.os-embed[data-provider] > div.os-embed-frame > (row | poster)`, plus the foot for players.
@@ -33,7 +37,16 @@ pub fn embed(w: &mut W<'_>, n: &Node) {
     let info = info(provider);
     let url = n.attr_str("url");
     let row = info.as_ref().zip(url).filter(|(i, _)| !i.video);
-    w.view("div", n, "div", if row.is_some() { "os-embed is-row" } else { "os-embed" });
+    w.view(
+        "div",
+        n,
+        "div",
+        if row.is_some() {
+            "os-embed is-row"
+        } else {
+            "os-embed"
+        },
+    );
     w.attr_opt("data-provider", provider);
     w.block_id(n);
     w.data_attrs(n, &["provider", "url"]);
@@ -56,7 +69,10 @@ pub fn embed(w: &mut W<'_>, n: &Node) {
 fn frame_style(n: &Node, info: Option<&Info>) -> String {
     match int(n, "height") {
         Some(h) => format!("height:{h}px"),
-        None => format!("padding-bottom:{:.3}%", info.map_or(9.0 / 16.0, |i| i.ratio) * 100.0),
+        None => format!(
+            "padding-bottom:{:.3}%",
+            info.map_or(9.0 / 16.0, |i| i.ratio) * 100.0
+        ),
     }
 }
 

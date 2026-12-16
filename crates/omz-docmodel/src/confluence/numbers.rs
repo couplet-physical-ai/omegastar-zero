@@ -51,7 +51,10 @@ impl Scan {
             "captioneditem" => self.caption(cx, el),
             "doi-cite" | "single-cite-plain" => self.cite(cx, el),
             "cite-summary" => self.n.bibliography = true,
-            "code" if param(cx, el, "language").is_some_and(|l| l.trim().eq_ignore_ascii_case("mermaid")) => {
+            "code"
+                if param(cx, el, "language")
+                    .is_some_and(|l| l.trim().eq_ignore_ascii_case("mermaid")) =>
+            {
                 self.n.mermaid.push(plain_body(cx, el).unwrap_or_default());
             }
             _ => {}
@@ -60,7 +63,9 @@ impl Scan {
 
     /// A Forge LaTeX Math block (`…/static/mathblock`) numbers like the classic macro.
     fn adf(&mut self, cx: &Cx<'_>, ext: usize) {
-        let Some(node) = cx.dom.child(ext, "ac:adf-node") else { return };
+        let Some(node) = cx.dom.child(ext, "ac:adf-node") else {
+            return;
+        };
         if super::adf::forge_key(cx, node).as_deref() == Some("mathblock") {
             let latex = super::adf::guest_param(cx, node, "latex").unwrap_or_default();
             self.equation(node, super::adf::guest_param(cx, node, "anchor"), latex);
@@ -68,7 +73,12 @@ impl Scan {
     }
 
     fn equation(&mut self, el: usize, anchor: Option<String>, latex: String) {
-        let Some(anchor) = anchor.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) else { return };
+        let Some(anchor) = anchor
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty())
+        else {
+            return;
+        };
         let n = self.n.equation_list.len() as u32 + 1;
         self.n.equations.entry(anchor.clone()).or_insert(n);
         self.n.equation_at.insert(el, n);
@@ -76,20 +86,35 @@ impl Scan {
     }
 
     fn caption(&mut self, cx: &Cx<'_>, el: usize) {
-        let label = param(cx, el, "name").map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+        let label = param(cx, el, "name")
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty());
         let label = label.unwrap_or_else(|| "Figure".into());
-        let n = *self.labels.entry(label.clone()).and_modify(|n| *n += 1).or_insert(1);
-        if let Some(a) = param(cx, el, "anchor").map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) {
+        let n = *self
+            .labels
+            .entry(label.clone())
+            .and_modify(|n| *n += 1)
+            .or_insert(1);
+        if let Some(a) = param(cx, el, "anchor")
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty())
+        {
             self.n.captions.entry(a).or_insert((label.clone(), n));
         }
         self.n.caption_at.insert(el, (label, n));
     }
 
     fn cite(&mut self, cx: &Cx<'_>, el: usize) {
-        let key = param(cx, el, "citeID").or_else(|| param(cx, el, "compiledCite")).unwrap_or_default();
+        let key = param(cx, el, "citeID")
+            .or_else(|| param(cx, el, "compiledCite"))
+            .unwrap_or_default();
         let key = key.trim().to_string();
         let next = self.n.references.len() as u32 + 1;
-        let n = if key.is_empty() { next } else { *self.works.entry(key).or_insert(next) };
+        let n = if key.is_empty() {
+            next
+        } else {
+            *self.works.entry(key).or_insert(next)
+        };
         if n == next {
             self.n.references.push(el);
         }

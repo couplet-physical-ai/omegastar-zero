@@ -46,7 +46,9 @@ const DECORATION: &[&str] = &[
 ];
 
 pub fn kind(el: El<'_>) -> Option<&'static str> {
-    el.classes().find_map(|c| CLASSES.iter().find(|(k, _)| *k == c)).map(|(_, n)| *n)
+    el.classes()
+        .find_map(|c| CLASSES.iter().find(|(k, _)| *k == c))
+        .map(|(_, n)| *n)
 }
 
 pub fn is_decoration(el: El<'_>) -> bool {
@@ -56,14 +58,17 @@ pub fn is_decoration(el: El<'_>) -> bool {
 /// `div.os-code[data-language][data-block-id]` (+ `is-wrap`, `has-lines`) around `pre > code`; the title is shown
 /// only when a `span.os-code-lang` follows it (else that span holds the language label).
 pub fn code(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
-    let Some(pre) = find(r.dom, el.id, "pre") else { return super::block(r, el, ctx, flow) };
+    let Some(pre) = find(r.dom, el.id, "pre") else {
+        return super::block(r, el, ctx, flow);
+    };
     let mut attrs = data_attrs(el, "codeBlock");
     for (class, key) in [("is-wrap", "wrap"), ("has-lines", "lineNumbers")] {
         if el.has_class(class) {
             attrs.insert(key.into(), Value::Bool(true));
         }
     }
-    let shown = find_by(r.dom, el.id, &|e| e.has_class("os-code-lang")).and_then(|_| class_el(r, el, "os-code-title"));
+    let shown = find_by(r.dom, el.id, &|e| e.has_class("os-code-lang"))
+        .and_then(|_| class_el(r, el, "os-code-title"));
     if let Some(title) = shown.filter(|_| !attrs.contains_key("title")) {
         let text = r.raw_text(title.id);
         attrs.insert("title".into(), Value::String(text));
@@ -79,9 +84,16 @@ fn class_el<'d>(r: &Reader<'d>, el: El<'d>, class: &str) -> Option<El<'d>> {
 pub fn source(r: &mut Reader<'_>, el: El<'_>, _: &Ctx, flow: &mut Flow) {
     let Some(kind) = own_kind(el) else { return };
     let dom = r.dom;
-    let src = dom.child_els(el.id).find(|c| c.has_class("os-source")).unwrap_or(el);
+    let src = dom
+        .child_els(el.id)
+        .find(|c| c.has_class("os-source"))
+        .unwrap_or(el);
     let text = r.raw_text(src.id);
-    let content = if text.is_empty() { Vec::new() } else { vec![Node::text(&text, Vec::new())] };
+    let content = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(&text, Vec::new())]
+    };
     let node = r.node(kind, data_attrs(el, kind), content);
     flow.block(node);
 }

@@ -3,7 +3,9 @@
 use super::dom::{Dom, El, Kid};
 use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use std::cell::RefCell;
 
 /// Bodies are cut here (bytes) so the document stays under the text limit.
@@ -12,7 +14,9 @@ const MAX_INPUT: usize = 12 << 20;
 const MAX_ELEMENTS: usize = 300_000;
 /// How far down the open stack an end tag looks for its start tag (keeps hostile input linear).
 const CLOSE_WINDOW: usize = 512;
-const VOID: &[&str] = &["br", "hr", "img", "col", "input", "wbr", "meta", "link", "area", "base", "embed", "source"];
+const VOID: &[&str] = &[
+    "br", "hr", "img", "col", "input", "wbr", "meta", "link", "area", "base", "embed", "source",
+];
 
 pub struct Parsed {
     pub dom: Dom,
@@ -32,13 +36,19 @@ pub fn cap_input(s: &str) -> (&str, bool) {
 }
 
 pub fn parse(input: &str) -> Parsed {
-    let tok = Tokenizer::new(Sink(RefCell::new(Builder::default())), TokenizerOpts::default());
+    let tok = Tokenizer::new(
+        Sink(RefCell::new(Builder::default())),
+        TokenizerOpts::default(),
+    );
     let queue = BufferQueue::default();
     queue.push_back(StrTendril::from_slice(input));
     while !matches!(tok.feed(&queue), TokenizerResult::Done) {}
     tok.end();
     let b = tok.sink.0.into_inner();
-    Parsed { dom: b.dom, overflow: b.overflow }
+    Parsed {
+        dom: b.dom,
+        overflow: b.overflow,
+    }
 }
 
 #[derive(Default)]
@@ -89,9 +99,17 @@ impl Builder {
         }
         let name = tag.name.to_string();
         let leaf = tag.self_closing || VOID.contains(&name.as_str());
-        let attrs = tag.attrs.into_iter().map(|a| (a.name.local.to_string(), a.value.to_string())).collect();
+        let attrs = tag
+            .attrs
+            .into_iter()
+            .map(|a| (a.name.local.to_string(), a.value.to_string()))
+            .collect();
         let id = self.dom.els.len();
-        self.dom.els.push(El { name, attrs, kids: Vec::new() });
+        self.dom.els.push(El {
+            name,
+            attrs,
+            kids: Vec::new(),
+        });
         let parent = self.current();
         if let Some(p) = self.dom.els.get_mut(parent) {
             p.kids.push(Kid::El(id));
@@ -104,8 +122,9 @@ impl Builder {
     /// Closes up to the nearest open element of the same name; an unmatched end tag is ignored.
     fn close(&mut self, name: &str) {
         let floor = self.stack.len().saturating_sub(CLOSE_WINDOW);
-        let hit =
-            (floor..self.stack.len()).rev().find(|&i| self.stack.get(i).is_some_and(|&e| self.dom.name(e) == name));
+        let hit = (floor..self.stack.len())
+            .rev()
+            .find(|&i| self.stack.get(i).is_some_and(|&e| self.dom.name(e) == name));
         if let Some(i) = hit {
             self.stack.truncate(i);
         }
@@ -113,7 +132,9 @@ impl Builder {
 
     fn text(&mut self, t: &str) {
         let cur = self.current();
-        let Some(el) = self.dom.els.get_mut(cur) else { return };
+        let Some(el) = self.dom.els.get_mut(cur) else {
+            return;
+        };
         if let Some(Kid::Text(last)) = el.kids.last_mut() {
             last.push_str(t);
         } else {

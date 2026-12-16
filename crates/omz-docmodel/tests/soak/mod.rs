@@ -6,7 +6,10 @@ use serde_json::{Map, Value};
 pub type Check<'a> = &'a dyn Fn(&Value) -> Option<String>;
 
 fn env(k: &str, d: u64) -> u64 {
-    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
 }
 
 /// The `i`-th soak seed from `start` (splitmix64).
@@ -18,7 +21,11 @@ pub fn seed(start: u64, i: u64) -> u64 {
 
 /// Runs `lost` for DM_SOAK_CASES seeds from DM_SOAK_START, stopping after DM_SOAK_SECS; prints every failing seed.
 pub fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
-    let (n, secs, start) = (env("DM_SOAK_CASES", 200_000), env("DM_SOAK_SECS", 1080), env("DM_SOAK_START", 1));
+    let (n, secs, start) = (
+        env("DM_SOAK_CASES", 200_000),
+        env("DM_SOAK_SECS", 1080),
+        env("DM_SOAK_START", 1),
+    );
     let t = std::time::Instant::now();
     let (mut ran, mut bad) = (0u64, 0u64);
     for i in (0..n).take_while(|_| t.elapsed().as_secs() < secs) {
@@ -40,14 +47,20 @@ pub fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
 /// For each seed in DM_SEEDS (comma-separated): the loss, then the smallest document that still fails alike.
 pub fn shrink_seeds(doc: &dyn Fn(u64) -> Value, check: Check) {
     let seeds = std::env::var("DM_SEEDS").unwrap_or_default();
-    for s in seeds.split(',').filter_map(|s| s.trim().parse::<u64>().ok()) {
+    for s in seeds
+        .split(',')
+        .filter_map(|s| s.trim().parse::<u64>().ok())
+    {
         let v = doc(s);
         let Some(lost) = check(&v) else {
             println!("SEED {s}: passes");
             continue;
         };
         let min = shrink(v, check, &lost);
-        println!("SEED {s}\n{lost}\nMIN {min}\n{}\n", check(&min).unwrap_or_default());
+        println!(
+            "SEED {s}\n{lost}\nMIN {min}\n{}\n",
+            check(&min).unwrap_or_default()
+        );
     }
 }
 
@@ -60,7 +73,10 @@ fn kind(lost: &str) -> &str {
 /// Greedily removes nodes, marks, attrs and characters from `v` while `check` still fails with the same kind.
 pub fn shrink(mut v: Value, check: Check, lost: &str) -> Value {
     let want = kind(lost).to_string();
-    while let Some(c) = candidates(&v).into_iter().find(|c| check(c).is_some_and(|l| kind(&l) == want)) {
+    while let Some(c) = candidates(&v)
+        .into_iter()
+        .find(|c| check(c).is_some_and(|l| kind(&l) == want))
+    {
         v = c;
     }
     v
@@ -68,7 +84,10 @@ pub fn shrink(mut v: Value, check: Check, lost: &str) -> Value {
 
 fn candidates(v: &Value) -> Vec<Value> {
     match v {
-        Value::Object(m) => m.iter().flat_map(|(k, child)| in_object(m, k, child)).collect(),
+        Value::Object(m) => m
+            .iter()
+            .flat_map(|(k, child)| in_object(m, k, child))
+            .collect(),
         Value::Array(a) => (0..a.len()).flat_map(|i| in_array(a, i)).collect(),
         _ => Vec::new(),
     }
@@ -102,8 +121,16 @@ fn in_array(a: &[Value], i: usize) -> Vec<Value> {
     let mut rest = a.to_vec();
     let removed = rest.remove(i);
     let mut out = vec![Value::Array(rest.clone())];
-    let kids = removed.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
-    let grandkids: Vec<Value> = kids.iter().filter_map(|k| k.get("content")?.as_array().cloned()).flatten().collect();
+    let kids = removed
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let grandkids: Vec<Value> = kids
+        .iter()
+        .filter_map(|k| k.get("content")?.as_array().cloned())
+        .flatten()
+        .collect();
     for spliced in [kids, grandkids].into_iter().filter(|s| !s.is_empty()) {
         let mut c = rest.clone();
         c.splice(i..i, spliced);

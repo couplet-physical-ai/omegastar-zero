@@ -8,13 +8,19 @@ use serde_json::{Map, Value};
 
 /// A child that fits nowhere: block containers give up their children, textblocks their text.
 pub fn unwrap_or_text(n: Node, s: &Schema) -> Vec<Node> {
-    let Some((_, spec)) = s.node(&n.kind) else { return Vec::new() };
+    let Some((_, spec)) = s.node(&n.kind) else {
+        return Vec::new();
+    };
     if spec.inline || n.content.is_empty() {
         return Vec::new();
     }
     if spec.inline_content(s) {
         let text = n.plain_text();
-        return if text.is_empty() { Vec::new() } else { vec![Node::text(&text, Vec::new())] };
+        return if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![Node::text(&text, Vec::new())]
+        };
     }
     n.content
 }
@@ -31,11 +37,14 @@ pub fn code_text(kids: Vec<Node>) -> Vec<Node> {
 }
 
 pub fn strip_marks(s: &Schema, pspec: &NodeSpec, kids: Vec<Node>) -> Vec<Node> {
-    let Some(allowed) = &pspec.marks else { return kids };
+    let Some(allowed) = &pspec.marks else {
+        return kids;
+    };
     let kids = kids
         .into_iter()
         .map(|mut k| {
-            k.marks.retain(|m| s.mark(&m.kind).is_some_and(|(i, _)| allowed.contains(&i)));
+            k.marks
+                .retain(|m| s.mark(&m.kind).is_some_and(|(i, _)| allowed.contains(&i)));
             k
         })
         .collect();
@@ -43,7 +52,10 @@ pub fn strip_marks(s: &Schema, pspec: &NodeSpec, kids: Vec<Node>) -> Vec<Node> {
 }
 
 pub fn default_attrs(spec: &NodeSpec) -> Map<String, Value> {
-    spec.attrs.iter().map(|a| (a.name.clone(), a.default.clone())).collect()
+    spec.attrs
+        .iter()
+        .map(|a| (a.name.clone(), a.default.clone()))
+        .collect()
 }
 
 /// An embed on an allow-listed host stays an embed (its attr changes noted in `found`); any other http(s) URL
@@ -59,7 +71,9 @@ pub fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
         fixup(&mut n);
         return vec![n];
     }
-    let Some((_, card)) = s.node("linkCard") else { return Vec::new() };
+    let Some((_, card)) = s.node("linkCard") else {
+        return Vec::new();
+    };
     let mut attrs = Map::new();
     attrs.insert("url".into(), Value::String(raw));
     if let Some(id) = n.attrs.get("blockId") {
@@ -69,7 +83,11 @@ pub fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
     if attrs.get("url").is_none_or(Value::is_null) {
         return Vec::new();
     }
-    vec![Node { kind: "linkCard".into(), attrs, ..Node::default() }]
+    vec![Node {
+        kind: "linkCard".into(),
+        attrs,
+        ..Node::default()
+    }]
 }
 
 /// A node `validate` would refuse for a missing required attr: inline atoms become their text, blocks are dropped.
@@ -79,5 +97,9 @@ pub fn required_fallback(spec: &NodeSpec, n: Node) -> Vec<Node> {
         return Vec::new();
     }
     let text = crate::text::inline_text(&n);
-    if text.is_empty() { Vec::new() } else { vec![Node::text(&text, n.marks)] }
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(&text, n.marks)]
+    }
 }

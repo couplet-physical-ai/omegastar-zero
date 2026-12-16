@@ -30,8 +30,11 @@ pub struct BlockChange {
 /// The changed, added, removed and moved top-level blocks from `a` to `b`. Unchanged blocks are omitted.
 pub fn diff(a: &Doc, b: &Doc) -> Vec<BlockChange> {
     let (old, new) = (a.blocks(), b.blocks());
-    let in_new: HashMap<&str, usize> =
-        new.iter().enumerate().filter_map(|(j, n)| n.block_id().map(|id| (id, j))).collect();
+    let in_new: HashMap<&str, usize> = new
+        .iter()
+        .enumerate()
+        .filter_map(|(j, n)| n.block_id().map(|id| (id, j)))
+        .collect();
     let pairs: Vec<(usize, usize)> = old
         .iter()
         .enumerate()
@@ -49,13 +52,23 @@ pub fn diff(a: &Doc, b: &Doc) -> Vec<BlockChange> {
             push_removed(&mut out, old, &matched_old, next_old..i);
             next_old = i + 1;
         }
-        push_new(&mut out, (old, j, n), matched_new.get(&j).copied(), &steady_old);
+        push_new(
+            &mut out,
+            (old, j, n),
+            matched_new.get(&j).copied(),
+            &steady_old,
+        );
     }
     push_removed(&mut out, old, &matched_old, next_old..old.len());
     out
 }
 
-fn push_new(out: &mut Vec<BlockChange>, at: (&[Node], usize, &Node), from: Option<usize>, steady: &HashSet<usize>) {
+fn push_new(
+    out: &mut Vec<BlockChange>,
+    at: (&[Node], usize, &Node),
+    from: Option<usize>,
+    steady: &HashSet<usize>,
+) {
     let (old, j, n) = at;
     let change = match from {
         None => ChangeKind::Added,
@@ -73,7 +86,12 @@ fn push_new(out: &mut Vec<BlockChange>, at: (&[Node], usize, &Node), from: Optio
     });
 }
 
-fn push_removed(out: &mut Vec<BlockChange>, old: &[Node], matched_old: &HashSet<usize>, range: std::ops::Range<usize>) {
+fn push_removed(
+    out: &mut Vec<BlockChange>,
+    old: &[Node],
+    matched_old: &HashSet<usize>,
+    range: std::ops::Range<usize>,
+) {
     for i in range.filter(|i| !matched_old.contains(i)) {
         out.push(BlockChange {
             change: ChangeKind::Removed,

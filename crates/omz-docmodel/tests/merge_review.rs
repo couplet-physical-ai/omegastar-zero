@@ -3,7 +3,8 @@
 mod cpu_time;
 
 use omz_docmodel::{
-    Doc, FRAGMENT, MarkdownOpts, from_markdown, from_markdown_onto, read_y, refs, to_markdown_with, validate, write_y,
+    Doc, FRAGMENT, MarkdownOpts, from_markdown, from_markdown_onto, read_y, refs, to_markdown_with,
+    validate, write_y,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -19,7 +20,13 @@ fn p(id: &str, c: Value) -> Value {
 }
 
 fn md(d: &Doc) -> String {
-    to_markdown_with(d, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() })
+    to_markdown_with(
+        d,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    )
 }
 
 fn doc(v: Value) -> Doc {
@@ -39,8 +46,12 @@ fn load(v: Value) -> (YDoc, XmlFragmentRef, Doc) {
 fn elements(y: &YDoc, f: &XmlFragmentRef) -> Vec<(String, String)> {
     let txn = y.transact();
     let read = read_y(&txn, f);
-    let ids = read.blocks().iter().map(|b| b.block_id().unwrap_or("").to_string());
-    ids.zip(f.children(&txn).map(|c| format!("{:?}", c.as_ref().id()))).collect()
+    let ids = read
+        .blocks()
+        .iter()
+        .map(|b| b.block_id().unwrap_or("").to_string());
+    ids.zip(f.children(&txn).map(|c| format!("{:?}", c.as_ref().id())))
+        .collect()
 }
 
 const MARKER: &str = "\u{10FFFD}";
@@ -59,10 +70,19 @@ fn finding5_private_use_characters_everywhere_round_trip() {
         {"type": "codeBlock", "attrs": {"blockId": "code000001", "language": "js"}, "content": [t(&format!("{tricky}\n{bmp}"))]},
         {"type": "image", "attrs": {"blockId": "image00001", "src": "https://x.io/a.png", "alt": tricky, "caption": tricky}}]}));
     let m = md(&d);
-    assert_eq!(from_markdown(&m), d, "every block, directive and id reads back");
+    assert_eq!(
+        from_markdown(&m),
+        d,
+        "every block, directive and id reads back"
+    );
     let next = from_markdown_onto(&d, &m.replacen("x\n", "y\n", 1));
     assert_eq!(next.blocks().len(), d.blocks().len());
-    for (a, b) in next.blocks().iter().zip(d.blocks()).filter(|(a, _)| a.block_id() != Some("expand0001")) {
+    for (a, b) in next
+        .blocks()
+        .iter()
+        .zip(d.blocks())
+        .filter(|(a, _)| a.block_id() != Some("expand0001"))
+    {
         assert_eq!(a, b, "untouched blocks are kept exactly");
     }
 }
@@ -83,9 +103,17 @@ fn tricky_blocks_survive_write_back() {
         json!({"type": "codeBlock", "attrs": {"blockId": "trick00001", "language": "js"}, "content": [t("```\n````\n~~~")]}),
         json!({"type": "expand", "attrs": {"blockId": "trick00001", "title": "a\"b\\c]`$\n"}, "content": [p("trick00002", json!([t("x")]))]}),
         json!({"type": "codeBlock", "attrs": {"blockId": "trick00001", "title": "a --> b"}, "content": [t("x")]}),
-        p("trick00001", json!([{"type": "mention", "attrs": {"email": "a@b.c", "label": "]{x=y}"}}])),
+        p(
+            "trick00001",
+            json!([{"type": "mention", "attrs": {"email": "a@b.c", "label": "]{x=y}"}}]),
+        ),
         p("trick00001", json!([t(&pua)])),
-        p("trick00001", json!([t(&format!("{pua}{MARKER}3{MARKER} :mention[x]{{email=a@b.c}}"))])),
+        p(
+            "trick00001",
+            json!([t(&format!(
+                "{pua}{MARKER}3{MARKER} :mention[x]{{email=a@b.c}}"
+            ))]),
+        ),
     ];
     for (i, tricky) in cases.into_iter().enumerate() {
         let panel = json!({"type": "panel", "attrs": {"blockId": "panel00001", "kind": "tip"}, "content": [
@@ -94,13 +122,18 @@ fn tricky_blocks_survive_write_back() {
             p("edit000001", json!([t("Ship on Friday")])), tricky, panel, p("tail000001", json!([t("end")]))]}));
         let next = from_markdown_onto(&d, &md(&d).replacen("Ship on Friday", "Ship on Monday", 1));
         assert!(validate(next.to_json()).is_ok(), "case {i}");
-        assert_eq!(next.blocks()[1..], d.blocks()[1..], "case {i}: untouched blocks kept exactly");
+        assert_eq!(
+            next.blocks()[1..],
+            d.blocks()[1..],
+            "case {i}: untouched blocks kept exactly"
+        );
     }
 }
 
 fn table_page() -> Value {
     let cell = |id: &str, s: &str| json!({"type": "tableCell", "content": [p(id, json!([t(s)]))]});
-    let head = |id: &str, s: &str| json!({"type": "tableHeader", "content": [p(id, json!([t(s)]))]});
+    let head =
+        |id: &str, s: &str| json!({"type": "tableHeader", "content": [p(id, json!([t(s)]))]});
     json!({"type": "doc", "content": [
         p("intro00001", json!([t("intro")])),
         {"type": "table", "attrs": {"blockId": "table00001"}, "content": [
@@ -110,22 +143,47 @@ fn table_page() -> Value {
 
 #[test]
 fn finding7_a_pasted_block_cannot_take_a_pipe_cell_paragraph_id() {
-    for (pasted, edit) in [("impostor", false), ("Alpha", false), ("impostor", true), ("Alpha", true)] {
+    for (pasted, edit) in [
+        ("impostor", false),
+        ("Alpha", false),
+        ("impostor", true),
+        ("Alpha", true),
+    ] {
         let (y, f, d) = load(table_page());
         let m = md(&d);
-        assert!(!m.contains("cellp00001"), "pipe-table cell ids are not in markdown");
-        let mut edited =
-            m.replacen("<!-- b:table00001", &format!("<!-- b:cellp00001 -->\n{pasted}\n\n<!-- b:table00001"), 1);
+        assert!(
+            !m.contains("cellp00001"),
+            "pipe-table cell ids are not in markdown"
+        );
+        let mut edited = m.replacen(
+            "<!-- b:table00001",
+            &format!("<!-- b:cellp00001 -->\n{pasted}\n\n<!-- b:table00001"),
+            1,
+        );
         if edit {
             edited = edited.replacen("Beta", "Beth", 1);
         }
         let next = from_markdown_onto(&d, &edited);
         assert!(validate(next.to_json()).is_ok());
-        assert_eq!(next.find_block("cellp00001"), d.find_block("cellp00001"), "{pasted}/{edit}: the cell keeps it");
-        let holders = next.blocks().iter().filter(|b| b.block_id() == Some("cellp00001")).count();
-        assert_eq!(holders, 0, "{pasted}/{edit}: the pasted paragraph got a fresh id");
+        assert_eq!(
+            next.find_block("cellp00001"),
+            d.find_block("cellp00001"),
+            "{pasted}/{edit}: the cell keeps it"
+        );
+        let holders = next
+            .blocks()
+            .iter()
+            .filter(|b| b.block_id() == Some("cellp00001"))
+            .count();
+        assert_eq!(
+            holders, 0,
+            "{pasted}/{edit}: the pasted paragraph got a fresh id"
+        );
         write_y(&mut y.transact_mut(), &f, &next);
-        assert_eq!(read_y(&y.transact(), &f).find_block("cellp00001"), d.find_block("cellp00001"));
+        assert_eq!(
+            read_y(&y.transact(), &f).find_block("cellp00001"),
+            d.find_block("cellp00001")
+        );
     }
 }
 
@@ -138,25 +196,51 @@ fn finding8_a_duplicated_block_never_takes_the_original_id() {
     let edits: [(&str, usize, Edit); 3] = [
         ("copy at the end", 0, |m, c| format!("{m}\n{c}\n")),
         ("copy at the start", 1, |m, c| format!("{c}\n\n{m}")),
-        ("copy at the end, original edited", 0, |m, c| format!("{}\n{c}\n", m.replacen("keep me", "kept me", 1))),
+        ("copy at the end, original edited", 0, |m, c| {
+            format!("{}\n{c}\n", m.replacen("keep me", "kept me", 1))
+        }),
     ];
     for (label, at, edit) in edits {
         let (y, f, d) = load(page.clone());
         let before = elements(&y, &f);
         let m = md(&d);
         let next = from_markdown_onto(&d, &edit(&m, &copy(&m)));
-        let ids: Vec<_> = next.blocks().iter().map(|b| (b.block_id().map(String::from), b.plain_text())).collect();
+        let ids: Vec<_> = next
+            .blocks()
+            .iter()
+            .map(|b| (b.block_id().map(String::from), b.plain_text()))
+            .collect();
         assert_eq!(ids.len(), 4, "{label}");
-        assert_eq!(ids[at].0.as_deref(), Some("aaaaaa0001"), "{label}: the original keeps its id: {ids:?}");
-        assert_eq!(ids.iter().filter(|(id, _)| id.as_deref() == Some("aaaaaa0001")).count(), 1, "{label}");
+        assert_eq!(
+            ids[at].0.as_deref(),
+            Some("aaaaaa0001"),
+            "{label}: the original keeps its id: {ids:?}"
+        );
+        assert_eq!(
+            ids.iter()
+                .filter(|(id, _)| id.as_deref() == Some("aaaaaa0001"))
+                .count(),
+            1,
+            "{label}"
+        );
         write_y(&mut y.transact_mut(), &f, &next);
         let after = elements(&y, &f);
-        let el = |v: &[(String, String)], id: &str| v.iter().find(|(b, _)| b == id).map(|(_, e)| e.clone());
+        let el = |v: &[(String, String)], id: &str| {
+            v.iter().find(|(b, _)| b == id).map(|(_, e)| e.clone())
+        };
         for id in ["bbbbbb0001", "cccccc0001"] {
-            assert_eq!(el(&after, id), el(&before, id), "{label}: {id} keeps its Yjs element");
+            assert_eq!(
+                el(&after, id),
+                el(&before, id),
+                "{label}: {id} keeps its Yjs element"
+            );
         }
         if !label.contains("edited") {
-            assert_eq!(el(&after, "aaaaaa0001"), el(&before, "aaaaaa0001"), "{label}: the original keeps its element");
+            assert_eq!(
+                el(&after, "aaaaaa0001"),
+                el(&before, "aaaaaa0001"),
+                "{label}: the original keeps its element"
+            );
         }
     }
 }
@@ -177,8 +261,15 @@ fn finding10_write_back_of_60k_blocks_is_linear() {
     let next = from_markdown_onto(&d, &edited);
     let wall = start.wall();
     let took = start.assert_within("60k-block from_markdown_onto", Duration::from_secs(5));
-    eprintln!("60k blocks: to_markdown {read:?} CPU, from_markdown_onto {took:?} CPU ({wall:?} wall)");
-    let changed: Vec<_> = next.blocks().iter().zip(d.blocks()).filter(|(a, b)| a != b).collect();
+    eprintln!(
+        "60k blocks: to_markdown {read:?} CPU, from_markdown_onto {took:?} CPU ({wall:?} wall)"
+    );
+    let changed: Vec<_> = next
+        .blocks()
+        .iter()
+        .zip(d.blocks())
+        .filter(|(a, b)| a != b)
+        .collect();
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0].0.block_id(), Some("p000030000"));
 }
@@ -194,7 +285,10 @@ fn finding10_write_back_of_a_5k_row_directive_table_is_linear() {
         json!({"type": "doc", "content": [{"type": "table", "attrs": {"blockId": "table00001"}, "content": rows}]}),
     );
     let m = md(&d);
-    assert!(m.contains("::tr"), "a coloured cell forces the directive form");
+    assert!(
+        m.contains("::tr"),
+        "a coloured cell forces the directive form"
+    );
     let start = cpu_time::Clock::start();
     let next = from_markdown_onto(&d, &m.replacen("r2500\n", "row 2500\n", 1));
     let wall = start.wall();

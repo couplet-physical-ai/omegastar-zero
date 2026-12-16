@@ -13,7 +13,10 @@ pub(super) struct Places<'t, T: ReadTxn> {
 
 impl<'t, T: ReadTxn> Places<'t, T> {
     pub fn new(txn: &'t T) -> Self {
-        Places { txn, at: HashMap::new() }
+        Places {
+            txn,
+            at: HashMap::new(),
+        }
     }
 
     /// The path of `el` from the page fragment down.
@@ -35,7 +38,10 @@ impl<'t, T: ReadTxn> Places<'t, T> {
     fn index(&mut self, parent: Option<&XmlOut>, el: &XmlElementRef) -> usize {
         let txn = self.txn;
         let map = match parent {
-            Some(XmlOut::Element(p)) => self.at.entry(Some(item_id(p))).or_insert_with(|| indices(txn, p)),
+            Some(XmlOut::Element(p)) => self
+                .at
+                .entry(Some(item_id(p)))
+                .or_insert_with(|| indices(txn, p)),
             Some(XmlOut::Fragment(f)) => self.at.entry(None).or_insert_with(|| indices(txn, f)),
             _ => return 0,
         };
@@ -44,9 +50,12 @@ impl<'t, T: ReadTxn> Places<'t, T> {
 }
 
 fn indices<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F) -> HashMap<ID, usize> {
-    let elements = parent.children(txn).enumerate().filter_map(|(i, c)| match c {
-        XmlOut::Element(e) => Some((item_id(&e), i)),
-        _ => None,
-    });
+    let elements = parent
+        .children(txn)
+        .enumerate()
+        .filter_map(|(i, c)| match c {
+            XmlOut::Element(e) => Some((item_id(&e), i)),
+            _ => None,
+        });
     elements.collect()
 }

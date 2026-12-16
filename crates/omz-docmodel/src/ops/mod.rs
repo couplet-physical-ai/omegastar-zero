@@ -74,29 +74,53 @@ pub struct Applied {
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum OpError {
     #[error("op {index}: no block with id `{block_id}`")]
-    BlockNotFound { index: usize, block_id: String, nearest: Vec<String> },
+    BlockNotFound {
+        index: usize,
+        block_id: String,
+        nearest: Vec<String>,
+    },
     #[error("op {index}: invalid content: {error}")]
     InvalidContent { index: usize, error: SchemaError },
     #[error("op {index}: {message}")]
     NotAllowed { index: usize, message: String },
     #[error("op {index}: `{find}` does not occur in block `{block_id}`")]
-    TextNotFound { index: usize, block_id: String, find: String },
+    TextNotFound {
+        index: usize,
+        block_id: String,
+        find: String,
+    },
     /// The block holds content this server cannot read (e.g. a newer node type, a link card without a URL).
     #[error("op {index}: block `{block_id}` cannot be edited here: {reason}")]
-    BlockNotEditable { index: usize, block_id: String, reason: String },
+    BlockNotEditable {
+        index: usize,
+        block_id: String,
+        reason: String,
+    },
     /// The batch would drop (other than by `delete`), retype or move a block holding content this server cannot
     /// read; only a `delete` of the block or an ancestor removes that content.
     #[error("op {index}: block `{block_id}` holds content this server cannot read; {reason}")]
-    UnreadContent { index: usize, block_id: String, reason: String },
+    UnreadContent {
+        index: usize,
+        block_id: String,
+        reason: String,
+    },
     /// A `delete` of a block holding more than `limit` levels (`MAX_YJS_DELETE_DEPTH`), which yrs cannot delete.
     #[error(
         "op {index}: block `{block_id}` holds content nested more than {limit} levels deep, which the server cannot delete"
     )]
-    TooDeep { index: usize, block_id: String, limit: usize },
+    TooDeep {
+        index: usize,
+        block_id: String,
+        limit: usize,
+    },
     /// The op makes a table hold more than `limit` cells (`MAX_TABLE_CELLS`) and more than the largest table with its
     /// block id before the batch (a new table or a fresh id: 0). Display is the sentence docs-app shows.
     #[error("Tables can have up to 20,000 cells, so nothing was changed.")]
-    TableTooLarge { index: usize, block_id: String, limit: usize },
+    TableTooLarge {
+        index: usize,
+        block_id: String,
+        limit: usize,
+    },
 }
 
 impl OpError {
@@ -136,7 +160,11 @@ impl OpError {
 }
 
 /// Applies `ops` in order to the page fragment, all or nothing.
-pub fn apply_ops(txn: &mut TransactionMut, frag: &XmlFragmentRef, ops: &[BlockOp]) -> Result<Applied, OpError> {
+pub fn apply_ops(
+    txn: &mut TransactionMut,
+    frag: &XmlFragmentRef,
+    ops: &[BlockOp],
+) -> Result<Applied, OpError> {
     let read = read_full(&*txn, frag);
     guard::check(&read, ops)?;
     let held = crate::yjs::held_ids(&*txn, frag);
@@ -149,7 +177,10 @@ pub fn apply_ops(txn: &mut TransactionMut, frag: &XmlFragmentRef, ops: &[BlockOp
         return Err(too_deep(ops, &read.aliases, id));
     }
     let keeps = |holders: &HashSet<String>| holders::keeps(&read, &next, holders, ops);
-    let veto: Option<Veto<'_>> = ops.iter().any(|op| matches!(op, BlockOp::Replace { .. })).then_some(&keeps);
+    let veto: Option<Veto<'_>> = ops
+        .iter()
+        .any(|op| matches!(op, BlockOp::Replace { .. }))
+        .then_some(&keeps);
     holders::inline(&*txn, frag, (&read, &next), ops)?;
     write_y_replacing(txn, frag, &next, (&deleted, held), veto)?;
     Ok(applied)
@@ -172,11 +203,19 @@ fn deleted_ids(ops: &[BlockOp], aliases: &HashMap<String, String>) -> HashSet<St
 fn too_deep(ops: &[BlockOp], aliases: &HashMap<String, String>, block_id: String) -> OpError {
     let hits = |op: &BlockOp| matches!(op, BlockOp::Delete { block_id: b } if aliases.get(b).unwrap_or(b) == &block_id);
     let index = ops.iter().position(hits).unwrap_or(0);
-    OpError::TooDeep { index, block_id, limit: crate::yjs::MAX_YJS_DELETE_DEPTH }
+    OpError::TooDeep {
+        index,
+        block_id,
+        limit: crate::yjs::MAX_YJS_DELETE_DEPTH,
+    }
 }
 
 /// The pure part of `apply_ops`: the document after `ops` (aliases map derived ids to the ids blocks read).
-pub fn apply_to_doc(doc: &Doc, aliases: &HashMap<String, String>, ops: &[BlockOp]) -> Result<(Doc, Applied), OpError> {
+pub fn apply_to_doc(
+    doc: &Doc,
+    aliases: &HashMap<String, String>,
+    ops: &[BlockOp],
+) -> Result<(Doc, Applied), OpError> {
     apply_holding(doc, aliases, &HashSet::new(), ops)
 }
 
@@ -207,33 +246,47 @@ fn within_limits(root: &Node, index: usize) -> Result<(), OpError> {
     while let Some((n, depth)) = stack.pop() {
         nodes += 1;
         text += n.text.as_ref().map_or(0, String::len);
-        deep = deep.max(if depth == MAX_DEPTH && !fits_last_level(n) { depth + 1 } else { depth });
+        deep = deep.max(if depth == MAX_DEPTH && !fits_last_level(n) {
+            depth + 1
+        } else {
+            depth
+        });
         stack.extend(n.content.iter().map(|c| (c, depth + 1)));
     }
     if deep > MAX_DEPTH {
-        let message =
-            format!("the page would nest blocks {deep} levels deep (at most {MAX_DEPTH}): insert it higher up");
+        let message = format!(
+            "the page would nest blocks {deep} levels deep (at most {MAX_DEPTH}): insert it higher up"
+        );
         let error = SchemaError::new(SchemaErrorCode::TooDeep, &format!("/ops/{index}"), message);
         return Err(OpError::InvalidContent { index, error });
     }
     if nodes <= MAX_NODES && text <= MAX_TEXT {
         return Ok(());
     }
-    let message =
-        format!("the page would hold {nodes} nodes and {text} bytes of text (at most {MAX_NODES} and {MAX_TEXT})");
+    let message = format!(
+        "the page would hold {nodes} nodes and {text} bytes of text (at most {MAX_NODES} and {MAX_TEXT})"
+    );
     let error = SchemaError::new(SchemaErrorCode::TooLarge, &format!("/ops/{index}"), message);
     Err(OpError::InvalidContent { index, error })
 }
 
 /// No op makes a table hold more than `MAX_TABLE_CELLS` and more than the largest table with its id before the ops.
 fn within_table_cap(root: &Node, before: &Node, index: usize) -> Result<(), OpError> {
-    let Some(g) = crate::text::grown_table(root, Some(before)) else { return Ok(()) };
-    Err(OpError::TableTooLarge { index, block_id: g.block_id.unwrap_or_default(), limit: MAX_TABLE_CELLS })
+    let Some(g) = crate::text::grown_table(root, Some(before)) else {
+        return Ok(());
+    };
+    Err(OpError::TableTooLarge {
+        index,
+        block_id: g.block_id.unwrap_or_default(),
+        limit: MAX_TABLE_CELLS,
+    })
 }
 
 /// What may sit at `MAX_DEPTH`: text, an inline node, or the empty paragraph repair fills in (the reader reads no
 /// other block there, so it would come back as unread content).
 fn fits_last_level(n: &Node) -> bool {
-    let inline = crate::schema::schema().node(&n.kind).is_some_and(|(_, s)| s.inline);
+    let inline = crate::schema::schema()
+        .node(&n.kind)
+        .is_some_and(|(_, s)| s.inline);
     n.is_text() || inline || (n.kind == "paragraph" && n.content.is_empty())
 }

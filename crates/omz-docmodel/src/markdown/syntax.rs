@@ -55,7 +55,16 @@ pub const INLINES: &[(&str, &str)] = &[
 ];
 
 /// Attribute keys a block-id comment may carry.
-pub const CARRIER_KEYS: &[&str] = &["align", "indent", "title", "wrap", "lineNumbers", "numbered", "layout", "type"];
+pub const CARRIER_KEYS: &[&str] = &[
+    "align",
+    "indent",
+    "title",
+    "wrap",
+    "lineNumbers",
+    "numbered",
+    "layout",
+    "type",
+];
 
 /// The most characters a label, a quoted value or an attribute list may span (keeps scanning linear).
 pub const MAX_SPAN: usize = 4096;
@@ -107,14 +116,27 @@ pub fn inline(s: &str, shortcodes: bool) -> Option<(Dir, usize)> {
 fn shortcode(rest: &str) -> Option<(Dir, usize)> {
     let (name, ch) = emoji::shortcode_at(rest)?;
     let attrs = vec![("name".to_string(), name.to_string())];
-    Some((Dir { kind: "emoji", label: Some(ch.to_string()), attrs }, name.len() + 2))
+    Some((
+        Dir {
+            kind: "emoji",
+            label: Some(ch.to_string()),
+            attrs,
+        },
+        name.len() + 2,
+    ))
 }
 
 /// `name[label]{attrs}` with `name` in `table`; the label is only accepted when `labelled`.
 fn named(s: &str, table: &[(&str, &'static str)], labelled: bool) -> Option<(Dir, usize)> {
-    let len = s.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').count();
+    let len = s
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
     let kind = lookup(table, s.get(..len)?)?;
-    let mut dir = Dir { kind, ..Dir::default() };
+    let mut dir = Dir {
+        kind,
+        ..Dir::default()
+    };
     let mut pos = len;
     if labelled && s[pos..].starts_with('[') {
         let (label, used) = label(&s[pos..])?;
@@ -202,7 +224,11 @@ impl Lexer<'_> {
         let key = self.token(end, true);
         if self.s[self.pos..].starts_with('=') {
             self.pos += 1;
-            let value = if self.s[self.pos..].starts_with('"') { self.quoted()? } else { self.token(end, false) };
+            let value = if self.s[self.pos..].starts_with('"') {
+                self.quoted()?
+            } else {
+                self.token(end, false)
+            };
             return Some(Some((key, value)));
         }
         if key.is_empty() {
@@ -218,7 +244,9 @@ impl Lexer<'_> {
         let len = rest
             .char_indices()
             .take(MAX_SPAN)
-            .find(|&(i, c)| c.is_whitespace() || (key && c == '=') || c == '"' || rest[i..].starts_with(end))
+            .find(|&(i, c)| {
+                c.is_whitespace() || (key && c == '=') || c == '"' || rest[i..].starts_with(end)
+            })
             .map_or(rest.len(), |(i, _)| i);
         self.pos += len;
         rest[..len].to_string()
@@ -272,12 +300,17 @@ fn push_escaped(out: &mut String, c: char, special: &str) {
 /// `key=value` for output: bare when safe, else double-quoted; `` ` `` and `$` are escaped so they never pair
 /// with markdown outside the directive.
 pub fn attr(key: &str, value: &str) -> String {
-    let bare = !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "_.:/@+#%,?&=~-".contains(c));
+    let bare = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.:/@+#%,?&=~-".contains(c));
     if bare {
         return format!("{key}={value}");
     }
     let mut out = format!("{key}=\"");
-    value.chars().for_each(|c| push_escaped(&mut out, c, "\"\\>`$[]"));
+    value
+        .chars()
+        .for_each(|c| push_escaped(&mut out, c, "\"\\>`$[]"));
     out.push('"');
     out
 }
@@ -286,7 +319,9 @@ pub fn attr(key: &str, value: &str) -> String {
 pub fn label_out(label: &str) -> String {
     let mut out = String::with_capacity(label.len() + 2);
     out.push('[');
-    label.chars().for_each(|c| push_escaped(&mut out, c, "\\[]`$"));
+    label
+        .chars()
+        .for_each(|c| push_escaped(&mut out, c, "\\[]`$"));
     out.push(']');
     out
 }

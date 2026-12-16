@@ -3,10 +3,20 @@
 use serde_json::{Value, json};
 
 pub const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
-const WORDS: [&str; 12] =
-    ["alpha", "beta", "gamma", "délta", "日本", "x😀y", "omega", "Ship", "it", "now", "a b", "zz"];
-const CONTAINERS: [&str; 9] =
-    ["bulletList", "orderedList", "taskList", "blockquote", "panel", "expand", "table", "decisionList", "bulletList"];
+const WORDS: [&str; 12] = [
+    "alpha", "beta", "gamma", "délta", "日本", "x😀y", "omega", "Ship", "it", "now", "a b", "zz",
+];
+const CONTAINERS: [&str; 9] = [
+    "bulletList",
+    "orderedList",
+    "taskList",
+    "blockquote",
+    "panel",
+    "expand",
+    "table",
+    "decisionList",
+    "bulletList",
+];
 const LEAVES: [&str; 13] = [
     "paragraph",
     "heading",
@@ -39,7 +49,11 @@ impl Rng {
     }
 
     pub fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
 
     pub fn chance(&mut self, percent: u64) -> bool {
@@ -61,7 +75,12 @@ pub struct Gen {
 
 impl Gen {
     pub fn new(seed: u64, tag: char) -> Gen {
-        Gen { rng: Rng::new(seed), ids: 0, tag, budget: 5 }
+        Gen {
+            rng: Rng::new(seed),
+            ids: 0,
+            tag,
+            budget: 5,
+        }
     }
 
     pub fn id(&mut self) -> String {
@@ -83,7 +102,11 @@ impl Gen {
     }
 
     fn top(&mut self) -> Value {
-        if self.rng.chance(12) { self.columns(2) } else { self.block(2) }
+        if self.rng.chance(12) {
+            self.columns(2)
+        } else {
+            self.block(2)
+        }
     }
 
     /// One block at `depth` (doc = 1): a container while nesting budget remains, else a leaf block.
@@ -101,13 +124,20 @@ impl Gen {
         if depth >= bottom {
             return self.para(depth);
         }
-        let kind = self.rng.pick(&["blockquote", "panel", "expand", "bulletList", "taskList"]);
+        let kind = self
+            .rng
+            .pick(&["blockquote", "panel", "expand", "bulletList", "taskList"]);
         let inner = self.spine(depth + if kind.ends_with("List") { 2 } else { 1 }, bottom);
         match kind {
             "bulletList" | "taskList" => {
-                let item = if kind == "bulletList" { "listItem" } else { "taskItem" };
+                let item = if kind == "bulletList" {
+                    "listItem"
+                } else {
+                    "taskItem"
+                };
                 let p = self.para(depth + 2);
-                let li = json!({"type": item, "attrs": {"blockId": self.id()}, "content": [p, inner]});
+                let li =
+                    json!({"type": item, "attrs": {"blockId": self.id()}, "content": [p, inner]});
                 json!({"type": kind, "attrs": {"blockId": self.id()}, "content": [li]})
             }
             _ => json!({"type": kind, "attrs": {"blockId": self.id()}, "content": [inner]}),
@@ -115,18 +145,26 @@ impl Gen {
     }
 
     fn blocks(&mut self, depth: usize, max: usize) -> Vec<Value> {
-        (0..1 + self.rng.below(max)).map(|_| self.block(depth)).collect()
+        (0..1 + self.rng.below(max))
+            .map(|_| self.block(depth))
+            .collect()
     }
 
     fn container(&mut self, kind: &str, depth: usize) -> Value {
         let id = self.id();
         let content: Vec<Value> = match kind {
-            "bulletList" | "orderedList" => {
-                (0..1 + self.rng.below(3)).map(|_| self.item("listItem", depth + 1)).collect()
-            }
-            "taskList" => (0..1 + self.rng.below(2)).map(|_| self.item("taskItem", depth + 1)).collect(),
-            "decisionList" => (0..1 + self.rng.below(2)).map(|_| self.decision(depth + 1)).collect(),
-            "table" => (0..1 + self.rng.below(3)).map(|_| self.row(depth + 1)).collect(),
+            "bulletList" | "orderedList" => (0..1 + self.rng.below(3))
+                .map(|_| self.item("listItem", depth + 1))
+                .collect(),
+            "taskList" => (0..1 + self.rng.below(2))
+                .map(|_| self.item("taskItem", depth + 1))
+                .collect(),
+            "decisionList" => (0..1 + self.rng.below(2))
+                .map(|_| self.decision(depth + 1))
+                .collect(),
+            "table" => (0..1 + self.rng.below(3))
+                .map(|_| self.row(depth + 1))
+                .collect(),
             _ => self.blocks(depth + 1, 3),
         };
         let mut attrs = json!({"blockId": id});
@@ -159,7 +197,11 @@ impl Gen {
     fn row(&mut self, depth: usize) -> Value {
         let cells: Vec<Value> = (0..1 + self.rng.below(3))
             .map(|_| {
-                let kind = if self.rng.chance(25) { "tableHeader" } else { "tableCell" };
+                let kind = if self.rng.chance(25) {
+                    "tableHeader"
+                } else {
+                    "tableCell"
+                };
                 let mut attrs = json!({});
                 if self.rng.chance(20) {
                     attrs["background"] = json!("green");
@@ -193,8 +235,11 @@ impl Gen {
                 json!({"type": "heading", "attrs": {"blockId": id, "level": level}, "content": self.inline(depth + 1)})
             }
             "codeBlock" | "mathBlock" | "diagram" => {
-                let text =
-                    if self.rng.chance(70) { vec![json!({"type": "text", "text": self.words(3)})] } else { vec![] };
+                let text = if self.rng.chance(70) {
+                    vec![json!({"type": "text", "text": self.words(3)})]
+                } else {
+                    vec![]
+                };
                 json!({"type": kind, "attrs": {"blockId": id}, "content": text})
             }
             _ => json!({"type": kind, "attrs": self.leaf_attrs(kind, id)}),
@@ -203,7 +248,9 @@ impl Gen {
 
     fn leaf_attrs(&mut self, kind: &str, id: String) -> Value {
         let mut a = match kind {
-            "image" => json!({"src": "https://example.com/a.png", "alt": self.words(1), "width": 320}),
+            "image" => {
+                json!({"src": "https://example.com/a.png", "alt": self.words(1), "width": 320})
+            }
             "file" => json!({"blobId": UUID, "name": "spec.pdf", "size": self.size()}),
             "embed" => json!({"url": "https://www.youtube.com/watch?v=x", "provider": "youtube"}),
             "linkCard" => json!({"url": "https://example.com/"}),
@@ -218,20 +265,32 @@ impl Gen {
 
     /// File sizes up to the largest safe integer (finding 6: never a BigInt in Yjs).
     fn size(&mut self) -> u64 {
-        if self.rng.chance(30) { 9_007_199_254_740_991 } else { self.rng.next() % 100_000 }
+        if self.rng.chance(30) {
+            9_007_199_254_740_991
+        } else {
+            self.rng.next() % 100_000
+        }
     }
 
     pub fn words(&mut self, max: usize) -> String {
         let n = 1 + self.rng.below(max);
-        (0..n).map(|_| self.rng.pick(&WORDS)).collect::<Vec<_>>().join(" ")
+        (0..n)
+            .map(|_| self.rng.pick(&WORDS))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Inline content at `depth`: marked text runs and every inline atom (atoms carry no marks).
     pub fn inline(&mut self, _depth: usize) -> Vec<Value> {
         let mut out: Vec<Value> = Vec::new();
         for _ in 0..self.rng.below(5) {
-            let v = if self.rng.chance(70) { self.text() } else { self.atom() };
-            let joins = out.last().is_some_and(|l: &Value| l["type"] == "text") && v["type"] == "text";
+            let v = if self.rng.chance(70) {
+                self.text()
+            } else {
+                self.atom()
+            };
+            let joins =
+                out.last().is_some_and(|l: &Value| l["type"] == "text") && v["type"] == "text";
             if joins {
                 out.push(json!({"type": "hardBreak"}));
             }
@@ -262,7 +321,9 @@ impl Gen {
             4 => json!({"type": "emoji", "attrs": {"char": "🚀", "name": "rocket"}}),
             5 => json!({"type": "math", "attrs": {"latex": "x^2"}}),
             6 => json!({"type": "pageLink", "attrs": {"pageId": UUID}}),
-            _ => json!({"type": "entityLink", "attrs": {"kind": "po", "id": "17", "label": "PO 17"}}),
+            _ => {
+                json!({"type": "entityLink", "attrs": {"kind": "po", "id": "17", "label": "PO 17"}})
+            }
         }
     }
 }

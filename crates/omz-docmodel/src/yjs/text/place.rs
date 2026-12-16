@@ -70,12 +70,22 @@ pub fn placements(
     for (i, (seg, old)) in segs.iter().zip(olds).enumerate() {
         let n = total(old);
         if seg.kind == Kind::Opaque {
-            let hinted = hints.get(i).copied().flatten().map(|h| h.clamp(na, cut.nt.max(na)));
+            let hinted = hints
+                .get(i)
+                .copied()
+                .flatten()
+                .map(|h| h.clamp(na, cut.nt.max(na)));
             let start = hinted.unwrap_or_else(|| place(old, (at, at + n), new_all, cut, na));
             let found = found(old, new_all, start);
             na = if found { start + n } else { start };
             let touched = !cut.one_sided((at, at + n));
-            out.push(Placed { i, start, found, hinted: hinted.is_some(), touched });
+            out.push(Placed {
+                i,
+                start,
+                found,
+                hinted: hinted.is_some(),
+                touched,
+            });
         }
         at += n;
     }
@@ -87,16 +97,36 @@ pub fn windows(placed: &[Placed], olds: &[Vec<Piece<'_>>], count: usize, cut: Cu
     let mut out = Vec::with_capacity(placed.len() + 1);
     let (mut ys, mut na) = (0, 0);
     for p in placed {
-        out.push(Window { ys, ye: p.i, na, nb: p.start });
-        let n = if p.found { olds.get(p.i).map_or(0, |o| total(o)) } else { 0 };
+        out.push(Window {
+            ys,
+            ye: p.i,
+            na,
+            nb: p.start,
+        });
+        let n = if p.found {
+            olds.get(p.i).map_or(0, |o| total(o))
+        } else {
+            0
+        };
         (ys, na) = (p.i + 1, p.start + n);
     }
-    out.push(Window { ys, ye: count, na, nb: cut.nt });
+    out.push(Window {
+        ys,
+        ye: count,
+        na,
+        nb: cut.nt,
+    });
     out
 }
 
 /// Where an opaque child with old units `[a, b)` starts in the new content, at or after `lo`.
-fn place(old: &[Piece<'_>], (a, b): (usize, usize), new_all: &[Piece<'_>], cut: Cut, lo: usize) -> usize {
+fn place(
+    old: &[Piece<'_>],
+    (a, b): (usize, usize),
+    new_all: &[Piece<'_>],
+    cut: Cut,
+    lo: usize,
+) -> usize {
     if b <= cut.p {
         return a.max(lo);
     }

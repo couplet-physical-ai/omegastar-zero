@@ -30,7 +30,10 @@ pub fn marks_of(attrs: yrs::types::Attrs) -> Vec<Mark> {
                 Some(Value::Object(m)) => m,
                 _ => Map::new(),
             };
-            Mark { kind: mark_name(&k).to_string(), attrs }
+            Mark {
+                kind: mark_name(&k).to_string(),
+                attrs,
+            }
         })
         .collect();
     marks.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -43,7 +46,9 @@ fn mark_name(key: &str) -> &str {
     let n = b.len();
     let hashed = n > 10
         && &b[n - 10..n - 8] == b"--"
-        && b[n - 8..].iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
+        && b[n - 8..]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
     if hashed { &key[..n - 10] } else { key }
 }
 

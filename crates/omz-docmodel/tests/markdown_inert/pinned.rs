@@ -22,7 +22,8 @@ const XSS: &[&str] = &[
 #[test]
 fn qa_payloads_are_inert_in_every_position() {
     for x in XSS {
-        let d = validate(super::docs::doc(vec![x.to_string()])).unwrap_or_else(|e| panic!("{x}: {e}"));
+        let d =
+            validate(super::docs::doc(vec![x.to_string()])).unwrap_or_else(|e| panic!("{x}: {e}"));
         check(&d);
     }
 }
@@ -36,13 +37,18 @@ fn page(blocks: Value) -> omz_docmodel::Doc {
 }
 
 fn ids() -> MarkdownOpts<'static> {
-    MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }
+    MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    }
 }
 
 #[test]
 fn qa_inline_math_with_html_is_not_markup() {
     for x in XSS {
-        let d = page(json!([para(json!([{"type": "math", "attrs": {"latex": x}}]))]));
+        let d = page(json!([para(
+            json!([{"type": "math", "attrs": {"latex": x}}])
+        )]));
         let md = to_markdown(&d);
         let markup = x.contains(['<', '[']) || x.contains("www.");
         assert!(!markup || md.starts_with(":math{latex=\""), "{x}: {md}");
@@ -53,10 +59,16 @@ fn qa_inline_math_with_html_is_not_markup() {
 /// A backtick in `$…$` would pair with a later code span for a renderer without math and expose its content.
 #[test]
 fn qa_inline_math_backtick_cannot_open_a_code_span() {
-    let code = json!({"type": "text", "text": "<script>alert(1)</script>", "marks": [{"type": "code"}]});
-    let d =
-        page(json!([para(json!([{"type": "math", "attrs": {"latex": "a`b"}}, {"type": "text", "text": " "}, code]))]));
-    assert!(to_markdown(&d).starts_with(":math{latex=\"a\\`b\"}"), "{}", to_markdown(&d));
+    let code =
+        json!({"type": "text", "text": "<script>alert(1)</script>", "marks": [{"type": "code"}]});
+    let d = page(json!([para(
+        json!([{"type": "math", "attrs": {"latex": "a`b"}}, {"type": "text", "text": " "}, code])
+    )]));
+    assert!(
+        to_markdown(&d).starts_with(":math{latex=\"a\\`b\"}"),
+        "{}",
+        to_markdown(&d)
+    );
     check(&d);
 }
 
@@ -86,8 +98,15 @@ fn qa_directive_attrs_with_html_are_inert() {
             {"type": "image", "attrs": {"src": "https://x.io/a.png", "alt": x, "caption": x}},
             {"type": "file", "attrs": {"blobId": super::docs::UUID, "name": x, "mime": x}},
         ]));
-        assert!(!to_markdown(&d).contains("=\"<"), "{x}: {}", to_markdown(&d));
-        assert!(!to_markdown(&d).contains("email="), "{x}: a mention's address is never written");
+        assert!(
+            !to_markdown(&d).contains("=\"<"),
+            "{x}: {}",
+            to_markdown(&d)
+        );
+        assert!(
+            !to_markdown(&d).contains("email="),
+            "{x}: a mention's address is never written"
+        );
         check(&d);
     }
 }
@@ -100,11 +119,24 @@ fn qa_list_item_comment_line_is_never_raw_html() {
         let p = json!({"type": "paragraph", "attrs": {"blockId": format!("pitem0000{n}"), "textAlign": "center"}, "content": text});
         json!({"type": "listItem", "attrs": {"blockId": format!("litem0000{n}")}, "content": [p]})
     };
-    let d = page(json!([{"type": "bulletList", "content": [item(1)]}, {"type": "orderedList", "content": [item(2)]}]));
+    let d = page(
+        json!([{"type": "bulletList", "content": [item(1)]}, {"type": "orderedList", "content": [item(2)]}]),
+    );
     let md = to_markdown_with(&d, &ids());
-    assert!(md.contains("- <!-- b:litem00001 b:pitem00001 align=center -->\n  \\<script>"), "{md}");
-    assert!(to_markdown(&d).contains("1. <!-- align=center -->\n   \\<script>"), "{}", to_markdown(&d));
-    assert_eq!(to_markdown_with(&from_markdown(&md), &ids()), md, "the moved form is stable");
+    assert!(
+        md.contains("- <!-- b:litem00001 b:pitem00001 align=center -->\n  \\<script>"),
+        "{md}"
+    );
+    assert!(
+        to_markdown(&d).contains("1. <!-- align=center -->\n   \\<script>"),
+        "{}",
+        to_markdown(&d)
+    );
+    assert_eq!(
+        to_markdown_with(&from_markdown(&md), &ids()),
+        md,
+        "the moved form is stable"
+    );
     check(&d);
 }
 
@@ -115,7 +147,9 @@ fn safe_item_text_stays_on_the_comment_line() {
     let d = page(
         json!([{"type": "bulletList", "content": [{"type": "listItem", "attrs": {"blockId": "litem00001"}, "content": [p]}]}]),
     );
-    assert!(to_markdown_with(&d, &ids()).contains("- <!-- b:litem00001 b:pitem00001 --> a < b & c\n"));
+    assert!(
+        to_markdown_with(&d, &ids()).contains("- <!-- b:litem00001 b:pitem00001 --> a < b & c\n")
+    );
     check(&d);
 }
 
@@ -124,21 +158,28 @@ fn safe_item_text_stays_on_the_comment_line() {
 #[test]
 fn guarded_paragraph_with_a_tag_is_not_raw_html() {
     let link = json!([{"type": "link", "attrs": {"href": "https://x.io"}}, {"type": "code"}]);
-    let p =
-        json!([{"type": "text", "text": "]:", "marks": link}, {"type": "text", "text": " <script>alert(1)</script>"}]);
+    let p = json!([{"type": "text", "text": "]:", "marks": link}, {"type": "text", "text": " <script>alert(1)</script>"}]);
     let d = page(json!([
         {"type": "paragraph", "attrs": {"blockId": "pguard0001"}, "content": p},
         {"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": p}]}]},
     ]));
     let md = to_markdown_with(&d, &ids());
-    assert!(md.starts_with("<!-- b:pguard0001 -->\n<u></u>[`]:`](https://x.io)"), "{md}");
+    assert!(
+        md.starts_with("<!-- b:pguard0001 -->\n<u></u>[`]:`](https://x.io)"),
+        "{md}"
+    );
     check(&d);
 }
 
 #[test]
 fn bare_urls_in_text_are_not_autolinks() {
-    let d = page(json!([para(json!([{"type": "text", "text": "www.evil.example https://evil.example/p"}]))]));
-    assert_eq!(to_markdown(&d), "www\\.evil.example https\\://evil.example/p\n");
+    let d = page(json!([para(
+        json!([{"type": "text", "text": "www.evil.example https://evil.example/p"}])
+    )]));
+    assert_eq!(
+        to_markdown(&d),
+        "www\\.evil.example https\\://evil.example/p\n"
+    );
     check(&d);
 }
 
@@ -147,7 +188,11 @@ fn math_block_with_html_is_a_fence() {
     for x in XSS {
         let d = page(json!([{"type": "mathBlock", "content": [{"type": "text", "text": x}]}]));
         let markup = x.contains(['<', '[']) || x.contains("www.");
-        assert!(!markup || to_markdown(&d).starts_with("```math\n"), "{x}: {}", to_markdown(&d));
+        assert!(
+            !markup || to_markdown(&d).starts_with("```math\n"),
+            "{x}: {}",
+            to_markdown(&d)
+        );
         check(&d);
     }
 }
@@ -158,6 +203,9 @@ fn image_caption_keeps_entities_and_tags_literal() {
     let d = page(
         json!([{"type": "image", "attrs": {"src": "https://x.io/a.png", "alt": "&amp;", "caption": "&lt;b&gt; <i>"}}]),
     );
-    assert_eq!(to_markdown(&d), "![\\&amp;](https://x.io/a.png \"\\&lt;b\\&gt; \\<i>\")\n");
+    assert_eq!(
+        to_markdown(&d),
+        "![\\&amp;](https://x.io/a.png \"\\&lt;b\\&gt; \\<i>\")\n"
+    );
     check(&d);
 }

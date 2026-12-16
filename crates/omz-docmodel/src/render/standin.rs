@@ -16,7 +16,9 @@ pub struct Standins {
 impl Standins {
     /// A random token per read, so no page content can pass for a stand-in.
     pub fn fresh() -> Standins {
-        Standins { token: format!("\u{e000}os-render:{}:", uuid::Uuid::new_v4().simple()) }
+        Standins {
+            token: format!("\u{e000}os-render:{}:", uuid::Uuid::new_v4().simple()),
+        }
     }
 
     /// A paragraph holding one tagged math atom: valid wherever a block is, also first in a list item.
@@ -32,12 +34,19 @@ impl Standins {
 
     fn atom(&self, tag: char) -> Node {
         let latex = Value::String(format!("{}{tag}", self.token));
-        Node::element("math", Map::from_iter([("latex".to_string(), latex)]), Vec::new())
+        Node::element(
+            "math",
+            Map::from_iter([("latex".to_string(), latex)]),
+            Vec::new(),
+        )
     }
 
     /// The tag of a stand-in atom.
     fn tag(&self, n: &Node) -> Option<char> {
-        let rest = n.attr_str("latex").filter(|_| n.kind == "math")?.strip_prefix(self.token.as_str())?;
+        let rest = n
+            .attr_str("latex")
+            .filter(|_| n.kind == "math")?
+            .strip_prefix(self.token.as_str())?;
         let mut chars = rest.chars();
         chars.next().filter(|_| chars.next().is_none())
     }
@@ -60,7 +69,8 @@ impl Standins {
         let mut tally = Tally::default();
         self.swap_kids(&mut root, &mut tally);
         if cut && !tally.cut {
-            root.content.push(Node::element(CUT, Map::new(), Vec::new()));
+            root.content
+                .push(Node::element(CUT, Map::new(), Vec::new()));
             tally.markers += 1;
         }
         (root, tally.markers)
@@ -68,7 +78,10 @@ impl Standins {
 
     fn swap_kids(&self, n: &mut Node, tally: &mut Tally) {
         let kids = std::mem::take(&mut n.content);
-        n.content = kids.into_iter().filter_map(|k| self.swap_one(k, tally)).collect();
+        n.content = kids
+            .into_iter()
+            .filter_map(|k| self.swap_one(k, tally))
+            .collect();
     }
 
     /// One node: its marker, itself with its children swapped, or nothing (a block tag left alone by repair).

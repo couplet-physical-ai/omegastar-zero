@@ -16,7 +16,11 @@ fn list(i: usize) -> Node {
     let item = |k: usize| {
         let mut attrs = Map::new();
         attrs.insert("blockId".into(), json!(format!("itm{i:07}{k}")));
-        Node::element("listItem", attrs, vec![para(i * 10 + k + 1_000_000_000, "item")])
+        Node::element(
+            "listItem",
+            attrs,
+            vec![para(i * 10 + k + 1_000_000_000, "item")],
+        )
     };
     let mut attrs = Map::new();
     attrs.insert("blockId".into(), Value::String(format!("blk{i:07}")));
@@ -24,7 +28,15 @@ fn list(i: usize) -> Node {
 }
 
 fn page() -> Node {
-    let blocks = (0..BLOCKS).map(|i| if i % 50 == 7 { list(i) } else { para(i, "some words of text") }).collect();
+    let blocks = (0..BLOCKS)
+        .map(|i| {
+            if i % 50 == 7 {
+                list(i)
+            } else {
+                para(i, "some words of text")
+            }
+        })
+        .collect();
     Node::element("doc", Map::new(), blocks)
 }
 
@@ -35,7 +47,10 @@ fn edit(base: &Node, from: usize, text: &str) -> (Node, usize) {
     for i in (from..BLOCKS).step_by(600).filter(|i| i % 50 != 7) {
         n.content[i] = para(i, text);
     }
-    let gone: Vec<usize> = (from + 1..BLOCKS).step_by(997).filter(|i| i % 600 != 3 && i % 600 != 5).collect();
+    let gone: Vec<usize> = (from + 1..BLOCKS)
+        .step_by(997)
+        .filter(|i| i % 600 != 3 && i % 600 != 5)
+        .collect();
     for &i in gone.iter().rev() {
         n.content.remove(i);
     }
@@ -54,7 +69,10 @@ fn sixty_thousand_blocks_rebase_in_bounded_cpu() {
     eprintln!("rebase of {BLOCKS} blocks: {took:?} CPU");
     let agent = got.find_block("blk0000603").map(Node::plain_text);
     let typist = got.find_block("blk0000605").map(Node::plain_text);
-    assert_eq!((agent.as_deref(), typist.as_deref()), (Some("agent"), Some("typist")));
+    assert_eq!(
+        (agent.as_deref(), typist.as_deref()),
+        (Some("agent"), Some("typist"))
+    );
     assert!(got.find_block("blk0000004").is_none() && got.find_block("blk0000006").is_none());
     assert_eq!(got.blocks().len(), BLOCKS - dm - dc);
 }

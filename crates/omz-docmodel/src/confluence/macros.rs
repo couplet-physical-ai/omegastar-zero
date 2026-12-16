@@ -84,7 +84,13 @@ static MACROS: &[(&str, Handler)] = &[
     ("mermaid-cloud", media::mermaid_cloud),
 ];
 
-const PANEL_STYLE: &[&str] = &["titlebgcolor", "titlecolor", "borderstyle", "bordercolor", "borderwidth"];
+const PANEL_STYLE: &[&str] = &[
+    "titlebgcolor",
+    "titlecolor",
+    "borderstyle",
+    "bordercolor",
+    "borderwidth",
+];
 const TONES: &[(&str, &str)] = &[
     ("green", "success"),
     ("red", "error"),
@@ -96,7 +102,11 @@ const TONES: &[(&str, &str)] = &[
 ];
 
 pub fn macro_name(cx: &Cx<'_>, el: usize) -> String {
-    cx.dom.attr(el, "ac:name").unwrap_or("").trim().to_ascii_lowercase()
+    cx.dom
+        .attr(el, "ac:name")
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
 }
 
 pub fn macro_el(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
@@ -115,11 +125,16 @@ pub fn params(cx: &Cx<'_>, el: usize) -> Vec<(String, usize)> {
         "ac:default-parameter" => Some(String::new()),
         _ => None,
     };
-    dom.child_els(el).filter_map(|p| named(p).map(|n| (n, p))).collect()
+    dom.child_els(el)
+        .filter_map(|p| named(p).map(|n| (n, p)))
+        .collect()
 }
 
 pub fn param_el(cx: &Cx<'_>, el: usize, name: &str) -> Option<usize> {
-    params(cx, el).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, p)| p)
+    params(cx, el)
+        .into_iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, p)| p)
 }
 
 /// A parameter's value: the key of a `ri:` element inside it, else its text; `None` when empty.
@@ -140,8 +155,14 @@ const RI_KEYS: &[(&str, &str)] = &[
 pub fn param_value(cx: &Cx<'_>, p: usize) -> String {
     let dom = cx.dom;
     if let Some(r) = dom.find(p, &|n| n.starts_with("ri:")) {
-        let key = RI_KEYS.iter().find(|(n, _)| *n == dom.name(r)).map_or("", |(_, k)| k);
-        let v = dom.attr(r, key).or_else(|| dom.attr(r, "ri:userkey")).unwrap_or("");
+        let key = RI_KEYS
+            .iter()
+            .find(|(n, _)| *n == dom.name(r))
+            .map_or("", |(_, k)| k);
+        let v = dom
+            .attr(r, key)
+            .or_else(|| dom.attr(r, "ri:userkey"))
+            .unwrap_or("");
         return v.trim().to_string();
     }
     dom.text(p).trim().to_string()
@@ -152,7 +173,9 @@ pub fn body_el(cx: &Cx<'_>, el: usize) -> Option<usize> {
 }
 
 pub fn plain_body(cx: &Cx<'_>, el: usize) -> Option<String> {
-    cx.dom.child(el, "ac:plain-text-body").map(|b| cx.dom.text(b))
+    cx.dom
+        .child(el, "ac:plain-text-body")
+        .map(|b| cx.dom.text(b))
 }
 
 pub fn is_true(v: Option<String>) -> bool {
@@ -169,10 +192,19 @@ pub fn unknown(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
         return out;
     }
     if let Some(t) = plain_body(cx, el) {
-        out.push(Item::Block(super::textblocks::code_block(Value::Null, Value::Null, false, &t)));
+        out.push(Item::Block(super::textblocks::code_block(
+            Value::Null,
+            Value::Null,
+            false,
+            &t,
+        )));
         return out;
     }
-    if out.is_empty() { fallback(cx, el, fl, name) } else { out }
+    if out.is_empty() {
+        fallback(cx, el, fl, name)
+    } else {
+        out
+    }
 }
 
 /// For a macro in `ConfluenceCtx::quiet_macros`: the single line that marks where it was; else nothing.
@@ -186,17 +218,25 @@ fn quiet_line(cx: &Cx<'_>, name: &str) -> Vec<Item> {
 
 /// An `unmapped_macro` note listing parameter names only (values may be page text).
 pub fn unmapped(cx: &mut Cx<'_>, el: usize, name: &str) {
-    let names: Vec<String> =
-        params(cx, el).iter().map(|(n, _)| super::cx::safe_token(n, 64).unwrap_or_else(|| "?".into())).collect();
-    let detail =
-        if names.is_empty() { "no parameters".to_string() } else { format!("parameters: {}", names.join(", ")) };
+    let names: Vec<String> = params(cx, el)
+        .iter()
+        .map(|(n, _)| super::cx::safe_token(n, 64).unwrap_or_else(|| "?".into()))
+        .collect();
+    let detail = if names.is_empty() {
+        "no parameters".to_string()
+    } else {
+        format!("parameters: {}", names.join(", "))
+    };
     cx.note(NoteKind::UnmappedMacro, name, &detail);
 }
 
 /// `[<name> macro — not migrated]` followed by its parameters as code text, so the page shows what was there.
 pub fn fallback(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
     let name = if name.is_empty() { "unnamed" } else { name };
-    let mut content = vec![Node::text(&format!("[{name} macro \u{2014} not migrated]"), Vec::new())];
+    let mut content = vec![Node::text(
+        &format!("[{name} macro \u{2014} not migrated]"),
+        Vec::new(),
+    )];
     let shown: Vec<String> = params(cx, el)
         .into_iter()
         .map(|(k, p)| (k, cut16(&param_value(cx, p), 200)))
@@ -207,7 +247,11 @@ pub fn fallback(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<Item> {
         content.push(Node::text(" ", Vec::new()));
         content.push(Node::text(&shown.join("; "), vec![Mark::new("code")]));
     }
-    if fl.inline { content.into_iter().map(Item::Inline).collect() } else { vec![Item::Block(para(content))] }
+    if fl.inline {
+        content.into_iter().map(Item::Inline).collect()
+    } else {
+        vec![Item::Block(para(content))]
+    }
 }
 
 fn transparent(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
@@ -244,9 +288,14 @@ fn warning(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 fn panel_macro(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let bg = param(cx, el, "bgColor");
     let (kind, exact) = bg.as_deref().map_or(("note", true), panel_kind);
-    let styled = params(cx, el).iter().any(|(n, _)| PANEL_STYLE.contains(&n.to_ascii_lowercase().as_str()));
+    let styled = params(cx, el)
+        .iter()
+        .any(|(n, _)| PANEL_STYLE.contains(&n.to_ascii_lowercase().as_str()));
     if styled || !exact {
-        cx.lossy("panel.style", "panel colours and border were dropped (panels render neutrally)");
+        cx.lossy(
+            "panel.style",
+            "panel colours and border were dropped (panels render neutrally)",
+        );
     }
     let emoji = opt_str(param(cx, el, "panelIconText").map(|e| cut16(&e, 32)));
     panel(cx, el, fl, kind, emoji)
@@ -268,7 +317,9 @@ const PANEL_COLOURS: &[(&str, &str)] = &[
 /// The panel kind showing background `css`, and whether that is its own colour family (orange, pink and colours
 /// off the palette are nearest; a gray or white panel stays a neutral `note`).
 pub fn panel_kind(css: &str) -> (&'static str, bool) {
-    let Some((token, exact)) = super::colors::bg_token(css) else { return ("note", false) };
+    let Some((token, exact)) = super::colors::bg_token(css) else {
+        return ("note", false);
+    };
     match PANEL_COLOURS.iter().position(|(t, _)| *t == token) {
         Some(i) => (PANEL_COLOURS[i].1, exact && i < 6),
         None => ("note", false),
@@ -284,36 +335,65 @@ pub fn panel(cx: &mut Cx<'_>, el: usize, fl: &Fl, kind: &str, emoji: Value) -> V
     if let Some(b) = body_el(cx, el) {
         blocks.extend(cx.blocks_of(b, &fl.nest(1)));
     }
-    vec![Item::Block(cx.container("panel", &[("kind", json!(kind)), ("emoji", emoji)], blocks))]
+    vec![Item::Block(cx.container(
+        "panel",
+        &[("kind", json!(kind)), ("emoji", emoji)],
+        blocks,
+    ))]
 }
 
 fn expand(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let title = cut16(&param(cx, el, "title").unwrap_or_default(), 500);
-    let blocks = body_el(cx, el).map(|b| cx.blocks_of(b, &fl.nest(1))).unwrap_or_default();
-    vec![Item::Block(cx.container("expand", &[("title", json!(title))], blocks))]
+    let blocks = body_el(cx, el)
+        .map(|b| cx.blocks_of(b, &fl.nest(1)))
+        .unwrap_or_default();
+    vec![Item::Block(cx.container(
+        "expand",
+        &[("title", json!(title))],
+        blocks,
+    ))]
 }
 
 fn quote(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let blocks = body_el(cx, el).map(|b| cx.blocks_of(b, &fl.nest(1))).unwrap_or_default();
+    let blocks = body_el(cx, el)
+        .map(|b| cx.blocks_of(b, &fl.nest(1)))
+        .unwrap_or_default();
     vec![Item::Block(cx.container("blockquote", &[], blocks))]
 }
 
 fn toc(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let level = |name: &str, d: u64| {
-        param(cx, el, name).and_then(|v| v.trim().parse::<u64>().ok()).map_or(d, |v| v.clamp(1, 6))
+        param(cx, el, name)
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(d, |v| v.clamp(1, 6))
     };
     let (min, max) = (level("minLevel", 1), level("maxLevel", 3));
     let flat = param(cx, el, "type").is_some_and(|t| !t.eq_ignore_ascii_case("list"));
-    let picky = ["exclude", "include", "separator"].iter().any(|p| param(cx, el, p).is_some());
+    let picky = ["exclude", "include", "separator"]
+        .iter()
+        .any(|p| param(cx, el, p).is_some());
     if flat || picky || is_true(param(cx, el, "outline")) {
-        cx.lossy("toc.params", "table-of-contents filters and styles were dropped");
+        cx.lossy(
+            "toc.params",
+            "table-of-contents filters and styles were dropped",
+        );
     }
-    vec![Item::Block(node("toc", &[("minLevel", json!(min.min(max))), ("maxLevel", json!(max.max(min)))], Vec::new()))]
+    vec![Item::Block(node(
+        "toc",
+        &[
+            ("minLevel", json!(min.min(max))),
+            ("maxLevel", json!(max.max(min))),
+        ],
+        Vec::new(),
+    ))]
 }
 
 fn anchor(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
-    let name = param(cx, el, "").or_else(|| params(cx, el).first().map(|(_, p)| param_value(cx, *p)));
-    name.filter(|n| !n.is_empty()).map(|n| vec![Item::Target(Target::Anchor(n))]).unwrap_or_default()
+    let name =
+        param(cx, el, "").or_else(|| params(cx, el).first().map(|(_, p)| param_value(cx, *p)));
+    name.filter(|n| !n.is_empty())
+        .map(|n| vec![Item::Target(Target::Anchor(n))])
+        .unwrap_or_default()
 }
 
 fn status(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
@@ -322,7 +402,17 @@ fn status(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     if shown.len() < title.len() {
         cx.lossy("status.text", "a long status text was shortened");
     }
-    let colour = param(cx, el, "colour").or_else(|| param(cx, el, "color")).unwrap_or_default().to_ascii_lowercase();
-    let tone = TONES.iter().find(|(c, _)| *c == colour).map_or("neutral", |(_, t)| t);
-    vec![Item::Inline(atom("status", &[("text", json!(shown)), ("tone", json!(tone))], fl))]
+    let colour = param(cx, el, "colour")
+        .or_else(|| param(cx, el, "color"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let tone = TONES
+        .iter()
+        .find(|(c, _)| *c == colour)
+        .map_or("neutral", |(_, t)| t);
+    vec![Item::Inline(atom(
+        "status",
+        &[("text", json!(shown)), ("tone", json!(tone))],
+        fl,
+    ))]
 }

@@ -25,8 +25,15 @@ pub fn render(doc: &Doc, opts: &MarkdownOpts) -> String {
 
 /// Each top-level block's markdown: `render` joins them with blank lines.
 pub fn chunks(doc: &Doc, opts: &MarkdownOpts) -> Vec<String> {
-    let w = Writer { ids: opts.block_ids, page_title: opts.page_title, fenced: false };
-    w.each(doc.blocks()).into_iter().map(|lines| lines.join("\n")).collect()
+    let w = Writer {
+        ids: opts.block_ids,
+        page_title: opts.page_title,
+        fenced: false,
+    };
+    w.each(doc.blocks())
+        .into_iter()
+        .map(|lines| lines.join("\n"))
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +54,13 @@ fn family(n: &Node) -> Option<bool> {
 }
 
 fn indented(indent: &str, lines: Vec<String>) -> impl Iterator<Item = String> {
-    lines.into_iter().map(move |l| if l.is_empty() { l } else { format!("{indent}{l}") })
+    lines.into_iter().map(move |l| {
+        if l.is_empty() {
+            l
+        } else {
+            format!("{indent}{l}")
+        }
+    })
 }
 
 impl Writer<'_> {
@@ -80,11 +93,19 @@ impl Writer<'_> {
             return lines;
         }
         let id = if self.ids { n.block_id() } else { None };
-        let pairs = if n.kind == "table" && !table::simple(n) { Vec::new() } else { atoms::hidden_pairs(n) };
+        let pairs = if n.kind == "table" && !table::simple(n) {
+            Vec::new()
+        } else {
+            atoms::hidden_pairs(n)
+        };
         let comment = atoms::comment(&id.into_iter().collect::<Vec<_>>(), &pairs);
         let body = self.body(n, alt);
         if n.kind == "paragraph" && needs_guard(&body) {
-            return guarded(comment, body, inert::raw_unsafe(&n.content, self.page_title));
+            return guarded(
+                comment,
+                body,
+                inert::raw_unsafe(&n.content, self.page_title),
+            );
         }
         comment.into_iter().chain(body).collect()
     }
@@ -111,25 +132,51 @@ impl Writer<'_> {
 
     fn paragraph(&self, n: &Node) -> Vec<String> {
         let lines = inline::lines(&n.content, Ctx::Para, self.page_title, self.fenced);
-        if lines.is_empty() { vec!["&nbsp;".into()] } else { lines }
+        if lines.is_empty() {
+            vec!["&nbsp;".into()]
+        } else {
+            lines
+        }
     }
 
     fn heading(&self, n: &Node) -> String {
-        let level = n.attrs.get("level").and_then(Value::as_u64).unwrap_or(1).clamp(1, 6);
+        let level = n
+            .attrs
+            .get("level")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+            .clamp(1, 6);
         let hashes = "#".repeat(usize::try_from(level).unwrap_or(1));
         let text = inline::lines(&n.content, Ctx::Heading, self.page_title, self.fenced).concat();
-        if text.is_empty() { hashes } else { format!("{hashes} {text}") }
+        if text.is_empty() {
+            hashes
+        } else {
+            format!("{hashes} {text}")
+        }
     }
 
     fn image(&self, n: &Node) -> String {
         let a = |k: &str| n.attrs.get(k).is_none_or(Value::is_null);
-        let one_line = |k: &str| n.attr_str(k).is_none_or(|v| !v.is_empty() && !v.contains(['\n', '\r']));
-        let plain = ["attachmentId", "blobId", "width", "naturalWidth", "naturalHeight"].iter().all(|k| a(k))
+        let one_line = |k: &str| {
+            n.attr_str(k)
+                .is_none_or(|v| !v.is_empty() && !v.contains(['\n', '\r']))
+        };
+        let plain = [
+            "attachmentId",
+            "blobId",
+            "width",
+            "naturalWidth",
+            "naturalHeight",
+        ]
+        .iter()
+        .all(|k| a(k))
             && n.attr_str("align").is_none_or(|x| x == "center")
             && one_line("caption")
             && n.attr_str("alt").is_none_or(|v| !v.contains(['\n', '\r']));
         match n.attr_str("src").filter(|_| plain) {
-            Some(src) => code::image_md(n.attr_str("alt").unwrap_or(""), src, n.attr_str("caption")),
+            Some(src) => {
+                code::image_md(n.attr_str("alt").unwrap_or(""), src, n.attr_str("caption"))
+            }
             None => atoms::leaf(n).unwrap_or_default(),
         }
     }
@@ -143,7 +190,10 @@ impl Writer<'_> {
         }
         let colons = 3 + height(n);
         let mut out = vec![atoms::fence(n, colons)];
-        let inner = Writer { fenced: true, ..*self };
+        let inner = Writer {
+            fenced: true,
+            ..*self
+        };
         match n.kind.as_str() {
             "decisionList" => out.extend(n.content.iter().flat_map(|d| inner.decision(d))),
             "table" => out.extend(n.content.iter().flat_map(|r| inner.row(r))),
@@ -164,16 +214,24 @@ impl Writer<'_> {
 /// could hold a tag (the line would be raw HTML): then the comment keeps its own line and the guard leads the text.
 fn guarded(comment: Option<String>, mut body: Vec<String>, raw_unsafe: bool) -> Vec<String> {
     if raw_unsafe {
-        body.first_mut().into_iter().for_each(|l| l.insert_str(0, inert::GUARD));
+        body.first_mut()
+            .into_iter()
+            .for_each(|l| l.insert_str(0, inert::GUARD));
         return comment.into_iter().chain(body).collect();
     }
     let c = comment.unwrap_or_else(|| atoms::NOOP.into());
-    body.first_mut().into_iter().for_each(|l| *l = format!("{c} {l}"));
+    body.first_mut()
+        .into_iter()
+        .for_each(|l| *l = format!("{c} {l}"));
     body
 }
 
 fn quoted(l: String) -> String {
-    if l.is_empty() { ">".into() } else { format!("> {l}") }
+    if l.is_empty() {
+        ">".into()
+    } else {
+        format!("> {l}")
+    }
 }
 
 /// Paragraph text that would read as a link reference definition (`[label]:`), e.g. a link whose code ends `]:`.
@@ -206,7 +264,11 @@ fn height(n: &Node) -> usize {
     if n.kind == "table" && table::simple(n) {
         return 0;
     }
-    n.content.iter().map(|c| height(c) + usize::from(is_container(c))).max().unwrap_or(0)
+    n.content
+        .iter()
+        .map(|c| height(c) + usize::from(is_container(c)))
+        .max()
+        .unwrap_or(0)
 }
 
 fn is_container(c: &Node) -> bool {

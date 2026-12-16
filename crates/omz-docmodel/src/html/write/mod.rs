@@ -21,7 +21,12 @@ use serde_json::Value;
 const ATTACHMENT_URL: &str = "/api/v1/docs/attachments/{id}/content";
 
 pub fn render(doc: &Doc, opts: &HtmlOpts) -> String {
-    let mut w = W { out: String::with_capacity(4096), opts, doc, toc: views::Toc::default() };
+    let mut w = W {
+        out: String::with_capacity(4096),
+        opts,
+        doc,
+        toc: views::Toc::default(),
+    };
     if opts.standalone {
         css::head(&mut w.out, opts.title.as_deref());
     }
@@ -91,11 +96,16 @@ impl W<'_> {
 
     /// Every non-default attr except `blockId` and `skip` (shown exactly by the markup) as a kebab-case `data-*`.
     fn data_attrs(&mut self, n: &Node, skip: &[&str]) {
-        let Some((_, spec)) = schema().node(&n.kind) else { return };
+        let Some((_, spec)) = schema().node(&n.kind) else {
+            return;
+        };
         for a in &spec.attrs {
             let v = n.attrs.get(&a.name).filter(|v| !v.is_null());
-            let shown = a.name != "blockId" && !a.strip_on_write && !skip.contains(&a.name.as_str());
-            let Some(v) = v.filter(|_| shown) else { continue };
+            let shown =
+                a.name != "blockId" && !a.strip_on_write && !skip.contains(&a.name.as_str());
+            let Some(v) = v.filter(|_| shown) else {
+                continue;
+            };
             if *v != a.default {
                 self.attr(&format!("data-{}", kebab(&a.name)), &value_text(v));
             }
@@ -139,7 +149,11 @@ impl W<'_> {
     }
 
     fn base(&self) -> &str {
-        self.opts.base_url.as_deref().unwrap_or("").trim_end_matches('/')
+        self.opts
+            .base_url
+            .as_deref()
+            .unwrap_or("")
+            .trim_end_matches('/')
     }
 
     /// A document's same-origin path (`/d/…`) on `base_url` when one is set; fragments and absolute URLs as stored.
@@ -156,7 +170,11 @@ impl W<'_> {
     }
 
     fn attachment_url(&self, id: &str) -> String {
-        self.opts.attachment_url.as_deref().unwrap_or(ATTACHMENT_URL).replace("{id}", id)
+        self.opts
+            .attachment_url
+            .as_deref()
+            .unwrap_or(ATTACHMENT_URL)
+            .replace("{id}", id)
     }
 
     fn page_title(&self, page_id: &str) -> Option<String> {
@@ -191,7 +209,9 @@ fn value_text(v: &Value) -> String {
 fn int(n: &Node, key: &str) -> Option<u64> {
     let v = n.attrs.get(key)?;
     let whole = |f: &f64| f.fract() == 0.0 && (1.0..=MAX_SAFE).contains(f);
-    v.as_u64().or_else(|| v.as_f64().filter(whole).map(|f| f as u64)).filter(|v| *v > 0)
+    v.as_u64()
+        .or_else(|| v.as_f64().filter(whole).map(|f| f as u64))
+        .filter(|v| *v > 0)
 }
 
 /// `Number.MAX_SAFE_INTEGER`, the largest size the schema accepts.

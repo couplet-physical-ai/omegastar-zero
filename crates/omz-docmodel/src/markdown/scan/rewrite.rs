@@ -16,13 +16,24 @@ pub struct Rewritten {
 pub fn rewrite(text: &str, marker: char, first: Item) -> Rewritten {
     let out = String::with_capacity(text.len());
     let (ranges, text_lines) = settled(text);
-    let mut w = Rewriter { marker, ranges, text_lines, out, items: vec![first], map: Vec::new() };
+    let mut w = Rewriter {
+        marker,
+        ranges,
+        text_lines,
+        out,
+        items: vec![first],
+        map: Vec::new(),
+    };
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         w.line(line, at);
         at += line.len();
     }
-    Rewritten { text: w.out, items: w.items, map: w.map }
+    Rewritten {
+        text: w.out,
+        items: w.items,
+        map: w.map,
+    }
 }
 
 /// Rounds of the first parse at most: each round reads the directive lines found outside code and raw HTML as blocks,
@@ -48,7 +59,10 @@ fn settled(text: &str) -> (Ranges, Vec<usize>) {
         }
         ranges = Ranges::of(&as_breaks(text, &lines, &block));
     }
-    let late = lines.iter().zip(&block).filter(|&(&(at, _), b)| !*b && ranges.at(at).is_none());
+    let late = lines
+        .iter()
+        .zip(&block)
+        .filter(|&(&(at, _), b)| !*b && ranges.at(at).is_none());
     let text_lines = late.map(|(&(at, _), _)| at).collect();
     (ranges, text_lines)
 }
@@ -89,7 +103,10 @@ impl Ranges {
         let mut v = Vec::new();
         for (ev, r) in Parser::new_ext(text, options()).into_offset_iter() {
             let code = match ev {
-                Event::Start(Tag::CodeBlock(_)) | Event::Code(_) | Event::InlineMath(_) | Event::DisplayMath(_) => true,
+                Event::Start(Tag::CodeBlock(_))
+                | Event::Code(_)
+                | Event::InlineMath(_)
+                | Event::DisplayMath(_) => true,
                 Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) => false,
                 _ => continue,
             };
@@ -105,7 +122,13 @@ impl Ranges {
         let lead = seg.len() - seg.trim_start_matches([' ', '\t']).len();
         let shift = |x: usize| (x + abs + lead).saturating_sub(1);
         let local = Ranges::of(&format!("x{}", &seg[lead..]));
-        Ranges(local.0.into_iter().map(|(s, e, code)| (shift(s), shift(e), code)).collect())
+        Ranges(
+            local
+                .0
+                .into_iter()
+                .map(|(s, e, code)| (shift(s), shift(e), code))
+                .collect(),
+        )
     }
 
     /// `Some(is_code)` when `pos` lies in a span.
@@ -117,7 +140,12 @@ impl Ranges {
 
     fn code_overlaps(&self, start: usize, end: usize) -> bool {
         let i = self.0.partition_point(|r| r.1 <= start);
-        self.0.get(i..).unwrap_or_default().iter().take_while(|r| r.0 < end).any(|r| r.2)
+        self.0
+            .get(i..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|r| r.0 < end)
+            .any(|r| r.2)
     }
 }
 
@@ -162,7 +190,11 @@ impl Rewriter {
     }
 
     fn content(&mut self, content: &str, abs: usize, after_marker: bool) {
-        let found = if self.ranges.at(abs) == Some(true) { None } else { syntax::carrier(content) };
+        let found = if self.ranges.at(abs) == Some(true) {
+            None
+        } else {
+            syntax::carrier(content)
+        };
         let Some((carrier, len)) = found else {
             return self.inline(content, abs);
         };
@@ -200,7 +232,10 @@ impl Rewriter {
     fn directive_at(&self, seg: &str, p: usize, abs: usize) -> Option<(syntax::Dir, usize)> {
         let before = &seg[..p];
         let escaped = before.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
-        let glued = before.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == ':');
+        let glued = before
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == ':');
         let in_span = self.ranges.at(abs + p).is_some();
         if escaped || in_span {
             return None;
@@ -220,7 +255,11 @@ impl Rewriter {
         }
         self.map.push((self.out.len(), end));
         let source = unescape(source).into_owned();
-        self.items.push(Item { source, kind: unescape_kind(kind), block });
+        self.items.push(Item {
+            source,
+            kind: unescape_kind(kind),
+            block,
+        });
     }
 }
 
@@ -232,8 +271,15 @@ fn window_end(seg: &str, p: usize) -> usize {
 /// What a failed attempt may have scanned: the name, plus the window when a label or attributes followed.
 fn attempt_cost(seg: &str, p: usize, window: usize) -> usize {
     let rest = &seg[p + 1..window];
-    let name = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').count();
-    if rest[name..].starts_with(['[', '{']) { window - p } else { name + 1 }
+    let name = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
+    if rest[name..].starts_with(['[', '{']) {
+        window - p
+    } else {
+        name + 1
+    }
 }
 
 /// Length of the blockquote/list-marker prefix of a line, and whether it ended with a list (or task) marker.
@@ -242,7 +288,12 @@ pub fn container_prefix(line: &str) -> (usize, bool) {
     let mut i = 0;
     let mut after = false;
     loop {
-        i += b.get(i..).unwrap_or_default().iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+        i += b
+            .get(i..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|c| matches!(c, b' ' | b'\t'))
+            .count();
         if b.get(i) == Some(&b'>') {
             i += 1;
             after = false;
@@ -258,7 +309,12 @@ pub fn container_prefix(line: &str) -> (usize, bool) {
     }
     if after && let Some(n) = task_marker(b.get(i..).unwrap_or_default()) {
         i += n;
-        i += b.get(i..).unwrap_or_default().iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+        i += b
+            .get(i..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|c| matches!(c, b' ' | b'\t'))
+            .count();
     }
     (i, after)
 }
@@ -275,6 +331,7 @@ fn list_marker(b: &[u8]) -> Option<usize> {
 }
 
 fn task_marker(b: &[u8]) -> Option<usize> {
-    let ok = matches!(b.get(..3), Some(b"[ ]" | b"[x]" | b"[X]")) && matches!(b.get(3), Some(b' ' | b'\t'));
+    let ok = matches!(b.get(..3), Some(b"[ ]" | b"[x]" | b"[X]"))
+        && matches!(b.get(3), Some(b' ' | b'\t'));
     ok.then_some(3)
 }

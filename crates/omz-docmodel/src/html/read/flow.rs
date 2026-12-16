@@ -3,7 +3,11 @@ use crate::model::{Mark, Node};
 use serde_json::Map;
 
 pub enum Item {
-    Text { text: String, marks: Vec<Mark>, keep: bool },
+    Text {
+        text: String,
+        marks: Vec<Mark>,
+        keep: bool,
+    },
     Node(Node),
 }
 
@@ -27,13 +31,22 @@ impl Flow {
     }
 
     pub fn textblock(template: Node) -> Flow {
-        Flow { template, explicit: true, blocks: Vec::new(), run: Vec::new() }
+        Flow {
+            template,
+            explicit: true,
+            blocks: Vec::new(),
+            run: Vec::new(),
+        }
     }
 
     /// Adds text; collapsible whitespace (`keep == false`) folds like a browser's.
     pub fn text(&mut self, raw: &str, marks: &[Mark], keep: bool) {
         if keep {
-            self.run.push(Item::Text { text: raw.to_string(), marks: marks.to_vec(), keep });
+            self.run.push(Item::Text {
+                text: raw.to_string(),
+                marks: marks.to_vec(),
+                keep,
+            });
             return;
         }
         let mut text = collapse(raw);
@@ -41,7 +54,11 @@ impl Flow {
             text.remove(0);
         }
         if !text.is_empty() {
-            self.run.push(Item::Text { text, marks: marks.to_vec(), keep });
+            self.run.push(Item::Text {
+                text,
+                marks: marks.to_vec(),
+                keep,
+            });
         }
     }
 
@@ -122,8 +139,13 @@ pub fn collapse(raw: &str) -> String {
 }
 
 fn trim_end(run: &mut Vec<Item>) {
-    while let Some(Item::Text { text, keep: false, .. }) = run.last_mut() {
-        let len = text.trim_end_matches(|c: char| c.is_ascii_whitespace()).len();
+    while let Some(Item::Text {
+        text, keep: false, ..
+    }) = run.last_mut()
+    {
+        let len = text
+            .trim_end_matches(|c: char| c.is_ascii_whitespace())
+            .len();
         text.truncate(len);
         if !text.is_empty() {
             return;
@@ -133,5 +155,7 @@ fn trim_end(run: &mut Vec<Item>) {
 }
 
 fn is_blank(run: &[Item]) -> bool {
-    run.iter().all(|i| matches!(i, Item::Text { text, .. } if text.chars().all(|c| c.is_ascii_whitespace())))
+    run.iter().all(
+        |i| matches!(i, Item::Text { text, .. } if text.chars().all(|c| c.is_ascii_whitespace())),
+    )
 }

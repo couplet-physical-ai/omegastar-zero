@@ -9,7 +9,11 @@ const CELL_BUDGET: usize = crate::validate::MAX_NODES / 2;
 
 /// `text` with too-wide or too-long pipe tables defused; `None` when nothing had to change.
 pub fn tables(text: &str) -> Option<String> {
-    let mut g = Guard { left: CELL_BUDGET, open: None, edits: Vec::new() };
+    let mut g = Guard {
+        left: CELL_BUDGET,
+        open: None,
+        edits: Vec::new(),
+    };
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         g.line(line.strip_suffix('\n').unwrap_or(line), at);
@@ -33,7 +37,9 @@ impl Guard {
         if let Some(cols) = self.open {
             return self.row(body, content, cols, at);
         }
-        let Some(cols) = delimiter_cols(content) else { return };
+        let Some(cols) = delimiter_cols(content) else {
+            return;
+        };
         if cols > MAX_COLS || self.left < 2 * cols {
             self.edits.push((at + plen, "\\".into()));
             return;
@@ -58,7 +64,10 @@ impl Guard {
 /// The blockquote markers a line starts with, so an inserted blank line stays inside the quote.
 fn quote_prefix(body: &str) -> &str {
     let lead = body.len() - body.trim_start_matches([' ', '\t', '>']).len();
-    let end = body.get(..lead).and_then(|s| s.rfind('>')).map_or(0, |i| i + 1);
+    let end = body
+        .get(..lead)
+        .and_then(|s| s.rfind('>'))
+        .map_or(0, |i| i + 1);
     body.get(..end).unwrap_or_default()
 }
 

@@ -5,12 +5,15 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// schema.json's pattern for `mention.id` (a bare lowercase uuid, as People serves person ids).
-pub const PERSON_ID_PATTERN: &str = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+pub const PERSON_ID_PATTERN: &str =
+    "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
 /// A bare person uuid outside the importer's placeholder range, the only `id` a mention keeps; anything else is no id.
 pub(crate) fn is_person_id(s: &str) -> bool {
     static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(PERSON_ID_PATTERN).ok()).as_ref();
+    let re = RE
+        .get_or_init(|| regex::Regex::new(PERSON_ID_PATTERN).ok())
+        .as_ref();
     re.is_some_and(|re| re.is_match(s)) && !crate::confluence::is_placeholder(s)
 }
 
@@ -38,9 +41,16 @@ pub fn mention_addresses(doc: &Doc) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![doc.root()];
     while let Some(n) = stack.pop() {
-        let mention = (n.kind == "mention" && person_id(n).is_none()).then(|| n.attr_str("email")).flatten();
+        let mention = (n.kind == "mention" && person_id(n).is_none())
+            .then(|| n.attr_str("email"))
+            .flatten();
         let mailto = n.marks.iter().filter_map(mailto);
-        for a in mention.map(address).into_iter().chain(mailto).filter(|a| is_address(a)) {
+        for a in mention
+            .map(address)
+            .into_iter()
+            .chain(mailto)
+            .filter(|a| is_address(a))
+        {
             if !out.contains(&a) {
                 out.push(a);
             }
@@ -69,7 +79,10 @@ pub(crate) fn strip_attrs(n: &mut Node) -> bool {
 fn normalize(n: &mut Node, people: &People) -> bool {
     let mut changed = n.kind == "mention" && mention(n, people);
     changed |= strip_own(n);
-    if n.content.iter().any(|c| c.marks.iter().any(|m| mailto(m).is_some())) {
+    if n.content
+        .iter()
+        .any(|c| c.marks.iter().any(|m| mailto(m).is_some()))
+    {
         let (content, links) = mailto_runs(std::mem::take(&mut n.content), people);
         n.content = content;
         changed |= links;
@@ -82,7 +95,9 @@ fn normalize(n: &mut Node, people: &People) -> bool {
 
 /// Nulls every `stripOnWrite` attr holding a value (null is the stored default, as repair fills it).
 fn strip_own(n: &mut Node) -> bool {
-    let Some((_, spec)) = crate::schema::schema().node(&n.kind) else { return false };
+    let Some((_, spec)) = crate::schema::schema().node(&n.kind) else {
+        return false;
+    };
     let mut changed = false;
     for a in spec.attrs.iter().filter(|a| a.strip_on_write) {
         if let Some(v) = n.attrs.get_mut(&a.name).filter(|v| !v.is_null()) {
@@ -96,7 +111,9 @@ fn strip_own(n: &mut Node) -> bool {
 /// A placeholder id goes; an id-less address one person holds stamps that id; a label holding the address goes.
 fn mention(n: &mut Node, people: &People) -> bool {
     let mut changed = false;
-    if n.attr_str("id").is_some_and(crate::confluence::is_placeholder) {
+    if n.attr_str("id")
+        .is_some_and(crate::confluence::is_placeholder)
+    {
         n.attrs.insert("id".into(), Value::Null);
         changed = true;
     }
@@ -107,7 +124,9 @@ fn mention(n: &mut Node, people: &People) -> bool {
         n.attrs.insert("id".into(), Value::String(id));
         changed = true;
     }
-    if n.attr_str("label").is_some_and(|l| spells(l, addr.as_deref())) {
+    if n.attr_str("label")
+        .is_some_and(|l| spells(l, addr.as_deref()))
+    {
         n.attrs.insert("label".into(), Value::Null);
         changed = true;
     }
@@ -121,7 +140,11 @@ fn mailto_runs(content: Vec<Node>, people: &People) -> (Vec<Node>, bool) {
     let out = content
         .into_iter()
         .map(|c| {
-            let person = c.marks.iter().find_map(mailto).is_some_and(|a| is_person_address(people, &a));
+            let person = c
+                .marks
+                .iter()
+                .find_map(mailto)
+                .is_some_and(|a| is_person_address(people, &a));
             changed |= person;
             if person { unlinked(c) } else { c }
         })
@@ -135,7 +158,11 @@ fn is_person_address(people: &People, a: &str) -> bool {
 
 /// The person id `people` gives a real address, stored lower case.
 fn holder(people: &People, addr: &str) -> Option<String> {
-    let id = people.ids.get(addr).filter(|_| is_address(addr))?.to_ascii_lowercase();
+    let id = people
+        .ids
+        .get(addr)
+        .filter(|_| is_address(addr))?
+        .to_ascii_lowercase();
     is_person_id(&id).then_some(id)
 }
 
@@ -146,8 +173,15 @@ fn unlinked(mut c: Node) -> Node {
 
 /// The address a `mailto:` link mark targets (before any `?`), trimmed and lower case.
 fn mailto(m: &Mark) -> Option<String> {
-    let href = m.attrs.get("href").and_then(Value::as_str).filter(|_| m.kind == "link")?;
-    let rest = href.get(..7).filter(|p| p.eq_ignore_ascii_case("mailto:")).and_then(|_| href.get(7..))?;
+    let href = m
+        .attrs
+        .get("href")
+        .and_then(Value::as_str)
+        .filter(|_| m.kind == "link")?;
+    let rest = href
+        .get(..7)
+        .filter(|p| p.eq_ignore_ascii_case("mailto:"))
+        .and_then(|_| href.get(7..))?;
     Some(address(rest.split('?').next().unwrap_or_default()))
 }
 
@@ -158,15 +192,20 @@ fn address(s: &str) -> String {
 /// A real address: one `@` with something on each side, never an import placeholder.
 fn is_address(a: &str) -> bool {
     let parts: Vec<&str> = a.split('@').collect();
-    matches!(parts.as_slice(), [l, d] if !l.is_empty() && !d.is_empty()) && !crate::confluence::is_placeholder(a)
+    matches!(parts.as_slice(), [l, d] if !l.is_empty() && !d.is_empty())
+        && !crate::confluence::is_placeholder(a)
 }
 
 /// The label shows an address (any token holding one, with or without an email beside it) or is this mention's
 /// address's local part as written (`ana`, not `Ana`).
 fn spells(label: &str, addr: Option<&str>) -> bool {
-    let local = addr.filter(|a| is_address(a)).and_then(|a| a.split('@').next());
+    let local = addr
+        .filter(|a| is_address(a))
+        .and_then(|a| a.split('@').next());
     let tokens = label.split(|c: char| c.is_whitespace() || ",;<>()[]{}\"'`".contains(c));
-    tokens.map(|t| t.trim_matches(|c: char| !c.is_alphanumeric())).any(|t| t.contains('@'))
+    tokens
+        .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()))
+        .any(|t| t.contains('@'))
         || local.is_some_and(|p| label.trim().trim_start_matches('@') == p)
 }
 
@@ -190,15 +229,22 @@ fn each_mention(doc: &Doc, mut f: impl FnMut(&mut Node) -> bool) -> Option<Doc> 
 }
 
 fn rename(n: &mut Node, names: &HashMap<String, String>, max: usize) -> bool {
-    let name = person_id(n).and_then(|id| names.get(id)).map(|s| fit(&s.replace('\0', ""), max));
-    let Some(name) = name.filter(|s| !s.is_empty() && n.attr_str("label") != Some(s.as_str())) else { return false };
+    let name = person_id(n)
+        .and_then(|id| names.get(id))
+        .map(|s| fit(&s.replace('\0', ""), max));
+    let Some(name) = name.filter(|s| !s.is_empty() && n.attr_str("label") != Some(s.as_str()))
+    else {
+        return false;
+    };
     n.attrs.insert("label".to_string(), Value::String(name));
     true
 }
 
 /// `mention.label`'s `maxLength` (UTF-16 units).
 fn label_max() -> usize {
-    let spec = crate::schema::schema().node("mention").and_then(|(_, m)| m.attr("label"));
+    let spec = crate::schema::schema()
+        .node("mention")
+        .and_then(|(_, m)| m.attr("label"));
     spec.and_then(|a| a.max_length).unwrap_or(200)
 }
 

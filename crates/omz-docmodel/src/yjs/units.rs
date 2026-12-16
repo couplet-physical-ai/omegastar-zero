@@ -62,7 +62,9 @@ pub fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usize {
     let (mut i, mut j) = (a.len(), b.len());
     let (mut ea, mut eb, mut units) = (end(a, i), end(b, j), 0);
     while units < max && i > 0 && j > 0 {
-        let Some((na, nb, u)) = suffix_step(&a[i - 1], &b[j - 1], (ea, eb), max - units) else { break };
+        let Some((na, nb, u)) = suffix_step(&a[i - 1], &b[j - 1], (ea, eb), max - units) else {
+            break;
+        };
         (ea, eb, units) = (ea - na, eb - nb, units + u);
         if ea > 0 && eb > 0 {
             break;
@@ -74,7 +76,12 @@ pub fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usize {
 }
 
 /// The common suffix of two pieces ending at bytes `ea`/`eb`: bytes taken from each and units; `None` if none.
-fn suffix_step(pa: &Piece<'_>, pb: &Piece<'_>, (ea, eb): (usize, usize), left: usize) -> Option<(usize, usize, usize)> {
+fn suffix_step(
+    pa: &Piece<'_>,
+    pb: &Piece<'_>,
+    (ea, eb): (usize, usize),
+    left: usize,
+) -> Option<(usize, usize, usize)> {
     match (pa, pb) {
         (Piece::Text(sa, ma), Piece::Text(sb, mb)) if ma == mb => {
             let ra = &sa[..ea];
@@ -88,7 +95,11 @@ fn suffix_step(pa: &Piece<'_>, pb: &Piece<'_>, (ea, eb): (usize, usize), left: u
 
 /// Steps to the previous piece once piece `i - 1` is used up.
 fn back(ps: &[Piece<'_>], i: usize, e: usize) -> (usize, usize) {
-    if e == 0 { (i - 1, end(ps, i - 1)) } else { (i, e) }
+    if e == 0 {
+        (i - 1, end(ps, i - 1))
+    } else {
+        (i, e)
+    }
 }
 
 fn len(p: &Piece<'_>) -> usize {
@@ -113,14 +124,22 @@ fn prefix_bytes(a: &str, b: &str) -> usize {
 
 /// Common byte suffix of at most `max_chars` characters, on a character boundary.
 fn suffix_bytes(a: &str, b: &str, max_chars: usize) -> usize {
-    let n = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count();
+    let n = a
+        .bytes()
+        .rev()
+        .zip(b.bytes().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
     let mut start = a.len() - n;
     while !a.is_char_boundary(start) {
         start += 1;
     }
     let tail = &a[start..];
     let skip = tail.chars().count().saturating_sub(max_chars);
-    let cut = tail.char_indices().nth(skip).map_or(tail.len(), |(at, _)| at);
+    let cut = tail
+        .char_indices()
+        .nth(skip)
+        .map_or(tail.len(), |(at, _)| at);
     tail.len() - cut
 }
 
@@ -151,9 +170,16 @@ fn sub<'a>(p: &Piece<'a>, lo: usize, hi: usize) -> Piece<'a> {
 
 /// `s` from character `lo` to character `hi`.
 pub fn char_range(s: &str, lo: usize, hi: usize) -> &str {
-    let mut idx = s.char_indices().map(|(i, _)| i).chain(std::iter::once(s.len()));
+    let mut idx = s
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(s.len()));
     let a = idx.nth(lo).unwrap_or(s.len());
-    let b = if hi > lo { idx.nth(hi - lo - 1).unwrap_or(s.len()) } else { a };
+    let b = if hi > lo {
+        idx.nth(hi - lo - 1).unwrap_or(s.len())
+    } else {
+        a
+    };
     &s[a..b]
 }
 
@@ -164,8 +190,26 @@ pub fn find(hay: &[Piece<'_>], needle: &[Piece<'_>], from: usize, to: usize) -> 
         return Some(from);
     }
     let window = slice(hay, from, to);
-    let flat: String = window.iter().map(|p| if let Piece::Text(s, _) = p { *s } else { "\u{FFFC}" }).collect();
-    let text: String = needle.iter().map(|p| if let Piece::Text(s, _) = p { *s } else { "\u{FFFC}" }).collect();
+    let flat: String = window
+        .iter()
+        .map(|p| {
+            if let Piece::Text(s, _) = p {
+                *s
+            } else {
+                "\u{FFFC}"
+            }
+        })
+        .collect();
+    let text: String = needle
+        .iter()
+        .map(|p| {
+            if let Piece::Text(s, _) = p {
+                *s
+            } else {
+                "\u{FFFC}"
+            }
+        })
+        .collect();
     let mut start = 0;
     while let Some(hit) = flat.get(start..).and_then(|rest| rest.find(&text)) {
         let at = from + flat[..start + hit].chars().count();
@@ -213,8 +257,16 @@ mod tests {
         assert_eq!(common_suffix(&pa, &pb, 5), 5);
         assert_eq!(common_suffix(&pa, &pb, 3), 3);
         assert_eq!(char_range("héllo", 1, 3), "él");
-        let s: Vec<&str> =
-            slice(&pb, 3, 8).iter().filter_map(|p| if let Piece::Text(s, _) = p { Some(*s) } else { None }).collect();
+        let s: Vec<&str> = slice(&pb, 3, 8)
+            .iter()
+            .filter_map(|p| {
+                if let Piece::Text(s, _) = p {
+                    Some(*s)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(s, ["lo", " bi"]);
         assert_eq!(find(&pb, &pieces(&[t("wö")]), 0, 16), Some(10));
         assert_eq!(find(&pb, &pieces(&[t("zz")]), 0, 16), None);

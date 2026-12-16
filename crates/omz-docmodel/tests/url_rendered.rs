@@ -1,7 +1,9 @@
 //! url-cases.json `rendered_href`: a peer's stored href renders (to_html, render_html, to_markdown) as exactly that
 //! href or, when null, as text only; read back by html5ever and pulldown-cmark, with no other anchor attributes.
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use omz_docmodel::{FRAGMENT, HtmlOpts, read_y, render_html, to_html, to_markdown};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::Deserialize;
@@ -26,10 +28,17 @@ fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Strin
 }
 
 fn rows() -> Vec<(Case, Option<String>)> {
-    let all: Vec<Case> = serde_json::from_str(CASES).unwrap_or_else(|e| panic!("url-cases.json: {e}"));
-    let rows: Vec<(Case, Option<String>)> =
-        all.into_iter().filter_map(|mut c| c.rendered_href.take().map(|r| (c, r))).collect();
-    assert_eq!(rows.len(), 108, "url-cases.json: rendered_href rows changed; check the new ones here");
+    let all: Vec<Case> =
+        serde_json::from_str(CASES).unwrap_or_else(|e| panic!("url-cases.json: {e}"));
+    let rows: Vec<(Case, Option<String>)> = all
+        .into_iter()
+        .filter_map(|mut c| c.rendered_href.take().map(|r| (c, r)))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        108,
+        "url-cases.json: rendered_href rows changed; check the new ones here"
+    );
     rows
 }
 
@@ -41,7 +50,10 @@ fn peer_page(href: &str) -> (YDoc, yrs::XmlFragmentRef) {
         let mut txn = y.transact_mut();
         let p = frag.push_back(&mut txn, XmlElementPrelim::empty("paragraph"));
         let t = p.push_back(&mut txn, XmlTextPrelim::new(""));
-        let mark = Any::from(std::collections::HashMap::from([("href".to_string(), Any::from(href))]));
+        let mark = Any::from(std::collections::HashMap::from([(
+            "href".to_string(),
+            Any::from(href),
+        )]));
         let fmt: Attrs = Attrs::from([("link".into(), mark)]);
         t.insert_with_attributes(&mut txn, 0, "x", fmt);
     }
@@ -59,7 +71,11 @@ impl TokenSink for Anchors {
             && tag.kind == TagKind::StartTag
             && &*tag.name == "a"
         {
-            let attrs = tag.attrs.iter().map(|a| (a.name.local.to_string(), a.value.to_string())).collect();
+            let attrs = tag
+                .attrs
+                .iter()
+                .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                .collect();
             self.0.borrow_mut().push(attrs);
         }
         TokenSinkResult::Continue
@@ -80,14 +96,21 @@ fn hrefs_of(c: &Case, html: &str) -> Vec<String> {
     let mut out = Vec::new();
     for a in anchors(html) {
         let names: Vec<&str> = a.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.iter().all(|n| ["href", "rel", "target"].contains(n)), "{}: anchor attrs {names:?}", c.note);
+        assert!(
+            names.iter().all(|n| ["href", "rel", "target"].contains(n)),
+            "{}: anchor attrs {names:?}",
+            c.note
+        );
         out.extend(a.into_iter().filter(|(n, _)| n == "href").map(|(_, v)| v));
     }
     out
 }
 
 fn markdown_dests(md: &str) -> Vec<String> {
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_GFM;
+    let opts = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_GFM;
     Parser::new_ext(md, opts)
         .filter_map(|e| match e {
             Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
@@ -103,11 +126,29 @@ fn every_rendered_href_row_renders_exactly() {
         let doc = read_y(&y.transact(), &frag);
         let want: Vec<String> = want.into_iter().collect();
         let html = to_html(&doc, &HtmlOpts::default());
-        assert_eq!(hrefs_of(&c, &html), want, "to_html: {} ({:?})", c.note, c.value);
+        assert_eq!(
+            hrefs_of(&c, &html),
+            want,
+            "to_html: {} ({:?})",
+            c.note,
+            c.value
+        );
         let live = render_html(&y.transact(), &frag, &HtmlOpts::default());
-        assert_eq!(hrefs_of(&c, &live), want, "render_html: {} ({:?})", c.note, c.value);
+        assert_eq!(
+            hrefs_of(&c, &live),
+            want,
+            "render_html: {} ({:?})",
+            c.note,
+            c.value
+        );
         assert_eq!(doc.root().plain_text(), "x", "{}: the words stay", c.note);
         let md = to_markdown(&doc);
-        assert_eq!(markdown_dests(&md), want, "to_markdown → CommonMark: {} ({:?})\n{md}", c.note, c.value);
+        assert_eq!(
+            markdown_dests(&md),
+            want,
+            "to_markdown → CommonMark: {} ({:?})\n{md}",
+            c.note,
+            c.value
+        );
     }
 }

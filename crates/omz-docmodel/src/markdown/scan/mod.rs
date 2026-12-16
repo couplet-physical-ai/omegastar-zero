@@ -71,22 +71,46 @@ pub enum Piece<'a> {
 
 pub fn prepare(md: &str) -> Pre {
     let cut = &md[..md.floor_char_boundary(MAX_INPUT)];
-    let text = if cut.contains('\r') { cut.replace("\r\n", "\n").replace('\r', "\n") } else { cut.to_string() };
+    let text = if cut.contains('\r') {
+        cut.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        cut.to_string()
+    };
     let text = guard::tables(&text).unwrap_or(text);
-    let text = if text.contains(MARKER) { text.replace(MARKER, ESCAPED) } else { text };
+    let text = if text.contains(MARKER) {
+        text.replace(MARKER, ESCAPED)
+    } else {
+        text
+    };
     let exact = text == md;
-    let literal = Item { source: MARKER.to_string(), kind: Kind::Literal, block: false };
+    let literal = Item {
+        source: MARKER.to_string(),
+        kind: Kind::Literal,
+        block: false,
+    };
     let r = rewrite::rewrite(&text, MARKER, literal);
-    Pre { text: r.text, items: r.items, map: r.map, exact }
+    Pre {
+        text: r.text,
+        items: r.items,
+        map: r.map,
+        exact,
+    }
 }
 
 /// `s` with escaped markers turned back into the character (directive labels, attributes, sources).
 pub fn unescape(s: &str) -> Cow<'_, str> {
-    if s.contains(MARKER) { Cow::Owned(s.replace(ESCAPED, &MARKER.to_string())) } else { Cow::Borrowed(s) }
+    if s.contains(MARKER) {
+        Cow::Owned(s.replace(ESCAPED, &MARKER.to_string()))
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 
 fn unescape_pairs(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
-    pairs.into_iter().map(|(k, v)| (unescape(&k).into_owned(), unescape(&v).into_owned())).collect()
+    pairs
+        .into_iter()
+        .map(|(k, v)| (unescape(&k).into_owned(), unescape(&v).into_owned()))
+        .collect()
 }
 
 fn unescape_dir(mut d: Dir) -> Dir {
@@ -116,7 +140,11 @@ impl Pre {
             return None;
         }
         let i = self.map.partition_point(|&(out, _)| out <= off);
-        let (out, input) = i.checked_sub(1).and_then(|i| self.map.get(i)).copied().unwrap_or((0, 0));
+        let (out, input) = i
+            .checked_sub(1)
+            .and_then(|i| self.map.get(i))
+            .copied()
+            .unwrap_or((0, 0));
         Some(input + off.checked_sub(out)?)
     }
 
@@ -152,12 +180,23 @@ impl Pre {
             let digits = &s[start + m.len_utf8()..];
             let n = digits.bytes().take_while(u8::is_ascii_digit).count();
             let tail = &digits[n..];
-            let idx = digits[..n].parse::<usize>().ok().filter(|&i| i < self.items.len());
+            let idx = digits[..n]
+                .parse::<usize>()
+                .ok()
+                .filter(|&i| i < self.items.len());
             if let (Some(idx), Some(after)) = (idx, tail.strip_prefix(m)) {
                 let quoted = self.items.get(idx).is_some_and(Item::quoted);
                 let before = &s[..start];
-                let before = if quoted { before.strip_suffix('\'').unwrap_or(before) } else { before };
-                let after = if quoted { after.strip_prefix('\'').unwrap_or(after) } else { after };
+                let before = if quoted {
+                    before.strip_suffix('\'').unwrap_or(before)
+                } else {
+                    before
+                };
+                let after = if quoted {
+                    after.strip_prefix('\'').unwrap_or(after)
+                } else {
+                    after
+                };
                 return Some((before, idx, after));
             }
             from = start + m.len_utf8();
@@ -174,7 +213,11 @@ impl Pre {
         let mut wrapped = false;
         for p in self.pieces(s) {
             match p {
-                Piece::Text(t) => out.push_str(if wrapped { t.strip_prefix("-->").unwrap_or(t) } else { t }),
+                Piece::Text(t) => out.push_str(if wrapped {
+                    t.strip_prefix("-->").unwrap_or(t)
+                } else {
+                    t
+                }),
                 Piece::Item(i) => wrapped = self.restore_item(i, &mut out),
             }
         }
@@ -183,7 +226,9 @@ impl Pre {
 
     /// Appends item `i`'s source, dropping the `<!--` of a block sentinel; true when that happened.
     fn restore_item(&self, i: usize, out: &mut String) -> bool {
-        let Some(item) = self.items.get(i) else { return false };
+        let Some(item) = self.items.get(i) else {
+            return false;
+        };
         let wrapped = item.block && out.ends_with("<!--");
         if wrapped {
             out.truncate(out.len() - 4);

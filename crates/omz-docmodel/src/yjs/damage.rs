@@ -75,16 +75,29 @@ impl Damage {
 
     /// The unknown element stored under `block_id`, if one is.
     pub fn unknown_with_id(&self, block_id: &str) -> Option<&UnknownElement> {
-        self.unknown.iter().find(|u| u.block_id.as_deref() == Some(block_id))
+        self.unknown
+            .iter()
+            .find(|u| u.block_id.as_deref() == Some(block_id))
     }
 }
 
 impl UnknownElement {
     /// Tag and id as stored, without U+0000.
-    pub fn new(tag: &str, block_id: Option<String>, path: Vec<usize>, in_block: Option<String>) -> Self {
+    pub fn new(
+        tag: &str,
+        block_id: Option<String>,
+        path: Vec<usize>,
+        in_block: Option<String>,
+    ) -> Self {
         let (tag, block_id) = (storable(tag), block_id.map(|b| storable(&b)));
         let handle = block_id.clone().unwrap_or_else(|| path_handle(&tag, &path));
-        UnknownElement { tag, block_id, path, in_block, handle }
+        UnknownElement {
+            tag,
+            block_id,
+            path,
+            in_block,
+            handle,
+        }
     }
 }
 
@@ -103,9 +116,13 @@ pub fn unreadable_reason(kind: &str, attrs: &Map<String, Value>) -> Option<Strin
     let (_, spec) = schema().node(kind)?;
     let cleaned = clean_attrs(&spec.attrs, attrs.clone());
     if kind == "embed" {
-        return cleaned.get("url").is_none_or(Value::is_null).then(|| "`embed` without a valid `url`".to_string());
+        return cleaned
+            .get("url")
+            .is_none_or(Value::is_null)
+            .then(|| "`embed` without a valid `url`".to_string());
     }
-    spec.missing_required(&cleaned).map(|a| format!("`{kind}` without a valid {}", a.needed()))
+    spec.missing_required(&cleaned)
+        .map(|a| format!("`{kind}` without a valid {}", a.needed()))
 }
 
 /// A block element (not an inline atom) that cannot be read as itself: `write_y` leaves it in place.

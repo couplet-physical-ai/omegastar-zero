@@ -3,20 +3,20 @@ use html5ever::tokenizer::states::RawKind;
 
 /// Elements without content or end tag.
 const VOID: &[&str] = &[
-    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "image", "img", "input", "keygen",
-    "link", "meta", "param", "source", "track", "wbr",
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "image", "img",
+    "input", "keygen", "link", "meta", "param", "source", "track", "wbr",
 ];
 
 /// Void elements that carry nothing for a document.
 const IGNORED_VOID: &[&str] = &[
-    "area", "base", "basefont", "bgsound", "embed", "frame", "keygen", "link", "meta", "param", "source", "track",
-    "wbr",
+    "area", "base", "basefont", "bgsound", "embed", "frame", "keygen", "link", "meta", "param",
+    "source", "track", "wbr",
 ];
 
 /// Elements dropped with their whole subtree.
 const DROPPED: &[&str] = &[
-    "applet", "audio", "button", "canvas", "datalist", "frameset", "math", "meter", "object", "output", "progress",
-    "select", "svg", "template", "video",
+    "applet", "audio", "button", "canvas", "datalist", "frameset", "math", "meter", "object",
+    "output", "progress", "select", "svg", "template", "video",
 ];
 
 /// Raw-text elements: the tokenizer must read their content as text; `keep` ones become code blocks.
@@ -87,7 +87,17 @@ const CLOSES_P: &[&str] = &[
 
 const SCOPE: &[&str] = &["td", "th", "table", "caption", "marquee"];
 const BUTTON_SCOPE: &[&str] = &["td", "th", "table", "caption", "marquee", "button"];
-const LIST_SCOPE: &[&str] = &["td", "th", "table", "caption", "ul", "ol", "menu", "dir", "blockquote"];
+const LIST_SCOPE: &[&str] = &[
+    "td",
+    "th",
+    "table",
+    "caption",
+    "ul",
+    "ol",
+    "menu",
+    "dir",
+    "blockquote",
+];
 const DL_SCOPE: &[&str] = &["td", "th", "table", "caption", "dl"];
 const TABLE: &[&str] = &["table"];
 const ROW_SCOPE: &[&str] = &["tr", "table"];
@@ -152,11 +162,17 @@ pub fn button_scope() -> &'static [&'static str] {
 }
 
 pub fn implied(name: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
-    IMPLIED.iter().find(|(n, _, _)| *n == name).map(|(_, close, stop)| (*close, *stop))
+    IMPLIED
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, close, stop)| (*close, *stop))
 }
 
 pub fn end_scope(name: &str) -> &'static [&'static str] {
-    END_SCOPE.iter().find(|(n, _)| *n == name).map_or(SCOPE, |(_, stop)| *stop)
+    END_SCOPE
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or(SCOPE, |(_, stop)| *stop)
 }
 
 pub fn is_heading(name: &str) -> bool {

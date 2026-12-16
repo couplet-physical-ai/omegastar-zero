@@ -14,13 +14,21 @@ const EXTENSIONS: &[&str] = &["extension", "inline-extension", "bodied-extension
 
 type AdfHandler = fn(&mut Cx<'_>, usize, &Fl) -> Option<Vec<Item>>;
 
-const ADF: &[(&str, AdfHandler)] =
-    &[("decision-list", decisions), ("panel", panel), ("nested-expand", expand), ("expand", expand)];
+const ADF: &[(&str, AdfHandler)] = &[
+    ("decision-list", decisions),
+    ("panel", panel),
+    ("nested-expand", expand),
+    ("expand", expand),
+];
 
 pub fn extension(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let adf = d.child(el, "ac:adf-node");
-    let kind = adf.and_then(|n| d.attr(n, "type")).unwrap_or("").trim().to_string();
+    let kind = adf
+        .and_then(|n| d.attr(n, "type"))
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if let Some(n) = adf
         && let Some(out) = forge(cx, n, &kind, fl)
     {
@@ -32,10 +40,21 @@ pub fn extension(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     {
         return out;
     }
-    let key = adf.and_then(|n| attr(cx, n, "extension-key")).and_then(|k| safe_token(&k, 64));
-    let detail = key.map_or_else(|| "converted from its fallback HTML".to_string(), |k| format!("extension: {k}"));
-    cx.note(NoteKind::UnmappedMacro, &format!("adf:{}", safe_token(&kind, 40).unwrap_or_default()), &detail);
-    d.child(el, "ac:adf-fallback").map(|f| cx.items(f, fl)).unwrap_or_default()
+    let key = adf
+        .and_then(|n| attr(cx, n, "extension-key"))
+        .and_then(|k| safe_token(&k, 64));
+    let detail = key.map_or_else(
+        || "converted from its fallback HTML".to_string(),
+        |k| format!("extension: {k}"),
+    );
+    cx.note(
+        NoteKind::UnmappedMacro,
+        &format!("adf:{}", safe_token(&kind, 40).unwrap_or_default()),
+        &detail,
+    );
+    d.child(el, "ac:adf-fallback")
+        .map(|f| cx.items(f, fl))
+        .unwrap_or_default()
 }
 
 /// Forge macros (key `<app>/<env>/static/<key>`) saved with their source in `guest-params`: LaTeX Math, Easy Math,
@@ -50,7 +69,11 @@ fn forge(cx: &mut Cx<'_>, node: usize, kind: &str, fl: &Fl) -> Option<Vec<Item>>
             let (latex, anchor) = (source(cx, node)?, guest_param(cx, node, "anchor"));
             Some(math::block(cx, node, &latex, anchor))
         }
-        "unit" => Some(vec![math::inline(cx, &math::forge_unit(&source(cx, node)?), fl)]),
+        "unit" => Some(vec![math::inline(
+            cx,
+            &math::forge_unit(&source(cx, node)?),
+            fl,
+        )]),
         other => forge_other(cx, node, other),
     }
 }
@@ -59,7 +82,10 @@ fn forge_other(cx: &mut Cx<'_>, node: usize, key: &str) -> Option<Vec<Item>> {
     match key {
         "mermaid-diagram" => mermaid(cx, node),
         "project-linker" => {
-            cx.lossy("project-linker", "a panel of linked Atlassian projects (live data) was dropped");
+            cx.lossy(
+                "project-linker",
+                "a panel of linked Atlassian projects (live data) was dropped",
+            );
             Some(Vec::new())
         }
         _ => None,
@@ -85,22 +111,35 @@ fn source(cx: &Cx<'_>, node: usize) -> Option<String> {
 fn mermaid(cx: &mut Cx<'_>, node: usize) -> Option<Vec<Item>> {
     let index: usize = guest_param(cx, node, "index")?.trim().parse().ok()?;
     let src = cx.numbers.mermaid.get(index)?;
-    Some(vec![Item::Block(math::block_node("diagram", &[("kind", json!("mermaid"))], src))])
+    Some(vec![Item::Block(math::block_node(
+        "diagram",
+        &[("kind", json!("mermaid"))],
+        src,
+    ))])
 }
 
 /// The macro key of an extension: the last segment of a Forge key (`…/static/mathblock`), else the whole key.
 pub fn forge_key(cx: &Cx<'_>, node: usize) -> Option<String> {
     let k = attr(cx, node, "extension-key")?;
-    Some(k.rsplit('/').next().unwrap_or(&k).trim().to_ascii_lowercase())
+    Some(
+        k.rsplit('/')
+            .next()
+            .unwrap_or(&k)
+            .trim()
+            .to_ascii_lowercase(),
+    )
 }
 
 /// `guest-params` → `key` inside the extension's `parameters`: the value the macro was saved with.
 pub fn guest_param(cx: &Cx<'_>, node: usize, key: &str) -> Option<String> {
     let d = cx.dom;
-    let is_attr = |a: usize| d.name(a) == "ac:adf-attribute" && d.attr(a, "key") == Some("parameters");
+    let is_attr =
+        |a: usize| d.name(a) == "ac:adf-attribute" && d.attr(a, "key") == Some("parameters");
     let params = d.child_els(node).find(|&a| is_attr(a))?;
     let guest = descendant_param(cx, params, "guest-params")?;
-    let p = d.child_els(guest).find(|&p| d.name(p) == "ac:adf-parameter" && d.attr(p, "key") == Some(key))?;
+    let p = d
+        .child_els(guest)
+        .find(|&p| d.name(p) == "ac:adf-parameter" && d.attr(p, "key") == Some(key))?;
     let v = d.text(p).trim().to_string();
     (!v.is_empty()).then_some(v)
 }
@@ -124,7 +163,9 @@ fn descendant_param(cx: &Cx<'_>, el: usize, key: &str) -> Option<usize> {
 /// An `ac:adf-attribute key=…` value.
 fn attr(cx: &Cx<'_>, n: usize, key: &str) -> Option<String> {
     let d = cx.dom;
-    let a = d.child_els(n).find(|&a| d.name(a) == "ac:adf-attribute" && d.attr(a, "key") == Some(key))?;
+    let a = d
+        .child_els(n)
+        .find(|&a| d.name(a) == "ac:adf-attribute" && d.attr(a, "key") == Some(key))?;
     let v = d.text(a).trim().to_string();
     (!v.is_empty()).then_some(v)
 }
@@ -136,8 +177,13 @@ fn content(cx: &Cx<'_>, n: usize) -> Option<usize> {
 fn decisions(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let d = cx.dom;
     let inner = fl.nest(2);
-    let is_item = |c: usize| d.name(c) == "ac:adf-node" && d.attr(c, "type") == Some("decision-item");
-    let items: Vec<Node> = d.child_els(n).filter(|&c| is_item(c)).map(|c| decision(cx, c, &inner)).collect();
+    let is_item =
+        |c: usize| d.name(c) == "ac:adf-node" && d.attr(c, "type") == Some("decision-item");
+    let items: Vec<Node> = d
+        .child_els(n)
+        .filter(|&c| is_item(c))
+        .map(|c| decision(cx, c, &inner))
+        .collect();
     if items.is_empty() {
         return None;
     }
@@ -146,10 +192,16 @@ fn decisions(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
 
 fn decision(cx: &mut Cx<'_>, c: usize, fl: &Fl) -> Node {
     let undecided = attr(cx, c, "state").is_some_and(|s| s.eq_ignore_ascii_case("undecided"));
-    let items = content(cx, c).map(|b| cx.items(b, &fl.text())).unwrap_or_default();
+    let items = content(cx, c)
+        .map(|b| cx.items(b, &fl.text()))
+        .unwrap_or_default();
     let state = if undecided { "undecided" } else { "decided" };
     let (content, targets) = inline_only(items);
-    let mut item = node("decisionItem", &[("state", json!(state))], clean_run(content));
+    let mut item = node(
+        "decisionItem",
+        &[("state", json!(state))],
+        clean_run(content),
+    );
     if !targets.is_empty() {
         let id = cx.ensure_id(&mut item);
         targets.into_iter().for_each(|t| cx.bind(t, &id));
@@ -172,7 +224,9 @@ fn inline_only(items: Vec<Item>) -> (Vec<Node>, Vec<Target>) {
 }
 
 fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
-    let t = attr(cx, n, "panel-type").unwrap_or_else(|| "info".into()).to_ascii_lowercase();
+    let t = attr(cx, n, "panel-type")
+        .unwrap_or_else(|| "info".into())
+        .to_ascii_lowercase();
     let known = PANEL_KINDS.contains(&t.as_str());
     let (kind, exact) = match attr(cx, n, "panel-color") {
         Some(c) if !known => super::macros::panel_kind(&c),
@@ -182,14 +236,29 @@ fn panel(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let kind = kind.to_string();
     let emoji = attr(cx, n, "panel-icon-text").map(|e| cut16(&e, 32));
     if !exact {
-        cx.lossy("panel.style", "panel colours and border were dropped (panels render neutrally)");
+        cx.lossy(
+            "panel.style",
+            "panel colours and border were dropped (panels render neutrally)",
+        );
     }
-    let blocks = content(cx, n).map(|b| cx.blocks_of(b, &fl.nest(1))).unwrap_or_default();
-    Some(vec![Item::Block(cx.container("panel", &[("kind", json!(kind)), ("emoji", opt_str(emoji))], blocks))])
+    let blocks = content(cx, n)
+        .map(|b| cx.blocks_of(b, &fl.nest(1)))
+        .unwrap_or_default();
+    Some(vec![Item::Block(cx.container(
+        "panel",
+        &[("kind", json!(kind)), ("emoji", opt_str(emoji))],
+        blocks,
+    ))])
 }
 
 fn expand(cx: &mut Cx<'_>, n: usize, fl: &Fl) -> Option<Vec<Item>> {
     let title = cut16(&attr(cx, n, "title").unwrap_or_default(), 500);
-    let blocks = content(cx, n).map(|b| cx.blocks_of(b, &fl.nest(1))).unwrap_or_default();
-    Some(vec![Item::Block(cx.container("expand", &[("title", json!(title))], blocks))])
+    let blocks = content(cx, n)
+        .map(|b| cx.blocks_of(b, &fl.nest(1)))
+        .unwrap_or_default();
+    Some(vec![Item::Block(cx.container(
+        "expand",
+        &[("title", json!(title))],
+        blocks,
+    ))])
 }

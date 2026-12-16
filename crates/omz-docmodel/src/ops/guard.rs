@@ -13,10 +13,19 @@ pub fn check(read: &PageRead, ops: &[BlockOp]) -> Result<(), OpError> {
     for (index, op) in ops.iter().enumerate() {
         let Some(id) = target(op) else { continue };
         if let Some(u) = read.damage.unknown_with_id(id) {
-            return Err(not_editable(index, id, &format!("a `{}` block from a newer editor version", u.tag)));
+            return Err(not_editable(
+                index,
+                id,
+                &format!("a `{}` block from a newer editor version", u.tag),
+            ));
         }
         let real = read.aliases.get(id).map_or(id, String::as_str);
-        if let Some(reason) = read.damage.unreadable.get(real).or_else(|| read.damage.unreadable.get(id)) {
+        if let Some(reason) = read
+            .damage
+            .unreadable
+            .get(real)
+            .or_else(|| read.damage.unreadable.get(id))
+        {
             return Err(not_editable(index, id, reason));
         }
         let block = read.doc.root().content.iter().find_map(|b| find(b, real));
@@ -46,7 +55,11 @@ fn target(op: &BlockOp) -> Option<&str> {
 }
 
 fn not_editable(index: usize, id: &str, reason: &str) -> OpError {
-    OpError::BlockNotEditable { index, block_id: id.to_string(), reason: reason.to_string() }
+    OpError::BlockNotEditable {
+        index,
+        block_id: id.to_string(),
+        reason: reason.to_string(),
+    }
 }
 
 fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {

@@ -4,8 +4,22 @@
 use omz_docmodel::{Doc, Node};
 use serde_json::{Map, Value};
 
-pub const TEXT: &[&str] = &["paragraph", "heading", "decisionItem", "codeBlock", "mathBlock", "diagram"];
-const FLOW: &[&str] = &["doc", "blockquote", "panel", "expand", "listItem", "taskItem"];
+pub const TEXT: &[&str] = &[
+    "paragraph",
+    "heading",
+    "decisionItem",
+    "codeBlock",
+    "mathBlock",
+    "diagram",
+];
+const FLOW: &[&str] = &[
+    "doc",
+    "blockquote",
+    "panel",
+    "expand",
+    "listItem",
+    "taskItem",
+];
 const LISTS: &[&str] = &["bulletList", "orderedList", "taskList", "decisionList"];
 
 #[derive(Clone, Debug)]
@@ -69,7 +83,11 @@ impl Inventory {
         let mut b = block(n, parent, pos, siblings);
         let container = parent.is_none() || is_container(n);
         if container {
-            b.kids = n.content.iter().filter_map(|c| c.block_id().map(String::from)).collect();
+            b.kids = n
+                .content
+                .iter()
+                .filter_map(|c| c.block_id().map(String::from))
+                .collect();
         } else {
             ids_below(n, &mut b.inner);
         }
@@ -82,7 +100,10 @@ impl Inventory {
             self.blocks.push(b);
         }
         if container {
-            n.content.iter().enumerate().for_each(|(i, c)| self.add(c, Some(n), i, n.content.len()));
+            n.content
+                .iter()
+                .enumerate()
+                .for_each(|(i, c)| self.add(c, Some(n), i, n.content.len()));
         }
     }
 
@@ -92,7 +113,9 @@ impl Inventory {
 }
 
 fn has_para(n: &Node) -> bool {
-    n.content.iter().any(|c| c.kind == "paragraph" || has_para(c))
+    n.content
+        .iter()
+        .any(|c| c.kind == "paragraph" || has_para(c))
 }
 
 fn block(n: &Node, parent: Option<&Node>, pos: usize, siblings: usize) -> Block {

@@ -4,7 +4,8 @@ use super::generate::Rng;
 use super::oracle::after_write;
 use super::unread::{Page, md, ops_case, page};
 use omz_docmodel::{
-    BlockOp, Doc, HtmlOpts, Node, from_html_onto, from_markdown_onto, repair, to_html, validate, write_y,
+    BlockOp, Doc, HtmlOpts, Node, from_html_onto, from_markdown_onto, repair, to_html, validate,
+    write_y,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -48,7 +49,15 @@ const RETYPE: [(&str, &str); 7] = [
     ("paragraph", "heading"),
     ("heading", "paragraph"),
 ];
-const INTO: [&str; 7] = ["blockquote", "panel", "expand", "column", "tableCell", "tableHeader", "doc"];
+const INTO: [&str; 7] = [
+    "blockquote",
+    "panel",
+    "expand",
+    "column",
+    "tableCell",
+    "tableHeader",
+    "doc",
+];
 
 pub fn run(seed: u64, edit: usize) -> Result<(), String> {
     let pg = page(seed, 0x5eed_cafe)?;
@@ -74,15 +83,25 @@ fn reshape(doc: &Doc, holders: &HashSet<String>, rng: &mut Rng) -> Doc {
     match rng.below(6) {
         0 => reorder(&mut v, &pick(&all, holders, rng, |a| a.kids > 1)),
         1 => remove(&mut v, &pick(&all, holders, rng, |a| a.kids > 1), rng),
-        2 => columns(&mut v, &pick(&all, holders, rng, |a| a.kind == "table" || a.kind == "columns"), rng),
-        3 => retype(&mut v, &pick(&all, holders, rng, |a| retyped(&a.kind).is_some())),
+        2 => columns(
+            &mut v,
+            &pick(&all, holders, rng, |a| {
+                a.kind == "table" || a.kind == "columns"
+            }),
+            rng,
+        ),
+        3 => retype(
+            &mut v,
+            &pick(&all, holders, rng, |a| retyped(&a.kind).is_some()),
+        ),
         _ => move_block(&mut v, &all, &pick(&all, holders, rng, movable), rng),
     }
     finish(v)
 }
 
 fn finish(v: Value) -> Doc {
-    validate(v.clone()).unwrap_or_else(|_| repair(serde_json::from_value::<Node>(v).unwrap_or_default()))
+    validate(v.clone())
+        .unwrap_or_else(|_| repair(serde_json::from_value::<Node>(v).unwrap_or_default()))
 }
 
 /// Block ops with a known verdict: retype, move, drop or reorder holders (refused), delete or same-type replace.
@@ -90,22 +109,38 @@ fn by_id(pg: &Page, rng: &mut Rng) -> Result<(), String> {
     let holders = pg.holders();
     let v = pg.read.doc.to_json();
     let all = nodes(&v);
-    let t = pick(&all, &holders, rng, |a| a.id.is_some() && !a.path.is_empty());
-    let (Some(t), Some(id)) = (t, t.and_then(|t| t.id.clone())) else { return Ok(()) };
+    let t = pick(&all, &holders, rng, |a| {
+        a.id.is_some() && !a.path.is_empty()
+    });
+    let (Some(t), Some(id)) = (t, t.and_then(|t| t.id.clone())) else {
+        return Ok(());
+    };
     let held = holders.contains(&id);
-    let parent = all.iter().find(|a| a.path.as_slice() == &t.path[..t.path.len() - 1] && a.id.is_some());
+    let parent = all
+        .iter()
+        .find(|a| a.path.as_slice() == &t.path[..t.path.len() - 1] && a.id.is_some());
     let (ops, refuse) = match (rng.below(6), parent) {
         (0, _) => {
             let retyped_t = retype_json(node(&v, &t.path));
-            (json!([{"op": "replace", "block_id": id, "blocks": [retyped_t]}]), held && retyped(&t.kind).is_some())
+            (
+                json!([{"op": "replace", "block_id": id, "blocks": [retyped_t]}]),
+                held && retyped(&t.kind).is_some(),
+            )
         }
         (1, Some(p)) => (moved(&v, p, t), held),
-        (2, Some(p)) => (json!([{"op": "replace", "block_id": p.id, "blocks": [without(&v, p, t)]}]), held),
-        (3, Some(p)) => {
-            (json!([{"op": "replace", "block_id": p.id, "blocks": [reversed(&v, p)]}]), held_kids(&v, p, &holders) > 1)
-        }
+        (2, Some(p)) => (
+            json!([{"op": "replace", "block_id": p.id, "blocks": [without(&v, p, t)]}]),
+            held,
+        ),
+        (3, Some(p)) => (
+            json!([{"op": "replace", "block_id": p.id, "blocks": [reversed(&v, p)]}]),
+            held_kids(&v, p, &holders) > 1,
+        ),
         (4, _) => (json!([{"op": "delete", "block_id": id}]), false),
-        _ => (json!([{"op": "replace", "block_id": id, "blocks": [touched(node(&v, &t.path))]}]), false),
+        _ => (
+            json!([{"op": "replace", "block_id": id, "blocks": [touched(node(&v, &t.path))]}]),
+            false,
+        ),
     };
     let ops: Vec<BlockOp> = serde_json::from_value(ops).map_err(|e| e.to_string())?;
     ops_case(pg, &ops, refuse)
@@ -134,13 +169,25 @@ fn reversed(v: &Value, p: &At) -> Value {
 }
 
 fn held_kids(v: &Value, p: &At, holders: &HashSet<String>) -> usize {
-    let kids = node(v, &p.path)["content"].as_array().cloned().unwrap_or_default();
-    kids.iter().filter(|k| k["attrs"]["blockId"].as_str().is_some_and(|id| holders.contains(id))).count()
+    let kids = node(v, &p.path)["content"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    kids.iter()
+        .filter(|k| {
+            k["attrs"]["blockId"]
+                .as_str()
+                .is_some_and(|id| holders.contains(id))
+        })
+        .count()
 }
 
 fn touched(mut n: Value) -> Value {
     let s = n.to_string();
-    if let Some(w) = ["alpha", "beta", "gamma", "omega"].iter().find(|w| s.contains(*w)) {
+    if let Some(w) = ["alpha", "beta", "gamma", "omega"]
+        .iter()
+        .find(|w| s.contains(*w))
+    {
         n = serde_json::from_str(&s.replacen(w, "edited", 1)).unwrap_or(n);
     }
     n
@@ -152,7 +199,12 @@ fn nodes(v: &Value) -> Vec<At> {
         let kids = v["content"].as_array().map_or(&[][..], Vec::as_slice);
         let id = v["attrs"]["blockId"].as_str().map(String::from);
         let kind = v["type"].as_str().unwrap_or_default().to_string();
-        out.push(At { path: path.clone(), kind, id, kids: kids.len() });
+        out.push(At {
+            path: path.clone(),
+            kind,
+            id,
+            kids: kids.len(),
+        });
         for (i, k) in kids.iter().enumerate().filter(|(_, k)| k["type"] != "text") {
             walk(k, [path.as_slice(), &[i]].concat(), out);
         }
@@ -163,11 +215,23 @@ fn nodes(v: &Value) -> Vec<At> {
 }
 
 /// A node `ok` accepts, a holder six times in ten when one is.
-fn pick<'a>(all: &'a [At], holders: &HashSet<String>, rng: &mut Rng, ok: impl Fn(&At) -> bool) -> Option<&'a At> {
+fn pick<'a>(
+    all: &'a [At],
+    holders: &HashSet<String>,
+    rng: &mut Rng,
+    ok: impl Fn(&At) -> bool,
+) -> Option<&'a At> {
     let pool: Vec<&At> = all.iter().filter(|a| ok(a)).collect();
-    let held: Vec<&At> =
-        pool.iter().copied().filter(|a| a.id.as_ref().is_some_and(|id| holders.contains(id))).collect();
-    let from = if !held.is_empty() && rng.chance(60) { held } else { pool };
+    let held: Vec<&At> = pool
+        .iter()
+        .copied()
+        .filter(|a| a.id.as_ref().is_some_and(|id| holders.contains(id)))
+        .collect();
+    let from = if !held.is_empty() && rng.chance(60) {
+        held
+    } else {
+        pool
+    };
     from.get(rng.below(from.len())).copied()
 }
 
@@ -181,7 +245,9 @@ fn node_mut<'a>(v: &'a mut Value, path: &[usize]) -> &'a mut Value {
 
 fn reorder(v: &mut Value, at: &Option<&At>) {
     let Some(at) = at else { return };
-    kids_mut(node_mut(v, &at.path)).into_iter().for_each(|k| k.reverse());
+    kids_mut(node_mut(v, &at.path))
+        .into_iter()
+        .for_each(|k| k.reverse());
 }
 
 fn remove(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
@@ -196,7 +262,9 @@ fn remove(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
 fn columns(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
     let Some(at) = at else { return };
     let grow = rng.chance(50);
-    let Some(kids) = kids_mut(node_mut(v, &at.path)) else { return };
+    let Some(kids) = kids_mut(node_mut(v, &at.path)) else {
+        return;
+    };
     if at.kind == "columns" {
         let col = json!({"type": "column", "content": [{"type": "paragraph"}]});
         resize(kids, grow, col, 2);
@@ -205,7 +273,9 @@ fn columns(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
     let text = json!([{"type": "text", "text": "new cell"}]);
     let cell = json!({"type": "tableCell", "content": [{"type": "paragraph", "content": text}]});
     for row in kids.iter_mut() {
-        kids_mut(row).into_iter().for_each(|cells| resize(cells, grow, cell.clone(), 1));
+        kids_mut(row)
+            .into_iter()
+            .for_each(|cells| resize(cells, grow, cell.clone(), 1));
     }
 }
 
@@ -223,7 +293,9 @@ fn retyped(kind: &str) -> Option<&'static str> {
 }
 
 fn retype_json(mut n: Value) -> Value {
-    let Some(to) = n["type"].as_str().and_then(retyped) else { return n };
+    let Some(to) = n["type"].as_str().and_then(retyped) else {
+        return n;
+    };
     n["type"] = json!(to);
     let id = n["attrs"]["blockId"].clone();
     n["attrs"] = match to {
@@ -244,16 +316,27 @@ fn movable(a: &At) -> bool {
     !a.path.is_empty()
         && !matches!(
             a.kind.as_str(),
-            "listItem" | "taskItem" | "decisionItem" | "tableRow" | "tableCell" | "tableHeader" | "column" | "columns"
+            "listItem"
+                | "taskItem"
+                | "decisionItem"
+                | "tableRow"
+                | "tableCell"
+                | "tableHeader"
+                | "column"
+                | "columns"
         )
 }
 
 /// Takes a block out of its parent and puts it into another container (or the page), never into itself.
 fn move_block(v: &mut Value, all: &[At], at: &Option<&At>, rng: &mut Rng) {
     let Some(at) = at else { return };
-    let to: Vec<&At> =
-        all.iter().filter(|a| INTO.contains(&a.kind.as_str()) && !a.path.starts_with(&at.path)).collect();
-    let Some(dest) = to.get(rng.below(to.len())) else { return };
+    let to: Vec<&At> = all
+        .iter()
+        .filter(|a| INTO.contains(&a.kind.as_str()) && !a.path.starts_with(&at.path))
+        .collect();
+    let Some(dest) = to.get(rng.below(to.len())) else {
+        return;
+    };
     let block = std::mem::take(node_mut(v, &at.path));
     if let Some(kids) = kids_mut(node_mut(v, &dest.path)) {
         let k = rng.below(kids.len() + 1);

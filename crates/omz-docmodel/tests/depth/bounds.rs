@@ -2,7 +2,8 @@
 //! such a page deletes by id on a 1 MiB stack), the crate's delete limit (128 levels, 256 nested), and far past both.
 use super::{DEEP, chain, nested_any, para, small, yjs_levels};
 use omz_docmodel::{
-    BlockOp, FRAGMENT, OpError, apply_ops, ensure_block_ids, read_full, read_y, render_page, validate, write_y,
+    BlockOp, FRAGMENT, OpError, apply_ops, ensure_block_ids, read_full, read_y, render_page,
+    validate, write_y,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -10,8 +11,8 @@ use yrs::types::xml::XmlFragment;
 use yrs::{Doc as YDoc, In, Map, MapPrelim, ReadTxn, Text, Transact, Xml, XmlFragmentRef};
 
 fn delete(y: &YDoc, f: &XmlFragmentRef, id: &str) -> Result<(), OpError> {
-    let ops: Vec<BlockOp> =
-        serde_json::from_value(json!([{"op": "delete", "block_id": id}])).unwrap_or_else(|e| panic!("{e}"));
+    let ops: Vec<BlockOp> = serde_json::from_value(json!([{"op": "delete", "block_id": id}]))
+        .unwrap_or_else(|e| panic!("{e}"));
     apply_ops(&mut y.transact_mut(), f, &ops).map(|_| ())
 }
 
@@ -52,7 +53,13 @@ fn the_delete_limit_is_128_levels() {
         let (y, f) = quote_page(129);
         let before = y.transact().state_vector();
         match delete(&y, &f, "lvl0000000") {
-            Err(e @ OpError::TooDeep { index: 0, limit: 128, .. }) => assert!(e.hint().contains("editor")),
+            Err(
+                e @ OpError::TooDeep {
+                    index: 0,
+                    limit: 128,
+                    ..
+                },
+            ) => assert!(e.hint().contains("editor")),
             other => panic!("129 levels: {other:?}"),
         }
         assert_eq!(y.transact().state_vector(), before, "nothing written");
@@ -83,7 +90,10 @@ fn values_nested_to_the_room_limit_delete_and_past_the_crate_limit_stay() {
     }
     small(|| {
         let (y, f) = valued(257);
-        assert!(matches!(delete(&y, &f, "valuedpara"), Err(OpError::TooDeep { .. })));
+        assert!(matches!(
+            delete(&y, &f, "valuedpara"),
+            Err(OpError::TooDeep { .. })
+        ));
     });
 }
 
@@ -115,14 +125,27 @@ fn values_10000_deep_read_and_are_never_deleted_or_overwritten() {
         let (y, f) = hostile_values();
         let read = read_full(&y.transact(), &f);
         assert_eq!(read.doc.blocks().len(), 3);
-        let derived = read.doc.blocks()[2].block_id().map(String::from).unwrap_or_default();
+        let derived = read.doc.blocks()[2]
+            .block_id()
+            .map(String::from)
+            .unwrap_or_default();
         assert!(ensure_block_ids(&mut y.transact_mut(), &f) <= 1);
         let mut j: Value = read.doc.to_json();
         j["content"][2]["content"] = json!([{"type": "text", "text": "edited"}]);
-        write_y(&mut y.transact_mut(), &f, &validate(j).unwrap_or_else(|e| panic!("{e}")));
+        write_y(
+            &mut y.transact_mut(),
+            &f,
+            &validate(j).unwrap_or_else(|e| panic!("{e}")),
+        );
         assert_eq!(read_y(&y.transact(), &f).blocks()[2].plain_text(), "edited");
-        assert!(matches!(delete(&y, &f, "valuedpara"), Err(OpError::TooDeep { .. })));
-        assert!(matches!(delete(&y, &f, &derived), Err(OpError::TooDeep { .. })));
+        assert!(matches!(
+            delete(&y, &f, "valuedpara"),
+            Err(OpError::TooDeep { .. })
+        ));
+        assert!(matches!(
+            delete(&y, &f, &derived),
+            Err(OpError::TooDeep { .. })
+        ));
         std::mem::forget(y);
     });
 }

@@ -30,13 +30,19 @@ const SIMPLE: &[(&str, &str, &str)] = &[
     ("superscript", "<sup>", "</sup>"),
 ];
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// A textblock's inline nodes, then ProseMirror's trailing break where it puts one.
 pub fn content(w: &mut W<'_>, nodes: &[Node]) {
     let mut open: Vec<(&Mark, &'static str)> = Vec::new();
     for n in nodes {
-        let keep = open.iter().zip(&n.marks).take_while(|((a, _), b)| *a == *b).count();
+        let keep = open
+            .iter()
+            .zip(&n.marks)
+            .take_while(|((a, _), b)| *a == *b)
+            .count();
         close_to(w, &mut open, keep);
         for m in n.marks.iter().skip(keep) {
             let closer = open_mark(w, m);
@@ -93,9 +99,21 @@ fn link(w: &mut W<'_>, m: &Mark) -> &'static str {
     "</a>"
 }
 
-fn colored(w: &mut W<'_>, m: &Mark, open: &str, default: &str, close: &'static str) -> &'static str {
+fn colored(
+    w: &mut W<'_>,
+    m: &Mark,
+    open: &str,
+    default: &str,
+    close: &'static str,
+) -> &'static str {
     w.raw(open);
-    w.attr("data-color", m.attrs.get("color").and_then(Value::as_str).unwrap_or(default));
+    w.attr(
+        "data-color",
+        m.attrs
+            .get("color")
+            .and_then(Value::as_str)
+            .unwrap_or(default),
+    );
     w.raw(">");
     close
 }
@@ -146,8 +164,15 @@ fn link_body(w: &mut W<'_>, title: &str) {
 fn entity_link(w: &mut W<'_>, n: &Node) {
     let (kind, id) = (n.attr_str("kind"), n.attr_str("id"));
     let hook = w.opts.entity_url.as_ref();
-    let url = kind.zip(id).map(|(k, i)| hook.and_then(|f| f(k, i)).unwrap_or_else(|| format!("#e-{k}-{i}")));
-    let title = [n.attr_str("label"), id].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or("Unknown");
+    let url = kind.zip(id).map(|(k, i)| {
+        hook.and_then(|f| f(k, i))
+            .unwrap_or_else(|| format!("#e-{k}-{i}"))
+    });
+    let title = [n.attr_str("label"), id]
+        .into_iter()
+        .flatten()
+        .find(|s| !s.is_empty())
+        .unwrap_or("Unknown");
     open(w, n, "os-entitylink");
     w.attr_opt("data-kind", kind);
     w.data_attrs(n, &["kind"]);
@@ -171,7 +196,11 @@ fn entity_href(w: &mut W<'_>, url: &str) {
 /// `span.os-mention` with `@Label` (else "someone" / "unknown user"); no address, even from old content.
 fn mention(w: &mut W<'_>, n: &Node) {
     let label = n.attr_str("label").filter(|s| !s.is_empty());
-    let label = label.unwrap_or(if crate::mentions::person_id(n).is_some() { "someone" } else { "unknown user" });
+    let label = label.unwrap_or(if crate::mentions::person_id(n).is_some() {
+        "someone"
+    } else {
+        "unknown user"
+    });
     open(w, n, "os-mention");
     w.data_attrs(n, &[]);
     w.raw(">@");
@@ -193,7 +222,10 @@ fn date(w: &mut W<'_>, n: &Node) {
 /// `2026-11-13` → `Nov 13, 2026` (the editor's en-US format); anything else as written, or "No date".
 fn format_date(d: &str) -> String {
     match parse_date(d) {
-        Some((y, m, day)) => format!("{} {day}, {y}", MONTHS.get(m.wrapping_sub(1)).unwrap_or(&"")),
+        Some((y, m, day)) => format!(
+            "{} {day}, {y}",
+            MONTHS.get(m.wrapping_sub(1)).unwrap_or(&"")
+        ),
         None if d.is_empty() => "No date".into(),
         None => d.to_string(),
     }
@@ -201,7 +233,12 @@ fn format_date(d: &str) -> String {
 
 /// `YYYY-MM-DD` with a real month and day.
 fn parse_date(d: &str) -> Option<(u32, usize, u32)> {
-    let num = |r: std::ops::Range<usize>| d.get(r).filter(|s| s.bytes().all(|b| b.is_ascii_digit()))?.parse().ok();
+    let num = |r: std::ops::Range<usize>| {
+        d.get(r)
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))?
+            .parse()
+            .ok()
+    };
     let dashes = d.len() == 10 && d.get(4..5) == Some("-") && d.get(7..8) == Some("-");
     let (y, m, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let ok = dashes && (1..=days_in(y, m)).contains(&day);
@@ -222,7 +259,15 @@ fn days_in(year: u32, month: u32) -> u32 {
 /// `span.os-status[data-tone] > span.os-status-dot + span.os-status-text`.
 fn status(w: &mut W<'_>, n: &Node) {
     let text = n.attr_str("text").unwrap_or("");
-    open(w, n, if text.is_empty() { "os-status is-empty" } else { "os-status" });
+    open(
+        w,
+        n,
+        if text.is_empty() {
+            "os-status is-empty"
+        } else {
+            "os-status"
+        },
+    );
     w.attr("data-tone", n.attr_str("tone").unwrap_or("neutral"));
     w.data_attrs(n, &["tone", "text"]);
     w.raw("><span class=\"os-status-dot\" aria-hidden=\"true\"></span><span class=\"os-status-text\">");
@@ -235,7 +280,15 @@ fn status(w: &mut W<'_>, n: &Node) {
 /// shows the editor's `▫`; the class, not the text, says so, so a real `▫` emoji reads back as itself.
 fn emoji(w: &mut W<'_>, n: &Node) {
     let name = n.attr_str("name");
-    open(w, n, if n.attr_str("char").is_some() { "os-emoji" } else { "os-emoji is-empty" });
+    open(
+        w,
+        n,
+        if n.attr_str("char").is_some() {
+            "os-emoji"
+        } else {
+            "os-emoji is-empty"
+        },
+    );
     w.raw(" role=\"img\"");
     if let Some(name) = name {
         w.attr("aria-label", name);
@@ -250,7 +303,15 @@ fn emoji(w: &mut W<'_>, n: &Node) {
 /// `span.os-math[data-latex] > span.os-math-src` (the client renders KaTeX).
 fn math(w: &mut W<'_>, n: &Node) {
     let latex = n.attrs.get("latex").map(value_text).unwrap_or_default();
-    open(w, n, if latex.is_empty() { "os-math is-empty" } else { "os-math" });
+    open(
+        w,
+        n,
+        if latex.is_empty() {
+            "os-math is-empty"
+        } else {
+            "os-math"
+        },
+    );
     w.attr("data-latex", &latex);
     w.data_attrs(n, &["latex"]);
     w.raw("><span class=\"os-math-src\">");

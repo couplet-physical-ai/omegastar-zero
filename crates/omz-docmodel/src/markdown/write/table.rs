@@ -11,11 +11,9 @@ pub fn simple(t: &Node) -> bool {
     if width > super::super::scan::MAX_COLS {
         return false;
     }
-    let rows_ok = t
-        .content
-        .iter()
-        .enumerate()
-        .all(|(r, row)| row.content.len() == width && row.content.iter().all(|c| plain_cell(c, r == 0)));
+    let rows_ok = t.content.iter().enumerate().all(|(r, row)| {
+        row.content.len() == width && row.content.iter().all(|c| plain_cell(c, r == 0))
+    });
     width > 0 && rows_ok && (0..width).all(|col| aligned(t, col))
 }
 
@@ -25,7 +23,9 @@ fn plain_cell(c: &Node, head: bool) -> bool {
     let none = |k: &str| c.attrs.get(k).is_none_or(Value::is_null);
     let attrs_ok = one("colspan") && one("rowspan") && none("colwidth") && none("background");
     let para_ok = match c.content.as_slice() {
-        [p] => p.kind == "paragraph" && p.attrs.get("indent").and_then(Value::as_u64).unwrap_or(0) == 0,
+        [p] => {
+            p.kind == "paragraph" && p.attrs.get("indent").and_then(Value::as_u64).unwrap_or(0) == 0
+        }
         _ => false,
     };
     kind_ok && attrs_ok && para_ok && align_of(c) != Some("justify")
@@ -36,18 +36,30 @@ fn align_of(c: &Node) -> Option<&str> {
 }
 
 fn aligned(t: &Node, col: usize) -> bool {
-    let first = t.content.first().and_then(|r| r.content.get(col)).and_then(align_of);
-    t.content.iter().all(|r| r.content.get(col).and_then(align_of) == first)
+    let first = t
+        .content
+        .first()
+        .and_then(|r| r.content.get(col))
+        .and_then(align_of);
+    t.content
+        .iter()
+        .all(|r| r.content.get(col).and_then(align_of) == first)
 }
 
 /// The pipe table lines.
 pub fn gfm(t: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> Vec<String> {
     let row_line = |row: &Node| {
-        let cells: Vec<String> = row.content.iter().map(|c| cell(c, page_title, fenced)).collect();
+        let cells: Vec<String> = row
+            .content
+            .iter()
+            .map(|c| cell(c, page_title, fenced))
+            .collect();
         format!("| {} |", cells.join(" | "))
     };
     let mut out = Vec::with_capacity(t.content.len() + 1);
-    let Some(head) = t.content.first() else { return out };
+    let Some(head) = t.content.first() else {
+        return out;
+    };
     out.push(row_line(head));
     let delims: Vec<&str> = head.content.iter().map(|c| delim(align_of(c))).collect();
     out.push(format!("| {} |", delims.join(" | ")));
@@ -66,5 +78,7 @@ fn delim(align: Option<&str>) -> &'static str {
 
 fn cell(c: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> String {
     let content = c.content.first().map_or(&[][..], |p| &p.content[..]);
-    inline::lines(content, Ctx::Cell, page_title, fenced).concat().replace('|', "\\|")
+    inline::lines(content, Ctx::Cell, page_title, fenced)
+        .concat()
+        .replace('|', "\\|")
 }

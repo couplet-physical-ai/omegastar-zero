@@ -30,11 +30,30 @@ pub fn text(s: &str, at: Place, esc: &mut Esc) -> String {
     }
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len() + 8);
-    let lead = if at.ws_start { chars.iter().take_while(|c| matches!(c, ' ' | '\t')).count().min(1) } else { 0 };
-    let trail_at =
-        if at.ws_end && chars.last().is_some_and(|c| matches!(c, ' ' | '\t')) { chars.len() - 1 } else { usize::MAX };
-    let line_start = if at.block_start && lead == 0 { block_start(&chars) } else { None };
-    let heading_hash = if at.heading_end { trailing_hashes(&chars) } else { None };
+    let lead = if at.ws_start {
+        chars
+            .iter()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .count()
+            .min(1)
+    } else {
+        0
+    };
+    let trail_at = if at.ws_end && chars.last().is_some_and(|c| matches!(c, ' ' | '\t')) {
+        chars.len() - 1
+    } else {
+        usize::MAX
+    };
+    let line_start = if at.block_start && lead == 0 {
+        block_start(&chars)
+    } else {
+        None
+    };
+    let heading_hash = if at.heading_end {
+        trailing_hashes(&chars)
+    } else {
+        None
+    };
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -59,7 +78,9 @@ pub fn text(s: &str, at: Place, esc: &mut Esc) -> String {
 /// would autolink).
 fn plain(s: &str, at: Place) -> bool {
     let b = s.as_bytes();
-    let safe = b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'.' | b','));
+    let safe = b
+        .iter()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'.' | b','));
     let lead = (at.ws_start && b.first() == Some(&b' '))
         || (at.block_start && !b.first().is_some_and(u8::is_ascii_alphabetic));
     let www = b.windows(4).any(|w| w.eq_ignore_ascii_case(b"www."));
@@ -91,13 +112,19 @@ pub fn tag_start(n: char) -> bool {
 
 /// `s` holds a `<` that could open a tag, comment or autolink.
 pub fn tag_like(s: &str) -> bool {
-    s.split('<').skip(1).any(|rest| rest.chars().next().is_some_and(tag_start))
+    s.split('<')
+        .skip(1)
+        .any(|rest| rest.chars().next().is_some_and(tag_start))
 }
 
 /// The `.` of `www.` after a non-alphanumeric: GFM autolinks it (escaping the dot stops that).
 pub fn www_dot(chars: &[char], i: usize) -> bool {
-    let Some(start) = i.checked_sub(3) else { return false };
-    let www = chars.get(start..i).is_some_and(|w| w.iter().all(|c| c.eq_ignore_ascii_case(&'w')));
+    let Some(start) = i.checked_sub(3) else {
+        return false;
+    };
+    let www = chars
+        .get(start..i)
+        .is_some_and(|w| w.iter().all(|c| c.eq_ignore_ascii_case(&'w')));
     let before = start.checked_sub(1).and_then(|p| chars.get(p));
     www && chars.get(i) == Some(&'.') && before.is_none_or(|c| !c.is_ascii_alphanumeric())
 }
@@ -105,7 +132,10 @@ pub fn www_dot(chars: &[char], i: usize) -> bool {
 /// The `:` of `scheme://`: GFM autolinks `http://`, `https://` and `ftp://` (every scheme is escaped, to be sure).
 pub fn scheme_colon(chars: &[char], i: usize) -> bool {
     let slashes = chars.get(i + 1..i + 3).is_some_and(|s| s == ['/', '/']);
-    let scheme = i.checked_sub(1).and_then(|p| chars.get(p)).is_some_and(char::is_ascii_alphabetic);
+    let scheme = i
+        .checked_sub(1)
+        .and_then(|p| chars.get(p))
+        .is_some_and(char::is_ascii_alphabetic);
     slashes && chars.get(i) == Some(&':') && scheme
 }
 
@@ -118,8 +148,15 @@ pub fn autolink_like(s: &str) -> bool {
 /// A `*`/`_`/`~` run: escaped as a whole when it could open or close emphasis (or starts a fence/rule).
 fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
     let c = chars[i];
-    let end = chars[i..].iter().position(|&x| x != c).map_or(chars.len(), |p| i + p);
-    let prev = i.checked_sub(1).and_then(|p| chars.get(p)).copied().unwrap_or(BOUNDARY);
+    let end = chars[i..]
+        .iter()
+        .position(|&x| x != c)
+        .map_or(chars.len(), |p| i + p);
+    let prev = i
+        .checked_sub(1)
+        .and_then(|p| chars.get(p))
+        .copied()
+        .unwrap_or(BOUNDARY);
     let next = chars.get(end).copied().unwrap_or(BOUNDARY);
     let len = end - i;
     let delim = force || (!(c == '~' && len > 2) && may_delimit(c, len, prev, next));
@@ -169,7 +206,9 @@ fn closes(c: char, len: usize, prev: char, next: char, (gp, gn): (bool, bool)) -
 
 /// The run can open under any classification (for escaping: when in doubt, escape).
 fn may_delimit(c: char, len: usize, prev: char, next: char) -> bool {
-    GUESSES.iter().any(|&g| opens(c, len, prev, next, g) || closes(c, len, prev, next, g))
+    GUESSES
+        .iter()
+        .any(|&g| opens(c, len, prev, next, g) || closes(c, len, prev, next, g))
 }
 
 /// The run surely opens (for writing a delimiter: it must work whatever the classification).
@@ -191,18 +230,29 @@ pub fn entity_like(rest: &[char]) -> bool {
             || !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()),
             |hex| !hex.is_empty() && hex.chars().all(|c| c.is_ascii_hexdigit()),
         ),
-        None => body.starts_with(|c: char| c.is_ascii_alphabetic()) && body.chars().all(|c| c.is_ascii_alphanumeric()),
+        None => {
+            body.starts_with(|c: char| c.is_ascii_alphabetic())
+                && body.chars().all(|c| c.is_ascii_alphanumeric())
+        }
     };
     closed && ok
 }
 
 /// A `:` that would start a directive, a `::` line or a known `:shortcode:`.
 fn colon(chars: &[char], i: usize, line: bool) -> bool {
-    let rest: String = chars.get(i + 1..).unwrap_or_default().iter().take(48).collect();
+    let rest: String = chars
+        .get(i + 1..)
+        .unwrap_or_default()
+        .iter()
+        .take(48)
+        .collect();
     if rest.starts_with(':') {
         return i == 0 && line;
     }
-    let name_len = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').count();
+    let name_len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .count();
     let named = syntax::INLINES.iter().any(|(n, _)| *n == &rest[..name_len]);
     let opens = rest[name_len..].starts_with(['[', '{']);
     (named && opens) || emoji::shortcode_at(&rest).is_some()
@@ -215,7 +265,9 @@ pub fn unglue(out: &mut String, next: char) {
         return;
     }
     let tail = out.floor_char_boundary(out.len().saturating_sub(65));
-    let Some(p) = out[tail..].rfind(':').map(|p| p + tail) else { return };
+    let Some(p) = out[tail..].rfind(':').map(|p| p + tail) else {
+        return;
+    };
     let name = &out[p + 1..];
     if name.is_empty() {
         return;
@@ -235,9 +287,15 @@ pub fn unglue(out: &mut String, next: char) {
 fn block_start(chars: &[char]) -> Option<usize> {
     let first = *chars.first()?;
     let after = |n: usize| chars.get(n).is_none_or(|c| matches!(c, ' ' | '\t'));
-    let digits = chars.iter().take(10).take_while(|c| c.is_ascii_digit()).count();
+    let digits = chars
+        .iter()
+        .take(10)
+        .take_while(|c| c.is_ascii_digit())
+        .count();
     let hashes = chars.iter().take(7).take_while(|c| **c == '#').count();
-    let ordered = (1..=9).contains(&digits) && matches!(chars.get(digits), Some('.' | ')')) && after(digits + 1);
+    let ordered = (1..=9).contains(&digits)
+        && matches!(chars.get(digits), Some('.' | ')'))
+        && after(digits + 1);
     if ordered {
         return Some(digits);
     }
@@ -253,21 +311,32 @@ fn block_start(chars: &[char]) -> Option<usize> {
 
 /// `---`, `***`, `___`, `===` (and spaced variants): a thematic break or setext underline.
 fn rule_line(chars: &[char]) -> bool {
-    let Some(&c) = chars.first() else { return false };
+    let Some(&c) = chars.first() else {
+        return false;
+    };
     let marks = chars.iter().filter(|x| **x == c).count();
     let only = chars.iter().all(|x| *x == c || matches!(x, ' ' | '\t'));
-    matches!(c, '-' | '*' | '_' | '=') && only && (marks >= 3 || c == '=' || (c == '-' && marks >= 1))
+    matches!(c, '-' | '*' | '_' | '=')
+        && only
+        && (marks >= 3 || c == '=' || (c == '-' && marks >= 1))
 }
 
 /// A line that could be a GFM delimiter row (`| --- | :-: |`).
 fn table_line(chars: &[char]) -> bool {
-    chars.contains(&'|') && chars.contains(&'-') && chars.iter().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+    chars.contains(&'|')
+        && chars.contains(&'-')
+        && chars
+            .iter()
+            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
 }
 
 /// A heading's closing-sequence lookalike: a run of `#` at the end, preceded by a space or alone.
 fn trailing_hashes(chars: &[char]) -> Option<usize> {
     let n = chars.iter().rev().take_while(|c| **c == '#').count();
     let start = chars.len().checked_sub(n)?;
-    let spaced = start == 0 || chars.get(start - 1).is_some_and(|c| matches!(c, ' ' | '\t'));
+    let spaced = start == 0
+        || chars
+            .get(start - 1)
+            .is_some_and(|c| matches!(c, ' ' | '\t'));
     (n > 0 && spaced).then_some(start)
 }

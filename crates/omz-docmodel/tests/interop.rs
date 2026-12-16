@@ -11,8 +11,14 @@ use yrs::{Doc as YDoc, ReadTxn, StateVector, Transact, Update, XmlFragmentRef};
 mod node;
 
 const JS_FIXTURES: [(&str, &str); 2] = [
-    ("every-node", include_str!("interop/fixtures/every-node.js.json")),
-    ("every-node-edited", include_str!("interop/fixtures/every-node-edited.js.json")),
+    (
+        "every-node",
+        include_str!("interop/fixtures/every-node.js.json"),
+    ),
+    (
+        "every-node-edited",
+        include_str!("interop/fixtures/every-node-edited.js.json"),
+    ),
 ];
 
 fn case(src: &str) -> Value {
@@ -23,9 +29,13 @@ fn load(c: &Value) -> (YDoc, XmlFragmentRef) {
     let y = YDoc::new();
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     for u in c["updates"].as_array().unwrap_or(&Vec::new()) {
-        let bytes = B64.decode(u.as_str().unwrap_or("")).unwrap_or_else(|e| panic!("b64: {e}"));
+        let bytes = B64
+            .decode(u.as_str().unwrap_or(""))
+            .unwrap_or_else(|e| panic!("b64: {e}"));
         let update = Update::decode_v1(&bytes).unwrap_or_else(|e| panic!("decode: {e}"));
-        y.transact_mut().apply_update(update).unwrap_or_else(|e| panic!("apply: {e}"));
+        y.transact_mut()
+            .apply_update(update)
+            .unwrap_or_else(|e| panic!("apply: {e}"));
     }
     (y, frag)
 }
@@ -36,7 +46,11 @@ fn js_updates_read_exactly() {
         let c = case(src);
         let (y, frag) = load(&c);
         let expected = validate(c["expected"].clone()).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(read_y(&y.transact(), &frag), expected, "{name}: Rust reads exactly what y-tiptap wrote");
+        assert_eq!(
+            read_y(&y.transact(), &frag),
+            expected,
+            "{name}: Rust reads exactly what y-tiptap wrote"
+        );
     }
 }
 
@@ -58,13 +72,17 @@ fn edited_by_rust() -> (Value, Doc) {
     ]));
     apply_ops(&mut y.transact_mut(), &frag, &batch).unwrap_or_else(|e| panic!("{e}"));
     let mut json = read_y(&y.transact(), &frag).to_json();
-    let panel = json["content"].as_array_mut().and_then(|b| b.iter_mut().find(|b| b["type"] == "panel"));
+    let panel = json["content"]
+        .as_array_mut()
+        .and_then(|b| b.iter_mut().find(|b| b["type"] == "panel"));
     if let Some(p) = panel {
         p["content"][0]["content"][0]["text"] = json!("Careful now");
     }
     let next = validate(json).unwrap_or_else(|e| panic!("{e}"));
     write_y(&mut y.transact_mut(), &frag, &next);
-    let full = y.transact().encode_state_as_update_v1(&StateVector::default());
+    let full = y
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
     let read = read_y(&y.transact(), &frag);
     assert_eq!(read, next);
     let out = json!({"updates": [B64.encode(full)], "expected": read.to_json(), "anchors": c["anchors"].clone()});
@@ -77,7 +95,9 @@ fn written_from_scratch() -> Value {
     let y = YDoc::new();
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     write_y(&mut y.transact_mut(), &frag, &doc);
-    let full = y.transact().encode_state_as_update_v1(&StateVector::default());
+    let full = y
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
     json!({"updates": [B64.encode(full)], "expected": doc.to_json()})
 }
 
@@ -87,12 +107,18 @@ fn rust_updates_read_by_y_tiptap() {
     assert!(doc.find_block("hr1aaaaaaa").is_none());
     let Some(work) = node::workdir() else { return };
     let dir = node::batch_dir("interop");
-    let write = |name: &str, v: &Value| std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string());
+    let write = |name: &str, v: &Value| {
+        std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string())
+    };
     write("edited-by-rust", &edited).unwrap_or_else(|e| panic!("{e}"));
     write("written-from-scratch", &written_from_scratch()).unwrap_or_else(|e| panic!("{e}"));
     let out = node::run(&work, "check", &dir, 120);
     let report = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "y-tiptap refused Rust's bytes:\n{report}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "y-tiptap refused Rust's bytes:\n{report}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let parsed: Value = serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
     assert_eq!(parsed["checked"], json!(2));
     eprintln!("{report}");

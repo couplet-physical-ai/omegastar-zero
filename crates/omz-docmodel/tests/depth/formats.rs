@@ -2,8 +2,9 @@
 //! `MAX_DEPTH` with the deep part flattened (markdown, HTML, Confluence).
 use super::{DEEP, assert_bounded, small};
 use omz_docmodel::{
-    ConfluenceCtx, Doc, MAX_DEPTH, Node, SchemaErrorCode, from_confluence_storage, from_html, from_html_noted,
-    from_html_onto, from_markdown, from_markdown_noted, from_markdown_onto, repair, to_text, validate,
+    ConfluenceCtx, Doc, MAX_DEPTH, Node, SchemaErrorCode, from_confluence_storage, from_html,
+    from_html_noted, from_html_onto, from_markdown, from_markdown_noted, from_markdown_onto,
+    repair, to_text, validate,
 };
 use serde_json::{Map, Value, json};
 
@@ -17,11 +18,17 @@ fn json_text(levels: usize) -> String {
 #[test]
 fn json_10000_deep_is_refused() {
     small(|| {
-        assert!(serde_json::from_str::<Value>(&json_text(DEEP)).is_err(), "serde_json stops at 128 levels");
+        assert!(
+            serde_json::from_str::<Value>(&json_text(DEEP)).is_err(),
+            "serde_json stops at 128 levels"
+        );
         let parsed: Value = serde_json::from_str(&json_text(62)).unwrap_or_else(|e| panic!("{e}"));
-        let e = validate(parsed).err().unwrap_or_else(|| panic!("63 node levels validate"));
+        let e = validate(parsed)
+            .err()
+            .unwrap_or_else(|| panic!("63 node levels validate"));
         assert_eq!(e.code, SchemaErrorCode::TooDeep);
-        let ok: Value = serde_json::from_str(&json_text(MAX_DEPTH - 3)).unwrap_or_else(|e| panic!("{e}"));
+        let ok: Value =
+            serde_json::from_str(&json_text(MAX_DEPTH - 3)).unwrap_or_else(|e| panic!("{e}"));
         assert!(validate(ok).is_ok(), "48 node levels validate");
     });
 }
@@ -29,7 +36,10 @@ fn json_10000_deep_is_refused() {
 /// A `Value` nested `levels` blockquotes deep, built bottom-up without `json!` (it would serialize `v` again).
 fn deep_value(levels: usize) -> Value {
     let node = |kind: &str, v: Value| {
-        let map = Map::from_iter([("type".to_string(), json!(kind)), ("content".to_string(), Value::Array(vec![v]))]);
+        let map = Map::from_iter([
+            ("type".to_string(), json!(kind)),
+            ("content".to_string(), Value::Array(vec![v])),
+        ]);
         Value::Object(map)
     };
     let mut v = json!({"type": "paragraph"});
@@ -42,7 +52,9 @@ fn deep_value(levels: usize) -> Value {
 #[test]
 fn validate_refuses_a_10000_deep_value() {
     small(|| {
-        let e = validate(deep_value(DEEP)).err().unwrap_or_else(|| panic!("validated"));
+        let e = validate(deep_value(DEEP))
+            .err()
+            .unwrap_or_else(|| panic!("validated"));
         assert_eq!(e.code, SchemaErrorCode::TooDeep);
     });
 }
@@ -50,7 +62,11 @@ fn validate_refuses_a_10000_deep_value() {
 #[test]
 fn repair_cuts_a_10000_deep_node() {
     small(|| {
-        let mut n = Node::element("paragraph", Map::new(), vec![Node::text("deep", Vec::new())]);
+        let mut n = Node::element(
+            "paragraph",
+            Map::new(),
+            vec![Node::text("deep", Vec::new())],
+        );
         for _ in 0..DEEP {
             n = Node::element("blockquote", Map::new(), vec![n]);
         }
@@ -59,16 +75,31 @@ fn repair_cuts_a_10000_deep_node() {
 }
 
 fn md_inputs() -> Vec<(&'static str, String)> {
-    let indented: String = (0..400).map(|i| format!("{}- level {i}\n", "  ".repeat(i))).collect();
+    let indented: String = (0..400)
+        .map(|i| format!("{}- level {i}\n", "  ".repeat(i)))
+        .collect();
     vec![
         ("quotes", format!("{} deep", ">".repeat(DEEP))),
         ("bullets", format!("{}deep", "- ".repeat(DEEP))),
         ("ordered", format!("{}deep", "1. ".repeat(DEEP))),
         ("quoted lists", format!("{}deep", "> - ".repeat(DEEP / 2))),
         ("indented lists", indented),
-        ("emphasis", format!("{}deep{}", "*".repeat(DEEP), "*".repeat(DEEP))),
-        ("links", format!("{}deep{}", "[".repeat(DEEP), "](https://x.example)".repeat(DEEP))),
-        ("inline html", format!("{}deep{}", "<span>".repeat(DEEP), "</span>".repeat(DEEP))),
+        (
+            "emphasis",
+            format!("{}deep{}", "*".repeat(DEEP), "*".repeat(DEEP)),
+        ),
+        (
+            "links",
+            format!(
+                "{}deep{}",
+                "[".repeat(DEEP),
+                "](https://x.example)".repeat(DEEP)
+            ),
+        ),
+        (
+            "inline html",
+            format!("{}deep{}", "<span>".repeat(DEEP), "</span>".repeat(DEEP)),
+        ),
         ("html blocks", format!("{}\n\ndeep\n", "<div>".repeat(DEEP))),
     ]
 }
@@ -79,7 +110,10 @@ fn markdown_10000_deep_is_flattened() {
         for (label, md) in md_inputs() {
             let doc = from_markdown(&md);
             assert_bounded(label, &doc);
-            assert!(to_text(&doc).contains("deep") || label == "indented lists", "{label}: text kept");
+            assert!(
+                to_text(&doc).contains("deep") || label == "indented lists",
+                "{label}: text kept"
+            );
             assert_bounded(label, &from_markdown_noted(&md).0);
             assert_bounded(label, &from_markdown_onto(&Doc::empty(), &md));
         }

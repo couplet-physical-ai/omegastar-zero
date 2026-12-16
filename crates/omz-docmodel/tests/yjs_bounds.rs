@@ -9,7 +9,12 @@ use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
 fn rss_kb(key: &str) -> Option<usize> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
-    s.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok()
+    s.lines()
+        .find(|l| l.starts_with(key))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 /// CPU time (the bound) and wall time (ceiling ten times the bound).
@@ -25,7 +30,10 @@ fn measure<T>(label: &str, f: impl FnOnce() -> T) -> (T, Bounded, Option<f64>) {
     let t = cpu_time::Clock::start();
     let out = f();
     let (took, wall) = (t.elapsed(), t.wall());
-    let peak = rss_kb("VmHWM:").zip(base).filter(|_| reset).map(|(p, b)| p.saturating_sub(b) as f64 / 1024.0);
+    let peak = rss_kb("VmHWM:")
+        .zip(base)
+        .filter(|_| reset)
+        .map(|(p, b)| p.saturating_sub(b) as f64 / 1024.0);
     let mb = peak.map_or("?".into(), |p| format!("{p:.1}"));
     eprintln!("BOUND {label:<48} {took:>10.3?} CPU {wall:>10.3?} wall  peak +{mb} MB");
     (out, Bounded { took, wall }, peak)
@@ -38,7 +46,8 @@ fn para(i: usize) -> Value {
 }
 
 fn page(n: usize) -> Doc {
-    validate(json!({"type": "doc", "content": (0..n).map(para).collect::<Vec<_>>()})).unwrap_or_else(|e| panic!("{e}"))
+    validate(json!({"type": "doc", "content": (0..n).map(para).collect::<Vec<_>>()}))
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn ydoc() -> (YDoc, XmlFragmentRef) {
@@ -53,8 +62,17 @@ fn ops(v: Value) -> Vec<BlockOp> {
 
 /// Generous for a loaded debug build; the quadratic versions took minutes.
 fn assert_time(label: &str, t: Bounded, secs: f64) {
-    assert!(t.took.as_secs_f64() <= secs, "{label}: {:?} CPU > {secs} s", t.took);
-    assert!(t.wall.as_secs_f64() <= secs * 10.0, "{label}: {:?} wall > {} s", t.wall, secs * 10.0);
+    assert!(
+        t.took.as_secs_f64() <= secs,
+        "{label}: {:?} CPU > {secs} s",
+        t.took
+    );
+    assert!(
+        t.wall.as_secs_f64() <= secs * 10.0,
+        "{label}: {:?} wall > {} s",
+        t.wall,
+        secs * 10.0
+    );
 }
 
 fn assert_peak(label: &str, peak: Option<f64>, mb: f64) {
@@ -71,13 +89,16 @@ fn big_pages() {
         let (_, took, _) = measure(&label, || write_y(&mut y.transact_mut(), &f, &doc));
         assert_time(&label, took, if n <= 20_000 { 3.0 } else { 10.0 });
         let mid = format!("p{:09}", n / 2);
-        let edit = ops(json!([{"op": "replace_text", "block_id": mid, "find": "with", "replace": "WITH"}]));
+        let edit = ops(
+            json!([{"op": "replace_text", "block_id": mid, "find": "with", "replace": "WITH"}]),
+        );
         let label = format!("apply_ops one block of {n}");
         let (r, took, _) = measure(&label, || apply_ops(&mut y.transact_mut(), &f, &edit));
         r.unwrap_or_else(|e| panic!("{e}"));
         assert_time(&label, took, if n <= 20_000 { 6.0 } else { 20.0 });
-        let missing =
-            ops(json!([{"op": "delete", "block_id": "nonexistent-block-id-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]));
+        let missing = ops(
+            json!([{"op": "delete", "block_id": "nonexistent-block-id-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]),
+        );
         let label = format!("BlockNotFound on {n} blocks");
         let (r, took, _) = measure(&label, || apply_to_doc(&doc, &Default::default(), &missing));
         assert!(r.is_err());
@@ -93,7 +114,9 @@ fn big_paragraphs() {
         .unwrap_or_else(|e| panic!("{e}"));
         let (y, f) = ydoc();
         write_y(&mut y.transact_mut(), &f, &doc);
-        let edit = ops(json!([{"op": "replace_text", "block_id": "bigpara001", "find": "aaaa", "replace": "b"}]));
+        let edit = ops(
+            json!([{"op": "replace_text", "block_id": "bigpara001", "find": "aaaa", "replace": "b"}]),
+        );
         let label = format!("apply_to_doc replace_text {mb} MB paragraph");
         let (r, took, peak) = measure(&label, || apply_to_doc(&doc, &Default::default(), &edit));
         r.unwrap_or_else(|e| panic!("{e}"));

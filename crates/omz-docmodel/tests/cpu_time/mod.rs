@@ -15,7 +15,10 @@ fn thread_ns() -> Option<u64> {
 
 impl Clock {
     pub fn start() -> Self {
-        Clock { cpu: thread_ns(), wall: Instant::now() }
+        Clock {
+            cpu: thread_ns(),
+            wall: Instant::now(),
+        }
     }
 
     pub fn wall(&self) -> Duration {

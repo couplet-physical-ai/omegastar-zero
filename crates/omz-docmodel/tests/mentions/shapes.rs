@@ -2,9 +2,9 @@
 //! unresolved mention); an address is inert input: no renderer shows it and the import never keeps one (STRIP).
 use super::{ANA, room_of};
 use omz_docmodel::{
-    ConfluenceCtx, Doc, HtmlOpts, MarkdownOpts, Node, Resolution, from_confluence_storage, from_html, from_markdown,
-    read_full, refs, render_html, render_markdown, render_text, resolve_refs, to_html, to_markdown, to_text, validate,
-    write_y,
+    ConfluenceCtx, Doc, HtmlOpts, MarkdownOpts, Node, Resolution, from_confluence_storage,
+    from_html, from_markdown, read_full, refs, render_html, render_markdown, render_text,
+    resolve_refs, to_html, to_markdown, to_text, validate, write_y,
 };
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -49,8 +49,15 @@ fn kept(d: &Doc, how: &str) -> Kept {
     if find_mention(d.root()).is_some() {
         return Some((r.mentions, r.mention_emails));
     }
-    assert!(r.mentions.is_empty() && r.mention_emails.is_empty(), "{how}: {r:?}");
-    assert!(to_text(d).contains("Ana"), "{how}: the label stays as text: {:?}", to_text(d));
+    assert!(
+        r.mentions.is_empty() && r.mention_emails.is_empty(),
+        "{how}: {r:?}"
+    );
+    assert!(
+        to_text(d).contains("Ana"),
+        "{how}: the label stays as text: {:?}",
+        to_text(d)
+    );
     None
 }
 
@@ -61,21 +68,38 @@ fn attrs_json(id: Option<&str>, email: Option<&str>) -> Value {
 fn from_json(id: Option<&str>, email: Option<&str>) -> Kept {
     let m = json!({"type": "mention", "attrs": attrs_json(id, email)});
     let p = json!({"type": "paragraph", "attrs": {"blockId": "mentionp03"}, "content": [{"type": "text", "text": "hi "}, m]});
-    let d = validate(json!({"type": "doc", "content": [p]})).unwrap_or_else(|e| panic!("every shape is valid: {e}"));
+    let d = validate(json!({"type": "doc", "content": [p]}))
+        .unwrap_or_else(|e| panic!("every shape is valid: {e}"));
     kept(&d, "json")
 }
 
 fn from_md(id: Option<&str>, email: Option<&str>) -> Kept {
-    let parts: Vec<String> =
-        [("id", id), ("email", email)].iter().filter_map(|(k, v)| v.map(|v| format!("{k}={v}"))).collect();
-    let attrs = if parts.is_empty() { String::new() } else { format!("{{{}}}", parts.join(" ")) };
-    kept(&from_markdown(&format!("hi :mention[Ana]{attrs} there\n")), "markdown")
+    let parts: Vec<String> = [("id", id), ("email", email)]
+        .iter()
+        .filter_map(|(k, v)| v.map(|v| format!("{k}={v}")))
+        .collect();
+    let attrs = if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{{{}}}", parts.join(" "))
+    };
+    kept(
+        &from_markdown(&format!("hi :mention[Ana]{attrs} there\n")),
+        "markdown",
+    )
 }
 
 fn from_span(id: Option<&str>, email: Option<&str>) -> Kept {
-    let data: String =
-        [("id", id), ("email", email)].iter().filter_map(|(k, v)| v.map(|v| format!(" data-{k}=\"{v}\""))).collect();
-    kept(&from_html(&format!("<p>hi <span class=\"os-mention\"{data}>@Ana</span> there</p>")), "html")
+    let data: String = [("id", id), ("email", email)]
+        .iter()
+        .filter_map(|(k, v)| v.map(|v| format!(" data-{k}=\"{v}\"")))
+        .collect();
+    kept(
+        &from_html(&format!(
+            "<p>hi <span class=\"os-mention\"{data}>@Ana</span> there</p>"
+        )),
+        "html",
+    )
 }
 
 /// The Yjs read: a kept mention is no damage; one without either reads as `@Ana`, lossy (as stored).
@@ -91,7 +115,11 @@ fn from_room(id: Option<&str>, email: Option<&str>) -> Kept {
         Some(_) => assert!(read.damage.is_empty(), "{:?}", read.damage),
         None => {
             assert_eq!(to_text(&read.doc), "hi @Ana there");
-            assert!(read.damage.lossy.contains_key("mentionp02"), "{:?}", read.damage);
+            assert!(
+                read.damage.lossy.contains_key("mentionp02"),
+                "{:?}",
+                read.damage
+            );
         }
     }
     out
@@ -101,8 +129,12 @@ fn from_room(id: Option<&str>, email: Option<&str>) -> Kept {
 fn from_confluence(id: Option<&str>, email: Option<&str>) -> Kept {
     let body = "<p>hi <ac:link><ri:user ri:account-id=\"557058:abc\"/></ac:link> there</p>";
     let imp = from_confluence_storage(body, &ConfluenceCtx::default());
-    let set = attrs_json(id, email).as_object().cloned().unwrap_or_default();
-    let d = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(set.clone())).unwrap_or_else(|e| panic!("{e}"));
+    let set = attrs_json(id, email)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let d = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(set.clone()))
+        .unwrap_or_else(|e| panic!("{e}"));
     assert!(super::strip::no_email_attr(&d), "{}", d.to_json());
     kept(&d, "confluence")
 }
@@ -119,14 +151,21 @@ const FORMATS: [(&str, Reader); 5] = [
 
 /// What every format keeps of one shape, by format name.
 pub fn read_every_format(id: Option<&str>, email: Option<&str>) -> Vec<(&'static str, Kept)> {
-    FORMATS.iter().map(|(format, read)| (*format, read(id, email))).collect()
+    FORMATS
+        .iter()
+        .map(|(format, read)| (*format, read(id, email)))
+        .collect()
 }
 
 #[test]
 fn the_four_mention_shapes_read_the_same_in_every_format() {
     for (shape, id, email) in SHAPES {
         for (format, read) in FORMATS {
-            assert_eq!(read(id, email), expected_in(format, id, email), "{shape} from {format}");
+            assert_eq!(
+                read(id, email),
+                expected_in(format, id, email),
+                "{shape} from {format}"
+            );
         }
     }
 }
@@ -140,15 +179,27 @@ fn inert_doc(label: Option<&str>) -> Doc {
 /// The mention's `(id, email)` as stored.
 fn stored(d: &Doc) -> (Option<String>, Option<String>) {
     let m = find_mention(d.root()).unwrap_or_else(|| panic!("no mention: {}", d.to_json()));
-    (m.attr_str("id").map(String::from), m.attr_str("email").map(String::from))
+    (
+        m.attr_str("id").map(String::from),
+        m.attr_str("email").map(String::from),
+    )
 }
 
 /// No output shows Bea's address: `to_text`, `to_html` and markdown show the label, else "someone".
 fn assert_shows(d: &Doc, name: &str, how: &str) {
     let (text, html, md) = (to_text(d), to_html(d, &HtmlOpts::default()), to_markdown(d));
-    assert!(text.contains(&format!("@{name}")) && !text.contains("bea"), "{how} text: {text}");
-    assert!(html.contains(&format!(">@{name}<")) && !html.contains("bea"), "{how} html: {html}");
-    assert!(!md.contains("email") && !md.contains("bea"), "{how} markdown: {md}");
+    assert!(
+        text.contains(&format!("@{name}")) && !text.contains("bea"),
+        "{how} text: {text}"
+    );
+    assert!(
+        html.contains(&format!(">@{name}<")) && !html.contains("bea"),
+        "{how} html: {html}"
+    );
+    assert!(
+        !md.contains("email") && !md.contains("bea"),
+        "{how} markdown: {md}"
+    );
 }
 
 /// Ana's id with Bea's address (old content): Ana is the person; reads keep the address as stored (JSON, Yjs), no
@@ -171,7 +222,11 @@ fn an_address_beside_an_id_is_inert_in_every_format() {
         ];
         for (how, again) in all {
             let r = refs(&again);
-            assert_eq!((r.mentions, r.mention_emails), (vec![ANA.to_string()], vec![]), "{how}");
+            assert_eq!(
+                (r.mentions, r.mention_emails),
+                (vec![ANA.to_string()], vec![]),
+                "{how}"
+            );
             let kept = matches!(how, "json" | "yjs").then(|| "bea@x.io".to_string());
             assert_eq!(stored(&again), (Some(ANA.into()), kept), "{how}");
             assert_shows(&again, name, how);
@@ -192,7 +247,10 @@ fn an_id_less_mention_never_shows_its_address() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(to_text(&d), "@unknown user");
     let html = to_html(&d, &HtmlOpts::default());
-    assert!(html.contains(">@unknown user<") && !html.contains("bea"), "{html}");
+    assert!(
+        html.contains(">@unknown user<") && !html.contains("bea"),
+        "{html}"
+    );
     assert!(!to_markdown(&d).contains("bea"), "{}", to_markdown(&d));
 }
 
@@ -200,7 +258,10 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display())).flatten() {
+        for e in std::fs::read_dir(&d)
+            .unwrap_or_else(|e| panic!("{}: {e}", d.display()))
+            .flatten()
+        {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
@@ -217,22 +278,47 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
 #[test]
 fn only_schema_rs_reads_the_required_flags() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let flag = regex::Regex::new(r"\.required\b|required_without").unwrap_or_else(|e| panic!("{e}"));
+    let flag =
+        regex::Regex::new(r"\.required\b|required_without").unwrap_or_else(|e| panic!("{e}"));
     let files = rust_files(&src);
-    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let read =
+        |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     let schema = src.join("schema.rs");
-    assert!(flag.is_match(&read(&schema)), "the scan finds the flags where they are read");
+    assert!(
+        flag.is_match(&read(&schema)),
+        "the scan finds the flags where they are read"
+    );
     let hits: Vec<String> = files
         .iter()
         .filter(|p| **p != schema)
         .flat_map(|p| {
-            read(p).lines().filter(|l| flag.is_match(l)).map(|l| format!("{}: {l}", p.display())).collect::<Vec<_>>()
+            read(p)
+                .lines()
+                .filter(|l| flag.is_match(l))
+                .map(|l| format!("{}: {l}", p.display()))
+                .collect::<Vec<_>>()
         })
         .collect();
-    assert!(hits.is_empty(), "call NodeSpec::missing_required / has_required instead:\n{}", hits.join("\n"));
-    let calls = |p: &Path| read(p).contains("missing_required(") || read(p).contains("has_required()");
-    let sites = ["validate.rs", "repair.rs", "yjs/damage.rs", "yjs/held.rs", "repair/fill.rs", "ops/tree.rs"];
-    let more = ["html/read/own.rs", "markdown/read/nodes.rs", "confluence/resolve.rs"];
+    assert!(
+        hits.is_empty(),
+        "call NodeSpec::missing_required / has_required instead:\n{}",
+        hits.join("\n")
+    );
+    let calls =
+        |p: &Path| read(p).contains("missing_required(") || read(p).contains("has_required()");
+    let sites = [
+        "validate.rs",
+        "repair.rs",
+        "yjs/damage.rs",
+        "yjs/held.rs",
+        "repair/fill.rs",
+        "ops/tree.rs",
+    ];
+    let more = [
+        "html/read/own.rs",
+        "markdown/read/nodes.rs",
+        "confluence/resolve.rs",
+    ];
     for site in sites.iter().chain(&more) {
         assert!(calls(&src.join(site)), "{site} asks missing_required");
     }
@@ -242,17 +328,35 @@ fn only_schema_rs_reads_the_required_flags() {
 #[test]
 fn no_attr_is_required_without_another_and_only_mention_email_strips() {
     let s = omz_docmodel::doc_schema();
-    let nodes = s.nodes.iter().flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
-    let marks = s.marks.iter().flat_map(|m| m.attrs.iter().map(move |a| (m.name.as_str(), a)));
+    let nodes = s
+        .nodes
+        .iter()
+        .flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
+    let marks = s
+        .marks
+        .iter()
+        .flat_map(|m| m.attrs.iter().map(move |a| (m.name.as_str(), a)));
     let pairs: Vec<(&str, &str, &str)> = nodes
         .chain(marks)
-        .filter_map(|(o, a)| a.required_without.as_deref().map(|w| (o, a.name.as_str(), w)))
+        .filter_map(|(o, a)| {
+            a.required_without
+                .as_deref()
+                .map(|w| (o, a.name.as_str(), w))
+        })
         .collect();
     assert!(pairs.is_empty(), "{pairs:?}");
-    let nodes = s.nodes.iter().flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
-    let strips: Vec<(&str, &str)> =
-        nodes.filter(|(_, a)| a.strip_on_write).map(|(o, a)| (o, a.name.as_str())).collect();
+    let nodes = s
+        .nodes
+        .iter()
+        .flat_map(|n| n.attrs.iter().map(move |a| (n.name.as_str(), a)));
+    let strips: Vec<(&str, &str)> = nodes
+        .filter(|(_, a)| a.strip_on_write)
+        .map(|(o, a)| (o, a.name.as_str()))
+        .collect();
     assert_eq!(strips, [("mention", "email")]);
     let (_, m) = s.node("mention").unwrap_or_else(|| panic!("mention"));
-    assert!(m.missing_required(&Map::<String, Value>::new()).is_none(), "label only is valid");
+    assert!(
+        m.missing_required(&Map::<String, Value>::new()).is_none(),
+        "label only is valid"
+    );
 }

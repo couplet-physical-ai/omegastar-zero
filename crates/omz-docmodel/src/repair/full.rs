@@ -15,7 +15,11 @@ pub fn repair_full(root: Node) -> PageRead {
     let (doc, fixes) = repair_counted(root, false);
     let mut damage = Damage::default();
     damage.add_fixes(fixes);
-    PageRead { doc, aliases: HashMap::new(), damage }
+    PageRead {
+        doc,
+        aliases: HashMap::new(),
+        damage,
+    }
 }
 
 /// Cuts `root` below `MAX_INPUT_DEPTH`; the handle of the first node cut (its block id, else `<type>@<path>`).
@@ -60,6 +64,10 @@ fn handle(n: &Node, stack: &[(&[Node], usize)]) -> String {
     if let Some(id) = n.block_id() {
         return id.to_string();
     }
-    let path: Vec<String> = stack.iter().skip(1).map(|(_, at)| at.saturating_sub(1).to_string()).collect();
+    let path: Vec<String> = stack
+        .iter()
+        .skip(1)
+        .map(|(_, at)| at.saturating_sub(1).to_string())
+        .collect();
     format!("{}@{}", n.kind, path.join("."))
 }

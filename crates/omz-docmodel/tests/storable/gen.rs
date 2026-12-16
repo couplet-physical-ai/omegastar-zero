@@ -5,7 +5,10 @@ use omz_docmodel::{FRAGMENT, HtmlOpts, read_full, render_page};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use yrs::types::Attrs;
-use yrs::{Any, Doc as YDoc, Text, Transact, TransactionMut, Xml, XmlElementPrelim, XmlFragment, XmlTextPrelim};
+use yrs::{
+    Any, Doc as YDoc, Text, Transact, TransactionMut, Xml, XmlElementPrelim, XmlFragment,
+    XmlTextPrelim,
+};
 
 /// One planted Yjs child.
 #[derive(Clone, Debug)]
@@ -79,7 +82,16 @@ const KEYS: &[&str] = &[
     "__proto__",
     "x\u{0}y",
 ];
-const MARKS: &[&str] = &["bold", "italic", "code", "link", "highlight", "textColor", "comment--AbCd1234", "fut\u{0}"];
+const MARKS: &[&str] = &[
+    "bold",
+    "italic",
+    "code",
+    "link",
+    "highlight",
+    "textColor",
+    "comment--AbCd1234",
+    "fut\u{0}",
+];
 
 fn text() -> impl Strategy<Value = String> {
     let chars = prop::sample::select(vec![
@@ -91,8 +103,14 @@ fn text() -> impl Strategy<Value = String> {
 fn value() -> impl Strategy<Value = Value> {
     prop_oneof![
         text().prop_map(Value::from),
-        prop::sample::select(vec!["pgen000001", "https://a.example/\u{0}", "a@b.c", "2026-11-13", "rust"])
-            .prop_map(Value::from),
+        prop::sample::select(vec![
+            "pgen000001",
+            "https://a.example/\u{0}",
+            "a@b.c",
+            "2026-11-13",
+            "rust"
+        ])
+        .prop_map(Value::from),
         any::<i32>().prop_map(Value::from),
         Just(json!(1e300)),
         any::<bool>().prop_map(Value::from),
@@ -101,13 +119,19 @@ fn value() -> impl Strategy<Value = Value> {
 }
 
 fn attrs() -> impl Strategy<Value = Vec<(String, Value)>> {
-    prop::collection::vec((prop::sample::select(KEYS).prop_map(String::from), value()), 0..4)
+    prop::collection::vec(
+        (prop::sample::select(KEYS).prop_map(String::from), value()),
+        0..4,
+    )
 }
 
 fn y() -> impl Strategy<Value = Y> {
     let mark = (
         prop::sample::select(MARKS).prop_map(String::from),
-        prop_oneof![Just(json!({})), value().prop_map(|v| json!({"href": v, "color": v}))],
+        prop_oneof![
+            Just(json!({})),
+            value().prop_map(|v| json!({"href": v, "color": v}))
+        ],
     );
     let run = (text(), prop::collection::vec(mark, 0..2));
     let leaf = prop::collection::vec(run, 1..3).prop_map(Y::Text);
@@ -133,7 +157,10 @@ fn build<P: XmlFragment>(txn: &mut TransactionMut, parent: &P, node: &Y) {
         Y::Text(runs) => {
             let t = parent.push_back(txn, XmlTextPrelim::new(""));
             for (s, marks) in runs {
-                let attrs: Attrs = marks.iter().map(|(k, v)| (k.as_str().into(), any_of(v))).collect();
+                let attrs: Attrs = marks
+                    .iter()
+                    .map(|(k, v)| (k.as_str().into(), any_of(v)))
+                    .collect();
                 let at = t.len(txn);
                 t.insert_with_attributes(txn, at, s, attrs);
             }
@@ -142,7 +169,10 @@ fn build<P: XmlFragment>(txn: &mut TransactionMut, parent: &P, node: &Y) {
 }
 
 fn cases() -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(128)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(128)
 }
 
 proptest! {

@@ -10,7 +10,9 @@ impl Writer<'_> {
         let mut out = Vec::new();
         for (i, item) in (0u64..).zip(&n.content) {
             let marker = match n.kind.as_str() {
-                "orderedList" => format!("{}{}", start.saturating_add(i), if alt { ')' } else { '.' }),
+                "orderedList" => {
+                    format!("{}{}", start.saturating_add(i), if alt { ')' } else { '.' })
+                }
                 _ => (if alt { "*" } else { "-" }).to_string(),
             };
             out.extend(self.item(item, &marker));
@@ -25,15 +27,24 @@ impl Writer<'_> {
             _ => (None, &item.content[..]),
         };
         let ids: Vec<&str> = if self.ids {
-            [Some(item), first].into_iter().flatten().filter_map(Node::block_id).collect()
+            [Some(item), first]
+                .into_iter()
+                .flatten()
+                .filter_map(Node::block_id)
+                .collect()
         } else {
             Vec::new()
         };
         let comment = atoms::comment(&ids, &first.map(atoms::hidden_pairs).unwrap_or_default());
-        let lines =
-            first.map(|p| inline::lines(&p.content, Ctx::Para, self.page_title, self.fenced)).unwrap_or_default();
+        let lines = first
+            .map(|p| inline::lines(&p.content, Ctx::Para, self.page_title, self.fenced))
+            .unwrap_or_default();
         let raw = !task && first.is_some_and(|p| inert::raw_unsafe(&p.content, self.page_title));
-        let (comment, mut lines) = if raw { split(comment, lines) } else { (guard(comment, &lines), lines) };
+        let (comment, mut lines) = if raw {
+            split(comment, lines)
+        } else {
+            (guard(comment, &lines), lines)
+        };
         if lines.is_empty() && comment.is_none() && !rest.is_empty() {
             lines.push("&nbsp;".into());
         }
@@ -41,8 +52,16 @@ impl Writer<'_> {
     }
 
     pub(super) fn decision(&self, d: &Node) -> Vec<String> {
-        let head = if d.attr_str("state") == Some("undecided") { "- [ ]" } else { "- [x]" };
-        let ids: Vec<&str> = if self.ids { d.block_id().into_iter().collect() } else { Vec::new() };
+        let head = if d.attr_str("state") == Some("undecided") {
+            "- [ ]"
+        } else {
+            "- [x]"
+        };
+        let ids: Vec<&str> = if self.ids {
+            d.block_id().into_iter().collect()
+        } else {
+            Vec::new()
+        };
         let lines = inline::lines(&d.content, Ctx::Para, self.page_title, self.fenced);
         let comment = guard(atoms::comment(&ids, &[]), &lines);
         self.item_lines(head.to_string(), comment, lines, &[], 2)
@@ -114,7 +133,11 @@ fn split(comment: Option<String>, mut lines: Vec<String>) -> (Option<String>, Ve
 /// A list that may follow a list item's paragraph without a blank line (an empty first item would read as a
 /// setext underline or paragraph text).
 fn interrupts(b: &Node) -> bool {
-    let first_empty = b.content.first().and_then(|i| i.content.first()).is_none_or(|p| p.content.is_empty());
+    let first_empty = b
+        .content
+        .first()
+        .and_then(|i| i.content.first())
+        .is_none_or(|p| p.content.is_empty());
     let kind_ok = match b.kind.as_str() {
         "bulletList" | "taskList" => true,
         "orderedList" => b.attrs.get("start").and_then(Value::as_u64).unwrap_or(1) == 1,

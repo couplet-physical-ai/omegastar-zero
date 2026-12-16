@@ -43,7 +43,10 @@ impl PageRender {
 /// Reads the page once for display (same limits and damage as `read_full`).
 pub fn render_page(txn: &impl ReadTxn, frag: &XmlFragmentRef) -> PageRender {
     let (root, damage) = read_marked(txn, frag, &Standins::fresh());
-    PageRender { doc: Doc(root), damage }
+    PageRender {
+        doc: Doc(root),
+        damage,
+    }
 }
 
 /// The page as static HTML with its markers (`render_page(..).html(opts)`).
@@ -52,7 +55,11 @@ pub fn render_html(txn: &impl ReadTxn, frag: &XmlFragmentRef, opts: &HtmlOpts) -
 }
 
 /// The page as markdown with its markers (`render_page(..).markdown(opts)`).
-pub fn render_markdown(txn: &impl ReadTxn, frag: &XmlFragmentRef, opts: &MarkdownOpts<'_>) -> String {
+pub fn render_markdown(
+    txn: &impl ReadTxn,
+    frag: &XmlFragmentRef,
+    opts: &MarkdownOpts<'_>,
+) -> String {
     render_page(txn, frag).markdown(opts)
 }
 

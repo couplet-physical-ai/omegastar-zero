@@ -70,7 +70,11 @@ impl<'r, 'a> Build<'r, 'a> {
     /// The agent's own content when it changed it, else current's.
     fn own_source(&self, mi: Option<usize>, ci: Option<usize>) -> Option<(&'r Side<'a>, usize)> {
         match (mi, ci) {
-            (Some(m), Some(c)) => Some(if self.m.own_at(m) { (self.m, m) } else { (self.c, c) }),
+            (Some(m), Some(c)) => Some(if self.m.own_at(m) {
+                (self.m, m)
+            } else {
+                (self.c, c)
+            }),
             (Some(m), None) => Some((self.m, m)),
             (None, Some(c)) => Some((self.c, c)),
             (None, None) => None,
@@ -80,7 +84,13 @@ impl<'r, 'a> Build<'r, 'a> {
     fn kids(&mut self, mi: Option<usize>, ci: Option<usize>, depth: usize) -> Vec<Node> {
         let (m, c) = (self.m, self.c);
         let cur: Vec<usize> = ci
-            .map(|p| c.t.kids(p).iter().copied().filter(|&k| in_current_place(m, c, k)).collect())
+            .map(|p| {
+                c.t.kids(p)
+                    .iter()
+                    .copied()
+                    .filter(|&k| in_current_place(m, c, k))
+                    .collect()
+            })
             .unwrap_or_default();
         let slots = self.place(mi, &cur);
         let mut out = Vec::with_capacity(slots.len());
@@ -103,7 +113,10 @@ impl<'r, 'a> Build<'r, 'a> {
         for run in self.runs(mi) {
             match anchor(&run, &here) {
                 Some(at) => p.put(at, run.nodes),
-                None => run.nodes.iter().for_each(|&k| self.out.add(self.m.t.id_of(k), ConflictKind::AnchorGone)),
+                None => run
+                    .nodes
+                    .iter()
+                    .for_each(|&k| self.out.add(self.m.t.id_of(k), ConflictKind::AnchorGone)),
             }
         }
         let mut slots: Vec<Slot> = p.start.drain(..).map(Slot::Mine).collect();
@@ -120,16 +133,30 @@ impl<'r, 'a> Build<'r, 'a> {
     fn runs(&self, mi: Option<usize>) -> Vec<Run<'a>> {
         let m = self.m;
         let mut out = Vec::new();
-        let mut run = Run { left: None, nodes: Vec::new(), right: None };
+        let mut run = Run {
+            left: None,
+            nodes: Vec::new(),
+            right: None,
+        };
         for &k in mi.map_or(&[][..], |p| m.t.kids(p)) {
             if !m.stays(k) {
                 run.nodes.push(k);
                 continue;
             }
             let id = m.t.id_of(k);
-            let done = std::mem::replace(&mut run, Run { left: Some(id), nodes: Vec::new(), right: None });
+            let done = std::mem::replace(
+                &mut run,
+                Run {
+                    left: Some(id),
+                    nodes: Vec::new(),
+                    right: None,
+                },
+            );
             if !done.nodes.is_empty() {
-                out.push(Run { right: Some(id), ..done });
+                out.push(Run {
+                    right: Some(id),
+                    ..done
+                });
             }
         }
         if !run.nodes.is_empty() {
@@ -172,13 +199,21 @@ fn height(n: &Node, budget: usize) -> usize {
     if budget == 0 {
         return 1;
     }
-    1 + n.content.iter().map(|c| height(c, budget - 1)).max().unwrap_or(0)
+    1 + n
+        .content
+        .iter()
+        .map(|c| height(c, budget - 1))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Children that do not fit the parent's content expression (both sides deleted around them) are repaired.
 fn fit(kind: &str, kids: Vec<Node>, depth: usize) -> Vec<Node> {
     let s = schema();
-    let types: Option<Vec<usize>> = kids.iter().map(|k| s.node(&k.kind).map(|(i, _)| i)).collect();
+    let types: Option<Vec<usize>> = kids
+        .iter()
+        .map(|k| s.node(&k.kind).map(|(i, _)| i))
+        .collect();
     let spec = s.node(kind).and_then(|(_, sp)| sp.content.as_ref());
     if spec.zip(types).is_some_and(|(expr, t)| expr.matches(&t)) {
         return kids;

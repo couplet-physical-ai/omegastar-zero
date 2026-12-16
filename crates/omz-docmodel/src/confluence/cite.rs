@@ -18,7 +18,11 @@ fn trimmed(v: Option<String>) -> Option<String> {
 
 /// `Figure 3: <caption>` (the label and number the app shows, then the caption parameter).
 fn caption_text(cx: &Cx<'_>, el: usize) -> String {
-    let label = cx.numbers.caption_at.get(&el).map(|(l, n)| format!("{l} {n}"));
+    let label = cx
+        .numbers
+        .caption_at
+        .get(&el)
+        .map(|(l, n)| format!("{l} {n}"));
     match (label, trimmed(param(cx, el, "caption"))) {
         (Some(l), Some(c)) => format!("{l}: {c}"),
         (Some(l), None) => l,
@@ -33,12 +37,16 @@ pub fn captioned(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let anchor = trimmed(param(cx, el, "anchor")).map(|a| format!("{CAPTION}{a}"));
     let mut items = body_el(cx, el).map(|b| cx.items(b, fl)).unwrap_or_default();
     if let Some(img) = items.iter_mut().find_map(uncaptioned_image) {
-        img.attrs.insert("caption".into(), json!(cut16(&caption, 2000)));
+        img.attrs
+            .insert("caption".into(), json!(cut16(&caption, 2000)));
         bind(cx, img, anchor);
         return items;
     }
     if fl.inline {
-        items.push(Item::Inline(Node::text(&format!(" {caption}"), fl.marks.clone())));
+        items.push(Item::Inline(Node::text(
+            &format!(" {caption}"),
+            fl.marks.clone(),
+        )));
         return items;
     }
     let mut line = para(vec![Node::text(&caption, Vec::new())]);
@@ -53,7 +61,11 @@ pub fn captioned(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 fn uncaptioned_image(it: &mut Item) -> Option<&mut Node> {
     match it {
-        Item::Block(b) if b.kind == "image" && b.attrs.get("caption").is_none_or(Value::is_null) => Some(b),
+        Item::Block(b)
+            if b.kind == "image" && b.attrs.get("caption").is_none_or(Value::is_null) =>
+        {
+            Some(b)
+        }
         _ => None,
     }
 }
@@ -69,7 +81,12 @@ fn bind(cx: &mut Cx<'_>, block: &mut Node, anchor: Option<String>) {
 pub fn caption_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let anchor = trimmed(param(cx, el, "anchor")).unwrap_or_default();
     match cx.numbers.captions.get(&anchor).cloned() {
-        Some((label, n)) => vec![anchor_link(cx, fl, &format!("{CAPTION}{anchor}"), &format!("{label} {n}"))],
+        Some((label, n)) => vec![anchor_link(
+            cx,
+            fl,
+            &format!("{CAPTION}{anchor}"),
+            &format!("{label} {n}"),
+        )],
         None => vec![text("??", fl)],
     }
 }
@@ -77,8 +94,14 @@ pub fn caption_ref(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 /// `doi-cite` / `single-cite-plain`: the IEEE marker `[n]` (superscript when set), linking to its entry in the
 /// page's `cite-summary`, else to the cited work's URL.
 pub fn cite(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let Some(n) = cx.numbers.cite_at.get(&el).copied() else { return Vec::new() };
-    let fl = if is_true(param(cx, el, "superscript")) { fl.with_mark(Mark::new("superscript")) } else { fl.clone() };
+    let Some(n) = cx.numbers.cite_at.get(&el).copied() else {
+        return Vec::new();
+    };
+    let fl = if is_true(param(cx, el, "superscript")) {
+        fl.with_mark(Mark::new("superscript"))
+    } else {
+        fl.clone()
+    };
     let shown = format!("[{n}]");
     if cx.numbers.bibliography {
         return vec![anchor_link(cx, &fl, &format!("{REFERENCE}{n}"), &shown)];
@@ -108,7 +131,11 @@ pub fn summary(cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
     if entries.is_empty() {
         return Vec::new();
     }
-    vec![Item::Block(node("orderedList", &[("start", json!(1))], entries))]
+    vec![Item::Block(node(
+        "orderedList",
+        &[("start", json!(1))],
+        entries,
+    ))]
 }
 
 /// One reference: the parsed `compiledCite` HTML, else the cited id as text.
@@ -121,5 +148,9 @@ fn entry(cx: &mut Cx<'_>, m: usize, fl: &Fl) -> Vec<Node> {
         }
     }
     let id = trimmed(param(cx, m, "citeID")).unwrap_or_default();
-    vec![para(if id.is_empty() { Vec::new() } else { vec![Node::text(&id, Vec::new())] })]
+    vec![para(if id.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(&id, Vec::new())]
+    })]
 }

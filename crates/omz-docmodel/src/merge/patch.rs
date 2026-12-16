@@ -26,11 +26,17 @@ fn changed<'a>(k: &'a Node, n: &'a Node, out: &mut Changes<'a>, depth: usize) ->
     if !same_node || kb.len() != nb.len() {
         return None;
     }
-    let inline_same = k.content.iter().filter(|c| !is_block(c)).eq(n.content.iter().filter(|c| !is_block(c)));
+    let inline_same = k
+        .content
+        .iter()
+        .filter(|c| !is_block(c))
+        .eq(n.content.iter().filter(|c| !is_block(c)));
     if !inline_same || !attrs_equal(k, n) {
         out.insert(k.block_id()?, (k, n));
     }
-    kb.into_iter().zip(nb).try_for_each(|(a, b)| changed(a, b, out, depth + 1))
+    kb.into_iter()
+        .zip(nb)
+        .try_for_each(|(a, b)| changed(a, b, out, depth + 1))
 }
 
 fn blocks(n: &Node) -> impl Iterator<Item = &Node> {
@@ -52,5 +58,8 @@ fn apply(n: &mut Node, changes: &Changes<'_>, left: &mut usize, depth: usize) ->
         }
         *left = left.saturating_sub(1);
     }
-    n.content.iter_mut().filter(|c| is_block(c)).try_for_each(|c| apply(c, changes, left, depth + 1))
+    n.content
+        .iter_mut()
+        .filter(|c| is_block(c))
+        .try_for_each(|c| apply(c, changes, left, depth + 1))
 }

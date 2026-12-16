@@ -1,6 +1,8 @@
 //! Media: images, files, embeds and diagram previews. Attachments always become placeholder refs.
 use super::cx::{Cx, Fl, Item, cut16, node, para, text};
-use super::links::{attachment_kind, card_ok, embed_for, embed_node, link_mark, safe_link, url_fits};
+use super::links::{
+    attachment_kind, card_ok, embed_for, embed_node, link_mark, safe_link, url_fits,
+};
 use super::macros::{fallback, macro_name, param, param_el, unknown};
 use super::{PageKey, RefKind};
 use crate::model::{Mark, Node};
@@ -20,12 +22,19 @@ const LAYOUT_ALIGN: &[(&str, &str)] = &[
 
 /// An integer attr value when `v` parses into `[min, max]`, else null.
 fn int_in(v: Option<&str>, min: f64, max: f64) -> Value {
-    let n = v.and_then(|s| s.trim().trim_end_matches("px").parse::<f64>().ok()).map(f64::round);
-    n.filter(|n| (min..=max).contains(n)).map_or(Value::Null, |n| json!(n as u64))
+    let n = v
+        .and_then(|s| s.trim().trim_end_matches("px").parse::<f64>().ok())
+        .map(f64::round);
+    n.filter(|n| (min..=max).contains(n))
+        .map_or(Value::Null, |n| json!(n as u64))
 }
 
 fn attachment(filename: &str, owner: Option<PageKey>) -> RefKind {
-    RefKind::Attachment { filename: filename.to_string(), owner, version_at_save: None }
+    RefKind::Attachment {
+        filename: filename.to_string(),
+        owner,
+        version_at_save: None,
+    }
 }
 
 fn filename_of(kind: &RefKind) -> &str {
@@ -37,18 +46,29 @@ fn filename_of(kind: &RefKind) -> &str {
 
 fn image_att(cx: &mut Cx<'_>, kind: RefKind, alt: &str, extra: &[(&str, Value)]) -> Node {
     let ph = cx.add_ref(kind, "image", "attachmentId", Some(alt.to_string()));
-    let mut attrs = vec![("attachmentId", json!(ph)), ("blobId", json!(ph)), ("alt", json!(cut16(alt, 1000)))];
+    let mut attrs = vec![
+        ("attachmentId", json!(ph)),
+        ("blobId", json!(ph)),
+        ("alt", json!(cut16(alt, 1000))),
+    ];
     attrs.extend_from_slice(extra);
     node("image", &attrs, Vec::new())
 }
 
 fn file_att(cx: &mut Cx<'_>, kind: RefKind, mime: Option<&str>) -> Node {
     let name = filename_of(&kind).to_string();
-    let mime = mime.or_else(|| super::tables::mime(&name)).map_or(Value::Null, |m| json!(m));
+    let mime = mime
+        .or_else(|| super::tables::mime(&name))
+        .map_or(Value::Null, |m| json!(m));
     let ph = cx.add_ref(kind, "file", "attachmentId", Some(name.clone()));
     node(
         "file",
-        &[("attachmentId", json!(ph)), ("blobId", json!(ph)), ("name", json!(cut16(&name, 512))), ("mime", mime)],
+        &[
+            ("attachmentId", json!(ph)),
+            ("blobId", json!(ph)),
+            ("name", json!(cut16(&name, 512))),
+            ("mime", mime),
+        ],
         Vec::new(),
     )
 }
@@ -56,18 +76,39 @@ fn file_att(cx: &mut Cx<'_>, kind: RefKind, mime: Option<&str>) -> Node {
 /// `ac:image`: attachment → image ref; https URL → `src`; http → a link; else its alt text or a placeholder (+ lossy).
 pub fn ac_image(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
-    let alt = d.attr(el, "ac:alt").or_else(|| d.attr(el, "ac:title")).unwrap_or("").trim().to_string();
+    let alt = d
+        .attr(el, "ac:alt")
+        .or_else(|| d.attr(el, "ac:title"))
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let extra = [
         ("width", int_in(d.attr(el, "ac:width"), 16.0, 4000.0)),
-        ("align", json!(align(d.attr(el, "ac:layout"), d.attr(el, "ac:align")))),
+        (
+            "align",
+            json!(align(d.attr(el, "ac:layout"), d.attr(el, "ac:align"))),
+        ),
         ("caption", caption(cx, el)),
-        ("naturalWidth", int_in(d.attr(el, "ac:original-width"), 1.0, 20000.0)),
-        ("naturalHeight", int_in(d.attr(el, "ac:original-height"), 1.0, 20000.0)),
+        (
+            "naturalWidth",
+            int_in(d.attr(el, "ac:original-width"), 1.0, 20000.0),
+        ),
+        (
+            "naturalHeight",
+            int_in(d.attr(el, "ac:original-height"), 1.0, 20000.0),
+        ),
     ];
-    if let Some(kind) = d.child(el, "ri:attachment").and_then(|t| attachment_kind(cx, t)) {
+    if let Some(kind) = d
+        .child(el, "ri:attachment")
+        .and_then(|t| attachment_kind(cx, t))
+    {
         return vec![Item::Block(image_att(cx, kind, &alt, &extra))];
     }
-    let url = crate::urls::as_written_pasted(d.child(el, "ri:url").and_then(|t| d.attr(t, "ri:value")).unwrap_or(""));
+    let url = crate::urls::as_written_pasted(
+        d.child(el, "ri:url")
+            .and_then(|t| d.attr(t, "ri:value"))
+            .unwrap_or(""),
+    );
     url_image(cx, url, &alt, &extra, fl)
 }
 
@@ -76,7 +117,13 @@ pub fn img(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let alt = d.attr(el, "alt").unwrap_or("").trim().to_string();
     let extra = [("width", int_in(d.attr(el, "width"), 16.0, 4000.0))];
-    url_image(cx, crate::urls::as_written_pasted(d.attr(el, "src").unwrap_or("")), &alt, &extra, fl)
+    url_image(
+        cx,
+        crate::urls::as_written_pasted(d.attr(el, "src").unwrap_or("")),
+        &alt,
+        &extra,
+        fl,
+    )
 }
 
 fn url_image(cx: &mut Cx<'_>, url: &str, alt: &str, extra: &[(&str, Value)], fl: &Fl) -> Vec<Item> {
@@ -91,26 +138,49 @@ fn url_image(cx: &mut Cx<'_>, url: &str, alt: &str, extra: &[(&str, Value)], fl:
         return vec![text(shown, &fl.with_mark(link_mark(url)))];
     }
     if url.is_empty() {
-        return if alt.is_empty() { Vec::new() } else { vec![text(alt, fl)] };
+        return if alt.is_empty() {
+            Vec::new()
+        } else {
+            vec![text(alt, fl)]
+        };
     }
-    cx.lossy("image.unsafe", "an image with an unusable URL became its alt text or a placeholder");
-    let shown = if alt.is_empty() { crate::urls::removed_image(url) } else { alt.to_string() };
+    cx.lossy(
+        "image.unsafe",
+        "an image with an unusable URL became its alt text or a placeholder",
+    );
+    let shown = if alt.is_empty() {
+        crate::urls::removed_image(url)
+    } else {
+        alt.to_string()
+    };
     vec![text(&shown, fl)]
 }
 
 fn align(layout: Option<&str>, align: Option<&str>) -> &'static str {
-    let find = |v: Option<&str>| v.and_then(|v| LAYOUT_ALIGN.iter().find(|(k, _)| *k == v.trim())).map(|(_, a)| *a);
+    let find = |v: Option<&str>| {
+        v.and_then(|v| LAYOUT_ALIGN.iter().find(|(k, _)| *k == v.trim()))
+            .map(|(_, a)| *a)
+    };
     find(layout).or_else(|| find(align)).unwrap_or("center")
 }
 
 /// `ac:caption` as plain text (formatting inside a caption cannot be kept).
 fn caption(cx: &mut Cx<'_>, el: usize) -> Value {
-    let Some(c) = cx.dom.child(el, "ac:caption") else { return Value::Null };
+    let Some(c) = cx.dom.child(el, "ac:caption") else {
+        return Value::Null;
+    };
     let t = super::flow::collapse(&cx.dom.text(c)).trim().to_string();
     if cx.dom.find(c, &|n| !matches!(n, "p" | "br")).is_some() {
-        cx.lossy("image.caption", "formatting in an image caption was dropped");
+        cx.lossy(
+            "image.caption",
+            "formatting in an image caption was dropped",
+        );
     }
-    if t.is_empty() { Value::Null } else { json!(cut16(&t, 2000)) }
+    if t.is_empty() {
+        Value::Null
+    } else {
+        json!(cut16(&t, 2000))
+    }
 }
 
 fn attachment_param(cx: &Cx<'_>, el: usize) -> Option<RefKind> {
@@ -130,7 +200,10 @@ pub fn view_file(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 pub fn multimedia(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let out = view_file(cx, el, fl);
-    cx.lossy("multimedia.player", "a media player became a file (size and autoplay options dropped)");
+    cx.lossy(
+        "multimedia.player",
+        "a media player became a file (size and autoplay options dropped)",
+    );
     out
 }
 
@@ -164,13 +237,23 @@ fn url_block(cx: &mut Cx<'_>, url: &str, height: Value, note: &str) -> Option<Ve
     if !card_ok(url) {
         return None;
     }
-    cx.lossy(note, "an embedded page became a link card (provider not allow-listed)");
-    Some(vec![Item::Block(node("linkCard", &[("url", json!(url))], Vec::new()))])
+    cx.lossy(
+        note,
+        "an embedded page became a link card (provider not allow-listed)",
+    );
+    Some(vec![Item::Block(node(
+        "linkCard",
+        &[("url", json!(url))],
+        Vec::new(),
+    ))])
 }
 
 /// An embed whose URL is unusable: a placeholder naming at most the host (never the URL), noted `embed.unsafe`.
 fn refused_embed(cx: &mut Cx<'_>, url: &str) -> Vec<Item> {
-    cx.lossy("embed.unsafe", "an embed with an unusable URL became a placeholder");
+    cx.lossy(
+        "embed.unsafe",
+        "an embed with an unusable URL became a placeholder",
+    );
     let shown = crate::urls::removed_link(url);
     vec![Item::Block(para(vec![Node::text(&shown, Vec::new())]))]
 }
@@ -189,13 +272,21 @@ pub fn iframe_el(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
 pub fn gallery(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     cx.lossy("gallery", "a gallery became a sequence of images");
     let include = param(cx, el, "include").unwrap_or_default();
-    let files: Vec<&str> = include.split(',').map(str::trim).filter(|f| !f.is_empty()).take(500).collect();
+    let files: Vec<&str> = include
+        .split(',')
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .take(500)
+        .collect();
     if files.is_empty() {
         return fallback(cx, el, fl, "gallery");
     }
     let mut out = Vec::new();
     if let Some(t) = param(cx, el, "title") {
-        out.push(Item::Block(para(vec![Node::text(&t, vec![Mark::new("bold")])])));
+        out.push(Item::Block(para(vec![Node::text(
+            &t,
+            vec![Mark::new("bold")],
+        )])));
     }
     for f in files {
         out.push(Item::Block(image_att(cx, attachment(f, None), "", &[])));
@@ -205,9 +296,15 @@ pub fn gallery(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 /// `drawio` → the PNG preview attachment as an image plus the source attachment as a file.
 pub fn drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let display = param(cx, el, "diagramDisplayName").map(|n| n.trim_end_matches(".drawio").to_string());
-    let Some(name) = param(cx, el, "diagramName").or(display) else { return unknown(cx, el, fl, "drawio") };
-    cx.lossy("drawio", "a draw.io diagram became its preview image and source file");
+    let display =
+        param(cx, el, "diagramDisplayName").map(|n| n.trim_end_matches(".drawio").to_string());
+    let Some(name) = param(cx, el, "diagramName").or(display) else {
+        return unknown(cx, el, fl, "drawio");
+    };
+    cx.lossy(
+        "drawio",
+        "a draw.io diagram became its preview image and source file",
+    );
     preview_and_source(cx, el, &name, Some("application/vnd.jgraph.mxfile"))
 }
 
@@ -215,28 +312,59 @@ pub fn gliffy(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let Some(name) = param(cx, el, "name").or_else(|| param(cx, el, "displayName")) else {
         return unknown(cx, el, fl, "gliffy");
     };
-    cx.lossy("gliffy", "a Gliffy diagram became its preview image and source file");
+    cx.lossy(
+        "gliffy",
+        "a Gliffy diagram became its preview image and source file",
+    );
     preview_and_source(cx, el, &name, None)
 }
 
 fn preview_and_source(cx: &mut Cx<'_>, el: usize, name: &str, mime: Option<&str>) -> Vec<Item> {
     let width = int_in(param(cx, el, "width").as_deref(), 16.0, 4000.0);
-    let image = image_att(cx, attachment(&format!("{name}.png"), None), "", &[("width", width)]);
+    let image = image_att(
+        cx,
+        attachment(&format!("{name}.png"), None),
+        "",
+        &[("width", width)],
+    );
     let file = file_att(cx, attachment(name, None), mime);
     vec![Item::Block(image), Item::Block(file)]
 }
 
 /// `inc-drawio`: another page's diagram, shown by its preview image.
 pub fn inc_drawio(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let Some(name) = param(cx, el, "diagramName") else { return unknown(cx, el, fl, "inc-drawio") };
-    cx.lossy("inc-drawio", "a diagram included from another page became its preview image");
-    let owner = param(cx, el, "pageId").map(|id| PageKey { content_id: Some(id), ..PageKey::default() });
-    vec![Item::Block(image_att(cx, attachment(&format!("{name}.png"), owner), "", &[]))]
+    let Some(name) = param(cx, el, "diagramName") else {
+        return unknown(cx, el, fl, "inc-drawio");
+    };
+    cx.lossy(
+        "inc-drawio",
+        "a diagram included from another page became its preview image",
+    );
+    let owner = param(cx, el, "pageId").map(|id| PageKey {
+        content_id: Some(id),
+        ..PageKey::default()
+    });
+    vec![Item::Block(image_att(
+        cx,
+        attachment(&format!("{name}.png"), owner),
+        "",
+        &[],
+    ))]
 }
 
 /// `mermaid-cloud` keeps its source in an attachment this converter cannot read: its preview image instead.
 pub fn mermaid_cloud(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let Some(name) = param(cx, el, "filename") else { return unknown(cx, el, fl, "mermaid-cloud") };
-    cx.lossy("mermaid-cloud", "a Mermaid diagram stored as an attachment became its preview image");
-    vec![Item::Block(image_att(cx, attachment(&format!("{name}.png"), None), "", &[]))]
+    let Some(name) = param(cx, el, "filename") else {
+        return unknown(cx, el, fl, "mermaid-cloud");
+    };
+    cx.lossy(
+        "mermaid-cloud",
+        "a Mermaid diagram stored as an attachment became its preview image",
+    );
+    vec![Item::Block(image_att(
+        cx,
+        attachment(&format!("{name}.png"), None),
+        "",
+        &[],
+    ))]
 }

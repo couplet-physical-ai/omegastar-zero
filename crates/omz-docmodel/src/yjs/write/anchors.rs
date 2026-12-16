@@ -17,10 +17,17 @@ pub(super) fn heaviest<T: ReadTxn>(
     (exact, displaced): (Pairs<'_>, Pairs<'_>),
     depth: usize,
 ) -> Vec<(usize, usize)> {
-    let heavy = u64::try_from(kids.kids.len()).unwrap_or(u64::MAX / 4).saturating_add(1);
-    let mut weighted: Vec<(usize, usize, u64)> = displaced.iter().map(|&(k, j)| (k, j, heavy)).collect();
+    let heavy = u64::try_from(kids.kids.len())
+        .unwrap_or(u64::MAX / 4)
+        .saturating_add(1);
+    let mut weighted: Vec<(usize, usize, u64)> =
+        displaced.iter().map(|&(k, j)| (k, j, heavy)).collect();
     for &(k, j) in exact.iter().filter(|p| !displaced.contains(p)) {
-        let w = if holds(txn, cx, kids, (k, depth)) { heavy } else { 1 };
+        let w = if holds(txn, cx, kids, (k, depth)) {
+            heavy
+        } else {
+            1
+        };
         weighted.push((k, j, w));
     }
     heaviest_increasing(&mut weighted)

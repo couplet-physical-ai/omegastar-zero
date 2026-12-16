@@ -55,13 +55,30 @@ impl Track {
             next_ids.extend(n.block_id().map(String::from));
             stack.extend(&n.content);
         }
-        Track { reduced: Vec::new(), fixed: Vec::new(), next_ids, scope: Vec::new(), seen: HashSet::new() }
+        Track {
+            reduced: Vec::new(),
+            fixed: Vec::new(),
+            next_ids,
+            scope: Vec::new(),
+            seen: HashSet::new(),
+        }
     }
 
     /// Enters an element the write edits (read id `id`); true when it is a block with an id (`leave` pops it).
-    pub fn enter(&mut self, (el, inner, depth): (&XmlElementRef, Budget, usize), id: Option<&str>) -> bool {
-        let Some(id) = id.filter(|_| schema().has_block_id(el.tag())) else { return false };
-        self.scope.push(Scope { el: el.clone(), id: id.to_string(), inner, depth });
+    pub fn enter(
+        &mut self,
+        (el, inner, depth): (&XmlElementRef, Budget, usize),
+        id: Option<&str>,
+    ) -> bool {
+        let Some(id) = id.filter(|_| schema().has_block_id(el.tag())) else {
+            return false;
+        };
+        self.scope.push(Scope {
+            el: el.clone(),
+            id: id.to_string(),
+            inner,
+            depth,
+        });
         true
     }
 
@@ -79,15 +96,30 @@ impl Track {
         }
         if let Some(why) = fix_of(txn, owners, (&s.el, s.inner, s.depth), &s.id) {
             let at = Some((s.el.clone(), s.inner, s.depth));
-            self.fixed.push(Fixed { id: s.id.clone(), why, at });
+            self.fixed.push(Fixed {
+                id: s.id.clone(),
+                why,
+                at,
+            });
         }
     }
 
     /// Before the children (at `depth`) of `kids` marked `gone` are deleted: an id-less one is in the enclosing
     /// block's fix scope; one holding an id the written document holds may come back re-created.
-    pub fn deleting<T: ReadTxn>(&mut self, txn: &T, owners: &Owners, kids: &Kids, (gone, depth): (&[bool], usize)) {
+    pub fn deleting<T: ReadTxn>(
+        &mut self,
+        txn: &T,
+        owners: &Owners,
+        kids: &Kids,
+        (gone, depth): (&[bool], usize),
+    ) {
         let mut scoped = false;
-        for (k, kid) in kids.kids.iter().enumerate().filter(|(k, _)| gone.get(*k).copied().unwrap_or(false)) {
+        for (k, kid) in kids
+            .kids
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| gone.get(*k).copied().unwrap_or(false))
+        {
             scoped |= !carries_id(&kid.y);
             if kids.node(k).is_none_or(|n| self.holds_next_id(n)) {
                 self.recreated(txn, owners, kid, depth);
@@ -112,9 +144,16 @@ impl Track {
     /// Notes the fixes of the blocks in a deleted child whose ids the written document holds.
     fn recreated<T: ReadTxn>(&mut self, txn: &T, owners: &Owners, kid: &Kid, depth: usize) {
         let XmlOut::Element(el) = &kid.y else { return };
-        let id = if carries_id(&kid.y) { read_id(txn, owners, el) } else { None };
+        let id = if carries_id(&kid.y) {
+            read_id(txn, owners, el)
+        } else {
+            None
+        };
         let fixes = fixes_in(txn, owners, (el, kid.inner, depth), id.as_deref());
-        for (id, why) in fixes.into_iter().filter(|(id, _)| self.next_ids.contains(id)) {
+        for (id, why) in fixes
+            .into_iter()
+            .filter(|(id, _)| self.next_ids.contains(id))
+        {
             self.fixed.push(Fixed { id, why, at: None });
         }
     }
@@ -150,6 +189,12 @@ fn fixes_in<T: ReadTxn>(
     if let Some(id) = id {
         attrs.insert("blockId".into(), Value::String(id.to_string()));
     }
-    let content = if depth >= MAX_DEPTH { Vec::new() } else { Reader::new(txn, owners, inner).children(el, depth + 1) };
-    repair_counted(Node::element(el.tag(), attrs, content), true).1.by_block
+    let content = if depth >= MAX_DEPTH {
+        Vec::new()
+    } else {
+        Reader::new(txn, owners, inner).children(el, depth + 1)
+    };
+    repair_counted(Node::element(el.tag(), attrs, content), true)
+        .1
+        .by_block
 }

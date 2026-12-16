@@ -16,8 +16,14 @@ pub fn style_get<'a>(style: Option<&'a str>, prop: &str) -> Option<&'a str> {
 
 /// `text-align` → the paragraph/heading `textAlign` attr (left is the default, so null).
 pub fn text_align(style: Option<&str>) -> Value {
-    let v = style_get(style, "text-align").unwrap_or("").to_ascii_lowercase();
-    if ["center", "right", "justify"].contains(&v.as_str()) { Value::String(v) } else { Value::Null }
+    let v = style_get(style, "text-align")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ["center", "right", "justify"].contains(&v.as_str()) {
+        Value::String(v)
+    } else {
+        Value::Null
+    }
 }
 
 /// CSS that means a plain mark (pasted content often carries these instead of tags).
@@ -46,7 +52,8 @@ pub fn span(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     if let Some(c) = style_get(style, "color") {
         fl = colour(cx, &fl, c, "textColor");
     }
-    if let Some(c) = style_get(style, "background-color").or_else(|| style_get(style, "background")) {
+    if let Some(c) = style_get(style, "background-color").or_else(|| style_get(style, "background"))
+    {
         fl = colour(cx, &fl, c, "highlight");
     }
     cx.items(el, &fl)
@@ -62,10 +69,20 @@ pub fn font(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 /// Adds a `textColor`/`highlight` mark with the nearest palette token (none for default text / white).
 fn colour(cx: &mut Cx<'_>, fl: &Fl, css: &str, mark: &str) -> Fl {
-    let picked = if mark == "textColor" { colors::text_token(css) } else { colors::bg_token(css) };
-    let Some((token, exact)) = picked else { return fl.clone() };
+    let picked = if mark == "textColor" {
+        colors::text_token(css)
+    } else {
+        colors::bg_token(css)
+    };
+    let Some((token, exact)) = picked else {
+        return fl.clone();
+    };
     if !exact {
-        cx.note_once(NoteKind::Lossy, "color.nearest", "colours outside the palette were mapped to the nearest token");
+        cx.note_once(
+            NoteKind::Lossy,
+            "color.nearest",
+            "colours outside the palette were mapped to the nearest token",
+        );
     }
     let mut m = Mark::new(mark);
     m.attrs.insert("color".into(), Value::String(token.into()));
@@ -89,7 +106,11 @@ pub fn time(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 pub fn emoticon(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let d = cx.dom;
     let fallback = d.attr(el, "ac:emoji-fallback").unwrap_or("").trim();
-    let short = d.attr(el, "ac:emoji-shortname").unwrap_or("").trim().trim_matches(':');
+    let short = d
+        .attr(el, "ac:emoji-shortname")
+        .unwrap_or("")
+        .trim()
+        .trim_matches(':');
     let name = d.attr(el, "ac:name").unwrap_or("").trim();
     let label = if short.is_empty() { name } else { short };
     let id = d.attr(el, "ac:emoji-id").unwrap_or("");
@@ -97,14 +118,20 @@ pub fn emoticon(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
         return vec![emoji(&ch, label, fl)];
     }
     if !short.is_empty() || fallback.starts_with(':') {
-        cx.lossy("emoji.custom", "a custom emoji became its :shortname: as text");
+        cx.lossy(
+            "emoji.custom",
+            "a custom emoji became its :shortname: as text",
+        );
         return vec![text(&format!(":{label}:"), fl)];
     }
     match super::tables::emoticon(name) {
         Some(ch) => vec![emoji(ch, name, fl)],
         None if name.is_empty() => Vec::new(),
         None => {
-            cx.lossy("emoji.unknown", "an unknown emoticon became its name as text");
+            cx.lossy(
+                "emoji.unknown",
+                "an unknown emoticon became its name as text",
+            );
             vec![text(&format!(":{name}:"), fl)]
         }
     }
@@ -115,13 +142,28 @@ fn standard(id: &str, short: &str, fallback: &str) -> Option<String> {
     if id.len() == 36 && id.matches('-').count() == 4 {
         return None;
     }
-    let names = id.starts_with("atlassian-").then_some(id).into_iter().chain([short, fallback]);
-    names.filter(|n| !n.is_empty()).find_map(super::tables::shortcode).map(String::from)
+    let names = id
+        .starts_with("atlassian-")
+        .then_some(id)
+        .into_iter()
+        .chain([short, fallback]);
+    names
+        .filter(|n| !n.is_empty())
+        .find_map(super::tables::shortcode)
+        .map(String::from)
 }
 
 fn emoji(ch: &str, name: &str, fl: &Fl) -> Item {
-    let name = if name.is_empty() { Value::Null } else { Value::String(cut16(name, 64)) };
-    Item::Inline(atom("emoji", &[("char", Value::String(cut16(ch, 32))), ("name", name)], fl))
+    let name = if name.is_empty() {
+        Value::Null
+    } else {
+        Value::String(cut16(name, 64))
+    };
+    Item::Inline(atom(
+        "emoji",
+        &[("char", Value::String(cut16(ch, 32))), ("name", name)],
+        fl,
+    ))
 }
 
 /// The emoji character from `ac:emoji-fallback` (when it is not `:shortname:`) or from a hex `ac:emoji-id`.
@@ -132,5 +174,7 @@ fn unicode(fallback: &str, id: &str) -> Option<String> {
     if id.is_empty() || id.len() > 40 {
         return None;
     }
-    id.split('-').map(|h| u32::from_str_radix(h, 16).ok().and_then(char::from_u32)).collect()
+    id.split('-')
+        .map(|h| u32::from_str_radix(h, 16).ok().and_then(char::from_u32))
+        .collect()
 }

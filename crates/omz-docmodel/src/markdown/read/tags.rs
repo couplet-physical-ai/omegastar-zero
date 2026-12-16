@@ -55,12 +55,16 @@ fn colored(kind: &'static str, color: Option<String>) -> Option<Mark> {
 
 /// `c` is in the mark's colour enum.
 pub fn color_ok(mark: &str, c: &str) -> bool {
-    let spec = crate::schema::schema().mark(mark).and_then(|(_, m)| m.attr("color"));
+    let spec = crate::schema::schema()
+        .mark(mark)
+        .and_then(|(_, m)| m.attr("color"));
     spec.is_some_and(|a| a.values.iter().any(|v| v == c))
 }
 
 fn tag_mark(name: &str) -> Option<&'static str> {
-    TAGS.iter().find(|(t, _)| t.eq_ignore_ascii_case(name)).map(|(_, m)| *m)
+    TAGS.iter()
+        .find(|(t, _)| t.eq_ignore_ascii_case(name))
+        .map(|(_, m)| *m)
 }
 
 /// `Some(None)` without attributes, `Some(Some(color))` for exactly `data-color=...`, else `None`.
@@ -68,7 +72,11 @@ fn data_color(attrs: &str) -> Option<Option<String>> {
     if attrs.is_empty() {
         return Some(None);
     }
-    let v = attrs.strip_prefix("data-color")?.trim_start().strip_prefix('=')?.trim();
+    let v = attrs
+        .strip_prefix("data-color")?
+        .trim_start()
+        .strip_prefix('=')?
+        .trim();
     let v = v.trim_matches(|c| c == '"' || c == '\'');
     let ok = !v.is_empty() && v.chars().all(|c| c.is_ascii_lowercase());
     ok.then(|| Some(v.to_string()))

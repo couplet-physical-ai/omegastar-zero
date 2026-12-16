@@ -18,10 +18,15 @@ const SNAPSHOTS: &[(&str, &[&str], bool)] = &[
 ];
 
 /// Macros whose parameter holds HTML that Confluence shows (the formatted reference of a citation).
-const HTML_PARAMS: &[(&str, &str)] = &[("doi-cite", "compiledCite"), ("single-cite-plain", "compiledCite")];
+const HTML_PARAMS: &[(&str, &str)] = &[
+    ("doi-cite", "compiledCite"),
+    ("single-cite-plain", "compiledCite"),
+];
 
 /// View elements and classes that are controls or hidden, never content (`button`, `aui-icon` text).
-const CHROME_TAGS: &[&str] = &["button", "form", "input", "select", "textarea", "fieldset", "svg", "script", "style"];
+const CHROME_TAGS: &[&str] = &[
+    "button", "form", "input", "select", "textarea", "fieldset", "svg", "script", "style",
+];
 const CHROME_CLASSES: &[&str] = &[
     "hidden",
     "aui-icon",
@@ -43,7 +48,10 @@ pub struct Rendered {
 
 impl Rendered {
     pub fn build(storage: &Dom, view: Option<&str>) -> Rendered {
-        let mut r = Rendered { html: html_params(storage), ..Rendered::default() };
+        let mut r = Rendered {
+            html: html_params(storage),
+            ..Rendered::default()
+        };
         if let Some(v) = view.filter(|v| !v.trim().is_empty()) {
             r.view = parse::parse(parse::cap_input(v).0).dom;
             r.snapshots = match_snapshots(storage, &r.view);
@@ -54,7 +62,12 @@ impl Rendered {
 
 fn macro_name(d: &Dom, i: usize) -> Option<String> {
     let structured = matches!(d.name(i), "ac:structured-macro" | "ac:macro");
-    structured.then(|| d.attr(i, "ac:name").unwrap_or("").trim().to_ascii_lowercase())
+    structured.then(|| {
+        d.attr(i, "ac:name")
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase()
+    })
 }
 
 /// `export_view` keeps no macro name or id: the n-th storage macro of a kind is the n-th outermost view element
@@ -62,8 +75,9 @@ fn macro_name(d: &Dom, i: usize) -> Option<String> {
 fn match_snapshots(storage: &Dom, view: &Dom) -> HashMap<usize, Vec<usize>> {
     let mut out = HashMap::new();
     for (name, classes, titled) in SNAPSHOTS {
-        let macros: Vec<usize> =
-            (0..storage.els.len()).filter(|&i| macro_name(storage, i).as_deref() == Some(*name)).collect();
+        let macros: Vec<usize> = (0..storage.els.len())
+            .filter(|&i| macro_name(storage, i).as_deref() == Some(*name))
+            .collect();
         let roots = roots(view, classes);
         if macros.is_empty() || macros.len() != roots.len() {
             continue;
@@ -82,13 +96,16 @@ fn match_snapshots(storage: &Dom, view: &Dom) -> HashMap<usize, Vec<usize>> {
 fn has_title(storage: &Dom, m: usize) -> bool {
     storage.child_els(m).any(|p| {
         storage.name(p) == "ac:parameter"
-            && storage.attr(p, "ac:name").is_some_and(|n| n.trim().eq_ignore_ascii_case("title"))
+            && storage
+                .attr(p, "ac:name")
+                .is_some_and(|n| n.trim().eq_ignore_ascii_case("title"))
             && !storage.text(p).trim().is_empty()
     })
 }
 
 pub fn has_class(d: &Dom, i: usize, wanted: &[&str]) -> bool {
-    d.attr(i, "class").is_some_and(|c| c.split_ascii_whitespace().any(|k| wanted.contains(&k)))
+    d.attr(i, "class")
+        .is_some_and(|c| c.split_ascii_whitespace().any(|k| wanted.contains(&k)))
 }
 
 /// Outermost elements with one of `classes`, in document order, each with the heading right before it (if any).
@@ -127,12 +144,24 @@ pub fn chrome(d: &Dom, i: usize) -> bool {
 fn html_params(storage: &Dom) -> HashMap<usize, Dom> {
     let mut out = HashMap::new();
     for i in 0..storage.els.len() {
-        let Some(name) = macro_name(storage, i) else { continue };
-        let Some((_, param)) = HTML_PARAMS.iter().find(|(n, _)| *n == name) else { continue };
+        let Some(name) = macro_name(storage, i) else {
+            continue;
+        };
+        let Some((_, param)) = HTML_PARAMS.iter().find(|(n, _)| *n == name) else {
+            continue;
+        };
         let value = storage.child_els(i).find(|&p| {
-            storage.name(p) == "ac:parameter" && storage.attr(p, "ac:name").is_some_and(|n| n.trim() == *param)
+            storage.name(p) == "ac:parameter"
+                && storage
+                    .attr(p, "ac:name")
+                    .is_some_and(|n| n.trim() == *param)
         });
-        let Some(text) = value.map(|p| storage.text(p)).filter(|t| !t.trim().is_empty()) else { continue };
+        let Some(text) = value
+            .map(|p| storage.text(p))
+            .filter(|t| !t.trim().is_empty())
+        else {
+            continue;
+        };
         out.insert(i, parse::parse(parse::cap_input(&text).0).dom);
     }
     out
@@ -145,12 +174,17 @@ pub fn snapshot(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
         let name = super::macros::macro_name(cx, el);
         return super::macros::unknown(cx, el, fl, &name);
     };
-    cx.in_dom(&rendered.view, true, |cx| els.iter().flat_map(|&v| cx.element(v, fl)).collect())
+    cx.in_dom(&rendered.view, true, |cx| {
+        els.iter().flat_map(|&v| cx.element(v, fl)).collect()
+    })
 }
 
 /// `livesearch`: a search form; Docs search is in the sidebar, so the box is dropped.
 pub fn search_box(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
-    cx.lossy("search.box", "a search box was dropped (Docs search is in the sidebar)");
+    cx.lossy(
+        "search.box",
+        "a search box was dropped (Docs search is in the sidebar)",
+    );
     Vec::new()
 }
 
@@ -170,18 +204,33 @@ pub fn view_element(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Option<Vec<Item>> {
 
 fn person(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Option<Vec<Item>> {
     let d = cx.dom;
-    let id = d.attr(el, "data-account-id").map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+    let id = d
+        .attr(el, "data-account-id")
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(String::from);
     let id = id.or_else(|| profile_id(d.attr(el, "href")?))?;
     let name = super::flow::collapse(&d.text(el)).trim().to_string();
-    let kind = RefKind::User { account_id: Some(id), userkey: None, username: None };
+    let kind = RefKind::User {
+        account_id: Some(id),
+        userkey: None,
+        username: None,
+    };
     let ph = cx.add_ref(kind, "mention", "id", Some(name));
-    Some(vec![Item::Inline(atom("mention", &[("id", json!(ph)), ("label", Value::Null)], fl))])
+    Some(vec![Item::Inline(atom(
+        "mention",
+        &[("id", json!(ph)), ("label", Value::Null)],
+        fl,
+    ))])
 }
 
 /// The account id of a profile URL (`/wiki/display/~<id>`, `/wiki/people/<id>`).
 fn profile_id(href: &str) -> Option<String> {
     let path = href.split(['?', '#']).next()?.trim_end_matches('/');
-    let tail = path.rsplit_once("/display/~").or_else(|| path.rsplit_once("/people/")).map(|(_, t)| t)?;
+    let tail = path
+        .rsplit_once("/display/~")
+        .or_else(|| path.rsplit_once("/people/"))
+        .map(|(_, t)| t)?;
     let id = super::links::pct_decode(tail);
     (!id.is_empty() && !id.contains('/')).then_some(id)
 }

@@ -33,7 +33,10 @@ use yrs::{ReadTxn, StateVector, Transact};
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 proptest! {
@@ -56,14 +59,18 @@ proptest! {
 
 /// A Yjs state as an interop case: the full update and the document Rust reads from it.
 pub fn interop_case(y: &yrs::Doc, frag: &yrs::XmlFragmentRef) -> Value {
-    let update = y.transact().encode_state_as_update_v1(&StateVector::default());
+    let update = y
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
     let read = omz_docmodel::read_y(&y.transact(), frag);
     json!({"updates": [B64.encode(update)], "expected": read.to_json()})
 }
 
 /// A Yjs state y-tiptap must take unchanged, with no JSON to compare (Rust reads only part of the page).
 pub fn state_case(y: &yrs::Doc) -> Value {
-    let update = y.transact().encode_state_as_update_v1(&StateVector::default());
+    let update = y
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
     json!({"updates": [B64.encode(update)], "expected": Value::Null})
 }
 
@@ -81,7 +88,8 @@ pub fn accept_states(batch: &str, states: Vec<(String, Value)>) {
     let Some(work) = node::workdir() else { return };
     let dir = node::batch_dir(batch);
     for (name, v) in &states {
-        std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string()).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string())
+            .unwrap_or_else(|e| panic!("{e}"));
     }
     let out = node::run(&work, "accept", &dir, 600);
     let report = String::from_utf8_lossy(&out.stdout);
@@ -102,9 +110,13 @@ fn y_tiptap_accepts_every_generated_state() {
     let mut states: Vec<(String, Value)> = regress::interop_states();
     for seed in 0..n {
         let edit = (seed % harness::EDITS.len() as u64) as usize;
-        let case = harness::run(seed.wrapping_mul(7919).wrapping_add(13), edit).unwrap_or_else(|e| panic!("{e}"));
+        let case = harness::run(seed.wrapping_mul(7919).wrapping_add(13), edit)
+            .unwrap_or_else(|e| panic!("{e}"));
         if let Some(c) = case {
-            states.push((format!("gen-{seed}-{}", harness::EDITS[edit]), interop_case(&c.y, &c.frag)));
+            states.push((
+                format!("gen-{seed}-{}", harness::EDITS[edit]),
+                interop_case(&c.y, &c.frag),
+            ));
         }
     }
     accept_states("accept", states);

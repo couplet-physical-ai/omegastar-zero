@@ -26,7 +26,10 @@ pub(super) fn image(w: &mut W<'_>, n: &Node) {
     w.data_attrs(n, &skip);
     w.raw("><div class=\"os-image-frame\"");
     let bleed = matches!(n.attr_str("align"), Some("wide" | "full"));
-    if let Some(px) = int(n, "width").filter(|_| !bleed).or_else(|| int(n, "naturalWidth")) {
+    if let Some(px) = int(n, "width")
+        .filter(|_| !bleed)
+        .or_else(|| int(n, "naturalWidth"))
+    {
         w.attr("style", &format!("width:{px}px"));
     }
     w.raw(">");
@@ -48,10 +51,21 @@ pub(super) fn image(w: &mut W<'_>, n: &Node) {
 fn body(w: &W<'_>, n: &Node) -> Body {
     if let Some(id) = n.attr_str("attachmentId") {
         let url = w.attachment_url(id);
-        return if own_src(&url) { Body::Img(url) } else { Body::Missing };
+        return if own_src(&url) {
+            Body::Img(url)
+        } else {
+            Body::Missing
+        };
     }
-    let Some(src) = n.attr_str("src").filter(|s| https(s)) else { return Body::Missing };
-    let proxied = w.opts.image_proxy.as_ref().and_then(|p| p(src)).filter(|p| p != src && own_src(p));
+    let Some(src) = n.attr_str("src").filter(|s| https(s)) else {
+        return Body::Missing;
+    };
+    let proxied = w
+        .opts
+        .image_proxy
+        .as_ref()
+        .and_then(|p| p(src))
+        .filter(|p| p != src && own_src(p));
     match proxied {
         Some(url) => Body::Img(url),
         None if n.attr_str("blobId").is_none() => Body::Pending(src.to_string()),
@@ -61,7 +75,9 @@ fn body(w: &W<'_>, n: &Node) -> Body {
 
 /// The editor's `httpsOnly` on a `src` that passes the schema's rule.
 fn https(src: &str) -> bool {
-    src.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) && doc_url_ok("image", "src", src)
+    src.get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        && doc_url_ok("image", "src", src)
 }
 
 /// An https URL or a same-site path (the editor's `safeSrc`), from options: never http, data or javascript.
@@ -75,7 +91,11 @@ fn shown_attrs(n: &Node, body: &Body) -> Vec<&'static str> {
     match body {
         Body::Img(_) => {
             skip.push("alt");
-            skip.extend(["naturalWidth", "naturalHeight"].into_iter().filter(|k| int(n, k).is_some()));
+            skip.extend(
+                ["naturalWidth", "naturalHeight"]
+                    .into_iter()
+                    .filter(|k| int(n, k).is_some()),
+            );
         }
         Body::Pending(src) => {
             skip.push("src");
@@ -94,7 +114,11 @@ pub fn pending_label(src: &str) -> String {
 
 /// `aspect-ratio: W / H` from the stored natural size, only from positive integers.
 fn ratio(n: &Node) -> Option<String> {
-    Some(format!("aspect-ratio:{} / {}", int(n, "naturalWidth")?, int(n, "naturalHeight")?))
+    Some(format!(
+        "aspect-ratio:{} / {}",
+        int(n, "naturalWidth")?,
+        int(n, "naturalHeight")?
+    ))
 }
 
 /// `<img>`, always lazy, with `width`/`height` and the ratio when the size is stored (the editor's `ImageBody`).
@@ -115,7 +139,10 @@ fn img(w: &mut W<'_>, n: &Node, src: &str) {
 
 /// `div.os-image-missing.is-pending[role=img] > span.os-image-host + a[href=src] "Open original"` (`ImagePending`).
 fn pending(w: &mut W<'_>, n: &Node, src: &str) {
-    let alt = n.attr_str("alt").filter(|a| !a.is_empty()).map_or_else(|| pending_label(src), String::from);
+    let alt = n
+        .attr_str("alt")
+        .filter(|a| !a.is_empty())
+        .map_or_else(|| pending_label(src), String::from);
     w.raw("<div class=\"os-image-missing is-pending\" role=\"img\"");
     w.attr("aria-label", &alt);
     w.attr_opt("style", ratio(n).as_deref());
@@ -127,7 +154,10 @@ fn pending(w: &mut W<'_>, n: &Node, src: &str) {
 }
 
 fn missing(w: &mut W<'_>, n: &Node) {
-    let alt = n.attr_str("alt").filter(|a| !a.is_empty()).unwrap_or("Image unavailable");
+    let alt = n
+        .attr_str("alt")
+        .filter(|a| !a.is_empty())
+        .unwrap_or("Image unavailable");
     w.raw("<div class=\"os-image-missing\" role=\"img\"");
     w.attr("aria-label", alt);
     w.attr_opt("style", ratio(n).as_deref());

@@ -21,7 +21,10 @@ pub fn table(w: &mut W<'_>, n: &Node) {
     let fixed = cols.iter().all(Option::is_some);
     let total = sum_of(&cols);
     w.raw("><table");
-    w.attr("style", &format!("{}:{total}px", if fixed { "width" } else { "min-width" }));
+    w.attr(
+        "style",
+        &format!("{}:{total}px", if fixed { "width" } else { "min-width" }),
+    );
     w.raw("><colgroup>");
     for c in cols {
         w.raw("<col");
@@ -38,7 +41,11 @@ pub fn table(w: &mut W<'_>, n: &Node) {
 
 /// Column widths from the first row (`None` = no width), at most `MAX_COLS`.
 fn columns(n: &Node) -> Vec<Option<u64>> {
-    let first = n.content.first().map(|r| r.content.as_slice()).unwrap_or_default();
+    let first = n
+        .content
+        .first()
+        .map(|r| r.content.as_slice())
+        .unwrap_or_default();
     let mut cols: Vec<Option<u64>> = Vec::new();
     for c in first {
         let span = span_of(c.attrs.get("colspan")).min(MAX_COLS - cols.len());
@@ -50,19 +57,25 @@ fn columns(n: &Node) -> Vec<Option<u64>> {
 
 /// The editor's `spanOf`: an integer above 1, at most `MAX_SPAN`; anything else 1.
 fn span_of(v: Option<&Value>) -> usize {
-    let n = v.and_then(Value::as_f64).filter(|n| n.fract() == 0.0 && *n > 1.0);
+    let n = v
+        .and_then(Value::as_f64)
+        .filter(|n| n.fract() == 0.0 && *n > 1.0);
     n.map_or(1, |n| n.min(MAX_SPAN) as usize)
 }
 
 /// The editor's `widthOf`: a finite number above 0, else no width (0 is a column without one).
 fn width_of(v: Option<&Value>) -> Option<u64> {
-    let w = v.and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.0)?;
+    let w = v
+        .and_then(Value::as_f64)
+        .filter(|w| w.is_finite() && *w > 0.0)?;
     Some(w as u64)
 }
 
 /// The editor's `sumOf`: each column at least `MIN_WIDTH`, a column without a width exactly that.
 fn sum_of(cols: &[Option<u64>]) -> u64 {
-    cols.iter().fold(0u64, |t, c| t.saturating_add(c.unwrap_or(MIN_WIDTH).max(MIN_WIDTH)))
+    cols.iter().fold(0u64, |t, c| {
+        t.saturating_add(c.unwrap_or(MIN_WIDTH).max(MIN_WIDTH))
+    })
 }
 
 /// The editor's `fit`: widths summing past `MAX_TABLE_WIDTH` scale down in proportion, each at least `MIN_WIDTH`.
@@ -71,8 +84,12 @@ fn fit(cols: Vec<Option<u64>>) -> Vec<Option<u64>> {
     if total <= MAX_TABLE_WIDTH {
         return cols;
     }
-    let scale = |w: u64| (u128::from(w.max(MIN_WIDTH)) * u128::from(MAX_TABLE_WIDTH) / u128::from(total)) as u64;
-    cols.into_iter().map(|c| c.map(|w| scale(w).max(MIN_WIDTH))).collect()
+    let scale = |w: u64| {
+        (u128::from(w.max(MIN_WIDTH)) * u128::from(MAX_TABLE_WIDTH) / u128::from(total)) as u64
+    };
+    cols.into_iter()
+        .map(|c| c.map(|w| scale(w).max(MIN_WIDTH)))
+        .collect()
 }
 
 pub fn row(w: &mut W<'_>, n: &Node) {

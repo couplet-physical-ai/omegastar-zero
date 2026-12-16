@@ -23,12 +23,22 @@ impl Plan<'_> {
 
 /// New nodes between two paired children go where a deleted or reduced child with one of their ids was, else right
 /// after the previous paired child; after the last paired one they go to the end, after unread children.
-pub(super) fn plan<'n>(kids: &Kids, (pair, reduce): (&[Option<usize>], &[bool]), new: &'n [Node]) -> Plan<'n> {
+pub(super) fn plan<'n>(
+    kids: &Kids,
+    (pair, reduce): (&[Option<usize>], &[bool]),
+    new: &'n [Node],
+) -> Plan<'n> {
     let n = kids.kids.len();
     let gone = |k: usize| pair[k].is_none() && !matches!(kids.kids[k].old, Old::Keep);
-    let delete: Vec<bool> = (0..n).map(|k| gone(k) && !reduce.get(k).copied().unwrap_or(false)).collect();
+    let delete: Vec<bool> = (0..n)
+        .map(|k| gone(k) && !reduce.get(k).copied().unwrap_or(false))
+        .collect();
     let left: Vec<bool> = (0..n).map(gone).collect();
-    let pairs: Vec<(usize, usize)> = pair.iter().enumerate().filter_map(|(k, j)| Some((k, (*j)?))).collect();
+    let pairs: Vec<(usize, usize)> = pair
+        .iter()
+        .enumerate()
+        .filter_map(|(k, j)| Some((k, (*j)?)))
+        .collect();
     let mut slots: Vec<Vec<&Node>> = vec![Vec::new(); n + 1];
     let mut prev: Option<(usize, usize)> = None;
     for g in 0..=pairs.len() {
@@ -53,11 +63,22 @@ fn recreated(kids: &Kids, left: &[bool], (a, b): (usize, usize), span: &[Node]) 
     if ids.is_empty() {
         return None;
     }
-    (a..b).find(|&k| left[k] && kids.node(k).and_then(Node::block_id).is_some_and(|id| ids.contains(id)))
+    (a..b).find(|&k| {
+        left[k]
+            && kids
+                .node(k)
+                .and_then(Node::block_id)
+                .is_some_and(|id| ids.contains(id))
+    })
 }
 
 /// Applies a plan back to front, so every index still counts only untouched children; deletions go in ranges.
-pub(super) fn execute<F: XmlFragment>(txn: &mut TransactionMut, cx: &mut Cx<'_>, parent: &F, plan: &Plan<'_>) {
+pub(super) fn execute<F: XmlFragment>(
+    txn: &mut TransactionMut,
+    cx: &mut Cx<'_>,
+    parent: &F,
+    plan: &Plan<'_>,
+) {
     let mut pending: Option<(u32, u32)> = None;
     for s in (0..plan.slots.len()).rev() {
         let at = u32::try_from(s).unwrap_or(u32::MAX);
@@ -67,7 +88,9 @@ pub(super) fn execute<F: XmlFragment>(txn: &mut TransactionMut, cx: &mut Cx<'_>,
                 insert_new(txn, cx, parent, at, node);
             }
         }
-        let Some(k) = s.checked_sub(1).filter(|&k| plan.delete[k]) else { continue };
+        let Some(k) = s.checked_sub(1).filter(|&k| plan.delete[k]) else {
+            continue;
+        };
         let k = u32::try_from(k).unwrap_or(u32::MAX);
         pending = match pending {
             Some((a, len)) if a == k + 1 => Some((k, len + 1)),
@@ -81,7 +104,13 @@ pub(super) fn execute<F: XmlFragment>(txn: &mut TransactionMut, cx: &mut Cx<'_>,
 }
 
 /// Inserts a new block; one carrying an id an unread element holds gets a fresh id (ids stay unique).
-fn insert_new<F: XmlFragment>(txn: &mut TransactionMut, cx: &mut Cx<'_>, parent: &F, at: u32, node: &Node) {
+fn insert_new<F: XmlFragment>(
+    txn: &mut TransactionMut,
+    cx: &mut Cx<'_>,
+    parent: &F,
+    at: u32,
+    node: &Node,
+) {
     let el = if holds(node, &cx.held) {
         insert_node(txn, parent, at, &without_held(node, &cx.held))
     } else {

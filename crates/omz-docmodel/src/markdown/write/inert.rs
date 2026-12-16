@@ -69,9 +69,13 @@ pub fn raw_unsafe(nodes: &[Node], page_title: Option<PageTitle<'_>>) -> bool {
 
 fn node_unsafe(n: &Node, page_title: Option<PageTitle<'_>>) -> bool {
     let text = n.text.as_deref().is_some_and(tag_like);
-    let mut values = n.attrs.values().chain(n.marks.iter().flat_map(|m| m.attrs.values()));
+    let mut values = n
+        .attrs
+        .values()
+        .chain(n.marks.iter().flat_map(|m| m.attrs.values()));
     let title = || page_title.and_then(|f| f(n.attr_str("pageId").unwrap_or_default()));
-    text || values.any(value_unsafe) || (n.kind == "pageLink" && title().is_some_and(|t| tag_like(&t)))
+    text || values.any(value_unsafe)
+        || (n.kind == "pageLink" && title().is_some_and(|t| tag_like(&t)))
 }
 
 fn value_unsafe(v: &Value) -> bool {

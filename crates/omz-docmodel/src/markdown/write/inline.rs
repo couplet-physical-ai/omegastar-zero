@@ -37,7 +37,12 @@ struct Writer<'o> {
 
 /// The source lines of a textblock (paragraph lines end in `\` when a hard break follows). `fenced`: inside a
 /// directive container, whose fence lines join blocks into one paragraph for a first parse, so every `$` is escaped.
-pub fn lines(nodes: &[Node], ctx: Ctx, page_title: Option<PageTitle<'_>>, fenced: bool) -> Vec<String> {
+pub fn lines(
+    nodes: &[Node],
+    ctx: Ctx,
+    page_title: Option<PageTitle<'_>>,
+    fenced: bool,
+) -> Vec<String> {
     let mut nodes = normalize(nodes);
     let mut tail = 0;
     while ctx == Ctx::Para && nodes.last().is_some_and(is_break) {
@@ -47,14 +52,32 @@ pub fn lines(nodes: &[Node], ctx: Ctx, page_title: Option<PageTitle<'_>>, fenced
     if nodes.is_empty() {
         return only_breaks(tail);
     }
-    let esc = Esc { dollar: fenced || needs_dollar(&nodes) };
-    let mut w = Writer { esc, ctx, page_title };
-    let groups: Vec<&[Node]> = if ctx == Ctx::Para { nodes.split(is_break).collect() } else { vec![&nodes[..]] };
+    let esc = Esc {
+        dollar: fenced || needs_dollar(&nodes),
+    };
+    let mut w = Writer {
+        esc,
+        ctx,
+        page_title,
+    };
+    let groups: Vec<&[Node]> = if ctx == Ctx::Para {
+        nodes.split(is_break).collect()
+    } else {
+        vec![&nodes[..]]
+    };
     let last = groups.len().saturating_sub(1);
     let mut out = Vec::with_capacity(groups.len());
     for (k, line) in groups.iter().enumerate() {
         let tree = build(line, &mut Vec::new());
-        let mut s = w.seq(&tree, Edge { start: true, end: k == last, link: false, parent: None });
+        let mut s = w.seq(
+            &tree,
+            Edge {
+                start: true,
+                end: k == last,
+                link: false,
+                parent: None,
+            },
+        );
         if k < last {
             s.push('\\');
         }
@@ -81,7 +104,11 @@ fn only_breaks(n: usize) -> Vec<String> {
 
 /// Literal `$` needs escaping when another `$` (math, text, even inside code) could pair with it.
 fn needs_dollar(nodes: &[Node]) -> bool {
-    let dollars: usize = nodes.iter().filter_map(|n| n.text.as_deref()).map(|t| t.matches('$').count()).sum();
+    let dollars: usize = nodes
+        .iter()
+        .filter_map(|n| n.text.as_deref())
+        .map(|t| t.matches('$').count())
+        .sum();
     dollars >= 2 || nodes.iter().any(|n| n.kind == "math")
 }
 
@@ -107,7 +134,9 @@ fn build<'a>(nodes: &'a [Node], open: &mut Vec<&'a Mark>) -> Vec<Tree<'a>> {
         };
         let slice = nodes.get(i..i + run).unwrap_or_default();
         if m.kind == "code" {
-            out.push(Tree::Code(slice.iter().filter_map(|n| n.text.as_deref()).collect()));
+            out.push(Tree::Code(
+                slice.iter().filter_map(|n| n.text.as_deref()).collect(),
+            ));
         } else {
             open.push(m);
             out.push(Tree::Span(m, build(slice, open)));
@@ -121,9 +150,21 @@ fn build<'a>(nodes: &'a [Node], open: &mut Vec<&'a Mark>) -> Vec<Tree<'a>> {
 /// Consecutive nodes from `i` carrying `m`; a code run also needs identical other marks.
 fn run_len(nodes: &[Node], i: usize, m: &Mark, open: &[&Mark]) -> usize {
     let first = nodes.get(i);
-    let others = |n: &Node| n.marks.iter().filter(|x| x.kind != "code" && !open.contains(x)).count();
-    let same = |n: &Node| m.kind != "code" || (n.is_text() && first.is_some_and(|f| others(f) == 0 && others(n) == 0));
-    nodes.get(i..).unwrap_or_default().iter().take_while(|n| n.marks.contains(m) && same(n)).count()
+    let others = |n: &Node| {
+        n.marks
+            .iter()
+            .filter(|x| x.kind != "code" && !open.contains(x))
+            .count()
+    };
+    let same = |n: &Node| {
+        m.kind != "code" || (n.is_text() && first.is_some_and(|f| others(f) == 0 && others(n) == 0))
+    };
+    nodes
+        .get(i..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|n| n.marks.contains(m) && same(n))
+        .count()
 }
 
 /// Where a sequence sits: at a line edge, inside link text, directly inside a delimited parent.
@@ -151,7 +192,12 @@ impl Writer<'_> {
             Tree::Code(text) => Part::Text(code_span(text)),
             Tree::Span(m, kids) => {
                 let link = edge.link || m.kind == "link";
-                let inner = Edge { start: false, end: false, link, parent: Some(m.kind.as_str()) };
+                let inner = Edge {
+                    start: false,
+                    end: false,
+                    link,
+                    parent: Some(m.kind.as_str()),
+                };
                 Part::Span(m, self.seq(kids, inner))
             }
         }
@@ -187,7 +233,10 @@ fn assemble(parts: &[Part], edge: Edge) -> String {
                 if s.starts_with('(') && out.ends_with(']') {
                     out.push('\\');
                 }
-                s.chars().next().into_iter().for_each(|c| escape::unglue(&mut out, c));
+                s.chars()
+                    .next()
+                    .into_iter()
+                    .for_each(|c| escape::unglue(&mut out, c));
                 out.push_str(s);
             }
             Part::Span(m, inner) => {
@@ -195,11 +244,20 @@ fn assemble(parts: &[Part], edge: Edge) -> String {
                     unbang(&mut out);
                     escape::unglue(&mut out, '[');
                 }
-                let prev = out.chars().next_back().or(if edge.start { None } else { Some('!') });
+                let prev = out
+                    .chars()
+                    .next_back()
+                    .or(if edge.start { None } else { Some('!') });
                 let after = parts.get(k + 1);
-                let bold_near =
-                    edge.parent == Some("bold") || matches!(after, Some(Part::Span(n, _)) if n.kind == "bold");
-                out.push_str(&super::marks::span(m, inner, prev, next_char(after, edge.end), bold_near));
+                let bold_near = edge.parent == Some("bold")
+                    || matches!(after, Some(Part::Span(n, _)) if n.kind == "bold");
+                out.push_str(&super::marks::span(
+                    m,
+                    inner,
+                    prev,
+                    next_char(after, edge.end),
+                    bold_near,
+                ));
             }
         }
     }
@@ -217,7 +275,9 @@ fn next_char(after: Option<&Part>, line_end: bool) -> Option<char> {
 
 /// A literal `!` right before a link would make it an image.
 fn unbang(out: &mut String) {
-    let slashes = out.strip_suffix('!').map(|s| s.bytes().rev().take_while(|&b| b == b'\\').count());
+    let slashes = out
+        .strip_suffix('!')
+        .map(|s| s.bytes().rev().take_while(|&b| b == b'\\').count());
     if slashes.is_some_and(|n| n % 2 == 0) {
         out.insert(out.len() - 1, '\\');
     }
@@ -235,5 +295,9 @@ fn code_span(text: &str) -> String {
     let fence = "`".repeat(longest + 1);
     let spaced = text.starts_with(' ') && text.ends_with(' ') && !text.bytes().all(|b| b == b' ');
     let pad = text.starts_with('`') || text.ends_with('`') || spaced;
-    if pad { format!("{fence} {text} {fence}") } else { format!("{fence}{text}{fence}") }
+    if pad {
+        format!("{fence} {text} {fence}")
+    } else {
+        format!("{fence}{text}{fence}")
+    }
 }

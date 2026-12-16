@@ -26,8 +26,8 @@ use yrs::{ReadTxn, TransactionMut, Xml, XmlElementRef, XmlFragmentRef};
 pub use damage::{Damage, UnknownElement};
 pub(crate) use held::held_ids;
 pub use inline_guard::{
-    AttrReplaced, Kept, KeptWhy, UnreadBlock, UnreadInline, WriteSource, Written, check_unread_inline, write_y_checked,
-    write_y_checked_by_reading,
+    AttrReplaced, Kept, KeptWhy, UnreadBlock, UnreadInline, WriteSource, Written,
+    check_unread_inline, write_y_checked, write_y_checked_by_reading,
 };
 pub(crate) use lis::longest_increasing;
 pub use write::deep::MAX_YJS_DELETE_DEPTH;
@@ -45,7 +45,10 @@ pub fn read_y(txn: &impl ReadTxn, frag: &XmlFragmentRef) -> Doc {
 }
 
 /// `read_y` plus the derived-id aliases (derived id → the id the block reads), for resolving block ops.
-pub fn read_with_aliases(txn: &impl ReadTxn, frag: &XmlFragmentRef) -> (Doc, HashMap<String, String>) {
+pub fn read_with_aliases(
+    txn: &impl ReadTxn,
+    frag: &XmlFragmentRef,
+) -> (Doc, HashMap<String, String>) {
     let r = read_full(txn, frag);
     (r.doc, r.aliases)
 }
@@ -72,13 +75,25 @@ pub fn read_full(txn: &impl ReadTxn, frag: &XmlFragmentRef) -> PageRead {
         let (doc, reader) = read_page(txn, frag, &owners, start, None);
         let size = budget::size(std::slice::from_ref(doc.root()));
         let used = reader.budget.used();
-        (PageRead { doc, aliases: reader.aliases, damage: reader.damage }, size, used)
+        (
+            PageRead {
+                doc,
+                aliases: reader.aliases,
+                damage: reader.damage,
+            },
+            size,
+            used,
+        )
     })
 }
 
 /// `read_full` for display (`crate::render`): the repaired root with markers where its stand-ins were, and the
 /// damage. Markers do not count against `MAX_NODES`, so the read stops where `read_full` does.
-pub(crate) fn read_marked(txn: &impl ReadTxn, frag: &XmlFragmentRef, standins: &Standins) -> (Node, Damage) {
+pub(crate) fn read_marked(
+    txn: &impl ReadTxn,
+    frag: &XmlFragmentRef,
+    standins: &Standins,
+) -> (Node, Damage) {
     let owners = Owners::scan(txn, frag);
     settle(|start| {
         let (doc, reader) = read_page(txn, frag, &owners, start, Some(standins));
@@ -135,7 +150,9 @@ fn collect_missing<T: ReadTxn, F: XmlFragment>(
         let XmlOut::Element(el) = child else { continue };
         if crate::schema::schema().has_block_id(el.tag()) {
             let stored = el.get_attribute(txn, "blockId");
-            let fits = stored.clone().is_none_or(|v| write::deep::value_fits(txn, v));
+            let fits = stored
+                .clone()
+                .is_none_or(|v| write::deep::value_fits(txn, v));
             let current = stored.and_then(values::out_to_json);
             let id = reader.block_id(&el, current.as_ref());
             if fits && current.as_ref().and_then(Value::as_str) != Some(id.as_str()) {

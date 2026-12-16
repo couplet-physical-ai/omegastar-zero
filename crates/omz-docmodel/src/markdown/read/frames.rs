@@ -10,7 +10,9 @@ use serde_json::Map;
 
 impl Builder<'_> {
     pub(super) fn close_text(&mut self) {
-        let Some(inl) = self.inline.take() else { return };
+        let Some(inl) = self.inline.take() else {
+            return;
+        };
         self.implicit = false;
         let (kind, fresh) = (inl.kind, inl.fresh);
         let (nodes, carrier) = inl.finish();
@@ -25,10 +27,18 @@ impl Builder<'_> {
     fn cell(&self, nodes: Vec<Node>) -> Node {
         let n = self.frames.len();
         let (head, col) = match self.frames.last() {
-            Some(Frame { kind: FrameKind::Row(head), blocks, .. }) => (*head, blocks.len()),
+            Some(Frame {
+                kind: FrameKind::Row(head),
+                blocks,
+                ..
+            }) => (*head, blocks.len()),
             _ => (false, 0),
         };
-        let align = match n.checked_sub(2).and_then(|i| self.frames.get(i)).map(|f| &f.kind) {
+        let align = match n
+            .checked_sub(2)
+            .and_then(|i| self.frames.get(i))
+            .map(|f| &f.kind)
+        {
             Some(FrameKind::Table(a)) => a.get(col).copied().unwrap_or(Alignment::None),
             _ => Alignment::None,
         };
@@ -45,7 +55,9 @@ impl Builder<'_> {
     }
 
     pub(super) fn close_code(&mut self) {
-        let Some((info, text)) = self.code.take() else { return };
+        let Some((info, text)) = self.code.take() else {
+            return;
+        };
         let node = blocks::code(info.as_deref(), &self.pre.restore(&text));
         self.add_leaf(node);
     }
@@ -56,7 +68,10 @@ impl Builder<'_> {
             return;
         }
         let pre = self.pre;
-        match pre.block_item(&html).map(|it| (&it.kind, it.source.as_str())) {
+        match pre
+            .block_item(&html)
+            .map(|it| (&it.kind, it.source.as_str()))
+        {
             Some((Kind::Open(d), _)) => self.push(FrameKind::Dir(d.clone())),
             Some((Kind::Close, src)) => self.close_fence(src),
             Some((Kind::Leaf(d), src)) => self.leaf(d, src),
@@ -79,7 +94,11 @@ impl Builder<'_> {
             return self.add_leaf(text);
         }
         let in_table = matches!(self.frames.last().map(|f| &f.kind), Some(FrameKind::Dir(t)) if t.kind == "table");
-        let node = if d.kind == "tableRow" && !in_table { None } else { nodes::directive(d, Vec::new()) };
+        let node = if d.kind == "tableRow" && !in_table {
+            None
+        } else {
+            nodes::directive(d, Vec::new())
+        };
         self.add_leaf(node.unwrap_or_else(|| blocks::literal(src, self.budget.room())));
     }
 
@@ -108,14 +127,18 @@ impl Builder<'_> {
     fn put(&mut self, mut blocks: Vec<Node>, own: Option<Carrier>, counted: bool) {
         if self.budget.over() && !counted {
             self.spans = None;
-            blocks.iter().for_each(|b| budget::spill(b, &mut self.overflow));
+            blocks
+                .iter()
+                .for_each(|b| budget::spill(b, &mut self.overflow));
             return;
         }
         self.budget.spend(blocks.len());
         if self.frames.len() == 1 {
             self.span(blocks.len());
         }
-        let Some(top) = self.frames.last_mut() else { return };
+        let Some(top) = self.frames.last_mut() else {
+            return;
+        };
         if let Some(first) = blocks.first_mut() {
             comments(top, first, own);
         }
@@ -126,12 +149,20 @@ impl Builder<'_> {
     pub(super) fn push(&mut self, kind: FrameKind) {
         self.close_implicit();
         let (depth, parent_flat, decisions) = match self.frames.last() {
-            Some(f) => (f.depth, f.flat, matches!(&f.kind, FrameKind::Dir(d) if d.kind == "decisionList")),
+            Some(f) => (
+                f.depth,
+                f.flat,
+                matches!(&f.kind, FrameKind::Dir(d) if d.kind == "decisionList"),
+            ),
             None => (1, false, false),
         };
         let (inc, below, child) = shape(&kind);
         let flat = (child && parent_flat) || (!decisions && depth + inc + below > MAX_DEPTH);
-        let depth = if flat || decisions { depth } else { depth + inc };
+        let depth = if flat || decisions {
+            depth
+        } else {
+            depth + inc
+        };
         self.frames.push(Frame::new(kind, depth, flat));
     }
 
@@ -147,7 +178,9 @@ impl Builder<'_> {
         if self.frames.len() < 2 {
             return;
         }
-        let Some(mut f) = self.frames.pop() else { return };
+        let Some(mut f) = self.frames.pop() else {
+            return;
+        };
         if let Some(c) = f.pending.take() {
             let mut p = nodes::paragraph(Vec::new());
             nodes::apply(&mut p, &c);
@@ -155,7 +188,8 @@ impl Builder<'_> {
         }
         let counted = !f.blocks.is_empty();
         let built = if f.flat { f.blocks } else { build(f) };
-        self.budget.spend(built.iter().filter(|b| b.content.is_empty()).count() * 2);
+        self.budget
+            .spend(built.iter().filter(|b| b.content.is_empty()).count() * 2);
         self.put(built, None, counted);
     }
 
@@ -173,7 +207,11 @@ impl Builder<'_> {
         while self.frames.len() > 1 {
             self.pop();
         }
-        let mut root = self.frames.pop().map(|f| (f.blocks, f.pending)).unwrap_or_default();
+        let mut root = self
+            .frames
+            .pop()
+            .map(|f| (f.blocks, f.pending))
+            .unwrap_or_default();
         if let Some(c) = root.1.take() {
             let mut p = nodes::paragraph(Vec::new());
             nodes::apply(&mut p, &c);
@@ -183,7 +221,8 @@ impl Builder<'_> {
         }
         let rest = self.overflow.trim_end();
         if !rest.is_empty() {
-            root.0.push(nodes::paragraph(vec![Node::text(rest, Vec::new())]));
+            root.0
+                .push(nodes::paragraph(vec![Node::text(rest, Vec::new())]));
             self.spans = None;
         }
         (Node::element("doc", Map::new(), root.0), self.spans)
@@ -210,7 +249,9 @@ fn comments(top: &mut Frame, first: &mut Node, own: Option<Carrier>) {
 fn shape(kind: &FrameKind) -> (usize, usize, bool) {
     match kind {
         FrameKind::Table(_) => (2, 3, false),
-        FrameKind::Dir(d) if matches!(d.kind, "table" | "columns") => (if d.kind == "table" { 2 } else { 1 }, 3, false),
+        FrameKind::Dir(d) if matches!(d.kind, "table" | "columns") => {
+            (if d.kind == "table" { 2 } else { 1 }, 3, false)
+        }
         FrameKind::List(_) => (1, 3, false),
         FrameKind::Row(_) => (0, 3, true),
         FrameKind::Item => (1, 2, true),

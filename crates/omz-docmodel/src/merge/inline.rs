@@ -73,16 +73,25 @@ fn same(a: &Unit<'_>, b: &Unit<'_>) -> bool {
 /// text and atoms in order (the format changed more than marks and attrs, so positions do not map).
 pub fn merge(stored: &[Node], canon: &[Node], new: &[Node]) -> Vec<Node> {
     let (lc, ln) = (units(canon).count(), units(new).count());
-    let prefix = units(canon).zip(units(new)).take_while(|(x, y)| same(x, y)).count();
+    let prefix = units(canon)
+        .zip(units(new))
+        .take_while(|(x, y)| same(x, y))
+        .count();
     if prefix == lc && prefix == ln {
         return stored.to_vec();
     }
-    let alike_all = units(stored).count() == lc && units(stored).zip(units(canon)).all(|(x, y)| alike(&x, &y));
+    let alike_all =
+        units(stored).count() == lc && units(stored).zip(units(canon)).all(|(x, y)| alike(&x, &y));
     if !alike_all {
         return new.to_vec();
     }
     let room = lc.min(ln) - prefix;
-    let suffix = units(canon).rev().zip(units(new).rev()).take(room).take_while(|(x, y)| same(x, y)).count();
+    let suffix = units(canon)
+        .rev()
+        .zip(units(new).rev())
+        .take(room)
+        .take_while(|(x, y)| same(x, y))
+        .count();
     let mut out = slice(stored, 0, prefix);
     join(&mut out, slice(new, prefix, ln - suffix));
     join(&mut out, slice(stored, lc - suffix, lc));

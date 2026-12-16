@@ -16,7 +16,11 @@ pub enum Check {
 /// once lowercased is lowercased (a person id of any case). Stored values are canonical, so `check` stays strict.
 pub(crate) fn canonical(spec: &AttrSpec, value: Value) -> (Value, bool) {
     match value {
-        Value::String(s) if spec.lowercase && !string_ok(spec, &s) && string_ok(spec, &s.to_ascii_lowercase()) => {
+        Value::String(s)
+            if spec.lowercase
+                && !string_ok(spec, &s)
+                && string_ok(spec, &s.to_ascii_lowercase()) =>
+        {
             (Value::String(s.to_ascii_lowercase()), true)
         }
         v => (v, false),
@@ -31,20 +35,34 @@ pub(crate) fn check_given(spec: &AttrSpec, value: Value) -> Check {
 /// Checks `value` against `spec`; a URL is kept exactly as given or, when refused and nullable, dropped to null.
 pub fn check(spec: &AttrSpec, value: Value) -> Check {
     if value.is_null() {
-        return if spec.nullable { Check::Ok(value) } else { Check::Bad(format!("`{}` cannot be null", spec.name)) };
+        return if spec.nullable {
+            Check::Ok(value)
+        } else {
+            Check::Bad(format!("`{}` cannot be null", spec.name))
+        };
     }
     if spec.kind == AttrType::Url {
         return check_url(spec, value);
     }
-    if passes(spec, &value) { Check::Ok(value) } else { Check::Bad(describe(spec)) }
+    if passes(spec, &value) {
+        Check::Ok(value)
+    } else {
+        Check::Bad(describe(spec))
+    }
 }
 
 fn check_url(spec: &AttrSpec, value: Value) -> Check {
-    let Some(s) = value.as_str() else { return Check::Bad(describe(spec)) };
+    let Some(s) = value.as_str() else {
+        return Check::Bad(describe(spec));
+    };
     if url_ok(spec, s) {
         return Check::Ok(value);
     }
-    if spec.nullable { Check::Sanitized(Value::Null) } else { Check::Bad(describe(spec)) }
+    if spec.nullable {
+        Check::Sanitized(Value::Null)
+    } else {
+        Check::Bad(describe(spec))
+    }
 }
 
 /// The whole rule for a `url` attr: [`url_allowed`] with its schemes and `relative`, and `maxLength`.
@@ -59,12 +77,15 @@ pub fn url_ok_for(owner: &str, attr: &str, value: &str) -> bool {
 
 /// True when `value` passes the rule of attr `attr` of node or mark `owner` as given (writers re-check with it).
 pub fn attr_ok(owner: &str, attr: &str, value: &Value) -> bool {
-    spec_of(owner, attr).is_some_and(|a| matches!(check(a, value.clone()), Check::Ok(v) if v == *value))
+    spec_of(owner, attr)
+        .is_some_and(|a| matches!(check(a, value.clone()), Check::Ok(v) if v == *value))
 }
 
 fn spec_of(owner: &str, attr: &str) -> Option<&'static AttrSpec> {
     let s = crate::schema::schema();
-    s.node(owner).and_then(|(_, n)| n.attr(attr)).or_else(|| s.mark(owner).and_then(|(_, m)| m.attr(attr)))
+    s.node(owner)
+        .and_then(|(_, n)| n.attr(attr))
+        .or_else(|| s.mark(owner).and_then(|(_, m)| m.attr(attr)))
 }
 
 /// The attr a refused URL was for: `link` (mark href), `image` (src), `card` (linkCard url), `embed` (url; an embed
@@ -94,12 +115,20 @@ fn reason(spec: &AttrSpec, s: &str) -> &'static str {
         return "longer than allowed";
     }
     if s.starts_with(['/', '#']) {
-        return if spec.relative { "a path that leaves this site" } else { "not an absolute URL" };
+        return if spec.relative {
+            "a path that leaves this site"
+        } else {
+            "not an absolute URL"
+        };
     }
     if has_userinfo(s) {
         return "a user name or password in the URL";
     }
-    if crate::urls::scheme(s).is_some() { "a scheme that is not allowed" } else { "no scheme" }
+    if crate::urls::scheme(s).is_some() {
+        "a scheme that is not allowed"
+    } else {
+        "no scheme"
+    }
 }
 
 /// Never anywhere in a URL (the editor's `FORBIDDEN`, `schema/url.ts`): C0 controls and space, DEL, C1 controls
@@ -141,7 +170,11 @@ const SPECIAL: &[&str] = &["http", "https", "ws", "wss", "ftp", "file"];
 fn authority(value: &str) -> Option<&str> {
     let sc = crate::urls::scheme(value)?;
     let rest = value.get(sc.len() + 1..)?;
-    let rest = if SPECIAL.contains(&sc.as_str()) { rest.trim_start_matches('/') } else { rest.strip_prefix("//")? };
+    let rest = if SPECIAL.contains(&sc.as_str()) {
+        rest.trim_start_matches('/')
+    } else {
+        rest.strip_prefix("//")?
+    };
     rest.split(['/', '?', '#']).next()
 }
 
@@ -164,9 +197,13 @@ fn same_origin(value: &str) -> bool {
 pub(crate) fn passes(spec: &AttrSpec, v: &Value) -> bool {
     match spec.kind {
         AttrType::Integer => is_integer(v) && v.as_f64().is_some_and(|n| in_range(spec, n)),
-        AttrType::Number => v.as_f64().is_some_and(|n| n.is_finite() && in_range(spec, n)),
+        AttrType::Number => v
+            .as_f64()
+            .is_some_and(|n| n.is_finite() && in_range(spec, n)),
         AttrType::IntegerArray => v.as_array().is_some_and(|a| {
-            items_fit(spec, a) && a.iter().all(|x| is_integer(x) && x.as_f64().is_some_and(|n| in_range(spec, n)))
+            items_fit(spec, a)
+                && a.iter()
+                    .all(|x| is_integer(x) && x.as_f64().is_some_and(|n| in_range(spec, n)))
         }),
         _ => passes_text(spec, v),
     }
@@ -180,28 +217,40 @@ fn items_fit(spec: &AttrSpec, a: &[Value]) -> bool {
 /// True when `attrs[spec]` is an array whose length is not the value of its `lengthEquals` attr in `attrs` (the
 /// editor's `lengthOff`: `colwidth` holds one width per column its cell spans). Null or absent is never off.
 pub(crate) fn wrong_length(spec: &AttrSpec, attrs: &Map<String, Value>) -> bool {
-    let Some(other) = &spec.length_equals else { return false };
-    let Some(items) = attrs.get(&spec.name).and_then(Value::as_array) else { return false };
+    let Some(other) = &spec.length_equals else {
+        return false;
+    };
+    let Some(items) = attrs.get(&spec.name).and_then(Value::as_array) else {
+        return false;
+    };
     attrs.get(other).and_then(Value::as_f64) != Some(items.len() as f64)
 }
 
 /// The first attr of `specs` whose array in `attrs` (a node's full, checked attrs) has the wrong length for its
 /// `lengthEquals` attr, read after that attr's own check. `validate` refuses it; `repair` resets it to its default.
-pub(crate) fn length_off<'a>(specs: &'a [AttrSpec], attrs: &Map<String, Value>) -> Option<&'a AttrSpec> {
+pub(crate) fn length_off<'a>(
+    specs: &'a [AttrSpec],
+    attrs: &Map<String, Value>,
+) -> Option<&'a AttrSpec> {
     specs.iter().find(|s| wrong_length(s, attrs))
 }
 
 /// Why [`length_off`] refused `spec`.
 pub(crate) fn length_reason(owner: &str, spec: &AttrSpec) -> String {
     let other = spec.length_equals.as_deref().unwrap_or("");
-    format!("`{owner}`: `{}` must hold as many items as `{other}` (one per spanned column) or be null", spec.name)
+    format!(
+        "`{owner}`: `{}` must hold as many items as `{other}` (one per spanned column) or be null",
+        spec.name
+    )
 }
 
 fn passes_text(spec: &AttrSpec, v: &Value) -> bool {
     match spec.kind {
         AttrType::String => v.as_str().is_some_and(|s| string_ok(spec, s)),
         AttrType::Boolean => v.is_boolean(),
-        AttrType::Enum => v.as_str().is_some_and(|s| spec.values.iter().any(|x| x == s)),
+        AttrType::Enum => v
+            .as_str()
+            .is_some_and(|s| spec.values.iter().any(|x| x == s)),
         AttrType::Uuid => v.as_str().is_some_and(is_uuid),
         AttrType::Date => v.as_str().is_some_and(is_date),
         _ => false,
@@ -219,7 +268,8 @@ fn is_integer(v: &Value) -> bool {
     if v.is_u64() {
         return false;
     }
-    v.as_f64().is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_INTEGER as f64)
+    v.as_f64()
+        .is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_INTEGER as f64)
 }
 
 fn in_range(spec: &AttrSpec, n: f64) -> bool {
@@ -228,7 +278,9 @@ fn in_range(spec: &AttrSpec, n: f64) -> bool {
 
 /// `maxLength` counts UTF-16 code units, like JS `string.length`. U+0000 is refused (PostgreSQL cannot store it).
 fn string_ok(spec: &AttrSpec, s: &str) -> bool {
-    let len_ok = spec.max_length.is_none_or(|m| s.encode_utf16().count() <= m);
+    let len_ok = spec
+        .max_length
+        .is_none_or(|m| s.encode_utf16().count() <= m);
     len_ok && !s.contains('\0') && spec.regex.as_ref().is_none_or(|r| r.is_match(s))
 }
 
@@ -244,8 +296,14 @@ fn describe(spec: &AttrSpec) -> String {
         AttrType::Date => "a date like 2026-11-13",
         AttrType::IntegerArray => "an array of integers in range",
     };
-    let values = if spec.values.is_empty() { String::new() } else { format!(" ({})", spec.values.join("|")) };
-    let items = spec.max_items.map_or(String::new(), |m| format!(", at most {m} items"));
+    let values = if spec.values.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", spec.values.join("|"))
+    };
+    let items = spec
+        .max_items
+        .map_or(String::new(), |m| format!(", at most {m} items"));
     format!("`{}` must be {what}{values}{items}", spec.name)
 }
 
@@ -261,9 +319,13 @@ fn url_what(spec: &AttrSpec) -> &'static str {
 pub fn is_uuid(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 36
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
+        && b.iter().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                *c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
 }
 
 /// `YYYY-MM-DD` with month 01-12 and day 01-31.
@@ -296,50 +358,131 @@ mod tests {
 
     #[test]
     fn checks_mirror_the_editor() {
-        assert_eq!(check(spec("heading", "level"), json!(3)), Check::Ok(json!(3)));
-        assert!(matches!(check(spec("heading", "level"), json!(9)), Check::Bad(_)));
-        assert!(matches!(check(spec("heading", "level"), json!(null)), Check::Bad(_)));
-        assert!(matches!(check(spec("paragraph", "blockId"), json!("a b c d")), Check::Bad(_)));
-        assert!(matches!(check(spec("paragraph", "blockId"), json!("abc")), Check::Bad(_)));
-        assert!(matches!(check(spec("tableCell", "background"), json!("red;}x")), Check::Bad(_)));
-        assert!(matches!(check(spec("tableCell", "colwidth"), json!([100, 200])), Check::Ok(_)));
-        assert!(matches!(check(spec("date", "date"), json!("2026-13-01")), Check::Bad(_)));
+        assert_eq!(
+            check(spec("heading", "level"), json!(3)),
+            Check::Ok(json!(3))
+        );
         assert!(matches!(
-            check(spec("image", "attachmentId"), json!("019a8f2e-7c1d-7a3b-9c2e-0123456789AB")),
+            check(spec("heading", "level"), json!(9)),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(spec("heading", "level"), json!(null)),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(spec("paragraph", "blockId"), json!("a b c d")),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(spec("paragraph", "blockId"), json!("abc")),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(spec("tableCell", "background"), json!("red;}x")),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(spec("tableCell", "colwidth"), json!([100, 200])),
             Check::Ok(_)
         ));
-        assert!(matches!(check(spec("image", "width"), json!(200.0)), Check::Ok(_)));
-        assert!(matches!(check(spec("image", "width"), json!(200.5)), Check::Bad(_)));
+        assert!(matches!(
+            check(spec("date", "date"), json!("2026-13-01")),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(
+                spec("image", "attachmentId"),
+                json!("019a8f2e-7c1d-7a3b-9c2e-0123456789AB")
+            ),
+            Check::Ok(_)
+        ));
+        assert!(matches!(
+            check(spec("image", "width"), json!(200.0)),
+            Check::Ok(_)
+        ));
+        assert!(matches!(
+            check(spec("image", "width"), json!(200.5)),
+            Check::Bad(_)
+        ));
     }
 
     #[test]
     fn urls_are_checked_as_given() {
-        assert_eq!(check(spec("link", "href"), json!("javascript:alert(1)")), Check::Sanitized(json!(null)));
-        assert_eq!(check(spec("link", "href"), json!(" https://x.io/ ")), Check::Sanitized(json!(null)));
-        assert_eq!(check(spec("link", "href"), json!("/relative")), Check::Ok(json!("/relative")));
-        assert_eq!(check(spec("link", "href"), json!("//evil.io/")), Check::Sanitized(json!(null)));
-        assert_eq!(check(spec("image", "src"), json!("/relative")), Check::Sanitized(json!(null)));
-        assert_eq!(check(spec("embed", "url"), json!("#b-x")), Check::Sanitized(json!(null)));
+        assert_eq!(
+            check(spec("link", "href"), json!("javascript:alert(1)")),
+            Check::Sanitized(json!(null))
+        );
+        assert_eq!(
+            check(spec("link", "href"), json!(" https://x.io/ ")),
+            Check::Sanitized(json!(null))
+        );
+        assert_eq!(
+            check(spec("link", "href"), json!("/relative")),
+            Check::Ok(json!("/relative"))
+        );
+        assert_eq!(
+            check(spec("link", "href"), json!("//evil.io/")),
+            Check::Sanitized(json!(null))
+        );
+        assert_eq!(
+            check(spec("image", "src"), json!("/relative")),
+            Check::Sanitized(json!(null))
+        );
+        assert_eq!(
+            check(spec("embed", "url"), json!("#b-x")),
+            Check::Sanitized(json!(null))
+        );
         assert!(url_ok_for("link", "href", "#b-x") && !url_ok_for("image", "src", "#b-x"));
         let secret = "https://user:pass@host.example/p?sig=SECRET";
         assert_eq!(
             refusal("image", &format!("{secret} x")),
             "image https://host.example: a space, control character or backslash"
         );
-        assert_eq!(refusal("link", "javascript:alert(1)"), "link javascript:: a scheme that is not allowed");
-        assert_eq!(refusal("image", "data:image/png;base64,AAAA"), "image data:: a scheme that is not allowed");
-        assert_eq!(refusal("card", "//evil.example/x"), "card (no scheme): not an absolute URL");
-        assert_eq!(refusal("link", secret), "link https://host.example: a user name or password in the URL");
+        assert_eq!(
+            refusal("link", "javascript:alert(1)"),
+            "link javascript:: a scheme that is not allowed"
+        );
+        assert_eq!(
+            refusal("image", "data:image/png;base64,AAAA"),
+            "image data:: a scheme that is not allowed"
+        );
+        assert_eq!(
+            refusal("card", "//evil.example/x"),
+            "card (no scheme): not an absolute URL"
+        );
+        assert_eq!(
+            refusal("link", secret),
+            "link https://host.example: a user name or password in the URL"
+        );
     }
 
     #[test]
     fn integers_are_js_safe() {
         let size = spec("file", "size");
-        assert!(matches!(check(size, json!(9_007_199_254_740_991u64)), Check::Ok(_)));
-        assert!(matches!(check(size, json!(9_007_199_254_740_992u64)), Check::Bad(_)));
-        assert!(matches!(check(size, json!(18_446_744_073_709_551_615u64)), Check::Bad(_)));
-        assert!(matches!(check(size, json!(9.007_199_254_740_992e15)), Check::Bad(_)));
-        assert!(matches!(check(spec("tableCell", "colwidth"), json!([9_007_199_254_740_992u64])), Check::Bad(_)));
+        assert!(matches!(
+            check(size, json!(9_007_199_254_740_991u64)),
+            Check::Ok(_)
+        ));
+        assert!(matches!(
+            check(size, json!(9_007_199_254_740_992u64)),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(size, json!(18_446_744_073_709_551_615u64)),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(size, json!(9.007_199_254_740_992e15)),
+            Check::Bad(_)
+        ));
+        assert!(matches!(
+            check(
+                spec("tableCell", "colwidth"),
+                json!([9_007_199_254_740_992u64])
+            ),
+            Check::Bad(_)
+        ));
     }
 
     #[test]
@@ -347,10 +490,18 @@ mod tests {
         let cw = spec("tableHeader", "colwidth");
         assert!(matches!(check(cw, json!(vec![10; 1000])), Check::Ok(_)));
         assert!(matches!(check(cw, json!(vec![10; 1001])), Check::Bad(_)));
-        let attrs = |v: Value| Map::from_iter([("colspan".into(), json!(2.0)), ("colwidth".into(), v)]);
-        assert!(!wrong_length(cw, &attrs(json!([0, 120]))) && !wrong_length(cw, &attrs(json!(null))));
+        let attrs =
+            |v: Value| Map::from_iter([("colspan".into(), json!(2.0)), ("colwidth".into(), v)]);
+        assert!(
+            !wrong_length(cw, &attrs(json!([0, 120]))) && !wrong_length(cw, &attrs(json!(null)))
+        );
         assert!(wrong_length(cw, &attrs(json!([120]))) && wrong_length(cw, &attrs(json!([]))));
-        let (_, specs) = crate::schema::schema().node("tableHeader").unwrap_or_else(|| panic!("tableHeader"));
-        assert_eq!(length_off(&specs.attrs, &attrs(json!([1, 2, 3]))).map(|a| a.name.as_str()), Some("colwidth"));
+        let (_, specs) = crate::schema::schema()
+            .node("tableHeader")
+            .unwrap_or_else(|| panic!("tableHeader"));
+        assert_eq!(
+            length_off(&specs.attrs, &attrs(json!([1, 2, 3]))).map(|a| a.name.as_str()),
+            Some("colwidth")
+        );
     }
 }

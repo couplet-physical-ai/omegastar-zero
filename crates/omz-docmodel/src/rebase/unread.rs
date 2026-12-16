@@ -12,19 +12,28 @@ use std::collections::HashSet;
 fn holders(d: &Damage) -> HashSet<&str> {
     let lossy = d.lossy.keys().map(String::as_str);
     let unknown = d.unknown.iter().filter_map(|u| u.in_block.as_deref());
-    lossy.chain(unknown).chain(d.holders.values().map(String::as_str)).collect()
+    lossy
+        .chain(unknown)
+        .chain(d.holders.values().map(String::as_str))
+        .collect()
 }
 
 /// Holders in current that were not holders in the base.
 pub fn new_holders(base: &Damage, current: &Damage) -> Vec<String> {
     let before = holders(base);
-    holders(current).into_iter().filter(|h| !before.contains(h)).map(String::from).collect()
+    holders(current)
+        .into_iter()
+        .filter(|h| !before.contains(h))
+        .map(String::from)
+        .collect()
 }
 
 /// A holder inside a leaf (a table cell paragraph) is changed through that leaf, and named by it.
 pub fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
     for h in fresh {
-        let Some(bi) = b.id(h).or_else(|| b.inner(h)) else { continue };
+        let Some(bi) = b.id(h).or_else(|| b.inner(h)) else {
+            continue;
+        };
         if changed_by_agent(b, m, bi) {
             out.add(b.id_of(bi), ConflictKind::BothChanged);
         }
@@ -33,6 +42,8 @@ pub fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
 
 /// Deleted, moved, own content or child list changed.
 fn changed_by_agent(b: &Tree, m: &Side, bi: usize) -> bool {
-    let Some(mi) = m.t.id(b.id_of(bi)) else { return true };
+    let Some(mi) = m.t.id(b.id_of(bi)) else {
+        return true;
+    };
     m.own_at(mi) || m.moved_at(mi) || !m.t.kid_ids(mi).eq(b.kid_ids(bi))
 }

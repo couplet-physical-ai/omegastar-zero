@@ -35,7 +35,8 @@ impl Owners {
         for child in parent.children(txn) {
             let XmlOut::Element(el) = child else { continue };
             if schema().has_block_id(el.tag())
-                && let Some(Value::String(id)) = el.get_attribute(txn, "blockId").and_then(out_to_json)
+                && let Some(Value::String(id)) =
+                    el.get_attribute(txn, "blockId").and_then(out_to_json)
                 && is_block_id(&id)
             {
                 self.0.entry(id).or_insert_with(|| item_id(&el));
@@ -59,8 +60,12 @@ fn is_inline(tag: &str) -> bool {
 
 /// A block read at `MAX_DEPTH`, exactly what `validate` accepts there: no content, and its type allows none.
 pub(crate) fn fits_at_limit<T: ReadTxn>(txn: &T, el: &XmlElementRef) -> bool {
-    let bare = el.children(txn).all(|c| matches!(c, XmlOut::Text(t) if t.len(txn) == 0));
-    bare && schema().node(el.tag()).is_some_and(|(_, s)| s.content.as_ref().is_none_or(|c| c.allows_empty()))
+    let bare = el
+        .children(txn)
+        .all(|c| matches!(c, XmlOut::Text(t) if t.len(txn) == 0));
+    bare && schema()
+        .node(el.tag())
+        .is_some_and(|(_, s)| s.content.as_ref().is_none_or(|c| c.allows_empty()))
 }
 
 /// Reads Yjs XML into raw nodes. A block reads its stored id when it owns it, otherwise an id derived from its
@@ -90,7 +95,18 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
         let (damage, aliases) = (Damage::default(), HashMap::new());
         let (stack, path, render) = (Vec::new(), Vec::new(), None);
         let (ctx, cut) = (Ctx::PAGE, Cut::default());
-        Reader { txn, owners, aliases, damage, stack, path, budget, ctx, cut, render }
+        Reader {
+            txn,
+            owners,
+            aliases,
+            damage,
+            stack,
+            path,
+            budget,
+            ctx,
+            cut,
+            render,
+        }
     }
 
     /// The same reader, putting stand-ins for markers when `render` is set.
@@ -118,7 +134,11 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
         let mut out = Vec::new();
         for (i, child) in parent.children(self.txn).enumerate() {
             let was = self.budget.cut;
-            let mut kid = if was { RawKid::Skip } else { self.kid(&child, i, depth) };
+            let mut kid = if was {
+                RawKid::Skip
+            } else {
+                self.kid(&child, i, depth)
+            };
             if self.budget.cut && matches!(kid, RawKid::Skip) {
                 self.leave(&child, i, was);
                 kid = self.cut_standin(depth).unwrap_or(kid);
@@ -131,7 +151,10 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     fn kid(&mut self, child: &XmlOut, i: usize, depth: usize) -> RawKid {
         match child {
             XmlOut::Element(el) if schema().node(el.tag()).is_some() => {
-                if depth >= MAX_DEPTH && !is_inline(el.tag()) && !(depth == MAX_DEPTH && fits_at_limit(self.txn, el)) {
+                if depth >= MAX_DEPTH
+                    && !is_inline(el.tag())
+                    && !(depth == MAX_DEPTH && fits_at_limit(self.txn, el))
+                {
                     self.too_deep(el);
                     return RawKid::Skip;
                 }
@@ -153,11 +176,16 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     fn element(&mut self, el: &XmlElementRef, depth: usize) -> RawKid {
         let kind = el.tag().to_string();
         let mut attrs = self.attrs(el);
-        if !self.budget.take(1, own_text(&kind, &attrs, self.ctx.code, depth)) {
+        if !self
+            .budget
+            .take(1, own_text(&kind, &attrs, self.ctx.code, depth))
+        {
             return RawKid::Skip;
         }
         let inner = self.budget;
-        let id = schema().has_block_id(&kind).then(|| self.block_id(el, attrs.get("blockId")));
+        let id = schema()
+            .has_block_id(&kind)
+            .then(|| self.block_id(el, attrs.get("blockId")));
         if let Some(id) = &id {
             attrs.insert("blockId".into(), Value::String(id.clone()));
         }
@@ -167,7 +195,16 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
             self.cut_short_out(id.as_deref());
             return RawKid::Skip;
         }
-        RawKid::Element(Node { kind, attrs, content, marks: Vec::new(), text: None }, inner)
+        RawKid::Element(
+            Node {
+                kind,
+                attrs,
+                content,
+                marks: Vec::new(),
+                text: None,
+            },
+            inner,
+        )
     }
 
     fn attrs(&self, el: &XmlElementRef) -> Map<String, Value> {
@@ -183,7 +220,13 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     }
 
     /// The element's children (none at `MAX_DEPTH`), read with its id as the enclosing block.
-    fn content(&mut self, el: &XmlElementRef, kind: &str, id: Option<String>, depth: usize) -> Vec<Node> {
+    fn content(
+        &mut self,
+        el: &XmlElementRef,
+        kind: &str,
+        id: Option<String>,
+        depth: usize,
+    ) -> Vec<Node> {
         if depth >= MAX_DEPTH {
             return Vec::new();
         }
@@ -200,7 +243,9 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     /// The element's id: its stored id when it owns it, else a free id derived from its item id.
     pub fn block_id(&mut self, el: &XmlElementRef, current: Option<&Value>) -> String {
         let me = item_id(el);
-        let owned = current.and_then(Value::as_str).filter(|s| self.owners.0.get(*s) == Some(&me));
+        let owned = current
+            .and_then(Value::as_str)
+            .filter(|s| self.owners.0.get(*s) == Some(&me));
         let derived = item_block_id(el);
         let id = owned.map_or_else(|| self.free_derived(me, &derived), String::from);
         if id != derived {
@@ -214,7 +259,10 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
         let mut salt: u64 = 0;
         while self.owners.0.contains_key(&id) {
             salt += 1;
-            id = derived_block_id(me.client.get() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15), me.clock);
+            id = derived_block_id(
+                me.client.get() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                me.clock,
+            );
         }
         id
     }
@@ -223,11 +271,17 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     fn text(&mut self, t: &XmlTextRef) -> RawKid {
         let (mut out, mut bytes) = (Vec::new(), 0);
         for d in t.diff(self.txn, YChange::identity) {
-            let Out::Any(Any::String(s)) = d.insert else { continue };
+            let Out::Any(Any::String(s)) = d.insert else {
+                continue;
+            };
             bytes += s.len();
             let marks = d.attributes.map(|a| marks_of(*a)).unwrap_or_default();
             out.push(Node::text(&s, marks));
         }
-        if self.budget.take(out.len(), bytes) { RawKid::Text(out) } else { RawKid::Skip }
+        if self.budget.take(out.len(), bytes) {
+            RawKid::Text(out)
+        } else {
+            RawKid::Skip
+        }
     }
 }

@@ -48,7 +48,11 @@ fn list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow, kind: Kind) 
     }
     let confluence = el.has_class("inline-task-list");
     let plain = matches!(kind, Kind::Bullet | Kind::Ordered);
-    let kind = if plain && all_tasks(r.dom, el, confluence) { Kind::Task } else { kind };
+    let kind = if plain && all_tasks(r.dom, el, confluence) {
+        Kind::Task
+    } else {
+        kind
+    };
     let items = items(r, el, &ctx.deeper(1), kind, confluence);
     if items.is_empty() {
         return;
@@ -66,7 +70,10 @@ fn list_attrs(el: El<'_>, kind: Kind) -> Map<String, Value> {
     if let Some(start) = el.attr("start").and_then(|s| s.trim().parse::<i64>().ok()) {
         attrs.insert("start".into(), start.into());
     }
-    if let Some(t) = el.attr("type").filter(|t| ["1", "a", "A", "i", "I"].contains(t)) {
+    if let Some(t) = el
+        .attr("type")
+        .filter(|t| ["1", "a", "A", "i", "I"].contains(t))
+    {
         attrs.insert("type".into(), t.into());
     }
     attrs
@@ -110,10 +117,17 @@ fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind, confluence: bool)
     let view = dom_view(r.dom, li).filter(|_| kind == Kind::Decision);
     let mut attrs = data_attrs(view.unwrap_or(li), name);
     if kind == Kind::Task && !attrs.contains_key("checked") {
-        attrs.insert("checked".into(), task_state(r.dom, li, confluence).unwrap_or(false).into());
+        attrs.insert(
+            "checked".into(),
+            task_state(r.dom, li, confluence).unwrap_or(false).into(),
+        );
     }
     let content = if kind == Kind::Decision {
-        inline_only(r.textblock_of(li.id, &ctx.deeper(1), Node::element("paragraph", Map::new(), Vec::new())))
+        inline_only(r.textblock_of(
+            li.id,
+            &ctx.deeper(1),
+            Node::element("paragraph", Map::new(), Vec::new()),
+        ))
     } else {
         lead_paragraph(r.blocks_of(li.id, &ctx.deeper(1)))
     };
@@ -126,7 +140,11 @@ fn dom_view<'d>(dom: &'d Dom, li: El<'d>) -> Option<El<'d>> {
 }
 
 fn shape(kind: Kind, blocks: Vec<Node>) -> Vec<Node> {
-    if kind == Kind::Decision { inline_only(blocks) } else { lead_paragraph(blocks) }
+    if kind == Kind::Decision {
+        inline_only(blocks)
+    } else {
+        lead_paragraph(blocks)
+    }
 }
 
 /// List items start with a paragraph.
@@ -140,7 +158,10 @@ fn lead_paragraph(mut blocks: Vec<Node>) -> Vec<Node> {
 /// Decision items hold inline content: textblocks joined by hard breaks.
 fn inline_only(blocks: Vec<Node>) -> Vec<Node> {
     let mut out = Vec::new();
-    for b in blocks.into_iter().filter(|b| matches!(b.kind.as_str(), "paragraph" | "heading")) {
+    for b in blocks
+        .into_iter()
+        .filter(|b| matches!(b.kind.as_str(), "paragraph" | "heading"))
+    {
         if !out.is_empty() {
             out.push(Node::element("hardBreak", Map::new(), Vec::new()));
         }
@@ -177,10 +198,15 @@ fn leading_checkbox(dom: &Dom, li: El<'_>) -> Option<bool> {
             return None;
         }
         if let Some(e) = dom.el(n).filter(|e| e.name == "input") {
-            let checkbox = e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"));
+            let checkbox = e
+                .attr("type")
+                .is_some_and(|t| t.eq_ignore_ascii_case("checkbox"));
             return checkbox.then(|| e.attr("checked").is_some());
         }
-        if dom.el(n).is_some_and(|e| matches!(e.name, "ul" | "ol" | "li")) {
+        if dom
+            .el(n)
+            .is_some_and(|e| matches!(e.name, "ul" | "ol" | "li"))
+        {
             continue;
         }
         stack.extend(dom.children(n).iter().rev());

@@ -1,8 +1,12 @@
 //! HTML in and out: the editor-vocabulary round trip, an XSS corpus, generated documents, hostile sizes, and pastes
 //! from Google Docs, Word, Confluence and Slack. `lossy_cases_are_pinned` lists everything `from_html` loses.
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
-use omz_docmodel::{Doc, HtmlOpts, MAX_DEPTH, Mark, Node, doc_schema, from_html, repair, to_html, validate};
+use html5ever::tokenizer::{
+    BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
+use omz_docmodel::{
+    Doc, HtmlOpts, MAX_DEPTH, Mark, Node, doc_schema, from_html, repair, to_html, validate,
+};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
@@ -25,7 +29,8 @@ fn html(doc: &Doc) -> String {
 
 /// `from_html` output must pass strict validation unchanged (it is already canonical).
 fn valid(doc: &Doc) -> Doc {
-    let v = validate(doc.to_json()).unwrap_or_else(|e| panic!("from_html made an invalid doc: {e}\n{}", doc.to_json()));
+    let v = validate(doc.to_json())
+        .unwrap_or_else(|e| panic!("from_html made an invalid doc: {e}\n{}", doc.to_json()));
     assert_eq!(&v, doc, "validate changed what from_html produced");
     v
 }
@@ -44,7 +49,10 @@ fn without_lossy(mut v: Value, lossy: &[(&str, &str)]) -> Value {
     if let Some(kind) = v.get("type").and_then(Value::as_str).map(String::from)
         && let Some(attrs) = v.get_mut("attrs").and_then(Value::as_object_mut)
     {
-        lossy.iter().filter(|(k, _)| *k == kind).for_each(|(_, a)| _ = attrs.remove(*a));
+        lossy
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .for_each(|(_, a)| _ = attrs.remove(*a));
     }
     if let Some(kids) = v.get_mut("content").and_then(Value::as_array_mut) {
         let taken = std::mem::take(kids);
@@ -55,7 +63,11 @@ fn without_lossy(mut v: Value, lossy: &[(&str, &str)]) -> Value {
 
 /// A compact view for paste assertions: kinds, non-default attrs (no block ids), marks, text.
 fn sketch(doc: &Doc) -> String {
-    doc.blocks().iter().map(node_sketch).collect::<Vec<_>>().join(" | ")
+    doc.blocks()
+        .iter()
+        .map(node_sketch)
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn node_sketch(n: &Node) -> String {
@@ -63,8 +75,17 @@ fn node_sketch(n: &Node) -> String {
     if n.is_text() {
         return format!("{:?}{marks}", n.text.as_deref().unwrap_or(""));
     }
-    let kids = n.content.iter().map(node_sketch).collect::<Vec<_>>().join(", ");
-    let kids = if kids.is_empty() { kids } else { format!("[{kids}]") };
+    let kids = n
+        .content
+        .iter()
+        .map(node_sketch)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let kids = if kids.is_empty() {
+        kids
+    } else {
+        format!("[{kids}]")
+    };
     format!("{}{}{marks}{kids}", n.kind, attrs_sketch(n))
 }
 
@@ -73,15 +94,37 @@ fn attrs_sketch(n: &Node) -> String {
     let changed: Vec<String> = n
         .attrs
         .iter()
-        .filter(|(k, v)| *k != "blockId" && spec.and_then(|s| s.attr(k)).is_none_or(|a| a.default != **v))
-        .map(|(k, v)| format!("{k}={}", v.as_str().map_or_else(|| v.to_string(), String::from)))
+        .filter(|(k, v)| {
+            *k != "blockId"
+                && spec
+                    .and_then(|s| s.attr(k))
+                    .is_none_or(|a| a.default != **v)
+        })
+        .map(|(k, v)| {
+            format!(
+                "{k}={}",
+                v.as_str().map_or_else(|| v.to_string(), String::from)
+            )
+        })
         .collect();
-    if changed.is_empty() { String::new() } else { format!("{{{}}}", changed.join(",")) }
+    if changed.is_empty() {
+        String::new()
+    } else {
+        format!("{{{}}}", changed.join(","))
+    }
 }
 
 fn mark_sketch(m: &Mark) -> String {
-    let vals: Vec<String> = m.attrs.values().map(|v| v.as_str().map_or_else(|| v.to_string(), String::from)).collect();
-    if vals.is_empty() { format!("+{}", m.kind) } else { format!("+{}({})", m.kind, vals.join(",")) }
+    let vals: Vec<String> = m
+        .attrs
+        .values()
+        .map(|v| v.as_str().map_or_else(|| v.to_string(), String::from))
+        .collect();
+    if vals.is_empty() {
+        format!("+{}", m.kind)
+    } else {
+        format!("+{}({})", m.kind, vals.join(","))
+    }
 }
 
 #[test]
@@ -91,21 +134,39 @@ fn every_node_fixture_round_trips_exactly() {
     let wide = "wide".parse().unwrap_or_else(|e| panic!("{e}"));
     let variants = [
         HtmlOpts::default(),
-        HtmlOpts { anchors: true, width: wide, ..HtmlOpts::default() },
-        HtmlOpts { standalone: true, title: Some("Every node".into()), ..HtmlOpts::default() },
+        HtmlOpts {
+            anchors: true,
+            width: wide,
+            ..HtmlOpts::default()
+        },
+        HtmlOpts {
+            standalone: true,
+            title: Some("Every node".into()),
+            ..HtmlOpts::default()
+        },
     ];
     for opts in variants {
         let out = to_html(&doc, &opts);
         audit(&out, opts.standalone).unwrap_or_else(|e| panic!("{e}\n{out}"));
         let back = from_html(&out);
-        assert_eq!(without_lossy(back.to_json(), FIXTURE_LOSSY), expected, "{opts:?}\n{out}");
+        assert_eq!(
+            without_lossy(back.to_json(), FIXTURE_LOSSY),
+            expected,
+            "{opts:?}\n{out}"
+        );
         valid(&back);
     }
 }
 
 #[test]
 fn output_follows_the_docstatic_structure() {
-    let out = to_html(&fixture(), &HtmlOpts { anchors: true, ..HtmlOpts::default() });
+    let out = to_html(
+        &fixture(),
+        &HtmlOpts {
+            anchors: true,
+            ..HtmlOpts::default()
+        },
+    );
     for needle in [
         "<div class=\"os-doc os-doc--narrow\" data-static=\"true\"><div><div class=\"os-doc-body\"><h1 data-block-id=\"h1aaaaaaaa\" id=\"h-h1aaaaaaaa\">Every node</h1>",
         "<p data-block-id=\"p1aaaaaaaa\" id=\"b-p1aaaaaaaa\" data-indent=\"1\" style=\"text-align:center\">",
@@ -130,8 +191,14 @@ fn output_follows_the_docstatic_structure() {
     ] {
         assert!(out.contains(needle), "missing {needle}\n{out}");
     }
-    for internal in ["react-renderer", "data-node-view", "contenteditable", "ProseMirror-separator", "<iframe", "<svg"]
-    {
+    for internal in [
+        "react-renderer",
+        "data-node-view",
+        "contenteditable",
+        "ProseMirror-separator",
+        "<iframe",
+        "<svg",
+    ] {
         assert!(!out.contains(internal), "{internal} in {out}");
     }
     let plain = to_html(&fixture(), &HtmlOpts::default());
@@ -254,7 +321,10 @@ const SCHEMES: &[&str] = &["http:", "https:", "mailto:", "tel:", "omegastar:"];
 /// Ok when every tag and attribute is on the allow-list and every URL is http(s)/mailto/tel/omegastar or same-site.
 fn audit(html: &str, standalone: bool) -> Result<(), String> {
     let lower = html.to_ascii_lowercase();
-    for bad in ["<script", "<iframe", "<object", "<embed", "<svg", "<math", "<form", "<base", "<link", "srcdoc"] {
+    for bad in [
+        "<script", "<iframe", "<object", "<embed", "<svg", "<math", "<form", "<base", "<link",
+        "srcdoc",
+    ] {
         if lower.contains(bad) {
             return Err(format!("contains {bad}"));
         }
@@ -262,7 +332,9 @@ fn audit(html: &str, standalone: bool) -> Result<(), String> {
     if !standalone && lower.contains("<style") {
         return Err("a style element outside the standalone page".into());
     }
-    tags_of(html).iter().try_for_each(|t| audit_tag(t, standalone))
+    tags_of(html)
+        .iter()
+        .try_for_each(|t| audit_tag(t, standalone))
 }
 
 fn audit_tag(t: &Tag, standalone: bool) -> Result<(), String> {
@@ -275,22 +347,33 @@ fn audit_tag(t: &Tag, standalone: bool) -> Result<(), String> {
         return Ok(());
     }
     typed_controls(t)?;
-    t.attrs.iter().try_for_each(|a| audit_attr(name, &a.name.local, &a.value, page))
+    t.attrs
+        .iter()
+        .try_for_each(|a| audit_attr(name, &a.name.local, &a.value, page))
 }
 
 /// Inputs are checkboxes and buttons plain buttons (never submit controls).
 fn typed_controls(t: &Tag) -> Result<(), String> {
-    let typed = |v: &str| t.attrs.iter().any(|a| &*a.name.local == "type" && &*a.value == v);
+    let typed = |v: &str| {
+        t.attrs
+            .iter()
+            .any(|a| &*a.name.local == "type" && &*a.value == v)
+    };
     let ok = match &*t.name {
         "input" => typed("checkbox"),
         "button" => typed("button"),
         _ => true,
     };
-    if ok { Ok(()) } else { Err(format!("an untyped <{}>", &*t.name)) }
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("an untyped <{}>", &*t.name))
+    }
 }
 
 fn audit_attr(tag: &str, attr: &str, value: &str, page: bool) -> Result<(), String> {
-    let allowed = ATTRS.contains(&attr) || attr.starts_with("data-") || (page && PAGE_ATTRS.contains(&attr));
+    let allowed =
+        ATTRS.contains(&attr) || attr.starts_with("data-") || (page && PAGE_ATTRS.contains(&attr));
     if !allowed || attr.starts_with("on") {
         return Err(format!("attribute {attr} on <{tag}>"));
     }
@@ -299,19 +382,29 @@ fn audit_attr(tag: &str, attr: &str, value: &str, page: bool) -> Result<(), Stri
         "style" => !safe_style(value),
         _ => false,
     };
-    if bad { Err(format!("{attr}={value:?} on <{tag}>")) } else { Ok(()) }
+    if bad {
+        Err(format!("{attr}={value:?} on <{tag}>"))
+    } else {
+        Ok(())
+    }
 }
 
 fn safe_style(value: &str) -> bool {
-    let res: Vec<regex::Regex> =
-        STYLES.iter().map(|p| regex::Regex::new(p).unwrap_or_else(|e| panic!("{e}"))).collect();
-    value.split(';').all(|d| res.iter().any(|re| re.is_match(d)))
+    let res: Vec<regex::Regex> = STYLES
+        .iter()
+        .map(|p| regex::Regex::new(p).unwrap_or_else(|e| panic!("{e}")))
+        .collect();
+    value
+        .split(';')
+        .all(|d| res.iter().any(|re| re.is_match(d)))
 }
 
 /// http(s), mailto, tel, omegastar, a fragment or a same-site path.
 fn safe_url(value: &str) -> bool {
     let v = value.trim().to_ascii_lowercase();
-    SCHEMES.iter().any(|s| v.starts_with(s)) || v.starts_with('#') || (v.starts_with('/') && !v.starts_with("//"))
+    SCHEMES.iter().any(|s| v.starts_with(s))
+        || v.starts_with('#')
+        || (v.starts_with('/') && !v.starts_with("//"))
 }
 
 /// Filter-evasion payloads (OWASP cheat sheet and friends) plus attacks on our own `data-*` vocabulary.
@@ -383,7 +476,14 @@ fn xss_corpus_never_reaches_the_output() {
     for (i, payload) in XSS.iter().enumerate() {
         let doc = valid(&from_html(payload));
         for standalone in [false, true] {
-            let out = to_html(&doc, &HtmlOpts { standalone, anchors: true, ..HtmlOpts::default() });
+            let out = to_html(
+                &doc,
+                &HtmlOpts {
+                    standalone,
+                    anchors: true,
+                    ..HtmlOpts::default()
+                },
+            );
             audit(&out, standalone).unwrap_or_else(|e| panic!("case {i} {payload:?}: {e}\n{out}"));
         }
     }
@@ -392,45 +492,94 @@ fn xss_corpus_never_reaches_the_output() {
 #[test]
 fn hostile_node_trees_are_escaped() {
     let evil = "\"'><script>alert(1)</script><img src=x onerror=alert(1)>";
-    let attrs = |pairs: &[(&str, Value)]| pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<Map<_, _>>();
+    let attrs = |pairs: &[(&str, Value)]| {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect::<Map<_, _>>()
+    };
     let mut link = Mark::new("link");
-    link.attrs.insert("href".into(), json!("javascript:alert(1)"));
+    link.attrs
+        .insert("href".into(), json!("javascript:alert(1)"));
     let inline = vec![
         Node::text(evil, vec![link]),
-        Node::element("mention", attrs(&[("email", json!("a@b.co")), ("label", json!(evil))]), vec![]),
+        Node::element(
+            "mention",
+            attrs(&[("email", json!("a@b.co")), ("label", json!(evil))]),
+            vec![],
+        ),
         Node::element("status", attrs(&[("text", json!("<b onclick=x>"))]), vec![]),
-        Node::element("emoji", attrs(&[("char", json!("<i>")), ("name", json!("\"x"))]), vec![]),
+        Node::element(
+            "emoji",
+            attrs(&[("char", json!("<i>")), ("name", json!("\"x"))]),
+            vec![],
+        ),
         Node::element("math", attrs(&[("latex", json!(evil))]), vec![]),
         Node::element(
             "entityLink",
-            attrs(&[("kind", json!("po")), ("id", json!(evil)), ("label", json!(evil))]),
+            attrs(&[
+                ("kind", json!("po")),
+                ("id", json!(evil)),
+                ("label", json!(evil)),
+            ]),
             vec![],
         ),
     ];
     let blocks = vec![
         Node::element("paragraph", Map::new(), inline),
-        Node::element("codeBlock", Map::new(), vec![Node::text("</code></pre><script>alert(1)</script>", vec![])]),
+        Node::element(
+            "codeBlock",
+            Map::new(),
+            vec![Node::text("</code></pre><script>alert(1)</script>", vec![])],
+        ),
         Node::element(
             "image",
-            attrs(&[("src", json!("https://x.io/a.png")), ("alt", json!(evil)), ("caption", json!(evil))]),
+            attrs(&[
+                ("src", json!("https://x.io/a.png")),
+                ("alt", json!(evil)),
+                ("caption", json!(evil)),
+            ]),
             vec![],
         ),
         Node::element(
             "file",
-            attrs(&[("blobId", json!("019a8f2e-7c1d-7a3b-9c2e-0123456789ab")), ("name", json!(evil))]),
+            attrs(&[
+                ("blobId", json!("019a8f2e-7c1d-7a3b-9c2e-0123456789ab")),
+                ("name", json!(evil)),
+            ]),
             vec![],
         ),
         Node::element("expand", attrs(&[("title", json!(evil))]), vec![]),
     ];
     let doc = repair(Node::element("doc", Map::new(), blocks));
-    let out = to_html(&doc, &HtmlOpts { anchors: true, ..HtmlOpts::default() });
+    let out = to_html(
+        &doc,
+        &HtmlOpts {
+            anchors: true,
+            ..HtmlOpts::default()
+        },
+    );
     audit(&out, false).unwrap_or_else(|e| panic!("{e}\n{out}"));
-    assert!(out.contains("&quot;&#39;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"), "{out}");
-    assert!(!out.contains("a@b.co"), "a mention's email is never written: {out}");
+    assert!(
+        out.contains("&quot;&#39;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("a@b.co"),
+        "a mention's email is never written: {out}"
+    );
     let mut want = doc.to_json();
     want["content"][0]["content"][1]["attrs"]["email"] = Value::Null;
-    assert_eq!(from_html(&out).to_json(), want, "escaped payloads read back as the same text, less the email");
-    let card = Node::element("linkCard", attrs(&[("url", json!("javascript:alert(1)"))]), vec![]);
+    assert_eq!(
+        from_html(&out).to_json(),
+        want,
+        "escaped payloads read back as the same text, less the email"
+    );
+    let card = Node::element(
+        "linkCard",
+        attrs(&[("url", json!("javascript:alert(1)"))]),
+        vec![],
+    );
     let out = html(&repair(Node::element("doc", Map::new(), vec![card])));
     assert!(
         audit(&out, false).is_ok() && !out.contains("href"),
@@ -443,9 +592,17 @@ fn hostile_node_trees_are_escaped() {
 const PAGE: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
 const PERSON: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ac";
 const PIECES: &[&str] = &[
-    "a", "Zed", " ", "  ", "\n", "\t", "<", ">", "&", "\"", "'", "é", "🚀", "\u{a0}", "&amp;", "<b>x</b>", "--", "x y",
+    "a", "Zed", " ", "  ", "\n", "\t", "<", ">", "&", "\"", "'", "é", "🚀", "\u{a0}", "&amp;",
+    "<b>x</b>", "--", "x y",
 ];
-const TONES: &[&str] = &["neutral", "info", "success", "warning", "error", "discovery"];
+const TONES: &[&str] = &[
+    "neutral",
+    "info",
+    "success",
+    "warning",
+    "error",
+    "discovery",
+];
 const KINDS: &[&str] = &["info", "note", "tip", "warning", "error", "success"];
 const ALIGNS: &[Option<&str>] = &[None, Some("center"), Some("right"), Some("justify")];
 const SOUP: &[&str] = &[
@@ -515,11 +672,18 @@ const SOUP: &[&str] = &[
 ];
 
 fn el(kind: &str, attrs: Value, content: Vec<Node>) -> Node {
-    Node::element(kind, attrs.as_object().cloned().unwrap_or_default(), content)
+    Node::element(
+        kind,
+        attrs.as_object().cloned().unwrap_or_default(),
+        content,
+    )
 }
 
 fn mark(kind: &str, attrs: Value) -> Mark {
-    Mark { kind: kind.into(), attrs: attrs.as_object().cloned().unwrap_or_default() }
+    Mark {
+        kind: kind.into(),
+        attrs: attrs.as_object().cloned().unwrap_or_default(),
+    }
 }
 
 fn text() -> impl Strategy<Value = String> {
@@ -528,7 +692,10 @@ fn text() -> impl Strategy<Value = String> {
 
 fn marks() -> impl Strategy<Value = Vec<Mark>> {
     let all = vec![
-        mark("link", json!({"href": "https://example.com/a?b=1&c=\"<2>\""})),
+        mark(
+            "link",
+            json!({"href": "https://example.com/a?b=1&c=\"<2>\""}),
+        ),
         mark("bold", json!({})),
         mark("italic", json!({})),
         mark("underline", json!({})),
@@ -561,8 +728,16 @@ fn atom() -> impl Strategy<Value = Node> {
         )),
         Just(el("emoji", json!({"name": "rocket"}), vec![])),
         text().prop_map(|t| el("math", json!({"latex": t}), vec![])),
-        Just(el("pageLink", json!({"pageId": PAGE, "targetBlockId": "abcdefgh"}), vec![])),
-        Just(el("entityLink", json!({"kind": "procurement.order", "id": "PO-1"}), vec![])),
+        Just(el(
+            "pageLink",
+            json!({"pageId": PAGE, "targetBlockId": "abcdefgh"}),
+            vec![]
+        )),
+        Just(el(
+            "entityLink",
+            json!({"kind": "procurement.order", "id": "PO-1"}),
+            vec![]
+        )),
     ]
 }
 
@@ -576,8 +751,13 @@ fn inline() -> impl Strategy<Value = Node> {
 
 fn paragraph() -> impl Strategy<Value = Node> {
     let content = proptest::collection::vec(inline(), 0..5);
-    (content, proptest::sample::select(ALIGNS), 0..3u8)
-        .prop_map(|(c, align, indent)| el("paragraph", json!({"textAlign": align, "indent": indent}), c))
+    (content, proptest::sample::select(ALIGNS), 0..3u8).prop_map(|(c, align, indent)| {
+        el(
+            "paragraph",
+            json!({"textAlign": align, "indent": indent}),
+            c,
+        )
+    })
 }
 
 fn leaf() -> impl Strategy<Value = Node> {
@@ -609,22 +789,39 @@ fn image(t: &str, external: bool) -> Node {
 
 /// Titles: none, empty (not shown) or text; wrap and line numbers toggle together the other way round.
 fn code(t: &str, language: bool, title: u8, wrap: bool) -> Node {
-    let title = [None, Some(""), Some(t)].get(usize::from(title)).copied().flatten();
+    let title = [None, Some(""), Some(t)]
+        .get(usize::from(title))
+        .copied()
+        .flatten();
     let attrs = json!({"language": language.then_some("c#"), "title": title, "wrap": wrap, "lineNumbers": !wrap});
-    el("codeBlock", attrs, vec![Node::text(&format!("\n{t}\n"), vec![])])
+    el(
+        "codeBlock",
+        attrs,
+        vec![Node::text(&format!("\n{t}\n"), vec![])],
+    )
 }
 
 /// Names: text, none, or the placeholder the view shows for none.
 fn file(t: &str, attached: bool, name: u8) -> Node {
-    let name = [t, "", "Untitled file"].get(usize::from(name)).copied().unwrap_or(t);
-    el("file", json!({"blobId": PAGE, "attachmentId": attached.then_some(PAGE), "name": name, "size": 2048}), vec![])
+    let name = [t, "", "Untitled file"]
+        .get(usize::from(name))
+        .copied()
+        .unwrap_or(t);
+    el(
+        "file",
+        json!({"blobId": PAGE, "attachmentId": attached.then_some(PAGE), "name": name, "size": 2048}),
+        vec![],
+    )
 }
 
 fn decisions(items: Vec<Vec<Node>>) -> Node {
     el(
         "decisionList",
         json!({}),
-        items.into_iter().map(|c| el("decisionItem", json!({"state": "undecided"}), c)).collect(),
+        items
+            .into_iter()
+            .map(|c| el("decisionItem", json!({"state": "undecided"}), c))
+            .collect(),
     )
 }
 
@@ -633,10 +830,16 @@ fn block() -> impl Strategy<Value = Node> {
         let blocks = proptest::collection::vec(inner, 1..3);
         prop_oneof![
             blocks.clone().prop_map(|b| el("blockquote", json!({}), b)),
-            (blocks.clone(), proptest::sample::select(KINDS)).prop_map(|(b, k)| el("panel", json!({"kind": k}), b)),
+            (blocks.clone(), proptest::sample::select(KINDS)).prop_map(|(b, k)| el(
+                "panel",
+                json!({"kind": k}),
+                b
+            )),
             (blocks.clone(), text()).prop_map(|(b, t)| el("expand", json!({"title": t}), b)),
-            (proptest::collection::vec(blocks.clone(), 1..3), 0..3u8).prop_map(|(items, kind)| list(items, kind)),
-            proptest::collection::vec(proptest::collection::vec(blocks, 1..3), 1..3).prop_map(table),
+            (proptest::collection::vec(blocks.clone(), 1..3), 0..3u8)
+                .prop_map(|(items, kind)| list(items, kind)),
+            proptest::collection::vec(proptest::collection::vec(blocks, 1..3), 1..3)
+                .prop_map(table),
         ]
     })
 }
@@ -648,10 +851,17 @@ fn list(items: Vec<Vec<Node>>, kind: u8) -> Node {
         _ => ("taskList", "taskItem", json!({"checked": true})),
     };
     let items = items.into_iter().map(|mut b| {
-        b.insert(0, el("paragraph", json!({}), vec![Node::text("item", vec![])]));
+        b.insert(
+            0,
+            el("paragraph", json!({}), vec![Node::text("item", vec![])]),
+        );
         el(item, attrs.clone(), b)
     });
-    el(list, if kind == 1 { attrs.clone() } else { json!({}) }, items.collect())
+    el(
+        list,
+        if kind == 1 { attrs.clone() } else { json!({}) },
+        items.collect(),
+    )
 }
 
 fn table(rows: Vec<Vec<Vec<Node>>>) -> Node {
@@ -662,26 +872,39 @@ fn table(rows: Vec<Vec<Vec<Node>>>) -> Node {
         });
         el("tableRow", json!({}), cells.collect())
     };
-    el("table", json!({"numbered": true}), rows.into_iter().enumerate().map(row).collect())
+    el(
+        "table",
+        json!({"numbered": true}),
+        rows.into_iter().enumerate().map(row).collect(),
+    )
 }
 
 fn columns() -> impl Strategy<Value = Node> {
     proptest::collection::vec(proptest::collection::vec(paragraph(), 1..3), 2..4).prop_map(|cols| {
-        let cols = cols.into_iter().map(|c| el("column", json!({"width": 33.3}), c));
+        let cols = cols
+            .into_iter()
+            .map(|c| el("column", json!({"width": 33.3}), c));
         el("columns", json!({}), cols.collect())
     })
 }
 
 fn doc_blocks() -> impl Strategy<Value = Vec<Node>> {
-    (proptest::collection::vec(block(), 1..5), proptest::option::of(columns())).prop_map(|(mut b, cols)| {
-        b.extend(cols);
-        b
-    })
+    (
+        proptest::collection::vec(block(), 1..5),
+        proptest::option::of(columns()),
+    )
+        .prop_map(|(mut b, cols)| {
+            b.extend(cols);
+            b
+        })
 }
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a soak).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 proptest! {
@@ -724,39 +947,65 @@ fn hostile(label: &str, input: &str) -> Doc {
     let t = Instant::now();
     let doc = from_html(input);
     let took = t.elapsed();
-    assert!(took < Duration::from_secs(20), "{label}: {took:?} (quadratic?)");
-    assert!(depth(doc.root()) <= MAX_DEPTH, "{label}: depth {}", depth(doc.root()));
+    assert!(
+        took < Duration::from_secs(20),
+        "{label}: {took:?} (quadratic?)"
+    );
+    assert!(
+        depth(doc.root()) <= MAX_DEPTH,
+        "{label}: depth {}",
+        depth(doc.root())
+    );
     valid(&doc)
 }
 
 #[test]
 fn hostile_nesting_is_flattened_fast() {
     let n = 100_000;
-    let doc = hostile("divs", &format!("{}deep{}", "<div>".repeat(n), "</div>".repeat(n)));
+    let doc = hostile(
+        "divs",
+        &format!("{}deep{}", "<div>".repeat(n), "</div>".repeat(n)),
+    );
     assert_eq!(sketch(&doc), "paragraph[\"deep\"]");
     let m = 20_000;
     hostile("lists", &format!("{}x", "<ul><li>".repeat(m)));
     let doc = hostile("quotes", &format!("{}q", "<blockquote>".repeat(m)));
     assert!(doc.root().plain_text() == "q");
     hostile("tables", &format!("{}x", "<table><tr><td>".repeat(m / 4)));
-    hostile("marks", &format!("{}x", "<b><i><a href=\"https://x.io\">".repeat(m)));
+    hostile(
+        "marks",
+        &format!("{}x", "<b><i><a href=\"https://x.io\">".repeat(m)),
+    );
 }
 
 #[test]
 fn hostile_breadth_is_bounded_fast() {
     let m = 20_000;
-    hostile("panels", &format!("{}x", "<div data-type=\"panel\">".repeat(m)));
+    hostile(
+        "panels",
+        &format!("{}x", "<div data-type=\"panel\">".repeat(m)),
+    );
     hostile("svg", &"<svg><g>".repeat(m));
     hostile("details", &"<details><summary>s</summary>".repeat(m / 4));
     hostile("unclosed", &"<p>a<li>b<td>c<dt>d".repeat(m / 4));
-    hostile("cells", &format!("<table><tr>{}</table>", "<td></td>".repeat(5 * m)));
-    hostile("atoms", &"<span data-type=\"date\" data-date=\"2026-11-13\"></span>".repeat(2 * m));
+    hostile(
+        "cells",
+        &format!("<table><tr>{}</table>", "<td></td>".repeat(5 * m)),
+    );
+    hostile(
+        "atoms",
+        &"<span data-type=\"date\" data-date=\"2026-11-13\"></span>".repeat(2 * m),
+    );
 }
 
 #[test]
 fn five_thousand_row_table() {
-    let rows: String = (0..5000).map(|i| format!("<tr><td>r{i}</td><td>b</td><td>c</td></tr>")).collect();
-    let input = format!("<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody>{rows}</tbody></table>");
+    let rows: String = (0..5000)
+        .map(|i| format!("<tr><td>r{i}</td><td>b</td><td>c</td></tr>"))
+        .collect();
+    let input = format!(
+        "<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody>{rows}</tbody></table>"
+    );
     let doc = hostile("rows", &input);
     let table = &doc.blocks()[0];
     assert_eq!((table.kind.as_str(), table.content.len()), ("table", 5001));
@@ -764,18 +1013,35 @@ fn five_thousand_row_table() {
     assert_eq!(table.content[5000].content[0].plain_text(), "r4999");
     let t = Instant::now();
     let out = html(&doc);
-    assert!(t.elapsed() < Duration::from_secs(10) && out.len() < 2_000_000, "{:?} {}", t.elapsed(), out.len());
+    assert!(
+        t.elapsed() < Duration::from_secs(10) && out.len() < 2_000_000,
+        "{:?} {}",
+        t.elapsed(),
+        out.len()
+    );
 }
 
 #[test]
 fn long_code_with_line_numbers_writes_linearly() {
     let text = "let x = 1; // <b>\n".repeat(20_000);
-    let code = el("codeBlock", json!({"lineNumbers": true, "wrap": true}), vec![Node::text(&text, vec![])]);
+    let code = el(
+        "codeBlock",
+        json!({"lineNumbers": true, "wrap": true}),
+        vec![Node::text(&text, vec![])],
+    );
     let doc = repair(Node::element("doc", Map::new(), vec![code]));
     let t = Instant::now();
     let out = html(&doc);
-    assert!(t.elapsed() < Duration::from_secs(10) && out.len() < 4 * text.len(), "{:?} {}", t.elapsed(), out.len());
-    assert!(out.contains("style=\"--os-ln:5\"") && out.matches("<span>").count() == 20_001, "one span per line");
+    assert!(
+        t.elapsed() < Duration::from_secs(10) && out.len() < 4 * text.len(),
+        "{:?} {}",
+        t.elapsed(),
+        out.len()
+    );
+    assert!(
+        out.contains("style=\"--os-ln:5\"") && out.matches("<span>").count() == 20_001,
+        "one span per line"
+    );
     assert_eq!(hostile("own code", &out), doc);
 }
 
@@ -784,7 +1050,10 @@ fn two_megabytes_of_text() {
     let text = "lorem ipsum dolor sit amet ".repeat(80_000);
     let doc = hostile("text", &format!("<p>{text}</p>"));
     assert_eq!(doc.blocks()[0].plain_text(), text.trim_end());
-    let doc = hostile("pre", &format!("<pre>{}</pre>", "a<b>c</b>\n".repeat(200_000)));
+    let doc = hostile(
+        "pre",
+        &format!("<pre>{}</pre>", "a<b>c</b>\n".repeat(200_000)),
+    );
     assert_eq!(doc.blocks()[0].plain_text().len(), 600_000);
 }
 
@@ -822,7 +1091,10 @@ fn google_docs_paste() {
         "table[tableRow[tableCell{colwidth=[200]}[paragraph[\"Name\"+bold]], tableCell{colwidth=[120]}[paragraph[\"Qty\"]]], tableRow[tableCell{colwidth=[200]}[paragraph[\"Mirrors\"]], tableCell{colwidth=[120]}[paragraph[\"12\"]]]]",
         "taskList[taskItem{checked=true}[paragraph[\"Done item\"]], taskItem[paragraph[\"Open item\"]]]",
     ];
-    assert_eq!(sketch(&valid(&from_html(GOOGLE_DOCS))), expected.join(" | "));
+    assert_eq!(
+        sketch(&valid(&from_html(GOOGLE_DOCS))),
+        expected.join(" | ")
+    );
 }
 
 const WORD: &str = concat!(
@@ -922,7 +1194,10 @@ fn slack_github_and_web_pastes() {
             slack,
             "paragraph[\"Deploy\"+bold, \" is done. Run \", \"make check\"+code] | paragraph[\"See \", \"the run\"+link(https://ci.example/run/1)] | blockquote[paragraph[\"Quoted line\"]] | codeBlock[\"cargo test\"]",
         ),
-        (github, "taskList[taskItem{checked=true}[paragraph[\"Done\"]], taskItem[paragraph[\"Todo\"]]]"),
+        (
+            github,
+            "taskList[taskItem{checked=true}[paragraph[\"Done\"]], taskItem[paragraph[\"Todo\"]]]",
+        ),
         (
             web,
             "paragraph[\"Home\"+link(/)] | heading{level=2}[\"Title\"] | paragraph[\"Text with \", \"emphasis\"+italic, hardBreak, \"and a break.\"] | image{alt=Alt text,caption=A caption,src=https://cdn.example/a.jpg,width=640} | paragraph[\"Term\"] | paragraph[\"Definition\"] | paragraph[\"a\\u{a0}b\"]",
@@ -951,21 +1226,34 @@ fn tiptap_markup_reads_like_ours() {
     );
     assert_eq!(sketch(&valid(&from_html(input))), expected);
     let unresolved = "<span data-type=\"mention\" data-label=\"Ann\">@Ann</span>";
-    assert_eq!(sketch(&valid(&from_html(unresolved))), "paragraph[mention{label=Ann}]", "label only: unresolved");
+    assert_eq!(
+        sketch(&valid(&from_html(unresolved))),
+        "paragraph[mention{label=Ann}]",
+        "label only: unresolved"
+    );
 }
 
 #[test]
 fn whitespace_collapses_like_a_browser_except_in_pre_and_pre_wrap() {
     let cases = [
-        ("<p>  a \n\t b  <b> c </b> d </p>", "paragraph[\"a b \", \"c \"+bold, \"d\"]"),
+        (
+            "<p>  a \n\t b  <b> c </b> d </p>",
+            "paragraph[\"a b \", \"c \"+bold, \"d\"]",
+        ),
         ("<p>a<br>  b</p>", "paragraph[\"a\", hardBreak, \"b\"]"),
         ("<p>a<br></p><p><br></p>", "paragraph[\"a\"] | paragraph"),
-        ("<pre>\n  two\n   lines </pre>", "codeBlock[\"  two\\n   lines \"]"),
+        (
+            "<pre>\n  two\n   lines </pre>",
+            "codeBlock[\"  two\\n   lines \"]",
+        ),
         (
             "<p><span style=\"white-space:pre-wrap\">  kept  <i style=\"white-space:normal\">  folded</i></span></p>",
             "paragraph[\"  kept  \", \"folded\"+italic]",
         ),
-        ("<div>loose <i>text</i></div>\n\n<div> </div>", "paragraph[\"loose \", \"text\"+italic]"),
+        (
+            "<div>loose <i>text</i></div>\n\n<div> </div>",
+            "paragraph[\"loose \", \"text\"+italic]",
+        ),
     ];
     for (input, expected) in cases {
         assert_eq!(sketch(&valid(&from_html(input))), expected, "{input:?}");
@@ -975,7 +1263,8 @@ fn whitespace_collapses_like_a_browser_except_in_pre_and_pre_wrap() {
 /// Everything `from_html` loses on purpose.
 #[test]
 fn lossy_cases_are_pinned() {
-    let word_from_three = "<p style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>3.</span>Third</p>";
+    let word_from_three =
+        "<p style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>3.</span>Third</p>";
     let cases = [
         (
             "<p style=\"color:#c00;font-family:Comic Sans;font-size:30px\"><font color=red>styled</font></p>",
@@ -985,14 +1274,32 @@ fn lossy_cases_are_pinned() {
             "<p>a<img src=\"data:image/png;base64,iVBORw0KGgo=\">b<img src=\"/rel.png\" alt=\"rel\"><img src=\"blob:x\"></p>",
             "paragraph[\"aImage (link removed)brelImage (link removed)\"]",
         ),
-        ("<span data-type=\"entityLink\" data-label=\"@Ann\">@Ann</span>", "paragraph[\"@Ann\"]"),
+        (
+            "<span data-type=\"entityLink\" data-label=\"@Ann\">@Ann</span>",
+            "paragraph[\"@Ann\"]",
+        ),
         ("<pre>a\r\nb\rc</pre>", "codeBlock[\"a\\nb\\nc\"]"),
         ("<p>a\u{0}b</p>", "paragraph[\"ab\"]"),
-        ("<span data-type=\"emoji\" data-name=\"rocket\">:rocket:</span>", "paragraph[emoji{name=rocket}]"),
-        (word_from_three, "orderedList[listItem[paragraph[\"Third\"]]]"),
-        ("<table><tr></tr><tr><td>x</td></tr></table>", "table[tableRow[tableCell[paragraph[\"x\"]]]]"),
-        ("<div data-type=\"columns\"><div data-type=\"column\">only one</div></div>", "paragraph[\"only one\"]"),
-        ("<ul><li><h3>Title</h3></li></ul>", "bulletList[listItem[paragraph, heading{level=3}[\"Title\"]]]"),
+        (
+            "<span data-type=\"emoji\" data-name=\"rocket\">:rocket:</span>",
+            "paragraph[emoji{name=rocket}]",
+        ),
+        (
+            word_from_three,
+            "orderedList[listItem[paragraph[\"Third\"]]]",
+        ),
+        (
+            "<table><tr></tr><tr><td>x</td></tr></table>",
+            "table[tableRow[tableCell[paragraph[\"x\"]]]]",
+        ),
+        (
+            "<div data-type=\"columns\"><div data-type=\"column\">only one</div></div>",
+            "paragraph[\"only one\"]",
+        ),
+        (
+            "<ul><li><h3>Title</h3></li></ul>",
+            "bulletList[listItem[paragraph, heading{level=3}[\"Title\"]]]",
+        ),
         (
             "<a href=\"https://x.io\"><table><tr><td>t</td></tr></table></a>",
             "table[tableRow[tableCell[paragraph[\"t\"+link(https://x.io)]]]]",
@@ -1001,9 +1308,16 @@ fn lossy_cases_are_pinned() {
     for (input, expected) in cases {
         assert_eq!(sketch(&valid(&from_html(input))), expected, "{input:?}");
     }
-    let deep = format!("{}deep text{}", "<blockquote>".repeat(60), "</blockquote>".repeat(60));
+    let deep = format!(
+        "{}deep text{}",
+        "<blockquote>".repeat(60),
+        "</blockquote>".repeat(60)
+    );
     let doc = valid(&from_html(&deep));
-    assert!(depth(doc.root()) <= MAX_DEPTH && doc.root().plain_text() == "deep text", "nesting flattens, text stays");
+    assert!(
+        depth(doc.root()) <= MAX_DEPTH && doc.root().plain_text() == "deep text",
+        "nesting flattens, text stays"
+    );
 }
 
 #[test]
@@ -1015,9 +1329,13 @@ fn options_resolve_links_and_wrap_the_page() {
         title: Some("<Plan>".into()),
         base_url: Some("https://omz.example.com/".into()),
         attachment_url: Some("https://files.example/a/{id}".into()),
-        page_title: Some(Arc::new(|id: &str| id.ends_with("ab").then(|| "Q3 \"plan\"".to_string()))),
+        page_title: Some(Arc::new(|id: &str| {
+            id.ends_with("ab").then(|| "Q3 \"plan\"".to_string())
+        })),
         image_proxy: None,
-        entity_url: Some(Arc::new(|k: &str, i: &str| Some(format!("https://omz.example.com/e/{k}/{i}")))),
+        entity_url: Some(Arc::new(|k: &str, i: &str| {
+            Some(format!("https://omz.example.com/e/{k}/{i}"))
+        })),
         ..HtmlOpts::default()
     };
     let out = to_html(&doc, &opts);
@@ -1038,22 +1356,37 @@ fn options_resolve_links_and_wrap_the_page() {
     }
     assert_eq!(out.matches("<style>").count(), 1);
     let back = without_lossy(from_html(&out).to_json(), FIXTURE_LOSSY);
-    assert_eq!(back, without_lossy(doc.to_json(), FIXTURE_LOSSY), "hooks change hrefs, never the document");
+    assert_eq!(
+        back,
+        without_lossy(doc.to_json(), FIXTURE_LOSSY),
+        "hooks change hrefs, never the document"
+    );
     let ext = from_html("<img src=\"https://x.io/a.png\">");
     let local = to_html(&ext, &HtmlOpts::default());
     let pending = "<div class=\"os-image-missing is-pending\" role=\"img\" aria-label=\"Image from x.io\"><span class=\"os-image-host\">x.io</span><a href=\"https://x.io/a.png\" rel=\"noopener noreferrer nofollow\" target=\"_blank\">Open original</a></div>";
-    assert!(local.contains(pending) && !local.contains("<img"), "never a third-party <img>: {local}");
+    assert!(
+        local.contains(pending) && !local.contains("<img"),
+        "never a third-party <img>: {local}"
+    );
     assert_eq!(from_html(&local), ext, "the pending box reads back");
     let http = from_html("<img src=\"http://x.io/a.png\">");
     let out = to_html(&http, &HtmlOpts::default());
-    assert!(out.contains("os-image-missing") && !out.contains("<img"), "http images are not loaded: {out}");
+    assert!(
+        out.contains("os-image-missing") && !out.contains("<img"),
+        "http images are not loaded: {out}"
+    );
     assert_eq!(from_html(&out), http, "but their source is kept");
     let proxied = HtmlOpts {
-        image_proxy: Some(Arc::new(|u: &str| Some(format!("/api/v1/unfurl/image?u={u}")))),
+        image_proxy: Some(Arc::new(|u: &str| {
+            Some(format!("/api/v1/unfurl/image?u={u}"))
+        })),
         ..HtmlOpts::default()
     };
     let out = to_html(&ext, &proxied);
-    assert!(out.contains("src=\"/api/v1/unfurl/image?u=https://x.io/a.png\""), "{out}");
+    assert!(
+        out.contains("src=\"/api/v1/unfurl/image?u=https://x.io/a.png\""),
+        "{out}"
+    );
     assert_eq!(from_html(&out), ext);
 }
 
@@ -1064,8 +1397,12 @@ fn hostile_options_are_refused_and_the_sheet_is_neutral() {
         title: Some("</title><script>alert(1)</script>".into()),
         base_url: Some("javascript:alert(1)//".into()),
         attachment_url: Some("javascript:alert('{id}')".into()),
-        page_title: Some(Arc::new(|_: &str| Some("<img src=x onerror=alert(1)>".into()))),
-        image_proxy: Some(Arc::new(|_: &str| Some("data:image/svg+xml,<svg onload=alert(1)>".into()))),
+        page_title: Some(Arc::new(|_: &str| {
+            Some("<img src=x onerror=alert(1)>".into())
+        })),
+        image_proxy: Some(Arc::new(|_: &str| {
+            Some("data:image/svg+xml,<svg onload=alert(1)>".into())
+        })),
         entity_url: Some(Arc::new(|_: &str, _: &str| Some("//evil.example".into()))),
         ..HtmlOpts::default()
     };
@@ -1074,13 +1411,28 @@ fn hostile_options_are_refused_and_the_sheet_is_neutral() {
     let doc = validate(doc).unwrap_or_else(|e| panic!("{e}"));
     let out = to_html(&doc, &evil);
     audit(&out, true).unwrap_or_else(|e| panic!("{e}\n{out}"));
-    assert!(!out.contains("javascript:") && !out.contains("data:image"), "{out}");
-    let css = out.split("<style>").nth(1).and_then(|s| s.split("</style>").next()).unwrap_or_default();
+    assert!(
+        !out.contains("javascript:") && !out.contains("data:image"),
+        "{out}"
+    );
+    let css = out
+        .split("<style>")
+        .nth(1)
+        .and_then(|s| s.split("</style>").next())
+        .unwrap_or_default();
     let borders = regex::Regex::new(r"border(-[a-z]+)?:([^;}]*)").unwrap_or_else(|e| panic!("{e}"));
     for c in borders.captures_iter(css) {
-        let (side, value) = (c.get(1).map_or("", |m| m.as_str()), c.get(2).map_or("", |m| m.as_str()));
-        let neutral = matches!(side, "-collapse" | "-radius") || value == "0" || value.ends_with("solid #d6d6d6");
-        assert!(neutral && !matches!(side, "-left" | "-right"), "border{side}:{value} is not a neutral hairline");
+        let (side, value) = (
+            c.get(1).map_or("", |m| m.as_str()),
+            c.get(2).map_or("", |m| m.as_str()),
+        );
+        let neutral = matches!(side, "-collapse" | "-radius")
+            || value == "0"
+            || value.ends_with("solid #d6d6d6");
+        assert!(
+            neutral && !matches!(side, "-left" | "-right"),
+            "border{side}:{value} is not a neutral hairline"
+        );
     }
 }
 
@@ -1095,15 +1447,34 @@ fn emoji_characters_always_survive_a_read_back() {
         emoji(json!({"char": "🚀", "name": "rocket"})),
     ];
     for e in cases {
-        let para = el("paragraph", json!({"blockId": "pemoji0001"}), vec![e.clone()]);
+        let para = el(
+            "paragraph",
+            json!({"blockId": "pemoji0001"}),
+            vec![e.clone()],
+        );
         let doc = valid(&omz_docmodel::repair(el("doc", json!({}), vec![para])));
-        for opts in [HtmlOpts::default(), HtmlOpts { standalone: true, ..HtmlOpts::default() }] {
+        for opts in [
+            HtmlOpts::default(),
+            HtmlOpts {
+                standalone: true,
+                ..HtmlOpts::default()
+            },
+        ] {
             let back = valid(&from_html(&to_html(&doc, &opts)));
-            assert_eq!(back.blocks()[0].content, doc.blocks()[0].content, "{e:?} via {opts:?}");
+            assert_eq!(
+                back.blocks()[0].content,
+                doc.blocks()[0].content,
+                "{e:?} via {opts:?}"
+            );
         }
     }
-    let pasted = from_html("<p><span class=\"os-emoji\" role=\"img\" aria-label=\"white_small_square\">▫</span></p>");
-    assert_eq!(sketch(&valid(&pasted)), "paragraph[emoji{char=▫,name=white_small_square}]");
+    let pasted = from_html(
+        "<p><span class=\"os-emoji\" role=\"img\" aria-label=\"white_small_square\">▫</span></p>",
+    );
+    assert_eq!(
+        sketch(&valid(&pasted)),
+        "paragraph[emoji{char=▫,name=white_small_square}]"
+    );
 }
 
 const UNKNOWN_SPAN: &str = "<span class=\"os-unknown\">Content this version cannot show</span>";
@@ -1117,17 +1488,38 @@ fn render_markers_read_as_nothing() {
     let cases = [
         (unknown.to_string(), "paragraph"),
         (cut.to_string(), "paragraph"),
-        (format!("<p>a</p>{unknown}<p>b</p>{cut}"), "paragraph[\"a\"] | paragraph[\"b\"]"),
-        (format!("<p>before {UNKNOWN_SPAN}after</p>"), "paragraph[\"before after\"]"),
-        (format!("<p><strong>x{UNKNOWN_SPAN}</strong>y</p>"), "paragraph[\"x\"+bold, \"y\"]"),
-        (format!("<ul><li><p>item</p>{unknown}</li></ul>"), "bulletList[listItem[paragraph[\"item\"]]]"),
-        (format!("<table><tr><td>{unknown}</td></tr></table>"), "table[tableRow[tableCell[paragraph]]]"),
-        (format!("<p>t</p><span class=\"os-cut x\">{UNKNOWN_SPAN}</span>"), "paragraph[\"t\"]"),
+        (
+            format!("<p>a</p>{unknown}<p>b</p>{cut}"),
+            "paragraph[\"a\"] | paragraph[\"b\"]",
+        ),
+        (
+            format!("<p>before {UNKNOWN_SPAN}after</p>"),
+            "paragraph[\"before after\"]",
+        ),
+        (
+            format!("<p><strong>x{UNKNOWN_SPAN}</strong>y</p>"),
+            "paragraph[\"x\"+bold, \"y\"]",
+        ),
+        (
+            format!("<ul><li><p>item</p>{unknown}</li></ul>"),
+            "bulletList[listItem[paragraph[\"item\"]]]",
+        ),
+        (
+            format!("<table><tr><td>{unknown}</td></tr></table>"),
+            "table[tableRow[tableCell[paragraph]]]",
+        ),
+        (
+            format!("<p>t</p><span class=\"os-cut x\">{UNKNOWN_SPAN}</span>"),
+            "paragraph[\"t\"]",
+        ),
     ];
     for (input, expected) in cases {
         let doc = valid(&from_html(&input));
         assert_eq!(sketch(&doc), expected, "{input}");
-        assert!(!to_text_of(&doc).contains("cannot show") && !to_text_of(&doc).contains("continues"), "{input}");
+        assert!(
+            !to_text_of(&doc).contains("cannot show") && !to_text_of(&doc).contains("continues"),
+            "{input}"
+        );
     }
 }
 
@@ -1138,20 +1530,45 @@ fn to_text_of(doc: &Doc) -> String {
 /// Marker text a person typed is content: escaped in a paragraph, or inside code (block or inline), it round-trips.
 #[test]
 fn typed_marker_text_is_literal() {
-    let typed =
-        ["<!-- os-unknown -->", UNKNOWN_SPAN, "<div class=\"os-cut\">x</div>", "Content this version cannot show"];
+    let typed = [
+        "<!-- os-unknown -->",
+        UNKNOWN_SPAN,
+        "<div class=\"os-cut\">x</div>",
+        "Content this version cannot show",
+    ];
     for t in typed {
-        let para = el("paragraph", json!({"blockId": "ptyped0001"}), vec![Node::text(t, vec![])]);
+        let para = el(
+            "paragraph",
+            json!({"blockId": "ptyped0001"}),
+            vec![Node::text(t, vec![])],
+        );
         let code_mark = vec![mark("code", json!({}))];
-        let inline = el("paragraph", json!({"blockId": "ptyped0002"}), vec![Node::text(t, code_mark)]);
-        let block = el("codeBlock", json!({"blockId": "ctyped0001"}), vec![Node::text(t, vec![])]);
+        let inline = el(
+            "paragraph",
+            json!({"blockId": "ptyped0002"}),
+            vec![Node::text(t, code_mark)],
+        );
+        let block = el(
+            "codeBlock",
+            json!({"blockId": "ctyped0001"}),
+            vec![Node::text(t, vec![])],
+        );
         let doc = valid(&repair(el("doc", json!({}), vec![para, inline, block])));
-        for opts in [HtmlOpts::default(), HtmlOpts { standalone: true, ..HtmlOpts::default() }] {
+        for opts in [
+            HtmlOpts::default(),
+            HtmlOpts {
+                standalone: true,
+                ..HtmlOpts::default()
+            },
+        ] {
             assert_eq!(from_html(&to_html(&doc, &opts)), doc, "{t:?} via {opts:?}");
         }
     }
     let raw = format!("<pre>{UNKNOWN_SPAN}</pre><p><code>{UNKNOWN_SPAN}</code></p>");
-    let expected =
-        "codeBlock[\"Content this version cannot show\"] | paragraph[\"Content this version cannot show\"+code]";
-    assert_eq!(sketch(&valid(&from_html(&raw))), expected, "real marker elements inside code are code text");
+    let expected = "codeBlock[\"Content this version cannot show\"] | paragraph[\"Content this version cannot show\"+code]";
+    assert_eq!(
+        sketch(&valid(&from_html(&raw))),
+        expected,
+        "real marker elements inside code are code text"
+    );
 }

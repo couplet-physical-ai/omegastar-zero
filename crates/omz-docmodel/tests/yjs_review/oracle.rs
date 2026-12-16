@@ -14,7 +14,10 @@ pub fn after_write(pg: &Page, expected: &Doc, deleted: &HashSet<String>) -> Resu
     let after = read_full(&pg.y.transact(), &pg.f);
     validate(after.doc.to_json()).map_err(|e| format!("the read does not validate: {e}"))?;
     if deleted.is_empty() && after.damage.elements != pg.read.damage.elements {
-        return Err(format!("damage {:?} became {:?}", pg.read.damage, after.damage));
+        return Err(format!(
+            "damage {:?} became {:?}",
+            pg.read.damage, after.damage
+        ));
     }
     compare(pg, &after, expected)
 }
@@ -22,8 +25,11 @@ pub fn after_write(pg: &Page, expected: &Doc, deleted: &HashSet<String>) -> Resu
 /// The read equals the model once reduced holders (and fillers) are set aside; each set-aside block is a holder.
 fn compare(pg: &Page, after: &PageRead, expected: &Doc) -> Result<(), String> {
     let (got, want) = (bare(after.doc.root()), bare(expected.root()));
-    let hidden: HashSet<String> =
-        pg.holders().into_iter().filter(|id| find(&want, id) && !find(after.doc.root(), id)).collect();
+    let hidden: HashSet<String> = pg
+        .holders()
+        .into_iter()
+        .filter(|id| find(&want, id) && !find(after.doc.root(), id))
+        .collect();
     let kept = kept_apart((after.doc.root(), &got, &want), &pg.known, &hidden);
     let dump = || debug_dump(pg, &after.doc, expected);
     if let Some(id) = kept.iter().find(|id| !pg.holders().contains(*id)) {
@@ -34,14 +40,24 @@ fn compare(pg: &Page, after: &PageRead, expected: &Doc) -> Result<(), String> {
         ));
     }
     if let Some(id) = kept.iter().find(|id| find(&got, id)) {
-        return Err(format!("holder `{id}` kept readable content the new document does not have{}", dump()));
+        return Err(format!(
+            "holder `{id}` kept readable content the new document does not have{}",
+            dump()
+        ));
     }
-    let known: HashSet<String> =
-        pg.known.iter().filter(|id| !kept.contains(*id) && !hidden.contains(*id)).cloned().collect();
+    let known: HashSet<String> = pg
+        .known
+        .iter()
+        .filter(|id| !kept.contains(*id) && !hidden.contains(*id))
+        .cloned()
+        .collect();
     let json = |n: &Node| canon_json(serde_json::to_value(n).unwrap_or(Value::Null), &known);
     let (got, want) = (json(&got), json(&want));
     if got != want && !lossy_touched(pg, expected) {
-        return Err(format!("read differs from the model beyond reduced holders\nwant {want}\ngot  {got}{}", dump()));
+        return Err(format!(
+            "read differs from the model beyond reduced holders\nwant {want}\ngot  {got}{}",
+            dump()
+        ));
     }
     Ok(())
 }
@@ -52,7 +68,10 @@ fn debug_dump(pg: &Page, after: &Doc, expected: &Doc) -> String {
         return String::new();
     }
     let (b, a, e) = (pg.read.doc.to_json(), after.to_json(), expected.to_json());
-    format!("\nbefore {b}\nread {a}\nwant {e}\nholders {:?}", pg.holders())
+    format!(
+        "\nbefore {b}\nread {a}\nwant {e}\nholders {:?}",
+        pg.holders()
+    )
 }
 
 /// Known ids of the read (`raw`) that its bare tree has elsewhere than the model's, or not at all while the model
@@ -67,10 +86,12 @@ fn kept_apart(
     ids.retain(|id| known.contains(id));
     let mut kept: HashSet<String> = HashSet::new();
     for _ in 0..64 {
-        let new =
-            |p: &str, k: &HashSet<String>| !(p == "doc" || known.contains(p)) || k.contains(p) || hidden.contains(p);
+        let new = |p: &str, k: &HashSet<String>| {
+            !(p == "doc" || known.contains(p)) || k.contains(p) || hidden.contains(p)
+        };
         let at = |d: &Node, id: &str, k: &HashSet<String>| {
-            place(d, id).map(|(kind, p, path)| (kind, if new(&p, k) { "new".to_string() } else { p }, path))
+            place(d, id)
+                .map(|(kind, p, path)| (kind, if new(&p, k) { "new".to_string() } else { p }, path))
         };
         let apart = |id: &&String| at(got, id, &HashSet::new()) != at(want, id, &kept);
         let next: HashSet<String> = ids.iter().filter(apart).cloned().collect();
@@ -102,7 +123,10 @@ pub fn bare(n: &Node) -> Node {
 fn bare_child(n: &Node) -> Option<Node> {
     if let Some(t) = &n.text {
         let t = t.replace("@Zed", "");
-        return (!t.is_empty()).then(|| Node { text: Some(t), ..n.clone() });
+        return (!t.is_empty()).then(|| Node {
+            text: Some(t),
+            ..n.clone()
+        });
     }
     let out = bare(n);
     (!has_content(&n.kind) || !out.content.is_empty()).then_some(out)
@@ -114,15 +138,29 @@ fn has_content(kind: &str) -> bool {
     let kinds = KINDS.get_or_init(|| {
         let s: Value = serde_json::from_str(omz_docmodel::SCHEMA_JSON).unwrap_or_default();
         let nodes = s["nodes"].as_array().cloned().unwrap_or_default();
-        nodes.iter().filter(|n| n["content"].is_string()).filter_map(|n| n["name"].as_str().map(String::from)).collect()
+        nodes
+            .iter()
+            .filter(|n| n["content"].is_string())
+            .filter_map(|n| n["name"].as_str().map(String::from))
+            .collect()
     });
     kinds.contains(kind)
 }
 
 /// A textblock holding a planted inline element was edited: where that element lands is not the model's to say.
 fn lossy_touched(pg: &Page, expected: &Doc) -> bool {
-    let textual = |id: &&String| pg.read.doc.find_block(id).is_some_and(|b| TEXT_HOSTS.contains(&b.kind.as_str()));
-    pg.read.damage.lossy.keys().filter(textual).any(|id| pg.read.doc.find_block(id) != expected.find_block(id))
+    let textual = |id: &&String| {
+        pg.read
+            .doc
+            .find_block(id)
+            .is_some_and(|b| TEXT_HOSTS.contains(&b.kind.as_str()))
+    };
+    pg.read
+        .damage
+        .lossy
+        .keys()
+        .filter(textual)
+        .any(|id| pg.read.doc.find_block(id) != expected.find_block(id))
 }
 
 /// Where a block sits: its type, its nearest ancestor block id and the child indices through id-less nodes below.

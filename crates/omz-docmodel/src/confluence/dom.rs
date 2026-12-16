@@ -20,14 +20,29 @@ pub struct Dom {
     pub els: Vec<El>,
 }
 
-static EMPTY: El = El { name: String::new(), attrs: Vec::new(), kids: Vec::new() };
+static EMPTY: El = El {
+    name: String::new(),
+    attrs: Vec::new(),
+    kids: Vec::new(),
+};
 
 /// Elements whose text never reaches the document.
-const MUTE: &[&str] = &["script", "style", "template", "ac:placeholder", "head", "title", "noscript", "svg"];
+const MUTE: &[&str] = &[
+    "script",
+    "style",
+    "template",
+    "ac:placeholder",
+    "head",
+    "title",
+    "noscript",
+    "svg",
+];
 
 impl Default for Dom {
     fn default() -> Dom {
-        Dom { els: vec![El::default()] }
+        Dom {
+            els: vec![El::default()],
+        }
     }
 }
 
@@ -41,7 +56,11 @@ impl Dom {
     }
 
     pub fn attr(&self, i: usize, name: &str) -> Option<&str> {
-        self.el(i).attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.el(i)
+            .attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn kids(&self, i: usize) -> &[Kid] {
@@ -62,7 +81,8 @@ impl Dom {
 
     /// The first child element whose name starts with `prefix` (`ri:`).
     pub fn child_prefixed(&self, i: usize, prefix: &str) -> Option<usize> {
-        self.child_els(i).find(|&j| self.name(j).starts_with(prefix))
+        self.child_els(i)
+            .find(|&j| self.name(j).starts_with(prefix))
     }
 
     /// The first descendant (pre-order) whose name matches `pred`, walked iteratively.
@@ -97,7 +117,12 @@ impl Dom {
         out
     }
 
-    fn descend<'a>(&'a self, j: usize, out: &mut String, stack: &mut Vec<std::slice::Iter<'a, Kid>>) {
+    fn descend<'a>(
+        &'a self,
+        j: usize,
+        out: &mut String,
+        stack: &mut Vec<std::slice::Iter<'a, Kid>>,
+    ) {
         let name = self.name(j);
         if name == "br" {
             out.push('\n');

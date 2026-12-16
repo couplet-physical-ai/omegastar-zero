@@ -37,7 +37,11 @@ fn seeded_bytes() -> Option<[u8; 16]> {
 /// A fresh block id: 10 characters of `[0-9a-z]` from the OS CSPRNG (via uuid v4), like the editor's `newBlockId`.
 pub fn new_block_id() -> String {
     let bytes = seeded_bytes().unwrap_or_else(|| uuid::Uuid::new_v4().into_bytes());
-    bytes.iter().take(ID_LEN).map(|b| char::from(ALPHABET[usize::from(*b) % ALPHABET.len()])).collect()
+    bytes
+        .iter()
+        .take(ID_LEN)
+        .map(|b| char::from(ALPHABET[usize::from(*b) % ALPHABET.len()]))
+        .collect()
 }
 
 /// A block id derived from a Yjs item id, so a block without one reads the same id every time.
@@ -58,7 +62,9 @@ pub fn derived_block_id(client: u64, clock: u32) -> String {
 
 /// True when `s` matches the schema's blockId pattern (`^[A-Za-z0-9_-]{6,64}$`).
 pub fn is_block_id(s: &str) -> bool {
-    (6..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    (6..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Ids already used in a document plus the policy to fill the rest.
@@ -75,13 +81,19 @@ pub struct IdFiller {
 impl IdFiller {
     /// Ids that new ones must not collide with (ops inserting into an existing doc).
     pub fn with_existing(ids: impl IntoIterator<Item = String>) -> IdFiller {
-        IdFiller { seen: ids.into_iter().collect(), ..IdFiller::default() }
+        IdFiller {
+            seen: ids.into_iter().collect(),
+            ..IdFiller::default()
+        }
     }
 
     /// Fills `blockId` on `node` and its descendants (pre-order, so the first duplicate keeps its id).
     pub fn fill(&mut self, schema: &Schema, node: &mut Node) {
         if schema.has_block_id(&node.kind) {
-            let current = node.block_id().filter(|s| is_block_id(s) && !self.seen.contains(*s)).map(String::from);
+            let current = node
+                .block_id()
+                .filter(|s| is_block_id(s) && !self.seen.contains(*s))
+                .map(String::from);
             let id = current.unwrap_or_else(|| self.fresh());
             self.seen.insert(id.clone());
             self.last.clone_from(&id);
@@ -96,7 +108,11 @@ impl IdFiller {
         let mut salt: u32 = 0;
         loop {
             salt += 1;
-            let id = if self.deterministic { derived_from(&self.last, salt) } else { new_block_id() };
+            let id = if self.deterministic {
+                derived_from(&self.last, salt)
+            } else {
+                new_block_id()
+            };
             if !self.seen.contains(&id) && !self.avoid.contains(&id) {
                 return id;
             }

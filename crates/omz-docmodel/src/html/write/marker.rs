@@ -8,7 +8,11 @@ pub use marker::{is_block, is_inline};
 
 /// `div.os-unknown` among blocks, or `div.os-cut` with its sentence.
 pub fn block(w: &mut W<'_>, n: &Node) {
-    let (class, label) = if n.kind == CUT { ("os-cut", CUT_LABEL) } else { ("os-unknown", UNKNOWN_LABEL) };
+    let (class, label) = if n.kind == CUT {
+        ("os-cut", CUT_LABEL)
+    } else {
+        ("os-unknown", UNKNOWN_LABEL)
+    };
     w.raw("<div");
     w.attr("class", class);
     w.raw(">");

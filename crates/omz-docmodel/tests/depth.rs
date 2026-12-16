@@ -12,7 +12,10 @@ mod yjs;
 use omz_docmodel::{Doc, FRAGMENT, MAX_DEPTH, Node};
 use std::sync::Arc;
 use yrs::types::xml::{XmlFragment, XmlOut};
-use yrs::{Any, Doc as YDoc, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef, XmlTextPrelim};
+use yrs::{
+    Any, Doc as YDoc, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef,
+    XmlTextPrelim,
+};
 
 /// The stack every entry point runs on: 1 MiB (tokio's worker threads have 2 MiB).
 pub const STACK: usize = 1 << 20;
@@ -21,7 +24,10 @@ pub const DEEP: usize = 10_000;
 
 /// Runs `f` on a thread with a `STACK`-sized stack; a stack overflow aborts the test process.
 pub fn small<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    let h = std::thread::Builder::new().stack_size(STACK).spawn(f).unwrap_or_else(|e| panic!("spawn: {e}"));
+    let h = std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(f)
+        .unwrap_or_else(|e| panic!("spawn: {e}"));
     h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
 }
 
@@ -70,13 +76,23 @@ pub fn chain(levels: usize, tags: &[&str]) -> (YDoc, XmlFragmentRef, XmlElementR
     (y, f, el)
 }
 
-pub fn push<F: XmlFragment>(t: &mut yrs::TransactionMut, parent: &F, tag: &str, i: usize) -> XmlElementRef {
+pub fn push<F: XmlFragment>(
+    t: &mut yrs::TransactionMut,
+    parent: &F,
+    tag: &str,
+    i: usize,
+) -> XmlElementRef {
     let el = parent.push_back(t, XmlElementPrelim::empty(tag));
     el.insert_attribute(t, "blockId", format!("lvl{i:07}"));
     el
 }
 
-pub fn para<F: XmlFragment>(t: &mut yrs::TransactionMut, parent: &F, id: &str, text: &str) -> XmlElementRef {
+pub fn para<F: XmlFragment>(
+    t: &mut yrs::TransactionMut,
+    parent: &F,
+    id: &str,
+    text: &str,
+) -> XmlElementRef {
     let p = parent.push_back(t, XmlElementPrelim::empty("paragraph"));
     p.insert_attribute(t, "blockId", id);
     p.push_back(t, XmlTextPrelim::new(text));

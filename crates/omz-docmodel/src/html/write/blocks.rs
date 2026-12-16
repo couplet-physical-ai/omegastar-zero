@@ -11,7 +11,9 @@ const RENDERERS: &[(&str, Render)] = &[
     ("bulletList", |w, n| plain(w, n, "ul", None)),
     ("orderedList", ordered_list),
     ("taskList", |w, n| plain(w, n, "ul", Some("taskList"))),
-    ("decisionList", |w, n| plain(w, n, "ul", Some("decisionList"))),
+    ("decisionList", |w, n| {
+        plain(w, n, "ul", Some("decisionList"))
+    }),
     ("listItem", |w, n| plain(w, n, "li", None)),
     ("taskItem", task_item),
     ("decisionItem", views::decision_item),
@@ -74,7 +76,12 @@ fn textblock(w: &mut W<'_>, n: &Node, tag: &str) {
     {
         w.attr("id", &format!("h-{id}"));
     }
-    if let Some(indent) = n.attrs.get("indent").and_then(Value::as_u64).filter(|i| *i > 0) {
+    if let Some(indent) = n
+        .attrs
+        .get("indent")
+        .and_then(Value::as_u64)
+        .filter(|i| *i > 0)
+    {
         w.attr("data-indent", &indent.to_string());
     }
     if let Some(align) = n.attr_str("textAlign") {
@@ -86,14 +93,24 @@ fn textblock(w: &mut W<'_>, n: &Node, tag: &str) {
 }
 
 fn heading(w: &mut W<'_>, n: &Node) {
-    let level = n.attrs.get("level").and_then(Value::as_u64).unwrap_or(1).clamp(1, 6);
+    let level = n
+        .attrs
+        .get("level")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 6);
     textblock(w, n, &format!("h{level}"));
 }
 
 fn ordered_list(w: &mut W<'_>, n: &Node) {
     w.raw("<ol");
     w.block_id(n);
-    if let Some(start) = n.attrs.get("start").and_then(Value::as_u64).filter(|s| *s != 1) {
+    if let Some(start) = n
+        .attrs
+        .get("start")
+        .and_then(Value::as_u64)
+        .filter(|s| *s != 1)
+    {
         w.attr("start", &start.to_string());
     }
     w.attr_opt("type", n.attr_str("type"));
@@ -104,7 +121,11 @@ fn ordered_list(w: &mut W<'_>, n: &Node) {
 
 /// `li > label > input[checkbox]` + `div > content`, as the editor's task item.
 fn task_item(w: &mut W<'_>, n: &Node) {
-    let checked = n.attrs.get("checked").and_then(Value::as_bool).unwrap_or(false);
+    let checked = n
+        .attrs
+        .get("checked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     w.raw("<li data-type=\"taskItem\"");
     w.attr("data-checked", if checked { "true" } else { "false" });
     w.block_id(n);
@@ -120,7 +141,11 @@ fn task_item(w: &mut W<'_>, n: &Node) {
 
 /// The editor's fixed checkbox label: the state only; the item's text is read right after the box, never copied.
 fn task_label(checked: bool) -> &'static str {
-    if checked { "Completed task" } else { "Open task" }
+    if checked {
+        "Completed task"
+    } else {
+        "Open task"
+    }
 }
 
 fn columns(w: &mut W<'_>, n: &Node) {

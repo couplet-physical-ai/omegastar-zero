@@ -66,8 +66,12 @@ impl<'p> Inline<'p> {
 
     /// A block-id comment at the very start of the textblock; returns the text after it.
     fn leading_carrier<'s>(&mut self, s: &'s str) -> &'s str {
-        let Some((i, rest)) = self.pre.leading(s) else { return s };
-        let Some(Kind::Carrier(c)) = self.pre.items.get(i).map(|it| &it.kind) else { return s };
+        let Some((i, rest)) = self.pre.leading(s) else {
+            return s;
+        };
+        let Some(Kind::Carrier(c)) = self.pre.items.get(i).map(|it| &it.kind) else {
+            return s;
+        };
         self.carrier = Some(c.clone());
         rest.trim_start_matches([' ', '\t'])
     }
@@ -161,7 +165,12 @@ impl<'p> Inline<'p> {
             return;
         }
         self.flush();
-        self.image = Some(Image { src: src.to_string(), title: title.to_string(), alt: String::new(), nested: 0 });
+        self.image = Some(Image {
+            src: src.to_string(),
+            title: title.to_string(),
+            alt: String::new(),
+            nested: 0,
+        });
     }
 
     pub fn close_image(&mut self) {
@@ -193,7 +202,11 @@ impl<'p> Inline<'p> {
             return false;
         }
         self.budget.refuse("image", src);
-        let text = if alt.trim().is_empty() { crate::urls::removed_image(src) } else { alt.to_string() };
+        let text = if alt.trim().is_empty() {
+            crate::urls::removed_image(src)
+        } else {
+            alt.to_string()
+        };
         self.push(Node::text(&text, self.marks_now()));
         true
     }
@@ -206,7 +219,9 @@ impl<'p> Inline<'p> {
         }
         let text = crate::text::inline_text(&n);
         match self.nodes.last_mut() {
-            Some(last) if last.is_text() && last.marks.is_empty() => last.text.get_or_insert_default().push_str(&text),
+            Some(last) if last.is_text() && last.marks.is_empty() => {
+                last.text.get_or_insert_default().push_str(&text)
+            }
             _ if !text.is_empty() => self.nodes.push(Node::text(&text, Vec::new())),
             _ => {}
         }
@@ -235,7 +250,9 @@ impl<'p> Inline<'p> {
     }
 
     fn item(&mut self, i: usize) {
-        let Some(item) = self.pre.items.get(i) else { return };
+        let Some(item) = self.pre.items.get(i) else {
+            return;
+        };
         let atom = match &item.kind {
             Kind::Inline(dir) => nodes::directive(dir, Vec::new()),
             _ => None,
@@ -258,10 +275,17 @@ impl<'p> Inline<'p> {
 }
 
 fn image_node(src: &str, alt: &str, title: &str) -> Option<Node> {
-    let mut attrs = vec![("src".to_string(), src.to_string()), ("alt".to_string(), alt.to_string())];
+    let mut attrs = vec![
+        ("src".to_string(), src.to_string()),
+        ("alt".to_string(), alt.to_string()),
+    ];
     if !title.is_empty() {
         attrs.push(("caption".to_string(), title.to_string()));
     }
-    let dir = Dir { kind: "image", label: None, attrs };
+    let dir = Dir {
+        kind: "image",
+        label: None,
+        attrs,
+    };
     nodes::directive(&dir, Vec::new()).filter(|n| n.attr_str("src").is_some())
 }

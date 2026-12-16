@@ -28,11 +28,21 @@ pub struct Mark {
 
 impl Node {
     pub fn element(kind: &str, attrs: Map<String, Value>, content: Vec<Node>) -> Node {
-        Node { kind: kind.to_string(), attrs, content, ..Node::default() }
+        Node {
+            kind: kind.to_string(),
+            attrs,
+            content,
+            ..Node::default()
+        }
     }
 
     pub fn text(text: &str, marks: Vec<Mark>) -> Node {
-        Node { kind: "text".to_string(), text: Some(text.to_string()), marks, ..Node::default() }
+        Node {
+            kind: "text".to_string(),
+            text: Some(text.to_string()),
+            marks,
+            ..Node::default()
+        }
     }
 
     pub fn is_text(&self) -> bool {
@@ -68,7 +78,10 @@ fn collect_text(node: &Node, out: &mut String) {
 
 impl Mark {
     pub fn new(kind: &str) -> Mark {
-        Mark { kind: kind.to_string(), attrs: Map::new() }
+        Mark {
+            kind: kind.to_string(),
+            attrs: Map::new(),
+        }
     }
 }
 
@@ -150,9 +163,23 @@ pub enum SchemaErrorCode {
 }
 
 impl SchemaError {
-    pub(crate) fn new(code: SchemaErrorCode, path: &str, message: impl Into<String>) -> SchemaError {
-        let path = if path.is_empty() { "/".into() } else { path.into() };
-        SchemaError { code, path, message: message.into(), limit: None, block_id: None }
+    pub(crate) fn new(
+        code: SchemaErrorCode,
+        path: &str,
+        message: impl Into<String>,
+    ) -> SchemaError {
+        let path = if path.is_empty() {
+            "/".into()
+        } else {
+            path.into()
+        };
+        SchemaError {
+            code,
+            path,
+            message: message.into(),
+            limit: None,
+            block_id: None,
+        }
     }
 }
 

@@ -31,32 +31,60 @@ impl UnreadInline {
 
     /// A one-line way out, for REST/MCP error hints.
     pub fn hint(&self) -> String {
-        let shown: Vec<String> = self.blocks.iter().flat_map(|b| &b.placeholders).map(|p| format!("`{p}`")).collect();
+        let shown: Vec<String> = self
+            .blocks
+            .iter()
+            .flat_map(|b| &b.placeholders)
+            .map(|p| format!("`{p}`"))
+            .collect();
         let ids = self.block_ids().join(", ");
         let mut out = Vec::new();
         if !shown.is_empty() {
-            out.push(format!("keep the placeholder ({}) where the content should stay", dedup(shown).join(" / ")));
+            out.push(format!(
+                "keep the placeholder ({}) where the content should stay",
+                dedup(shown).join(" / ")
+            ));
         }
         if self.blocks.iter().any(|b| b.ambiguous) {
-            out.push(format!("send markdown or HTML with `{MD_UNKNOWN}` where the content should stay"));
+            out.push(format!(
+                "send markdown or HTML with `{MD_UNKNOWN}` where the content should stay"
+            ));
         }
-        format!("{}, or use block ops on {ids} (`replace_text`, or `delete` of the whole block)", out.join("; "))
+        format!(
+            "{}, or use block ops on {ids} (`replace_text`, or `delete` of the whole block)",
+            out.join("; ")
+        )
     }
 }
 
 impl fmt::Display for UnreadInline {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let each: Vec<String> = self.blocks.iter().map(|b| format!("block `{}` ({})", b.block_id, what(b))).collect();
-        write!(f, "the write would lose track of content this version cannot show: {}", each.join("; "))
+        let each: Vec<String> = self
+            .blocks
+            .iter()
+            .map(|b| format!("block `{}` ({})", b.block_id, what(b)))
+            .collect();
+        write!(
+            f,
+            "the write would lose track of content this version cannot show: {}",
+            each.join("; ")
+        )
     }
 }
 
 impl std::error::Error for UnreadInline {}
 
 fn what(b: &UnreadBlock) -> String {
-    let removed = (!b.placeholders.is_empty()).then(|| format!("removed: {}", b.placeholders.join(", ")));
-    let next = b.ambiguous.then(|| "edited right next to content this version cannot show".to_string());
-    removed.into_iter().chain(next).collect::<Vec<_>>().join("; ")
+    let removed =
+        (!b.placeholders.is_empty()).then(|| format!("removed: {}", b.placeholders.join(", ")));
+    let next = b
+        .ambiguous
+        .then(|| "edited right next to content this version cannot show".to_string());
+    removed
+        .into_iter()
+        .chain(next)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 pub(super) fn dedup(v: Vec<String>) -> Vec<String> {

@@ -4,7 +4,8 @@ mod confluence_parts;
 
 use confluence_parts::util::{all, convert, ctx, fixture, fixtures};
 use omz_docmodel::{
-    Imported, Node, RefKind, Resolution, from_confluence_storage, has_placeholders, resolve_refs, validate,
+    Imported, Node, RefKind, Resolution, from_confluence_storage, has_placeholders, resolve_refs,
+    validate,
 };
 use serde_json::{Map, Value, json};
 
@@ -34,7 +35,11 @@ fn imported_round_trips_through_serde() {
     assert_eq!(back, imp);
     let v: Value = serde_json::from_str(&json).unwrap_or_default();
     assert_eq!(v["refs"][0]["kind"]["kind"], "page");
-    assert!(v["notes"].as_array().is_some_and(|n| n.iter().any(|n| n["kind"] == "lossy")));
+    assert!(
+        v["notes"]
+            .as_array()
+            .is_some_and(|n| n.iter().any(|n| n["kind"] == "lossy"))
+    );
 }
 
 /// Placeholder values in document order: node attrs (a mention's in its `id`), then link marks.
@@ -42,8 +47,15 @@ fn placeholders(imp: &Imported) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in all(imp) {
         let id = (n.kind == "mention").then_some("id");
-        let attrs = ["pageId", "attachmentId"].into_iter().chain(id).filter_map(|k| n.attr_str(k));
-        let hrefs = n.marks.iter().filter(|m| m.kind == "link").filter_map(|m| m.attrs.get("href")?.as_str());
+        let attrs = ["pageId", "attachmentId"]
+            .into_iter()
+            .chain(id)
+            .filter_map(|k| n.attr_str(k));
+        let hrefs = n
+            .marks
+            .iter()
+            .filter(|m| m.kind == "link")
+            .filter_map(|m| m.attrs.get("href")?.as_str());
         for v in attrs.chain(hrefs) {
             let ph = v.starts_with("00000000-0000-8000-8000-") || v.contains("unresolved.invalid");
             if ph && !out.iter().any(|o| o == v) {
@@ -60,7 +72,10 @@ fn refs_follow_the_frozen_placeholder_contract() {
         let imp = convert(&name);
         let found = placeholders(&imp);
         let listed: Vec<String> = imp.refs.iter().map(|r| r.placeholder.clone()).collect();
-        assert_eq!(found, listed, "{name}: refs must be the doc's placeholders in document order");
+        assert_eq!(
+            found, listed,
+            "{name}: refs must be the doc's placeholders in document order"
+        );
         for (n, r) in imp.refs.iter().enumerate() {
             let want = match r.node.as_str() {
                 "link" => format!("https://unresolved.invalid/cfref/{n}"),
@@ -74,11 +89,25 @@ fn refs_follow_the_frozen_placeholder_contract() {
                 _ => "pageId",
             };
             assert_eq!(r.attr, attr, "{name}: ref {n} attr");
-            assert!(r.block_id.as_ref().is_some_and(|b| imp.doc.blocks().iter().any(|t| t.block_id() == Some(b))));
+            assert!(
+                r.block_id.as_ref().is_some_and(|b| imp
+                    .doc
+                    .blocks()
+                    .iter()
+                    .any(|t| t.block_id() == Some(b)))
+            );
         }
         let ids: Vec<&str> = all(&imp).into_iter().filter_map(Node::block_id).collect();
-        for b in imp.anchors.iter().map(|a| &a.block_id).chain(imp.excerpts.iter().map(|e| &e.block_id)) {
-            assert!(ids.contains(&b.as_str()), "{name}: anchor/excerpt block {b} missing");
+        for b in imp
+            .anchors
+            .iter()
+            .map(|a| &a.block_id)
+            .chain(imp.excerpts.iter().map(|e| &e.block_id))
+        {
+            assert!(
+                ids.contains(&b.as_str()),
+                "{name}: anchor/excerpt block {b} missing"
+            );
         }
         assert_eq!(has_placeholders(&imp.doc), !imp.refs.is_empty(), "{name}");
     }
@@ -95,12 +124,14 @@ fn decide(n: usize, kind: &RefKind, node: &str) -> Resolution {
             ("label".into(), json!("P")),
         ])),
         (RefKind::User { .. }, _) => Resolution::ReplaceWithText("@unknown user".into()),
-        (RefKind::Page { .. }, "pageLink") if !n.is_multiple_of(2) => {
-            Resolution::ReplaceWithLink { href: "https://widgetco.atlassian.net/wiki/x/1".into(), text: "Page".into() }
-        }
-        (_, "image" | "file") if n.is_multiple_of(2) => {
-            Resolution::Set(Map::from_iter([("attachmentId".into(), json!(id)), ("blobId".into(), json!(id))]))
-        }
+        (RefKind::Page { .. }, "pageLink") if !n.is_multiple_of(2) => Resolution::ReplaceWithLink {
+            href: "https://widgetco.atlassian.net/wiki/x/1".into(),
+            text: "Page".into(),
+        },
+        (_, "image" | "file") if n.is_multiple_of(2) => Resolution::Set(Map::from_iter([
+            ("attachmentId".into(), json!(id)),
+            ("blobId".into(), json!(id)),
+        ])),
         (_, "image" | "file" | "include" | "childPages") => {
             Resolution::ReplaceWithParagraph("Missing attachment".into())
         }
@@ -116,19 +147,38 @@ fn decide(n: usize, kind: &RefKind, node: &str) -> Resolution {
 fn resolve_refs_clears_every_placeholder() {
     for prefix in ["17", "21", "03", "13", "09", "08"] {
         let imp = convert(prefix);
-        assert!(has_placeholders(&imp.doc), "{prefix}: placeholders before resolution");
+        assert!(
+            has_placeholders(&imp.doc),
+            "{prefix}: placeholders before resolution"
+        );
         let pos = |r: &omz_docmodel::SourceRef| imp.refs.iter().position(|x| x == r).unwrap_or(0);
-        let doc =
-            resolve_refs(&imp.doc, &imp.refs, |r| decide(pos(r), &r.kind, &r.node)).unwrap_or_else(|e| panic!("{e}"));
-        let again = validate(doc.to_json()).unwrap_or_else(|e| panic!("{prefix}: resolved doc must validate: {e}"));
+        let doc = resolve_refs(&imp.doc, &imp.refs, |r| decide(pos(r), &r.kind, &r.node))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let again = validate(doc.to_json())
+            .unwrap_or_else(|e| panic!("{prefix}: resolved doc must validate: {e}"));
         assert_eq!(again, doc);
-        assert!(!has_placeholders(&doc), "{prefix}: placeholders left: {}", doc.to_json());
-        let emails = all_nodes(&doc).into_iter().filter(|n| n.kind == "mention").filter_map(|n| n.attr_str("email"));
-        assert_eq!(emails.count(), 0, "{prefix}: a set email is stripped on write");
-        let kept = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Keep).unwrap_or_else(|e| panic!("{e}"));
-        assert!(has_placeholders(&kept) && kept == imp.doc, "{prefix}: Keep changes nothing");
-        let twice =
-            resolve_refs(&imp.doc, &imp.refs, |r| decide(pos(r), &r.kind, &r.node)).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            !has_placeholders(&doc),
+            "{prefix}: placeholders left: {}",
+            doc.to_json()
+        );
+        let emails = all_nodes(&doc)
+            .into_iter()
+            .filter(|n| n.kind == "mention")
+            .filter_map(|n| n.attr_str("email"));
+        assert_eq!(
+            emails.count(),
+            0,
+            "{prefix}: a set email is stripped on write"
+        );
+        let kept = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Keep)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            has_placeholders(&kept) && kept == imp.doc,
+            "{prefix}: Keep changes nothing"
+        );
+        let twice = resolve_refs(&imp.doc, &imp.refs, |r| decide(pos(r), &r.kind, &r.node))
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(twice, doc, "{prefix}: resolution is deterministic");
     }
 }
@@ -138,17 +188,31 @@ fn resolution_shapes() {
     let imp = convert("17");
     let doc = resolve_refs(&imp.doc, &imp.refs, |r| match (&r.kind, r.node.as_str()) {
         (RefKind::User { .. }, _) => Resolution::ReplaceWithText("@unknown user".into()),
-        (_, "pageLink") => Resolution::ReplaceWithLink { href: "https://x.example/p".into(), text: "Linked".into() },
+        (_, "pageLink") => Resolution::ReplaceWithLink {
+            href: "https://x.example/p".into(),
+            text: "Linked".into(),
+        },
         _ => Resolution::ReplaceWithText(String::new()),
     })
     .unwrap_or_else(|e| panic!("{e}"));
     let text = omz_docmodel::to_text(&doc);
-    assert!(text.contains("Mentions: @unknown user and @unknown user (unknown account)"), "{text}");
+    assert!(
+        text.contains("Mentions: @unknown user and @unknown user (unknown account)"),
+        "{text}"
+    );
     assert!(text.contains("Same space, title only: Linked."), "{text}");
-    assert!(text.contains("Same space with a custom body: the SOP."), "{text}");
+    assert!(
+        text.contains("Same space with a custom body: the SOP."),
+        "{text}"
+    );
     assert!(!has_placeholders(&doc));
-    let bad = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(Map::from_iter([("email".into(), json!(null))])));
-    assert!(bad.is_err(), "a refused value is an error, never a silently kept placeholder");
+    let bad = resolve_refs(&imp.doc, &imp.refs, |_| {
+        Resolution::Set(Map::from_iter([("email".into(), json!(null))]))
+    });
+    assert!(
+        bad.is_err(),
+        "a refused value is an error, never a silently kept placeholder"
+    );
 }
 
 #[test]
@@ -159,7 +223,11 @@ fn mention_with_id_and_label_validates() {
     let m = &doc.blocks()[0].content[0];
     assert_eq!(
         (m.attr_str("id"), m.attr_str("email"), m.attr_str("label")),
-        (Some("019a8f2e-7c1d-7a3b-9c2e-0123456789ac"), Some("a@example.com"), Some("A"))
+        (
+            Some("019a8f2e-7c1d-7a3b-9c2e-0123456789ac"),
+            Some("a@example.com"),
+            Some("A")
+        )
     );
     let imp = convert("21");
     let set = |r: &omz_docmodel::SourceRef| {
@@ -180,7 +248,11 @@ fn mention_with_id_and_label_validates() {
         .collect();
     assert_eq!(mentions.len(), 6);
     let person = |i: &str| i.starts_with("0190a8f2-7c1d-7a3b-9c2e-");
-    assert!(mentions.iter().all(|(id, label)| id.is_some_and(person) && *label == Some("Pat")));
+    assert!(
+        mentions
+            .iter()
+            .all(|(id, label)| id.is_some_and(person) && *label == Some("Pat"))
+    );
     assert!(!has_placeholders(&again));
 }
 
@@ -202,7 +274,9 @@ fn replace_with_paragraph_keeps_the_block_id() {
     .unwrap_or_else(|e| panic!("{e}"));
     let doc = validate(doc.to_json()).unwrap_or_else(|e| panic!("resolved doc must validate: {e}"));
     for (id, name) in files {
-        let block = doc.find_block(&id).unwrap_or_else(|| panic!("block {id} lost"));
+        let block = doc
+            .find_block(&id)
+            .unwrap_or_else(|| panic!("block {id} lost"));
         assert_eq!(block.kind, "paragraph");
         assert_eq!(block.plain_text(), format!("Missing attachment: {name}"));
     }
@@ -234,22 +308,52 @@ fn anchor_macros_bind_to_the_block_holding_them() {
     );
     let imp = from_confluence_storage(&input, &ctx());
     let id = |i: usize| imp.doc.blocks()[i].block_id().map(String::from);
-    let found = |n: &str| imp.anchors.iter().find(|x| x.name == n).map(|x| (Some(x.block_id.clone()), x.heading));
-    assert_eq!(imp.doc.blocks().len(), 3, "the anchor leaves no visible node");
-    assert_eq!(found("lonely"), Some((id(0), false)), "alone in an empty paragraph → the next block");
+    let found = |n: &str| {
+        imp.anchors
+            .iter()
+            .find(|x| x.name == n)
+            .map(|x| (Some(x.block_id.clone()), x.heading))
+    };
+    assert_eq!(
+        imp.doc.blocks().len(),
+        3,
+        "the anchor leaves no visible node"
+    );
+    assert_eq!(
+        found("lonely"),
+        Some((id(0), false)),
+        "alone in an empty paragraph → the next block"
+    );
     assert_eq!(found("Next"), Some((id(0), true)));
-    assert_eq!(found("in-panel"), Some((id(1), false)), "loose in a panel body → the panel");
-    assert_eq!(found("in-text"), Some((id(2), false)), "inside text → that paragraph");
-    assert_eq!(omz_docmodel::to_text(&imp.doc), "Next\nBody\nText here up p");
+    assert_eq!(
+        found("in-panel"),
+        Some((id(1), false)),
+        "loose in a panel body → the panel"
+    );
+    assert_eq!(
+        found("in-text"),
+        Some((id(2), false)),
+        "inside text → that paragraph"
+    );
+    assert_eq!(
+        omz_docmodel::to_text(&imp.doc),
+        "Next\nBody\nText here up p"
+    );
     let anchors: Vec<Option<&str>> = imp
         .refs
         .iter()
         .map(|r| match &r.kind {
-            RefKind::Page { anchor, content_id, .. } if content_id.as_deref() == Some("100200999") => anchor.as_deref(),
+            RefKind::Page {
+                anchor, content_id, ..
+            } if content_id.as_deref() == Some("100200999") => anchor.as_deref(),
             _ => Some("?"),
         })
         .collect();
-    assert_eq!(anchors, [Some("Next"), Some("in-panel")], "`#Title-Heading` links name the recorded anchor");
+    assert_eq!(
+        anchors,
+        [Some("Next"), Some("in-panel")],
+        "`#Title-Heading` links name the recorded anchor"
+    );
 }
 
 /// Reports count pages per `(kind, name)`, so lossy and invalid notes must use a published code.
@@ -261,12 +365,22 @@ fn note_names_are_stable_codes() {
         "<p><a href=\"javascript:x\">x</a><a href=\"rel/path\">y</a></p>",
         &"<blockquote>".repeat(200),
     ];
-    let inputs =
-        confluence_parts::util::fixtures().into_iter().map(|(_, b)| b).chain(hostile.iter().map(|s| s.to_string()));
+    let inputs = confluence_parts::util::fixtures()
+        .into_iter()
+        .map(|(_, b)| b)
+        .chain(hostile.iter().map(|s| s.to_string()));
     for body in inputs {
         let imp = from_confluence_storage(&body, &confluence_parts::util::ctx());
-        for n in imp.notes.iter().filter(|n| matches!(n.kind, NoteKind::Lossy | NoteKind::Invalid)) {
-            assert!(NOTE_CODES.contains(&n.name.as_str()), "unpublished note code `{}`", n.name);
+        for n in imp
+            .notes
+            .iter()
+            .filter(|n| matches!(n.kind, NoteKind::Lossy | NoteKind::Invalid))
+        {
+            assert!(
+                NOTE_CODES.contains(&n.name.as_str()),
+                "unpublished note code `{}`",
+                n.name
+            );
         }
     }
 }

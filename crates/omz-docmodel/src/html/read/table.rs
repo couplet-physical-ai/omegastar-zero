@@ -90,13 +90,19 @@ fn push_row_part(out: &mut Vec<Row>, c: El<'_>) {
 fn row(r: &mut Reader<'_>, src: Row, ctx: &Ctx, widths: &[Option<u64>]) -> Option<Node> {
     let dom = r.dom;
     let cells: Vec<usize> = match src {
-        Row::Tr(id) => dom.child_els(id).filter(|c| matches!(c.name, "td" | "th")).map(|c| c.id).collect(),
+        Row::Tr(id) => dom
+            .child_els(id)
+            .filter(|c| matches!(c.name, "td" | "th"))
+            .map(|c| c.id)
+            .collect(),
         Row::Cells(ids) => ids,
     };
     let mut col = 0;
     let mut out = Vec::with_capacity(cells.len());
     for id in cells {
-        let Some(el) = dom.el(id).filter(|_| !r.exhausted()) else { break };
+        let Some(el) = dom.el(id).filter(|_| !r.exhausted()) else {
+            break;
+        };
         let node = cell(r, el, ctx, col, widths);
         col += span(&node, "colspan");
         out.push(node);
@@ -108,18 +114,28 @@ fn row(r: &mut Reader<'_>, src: Row, ctx: &Ctx, widths: &[Option<u64>]) -> Optio
 }
 
 fn span(cell: &Node, key: &str) -> usize {
-    cell.attrs.get(key).and_then(Value::as_u64).map_or(1, |n| n.clamp(1, 1000) as usize)
+    cell.attrs
+        .get(key)
+        .and_then(Value::as_u64)
+        .map_or(1, |n| n.clamp(1, 1000) as usize)
 }
 
 fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<u64>]) -> Node {
-    let kind = if el.name == "th" { "tableHeader" } else { "tableCell" };
+    let kind = if el.name == "th" {
+        "tableHeader"
+    } else {
+        "tableCell"
+    };
     let mut attrs = data_attrs(el, kind);
     for key in ["colspan", "rowspan"] {
         if let Some(n) = el.attr(key).and_then(|v| v.trim().parse::<u64>().ok()) {
             attrs.insert(key.into(), n.into());
         }
     }
-    let colspan = attrs.get("colspan").and_then(Value::as_u64).map_or(1, |n| n.clamp(1, 1000) as usize);
+    let colspan = attrs
+        .get("colspan")
+        .and_then(Value::as_u64)
+        .map_or(1, |n| n.clamp(1, 1000) as usize);
     if !attrs.contains_key("colwidth")
         && let Some(w) = cell_widths(widths, col, colspan).or_else(|| width_attr(el, colspan))
     {
@@ -133,20 +149,31 @@ fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<
 }
 
 fn cell_widths(widths: &[Option<u64>], col: usize, colspan: usize) -> Option<Value> {
-    let ws: Option<Vec<Value>> = widths.get(col..col + colspan)?.iter().map(|w| w.map(Value::from)).collect();
+    let ws: Option<Vec<Value>> = widths
+        .get(col..col + colspan)?
+        .iter()
+        .map(|w| w.map(Value::from))
+        .collect();
     ws.map(Value::Array)
 }
 
 /// Word and older HTML size single cells with `width="312"`.
 fn width_attr(el: El<'_>, colspan: usize) -> Option<Value> {
-    let px = el.attr("width")?.trim().parse::<f64>().ok().filter(|w| w.is_finite() && *w >= 1.0)?;
+    let px = el
+        .attr("width")?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|w| w.is_finite() && *w >= 1.0)?;
     (colspan == 1).then(|| Value::Array(vec![Value::from(px.round().min(10_000.0) as u64)]))
 }
 
 /// Confluence server's `highlight-<colour>` cell classes.
 fn highlight(el: El<'_>) -> Option<&'static str> {
     let c = el.class_suffix("highlight-")?;
-    let tokens = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+    let tokens = [
+        "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink",
+    ];
     let c = if c == "grey" { "gray" } else { c };
     tokens.into_iter().find(|t| *t == c)
 }
@@ -156,7 +183,10 @@ fn col_widths(dom: &Dom, table: El<'_>) -> Vec<Option<u64>> {
     let mut out = Vec::new();
     for c in dom.child_els(table.id) {
         match c.name {
-            "colgroup" => dom.child_els(c.id).filter(|x| x.name == "col").for_each(|col| push_col(&mut out, col)),
+            "colgroup" => dom
+                .child_els(c.id)
+                .filter(|x| x.name == "col")
+                .for_each(|col| push_col(&mut out, col)),
             "col" => push_col(&mut out, c),
             _ => {}
         }
@@ -165,7 +195,11 @@ fn col_widths(dom: &Dom, table: El<'_>) -> Vec<Option<u64>> {
 }
 
 fn push_col(out: &mut Vec<Option<u64>>, col: El<'_>) {
-    let span = col.attr("span").and_then(|s| s.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, MAX_COLS);
+    let span = col
+        .attr("span")
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, MAX_COLS);
     let width = col_width(col);
     for _ in 0..span.min(MAX_COLS.saturating_sub(out.len())) {
         out.push(width);
@@ -173,8 +207,10 @@ fn push_col(out: &mut Vec<Option<u64>>, col: El<'_>) {
 }
 
 fn col_width(col: El<'_>) -> Option<u64> {
-    let attr =
-        [col.attr("data-width"), col.attr("width")].into_iter().flatten().find_map(|w| w.trim().parse::<f64>().ok());
+    let attr = [col.attr("data-width"), col.attr("width")]
+        .into_iter()
+        .flatten()
+        .find_map(|w| w.trim().parse::<f64>().ok());
     let styled = || col.attr("style").and_then(|s| style::parse(s).width);
     let px = attr.or_else(styled)?;
     (px.is_finite() && px >= 1.0).then(|| px.round().min(10_000.0) as u64)

@@ -51,8 +51,12 @@ impl Fixes {
 
     /// Text with nowhere to go below `MAX_DEPTH` is a cut (`Damage.cut`), never a silent loss: names its block.
     pub fn lost_text(&mut self) {
-        let at = self.stack.last().map_or_else(|| "the page".to_string(), |id| format!("block {id}"));
-        self.cut.get_or_insert_with(|| format!("text nested past the depth limit in {at}"));
+        let at = self
+            .stack
+            .last()
+            .map_or_else(|| "the page".to_string(), |id| format!("block {id}"));
+        self.cut
+            .get_or_insert_with(|| format!("text nested past the depth limit in {at}"));
     }
 
     /// Counts U+0000 removed from content that is not kept as itself (an inline atom shown as its text).
@@ -63,10 +67,18 @@ impl Fixes {
     /// Counts a kept node's changes under its own id, else under the enclosing block's.
     pub fn commit(&mut self, own: Option<&str>, found: Found) {
         self.nul_removed += found.nul;
-        self.attrs_reset += found.reset.iter().filter(|(_, how)| *how != LOWERED).count();
-        let Some((attr, how)) = found.reset.first() else { return };
+        self.attrs_reset += found
+            .reset
+            .iter()
+            .filter(|(_, how)| *how != LOWERED)
+            .count();
+        let Some((attr, how)) = found.reset.first() else {
+            return;
+        };
         if let Some(id) = own.or(self.stack.last().map(String::as_str)) {
-            self.by_block.entry(id.to_string()).or_insert_with(|| format!("attr `{attr}` {how}"));
+            self.by_block
+                .entry(id.to_string())
+                .or_insert_with(|| format!("attr `{attr}` {how}"));
         }
     }
 }

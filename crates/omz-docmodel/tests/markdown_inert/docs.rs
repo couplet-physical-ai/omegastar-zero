@@ -32,7 +32,11 @@ impl Strs {
     }
 
     fn any(&mut self) -> String {
-        let s = self.all.get(self.at % self.all.len().max(1)).cloned().unwrap_or_else(|| "x".into());
+        let s = self
+            .all
+            .get(self.at % self.all.len().max(1))
+            .cloned()
+            .unwrap_or_else(|| "x".into());
         self.at += 1;
         s
     }
@@ -77,7 +81,11 @@ fn t(text: String, marks: Value) -> Value {
 pub fn inline(s: &mut Strs) -> Value {
     let from = s.at % 11;
     let all = every_inline(s);
-    Value::Array(all.as_array().map(|a| a.iter().skip(from).take(7).cloned().collect()).unwrap_or_default())
+    Value::Array(
+        all.as_array()
+            .map(|a| a.iter().skip(from).take(7).cloned().collect())
+            .unwrap_or_default(),
+    )
 }
 
 fn every_inline(s: &mut Strs) -> Value {
@@ -103,7 +111,11 @@ fn every_inline(s: &mut Strs) -> Value {
 }
 
 fn para(content: Value, align: bool) -> Value {
-    let attrs = if align { json!({"textAlign": "center"}) } else { json!({}) };
+    let attrs = if align {
+        json!({"textAlign": "center"})
+    } else {
+        json!({})
+    };
     json!({"type": "paragraph", "attrs": attrs, "content": content})
 }
 
@@ -114,7 +126,11 @@ fn refdef(s: &mut Strs) -> Value {
 }
 
 fn item(kind: &str, first: Value, more: Vec<Value>) -> Value {
-    let attrs = if kind == "taskItem" { json!({"checked": true}) } else { json!({}) };
+    let attrs = if kind == "taskItem" {
+        json!({"checked": true})
+    } else {
+        json!({})
+    };
     let mut content = vec![first];
     content.extend(more);
     json!({"type": kind, "attrs": attrs, "content": content})
@@ -148,15 +164,31 @@ fn cell(kind: &str, content: Value, width: Option<u64>) -> Value {
 fn tables(s: &mut Strs) -> Vec<Value> {
     let row = |cells: Vec<Value>| json!({"type": "tableRow", "content": cells});
     let pipe = vec![
-        row(vec![cell("tableHeader", inline(s), None), cell("tableHeader", json!([t(s.line(), json!([]))]), None)]),
-        row(vec![cell("tableCell", json!([t(s.line(), json!([]))]), None), cell("tableCell", inline(s), None)]),
+        row(vec![
+            cell("tableHeader", inline(s), None),
+            cell("tableHeader", json!([t(s.line(), json!([]))]), None),
+        ]),
+        row(vec![
+            cell("tableCell", json!([t(s.line(), json!([]))]), None),
+            cell("tableCell", inline(s), None),
+        ]),
     ];
-    let wide = vec![row(vec![cell("tableHeader", inline(s), Some(120)), cell("tableCell", inline(s), None)])];
-    vec![json!({"type": "table", "content": pipe}), json!({"type": "table", "content": wide})]
+    let wide = vec![row(vec![
+        cell("tableHeader", inline(s), Some(120)),
+        cell("tableCell", inline(s), None),
+    ])];
+    vec![
+        json!({"type": "table", "content": pipe}),
+        json!({"type": "table", "content": wide}),
+    ]
 }
 
 fn leaves(s: &mut Strs) -> Vec<Value> {
-    let src = HREFS.iter().find(|h| h.starts_with("https")).copied().unwrap_or("https://x.io/");
+    let src = HREFS
+        .iter()
+        .find(|h| h.starts_with("https"))
+        .copied()
+        .unwrap_or("https://x.io/");
     vec![
         json!({"type": "codeBlock", "attrs": {"language": "rust", "title": s.fit(200)}, "content": [t(s.any() + "\n" + &s.any(), json!([]))]}),
         json!({"type": "mathBlock", "content": [t(s.line(), json!([]))]}),
@@ -170,7 +202,11 @@ fn leaves(s: &mut Strs) -> Vec<Value> {
 /// A document holding `strings` in every position.
 pub fn doc(strings: Vec<String>) -> Value {
     let mut s = Strs::new(strings);
-    let mut blocks = vec![para(inline(&mut s), false), para(inline(&mut s), true), refdef(&mut s)];
+    let mut blocks = vec![
+        para(inline(&mut s), false),
+        para(inline(&mut s), true),
+        refdef(&mut s),
+    ];
     blocks.push(json!({"type": "heading", "attrs": {"level": 2}, "content": inline(&mut s)}));
     blocks.extend(lists(&mut s));
     blocks.extend(containers(&mut s));

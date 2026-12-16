@@ -4,16 +4,23 @@ use super::harness::{diff, item_of, items};
 use super::regress::{load, p, tags};
 use super::unread::{md, page};
 use omz_docmodel::{
-    BlockOp, Doc, FRAGMENT, OpError, apply_ops, from_markdown_onto, read_full, read_y, validate, write_y,
+    BlockOp, Doc, FRAGMENT, OpError, apply_ops, from_markdown_onto, read_full, read_y, validate,
+    write_y,
 };
 use serde_json::{Value, json};
 use yrs::types::xml::{XmlFragment, XmlOut};
-use yrs::{Doc as YDoc, ReadTxn, StateVector, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef};
+use yrs::{
+    Doc as YDoc, ReadTxn, StateVector, Transact, Xml, XmlElementPrelim, XmlElementRef,
+    XmlFragmentRef,
+};
 
 /// The full state: state vector and encoded update.
 fn state(y: &YDoc) -> (StateVector, Vec<u8>) {
     let txn = y.transact();
-    (txn.state_vector(), txn.encode_state_as_update_v1(&StateVector::default()))
+    (
+        txn.state_vector(),
+        txn.encode_state_as_update_v1(&StateVector::default()),
+    )
 }
 
 /// Writing the read back, as JSON and through markdown, leaves the Yjs state as it was, byte for byte.
@@ -27,7 +34,10 @@ pub fn identical(y: &YDoc, f: &XmlFragmentRef) -> Result<(), String> {
     let back = from_markdown_onto(&read, &md(&read));
     write_y(&mut y.transact_mut(), f, &back);
     if state(y) != before {
-        return Err(format!("writing the markdown round trip changed the Yjs state\n{}", diff(&read, &back)));
+        return Err(format!(
+            "writing the markdown round trip changed the Yjs state\n{}",
+            diff(&read, &back)
+        ));
     }
     Ok(())
 }
@@ -41,7 +51,9 @@ pub fn saving_the_read(seed: u64) -> Result<(), String> {
 fn by_id<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, id: &str) -> Option<XmlElementRef> {
     parent.children(txn).find_map(|c| {
         let XmlOut::Element(e) = c else { return None };
-        let own = e.get_attribute(txn, "blockId").is_some_and(|v| v.to_string(txn) == id);
+        let own = e
+            .get_attribute(txn, "blockId")
+            .is_some_and(|v| v.to_string(txn) == id);
         if own { Some(e) } else { by_id(txn, &e, id) }
     })
 }
@@ -58,7 +70,8 @@ fn plant(y: &YDoc, f: &XmlFragmentRef, (host, at): (&str, u32), tag: &str) -> St
 
 fn alive(y: &YDoc, f: &XmlFragmentRef, item: &str) -> bool {
     fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, p: &F, item: &str) -> bool {
-        p.children(txn).any(|c| matches!(c, XmlOut::Element(e) if item_of(&e) == item || walk(txn, &e, item)))
+        p.children(txn)
+            .any(|c| matches!(c, XmlOut::Element(e) if item_of(&e) == item || walk(txn, &e, item)))
     }
     walk(&y.transact(), f, item)
 }
@@ -85,39 +98,76 @@ fn write(y: &YDoc, f: &XmlFragmentRef, v: Value) -> Doc {
 fn a_whole_document_write_keeps_a_dropped_holder_reduced() {
     let (y, f, _, item) = quoted();
     let before = read_full(&y.transact(), &f);
-    write(&y, &f, json!({"type": "doc", "content": [p("para000001", "one"), p("para000003", "three")]}));
-    assert!(alive(&y, &f, &item), "the unknown block was deleted with its blockquote");
+    write(
+        &y,
+        &f,
+        json!({"type": "doc", "content": [p("para000001", "one"), p("para000003", "three")]}),
+    );
+    assert!(
+        alive(&y, &f, &item),
+        "the unknown block was deleted with its blockquote"
+    );
     let after = read_full(&y.transact(), &f);
-    let q = after.doc.find_block("quote00001").unwrap_or_else(|| panic!("the holder is gone"));
+    let q = after
+        .doc
+        .find_block("quote00001")
+        .unwrap_or_else(|| panic!("the holder is gone"));
     assert_eq!(q.plain_text(), "", "its readable content went as written");
     assert!(after.doc.find_block("para000002").is_none());
-    assert_eq!(after.damage.elements, before.damage.elements, "the unread content still counts");
-    assert_eq!(tags(&y, &f), ["paragraph", "blockquote", "futureBlock", "paragraph"]);
+    assert_eq!(
+        after.damage.elements, before.damage.elements,
+        "the unread content still counts"
+    );
+    assert_eq!(
+        tags(&y, &f),
+        ["paragraph", "blockquote", "futureBlock", "paragraph"]
+    );
 }
 
 #[test]
 fn markdown_that_leaves_a_holder_out_keeps_it_reduced() {
     let (y, f, doc, item) = quoted();
     let text = md(&doc);
-    let cut: String =
-        text.split("\n\n").filter(|b| !b.contains("two") && !b.contains("quote00001")).collect::<Vec<_>>().join("\n\n");
+    let cut: String = text
+        .split("\n\n")
+        .filter(|b| !b.contains("two") && !b.contains("quote00001"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
     let next = from_markdown_onto(&doc, &cut);
     assert!(next.find_block("quote00001").is_none(), "{cut}");
     write_y(&mut y.transact_mut(), &f, &next);
     assert!(alive(&y, &f, &item));
-    assert_eq!(read_y(&y.transact(), &f).find_block("quote00001").map(|q| q.plain_text()).as_deref(), Some(""));
+    assert_eq!(
+        read_y(&y.transact(), &f)
+            .find_block("quote00001")
+            .map(|q| q.plain_text())
+            .as_deref(),
+        Some("")
+    );
 }
 
 #[test]
 fn a_retyped_holder_stays_and_its_new_type_gets_a_fresh_id() {
     let (y, f, _, item) = quoted();
     let panel = json!({"type": "panel", "attrs": {"blockId": "quote00001", "kind": "info"}, "content": [p("para000002", "two")]});
-    write(&y, &f, json!({"type": "doc", "content": [p("para000001", "one"), panel, p("para000003", "three")]}));
+    write(
+        &y,
+        &f,
+        json!({"type": "doc", "content": [p("para000001", "one"), panel, p("para000003", "three")]}),
+    );
     assert!(alive(&y, &f, &item));
     let after = read_y(&y.transact(), &f);
     assert!(validate(after.to_json()).is_ok());
-    assert_eq!(after.find_block("quote00001").map(|b| b.kind.as_str()), Some("blockquote"), "the holder keeps its id");
-    let panel = after.blocks().iter().find(|b| b.kind == "panel").unwrap_or_else(|| panic!("no panel"));
+    assert_eq!(
+        after.find_block("quote00001").map(|b| b.kind.as_str()),
+        Some("blockquote"),
+        "the holder keeps its id"
+    );
+    let panel = after
+        .blocks()
+        .iter()
+        .find(|b| b.kind == "panel")
+        .unwrap_or_else(|| panic!("no panel"));
     assert_ne!(panel.block_id(), Some("quote00001"));
     assert_eq!(panel.plain_text(), "two");
 }
@@ -128,14 +178,30 @@ fn a_holder_moved_into_another_block_stays_where_it_was() {
         json!({"type": "doc", "content": [p("para000001", "one"), quote("quote00001", vec![p("para000002", "two")])]}),
     );
     let chip = plant(&y, &f, ("para000001", 1), "futureChip");
-    let moved = quote("quote00001", vec![p("para000002", "two"), p("para000001", "one")]);
+    let moved = quote(
+        "quote00001",
+        vec![p("para000002", "two"), p("para000001", "one")],
+    );
     write(&y, &f, json!({"type": "doc", "content": [moved]}));
-    assert!(alive(&y, &f, &chip), "the unknown inline element went with a moved paragraph");
+    assert!(
+        alive(&y, &f, &chip),
+        "the unknown inline element went with a moved paragraph"
+    );
     let after = read_y(&y.transact(), &f);
-    assert_eq!(after.blocks()[0].block_id(), Some("para000001"), "the holder stays first, reduced");
+    assert_eq!(
+        after.blocks()[0].block_id(),
+        Some("para000001"),
+        "the holder stays first, reduced"
+    );
     assert_eq!(after.blocks()[0].plain_text(), "");
     let copy = &after.blocks()[1].content[1];
-    assert_eq!((copy.plain_text().as_str(), copy.block_id() == Some("para000001")), ("one", false));
+    assert_eq!(
+        (
+            copy.plain_text().as_str(),
+            copy.block_id() == Some("para000001")
+        ),
+        ("one", false)
+    );
 }
 
 fn list3() -> (YDoc, XmlFragmentRef, String) {
@@ -152,10 +218,17 @@ fn reordering_items_keeps_the_holder_and_moves_the_others() {
     let (y, f, fut) = list3();
     let held = items(&y, &f).get("item000002").cloned();
     let mut v = read_y(&y.transact(), &f).to_json();
-    v["content"][0]["content"].as_array_mut().into_iter().for_each(|items| items.reverse());
+    v["content"][0]["content"]
+        .as_array_mut()
+        .into_iter()
+        .for_each(|items| items.reverse());
     let doc = write(&y, &f, v);
     assert!(alive(&y, &f, &fut));
-    assert_eq!(items(&y, &f).get("item000002"), held.as_ref(), "the holder kept its Yjs element");
+    assert_eq!(
+        items(&y, &f).get("item000002"),
+        held.as_ref(),
+        "the holder kept its Yjs element"
+    );
     assert_eq!(read_y(&y.transact(), &f), doc, "nothing had to be reduced");
 }
 
@@ -169,7 +242,10 @@ fn refused(y: &YDoc, f: &XmlFragmentRef, v: Value, holder: &str) {
     match ops(y, f, v.clone()) {
         Err(e @ OpError::UnreadContent { .. }) => {
             let wire = serde_json::to_value(&e).unwrap_or_default();
-            assert_eq!((wire["code"].as_str(), wire["block_id"].as_str()), (Some("unread_content"), Some(holder)));
+            assert_eq!(
+                (wire["code"].as_str(), wire["block_id"].as_str()),
+                (Some("unread_content"), Some(holder))
+            );
             assert_eq!(e.hint(), "delete it by id or leave it in place");
         }
         other => panic!("{v}: {other:?}"),
@@ -180,54 +256,105 @@ fn refused(y: &YDoc, f: &XmlFragmentRef, v: Value, holder: &str) {
 #[test]
 fn ops_refuse_to_retype_move_drop_or_reorder_a_holder() {
     let (y, f, _, _) = quoted();
-    let panel = json!({"type": "panel", "attrs": {"kind": "info"}, "content": [p("newpara001", "x")]});
-    refused(&y, &f, json!([{"op": "replace", "block_id": "quote00001", "blocks": [panel]}]), "quote00001");
+    let panel =
+        json!({"type": "panel", "attrs": {"kind": "info"}, "content": [p("newpara001", "x")]});
+    refused(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "quote00001", "blocks": [panel]}]),
+        "quote00001",
+    );
     let other = quote("quote00099", vec![p("newpara001", "x")]);
-    refused(&y, &f, json!([{"op": "replace", "block_id": "quote00001", "blocks": [other]}]), "quote00001");
+    refused(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "quote00001", "blocks": [other]}]),
+        "quote00001",
+    );
     let (y, f, _) = list3();
     plant(&y, &f, ("item000003", 1), "futureBlock");
     let doc = read_y(&y.transact(), &f).to_json();
     let mut rev = doc["content"][0].clone();
-    rev["content"].as_array_mut().into_iter().for_each(|items| items.reverse());
-    refused(&y, &f, json!([{"op": "replace", "block_id": "list000001", "blocks": [rev]}]), "item000003");
+    rev["content"]
+        .as_array_mut()
+        .into_iter()
+        .for_each(|items| items.reverse());
+    refused(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "list000001", "blocks": [rev]}]),
+        "item000003",
+    );
     let mut short = doc["content"][0].clone();
-    let moved = short["content"].as_array_mut().map(|items| items.remove(1)).unwrap_or_default();
+    let moved = short["content"]
+        .as_array_mut()
+        .map(|items| items.remove(1))
+        .unwrap_or_default();
     let elsewhere = json!({"type": "bulletList", "content": [moved]});
     let batch = json!([{"op": "replace", "block_id": "list000001", "blocks": [short.clone()]},
         {"op": "insert_after", "block_id": "list000001", "blocks": [elsewhere]}]);
     refused(&y, &f, batch, "item000002");
-    refused(&y, &f, json!([{"op": "replace", "block_id": "list000001", "blocks": [short]}]), "item000002");
+    refused(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "list000001", "blocks": [short]}]),
+        "item000002",
+    );
 }
 
 #[test]
 fn ops_keep_unread_content_on_replace_and_remove_it_on_delete() {
     let (y, f, _, item) = quoted();
-    ops(&y, &f, json!([{"op": "replace", "block_id": "quote00001", "markdown": "> new words"}]))
-        .unwrap_or_else(|e| panic!("a same-type replace is allowed: {e}"));
+    ops(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "quote00001", "markdown": "> new words"}]),
+    )
+    .unwrap_or_else(|e| panic!("a same-type replace is allowed: {e}"));
     assert!(alive(&y, &f, &item), "a replace keeps the unread element");
-    let q = read_y(&y.transact(), &f).find_block("quote00001").map(|q| q.plain_text());
+    let q = read_y(&y.transact(), &f)
+        .find_block("quote00001")
+        .map(|q| q.plain_text());
     assert_eq!(q.as_deref(), Some("new words"));
-    ops(&y, &f, json!([{"op": "delete", "block_id": "quote00001"}])).unwrap_or_else(|e| panic!("{e}"));
-    assert!(!alive(&y, &f, &item), "delete by id removes the block with everything inside");
+    ops(&y, &f, json!([{"op": "delete", "block_id": "quote00001"}]))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !alive(&y, &f, &item),
+        "delete by id removes the block with everything inside"
+    );
     let (y, f, fut) = list3();
     let held = items(&y, &f).get("item000002").cloned();
     let doc = read_y(&y.transact(), &f).to_json();
     let mut rev = doc["content"][0].clone();
-    rev["content"].as_array_mut().into_iter().for_each(|items| items.reverse());
-    ops(&y, &f, json!([{"op": "replace", "block_id": "list000001", "blocks": [rev]}]))
-        .unwrap_or_else(|e| panic!("one holder among readable items may stay put: {e}"));
+    rev["content"]
+        .as_array_mut()
+        .into_iter()
+        .for_each(|items| items.reverse());
+    ops(
+        &y,
+        &f,
+        json!([{"op": "replace", "block_id": "list000001", "blocks": [rev]}]),
+    )
+    .unwrap_or_else(|e| panic!("one holder among readable items may stay put: {e}"));
     assert!(alive(&y, &f, &fut));
     assert_eq!(items(&y, &f).get("item000002"), held.as_ref());
 }
 
-fn bare_page(build: impl FnOnce(&mut yrs::TransactionMut, &XmlFragmentRef)) -> (YDoc, XmlFragmentRef) {
+fn bare_page(
+    build: impl FnOnce(&mut yrs::TransactionMut, &XmlFragmentRef),
+) -> (YDoc, XmlFragmentRef) {
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
     build(&mut y.transact_mut(), &f);
     (y, f)
 }
 
-fn element<F: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &F, tag: &str, id: &str) -> XmlElementRef {
+fn element<F: XmlFragment>(
+    txn: &mut yrs::TransactionMut,
+    parent: &F,
+    tag: &str,
+    id: &str,
+) -> XmlElementRef {
     let el = parent.push_back(txn, XmlElementPrelim::empty(tag));
     el.insert_attribute(txn, "blockId", id.to_string());
     el
@@ -237,7 +364,10 @@ fn element<F: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &F, tag: &str,
 #[test]
 fn debug_seed() {
     if let Ok(seed) = std::env::var("EBH_SEED") {
-        let edit = std::env::var("EBH_EDIT").ok().and_then(|e| e.parse().ok()).unwrap_or(1);
+        let edit = std::env::var("EBH_EDIT")
+            .ok()
+            .and_then(|e| e.parse().ok())
+            .unwrap_or(1);
         super::restructure::run(seed.parse().unwrap_or(0), edit).unwrap_or_else(|e| panic!("{e}"));
     }
 }
@@ -276,7 +406,10 @@ fn saving_the_read_of_an_all_unread_page_changes_nothing() {
         ),
     ];
     for (name, (y, f)) in pages {
-        assert!(validate(read_y(&y.transact(), &f).to_json()).is_ok(), "{name}");
+        assert!(
+            validate(read_y(&y.transact(), &f).to_json()).is_ok(),
+            "{name}"
+        );
         identical(&y, &f).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
@@ -290,7 +423,10 @@ fn saving_the_read_of_a_page_whose_first_block_is_past_max_text_changes_nothing(
         element(t, f, "paragraph", "after00001");
     });
     let read = read_full(&y.transact(), &f);
-    assert!(read.doc.find_block("bigpara001").is_none(), "the read is a filler page");
+    assert!(
+        read.doc.find_block("bigpara001").is_none(),
+        "the read is a filler page"
+    );
     identical(&y, &f).unwrap_or_else(|e| panic!("{e}"));
 }
 

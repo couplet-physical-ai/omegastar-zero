@@ -42,8 +42,10 @@ pub fn normalize(nodes: &[Node]) -> Vec<Node> {
 
 /// A delimited span's text starting or ending with whitespace (the only thing hoisting changes).
 fn edge_space(n: &Node) -> bool {
-    let edge =
-        n.text.as_deref().is_some_and(|t| t.starts_with(char::is_whitespace) || t.ends_with(char::is_whitespace));
+    let edge = n
+        .text
+        .as_deref()
+        .is_some_and(|t| t.starts_with(char::is_whitespace) || t.ends_with(char::is_whitespace));
     edge && DELIMITED.iter().any(|k| has(n, k))
 }
 
@@ -87,8 +89,16 @@ fn hoist(nodes: Vec<Node>, kind: &str, leading: bool) -> Vec<Node> {
 /// Cuts the leading (or trailing) whitespace off a text node and returns it without mark `kind`.
 fn peel(n: &mut Node, kind: &str, leading: bool) -> Option<Node> {
     let t = n.text.take().unwrap_or_default();
-    let core = if leading { t.trim_start() } else { t.trim_end() };
-    let ws = if leading { &t[..t.len() - core.len()] } else { &t[core.len()..] };
+    let core = if leading {
+        t.trim_start()
+    } else {
+        t.trim_end()
+    };
+    let ws = if leading {
+        &t[..t.len() - core.len()]
+    } else {
+        &t[core.len()..]
+    };
     let marks: Vec<Mark> = n.marks.iter().filter(|m| m.kind != kind).cloned().collect();
     let cut = (!ws.is_empty()).then(|| Node::text(ws, marks));
     n.text = Some(core.to_string());

@@ -50,14 +50,38 @@ const EXACT: &[(&str, Option<&str>)] = &[
 /// The 2024 editor palette (Atlassian design tokens: accent text and bolder text, backgrounds subtlest, subtler,
 /// subtle and bolder), by family; lime has no token, so it is left to `classify` (nearest, noted).
 const ACCENTS: &[(&str, &[&str])] = &[
-    ("red", &["ae2e24", "5d1f1a", "ffeceb", "ffd5d2", "f87168", "c9372c"]),
-    ("orange", &["a54800", "702e00", "fff3eb", "fedec8", "fea362", "c25100"]),
-    ("yellow", &["7f5f01", "533f04", "fff7d6", "f8e6a0", "f5cd47", "946f00"]),
-    ("green", &["216e4e", "164b35", "dcfff1", "baf3db", "4bce97", "1f845a"]),
-    ("teal", &["206a83", "164555", "e7f9ff", "c6edfb", "6cc3e0", "227d9b"]),
-    ("blue", &["0055cc", "09326c", "e9f2ff", "cce0ff", "579dff", "0c66e4"]),
-    ("purple", &["5e4db2", "352c63", "f3f0ff", "dfd8fd", "9f8fef", "6e5dc6"]),
-    ("pink", &["943d73", "50253f", "ffecf8", "fdd0ec", "e774bb", "ae4787"]),
+    (
+        "red",
+        &["ae2e24", "5d1f1a", "ffeceb", "ffd5d2", "f87168", "c9372c"],
+    ),
+    (
+        "orange",
+        &["a54800", "702e00", "fff3eb", "fedec8", "fea362", "c25100"],
+    ),
+    (
+        "yellow",
+        &["7f5f01", "533f04", "fff7d6", "f8e6a0", "f5cd47", "946f00"],
+    ),
+    (
+        "green",
+        &["216e4e", "164b35", "dcfff1", "baf3db", "4bce97", "1f845a"],
+    ),
+    (
+        "teal",
+        &["206a83", "164555", "e7f9ff", "c6edfb", "6cc3e0", "227d9b"],
+    ),
+    (
+        "blue",
+        &["0055cc", "09326c", "e9f2ff", "cce0ff", "579dff", "0c66e4"],
+    ),
+    (
+        "purple",
+        &["5e4db2", "352c63", "f3f0ff", "dfd8fd", "9f8fef", "6e5dc6"],
+    ),
+    (
+        "pink",
+        &["943d73", "50253f", "ffecf8", "fdd0ec", "e774bb", "ae4787"],
+    ),
     ("gray", &["44546f", "f1f2f4", "dcdfe4", "8590a2", "626f86"]),
 ];
 
@@ -120,7 +144,10 @@ fn pick(css: &str, text: bool) -> Option<(&'static str, bool)> {
     if let Some((_, exact)) = EXACT.iter().find(|(h, _)| *h == hex) {
         return exact.map(|t| (t, true));
     }
-    if let Some((family, _)) = ACCENTS.iter().find(|(_, hexes)| hexes.contains(&hex.as_str())) {
+    if let Some((family, _)) = ACCENTS
+        .iter()
+        .find(|(_, hexes)| hexes.contains(&hex.as_str()))
+    {
         return Some((family, true));
     }
     let named = NAMED.iter().any(|(n, _)| *n == v);
@@ -133,7 +160,11 @@ fn from_var(inner: &str, text: bool) -> Option<(&'static str, bool)> {
         return Some((tok, true));
     }
     let fallback = fallback.trim().trim_end_matches(')').trim();
-    if fallback.is_empty() || fallback.starts_with("var(") { None } else { pick(fallback, text) }
+    if fallback.is_empty() || fallback.starts_with("var(") {
+        None
+    } else {
+        pick(fallback, text)
+    }
 }
 
 fn parse_rgb(v: &str) -> Option<[u8; 3]> {
@@ -152,12 +183,18 @@ fn parse_hex(h: &str) -> Option<[u8; 3]> {
         6 | 8 => h.chars().take(6).collect(),
         _ => return None,
     };
-    let byte = |i: usize| full.get(i..i + 2).and_then(|s| u8::from_str_radix(s, 16).ok());
+    let byte = |i: usize| {
+        full.get(i..i + 2)
+            .and_then(|s| u8::from_str_radix(s, 16).ok())
+    };
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 fn parse_args(args: &str) -> Option<[u8; 3]> {
-    let mut it = args.split([',', ' ', '/']).filter(|s| !s.is_empty()).map(|s| s.trim().parse::<f64>().ok());
+    let mut it = args
+        .split([',', ' ', '/'])
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim().parse::<f64>().ok());
     let mut c = [0u8; 3];
     for slot in &mut c {
         *slot = it.next().flatten()?.clamp(0.0, 255.0).round() as u8;
@@ -183,7 +220,11 @@ fn classify(c: [u8; 3], text: bool) -> Option<(&'static str, bool)> {
 }
 
 fn neutral(light: f64, text: bool) -> Option<&'static str> {
-    let shows = if text { light > 0.25 && light < 0.85 } else { light < 0.97 };
+    let shows = if text {
+        light > 0.25 && light < 0.85
+    } else {
+        light < 0.97
+    };
     shows.then_some("gray")
 }
 
@@ -211,7 +252,9 @@ const HUES: &[(f64, &str)] = &[
 ];
 
 fn by_hue(h: f64) -> &'static str {
-    HUES.iter().find(|(end, _)| h < *end).map_or("red", |(_, t)| t)
+    HUES.iter()
+        .find(|(end, _)| h < *end)
+        .map_or("red", |(_, t)| t)
 }
 
 #[cfg(test)]
@@ -222,7 +265,10 @@ mod tests {
     fn colours_map_to_tokens() {
         assert_eq!(text_token("rgb(191,38,0)"), Some(("red", true)));
         assert_eq!(text_token("rgb(0,101,255)"), Some(("blue", true)));
-        assert_eq!(text_token("var(--ds-text-accent-purple, #5e4db2)"), Some(("purple", true)));
+        assert_eq!(
+            text_token("var(--ds-text-accent-purple, #5e4db2)"),
+            Some(("purple", true))
+        );
         assert_eq!(text_token("rgb(0,0,0)"), None);
         assert_eq!(bg_token("#e3fcef"), Some(("green", true)));
         assert_eq!(bg_token("grey").map(|t| t.0), Some("gray"));

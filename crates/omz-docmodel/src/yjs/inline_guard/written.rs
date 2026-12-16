@@ -59,12 +59,21 @@ pub enum KeptWhy {
 
 /// `Written` from the write itself: the elements the read before it left out (`left`: never touched) and the ones it
 /// reduced, at any depth; the fixed blocks whose fix it changed; the read's ids neither `next` nor those hold.
-pub(super) fn of_write<T: ReadTxn>(txn: &T, pre: &Pre, (left, wrote): (&[Left], Wrote), next: &Doc) -> Written {
+pub(super) fn of_write<T: ReadTxn>(
+    txn: &T,
+    pre: &Pre,
+    (left, wrote): (&[Left], Wrote),
+    next: &Doc,
+) -> Written {
     let mut places = Places::new(txn);
     let kept = kept(txn, &pre.owners, (left, &wrote.reduced), &mut places);
     let attrs_replaced = replaced(txn, &pre.owners, &wrote, &mut places);
     let deleted = deleted(read_ids(&pre.kids.read), next.root(), &kept);
-    Written { kept, attrs_replaced, deleted }
+    Written {
+        kept,
+        attrs_replaced,
+        deleted,
+    }
 }
 
 /// The left-out and reduced elements, in document order as they now stand (one inside a holder the read after the
@@ -84,7 +93,13 @@ fn kept<T: ReadTxn>(
     for r in reduced {
         let path = places.path(&r.el);
         let why = reduced_why(r.holds, textlike(r.el.tag()));
-        out.push((path.clone(), Kept { id: element_id(txn, owners, &r.el, &path), why }));
+        out.push((
+            path.clone(),
+            Kept {
+                id: element_id(txn, owners, &r.el, &path),
+                why,
+            },
+        ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out.into_iter().map(|(_, k)| k).collect()
@@ -92,15 +107,38 @@ fn kept<T: ReadTxn>(
 
 /// The blocks whose first attr fix is no longer what the read before the write reported, read again one by one
 /// (only those the write edited in their fix scope or re-created), in document order.
-fn replaced<T: ReadTxn>(txn: &T, owners: &Owners, wrote: &Wrote, places: &mut Places<'_, T>) -> Vec<AttrReplaced> {
+fn replaced<T: ReadTxn>(
+    txn: &T,
+    owners: &Owners,
+    wrote: &Wrote,
+    places: &mut Places<'_, T>,
+) -> Vec<AttrReplaced> {
     let found = recreated(txn, wrote);
     let mut out: Vec<(Vec<usize>, AttrReplaced)> = Vec::new();
     for f in &wrote.fixed {
-        let fresh = || found.get(&f.id).map(|el| (el.clone(), Budget::page(MAX_NODES - 1)));
-        let Some((el, inner)) = f.at.as_ref().map(|(el, b, _)| (el.clone(), *b)).or_else(fresh) else { continue };
+        let fresh = || {
+            found
+                .get(&f.id)
+                .map(|el| (el.clone(), Budget::page(MAX_NODES - 1)))
+        };
+        let Some((el, inner)) =
+            f.at.as_ref()
+                .map(|(el, b, _)| (el.clone(), *b))
+                .or_else(fresh)
+        else {
+            continue;
+        };
         let path = places.path(&el);
-        if fix_of(txn, owners, (&el, inner, path.len() + 1), &f.id).as_deref() != Some(f.why.as_str()) {
-            out.push((path, AttrReplaced { id: f.id.clone(), attr: attr_of(&f.why) }));
+        if fix_of(txn, owners, (&el, inner, path.len() + 1), &f.id).as_deref()
+            != Some(f.why.as_str())
+        {
+            out.push((
+                path,
+                AttrReplaced {
+                    id: f.id.clone(),
+                    attr: attr_of(&f.why),
+                },
+            ));
         }
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -114,15 +152,34 @@ pub(super) fn attr_of(why: &str) -> String {
 
 /// The inserted elements carrying the stored id of a deleted fixed block (re-created), by that id.
 fn recreated<T: ReadTxn>(txn: &T, wrote: &Wrote) -> HashMap<String, XmlElementRef> {
-    let wanted: HashSet<&str> = wrote.fixed.iter().filter(|f| f.at.is_none()).map(|f| f.id.as_str()).collect();
+    let wanted: HashSet<&str> = wrote
+        .fixed
+        .iter()
+        .filter(|f| f.at.is_none())
+        .map(|f| f.id.as_str())
+        .collect();
     let mut out = HashMap::new();
-    let mut stack = if wanted.is_empty() { Vec::new() } else { wrote.inserted.clone() };
+    let mut stack = if wanted.is_empty() {
+        Vec::new()
+    } else {
+        wrote.inserted.clone()
+    };
     while let Some(el) = stack.pop() {
         let stored = el.get_attribute(txn, "blockId").and_then(out_to_json);
-        if let Some(id) = stored.as_ref().and_then(Value::as_str).filter(|id| wanted.contains(id)) {
+        if let Some(id) = stored
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|id| wanted.contains(id))
+        {
             out.entry(id.to_string()).or_insert_with(|| el.clone());
         }
-        stack.extend(el.children(txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None }));
+        stack.extend(el.children(txn).filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some(e)
+            } else {
+                None
+            }
+        }));
     }
     out
 }
@@ -138,14 +195,29 @@ pub(super) fn left_out<T: ReadTxn>(
     if schema().node(&tag).is_none() {
         let stored = el.get_attribute(txn, "blockId").and_then(out_to_json);
         let stored = stored.and_then(|v| v.as_str().map(String::from));
-        return Kept { id: UnknownElement::new(&tag, stored, path.to_vec(), None).handle, why: KeptWhy::Unknown };
+        return Kept {
+            id: UnknownElement::new(&tag, stored, path.to_vec(), None).handle,
+            why: KeptWhy::Unknown,
+        };
     }
     let deep = depth >= MAX_DEPTH && !is_inline(&tag);
-    Kept { id: element_id(txn, owners, el, path), why: if deep { KeptWhy::TooDeep } else { KeptWhy::UnreadBlock } }
+    Kept {
+        id: element_id(txn, owners, el, path),
+        why: if deep {
+            KeptWhy::TooDeep
+        } else {
+            KeptWhy::UnreadBlock
+        },
+    }
 }
 
 /// The element's read id (its stored id when it owns it), else its handle `<tag>@<path>`.
-pub(super) fn element_id<T: ReadTxn>(txn: &T, owners: &Owners, el: &XmlElementRef, path: &[usize]) -> String {
+pub(super) fn element_id<T: ReadTxn>(
+    txn: &T,
+    owners: &Owners,
+    el: &XmlElementRef,
+    path: &[usize],
+) -> String {
     if !schema().has_block_id(el.tag()) {
         return path_handle(el.tag(), path);
     }
@@ -174,7 +246,10 @@ pub(super) fn deleted(before: Vec<String>, next: &Node, kept: &[Kept]) -> Vec<St
         stay.extend(n.block_id());
         stack.extend(&n.content);
     }
-    before.into_iter().filter(|id| !stay.contains(id.as_str())).collect()
+    before
+        .into_iter()
+        .filter(|id| !stay.contains(id.as_str()))
+        .collect()
 }
 
 /// The block ids of `nodes` and their descendants, in document order.
@@ -206,7 +281,9 @@ fn all_ids_set(read: &[Node]) -> bool {
     let mut seen = HashSet::new();
     let mut stack: Vec<&Node> = read.iter().collect();
     while let Some(n) = stack.pop() {
-        let own = n.block_id().filter(|id| is_block_id(id) && seen.insert(*id));
+        let own = n
+            .block_id()
+            .filter(|id| is_block_id(id) && seen.insert(*id));
         if schema().has_block_id(&n.kind) && own.is_none() {
             return false;
         }

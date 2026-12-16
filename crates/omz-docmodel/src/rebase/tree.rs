@@ -31,12 +31,19 @@ pub struct Tree<'a> {
 /// Every child carries a block id: rows, cells and columns do not, so tables and layouts are leaves.
 fn is_container(n: &Node) -> bool {
     let s = schema();
-    !n.content.is_empty() && n.content.iter().all(|c| s.has_block_id(&c.kind) && c.block_id().is_some())
+    !n.content.is_empty()
+        && n.content
+            .iter()
+            .all(|c| s.has_block_id(&c.kind) && c.block_id().is_some())
 }
 
 impl<'a> Tree<'a> {
     pub fn new(root: &'a Node) -> Tree<'a> {
-        let mut t = Tree { nodes: Vec::new(), by_id: HashMap::new(), inner: HashMap::new() };
+        let mut t = Tree {
+            nodes: Vec::new(),
+            by_id: HashMap::new(),
+            inner: HashMap::new(),
+        };
         t.add(root, None, 0, 1);
         t
     }
@@ -44,8 +51,20 @@ impl<'a> Tree<'a> {
     fn add(&mut self, n: &'a Node, parent: Option<usize>, pos: usize, depth: usize) -> usize {
         let i = self.nodes.len();
         let leaf = parent.is_some() && (depth >= MAX_DEPTH || !is_container(n));
-        let id = if parent.is_some() { n.block_id().unwrap_or_default() } else { "" };
-        self.nodes.push(Entry { node: n, id, parent, kids: Vec::new(), pos, depth, leaf });
+        let id = if parent.is_some() {
+            n.block_id().unwrap_or_default()
+        } else {
+            ""
+        };
+        self.nodes.push(Entry {
+            node: n,
+            id,
+            parent,
+            kids: Vec::new(),
+            pos,
+            depth,
+            leaf,
+        });
         if !id.is_empty() {
             self.by_id.entry(id).or_insert(i);
         }
@@ -53,7 +72,12 @@ impl<'a> Tree<'a> {
             n.content.iter().for_each(|c| self.add_inner(c, i));
             return i;
         }
-        let kids = n.content.iter().enumerate().map(|(k, c)| self.add(c, Some(i), k, depth + 1)).collect();
+        let kids = n
+            .content
+            .iter()
+            .enumerate()
+            .map(|(k, c)| self.add(c, Some(i), k, depth + 1))
+            .collect();
         if let Some(e) = self.nodes.get_mut(i) {
             e.kids = kids;
         }
@@ -115,7 +139,11 @@ impl<'a> Tree<'a> {
 pub fn own_eq(a: &Entry, b: &Entry) -> bool {
     match (a.leaf, b.leaf) {
         (true, true) => a.node == b.node,
-        (false, false) => a.node.kind == b.node.kind && a.node.attrs == b.node.attrs && a.node.marks == b.node.marks,
+        (false, false) => {
+            a.node.kind == b.node.kind
+                && a.node.attrs == b.node.attrs
+                && a.node.marks == b.node.marks
+        }
         _ => false,
     }
 }

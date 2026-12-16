@@ -13,15 +13,29 @@ pub fn paragraph(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 
 /// `h1`-`h6`; each heading is an anchor named by its text without whitespace (`#h-<blockId>`).
 pub fn heading(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
-    let level = cx.dom.name(el).trim_start_matches('h').parse::<u64>().unwrap_or(1).clamp(1, 6);
+    let level = cx
+        .dom
+        .name(el)
+        .trim_start_matches('h')
+        .parse::<u64>()
+        .unwrap_or(1)
+        .clamp(1, 6);
     let align = super::inline::text_align(cx.dom.attr(el, "style"));
-    let proto = node("heading", &[("level", Value::from(level)), ("textAlign", align)], Vec::new());
+    let proto = node(
+        "heading",
+        &[("level", Value::from(level)), ("textAlign", align)],
+        Vec::new(),
+    );
     let mut out = textblock(cx, el, fl, &proto);
     for it in &mut out {
         if let Item::Block(b) = it
             && b.kind == "heading"
         {
-            let name: String = b.plain_text().chars().filter(|c| !c.is_whitespace()).collect();
+            let name: String = b
+                .plain_text()
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
             if !name.is_empty() {
                 let id = cx.ensure_id(b);
                 cx.heading_anchor(name, &id);
@@ -37,7 +51,10 @@ fn textblock(cx: &mut Cx<'_>, el: usize, fl: &Fl, proto: &Node) -> Vec<Item> {
     let (items, images) = lift_images(items);
     let (mut blocks, left) = cx.group_text(items, proto);
     if !images.is_empty() {
-        cx.lossy("image.inline", "an image inside text was moved after the text (no inline images)");
+        cx.lossy(
+            "image.inline",
+            "an image inside text was moved after the text (no inline images)",
+        );
         blocks.extend(images);
     }
     let mut out: Vec<Item> = blocks.into_iter().map(Item::Block).collect();
@@ -47,7 +64,9 @@ fn textblock(cx: &mut Cx<'_>, el: usize, fl: &Fl, proto: &Node) -> Vec<Item> {
 
 /// Images sitting in a line of text (icons), taken out so the sentence stays whole.
 fn lift_images(items: Vec<Item>) -> (Vec<Item>, Vec<Node>) {
-    let texty = items.iter().any(|i| matches!(i, Item::Inline(n) if visible(std::slice::from_ref(n))));
+    let texty = items
+        .iter()
+        .any(|i| matches!(i, Item::Inline(n) if visible(std::slice::from_ref(n))));
     if !texty {
         return (items, Vec::new());
     }
@@ -84,12 +103,24 @@ pub fn pre(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
 
 pub fn code_block(language: Value, title: Value, line_numbers: bool, text: &str) -> Node {
     let text = text.trim_end_matches(['\n', '\r']);
-    let content = if text.is_empty() { Vec::new() } else { vec![Node::text(text, Vec::new())] };
-    let attrs = [("language", language), ("title", title), ("lineNumbers", Value::Bool(line_numbers))];
+    let content = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(text, Vec::new())]
+    };
+    let attrs = [
+        ("language", language),
+        ("title", title),
+        ("lineNumbers", Value::Bool(line_numbers)),
+    ];
     node("codeBlock", &attrs, content)
 }
 
 /// Containers need at least one block.
 pub fn non_empty(blocks: Vec<Node>) -> Vec<Node> {
-    if blocks.is_empty() { vec![para(Vec::new())] } else { blocks }
+    if blocks.is_empty() {
+        vec![para(Vec::new())]
+    } else {
+        blocks
+    }
 }

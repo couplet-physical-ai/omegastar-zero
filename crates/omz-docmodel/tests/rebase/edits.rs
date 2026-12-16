@@ -87,7 +87,11 @@ fn first_paragraph(n: &mut Node) -> Option<&mut Node> {
 }
 
 fn set_text(n: &mut Node, text: &str) -> Option<()> {
-    let target = if n.kind == "table" { first_paragraph(n)? } else { n };
+    let target = if n.kind == "table" {
+        first_paragraph(n)?
+    } else {
+        n
+    };
     target.content = vec![Node::text(text, Vec::new())];
     Some(())
 }
@@ -97,11 +101,17 @@ pub fn apply(root: &mut Node, op: &Op) -> Option<()> {
     match op {
         Op::Text { id, text } => set_text(find_mut(root, Some(id))?, text),
         Op::Attr { id, key, value } => {
-            find_mut(root, Some(id))?.attrs.insert(key.clone(), value.clone());
+            find_mut(root, Some(id))?
+                .attrs
+                .insert(key.clone(), value.clone());
             Some(())
         }
         Op::Delete { id } => remove(root, id).map(|_| ()),
-        Op::Insert { parent, after, node } => insert(root, parent.as_deref(), after.as_deref(), node.clone()),
+        Op::Insert {
+            parent,
+            after,
+            node,
+        } => insert(root, parent.as_deref(), after.as_deref(), node.clone()),
         Op::Move { id, parent, after } => {
             let n = remove(root, id)?;
             insert(root, parent.as_deref(), after.as_deref(), n)
@@ -132,7 +142,8 @@ pub fn para(id: &str, text: &str) -> Node {
 /// A new child for a parent of `kind`: an item of the list's kind, else a paragraph.
 pub fn new_child(kind: &str, id: &str, text: &str) -> Node {
     let wrap = |item: &str, attrs: Value| {
-        let mut n: Node = serde_json::from_value(json!({"type": item, "attrs": attrs})).unwrap_or_default();
+        let mut n: Node =
+            serde_json::from_value(json!({"type": item, "attrs": attrs})).unwrap_or_default();
         n.content.push(para(&format!("{id}p"), text));
         n
     };

@@ -27,7 +27,14 @@ pub fn storable_json(v: &Value) -> Result<(), String> {
 }
 
 fn refs_storable(r: &Refs) -> bool {
-    let lists = [&r.links, &r.page_ids, &r.mentions, &r.blob_ids, &r.attachment_ids, &r.entities];
+    let lists = [
+        &r.links,
+        &r.page_ids,
+        &r.mentions,
+        &r.blob_ids,
+        &r.attachment_ids,
+        &r.entities,
+    ];
     lists.iter().all(|l| l.iter().all(|s| storable(s)))
 }
 
@@ -39,7 +46,13 @@ pub fn doc_storable(doc: &Doc) -> Result<(), String> {
     }
     let heads = outline(doc);
     let texts = [to_text(doc), to_markdown(doc)];
-    let heads_ok = heads.iter().all(|h| storable(&h.text) && h.id.as_deref().is_none_or(storable));
+    let heads_ok = heads
+        .iter()
+        .all(|h| storable(&h.text) && h.id.as_deref().is_none_or(storable));
     let ok = texts.iter().all(|t| storable(t)) && heads_ok && refs_storable(&refs(doc));
-    if ok { Ok(()) } else { Err("U+0000 in text, markdown, outline or refs".into()) }
+    if ok {
+        Ok(())
+    } else {
+        Err("U+0000 in text, markdown, outline or refs".into())
+    }
 }

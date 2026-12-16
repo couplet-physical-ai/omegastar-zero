@@ -14,7 +14,8 @@ use yrs::{ReadTxn, Xml, XmlElementRef};
 /// Every valid blockId stored on an unread element or inside one (iterative: any depth, no recursion).
 pub fn held_ids<T: ReadTxn, F: XmlFragment>(txn: &T, frag: &F) -> HashSet<String> {
     let mut out = HashSet::new();
-    let mut stack: Vec<(XmlElementRef, usize, bool)> = elements(txn, frag).map(|e| (e, 2, false)).collect();
+    let mut stack: Vec<(XmlElementRef, usize, bool)> =
+        elements(txn, frag).map(|e| (e, 2, false)).collect();
     while let Some((el, depth, inside)) = stack.pop() {
         let unread = inside || is_unread(txn, &el, depth);
         if unread && let Some(id) = stored_id(txn, &el) {
@@ -25,7 +26,10 @@ pub fn held_ids<T: ReadTxn, F: XmlFragment>(txn: &T, frag: &F) -> HashSet<String
     out
 }
 
-fn elements<'a, T: ReadTxn, F: XmlFragment>(txn: &'a T, parent: &F) -> impl Iterator<Item = XmlElementRef> + 'a {
+fn elements<'a, T: ReadTxn, F: XmlFragment>(
+    txn: &'a T,
+    parent: &F,
+) -> impl Iterator<Item = XmlElementRef> + 'a {
     parent.children(txn).filter_map(|c| match c {
         XmlOut::Element(e) => Some(e),
         _ => None,
@@ -38,7 +42,9 @@ fn stored_id<T: ReadTxn>(txn: &T, el: &XmlElementRef) -> Option<String> {
 }
 
 fn is_unread<T: ReadTxn>(txn: &T, el: &XmlElementRef, depth: usize) -> bool {
-    let Some((_, spec)) = schema().node(el.tag()) else { return true };
+    let Some((_, spec)) = schema().node(el.tag()) else {
+        return true;
+    };
     if spec.inline {
         return false;
     }
@@ -48,14 +54,17 @@ fn is_unread<T: ReadTxn>(txn: &T, el: &XmlElementRef, depth: usize) -> bool {
     if !spec.has_required() {
         return false;
     }
-    let attrs: Map<String, Value> =
-        el.attributes(txn).filter_map(|(k, v)| Some((k.to_string(), out_to_json(v)?))).collect();
+    let attrs: Map<String, Value> = el
+        .attributes(txn)
+        .filter_map(|(k, v)| Some((k.to_string(), out_to_json(v)?)))
+        .collect();
     unreadable_reason(el.tag(), &attrs).is_some()
 }
 
 /// True when `node` or a descendant carries an id in `held`.
 pub fn holds(node: &Node, held: &HashSet<String>) -> bool {
-    node.block_id().is_some_and(|id| held.contains(id)) || node.content.iter().any(|c| holds(c, held))
+    node.block_id().is_some_and(|id| held.contains(id))
+        || node.content.iter().any(|c| holds(c, held))
 }
 
 /// `node` with every id in `held` replaced by a fresh one.
@@ -67,7 +76,9 @@ pub fn without_held(node: &Node, held: &HashSet<String>) -> Node {
 
 fn reissue(n: &mut Node, held: &HashSet<String>) {
     if n.block_id().is_some_and(|id| held.contains(id)) {
-        let fresh = std::iter::repeat_with(new_block_id).find(|id| !held.contains(id)).unwrap_or_default();
+        let fresh = std::iter::repeat_with(new_block_id)
+            .find(|id| !held.contains(id))
+            .unwrap_or_default();
         n.attrs.insert("blockId".into(), Value::String(fresh));
     }
     n.content.iter_mut().for_each(|c| reissue(c, held));

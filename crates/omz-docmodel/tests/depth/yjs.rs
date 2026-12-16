@@ -1,10 +1,10 @@
 //! 10 000-deep Yjs pages: every read, render, write and op runs on a 1 MiB stack; deep content stays in Yjs.
 use super::{DEEP, assert_bounded, chain, para, push, small, yjs_levels};
 use omz_docmodel::{
-    BlockOp, Doc, HtmlOpts, MarkdownOpts, OpError, PageRead, WriteSource, apply_ops, check_unread_inline, diff,
-    ensure_block_ids, from_markdown_onto, outline, read_full, read_with_aliases, read_y, rebase_read, refs,
-    render_html, render_markdown, render_page, render_text, to_html, to_markdown, to_text, validate, write_y,
-    write_y_checked,
+    BlockOp, Doc, HtmlOpts, MarkdownOpts, OpError, PageRead, WriteSource, apply_ops,
+    check_unread_inline, diff, ensure_block_ids, from_markdown_onto, outline, read_full,
+    read_with_aliases, read_y, rebase_read, refs, render_html, render_markdown, render_page,
+    render_text, to_html, to_markdown, to_text, validate, write_y, write_y_checked,
 };
 use serde_json::{Value, json};
 use yrs::types::xml::XmlFragment;
@@ -22,8 +22,7 @@ fn with_top(doc: &Doc, text: &str) -> Doc {
 }
 
 fn only_top(text: &str) -> Doc {
-    let p =
-        json!({"type": "paragraph", "attrs": {"blockId": "toppara001"}, "content": [{"type": "text", "text": text}]});
+    let p = json!({"type": "paragraph", "attrs": {"blockId": "toppara001"}, "content": [{"type": "text", "text": text}]});
     validate(json!({"type": "doc", "content": [p]})).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -31,7 +30,11 @@ fn only_top(text: &str) -> Doc {
 fn reads(y: &YDoc, f: &XmlFragmentRef, top: &str) -> PageRead {
     let read = read_full(&y.transact(), f);
     assert_bounded("read_full", &read.doc);
-    assert!(read.damage.elements > 0, "the deep part is reported: {:?}", read.damage);
+    assert!(
+        read.damage.elements > 0,
+        "the deep part is reported: {:?}",
+        read.damage
+    );
     assert_eq!(read_y(&y.transact(), f), read.doc);
     assert_eq!(read_with_aliases(&y.transact(), f).0, read.doc);
     assert!(render_page(&y.transact(), f).text().contains(top));
@@ -48,7 +51,10 @@ fn derived(read: &PageRead) {
     assert!(to_text(doc).contains("top"));
     let _ = (outline(doc), refs(doc), diff(doc, &with_top(doc, "TOP")));
     assert!(validate(doc.to_json()).is_ok());
-    assert_bounded("from_markdown_onto", &from_markdown_onto(doc, &to_markdown(doc)));
+    assert_bounded(
+        "from_markdown_onto",
+        &from_markdown_onto(doc, &to_markdown(doc)),
+    );
     let mine = with_top(doc, "TOP");
     assert_eq!(rebase_read(read, &mine, read).as_ref(), Ok(&mine));
 }
@@ -57,13 +63,21 @@ fn derived(read: &PageRead) {
 fn writes(y: &YDoc, f: &XmlFragmentRef, read: &PageRead) {
     let sv = y.transact().state_vector();
     write_y(&mut y.transact_mut(), f, &read.doc);
-    assert_eq!(y.transact().state_vector(), sv, "saving the read changes nothing");
-    check_unread_inline(&y.transact(), f, &read.doc, WriteSource::Json).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        y.transact().state_vector(),
+        sv,
+        "saving the read changes nothing"
+    );
+    check_unread_inline(&y.transact(), f, &read.doc, WriteSource::Json)
+        .unwrap_or_else(|e| panic!("{e}"));
     let edited = with_top(&read.doc, "TOP");
-    write_y_checked(&mut y.transact_mut(), f, &edited, WriteSource::Json).unwrap_or_else(|e| panic!("{e}"));
+    write_y_checked(&mut y.transact_mut(), f, &edited, WriteSource::Json)
+        .unwrap_or_else(|e| panic!("{e}"));
     assert!(read_y(&y.transact(), f).blocks()[0].plain_text() == "TOP");
     ensure_block_ids(&mut y.transact_mut(), f);
-    let edit = ops(json!([{"op": "replace_text", "block_id": "toppara001", "find": "TOP", "replace": "Top"}]));
+    let edit = ops(
+        json!([{"op": "replace_text", "block_id": "toppara001", "find": "TOP", "replace": "Top"}]),
+    );
     apply_ops(&mut y.transact_mut(), f, &edit).unwrap_or_else(|e| panic!("{e}"));
 }
 
@@ -73,7 +87,11 @@ fn drops(y: &YDoc, f: &XmlFragmentRef, levels: usize) {
     assert_eq!(yjs_levels(&y.transact(), f), levels, "the deep part stays");
     let del = ops(json!([{"op": "delete", "block_id": "lvl0000000"}]));
     match apply_ops(&mut y.transact_mut(), f, &del) {
-        Err(OpError::TooDeep { index: 0, block_id, limit: 128 }) => assert_eq!(block_id, "lvl0000000"),
+        Err(OpError::TooDeep {
+            index: 0,
+            block_id,
+            limit: 128,
+        }) => assert_eq!(block_id, "lvl0000000"),
         Err(OpError::BlockNotEditable { .. } | OpError::BlockNotFound { .. }) => {}
         other => panic!("delete of a 10 000-level block: {other:?}"),
     }
@@ -88,7 +106,11 @@ fn every_entry_point(tags: &'static [&'static str]) {
         let read = reads(&y, &f, "top");
         derived(&read);
         writes(&y, &f, &read);
-        assert_eq!(yjs_levels(&y.transact(), &f), levels, "edits elsewhere keep the deep part");
+        assert_eq!(
+            yjs_levels(&y.transact(), &f),
+            levels,
+            "edits elsewhere keep the deep part"
+        );
         drops(&y, &f, levels);
         reads(&y, &f, "only");
     });
@@ -143,11 +165,22 @@ fn an_inline_atom_hiding_10000_levels_is_never_deleted() {
         let next = validate(j).unwrap_or_else(|e| panic!("{e}"));
         let _ = write_y_checked(&mut y.transact_mut(), &f, &next, WriteSource::Json);
         write_y(&mut y.transact_mut(), &f, &next);
-        assert_eq!(yjs_levels(&y.transact(), &f), levels, "an edit around the atom keeps it");
+        assert_eq!(
+            yjs_levels(&y.transact(), &f),
+            levels,
+            "an edit around the atom keeps it"
+        );
         write_y(&mut y.transact_mut(), &f, &only_top("only"));
-        assert_eq!(yjs_levels(&y.transact(), &f), levels, "the atom and what it hides stay");
+        assert_eq!(
+            yjs_levels(&y.transact(), &f),
+            levels,
+            "the atom and what it hides stay"
+        );
         let del = ops(json!([{"op": "delete", "block_id": "atompara01"}]));
-        assert!(matches!(apply_ops(&mut y.transact_mut(), &f, &del), Err(OpError::TooDeep { .. })));
+        assert!(matches!(
+            apply_ops(&mut y.transact_mut(), &f, &del),
+            Err(OpError::TooDeep { .. })
+        ));
     });
 }
 
@@ -158,7 +191,9 @@ fn embedded_in_text() -> (YDoc, XmlFragmentRef) {
     let mut t = y.transact_mut();
     para(&mut t, &f, "toppara001", "top");
     let p = para(&mut t, &f, "embedpara1", "text");
-    let Some(yrs::types::xml::XmlOut::Text(xt)) = p.first_child() else { panic!("no text run") };
+    let Some(yrs::types::xml::XmlOut::Text(xt)) = p.first_child() else {
+        panic!("no text run")
+    };
     let mut el = xt.insert_embed(&mut t, 2, XmlElementPrelim::empty("blockquote"));
     for i in 0..DEEP {
         el = push(&mut t, &el, "blockquote", i);
@@ -175,9 +210,16 @@ fn a_text_embedding_10000_levels_is_never_deleted() {
         assert_bounded("read_full", &read.doc);
         assert!(to_text(&read.doc).contains("text"));
         write_y(&mut y.transact_mut(), &f, &only_top("only"));
-        assert!(read_y(&y.transact(), &f).blocks().len() == 2, "the paragraph stays: {:?}", read_y(&y.transact(), &f));
+        assert!(
+            read_y(&y.transact(), &f).blocks().len() == 2,
+            "the paragraph stays: {:?}",
+            read_y(&y.transact(), &f)
+        );
         let del = ops(json!([{"op": "delete", "block_id": "embedpara1"}]));
-        assert!(matches!(apply_ops(&mut y.transact_mut(), &f, &del), Err(OpError::TooDeep { .. })));
+        assert!(matches!(
+            apply_ops(&mut y.transact_mut(), &f, &del),
+            Err(OpError::TooDeep { .. })
+        ));
         assert_eq!(f.len(&y.transact()), 2);
     });
 }

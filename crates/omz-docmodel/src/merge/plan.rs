@@ -28,10 +28,19 @@ pub struct Plan {
 }
 
 pub fn plan(p: &Pairing, new: &Node) -> Plan {
-    let mut w = Walk { p, count: 0, claims: Vec::new() };
+    let mut w = Walk {
+        p,
+        count: 0,
+        claims: Vec::new(),
+    };
     w.node(new, Some(0), 0);
     w.claims.sort_unstable();
-    let mut plan = Plan { keeps: HashMap::new(), conts: HashMap::new(), lost: HashSet::new(), used: Vec::new() };
+    let mut plan = Plan {
+        keeps: HashMap::new(),
+        conts: HashMap::new(),
+        lost: HashSet::new(),
+        used: Vec::new(),
+    };
     plan.used = vec![false; p.ix.len()];
     for cl in w.claims {
         plan.grant(p, cl);
@@ -53,7 +62,10 @@ impl Plan {
             return;
         }
         let end = p.ix.get(cl.c).map_or(cl.c + 1, |e| e.end);
-        self.used.get_mut(cl.c..end).into_iter().for_each(|s| s.fill(true));
+        self.used
+            .get_mut(cl.c..end)
+            .into_iter()
+            .for_each(|s| s.fill(true));
         self.keeps.insert(cl.ni, cl.c);
     }
 }
@@ -71,7 +83,13 @@ impl Walk<'_, '_, '_> {
         if let Some(c) = paired {
             let edited = !self.p.ix.untouched(c, n);
             let depth = self.p.ix.get(c).map_or(0, |e| e.depth);
-            self.claims.push(Claim { depth, misplaced, edited, ni, c });
+            self.claims.push(Claim {
+                depth,
+                misplaced,
+                edited,
+                ni,
+                c,
+            });
             if !edited {
                 self.count += size(n) - 1;
                 return;
@@ -94,7 +112,11 @@ pub struct Build<'p, 'i, 'a> {
 
 impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
     pub fn new(pairing: &'p Pairing<'i, 'a>, plan: Plan) -> Build<'p, 'i, 'a> {
-        Build { pairing, plan, count: 0 }
+        Build {
+            pairing,
+            plan,
+            count: 0,
+        }
     }
 
     /// The page's blocks, each with whether it is a current block copied as stored (no repair needed).
@@ -106,12 +128,22 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
         let mut pairs = self.pairing.pairs(new, Some(0)).into_iter();
         new.content
             .iter()
-            .map(|ch| if is_block(ch) { self.node(ch, pairs.next().flatten(), false) } else { (ch.clone(), false) })
+            .map(|ch| {
+                if is_block(ch) {
+                    self.node(ch, pairs.next().flatten(), false)
+                } else {
+                    (ch.clone(), false)
+                }
+            })
             .collect()
     }
 
     fn kept(&self, ni: usize) -> Option<&'a Node> {
-        self.plan.keeps.get(&ni).and_then(|&c| self.pairing.ix.get(c)).map(|e| e.node)
+        self.plan
+            .keeps
+            .get(&ni)
+            .and_then(|&c| self.pairing.ix.get(c))
+            .map(|e| e.node)
     }
 
     fn node(&mut self, n: &Node, paired: Option<usize>, unplanned: bool) -> (Node, bool) {
@@ -122,19 +154,35 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
             return (kept.clone(), true);
         }
         let mut pairs = self.pairing.pairs(n, paired).into_iter();
-        let own = self.plan.conts.get(&ni).copied().or_else(|| self.first_come(paired, unplanned));
+        let own = self
+            .plan
+            .conts
+            .get(&ni)
+            .copied()
+            .or_else(|| self.first_come(paired, unplanned));
         if let Some(mut out) = own.and_then(|c| self.patched(c, n)) {
             self.count += size(n) - 1;
             self.claim(&mut out, own);
             return (out, false);
         }
-        let mut out = Node { kind: n.kind.clone(), attrs: n.attrs.clone(), marks: n.marks.clone(), ..Node::default() };
+        let mut out = Node {
+            kind: n.kind.clone(),
+            attrs: n.attrs.clone(),
+            marks: n.marks.clone(),
+            ..Node::default()
+        };
         out.text.clone_from(&n.text);
         let below = unplanned || self.plan.lost.contains(&ni);
         out.content = n
             .content
             .iter()
-            .map(|ch| if is_block(ch) { self.node(ch, pairs.next().flatten(), below).0 } else { ch.clone() })
+            .map(|ch| {
+                if is_block(ch) {
+                    self.node(ch, pairs.next().flatten(), below).0
+                } else {
+                    ch.clone()
+                }
+            })
             .collect();
         let ix = self.pairing.ix;
         if let Some((c, e)) = own.and_then(|c| Some((c, ix.get(c)?))) {
@@ -162,7 +210,8 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
         let ix = self.pairing.ix;
         match own.and_then(|c| ix.get(c)).and_then(|e| e.node.block_id()) {
             Some(id) => {
-                n.attrs.insert("blockId".into(), Value::String(id.to_string()));
+                n.attrs
+                    .insert("blockId".into(), Value::String(id.to_string()));
             }
             None if n.block_id().is_some_and(|id| ix.id(id).is_some()) => {
                 n.attrs.remove("blockId");

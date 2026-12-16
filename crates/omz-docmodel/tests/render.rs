@@ -9,14 +9,16 @@ mod plant;
 
 use canon::canonical;
 use omz_docmodel::{
-    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, from_html, from_markdown, read_full, read_y, render_html, render_markdown,
-    render_page, render_text, to_html, to_markdown_with, to_text, validate, write_y,
+    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, from_html, from_markdown, read_full, read_y,
+    render_html, render_markdown, render_page, render_text, to_html, to_markdown_with, to_text,
+    validate, write_y,
 };
 use serde_json::{Value, json};
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
 const UNKNOWN: &str = include_str!("../../../contract/docs/schema/fixtures/unknown-node.json");
-const GOLDEN: &str = include_str!("../../../contract/docs/schema/fixtures/unknown-node.canonical.html");
+const GOLDEN: &str =
+    include_str!("../../../contract/docs/schema/fixtures/unknown-node.canonical.html");
 const EVERY: &str = include_str!("../../../contract/docs/schema/fixtures/every-node.json");
 
 const PLACEHOLDER: &str = "Content this version cannot show";
@@ -45,8 +47,15 @@ fn unknown_page() -> (YDoc, XmlFragmentRef) {
 /// Every format of a render read, with and without ids and anchors.
 fn outputs(y: &YDoc, f: &XmlFragmentRef) -> Vec<String> {
     let page = render_page(&y.transact(), f);
-    let ids = MarkdownOpts { block_ids: true, ..MarkdownOpts::default() };
-    let anchors = HtmlOpts { anchors: true, standalone: true, ..HtmlOpts::default() };
+    let ids = MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    };
+    let anchors = HtmlOpts {
+        anchors: true,
+        standalone: true,
+        ..HtmlOpts::default()
+    };
     let html = [page.html(&HtmlOpts::default()), page.html(&anchors)];
     let md = [page.markdown(&MarkdownOpts::default()), page.markdown(&ids)];
     html.into_iter().chain(md).chain([page.text()]).collect()
@@ -63,7 +72,9 @@ fn assert_in_order(s: &str, want: &[&str]) {
     let mut at = 0;
     for w in want {
         let found = s.get(at..).and_then(|rest| rest.find(w));
-        let Some(i) = found else { panic!("{w:?} missing after byte {at} in:\n{s}") };
+        let Some(i) = found else {
+            panic!("{w:?} missing after byte {at} in:\n{s}")
+        };
         at += i + w.len();
     }
 }
@@ -80,15 +91,36 @@ fn nothing_of_an_unknown_node_leaks_into_any_format() {
     let (y, f) = unknown_page();
     outputs(&y, &f).iter().for_each(|out| assert_no_leak(out));
     let text = render_text(&y.transact(), &f);
-    assert!(!text.contains(PLACEHOLDER), "search text never holds the placeholder");
-    assert_eq!(text, "Unknown content\nitem\nHead\nOther\ncell\nbefore  after\nplain marked and bold");
+    assert!(
+        !text.contains(PLACEHOLDER),
+        "search text never holds the placeholder"
+    );
+    assert_eq!(
+        text,
+        "Unknown content\nitem\nHead\nOther\ncell\nbefore  after\nplain marked and bold"
+    );
     let page = render_page(&y.transact(), &f);
     let read = read_full(&y.transact(), &f);
-    assert_eq!(page.damage, read.damage, "the render read reports what read_full does");
+    assert_eq!(
+        page.damage, read.damage,
+        "the render read reports what read_full does"
+    );
     assert_eq!(page.damage.unknown.len(), 4);
-    let holders: Vec<(&str, &str)> = page.damage.holders.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let want = [("futureInline@4.1", "up5aaaaaaa"), ("unk2aaaaaa", "uli1aaaaaa"), ("unk3aaaaaa", "utb1aaaaaa")];
-    assert_eq!(holders, want, "nearest readable holder per unknown handle; none for the page itself");
+    let holders: Vec<(&str, &str)> = page
+        .damage
+        .holders
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let want = [
+        ("futureInline@4.1", "up5aaaaaaa"),
+        ("unk2aaaaaa", "uli1aaaaaa"),
+        ("unk3aaaaaa", "utb1aaaaaa"),
+    ];
+    assert_eq!(
+        holders, want,
+        "nearest readable holder per unknown handle; none for the page itself"
+    );
     assert!(!page.was_cut() && !read.was_cut() && page.damage.cut.is_none());
 }
 
@@ -97,14 +129,39 @@ fn markers_stand_where_the_unknown_content_is() {
     let (y, f) = unknown_page();
     let md = render_markdown(&y.transact(), &f, &MarkdownOpts::default());
     assert_eq!(md.matches(MD_UNKNOWN).count(), 4, "{md}");
-    let order = ["# Unknown content", MD_UNKNOWN, "- item", MD_UNKNOWN, "Head", "cell", MD_UNKNOWN];
+    let order = [
+        "# Unknown content",
+        MD_UNKNOWN,
+        "- item",
+        MD_UNKNOWN,
+        "Head",
+        "cell",
+        MD_UNKNOWN,
+    ];
     assert_in_order(&md, &order);
-    assert_in_order(&md, &["before <!-- os-unknown --> after", "plain marked and **bold**"]);
+    assert_in_order(
+        &md,
+        &[
+            "before <!-- os-unknown --> after",
+            "plain marked and **bold**",
+        ],
+    );
     let html = render_html(&y.transact(), &f, &HtmlOpts::default());
     let div = format!("<div class=\"os-unknown\">{PLACEHOLDER}</div>");
     let span = format!("<span class=\"os-unknown\">{PLACEHOLDER}</span>");
-    assert_in_order(&html, &["Unknown content</h1>", &div, "item</p>", &div, "</li></ul>"]);
-    assert_in_order(&html, &["cell</p></td><td>", &div, "</td></tr>", &format!("before {span} after</p>")]);
+    assert_in_order(
+        &html,
+        &["Unknown content</h1>", &div, "item</p>", &div, "</li></ul>"],
+    );
+    assert_in_order(
+        &html,
+        &[
+            "cell</p></td><td>",
+            &div,
+            "</td></tr>",
+            &format!("before {span} after</p>"),
+        ],
+    );
 }
 
 fn future_inline() -> Value {
@@ -140,10 +197,23 @@ fn an_inline_marker_never_opens_a_markdown_line() {
         format!("- {noop} {MD_UNKNOWN}x"),
         format!("> {noop} {MD_UNKNOWN}"),
     ];
-    assert_eq!(lines, want.iter().map(String::as_str).collect::<Vec<_>>(), "{md}");
+    assert_eq!(
+        lines,
+        want.iter().map(String::as_str).collect::<Vec<_>>(),
+        "{md}"
+    );
     let back = from_markdown(&md);
-    let texts: Vec<String> = back.blocks().iter().map(|b| b.plain_text().replace(MD_UNKNOWN, "")).collect();
-    assert_eq!(texts, [" after", "ab", "x", ""], "every marker stays in its block: {:?}", back.to_json());
+    let texts: Vec<String> = back
+        .blocks()
+        .iter()
+        .map(|b| b.plain_text().replace(MD_UNKNOWN, ""))
+        .collect();
+    assert_eq!(
+        texts,
+        [" after", "ab", "x", ""],
+        "every marker stays in its block: {:?}",
+        back.to_json()
+    );
 }
 
 /// A page written as a valid document renders exactly like the plain writers on `read_y`.
@@ -155,12 +225,24 @@ fn a_page_read_whole_renders_like_the_plain_writers() {
     write_y(&mut y.transact_mut(), &f, &doc);
     let page = render_page(&y.transact(), &f);
     let read = read_y(&y.transact(), &f);
-    assert!(!page.was_cut() && page.damage.cut.is_none() && !read_full(&y.transact(), &f).was_cut());
-    for opts in [HtmlOpts::default(), HtmlOpts { anchors: true, standalone: true, ..HtmlOpts::default() }] {
+    assert!(
+        !page.was_cut() && page.damage.cut.is_none() && !read_full(&y.transact(), &f).was_cut()
+    );
+    for opts in [
+        HtmlOpts::default(),
+        HtmlOpts {
+            anchors: true,
+            standalone: true,
+            ..HtmlOpts::default()
+        },
+    ] {
         assert_eq!(page.html(&opts), to_html(&read, &opts));
     }
     for block_ids in [false, true] {
-        let opts = MarkdownOpts { block_ids, ..MarkdownOpts::default() };
+        let opts = MarkdownOpts {
+            block_ids,
+            ..MarkdownOpts::default()
+        };
         assert_eq!(page.markdown(&opts), to_markdown_with(&read, &opts));
     }
     assert_eq!(page.text(), to_text(&read));
@@ -200,13 +282,22 @@ fn unknown_content_in_any_container_never_leaks_and_never_breaks_the_page() {
         let (y, f) = plant::page(&in_container(container));
         for out in outputs(&y, &f) {
             assert_no_leak(&out);
-            assert!(out.contains("before"), "{container}: the readable block stays: {out}");
+            assert!(
+                out.contains("before"),
+                "{container}: the readable block stays: {out}"
+            );
         }
         let html = render_html(&y.transact(), &f, &HtmlOpts::default());
         canonical(&html);
         let shown = html.matches(PLACEHOLDER).count();
-        let none = matches!(*container, "codeBlock" | "mathBlock" | "table" | "decisionList");
-        assert!(none || shown > 0, "{container}: a placeholder shows: {html}");
+        let none = matches!(
+            *container,
+            "codeBlock" | "mathBlock" | "table" | "decisionList"
+        );
+        assert!(
+            none || shown > 0,
+            "{container}: a placeholder shows: {html}"
+        );
     }
 }
 
@@ -221,8 +312,11 @@ const LOOKALIKES: &[&str] = &[
 ];
 
 fn lookalike_page() -> Value {
-    let mut blocks: Vec<Value> =
-        LOOKALIKES.iter().enumerate().map(|(i, t)| para(&format!("look{i:06}"), json!([text(t)]))).collect();
+    let mut blocks: Vec<Value> = LOOKALIKES
+        .iter()
+        .enumerate()
+        .map(|(i, t)| para(&format!("look{i:06}"), json!([text(t)])))
+        .collect();
     let code = json!({"type": "text", "text": LOOKALIKES[0], "marks": [{"type": "code"}]});
     blocks.push(para("lookcode01", json!([text("in code "), code])));
     let fenced = format!("{}\n{}", LOOKALIKES[0], LOOKALIKES[1]);
@@ -237,17 +331,42 @@ fn typed_marker_text_stays_text_in_every_format() {
     let read = read_y(&y.transact(), &f);
     let page = render_page(&y.transact(), &f);
     assert!(page.damage.is_empty(), "{:?}", page.damage);
-    let opts = MarkdownOpts { block_ids: true, ..MarkdownOpts::default() };
+    let opts = MarkdownOpts {
+        block_ids: true,
+        ..MarkdownOpts::default()
+    };
     let md = page.markdown(&opts);
-    assert_eq!(md, to_markdown_with(&read, &opts), "nothing extra in the render");
-    assert!(md.contains("\\<!-- os-unknown -->") && md.contains("\\<!-- os-cut:"), "a typed `<!--` is escaped: {md}");
-    let texts = |d: &Doc| d.blocks().iter().map(|b| b.plain_text()).collect::<Vec<_>>();
-    assert_eq!(texts(&from_markdown(&md)), texts(&read), "markdown reads back as typed: {md}");
+    assert_eq!(
+        md,
+        to_markdown_with(&read, &opts),
+        "nothing extra in the render"
+    );
+    assert!(
+        md.contains("\\<!-- os-unknown -->") && md.contains("\\<!-- os-cut:"),
+        "a typed `<!--` is escaped: {md}"
+    );
+    let texts = |d: &Doc| {
+        d.blocks()
+            .iter()
+            .map(|b| b.plain_text())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        texts(&from_markdown(&md)),
+        texts(&read),
+        "markdown reads back as typed: {md}"
+    );
     let html = page.html(&HtmlOpts::default());
     assert_eq!(html, to_html(&read, &HtmlOpts::default()));
-    assert!(!html.contains("class=\"os-unknown\"") && !html.contains("class=\"os-cut\""), "{html}");
+    assert!(
+        !html.contains("class=\"os-unknown\"") && !html.contains("class=\"os-cut\""),
+        "{html}"
+    );
     assert_eq!(from_html(&html), read, "HTML reads back as typed");
     let text = page.text();
     assert_eq!(text, to_text(&read));
-    assert!(LOOKALIKES.iter().all(|l| text.contains(l)), "text keeps what was typed: {text}");
+    assert!(
+        LOOKALIKES.iter().all(|l| text.contains(l)),
+        "text keeps what was typed: {text}"
+    );
 }

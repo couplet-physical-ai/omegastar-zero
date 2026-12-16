@@ -6,9 +6,9 @@ mod shapes;
 mod strip;
 
 use omz_docmodel::{
-    BlockOp, Doc, FRAGMENT, HtmlOpts, MarkdownOpts, PERSON_ID_PATTERN, PageRead, apply_ops, doc_schema, from_html,
-    from_markdown, name_mentions, normalize_mentions, read_full, refs, to_html, to_markdown, to_markdown_with, to_text,
-    validate,
+    BlockOp, Doc, FRAGMENT, HtmlOpts, MarkdownOpts, PERSON_ID_PATTERN, PageRead, apply_ops,
+    doc_schema, from_html, from_markdown, name_mentions, normalize_mentions, read_full, refs,
+    to_html, to_markdown, to_markdown_with, to_text, validate,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -38,36 +38,75 @@ fn page() -> Doc {
 }
 
 fn ids_of(d: &Doc) -> Vec<Option<String>> {
-    let p = d.blocks().first().cloned().unwrap_or_else(|| panic!("no block"));
-    p.content.iter().map(|m| m.attr_str("id").map(String::from)).collect()
+    let p = d
+        .blocks()
+        .first()
+        .cloned()
+        .unwrap_or_else(|| panic!("no block"));
+    p.content
+        .iter()
+        .map(|m| m.attr_str("id").map(String::from))
+        .collect()
 }
 
 #[test]
 fn refs_lists_mention_ids_and_id_less_addresses_apart() {
     let r = refs(&page());
-    assert_eq!(r.mentions, [ANA], "ids only; a mention with an id and an address lists its id");
-    assert_eq!(r.mention_emails, ["bea@x.io", "cal@x.io"], "id-less, as written; placeholders are no refs");
+    assert_eq!(
+        r.mentions,
+        [ANA],
+        "ids only; a mention with an id and an address lists its id"
+    );
+    assert_eq!(
+        r.mention_emails,
+        ["bea@x.io", "cal@x.io"],
+        "id-less, as written; placeholders are no refs"
+    );
     let wire = serde_json::to_value(&r).unwrap_or_default();
     assert_eq!(wire["mentionEmails"], json!(["bea@x.io", "cal@x.io"]));
 }
 
 #[test]
 fn normalizing_stamps_id_less_mentions_once_never_restamps_and_drops_every_email() {
-    let ps = people(&[("ana@x.io", BEA), ("bea@x.io", BEA), ("cal@x.io", CAL), ("x@x.io", "nope")], &[]);
+    let ps = people(
+        &[
+            ("ana@x.io", BEA),
+            ("bea@x.io", BEA),
+            ("cal@x.io", CAL),
+            ("x@x.io", "nope"),
+        ],
+        &[],
+    );
     let stamped = normalize_mentions(&page(), &ps).unwrap_or_else(|| panic!("Bea and Cal get ids"));
     let want = [Some(ANA), Some(BEA), Some(CAL), None, Some(ANA)].map(|s| s.map(String::from));
-    assert_eq!(ids_of(&stamped), want, "Ana keeps her id although the map has her address");
-    assert!(normalize_mentions(&stamped, &ps).is_none(), "normalizing again changes nothing");
+    assert_eq!(
+        ids_of(&stamped),
+        want,
+        "Ana keeps her id although the map has her address"
+    );
+    assert!(
+        normalize_mentions(&stamped, &ps).is_none(),
+        "normalizing again changes nothing"
+    );
     assert!(validate(stamped.to_json()).is_ok());
     let r = refs(&stamped);
-    assert_eq!((r.mentions, r.mention_emails), (vec![ANA.to_string(), BEA.into(), CAL.into()], vec![]));
+    assert_eq!(
+        (r.mentions, r.mention_emails),
+        (vec![ANA.to_string(), BEA.into(), CAL.into()], vec![])
+    );
     let label = |d: &Doc| d.blocks()[0].content[1].attr_str("label").map(String::from);
     assert_eq!(label(&stamped), Some("Name".into()), "the label stays");
     assert!(strip::no_email_attr(&stamped), "{}", stamped.to_json());
     let none = people(&[("zed@x.io", CAL)], &[]);
     let kept = normalize_mentions(&page(), &none).unwrap_or_else(|| panic!("emails go"));
-    assert_eq!(ids_of(&kept), [Some(ANA), None, None, None, Some(ANA)].map(|s| s.map(String::from)));
-    assert!(strip::no_email_attr(&kept) && refs(&kept).mention_emails.is_empty(), "an unmatched address goes");
+    assert_eq!(
+        ids_of(&kept),
+        [Some(ANA), None, None, None, Some(ANA)].map(|s| s.map(String::from))
+    );
+    assert!(
+        strip::no_email_attr(&kept) && refs(&kept).mention_emails.is_empty(),
+        "an unmatched address goes"
+    );
 }
 
 /// An agent writes the address only; once stamped, a re-read shows the id form, and markdown keeps the id.
@@ -75,10 +114,17 @@ fn normalizing_stamps_id_less_mentions_once_never_restamps_and_drops_every_email
 fn a_stamped_mention_keeps_its_id_through_markdown() {
     let written = from_markdown(":mention[Bea]{email=bea@x.io}\n");
     assert_eq!(refs(&written).mention_emails, ["bea@x.io"]);
-    let stored = normalize_mentions(&written, &people(&[("bea@x.io", BEA)], &[])).unwrap_or_else(|| panic!("stamped"));
+    let stored = normalize_mentions(&written, &people(&[("bea@x.io", BEA)], &[]))
+        .unwrap_or_else(|| panic!("stamped"));
     let md = to_markdown(&stored);
-    assert!(md.contains(&format!("id={BEA}")) && !md.contains("email") && !md.contains("bea@"), "{md}");
-    for again in [from_markdown(&md), from_markdown(&to_markdown_with(&stored, &MarkdownOpts::default()))] {
+    assert!(
+        md.contains(&format!("id={BEA}")) && !md.contains("email") && !md.contains("bea@"),
+        "{md}"
+    );
+    for again in [
+        from_markdown(&md),
+        from_markdown(&to_markdown_with(&stored, &MarkdownOpts::default())),
+    ] {
         assert_eq!(refs(&again).mentions, [BEA]);
         assert!(refs(&again).mention_emails.is_empty());
     }
@@ -88,22 +134,33 @@ fn a_stamped_mention_keeps_its_id_through_markdown() {
 #[test]
 fn a_mention_with_neither_id_nor_email_is_an_unresolved_mention() {
     for (format, kept) in shapes::read_every_format(None, None) {
-        assert_eq!(kept, Some((vec![], vec![])), "{format}: a mention naming no one");
+        assert_eq!(
+            kept,
+            Some((vec![], vec![])),
+            "{format}: a mention naming no one"
+        );
     }
     let m = json!({"type": "mention", "attrs": {"label": "Ana"}});
     let d = validate(json!({"type": "doc", "content": [{"type": "paragraph", "content": [m]}]}));
     assert_eq!(d.ok().map(|d| to_text(&d)).as_deref(), Some("@Ana"));
     let (y, frag) = room_of(&[("label", "Ana")]);
-    assert_eq!(to_text(&read_full(&y.transact(), &frag).doc), "hi @Ana there");
-    assert_eq!(to_text(&from_html("<p>hi <span class=\"os-mention\">@Ana</span> there</p>")), "hi @Ana there");
+    assert_eq!(
+        to_text(&read_full(&y.transact(), &frag).doc),
+        "hi @Ana there"
+    );
+    assert_eq!(
+        to_text(&from_html(
+            "<p>hi <span class=\"os-mention\">@Ana</span> there</p>"
+        )),
+        "hi @Ana there"
+    );
 }
 
 const UPPER: &str = "0190A8F2-7C1D-7A3B-9C2E-0123456789AB";
 const MIXED: &str = "0190a8F2-7c1D-7A3b-9c2E-0123456789aB";
 
 fn one_mention(id: &str) -> Value {
-    let p =
-        json!({"type": "paragraph", "attrs": {"blockId": "mentionp02"}, "content": [mention(Some(id), "ana@x.io")]});
+    let p = json!({"type": "paragraph", "attrs": {"blockId": "mentionp02"}, "content": [mention(Some(id), "ana@x.io")]});
     json!({"type": "doc", "content": [p]})
 }
 
@@ -135,7 +192,9 @@ fn stored_with(id: &str) -> PageRead {
 }
 
 fn the_mention(d: &Doc) -> Option<omz_docmodel::Node> {
-    d.blocks().first().and_then(|p| p.content.iter().find(|m| m.kind == "mention").cloned())
+    d.blocks()
+        .first()
+        .and_then(|p| p.content.iter().find(|m| m.kind == "mention").cloned())
 }
 
 /// One stored form: a person uuid of any case from any input is kept lowercase, and the stored body re-validates.
@@ -145,44 +204,92 @@ fn person_ids_of_any_case_are_stored_lowercase_from_every_input() {
         let d = validate(one_mention(given)).unwrap_or_else(|e| panic!("{given}: {e}"));
         assert_eq!(refs(&d).mentions, [ANA], "JSON write {given}");
         let again = validate(d.to_json()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(again.to_json(), d.to_json(), "read back and re-validated unchanged");
+        assert_eq!(
+            again.to_json(),
+            d.to_json(),
+            "read back and re-validated unchanged"
+        );
         let md = from_markdown(&format!(":mention[Ana]{{id={given} email=ana@x.io}}\n"));
         assert_eq!(refs(&md).mentions, [ANA], "markdown {given}");
-        let span = format!("<p><span class=\"os-mention\" data-id=\"{given}\" data-email=\"ana@x.io\">@Ana</span></p>");
+        let span = format!(
+            "<p><span class=\"os-mention\" data-id=\"{given}\" data-email=\"ana@x.io\">@Ana</span></p>"
+        );
         assert_eq!(refs(&from_html(&span)).mentions, [ANA], "html {given}");
         let read = stored_with(given);
         assert_eq!(refs(&read.doc).mentions, [ANA], "stored {given}");
-        assert!(read.damage.attr_fixes.contains_key("mentionp02"), "a lowered stored id is reported");
-        let stamped =
-            normalize_mentions(&from_markdown(":mention[Bea]{email=bea@x.io}\n"), &people(&[("bea@x.io", given)], &[]));
-        assert_eq!(refs(&stamped.unwrap_or_else(|| panic!("stamped"))).mentions, [ANA], "map value {given}");
+        assert!(
+            read.damage.attr_fixes.contains_key("mentionp02"),
+            "a lowered stored id is reported"
+        );
+        let stamped = normalize_mentions(
+            &from_markdown(":mention[Bea]{email=bea@x.io}\n"),
+            &people(&[("bea@x.io", given)], &[]),
+        );
+        assert_eq!(
+            refs(&stamped.unwrap_or_else(|| panic!("stamped"))).mentions,
+            [ANA],
+            "map value {given}"
+        );
     }
-    assert!(stored_with(ANA).damage.attr_fixes.is_empty(), "a lowercase id is already canonical");
+    assert!(
+        stored_with(ANA).damage.attr_fixes.is_empty(),
+        "a lowercase id is already canonical"
+    );
 }
 
 /// Anything that is not a 36-character uuid is no person id: readers drop it, a JSON write is refused.
 #[test]
 fn ids_that_are_not_uuids_read_as_absent_and_are_refused_on_json_writes() {
     let uuid_37 = format!("{ANA}0");
-    for given in [format!("person:{ANA}"), "ana@x.io".to_string(), uuid_37, String::new()] {
+    for given in [
+        format!("person:{ANA}"),
+        "ana@x.io".to_string(),
+        uuid_37,
+        String::new(),
+    ] {
         let md = from_markdown(&format!(":mention[Ana]{{id=\"{given}\" email=ana@x.io}}\n"));
         let r = refs(&md);
-        assert!(r.mentions.is_empty() && r.mention_emails == ["ana@x.io"], "markdown {given:?}: {r:?}");
+        assert!(
+            r.mentions.is_empty() && r.mention_emails == ["ana@x.io"],
+            "markdown {given:?}: {r:?}"
+        );
         let read = stored_with(&given);
-        assert_eq!(refs(&read.doc).mention_emails, ["ana@x.io"], "stored {given:?}");
-        let err = validate(one_mention(&given)).err().unwrap_or_else(|| panic!("{given:?} accepted"));
-        assert_eq!(serde_json::to_value(&err).unwrap_or_default()["code"], "bad_attr", "{given:?}");
+        assert_eq!(
+            refs(&read.doc).mention_emails,
+            ["ana@x.io"],
+            "stored {given:?}"
+        );
+        let err = validate(one_mention(&given))
+            .err()
+            .unwrap_or_else(|| panic!("{given:?} accepted"));
+        assert_eq!(
+            serde_json::to_value(&err).unwrap_or_default()["code"],
+            "bad_attr",
+            "{given:?}"
+        );
     }
 }
 
 /// The crate's person-id rule is schema.json's `mention.id` pattern; `entityLink.id` has its own spec.
 #[test]
 fn person_id_pattern_is_the_schema_mention_id_pattern() {
-    let spec = |node: &str| doc_schema().node(node).and_then(|(_, n)| n.attr("id")).unwrap_or_else(|| panic!("{node}"));
+    let spec = |node: &str| {
+        doc_schema()
+            .node(node)
+            .and_then(|(_, n)| n.attr("id"))
+            .unwrap_or_else(|| panic!("{node}"))
+    };
     let pattern = |node: &str| spec(node).regex.as_ref().map(|r| r.as_str().to_string());
-    assert_eq!((pattern("mention").as_deref(), spec("mention").lowercase), (Some(PERSON_ID_PATTERN), true));
+    assert_eq!(
+        (pattern("mention").as_deref(), spec("mention").lowercase),
+        (Some(PERSON_ID_PATTERN), true)
+    );
     assert_eq!(spec("mention").max_length, Some(36));
-    assert_ne!(pattern("entityLink").as_deref(), Some(PERSON_ID_PATTERN), "entityLink ids are not person ids");
+    assert_ne!(
+        pattern("entityLink").as_deref(),
+        Some(PERSON_ID_PATTERN),
+        "entityLink ids are not person ids"
+    );
     assert!(!spec("entityLink").lowercase);
 }
 
@@ -191,11 +298,32 @@ fn person_id_pattern_is_the_schema_mention_id_pattern() {
 #[test]
 fn yjs_read_lowercases_an_upper_case_mention_id() {
     let read = stored_with(UPPER);
-    assert_eq!(the_mention(&read.doc).and_then(|m| m.attr_str("id").map(String::from)).as_deref(), Some(ANA));
-    let why = read.damage.attr_fixes.get("mentionp02").cloned().unwrap_or_default();
-    assert!(why.contains("lowered"), "attr_fixes: {:?}", read.damage.attr_fixes);
-    assert_eq!(refs(&read.doc).mentions, [ANA], "linked by its lowercase id");
-    assert!(validate(read.doc.to_json()).is_ok(), "the read page validates");
+    assert_eq!(
+        the_mention(&read.doc)
+            .and_then(|m| m.attr_str("id").map(String::from))
+            .as_deref(),
+        Some(ANA)
+    );
+    let why = read
+        .damage
+        .attr_fixes
+        .get("mentionp02")
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        why.contains("lowered"),
+        "attr_fixes: {:?}",
+        read.damage.attr_fixes
+    );
+    assert_eq!(
+        refs(&read.doc).mentions,
+        [ANA],
+        "linked by its lowercase id"
+    );
+    assert!(
+        validate(read.doc.to_json()).is_ok(),
+        "the read page validates"
+    );
 }
 
 /// Mention casing is a quiet fix, never damage: what derive stores as damage, ops and reads all see a clean page.
@@ -205,8 +333,13 @@ fn an_upper_case_mention_id_is_a_quiet_fix_not_damage() {
     let before = y.transact().state_vector();
     let read = read_full(&y.transact(), &frag);
     let d = &read.damage;
-    assert!(d.is_empty() && d.elements == 0 && d.attrs_reset == 0, "{d:?}");
-    assert!(d.unreadable.is_empty() && d.lossy.is_empty() && d.unknown.is_empty() && d.cut.is_none());
+    assert!(
+        d.is_empty() && d.elements == 0 && d.attrs_reset == 0,
+        "{d:?}"
+    );
+    assert!(
+        d.unreadable.is_empty() && d.lossy.is_empty() && d.unknown.is_empty() && d.cut.is_none()
+    );
     assert_eq!(y.transact().state_vector(), before, "a read writes nothing");
     let ops = [
         json!({"op": "replace_text", "block_id": "mentionp02", "find": "there", "replace": "here"}),
@@ -225,17 +358,29 @@ const DAN: &str = "0190a8f2-7c1d-7a3b-9c2e-0123456789aa";
 /// Ana and Bea by id, Dan by an id the map lacks, Cal by address only; each labelled as stored.
 fn labelled_page() -> Doc {
     let m = |id: Option<&str>, label: &str| json!({"type": "mention", "attrs": {"id": id, "email": "x@x.io", "label": label}});
-    let kids = [m(Some(ANA), "Old Ana"), m(Some(BEA), "Bea"), m(Some(DAN), "Dan"), m(None, "Cal")];
+    let kids = [
+        m(Some(ANA), "Old Ana"),
+        m(Some(BEA), "Bea"),
+        m(Some(DAN), "Dan"),
+        m(None, "Cal"),
+    ];
     let p = json!({"type": "paragraph", "attrs": {"blockId": "mentionp04"}, "content": kids});
     validate(json!({"type": "doc", "content": [p]})).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn labels(d: &Doc) -> Vec<Option<String>> {
-    d.blocks()[0].content.iter().map(|m| m.attr_str("label").map(String::from)).collect()
+    d.blocks()[0]
+        .content
+        .iter()
+        .map(|m| m.attr_str("label").map(String::from))
+        .collect()
 }
 
 fn names(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 /// A read copy shows current names: a renamed person everywhere; an unknown id, an empty name and an id-less mention
@@ -247,12 +392,27 @@ fn name_mentions_shows_current_names_on_a_read_copy() {
     let map = names(&[(ANA, "Ana Ruiz"), (BEA, ""), (CAL, "Not Cal")]);
     let named = name_mentions(&d, &map).unwrap_or_else(|| panic!("Ana is renamed"));
     let want = ["Ana Ruiz", "Bea", "Dan", "Cal"].map(|s| Some(s.to_string()));
-    assert_eq!(labels(&named), want, "unknown id, empty name and id-less mention keep their labels");
-    assert!(to_text(&named).contains("@Ana Ruiz") && !to_text(&named).contains("Old Ana"), "{}", to_text(&named));
-    assert!(to_markdown(&named).contains(":mention[Ana Ruiz]"), "{}", to_markdown(&named));
+    assert_eq!(
+        labels(&named),
+        want,
+        "unknown id, empty name and id-less mention keep their labels"
+    );
+    assert!(
+        to_text(&named).contains("@Ana Ruiz") && !to_text(&named).contains("Old Ana"),
+        "{}",
+        to_text(&named)
+    );
+    assert!(
+        to_markdown(&named).contains(":mention[Ana Ruiz]"),
+        "{}",
+        to_markdown(&named)
+    );
     assert!(to_html(&named, &HtmlOpts::default()).contains(">@Ana Ruiz<"));
     assert_eq!(d.to_json(), before, "the input doc is unchanged");
-    assert!(name_mentions(&named, &map).is_none(), "nothing left to change");
+    assert!(
+        name_mentions(&named, &map).is_none(),
+        "nothing left to change"
+    );
     assert!(name_mentions(&d, &HashMap::new()).is_none());
 }
 
@@ -261,9 +421,18 @@ fn name_mentions_shows_current_names_on_a_read_copy() {
 fn a_long_name_is_cut_to_the_label_limit() {
     let long = format!("a{}", "\u{1d49c}".repeat(299));
     assert_eq!(long.chars().count(), 300);
-    let named = name_mentions(&labelled_page(), &names(&[(ANA, &long)])).unwrap_or_else(|| panic!("renamed"));
+    let named = name_mentions(&labelled_page(), &names(&[(ANA, &long)]))
+        .unwrap_or_else(|| panic!("renamed"));
     let label = labels(&named)[0].clone().unwrap_or_default();
-    assert_eq!((label.encode_utf16().count(), label.chars().count()), (199, 100), "a surrogate pair is never split");
+    assert_eq!(
+        (label.encode_utf16().count(), label.chars().count()),
+        (199, 100),
+        "a surrogate pair is never split"
+    );
     assert!(long.starts_with(&label));
-    assert!(validate(named.to_json()).is_ok(), "{:?}", validate(named.to_json()));
+    assert!(
+        validate(named.to_json()).is_ok(),
+        "{:?}",
+        validate(named.to_json())
+    );
 }

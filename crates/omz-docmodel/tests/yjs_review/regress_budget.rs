@@ -24,7 +24,11 @@ fn para(block: String, text: &str) -> Node {
 /// A Yjs element with a blockId, built in one insert.
 fn yel(tag: &str, block: String, children: Vec<XmlIn>) -> XmlElementPrelim {
     let attributes = HashMap::from([(Arc::from("blockId"), block)]);
-    XmlElementPrelim { tag: Arc::from(tag), attributes, children }
+    XmlElementPrelim {
+        tag: Arc::from(tag),
+        attributes,
+        children,
+    }
 }
 
 /// A Yjs paragraph of text runs, each bold or plain (one document text node per run).
@@ -34,7 +38,14 @@ fn ypara(block: String, runs: Vec<(String, bool)>) -> XmlIn {
         .into_iter()
         .map(|(t, b)| Delta::Inserted(In::Any(Any::from(t)), b.then(|| Box::new(bold.clone()))))
         .collect();
-    XmlIn::Element(yel("paragraph", block, vec![XmlIn::Text(XmlDeltaPrelim { attributes: HashMap::new(), delta })]))
+    XmlIn::Element(yel(
+        "paragraph",
+        block,
+        vec![XmlIn::Text(XmlDeltaPrelim {
+            attributes: HashMap::new(),
+            delta,
+        })],
+    ))
 }
 
 /// "top text", a bullet list of `n` items (item `i` holds the runs `runs(i)`), then "tail", built straight in Yjs
@@ -51,7 +62,15 @@ fn page(n: usize, runs: impl Fn(usize) -> Vec<(String, bool)>) -> (YDoc, XmlFrag
     }
     let list = element_at(&txn, &f, 1);
     for i in (0..n).rev() {
-        list.insert(&mut txn, 0, yel("listItem", format!("item{i:07}"), vec![ypara(format!("para{i:07}"), runs(i))]));
+        list.insert(
+            &mut txn,
+            0,
+            yel(
+                "listItem",
+                format!("item{i:07}"),
+                vec![ypara(format!("para{i:07}"), runs(i))],
+            ),
+        );
     }
     drop(txn);
     (y, f)
@@ -71,7 +90,13 @@ fn unread(y: &YDoc, f: &XmlFragmentRef, read_items: usize) -> HashMap<String, St
     let mut out: HashMap<String, String> = list
         .children(&txn)
         .skip(read_items)
-        .filter_map(|c| if let XmlOut::Element(e) = c { Some((item_of(&e), e.get_string(&txn))) } else { None })
+        .filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some((item_of(&e), e.get_string(&txn)))
+            } else {
+                None
+            }
+        })
         .collect();
     let tail = element_at(&txn, f, 2);
     out.insert(item_of(&tail), tail.get_string(&txn));
@@ -93,7 +118,11 @@ fn assert_kept(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, String>, ste
     }
     for (item, text) in kept {
         let got = live.get(item).map(|e| e.get_string(&txn));
-        assert_eq!(got.as_ref(), Some(text), "{step}: unread element {item} was deleted or rewritten");
+        assert_eq!(
+            got.as_ref(),
+            Some(text),
+            "{step}: unread element {item} was deleted or rewritten"
+        );
     }
 }
 
@@ -105,7 +134,8 @@ fn read_items(y: &YDoc, f: &XmlFragmentRef, step: &str) -> usize {
 }
 
 fn ops(y: &YDoc, f: &XmlFragmentRef, v: Value) {
-    let ops = serde_json::from_value::<Vec<omz_docmodel::BlockOp>>(v).unwrap_or_else(|e| panic!("{e}"));
+    let ops =
+        serde_json::from_value::<Vec<omz_docmodel::BlockOp>>(v).unwrap_or_else(|e| panic!("{e}"));
     apply_ops(&mut y.transact_mut(), f, &ops).unwrap_or_else(|e| panic!("{e}"));
 }
 
@@ -121,12 +151,24 @@ fn edit_both_sides(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, String>,
     assert_kept(y, f, kept, "ops before and inside the cut list");
     let sv = y.transact().state_vector();
     let read = read_y(&y.transact(), f);
-    validate(read.to_json()).unwrap_or_else(|e| panic!("the read after the ops does not validate: {e}"));
-    let text = |id: &str| read.find_block(id).map(Node::plain_text).unwrap_or_default();
+    validate(read.to_json())
+        .unwrap_or_else(|e| panic!("the read after the ops does not validate: {e}"));
+    let text = |id: &str| {
+        read.find_block(id)
+            .map(Node::plain_text)
+            .unwrap_or_default()
+    };
     assert_eq!(text("toppara001"), "TOP text");
-    assert!(text(&in_list).starts_with(&format!("ITEM {last}")), "the edit in the cut list reads back");
+    assert!(
+        text(&in_list).starts_with(&format!("ITEM {last}")),
+        "the edit in the cut list reads back"
+    );
     write_y(&mut y.transact_mut(), f, &read);
-    assert_eq!(y.transact().state_vector(), sv, "writing the read back changes nothing");
+    assert_eq!(
+        y.transact().state_vector(),
+        sv,
+        "writing the read back changes nothing"
+    );
 }
 
 /// Structural edits around the cut, each checked for what the read left out (the cut may move: more or less fits).
@@ -135,8 +177,7 @@ fn edit_around_the_cut(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, Stri
         read_items(y, f, step);
         assert_kept(y, f, kept, step);
     };
-    let new_item =
-        json!({"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "new"}]}]});
+    let new_item = json!({"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "new"}]}]});
     ops(
         y,
         f,
@@ -148,7 +189,9 @@ fn edit_around_the_cut(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, Stri
         .unwrap_or_else(|e| panic!("{e}"));
     check("set_attrs on the last item read");
     let mut next = read_y(&y.transact(), f).to_json();
-    next["content"][1]["content"].as_array_mut().map(|items| items.remove(2));
+    next["content"][1]["content"]
+        .as_array_mut()
+        .map(|items| items.remove(2));
     next["content"][0]["content"][0]["text"] = json!("rewritten top");
     let next = validate(next).unwrap_or_else(|e| panic!("{e}"));
     write_y(&mut y.transact_mut(), f, &next);
@@ -157,7 +200,9 @@ fn edit_around_the_cut(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, Stri
 
 /// Forty text runs, bold and plain in turn: 42 nodes per list item, so 250 000 nodes take few Yjs elements.
 fn runs(i: usize) -> Vec<(String, bool)> {
-    std::iter::once((format!("item {i} "), false)).chain((0..39).map(|k| (format!("w{k} "), k % 2 == 0))).collect()
+    std::iter::once((format!("item {i} "), false))
+        .chain((0..39).map(|k| (format!("w{k} "), k % 2 == 0)))
+        .collect()
 }
 
 /// The whole edit set on the 250 000-node page only for a long run (`DOCMODEL_CASES` set): each step reads it again.
@@ -172,58 +217,127 @@ fn a_page_past_max_nodes_keeps_what_the_read_left_out() {
     let built = t.elapsed();
     let read = read_full(&y.transact(), &f);
     validate(read.doc.to_json()).unwrap_or_else(|e| panic!("the read does not validate: {e}"));
-    let shown = read.doc.find_block("list000001").map_or(0, |l| l.content.len());
-    assert!(shown > 1000 && shown < MAX_NODES / 42 + 60, "the cut falls inside the list: {shown} items read");
+    let shown = read
+        .doc
+        .find_block("list000001")
+        .map_or(0, |l| l.content.len());
+    assert!(
+        shown > 1000 && shown < MAX_NODES / 42 + 60,
+        "the cut falls inside the list: {shown} items read"
+    );
     let first_left = format!("item{shown:07}");
-    assert!(read.damage.unreadable.get(&first_left).is_some_and(|r| r.contains("page limits")), "{:?}", read.damage);
-    assert!(read.was_cut() && read.damage.cut.as_deref() == Some(first_left.as_str()), "{:?}", read.damage.cut);
+    assert!(
+        read.damage
+            .unreadable
+            .get(&first_left)
+            .is_some_and(|r| r.contains("page limits")),
+        "{:?}",
+        read.damage
+    );
+    assert!(
+        read.was_cut() && read.damage.cut.as_deref() == Some(first_left.as_str()),
+        "{:?}",
+        read.damage.cut
+    );
     let kept = unread(&y, &f, shown);
     edit_both_sides(&y, &f, &kept, shown - 1);
     if long_run() {
         edit_around_the_cut(&y, &f, &kept, shown - 1);
     }
-    eprintln!("max-nodes page: built in {built:?}, {shown} items read, checked in {:?}", t.elapsed());
-    super::accept_states("budget-nodes", vec![("max_nodes".into(), super::state_case(&y))]);
+    eprintln!(
+        "max-nodes page: built in {built:?}, {shown} items read, checked in {:?}",
+        t.elapsed()
+    );
+    super::accept_states(
+        "budget-nodes",
+        vec![("max_nodes".into(), super::state_case(&y))],
+    );
 }
 
 #[test]
 fn a_page_past_max_text_keeps_what_the_read_left_out() {
     let t = Instant::now();
     let filler = "x".repeat(64 << 10);
-    let (y, f) = page(MAX_TEXT / (64 << 10) + 40, |i| vec![(format!("item {i} {filler}"), false)]);
+    let (y, f) = page(MAX_TEXT / (64 << 10) + 40, |i| {
+        vec![(format!("item {i} {filler}"), false)]
+    });
     let read = read_full(&y.transact(), &f);
     validate(read.doc.to_json()).unwrap_or_else(|e| panic!("the read does not validate: {e}"));
-    let shown = read.doc.find_block("list000001").map_or(0, |l| l.content.len());
-    assert!(shown > 100 && shown < MAX_TEXT / (64 << 10), "the cut falls inside the list: {shown} items read");
-    assert!(read.damage.unreadable.contains_key(&format!("item{shown:07}")), "{:?}", read.damage);
+    let shown = read
+        .doc
+        .find_block("list000001")
+        .map_or(0, |l| l.content.len());
+    assert!(
+        shown > 100 && shown < MAX_TEXT / (64 << 10),
+        "the cut falls inside the list: {shown} items read"
+    );
+    assert!(
+        read.damage
+            .unreadable
+            .contains_key(&format!("item{shown:07}")),
+        "{:?}",
+        read.damage
+    );
     let kept = unread(&y, &f, shown);
     edit_both_sides(&y, &f, &kept, shown - 1);
     edit_around_the_cut(&y, &f, &kept, shown - 1);
-    eprintln!("max-text page: {shown} items read, all edits in {:?}", t.elapsed());
-    super::accept_states("budget-text", vec![("max_text".into(), super::state_case(&y))]);
+    eprintln!(
+        "max-text page: {shown} items read, all edits in {:?}",
+        t.elapsed()
+    );
+    super::accept_states(
+        "budget-text",
+        vec![("max_text".into(), super::state_case(&y))],
+    );
 }
 
 #[test]
 fn one_block_past_max_text_reads_as_an_empty_page_and_stays() {
     let big = "y".repeat(MAX_TEXT + 1);
-    let root =
-        Node::element("doc", Map::new(), vec![para("bigpara001".into(), &big), para("after00001".into(), "after")]);
+    let root = Node::element(
+        "doc",
+        Map::new(),
+        vec![
+            para("bigpara001".into(), &big),
+            para("after00001".into(), "after"),
+        ],
+    );
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
     write_y(&mut y.transact_mut(), &f, &repair(root));
     let read = read_full(&y.transact(), &f);
     validate(read.doc.to_json()).unwrap_or_else(|e| panic!("{e}"));
-    assert!(read.doc.find_block("bigpara001").is_none() && read.doc.find_block("after00001").is_none());
-    assert!(read.damage.unreadable.contains_key("bigpara001"), "{:?}", read.damage);
-    assert!(read.was_cut() && read.damage.cut.as_deref() == Some("bigpara001"), "flagged: {:?}", read.damage.cut);
+    assert!(
+        read.doc.find_block("bigpara001").is_none() && read.doc.find_block("after00001").is_none()
+    );
+    assert!(
+        read.damage.unreadable.contains_key("bigpara001"),
+        "{:?}",
+        read.damage
+    );
+    assert!(
+        read.was_cut() && read.damage.cut.as_deref() == Some("bigpara001"),
+        "flagged: {:?}",
+        read.damage.cut
+    );
     let kept: HashMap<String, String> = {
         let txn = y.transact();
-        let tops = f.children(&txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None });
+        let tops = f.children(&txn).filter_map(|c| {
+            if let XmlOut::Element(e) = c {
+                Some(e)
+            } else {
+                None
+            }
+        });
         tops.map(|e| (item_of(&e), e.get_string(&txn))).collect()
     };
     let mut next = read.doc.to_json();
     next["content"][0]["content"] = json!([{"type": "text", "text": "typed into the empty page"}]);
-    write_y(&mut y.transact_mut(), &f, &validate(next).unwrap_or_else(|e| panic!("{e}")));
+    write_y(
+        &mut y.transact_mut(),
+        &f,
+        &validate(next).unwrap_or_else(|e| panic!("{e}")),
+    );
     assert_kept(&y, &f, &kept, "a write into the page read as empty");
 }
 
@@ -243,10 +357,21 @@ fn fillers_past_max_nodes_still_validate() {
     }
     let read = read_y(&y.transact(), &f);
     validate(read.to_json()).unwrap_or_else(|e| panic!("the read does not validate: {e}"));
-    assert!(read.blocks().len() < n, "not every empty columns element fits once filled");
+    assert!(
+        read.blocks().len() < n,
+        "not every empty columns element fits once filled"
+    );
     let sv = y.transact().state_vector();
     write_y(&mut y.transact_mut(), &f, &read);
-    assert_eq!(y.transact().state_vector(), sv, "writing the read back changes nothing");
+    assert_eq!(
+        y.transact().state_vector(),
+        sv,
+        "writing the read back changes nothing"
+    );
     assert_eq!(f.len(&y.transact()) as usize, n);
-    eprintln!("filled columns: {} of {n} read, in {:?}", read.blocks().len(), t.elapsed());
+    eprintln!(
+        "filled columns: {} of {n} read, in {:?}",
+        read.blocks().len(),
+        t.elapsed()
+    );
 }

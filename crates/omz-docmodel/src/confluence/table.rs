@@ -12,8 +12,13 @@ const MAX_COLS: usize = 2000;
 
 pub fn table(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let inner = fl.nest(3);
-    let mut t =
-        Build { widths: col_widths(cx, el), busy: Vec::new(), rows: Vec::new(), before: Vec::new(), after: Vec::new() };
+    let mut t = Build {
+        widths: col_widths(cx, el),
+        busy: Vec::new(),
+        rows: Vec::new(),
+        before: Vec::new(),
+        after: Vec::new(),
+    };
     let dom = cx.dom;
     for k in dom.child_els(el) {
         match dom.name(k) {
@@ -27,12 +32,18 @@ pub fn table(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let mut out: Vec<Item> = blocks(cx, t.before);
     let after = blocks(cx, t.after);
     if !t.rows.is_empty() {
-        let numbered = dom.attr(el, "data-number-column").is_some_and(|v| v.trim() == "true");
+        let numbered = dom
+            .attr(el, "data-number-column")
+            .is_some_and(|v| v.trim() == "true");
         let layout = dom
             .attr(el, "data-layout")
             .and_then(|l| LAYOUTS.iter().find(|(k, _)| *k == l))
             .map_or("default", |(_, v)| v);
-        let mut table = node("table", &[("numbered", json!(numbered)), ("layout", json!(layout))], t.rows);
+        let mut table = node(
+            "table",
+            &[("numbered", json!(numbered)), ("layout", json!(layout))],
+            t.rows,
+        );
         cx.claim(&mut table);
         out.push(Item::Block(table));
     }
@@ -41,7 +52,10 @@ pub fn table(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 fn blocks(cx: &mut Cx<'_>, items: Vec<Item>) -> Vec<Item> {
-    cx.group(items, &para(Vec::new())).into_iter().map(Item::Block).collect()
+    cx.group(items, &para(Vec::new()))
+        .into_iter()
+        .map(Item::Block)
+        .collect()
 }
 
 struct Build {
@@ -98,25 +112,44 @@ impl Build {
         if self.busy.len() < end {
             self.busy.resize(end, 0);
         }
-        self.busy.iter_mut().take(end).skip(col).for_each(|b| *b = (*b).max(rowspan));
-        let widths: Option<Vec<u64>> = (col..end).map(|i| self.widths.get(i).copied().flatten()).collect();
+        self.busy
+            .iter_mut()
+            .take(end)
+            .skip(col)
+            .for_each(|b| *b = (*b).max(rowspan));
+        let widths: Option<Vec<u64>> = (col..end)
+            .map(|i| self.widths.get(i).copied().flatten())
+            .collect();
         (col, widths.map_or(Value::Null, |w| json!(w)))
     }
 }
 
 fn cell(cx: &mut Cx<'_>, c: usize, fl: &Fl, colspan: u64, rowspan: u64, colwidth: Value) -> Node {
-    let kind = if cx.dom.name(c) == "th" { "tableHeader" } else { "tableCell" };
+    let kind = if cx.dom.name(c) == "th" {
+        "tableHeader"
+    } else {
+        "tableCell"
+    };
     let background = background(cx, c);
     let content = non_empty(cx.blocks_of(c, fl));
-    let attrs =
-        [("colspan", json!(colspan)), ("rowspan", json!(rowspan)), ("colwidth", colwidth), ("background", background)];
+    let attrs = [
+        ("colspan", json!(colspan)),
+        ("rowspan", json!(rowspan)),
+        ("colwidth", colwidth),
+        ("background", background),
+    ];
     node(kind, &attrs, content)
 }
 
 /// `data-highlight-colour` (new editor) or a `highlight-<colour>` class (classic) → the nearest token.
 fn background(cx: &mut Cx<'_>, c: usize) -> Value {
-    let class = cx.dom.attr(c, "class").and_then(|cl| cl.split_whitespace().find_map(|w| w.strip_prefix("highlight-")));
-    let Some(css) = cx.dom.attr(c, "data-highlight-colour").or(class) else { return Value::Null };
+    let class = cx.dom.attr(c, "class").and_then(|cl| {
+        cl.split_whitespace()
+            .find_map(|w| w.strip_prefix("highlight-"))
+    });
+    let Some(css) = cx.dom.attr(c, "data-highlight-colour").or(class) else {
+        return Value::Null;
+    };
     match colors::bg_token(css) {
         Some((token, exact)) => {
             if !exact {
@@ -133,28 +166,45 @@ fn background(cx: &mut Cx<'_>, c: usize) -> Value {
 }
 
 fn int_attr(v: Option<&str>, max: u64) -> u64 {
-    v.and_then(|s| s.trim().parse::<u64>().ok()).map_or(1, |n| n.clamp(1, max))
+    v.and_then(|s| s.trim().parse::<u64>().ok())
+        .map_or(1, |n| n.clamp(1, max))
 }
 
 /// Pixel widths from `colgroup > col` (`style="width: 220px"` or `width="220"`); percentages are dropped.
 fn col_widths(cx: &mut Cx<'_>, el: usize) -> Vec<Option<u64>> {
     let dom = cx.dom;
-    let Some(group) = dom.child(el, "colgroup") else { return Vec::new() };
+    let Some(group) = dom.child(el, "colgroup") else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut percent = false;
-    for col in dom.child_els(group).filter(|&c| dom.name(c) == "col").take(MAX_COLS) {
-        let raw = super::inline::style_get(dom.attr(col, "style"), "width").or_else(|| dom.attr(col, "width"));
+    for col in dom
+        .child_els(group)
+        .filter(|&c| dom.name(c) == "col")
+        .take(MAX_COLS)
+    {
+        let raw = super::inline::style_get(dom.attr(col, "style"), "width")
+            .or_else(|| dom.attr(col, "width"));
         let raw = raw.unwrap_or("").trim();
         percent |= raw.ends_with('%');
         out.push(px(raw));
     }
     if percent {
-        cx.note_once(NoteKind::Lossy, "table.colwidth", "percentage column widths were dropped");
+        cx.note_once(
+            NoteKind::Lossy,
+            "table.colwidth",
+            "percentage column widths were dropped",
+        );
     }
     out
 }
 
 fn px(raw: &str) -> Option<u64> {
-    let n = raw.strip_suffix("px").unwrap_or(raw).trim().parse::<f64>().ok()?;
+    let n = raw
+        .strip_suffix("px")
+        .unwrap_or(raw)
+        .trim()
+        .parse::<f64>()
+        .ok()?;
     (n.is_finite() && n >= 1.0).then(|| n.round().min(10_000.0) as u64)
 }

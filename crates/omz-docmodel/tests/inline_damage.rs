@@ -15,7 +15,10 @@ use proptest::prelude::*;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 proptest! {

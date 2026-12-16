@@ -1,7 +1,9 @@
 //! `canonical.ts` (contract/docs/schema/CANONICAL.md), copied from `tests/html_golden.rs`: a small DOM
 //! from html5ever's tokenizer, canonicalization (internals dropped, attributes and classes sorted), serialization.
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use std::cell::RefCell;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,8 +19,10 @@ struct El {
     kids: Vec<Tree>,
 }
 
-const VOID: &[&str] =
-    &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
 const DROP_ATTRS: &[&str] = &[
     "as",
     "contenteditable",
@@ -41,9 +45,21 @@ impl TokenSink for Builder {
         let mut stack = self.0.borrow_mut();
         match token {
             Token::TagToken(t) if t.kind == TagKind::StartTag => {
-                let attrs = t.attrs.iter().map(|a| (a.name.local.to_string(), a.value.to_string())).collect();
-                let el = El { name: t.name.to_string(), attrs, kids: Vec::new() };
-                if VOID.contains(&el.name.as_str()) { push(&mut stack, Tree::El(el)) } else { stack.push(el) }
+                let attrs = t
+                    .attrs
+                    .iter()
+                    .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                    .collect();
+                let el = El {
+                    name: t.name.to_string(),
+                    attrs,
+                    kids: Vec::new(),
+                };
+                if VOID.contains(&el.name.as_str()) {
+                    push(&mut stack, Tree::El(el))
+                } else {
+                    stack.push(el)
+                }
             }
             Token::TagToken(t) => close(&mut stack, &t.name),
             Token::CharacterTokens(s) => push(&mut stack, Tree::Text(s.to_string())),
@@ -62,7 +78,10 @@ fn push(stack: &mut [El], node: Tree) {
 }
 
 fn close(stack: &mut Vec<El>, name: &str) {
-    let open = stack.iter().rposition(|e| e.name == name).unwrap_or_else(|| panic!("</{name}> closes nothing"));
+    let open = stack
+        .iter()
+        .rposition(|e| e.name == name)
+        .unwrap_or_else(|| panic!("</{name}> closes nothing"));
     while stack.len() > open.max(1) {
         let done = stack.pop().unwrap_or_default();
         push(stack, Tree::El(done));
@@ -70,28 +89,51 @@ fn close(stack: &mut Vec<El>, name: &str) {
 }
 
 fn parse(html: &str) -> El {
-    let tok = Tokenizer::new(Builder(RefCell::new(vec![El::default()])), TokenizerOpts::default());
+    let tok = Tokenizer::new(
+        Builder(RefCell::new(vec![El::default()])),
+        TokenizerOpts::default(),
+    );
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html));
     let _ = tok.feed(&input);
     tok.end();
     let mut stack = tok.sink.0.into_inner();
-    assert_eq!(stack.len(), 1, "unclosed elements: {:?}", stack.iter().map(|e| &e.name).collect::<Vec<_>>());
+    assert_eq!(
+        stack.len(),
+        1,
+        "unclosed elements: {:?}",
+        stack.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
     stack.pop().unwrap_or_default()
 }
 
 fn has_class(el: &El, class: &str) -> bool {
-    let value = el.attrs.iter().find(|(k, _)| k == "class").map(|(_, v)| v.as_str());
+    let value = el
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "class")
+        .map(|(_, v)| v.as_str());
     value.is_some_and(|c| c.split_ascii_whitespace().any(|x| x == class))
 }
 
 fn canonicalize(el: El) -> El {
     let actions = has_class(&el, "os-code-actions");
-    let kids = el.kids.into_iter().filter_map(|k| canonical_kid(k, actions)).collect();
-    let mut attrs: Vec<(String, String)> =
-        el.attrs.into_iter().filter_map(|(k, v)| canonical_attr(&k, &v).map(|v| (k, v))).collect();
+    let kids = el
+        .kids
+        .into_iter()
+        .filter_map(|k| canonical_kid(k, actions))
+        .collect();
+    let mut attrs: Vec<(String, String)> = el
+        .attrs
+        .into_iter()
+        .filter_map(|(k, v)| canonical_attr(&k, &v).map(|v| (k, v)))
+        .collect();
     attrs.sort();
-    El { name: el.name, attrs, kids }
+    El {
+        name: el.name,
+        attrs,
+        kids,
+    }
 }
 
 fn canonical_kid(kid: Tree, in_actions: bool) -> Option<Tree> {
@@ -107,7 +149,10 @@ fn canonical_attr(name: &str, value: &str) -> Option<String> {
     }
     let out = match name {
         "class" => {
-            let mut cls: Vec<&str> = value.split_whitespace().filter(|c| !DROP_CLASSES.contains(c)).collect();
+            let mut cls: Vec<&str> = value
+                .split_whitespace()
+                .filter(|c| !DROP_CLASSES.contains(c))
+                .collect();
             cls.sort();
             cls.join(" ")
         }
@@ -121,11 +166,20 @@ fn canonical_style(css: &str) -> String {
     let mut decls: Vec<(String, String)> = css
         .split(';')
         .filter_map(|d| d.split_once(':'))
-        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .map(|(k, v)| {
+            (
+                k.trim().to_ascii_lowercase(),
+                v.split_whitespace().collect::<Vec<_>>().join(" "),
+            )
+        })
         .filter(|(k, _)| !k.is_empty() && k != "white-space")
         .collect();
     decls.sort();
-    decls.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("; ")
+    decls
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn serialize(el: &El, out: &mut String) {
@@ -151,7 +205,10 @@ fn serialize_el(e: &El, out: &mut String) {
 }
 
 fn escape(s: &str, attr: bool) -> String {
-    let s = s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let s = s
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     if attr { s.replace('"', "&quot;") } else { s }
 }
 

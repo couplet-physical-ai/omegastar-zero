@@ -27,7 +27,12 @@ const MARK_TAGS: &[(&str, &str)] = &[
 
 /// The writer's own tags for `d`: one per mark kind it holds, `br` for hard breaks, and the empty `u` of its guard.
 pub fn allowed(d: &Doc) -> Allowed {
-    let mut a = Allowed { tags: HashSet::from(["u"]), hrefs: HashSet::new(), srcs: HashSet::new(), urls: Vec::new() };
+    let mut a = Allowed {
+        tags: HashSet::from(["u"]),
+        hrefs: HashSet::new(),
+        srcs: HashSet::new(),
+        urls: Vec::new(),
+    };
     let mut stack = vec![d.root()];
     while let Some(n) = stack.pop() {
         collect(n, &mut a);
@@ -38,7 +43,12 @@ pub fn allowed(d: &Doc) -> Allowed {
 
 fn collect(n: &Node, a: &mut Allowed) {
     for m in &n.marks {
-        a.tags.extend(MARK_TAGS.iter().filter(|(k, _)| *k == m.kind).map(|(_, t)| *t));
+        a.tags.extend(
+            MARK_TAGS
+                .iter()
+                .filter(|(k, _)| *k == m.kind)
+                .map(|(_, t)| *t),
+        );
         if let Some(href) = m.attrs.get("href").and_then(Value::as_str) {
             a.hrefs.insert(href.to_string());
             a.urls.push(href.to_string());
@@ -48,7 +58,11 @@ fn collect(n: &Node, a: &mut Allowed) {
         a.tags.insert("br");
     }
     let spec = doc_schema().node(&n.kind).map(|(_, s)| s);
-    for attr in spec.iter().flat_map(|s| s.attrs.iter()).filter(|x| x.kind == AttrType::Url) {
+    for attr in spec
+        .iter()
+        .flat_map(|s| s.attrs.iter())
+        .filter(|x| x.kind == AttrType::Url)
+    {
         if let Some(u) = n.attr_str(&attr.name) {
             a.urls.push(u.to_string());
             if n.kind == "image" {
@@ -59,7 +73,10 @@ fn collect(n: &Node, a: &mut Allowed) {
 }
 
 fn consumer() -> Options {
-    Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_GFM
+    Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_GFM
 }
 
 /// `Err` names the first tag, link or bare URL in `md` that the document did not make.
@@ -93,7 +110,13 @@ fn event(
 }
 
 fn known(set: &HashSet<String>, url: &str, what: &str) -> Result<(), String> {
-    if set.contains(url) { Ok(()) } else { Err(format!("{what} to {url:?}, which the document does not hold")) }
+    if set.contains(url) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{what} to {url:?}, which the document does not hold"
+        ))
+    }
 }
 
 /// Raw HTML passed through: comments that cannot end early, and the writer's own tags only.
@@ -111,7 +134,9 @@ fn raw_ok(h: &str, a: &Allowed) -> Result<(), String> {
 
 /// The text after a comment whose body starts `body`, if it cannot end early.
 fn comment<'h>(body: &'h str, h: &str) -> Result<&'h str, String> {
-    let end = body.find("-->").ok_or_else(|| format!("unterminated comment in {h:?}"))?;
+    let end = body
+        .find("-->")
+        .ok_or_else(|| format!("unterminated comment in {h:?}"))?;
     let inner = &body[..end];
     if inner.starts_with('>') || inner.starts_with("->") || inner.contains("--!>") {
         return Err(format!("comment ends early: {h:?}"));
@@ -121,11 +146,16 @@ fn comment<'h>(body: &'h str, h: &str) -> Result<&'h str, String> {
 
 /// The text after the `<` that starts `rest`: past the tag when it is one (it must be the writer's own).
 fn tag<'h>(rest: &'h str, h: &str, a: &Allowed) -> Result<&'h str, String> {
-    let tagish = rest[1..].chars().next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'));
+    let tagish = rest[1..]
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'));
     if !tagish {
         return Ok(&rest[1..]);
     }
-    let end = rest.find('>').ok_or_else(|| format!("unterminated tag in {h:?}"))?;
+    let end = rest
+        .find('>')
+        .ok_or_else(|| format!("unterminated tag in {h:?}"))?;
     if !own_tag(&rest[..=end], a) {
         return Err(format!("raw tag {:?} in {h:?}", &rest[..=end]));
     }
@@ -134,10 +164,14 @@ fn tag<'h>(rest: &'h str, h: &str, a: &Allowed) -> Result<&'h str, String> {
 
 fn own_tag(tag: &str, a: &Allowed) -> bool {
     let inner = &tag[1..tag.len() - 1];
-    let (close, inner) = inner.strip_prefix('/').map_or((false, inner), |i| (true, i));
+    let (close, inner) = inner
+        .strip_prefix('/')
+        .map_or((false, inner), |i| (true, i));
     let (name, attrs) = inner.split_once(' ').unwrap_or((inner, ""));
     let color = |v: &str| {
-        let c = v.strip_prefix("data-color=\"").and_then(|v| v.strip_suffix('"'));
+        let c = v
+            .strip_prefix("data-color=\"")
+            .and_then(|v| v.strip_suffix('"'));
         c.is_some_and(|c| !c.is_empty() && c.chars().all(|ch| ch.is_ascii_lowercase()))
     };
     let attrs_ok = attrs.is_empty() || (!close && matches!(name, "mark" | "span") && color(attrs));
@@ -160,13 +194,19 @@ fn bare_urls(md: &str, r: Range<usize>, spans: &[Range<usize>]) -> Result<(), St
         let at = r.start + off;
         let before = md[..at].chars().next_back();
         let www = c.eq_ignore_ascii_case(&'w')
-            && md.get(at..at + 4).is_some_and(|s| s.eq_ignore_ascii_case("www."))
+            && md
+                .get(at..at + 4)
+                .is_some_and(|s| s.eq_ignore_ascii_case("www."))
             && before.is_none_or(|b| !b.is_ascii_alphanumeric());
-        let scheme = c == ':' && md[at..].starts_with("://") && before.is_some_and(|b| b.is_ascii_alphabetic());
+        let scheme = c == ':'
+            && md[at..].starts_with("://")
+            && before.is_some_and(|b| b.is_ascii_alphabetic());
         if (www || scheme) && !spans.iter().any(|s| s.contains(&at)) {
-            let near =
-                &md[md.floor_char_boundary(at.saturating_sub(20))..md.ceil_char_boundary((at + 20).min(md.len()))];
-            return Err(format!("bare URL a GFM renderer would link at {at}: {near:?}"));
+            let near = &md[md.floor_char_boundary(at.saturating_sub(20))
+                ..md.ceil_char_boundary((at + 20).min(md.len()))];
+            return Err(format!(
+                "bare URL a GFM renderer would link at {at}: {near:?}"
+            ));
         }
     }
     Ok(())

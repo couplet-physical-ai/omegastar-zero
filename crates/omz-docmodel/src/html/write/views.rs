@@ -27,14 +27,25 @@ pub struct Source {
     empty: &'static str,
 }
 
-pub const MATH: Source =
-    Source { class: "os-mathblock", out_tag: "span", out_class: "os-math-src", empty: "Empty equation" };
-pub const DIAGRAM: Source =
-    Source { class: "os-diagram", out_tag: "pre", out_class: "os-diagram-src", empty: "Empty diagram" };
+pub const MATH: Source = Source {
+    class: "os-mathblock",
+    out_tag: "span",
+    out_class: "os-math-src",
+    empty: "Empty equation",
+};
+pub const DIAGRAM: Source = Source {
+    class: "os-diagram",
+    out_tag: "pre",
+    out_class: "os-diagram-src",
+    empty: "Empty diagram",
+};
 
 pub fn panel(w: &mut W<'_>, n: &Node) {
     let kind = n.attr_str("kind").unwrap_or("info");
-    let label = PANELS.iter().find(|(k, _)| *k == kind).map_or("Info", |(_, l)| *l);
+    let label = PANELS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or("Info", |(_, l)| *l);
     w.view("div", n, "div", "os-panel");
     w.attr("data-kind", kind);
     w.block_id(n);
@@ -54,7 +65,16 @@ pub fn panel(w: &mut W<'_>, n: &Node) {
 /// Closed as in the editor; open in the standalone page (no script can toggle it there).
 pub fn expand(w: &mut W<'_>, n: &Node) {
     let open = w.opts.standalone;
-    w.view("div", n, "div", if open { "os-expand is-open" } else { "os-expand" });
+    w.view(
+        "div",
+        n,
+        "div",
+        if open {
+            "os-expand is-open"
+        } else {
+            "os-expand"
+        },
+    );
     w.block_id(n);
     w.data_attrs(n, &["title"]);
     w.raw("><div class=\"os-expand-head\"><button type=\"button\" class=\"os-expand-toggle\"");
@@ -65,7 +85,11 @@ pub fn expand(w: &mut W<'_>, n: &Node) {
     });
     w.raw("</button><span class=\"os-expand-title\">");
     w.text(n.attr_str("title").unwrap_or(""));
-    w.raw(if open { "</span></div><div class=\"os-expand-body\"><div>" } else { CLOSED_BODY });
+    w.raw(if open {
+        "</span></div><div class=\"os-expand-body\"><div>"
+    } else {
+        CLOSED_BODY
+    });
     w.children(n);
     w.raw("</div></div>");
     w.end_view("div", "div");
@@ -80,7 +104,11 @@ pub fn decision_item(w: &mut W<'_>, n: &Node) {
     w.attr("data-state", state);
     w.block_id(n);
     w.data_attrs(n, &["state"]);
-    let label = if state == "decided" { "Decided" } else { "Undecided" };
+    let label = if state == "decided" {
+        "Decided"
+    } else {
+        "Undecided"
+    };
     w.raw("><span class=\"os-decision-glyph\" role=\"img\"");
     w.attr("aria-label", label);
     w.raw("></span><div class=\"os-decision-body\"><div>");
@@ -138,7 +166,12 @@ pub fn toc(w: &mut W<'_>, n: &Node) {
     let (min, max) = (level("minLevel", 1), level("maxLevel", 3));
     let outline = w.toc.outline.get_or_insert_with(|| outline(w.doc.root()));
     let room = TOC_BUDGET.saturating_sub(w.toc.used);
-    let entries: Vec<_> = outline.iter().filter(|(_, l, _)| (min..=max).contains(l)).take(room).cloned().collect();
+    let entries: Vec<_> = outline
+        .iter()
+        .filter(|(_, l, _)| (min..=max).contains(l))
+        .take(room)
+        .cloned()
+        .collect();
     w.toc.used += entries.len();
     w.view("div", n, "nav", "os-toc");
     w.raw(" aria-label=\"Table of contents\"");
@@ -158,11 +191,18 @@ fn toc_list(w: &mut W<'_>, entries: &[(String, u64, String)]) {
     w.raw("<ol>");
     for (id, level, text) in entries {
         w.raw("<li");
-        w.attr("style", &format!("padding-left:{}px", level.saturating_sub(base) * 16));
+        w.attr(
+            "style",
+            &format!("padding-left:{}px", level.saturating_sub(base) * 16),
+        );
         w.raw("><a");
         w.attr("href", &format!("#h-{id}"));
         w.raw(">");
-        w.text(if text.is_empty() { "Untitled heading" } else { text });
+        w.text(if text.is_empty() {
+            "Untitled heading"
+        } else {
+            text
+        });
         w.raw("</a></li>");
     }
     w.raw("</ol>");
@@ -210,7 +250,9 @@ pub fn include(w: &mut W<'_>, n: &Node) {
         w.href_local(&url);
     }
     w.raw(">");
-    let title = page.and_then(|p| w.page_title(p)).unwrap_or_else(|| "Included page".into());
+    let title = page
+        .and_then(|p| w.page_title(p))
+        .unwrap_or_else(|| "Included page".into());
     w.text(&title);
     w.raw("</a>");
     if target.is_some() {

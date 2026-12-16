@@ -3,15 +3,23 @@
 use super::generate::{Gen, Rng};
 use super::opsgen::{check_applied, random_ops};
 use omz_docmodel::{
-    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, apply_ops, apply_to_doc, from_html, from_html_onto, from_markdown,
-    from_markdown_onto, read_full, read_y, to_html, to_markdown_with, validate, write_y,
+    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, apply_ops, apply_to_doc, from_html,
+    from_html_onto, from_markdown, from_markdown_onto, read_full, read_y, to_html,
+    to_markdown_with, validate, write_y,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Doc as YDoc, OffsetKind, Options, ReadTxn, Transact, Xml, XmlFragmentRef};
 
-pub const EDITS: [&str; 6] = ["ops", "json", "markdown_onto", "html_onto", "markdown_fresh", "html_fresh"];
+pub const EDITS: [&str; 6] = [
+    "ops",
+    "json",
+    "markdown_onto",
+    "html_onto",
+    "markdown_fresh",
+    "html_fresh",
+];
 
 pub struct Case {
     pub y: YDoc,
@@ -19,8 +27,15 @@ pub struct Case {
 }
 
 pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
-    let offset_kind = if utf16 { OffsetKind::Utf16 } else { OffsetKind::Bytes };
-    let y = YDoc::with_options(Options { offset_kind, ..Options::default() });
+    let offset_kind = if utf16 {
+        OffsetKind::Utf16
+    } else {
+        OffsetKind::Bytes
+    };
+    let y = YDoc::with_options(Options {
+        offset_kind,
+        ..Options::default()
+    });
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     (y, frag)
 }
@@ -28,12 +43,16 @@ pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
 /// A generated document for `seed`, written to a fresh Yjs doc and read back exactly.
 pub fn start(seed: u64) -> Result<(YDoc, XmlFragmentRef, Doc), String> {
     let mut g = Gen::new(seed, 'b');
-    let d0 = validate(g.doc()).map_err(|e| format!("seed {seed}: generator made an invalid doc: {e}"))?;
+    let d0 = validate(g.doc())
+        .map_err(|e| format!("seed {seed}: generator made an invalid doc: {e}"))?;
     let (y, frag) = ydoc(seed.is_multiple_of(2));
     write_y(&mut y.transact_mut(), &frag, &d0);
     let back = read_y(&y.transact(), &frag);
     if back != d0 {
-        return Err(format!("seed {seed}: the written doc does not read back\n{}", diff(&d0, &back)));
+        return Err(format!(
+            "seed {seed}: the written doc does not read back\n{}",
+            diff(&d0, &back)
+        ));
     }
     Ok((y, frag, d0))
 }
@@ -51,14 +70,23 @@ pub fn run(seed: u64, edit: usize) -> Result<Option<Case>, String> {
     let tag = format!("seed {seed} edit {}", EDITS[edit]);
     let known: HashSet<String> = before.keys().cloned().collect();
     if canon(&after, &known) != canon(&expected, &known) {
-        return Err(format!("{tag}: read_y after the write differs from the model\n{}", diff(&expected, &after)));
+        return Err(format!(
+            "{tag}: read_y after the write differs from the model\n{}",
+            diff(&expected, &after)
+        ));
     }
     validate(after.to_json()).map_err(|e| format!("{tag}: the read does not validate: {e}"))?;
     kept_items(&before, &items(&y, &frag), &expected).map_err(|e| format!("{tag}: {e}"))?;
     Ok(Some(Case { y, frag }))
 }
 
-fn edit_doc(y: &YDoc, frag: &XmlFragmentRef, d0: &Doc, edit: usize, rng: &mut Rng) -> Result<Option<Doc>, String> {
+fn edit_doc(
+    y: &YDoc,
+    frag: &XmlFragmentRef,
+    d0: &Doc,
+    edit: usize,
+    rng: &mut Rng,
+) -> Result<Option<Doc>, String> {
     let next = match edit {
         0 => return ops_case(y, frag, d0, rng),
         1 => model_edit(d0, rng),
@@ -72,7 +100,12 @@ fn edit_doc(y: &YDoc, frag: &XmlFragmentRef, d0: &Doc, edit: usize, rng: &mut Rn
 }
 
 /// Random block ops through `apply_ops`, compared with the same ops on the model (`apply_to_doc`).
-fn ops_case(y: &YDoc, frag: &XmlFragmentRef, d0: &Doc, rng: &mut Rng) -> Result<Option<Doc>, String> {
+fn ops_case(
+    y: &YDoc,
+    frag: &XmlFragmentRef,
+    d0: &Doc,
+    rng: &mut Rng,
+) -> Result<Option<Doc>, String> {
     let ops = random_ops(d0, rng);
     let read = read_full(&y.transact(), frag);
     let model = apply_to_doc(&read.doc, &read.aliases, &ops);
@@ -81,9 +114,15 @@ fn ops_case(y: &YDoc, frag: &XmlFragmentRef, d0: &Doc, rng: &mut Rng) -> Result<
     match (model, real) {
         (Err(a), Err(b)) if same_error(&a, &b) => {
             let unchanged = y.transact().state_vector() == sv;
-            if unchanged { Ok(None) } else { Err(format!("refused ops {ops:?} still wrote to Yjs")) }
+            if unchanged {
+                Ok(None)
+            } else {
+                Err(format!("refused ops {ops:?} still wrote to Yjs"))
+            }
         }
-        (Ok((doc, a)), Ok(b)) if a.applied == b.applied && a.block_ids.len() == b.block_ids.len() => {
+        (Ok((doc, a)), Ok(b))
+            if a.applied == b.applied && a.block_ids.len() == b.block_ids.len() =>
+        {
             check_applied(&read.doc, &doc, &ops, &a)?;
             check_applied(&read.doc, &read_y(&y.transact(), frag), &ops, &b)?;
             Ok(Some(doc))
@@ -112,7 +151,13 @@ fn model_edit(d0: &Doc, rng: &mut Rng) -> Doc {
 }
 
 fn md(d: &Doc) -> String {
-    to_markdown_with(d, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() })
+    to_markdown_with(
+        d,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    )
 }
 
 /// Changes one generated word in a serialized document (markdown or HTML), if any occurs.
@@ -147,7 +192,8 @@ fn walk<T: ReadTxn, F: XmlFragment>(
         let id = e.get_attribute(txn, "blockId").map(|v| v.to_string(txn));
         let item = item_of(&e);
         if let Some(id) = &id {
-            out.entry(id.clone()).or_insert((e.tag().to_string(), owner.to_string(), item.clone()));
+            out.entry(id.clone())
+                .or_insert((e.tag().to_string(), owner.to_string(), item.clone()));
         }
         walk(txn, &e, &item, out);
     }
@@ -160,9 +206,13 @@ fn kept_items(
     expected: &Doc,
 ) -> Result<(), String> {
     for (id, (kind, parent, item)) in before {
-        let Some((k2, p2, i2)) = after.get(id) else { continue };
+        let Some((k2, p2, i2)) = after.get(id) else {
+            continue;
+        };
         if expected.find_block(id).is_some() && k2 == kind && p2 == parent && i2 != item {
-            return Err(format!("block `{id}` ({kind}) kept its id but its Yjs element was recreated"));
+            return Err(format!(
+                "block `{id}` ({kind}) kept its id but its Yjs element was recreated"
+            ));
         }
     }
     Ok(())
@@ -192,11 +242,18 @@ pub fn canon_json(mut v: Value, known: &HashSet<String>) -> Value {
 
 /// The first differing top-level block of two documents, for failure messages.
 pub fn diff(want: &Doc, got: &Doc) -> String {
-    let show = |n: Option<&Node>| n.map(|n| serde_json::to_string(n).unwrap_or_default()).unwrap_or_default();
+    let show = |n: Option<&Node>| {
+        n.map(|n| serde_json::to_string(n).unwrap_or_default())
+            .unwrap_or_default()
+    };
     let k = (0..want.blocks().len().max(got.blocks().len()))
         .find(|&i| want.blocks().get(i) != got.blocks().get(i))
         .unwrap_or(0);
-    format!("block {k}\nwant {}\ngot  {}", show(want.blocks().get(k)), show(got.blocks().get(k)))
+    format!(
+        "block {k}\nwant {}\ngot  {}",
+        show(want.blocks().get(k)),
+        show(got.blocks().get(k))
+    )
 }
 
 /// The element's Yjs item id, as text.

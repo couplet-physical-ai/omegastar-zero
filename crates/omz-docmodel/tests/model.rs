@@ -1,6 +1,7 @@
 //! The editor's every-node fixture through validate, Yjs write/read, text, outline and refs; schema drift.
 use omz_docmodel::{
-    Doc, FRAGMENT, SchemaErrorCode, doc_schema, ensure_block_ids, outline, read_y, refs, to_text, validate, write_y,
+    Doc, FRAGMENT, SchemaErrorCode, doc_schema, ensure_block_ids, outline, read_y, refs, to_text,
+    validate, write_y,
 };
 use serde_json::{Value, json};
 use yrs::types::xml::XmlFragment;
@@ -112,15 +113,28 @@ fn schema_drift_is_caught() {
         "schema.json nodes changed: the Rust tables (text, markdown, html, confluence) must follow"
     );
     let marks: Vec<&str> = s.mark_names().collect();
-    let expected_marks =
-        ["link", "bold", "italic", "underline", "strike", "code", "textColor", "highlight", "subscript", "superscript"];
+    let expected_marks = [
+        "link",
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "code",
+        "textColor",
+        "highlight",
+        "subscript",
+        "superscript",
+    ];
     assert_eq!(marks, expected_marks);
 }
 
 #[test]
 fn validate_refuses_and_sanitizes() {
     let bad = |v: Value| validate(v).err().map(|e| e.code);
-    assert_eq!(bad(json!({"type":"doc","content":[{"type":"blink"}]})), Some(SchemaErrorCode::UnknownNode));
+    assert_eq!(
+        bad(json!({"type":"doc","content":[{"type":"blink"}]})),
+        Some(SchemaErrorCode::UnknownNode)
+    );
     assert_eq!(
         bad(json!({"type":"doc","content":[{"type":"paragraph","attrs":{"onclick":"x"}}]})),
         Some(SchemaErrorCode::UnknownAttr)
@@ -129,7 +143,10 @@ fn validate_refuses_and_sanitizes() {
         bad(json!({"type":"doc","content":[{"type":"heading","attrs":{"level":7}}]})),
         Some(SchemaErrorCode::BadAttr)
     );
-    assert_eq!(bad(json!({"type":"doc","content":[]})), Some(SchemaErrorCode::BadContent));
+    assert_eq!(
+        bad(json!({"type":"doc","content":[]})),
+        Some(SchemaErrorCode::BadContent)
+    );
     assert_eq!(
         bad(json!({"type":"doc","content":[{"type":"text","text":"loose"}]})),
         Some(SchemaErrorCode::BadContent)
@@ -143,12 +160,18 @@ fn validate_refuses_and_sanitizes() {
     let linked = json!({"type":"doc","content":[{"type":"paragraph","content":[
         {"type":"text","text":"x","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}]});
     let doc = validate(linked).unwrap_or_else(|e| panic!("{e}"));
-    assert!(doc.blocks()[0].content[0].marks.is_empty(), "unsafe link dropped, text kept");
+    assert!(
+        doc.blocks()[0].content[0].marks.is_empty(),
+        "unsafe link dropped, text kept"
+    );
     let mut deep = json!({"type":"paragraph"});
     for _ in 0..60 {
         deep = json!({"type":"blockquote","content":[deep]});
     }
-    assert_eq!(bad(json!({"type":"doc","content":[deep]})), Some(SchemaErrorCode::TooDeep));
+    assert_eq!(
+        bad(json!({"type":"doc","content":[deep]})),
+        Some(SchemaErrorCode::TooDeep)
+    );
 }
 
 #[test]
@@ -174,7 +197,11 @@ fn text_outline_refs() {
     assert_eq!(o[0].text, "Every node");
     assert_eq!(o[0].id.as_deref(), Some("h1aaaaaaaa"));
     let r = refs(&doc);
-    assert!(r.page_ids.iter().any(|p| p == "019a8f2e-7c1d-7a3b-9c2e-0123456789ab"));
+    assert!(
+        r.page_ids
+            .iter()
+            .any(|p| p == "019a8f2e-7c1d-7a3b-9c2e-0123456789ab")
+    );
     assert!(r.links.iter().any(|l| l == "https://example.com/x?y=1"));
     assert!(!r.mentions.is_empty());
 }
@@ -187,18 +214,31 @@ fn write_y_keeps_unchanged_blocks_in_place() {
     write_y(&mut y.transact_mut(), &frag, &doc);
     let ids_before: Vec<_> = {
         let txn = y.transact();
-        (0..frag.len(&txn)).filter_map(|i| frag.get(&txn, i)).map(|n| format!("{:?}", n.as_ref().id())).collect()
+        (0..frag.len(&txn))
+            .filter_map(|i| frag.get(&txn, i))
+            .map(|n| format!("{:?}", n.as_ref().id()))
+            .collect()
     };
     let mut json = doc.to_json();
     json["content"][1]["content"][0]["text"] = json!("changed ");
     let changed = validate(json).unwrap_or_else(|e| panic!("{e}"));
     write_y(&mut y.transact_mut(), &frag, &changed);
     let txn = y.transact();
-    let ids_after: Vec<_> =
-        (0..frag.len(&txn)).filter_map(|i| frag.get(&txn, i)).map(|n| format!("{:?}", n.as_ref().id())).collect();
+    let ids_after: Vec<_> = (0..frag.len(&txn))
+        .filter_map(|i| frag.get(&txn, i))
+        .map(|n| format!("{:?}", n.as_ref().id()))
+        .collect();
     assert_eq!(ids_before.len(), ids_after.len());
-    let same = ids_before.iter().zip(&ids_after).filter(|(a, b)| a == b).count();
-    assert_eq!(same, ids_before.len(), "the edited block is updated in place; every top-level item is kept");
+    let same = ids_before
+        .iter()
+        .zip(&ids_after)
+        .filter(|(a, b)| a == b)
+        .count();
+    assert_eq!(
+        same,
+        ids_before.len(),
+        "the edited block is updated in place; every top-level item is kept"
+    );
     assert_eq!(read_y(&txn, &frag), changed);
 }
 
@@ -222,7 +262,10 @@ fn read_y_survives_foreign_content_and_derives_stable_ids() {
     assert!(validate(first.to_json()).is_ok());
     let n = ensure_block_ids(&mut y.transact_mut(), &frag);
     assert!(n >= 2);
-    assert_eq!(read_y(&y.transact(), &frag).blocks()[0].block_id(), first.blocks()[0].block_id());
+    assert_eq!(
+        read_y(&y.transact(), &frag).blocks()[0].block_id(),
+        first.blocks()[0].block_id()
+    );
 }
 
 #[test]
@@ -237,6 +280,10 @@ fn repaired_docs_always_validate() {
         {"type": "embed", "attrs": {"url": "https://evil.example/x"}}]});
     let node: omz_docmodel::Node = serde_json::from_value(raw).unwrap_or_else(|e| panic!("{e}"));
     let doc = omz_docmodel::repair(node);
-    assert!(validate(doc.to_json()).is_ok(), "{:?}", validate(doc.to_json()));
+    assert!(
+        validate(doc.to_json()).is_ok(),
+        "{:?}",
+        validate(doc.to_json())
+    );
     assert_eq!(to_text(&doc), "hi @Ana\nhttps://evil.example/x");
 }

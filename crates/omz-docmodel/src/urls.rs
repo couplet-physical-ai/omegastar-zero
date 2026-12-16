@@ -27,7 +27,9 @@ const PLACEHOLDER_MAX: usize = 200;
 /// What a refused URL may show of itself: `scheme://host` for a web URL, else `scheme:`; never its userinfo,
 /// port, path, query, fragment or payload (`data:`, `blob:`, `javascript:`).
 pub fn target(url: &str) -> String {
-    let Some(sc) = scheme(url) else { return String::from("(no scheme)") };
+    let Some(sc) = scheme(url) else {
+        return String::from("(no scheme)");
+    };
     match safe_host(url, &sc) {
         Some(h) => format!("{sc}://{h}"),
         None => format!("{sc}:"),
@@ -42,26 +44,41 @@ fn safe_host(url: &str, sc: &str) -> Option<String> {
     let rest = url.get(sc.len() + 1..)?.strip_prefix("//")?;
     let authority = rest.split(['/', '?', '#', '\\']).next()?;
     let host = authority.rsplit('@').next()?;
-    let host = host.rsplit_once(':').map_or(host, |(h, _)| h).to_lowercase();
-    let plain = host.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-');
+    let host = host
+        .rsplit_once(':')
+        .map_or(host, |(h, _)| h)
+        .to_lowercase();
+    let plain = host
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '.' || c == '-');
     (plain && !host.is_empty() && host.chars().count() <= 100).then_some(host)
 }
 
 /// The text a refused image leaves without alt text: `Image from host.example (link removed)`.
 pub fn removed_image(url: &str) -> String {
     let host = scheme(url).and_then(|sc| safe_host(url, &sc));
-    cap(host.map_or_else(|| "Image (link removed)".into(), |h| format!("Image from {h} (link removed)")))
+    cap(host.map_or_else(
+        || "Image (link removed)".into(),
+        |h| format!("Image from {h} (link removed)"),
+    ))
 }
 
 /// The text a refused card or embed leaves without a title: `Link to host.example (removed)`.
 pub fn removed_link(url: &str) -> String {
     let host = scheme(url).and_then(|sc| safe_host(url, &sc));
-    cap(host.map_or_else(|| "Link (removed)".into(), |h| format!("Link to {h} (removed)")))
+    cap(host.map_or_else(
+        || "Link (removed)".into(),
+        |h| format!("Link to {h} (removed)"),
+    ))
 }
 
 /// `s` cut to [`PLACEHOLDER_MAX`] characters.
 pub fn cap(s: String) -> String {
-    if s.chars().count() <= PLACEHOLDER_MAX { s } else { s.chars().take(PLACEHOLDER_MAX).collect() }
+    if s.chars().count() <= PLACEHOLDER_MAX {
+        s
+    } else {
+        s.chars().take(PLACEHOLDER_MAX).collect()
+    }
 }
 
 /// A visible title that may stand for a refused URL: not empty, and not the URL (or any URL) itself.
@@ -91,7 +108,8 @@ pub fn scheme(url: &str) -> Option<String> {
     let end = url.find(':')?;
     let s = &url[..end];
     let valid = s.starts_with(|c: char| c.is_ascii_alphabetic())
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     valid.then(|| s.to_ascii_lowercase())
 }
 
@@ -112,7 +130,9 @@ pub fn host(url: &str) -> Option<String> {
 /// The host without `www.` as views show it (the editor's `hostOf`); the URL itself when it has no host.
 pub fn site(url: &str) -> String {
     match host(url) {
-        Some(h) => h.strip_prefix("www.").map_or_else(|| h.clone(), String::from),
+        Some(h) => h
+            .strip_prefix("www.")
+            .map_or_else(|| h.clone(), String::from),
         None => url.to_string(),
     }
 }
@@ -135,7 +155,9 @@ pub fn embed_provider(url: &str) -> Option<&'static str> {
     let p = path(url);
     EMBED_HOSTS
         .iter()
-        .find(|(_, host, prefix)| (h == *host || h.ends_with(&format!(".{host}"))) && p.starts_with(prefix))
+        .find(|(_, host, prefix)| {
+            (h == *host || h.ends_with(&format!(".{host}"))) && p.starts_with(prefix)
+        })
         .map(|(provider, _, _)| *provider)
 }
 
@@ -148,8 +170,14 @@ mod tests {
         assert_eq!(scheme("JavaScript:x").as_deref(), Some("javascript"));
         assert_eq!(scheme("/a:b"), None);
         assert_eq!(scheme("a#b:c"), None);
-        assert_eq!(embed_provider("https://www.youtube.com/watch?v=1"), Some("youtube"));
-        assert_eq!(embed_provider("https://docs.google.com/spreadsheets/d/1"), Some("gsheets"));
+        assert_eq!(
+            embed_provider("https://www.youtube.com/watch?v=1"),
+            Some("youtube")
+        );
+        assert_eq!(
+            embed_provider("https://docs.google.com/spreadsheets/d/1"),
+            Some("gsheets")
+        );
         assert_eq!(embed_provider("http://www.youtube.com/watch?v=1"), None);
         assert_eq!(embed_provider("https://evil-youtube.com/x"), None);
         assert_eq!(embed_provider("https://youtube.com.evil.io/x"), None);

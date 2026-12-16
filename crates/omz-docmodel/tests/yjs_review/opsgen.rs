@@ -13,8 +13,17 @@ struct Target {
 
 fn targets(n: &Node, depth: usize, out: &mut Vec<Target>) {
     if let Some(id) = n.block_id() {
-        let text = n.content.iter().find_map(|c| c.text.clone()).or_else(|| first_text(n));
-        out.push(Target { id: id.to_string(), kind: n.kind.clone(), depth, text });
+        let text = n
+            .content
+            .iter()
+            .find_map(|c| c.text.clone())
+            .or_else(|| first_text(n));
+        out.push(Target {
+            id: id.to_string(),
+            kind: n.kind.clone(),
+            depth,
+            text,
+        });
     }
     for c in &n.content {
         targets(c, depth + 1, out);
@@ -22,7 +31,9 @@ fn targets(n: &Node, depth: usize, out: &mut Vec<Target>) {
 }
 
 fn first_text(n: &Node) -> Option<String> {
-    n.content.iter().find_map(|c| c.text.clone().or_else(|| first_text(c)))
+    n.content
+        .iter()
+        .find_map(|c| c.text.clone().or_else(|| first_text(c)))
 }
 
 /// One to three ops, each of a random kind, on random blocks at any depth.
@@ -69,7 +80,10 @@ fn new_blocks(depth: usize, rng: &mut Rng) -> Vec<Value> {
     let n = 1 + rng.below(2);
     let mut out: Vec<Value> = (0..n).map(|_| g.block(depth.min(40))).collect();
     if rng.chance(30)
-        && let Some(a) = out.first_mut().and_then(|b| b.get_mut("attrs")).and_then(Value::as_object_mut)
+        && let Some(a) = out
+            .first_mut()
+            .and_then(|b| b.get_mut("attrs"))
+            .and_then(Value::as_object_mut)
     {
         a.remove("blockId");
     }
@@ -77,7 +91,13 @@ fn new_blocks(depth: usize, rng: &mut Rng) -> Vec<Value> {
 }
 
 fn markdown(rng: &mut Rng) -> &'static str {
-    ["new *para* text", "- item\n  - nested\n", "> quoted\n", "## Title", "a\n\nb"][rng.below(5)]
+    [
+        "new *para* text",
+        "- item\n  - nested\n",
+        "> quoted\n",
+        "## Title",
+        "a\n\nb",
+    ][rng.below(5)]
 }
 
 const ATTRS: [(&str, &str); 11] = [
@@ -95,23 +115,42 @@ const ATTRS: [(&str, &str); 11] = [
 ];
 
 fn attrs_for(kind: &str) -> Value {
-    let src = ATTRS.iter().find(|(k, _)| *k == kind).map_or("{}", |(_, v)| v);
+    let src = ATTRS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or("{}", |(_, v)| v);
     serde_json::from_str(src).unwrap_or_default()
 }
 
 /// An applied batch did what each op said (ops whose block a later op touches are not checked).
-pub fn check_applied(before: &Doc, after: &Doc, ops: &[BlockOp], applied: &Applied) -> Result<(), String> {
+pub fn check_applied(
+    before: &Doc,
+    after: &Doc,
+    ops: &[BlockOp],
+    applied: &Applied,
+) -> Result<(), String> {
     for (i, op) in ops.iter().enumerate() {
         let later = &ops[i + 1..];
-        if later.iter().any(|o| target(o).is_some() || matches!(o, BlockOp::Append { .. })) {
+        if later
+            .iter()
+            .any(|o| target(o).is_some() || matches!(o, BlockOp::Append { .. }))
+        {
             continue;
         }
         check_one(before, after, op).map_err(|e| format!("op {i} {op:?}: {e}"))?;
     }
-    if let Some(id) = applied.block_ids.iter().find(|id| after.find_block(id).is_none()) {
-        let removed = ops.iter().any(|o| matches!(o, BlockOp::Delete { .. } | BlockOp::Replace { .. }));
+    if let Some(id) = applied
+        .block_ids
+        .iter()
+        .find(|id| after.find_block(id).is_none())
+    {
+        let removed = ops
+            .iter()
+            .any(|o| matches!(o, BlockOp::Delete { .. } | BlockOp::Replace { .. }));
         if !removed {
-            return Err(format!("Applied reports block `{id}` but the document has none"));
+            return Err(format!(
+                "Applied reports block `{id}` but the document has none"
+            ));
         }
     }
     Ok(())
@@ -131,9 +170,15 @@ fn target(op: &BlockOp) -> Option<&str> {
 
 fn check_one(before: &Doc, after: &Doc, op: &BlockOp) -> Result<(), String> {
     match op {
-        BlockOp::Delete { block_id } if after.find_block(block_id).is_some() => Err("the block is still there".into()),
+        BlockOp::Delete { block_id } if after.find_block(block_id).is_some() => {
+            Err("the block is still there".into())
+        }
         BlockOp::SetAttrs { block_id, attrs } => has_attrs(after.find_block(block_id), attrs),
-        BlockOp::ReplaceText { block_id, find, replace } if find != replace => {
+        BlockOp::ReplaceText {
+            block_id,
+            find,
+            replace,
+        } if find != replace => {
             let (b, a) = (before.find_block(block_id), after.find_block(block_id));
             if b.map(Node::plain_text) == a.map(Node::plain_text) {
                 return Err("the text did not change".into());

@@ -44,13 +44,21 @@ fn run(md: &str) -> (Node, Spans, Vec<String>) {
     let budget = Budget::default();
     let mut b = Builder::new(&pre, &budget);
     for (ev, r) in Parser::new_ext(&pre.text, scan::options()).into_offset_iter() {
-        b.at = if matches!(ev, Event::Start(_)) { r.start } else { r.end };
+        b.at = if matches!(ev, Event::Start(_)) {
+            r.start
+        } else {
+            r.end
+        };
         b.event(ev, r);
     }
     let (mut root, spans) = b.finish();
     budget::cap_text(&mut root, &mut budget::text_budget());
     let original = |r: Range<usize>| Some(pre.original(r.start)?..pre.original(r.end)?);
-    (root, spans.and_then(|v| v.into_iter().map(original).collect()), budget.take_refused())
+    (
+        root,
+        spans.and_then(|v| v.into_iter().map(original).collect()),
+        budget.take_refused(),
+    )
 }
 
 enum FrameKind {
@@ -78,7 +86,15 @@ struct Frame {
 
 impl Frame {
     fn new(kind: FrameKind, depth: usize, flat: bool) -> Frame {
-        Frame { kind, blocks: Vec::new(), pending: None, task: None, lead: None, depth, flat }
+        Frame {
+            kind,
+            blocks: Vec::new(),
+            pending: None,
+            task: None,
+            lead: None,
+            depth,
+            flat,
+        }
     }
 }
 
@@ -134,7 +150,11 @@ impl<'p> Builder<'p> {
         match ev {
             Event::SoftBreak => self.inline_mut().soft_break(),
             Event::HardBreak => self.inline_mut().hard_break(),
-            Event::Rule => self.add_leaf(Node::element("horizontalRule", serde_json::Map::new(), Vec::new())),
+            Event::Rule => self.add_leaf(Node::element(
+                "horizontalRule",
+                serde_json::Map::new(),
+                Vec::new(),
+            )),
             Event::TaskListMarker(checked) => self.task(checked),
             _ => {}
         }
@@ -162,8 +182,14 @@ impl<'p> Builder<'p> {
             Tag::TableHead => self.push(FrameKind::Row(true)),
             Tag::TableRow => self.push(FrameKind::Row(false)),
             Tag::TableCell => self.open_text(TextKind::Cell),
-            Tag::Link { link_type, dest_url, .. } => self.link(link_type, &dest_url),
-            Tag::Image { dest_url, title, .. } => self.inline_mut().open_image(&dest_url, &title),
+            Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            } => self.link(link_type, &dest_url),
+            Tag::Image {
+                dest_url, title, ..
+            } => self.inline_mut().open_image(&dest_url, &title),
             t => {
                 let mark = match t {
                     Tag::Emphasis => "italic",
@@ -183,7 +209,9 @@ impl<'p> Builder<'p> {
             TagEnd::HtmlBlock => self.close_html(),
             TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item => self.pop_container(),
             TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow => self.pop_container(),
-            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link => self.inline_mut().close_mark(),
+            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link => {
+                self.inline_mut().close_mark()
+            }
             TagEnd::Image => self.inline_mut().close_image(),
             _ => {}
         }
@@ -216,15 +244,19 @@ impl<'p> Builder<'p> {
             self.nbsp = false;
         }
         let (pre, budget) = (self.pre, self.budget);
-        self.inline.get_or_insert_with(|| Inline::new(pre, budget, TextKind::Para))
+        self.inline
+            .get_or_insert_with(|| Inline::new(pre, budget, TextKind::Para))
     }
 
     /// A link mark; refused by the URL rule (noted) or past the attribute budget the mark has no `href` and repair
     /// drops it (the text stays).
     fn link(&mut self, kind: LinkType, dest: &str) {
         let href = self.pre.restore(dest);
-        let href =
-            if kind == LinkType::Email && !href.starts_with("mailto:") { format!("mailto:{href}") } else { href };
+        let href = if kind == LinkType::Email && !href.starts_with("mailto:") {
+            format!("mailto:{href}")
+        } else {
+            href
+        };
         let href = crate::urls::as_written(&href).to_string();
         let ok = crate::attrs::url_ok_for("link", "href", &href);
         if !ok && !href.is_empty() {
@@ -238,7 +270,11 @@ impl<'p> Builder<'p> {
     }
 
     fn task(&mut self, checked: bool) {
-        if let Some(f) = self.frames.last_mut().filter(|f| matches!(f.kind, FrameKind::Item)) {
+        if let Some(f) = self
+            .frames
+            .last_mut()
+            .filter(|f| matches!(f.kind, FrameKind::Item))
+        {
             f.task = Some(checked);
         }
     }

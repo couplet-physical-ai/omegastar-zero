@@ -14,7 +14,10 @@ fn required() -> bool {
 /// The scratch copy with node_modules installed, or `None` (asserting it is not required).
 pub fn workdir() -> Option<PathBuf> {
     let work = setup();
-    assert!(work.is_some() || !required(), "Node interop required but node or node_modules is missing");
+    assert!(
+        work.is_some() || !required(),
+        "Node interop required but node or node_modules is missing"
+    );
     if work.is_none() {
         eprintln!("skipped: Node/npm unavailable or offline (see tests/interop/README.md)");
     }
@@ -27,9 +30,19 @@ fn setup() -> Option<PathBuf> {
     for f in ["package.json", "package-lock.json", "interop.mjs"] {
         std::fs::copy(interop_dir().join(f), work.join(f)).ok()?;
     }
-    if !work.join("node_modules/@tiptap/y-tiptap/package.json").exists() {
+    if !work
+        .join("node_modules/@tiptap/y-tiptap/package.json")
+        .exists()
+    {
         let ci = std::process::Command::new("timeout")
-            .args(["300", "npm", "ci", "--no-audit", "--no-fund", "--loglevel=error"])
+            .args([
+                "300",
+                "npm",
+                "ci",
+                "--no-audit",
+                "--no-fund",
+                "--loglevel=error",
+            ])
             .current_dir(&work)
             .output()
             .ok()?;
@@ -43,7 +56,10 @@ pub fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
     std::process::Command::new("timeout")
         .args([secs.to_string(), "node".into()])
         .arg(work.join("interop.mjs"))
-        .env("DOCMODEL_SCHEMA_DIR", interop_dir().join("../../../../contract/docs/schema"))
+        .env(
+            "DOCMODEL_SCHEMA_DIR",
+            interop_dir().join("../../../../contract/docs/schema"),
+        )
         .arg(mode)
         .arg(dir)
         .output()
@@ -52,7 +68,8 @@ pub fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
 
 /// A fresh directory under the target's tmp dir for one batch of `.rust.json` cases.
 pub fn batch_dir(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("docmodel-{name}-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("docmodel-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
     dir

@@ -10,7 +10,9 @@ type Attrs = Map<String, Value>;
 /// Settles `out` (built from the agent's `new`) against the `stored` node it continues and its read-back `canon`.
 pub fn settle(out: &mut Node, new: &Node, stored: &Node, canon: Option<&Node>) {
     let text = textlike(&new.kind);
-    let Some(canon) = canon.filter(|c| c.kind == new.kind && textlike(&stored.kind) == text) else { return };
+    let Some(canon) = canon.filter(|c| c.kind == new.kind && textlike(&stored.kind) == text) else {
+        return;
+    };
     out.kind.clone_from(&stored.kind);
     out.attrs = attrs(&stored.attrs, &canon.attrs, &new.attrs);
     if text {
@@ -21,7 +23,11 @@ pub fn settle(out: &mut Node, new: &Node, stored: &Node, canon: Option<&Node>) {
 /// The stored attrs, except where the agent's read differs from the read-back: there the agent's value (or none).
 pub fn attrs(stored: &Attrs, canon: &Attrs, new: &Attrs) -> Attrs {
     let mut out = stored.clone();
-    for k in canon.keys().chain(new.keys()).filter(|k| canon.get(*k) != new.get(*k)) {
+    for k in canon
+        .keys()
+        .chain(new.keys())
+        .filter(|k| canon.get(*k) != new.get(*k))
+    {
         match new.get(k) {
             Some(v) => out.insert(k.clone(), v.clone()),
             None => out.remove(k),
@@ -32,5 +38,7 @@ pub fn attrs(stored: &Attrs, canon: &Attrs, new: &Attrs) -> Attrs {
 
 /// A node whose children are inline content (or code text).
 pub fn textlike(kind: &str) -> bool {
-    schema().node(kind).is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
+    schema()
+        .node(kind)
+        .is_some_and(|(_, s)| s.inline_content(schema()) || s.code)
 }

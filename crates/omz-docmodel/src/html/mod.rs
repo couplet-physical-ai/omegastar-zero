@@ -115,7 +115,10 @@ pub(crate) fn parse_raw(html: &str) -> Node {
 /// `parse_raw` plus the read's `ReadNotes`.
 pub(crate) fn parse_raw_noted(html: &str) -> (Node, ReadNotes) {
     let (blocks, refused_urls) = read::read(&dom::parse(html));
-    (Node::element("doc", Map::new(), blocks), ReadNotes { refused_urls })
+    (
+        Node::element("doc", Map::new(), blocks),
+        ReadNotes { refused_urls },
+    )
 }
 
 /// Safe static HTML: everything escaped, URLs re-checked by the schema's rule (`url_allowed`); never a script, iframe

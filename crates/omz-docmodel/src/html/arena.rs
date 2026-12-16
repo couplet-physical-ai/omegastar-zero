@@ -2,7 +2,11 @@
 pub const ROOT: usize = 0;
 
 pub enum DNode {
-    Element { name: String, attrs: Vec<(String, String)>, children: Vec<usize> },
+    Element {
+        name: String,
+        attrs: Vec<(String, String)>,
+        children: Vec<usize>,
+    },
     Text(String),
 }
 
@@ -20,7 +24,10 @@ pub struct El<'a> {
 
 impl<'a> El<'a> {
     pub fn attr(&self, key: &str) -> Option<&'a str> {
-        self.attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn classes(&self) -> impl Iterator<Item = &'a str> {

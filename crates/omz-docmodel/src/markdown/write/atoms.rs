@@ -30,21 +30,32 @@ fn listed(table: &[(&str, &str)], kind: &str, name: &str) -> bool {
 
 fn shown(n: &Node, a: &AttrSpec) -> Option<String> {
     let v = n.attrs.get(&a.name)?;
-    let skip = a.name == "blockId" || a.strip_on_write || label_attr(&n.kind) == Some(a.name.as_str());
+    let skip =
+        a.name == "blockId" || a.strip_on_write || label_attr(&n.kind) == Some(a.name.as_str());
     let skip = skip || listed(SKIP, &n.kind, &a.name);
     let default = *v == a.default && !listed(ALWAYS, &n.kind, &a.name);
     if skip || default {
         return None;
     }
     let alias = alias_out(&n.kind, &a.name);
-    Some(attr(if alias.is_empty() { &a.name } else { alias }, &value_str(v)?, a.kind == AttrType::Url))
+    Some(attr(
+        if alias.is_empty() { &a.name } else { alias },
+        &value_str(v)?,
+        a.kind == AttrType::Url,
+    ))
 }
 
 /// `{k=v ...}` in schema order without blockId, the label attr, nulls and defaults (empty when nothing is left).
 pub fn attrs(n: &Node) -> String {
-    let Some((_, spec)) = schema().node(&n.kind) else { return String::new() };
+    let Some((_, spec)) = schema().node(&n.kind) else {
+        return String::new();
+    };
     let parts: Vec<String> = spec.attrs.iter().filter_map(|a| shown(n, a)).collect();
-    if parts.is_empty() { String::new() } else { format!("{{{}}}", parts.join(" ")) }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{{{}}}", parts.join(" "))
+    }
 }
 
 /// An inline atom: `:mention[Ana]{id=…}`, `:page[]{id=…}`, `:mention[]` (nothing else to say), `$x^2$`, ...
@@ -53,14 +64,25 @@ pub fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
     match n.kind.as_str() {
         "math" => math(&attr_str("latex")),
         "pageLink" => {
-            let title = page_title.and_then(|f| f(&attr_str("pageId"))).unwrap_or_default();
+            let title = page_title
+                .and_then(|f| f(&attr_str("pageId")))
+                .unwrap_or_default();
             format!(":page{}{}", label(&title), attrs(n))
         }
         kind => {
-            let Some(name) = syntax::name_of(INLINES, kind) else { return String::new() };
-            let text = label_attr(kind).and_then(|a| n.attr_str(a)).map(label).unwrap_or_default();
+            let Some(name) = syntax::name_of(INLINES, kind) else {
+                return String::new();
+            };
+            let text = label_attr(kind)
+                .and_then(|a| n.attr_str(a))
+                .map(label)
+                .unwrap_or_default();
             let a = attrs(n);
-            let text = if text.is_empty() && a.is_empty() { "[]".to_string() } else { text };
+            let text = if text.is_empty() && a.is_empty() {
+                "[]".to_string()
+            } else {
+                text
+            };
             format!(":{name}{text}{a}")
         }
     }
@@ -70,7 +92,8 @@ pub fn inline(n: &Node, page_title: Option<PageTitle<'_>>) -> String {
 /// `:math{latex="…"}`.
 fn math(latex: &str) -> String {
     let edges = latex.trim() == latex && !latex.ends_with('\\');
-    let plain = !latex.is_empty() && edges && !latex.contains(['$', '\n', '\r']) && braces_balanced(latex);
+    let plain =
+        !latex.is_empty() && edges && !latex.contains(['$', '\n', '\r']) && braces_balanced(latex);
     if plain && inert::plain_math(latex) {
         format!("${latex}$")
     } else {
@@ -109,11 +132,15 @@ pub fn fence(n: &Node, colons: usize) -> String {
 
 /// Hidden attrs of `n` that differ from their default, as comment pairs (`textAlign` is `align`).
 pub fn hidden_pairs(n: &Node) -> Vec<(String, String)> {
-    let Some((_, spec)) = schema().node(&n.kind) else { return Vec::new() };
+    let Some((_, spec)) = schema().node(&n.kind) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for name in hidden(&n.kind) {
         let Some(a) = spec.attr(name) else { continue };
-        let Some(v) = n.attrs.get(*name).filter(|v| **v != a.default) else { continue };
+        let Some(v) = n.attrs.get(*name).filter(|v| **v != a.default) else {
+            continue;
+        };
         let key = if *name == "textAlign" { "align" } else { name };
         out.extend(value_str(v).map(|v| (key.to_string(), v)));
     }

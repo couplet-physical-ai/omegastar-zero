@@ -3,11 +3,26 @@ use super::escape::{can_close, can_open};
 use crate::model::Mark;
 use serde_json::Value;
 
-const TAGS: &[(&str, &str)] = &[("underline", "u"), ("subscript", "sub"), ("superscript", "sup")];
+const TAGS: &[(&str, &str)] = &[
+    ("underline", "u"),
+    ("subscript", "sub"),
+    ("superscript", "sup"),
+];
 
 /// `inner` wrapped in mark `m`; `prev`/`next` are the neighbouring output characters (`None` at a line edge).
-pub fn span(m: &Mark, inner: &str, prev: Option<char>, next: Option<char>, bold_near: bool) -> String {
-    let around = Around { prev, next, first: inner.chars().next(), last: inner.chars().next_back() };
+pub fn span(
+    m: &Mark,
+    inner: &str,
+    prev: Option<char>,
+    next: Option<char>,
+    bold_near: bool,
+) -> String {
+    let around = Around {
+        prev,
+        next,
+        first: inner.chars().next(),
+        last: inner.chars().next_back(),
+    };
     match m.kind.as_str() {
         "bold" => around.pick(&["**", "__"], "strong", inner),
         "italic" => around.pick(if bold_near { &["_"] } else { &["_", "*"] }, "em", inner),
@@ -53,8 +68,12 @@ impl Around {
 
     /// The run opens before `first` and closes after `last`, and touches no character of its own kind.
     fn fits(&self, d: &str) -> bool {
-        let Some(c) = d.chars().next() else { return false };
-        let (Some(first), Some(last)) = (self.first, self.last) else { return false };
+        let Some(c) = d.chars().next() else {
+            return false;
+        };
+        let (Some(first), Some(last)) = (self.first, self.last) else {
+            return false;
+        };
         if [self.prev, self.next, Some(first), Some(last)].contains(&Some(c)) {
             return false;
         }

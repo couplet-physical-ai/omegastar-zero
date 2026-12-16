@@ -19,7 +19,10 @@ pub fn page(doc: &Value) -> (YDoc, XmlFragmentRef) {
 }
 
 fn content(n: &Value) -> &[Value] {
-    n["content"].as_array().map(Vec::as_slice).unwrap_or_default()
+    n["content"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
 }
 
 /// Elements named by type with their non-null attrs; each run of text nodes one `XmlText` whose formatting
@@ -32,8 +35,16 @@ pub fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Valu
             continue;
         }
         flush(txn, parent, &mut run);
-        let el = parent.push_back(txn, XmlElementPrelim::empty(n["type"].as_str().unwrap_or("")));
-        for (k, v) in n["attrs"].as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+        let el = parent.push_back(
+            txn,
+            XmlElementPrelim::empty(n["type"].as_str().unwrap_or("")),
+        );
+        for (k, v) in n["attrs"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| !v.is_null())
+        {
             el.insert_attribute(txn, k.as_str(), any(v));
         }
         plant(txn, &el, content(n));
@@ -48,8 +59,14 @@ fn any(v: &Value) -> Any {
 fn text(n: &Value) -> Delta<In> {
     let empty = json!({});
     let marks = n["marks"].as_array().into_iter().flatten();
-    let attrs: HashMap<Arc<str>, Any> =
-        marks.map(|m| (Arc::from(m["type"].as_str().unwrap_or("")), any(m.get("attrs").unwrap_or(&empty)))).collect();
+    let attrs: HashMap<Arc<str>, Any> = marks
+        .map(|m| {
+            (
+                Arc::from(m["type"].as_str().unwrap_or("")),
+                any(m.get("attrs").unwrap_or(&empty)),
+            )
+        })
+        .collect();
     let attrs = (!attrs.is_empty()).then(|| Box::new(attrs));
     Delta::Inserted(In::Any(Any::from(n["text"].as_str().unwrap_or(""))), attrs)
 }
@@ -57,6 +74,12 @@ fn text(n: &Value) -> Delta<In> {
 fn flush<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, run: &mut Vec<Delta<In>>) {
     if !run.is_empty() {
         let delta = std::mem::take(run);
-        parent.push_back(txn, XmlIn::Text(XmlDeltaPrelim { attributes: HashMap::new(), delta }));
+        parent.push_back(
+            txn,
+            XmlIn::Text(XmlDeltaPrelim {
+                attributes: HashMap::new(),
+                delta,
+            }),
+        );
     }
 }

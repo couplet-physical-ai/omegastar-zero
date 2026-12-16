@@ -4,7 +4,10 @@ use omz_docmodel::{
     ConfluenceCtx, Imported, Node, NoteKind, RefKind, from_confluence_storage, to_text, validate,
 };
 
-pub const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/confluence_fixtures/storage");
+pub const DIR: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/confluence_fixtures/storage"
+);
 
 pub fn ctx() -> ConfluenceCtx {
     ConfluenceCtx {
@@ -23,7 +26,10 @@ pub fn fixtures() -> Vec<(String, String)> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "xhtml"))
         .map(|p| {
-            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let body = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{stem}: {e}"));
             (stem, body)
         })
@@ -33,7 +39,11 @@ pub fn fixtures() -> Vec<(String, String)> {
 }
 
 pub fn fixture(prefix: &str) -> String {
-    fixtures().into_iter().find(|(n, _)| n.starts_with(prefix)).map(|(_, b)| b).unwrap_or_else(|| panic!("{prefix}"))
+    fixtures()
+        .into_iter()
+        .find(|(n, _)| n.starts_with(prefix))
+        .map(|(_, b)| b)
+        .unwrap_or_else(|| panic!("{prefix}"))
 }
 
 /// Converts fixture `prefix`, checks it validates (and is a fixed point of validate), no text is lost and no
@@ -41,10 +51,17 @@ pub fn fixture(prefix: &str) -> String {
 pub fn convert(prefix: &str) -> Imported {
     let body = fixture(prefix);
     let imp = from_confluence_storage(&body, &ctx());
-    let again = validate(imp.doc.to_json()).unwrap_or_else(|e| panic!("{prefix} must validate: {e}"));
-    assert_eq!(again, imp.doc, "{prefix}: validate changed the converted doc");
+    let again =
+        validate(imp.doc.to_json()).unwrap_or_else(|e| panic!("{prefix} must validate: {e}"));
+    assert_eq!(
+        again, imp.doc,
+        "{prefix}: validate changed the converted doc"
+    );
     assert_no_text_lost(prefix, &body, &imp);
-    assert!(!format!("{:?}", imp.notes).contains("Zorblax"), "{prefix}: sentinel in notes");
+    assert!(
+        !format!("{:?}", imp.notes).contains("Zorblax"),
+        "{prefix}: sentinel in notes"
+    );
     imp
 }
 
@@ -85,11 +102,20 @@ pub fn count_notes(imp: &Imported, kind: NoteKind) -> usize {
 
 /// Text nodes carrying a mark of `mark` kind, joined.
 pub fn marked(imp: &Imported, mark: &str) -> Vec<String> {
-    of(imp, "text").iter().filter(|t| t.marks.iter().any(|m| m.kind == mark)).filter_map(|t| t.text.clone()).collect()
+    of(imp, "text")
+        .iter()
+        .filter(|t| t.marks.iter().any(|m| m.kind == mark))
+        .filter_map(|t| t.text.clone())
+        .collect()
 }
 
 pub fn mark_attr(n: &Node, mark: &str, key: &str) -> Option<String> {
-    n.marks.iter().find(|m| m.kind == mark).and_then(|m| m.attrs.get(key)).and_then(|v| v.as_str()).map(String::from)
+    n.marks
+        .iter()
+        .find(|m| m.kind == mark)
+        .and_then(|m| m.attrs.get(key))
+        .and_then(|v| v.as_str())
+        .map(String::from)
 }
 
 pub fn page_title(k: &RefKind) -> Option<&str> {
@@ -120,10 +146,17 @@ pub fn assert_no_text_lost(name: &str, body: &str, imp: &Imported) {
         }
     }
     for r in &imp.refs {
-        hay.push_str(&format!(" {} {:?}", r.text.as_deref().unwrap_or(""), r.kind));
+        hay.push_str(&format!(
+            " {} {:?}",
+            r.text.as_deref().unwrap_or(""),
+            r.kind
+        ));
     }
     let words = visible_words(body);
-    assert!(words.len() > 5 || body.len() < 200, "{name}: the word check must see the body");
+    assert!(
+        words.len() > 5 || body.len() < 200,
+        "{name}: the word check must see the body"
+    );
     for w in words {
         assert!(hay.contains(&w), "{name}: word {w:?} lost");
     }
@@ -131,7 +164,10 @@ pub fn assert_no_text_lost(name: &str, body: &str, imp: &Imported) {
 
 fn visible_words(body: &str) -> Vec<String> {
     let text = strip(body);
-    text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2).map(String::from).collect()
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 2)
+        .map(String::from)
+        .collect()
 }
 
 /// A rough tag stripper: keeps CDATA text, drops comments, tags and HIDDEN elements, decodes basic entities.
@@ -167,7 +203,12 @@ fn strip(body: &str) -> String {
 fn track_hidden(tag: &str, hidden: &mut Vec<String>) {
     let inner = tag.trim_start_matches('<').trim_end_matches('>');
     let closing = inner.starts_with('/');
-    let name = inner.trim_start_matches('/').split([' ', '/']).next().unwrap_or("").to_ascii_lowercase();
+    let name = inner
+        .trim_start_matches('/')
+        .split([' ', '/'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if closing {
         if hidden.last() == Some(&name) {
             hidden.pop();
@@ -178,13 +219,22 @@ fn track_hidden(tag: &str, hidden: &mut Vec<String>) {
 }
 
 fn decode(t: &str) -> String {
-    let t = t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"");
+    let t = t
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"");
     let mut out = String::new();
     let mut rest = t.as_str();
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         let after = &rest[i..];
-        let end = after.find(';').filter(|e| *e < 12 && after[1..*e].chars().all(|c| c.is_alphanumeric() || c == '#'));
+        let end = after.find(';').filter(|e| {
+            *e < 12
+                && after[1..*e]
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '#')
+        });
         match end {
             Some(e) => {
                 out.push(' ');

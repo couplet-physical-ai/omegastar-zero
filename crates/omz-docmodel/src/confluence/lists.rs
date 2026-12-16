@@ -14,8 +14,16 @@ struct Spec {
     build: fn(&mut Cx<'_>, usize, &Fl) -> Node,
 }
 
-const BULLETS: Spec = Spec { tag: "li", kind: "listItem", build: list_item };
-const TASKS: Spec = Spec { tag: "ac:task", kind: "taskItem", build: task };
+const BULLETS: Spec = Spec {
+    tag: "li",
+    kind: "listItem",
+    build: list_item,
+};
+const TASKS: Spec = Spec {
+    tag: "ac:task",
+    kind: "taskItem",
+    build: task,
+};
 
 pub fn list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let items = list_items(cx, el, &fl.nest(2), &BULLETS);
@@ -25,9 +33,24 @@ pub fn list(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     if cx.dom.name(el) != "ol" {
         return vec![Item::Block(claimed(cx, node("bulletList", &[], items)))];
     }
-    let start = cx.dom.attr(el, "start").and_then(|s| s.trim().parse::<i64>().ok()).map_or(1, |s| s.clamp(0, 999_999));
-    let kind = cx.dom.attr(el, "type").filter(|t| OL_TYPES.contains(t)).map_or(Value::Null, |t| json!(t));
-    vec![Item::Block(claimed(cx, node("orderedList", &[("start", json!(start)), ("type", kind)], items)))]
+    let start = cx
+        .dom
+        .attr(el, "start")
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .map_or(1, |s| s.clamp(0, 999_999));
+    let kind = cx
+        .dom
+        .attr(el, "type")
+        .filter(|t| OL_TYPES.contains(t))
+        .map_or(Value::Null, |t| json!(t));
+    vec![Item::Block(claimed(
+        cx,
+        node(
+            "orderedList",
+            &[("start", json!(start)), ("type", kind)],
+            items,
+        ),
+    ))]
 }
 
 /// An `li` outside any list becomes a one-item bullet list.
@@ -95,7 +118,9 @@ fn claimed(cx: &mut Cx<'_>, mut n: Node) -> Node {
 /// `ac:task`: `ac:task-status` complete → checked; `ac:task-body` → the item's blocks.
 fn task(cx: &mut Cx<'_>, t: usize, fl: &Fl) -> Node {
     let d = cx.dom;
-    let checked = d.child(t, "ac:task-status").is_some_and(|s| d.text(s).trim().eq_ignore_ascii_case("complete"));
+    let checked = d
+        .child(t, "ac:task-status")
+        .is_some_and(|s| d.text(s).trim().eq_ignore_ascii_case("complete"));
     let mut blocks = Vec::new();
     for j in d.child_els(t) {
         if d.name(j) == "ac:task-body" {
@@ -105,7 +130,14 @@ fn task(cx: &mut Cx<'_>, t: usize, fl: &Fl) -> Node {
             blocks.extend(cx.group(items, &para(Vec::new())));
         }
     }
-    claimed(cx, node("taskItem", &[("checked", json!(checked))], first_para(blocks)))
+    claimed(
+        cx,
+        node(
+            "taskItem",
+            &[("checked", json!(checked))],
+            first_para(blocks),
+        ),
+    )
 }
 
 /// List and task items start with a paragraph (schema `paragraph block*`).

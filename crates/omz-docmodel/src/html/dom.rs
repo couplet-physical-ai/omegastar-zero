@@ -3,7 +3,9 @@
 use super::arena::{DNode, Dom, ROOT};
 use super::tags::{self, Raw};
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -52,9 +54,20 @@ struct Builder {
 
 impl Builder {
     fn new() -> Builder {
-        let root = DNode::Element { name: "#root".into(), attrs: Vec::new(), children: Vec::new() };
+        let root = DNode::Element {
+            name: "#root".into(),
+            attrs: Vec::new(),
+            children: Vec::new(),
+        };
         let (open_count, overflow) = (HashMap::new(), HashMap::new());
-        Builder { nodes: vec![root], stack: vec![ROOT], open_count, overflow, skip: None, strip_lf: false }
+        Builder {
+            nodes: vec![root],
+            stack: vec![ROOT],
+            open_count,
+            overflow,
+            skip: None,
+            strip_lf: false,
+        }
     }
 
     fn token(&mut self, token: Token) -> TokenSinkResult<()> {
@@ -86,7 +99,9 @@ impl Builder {
     }
 
     fn skipping(&mut self, tag: &Tag) -> TokenSinkResult<()> {
-        let Some((root, depth)) = self.skip.as_mut() else { return TokenSinkResult::Continue };
+        let Some((root, depth)) = self.skip.as_mut() else {
+            return TokenSinkResult::Continue;
+        };
         if *tag.name != **root {
             return raw_inside(root, tag);
         }
@@ -147,12 +162,20 @@ impl Builder {
             }
             return;
         }
-        let attrs = tag.attrs.into_iter().map(|a| (a.name.local.to_string(), a.value.to_string())).collect();
+        let attrs = tag
+            .attrs
+            .into_iter()
+            .map(|a| (a.name.local.to_string(), a.value.to_string()))
+            .collect();
         if !void {
             self.strip_lf = tags::strips_lf(&name);
             *self.open_count.entry(name.clone()).or_default() += 1;
         }
-        let id = self.append(DNode::Element { name, attrs, children: Vec::new() });
+        let id = self.append(DNode::Element {
+            name,
+            attrs,
+            children: Vec::new(),
+        });
         if !void {
             self.stack.push(id);
         }
@@ -206,7 +229,10 @@ impl Builder {
     }
 
     fn find_any(&self, names: &[&str], stop: &[&str]) -> Option<usize> {
-        if names.iter().all(|n| self.open_count.get(*n).is_none_or(|c| *c == 0)) {
+        if names
+            .iter()
+            .all(|n| self.open_count.get(*n).is_none_or(|c| *c == 0))
+        {
             return None;
         }
         for i in (1..self.stack.len()).rev() {
@@ -249,7 +275,11 @@ impl Builder {
         if self.skip.is_some() {
             return;
         }
-        let text = if strip_lf { text.strip_prefix('\n').unwrap_or(text) } else { text };
+        let text = if strip_lf {
+            text.strip_prefix('\n').unwrap_or(text)
+        } else {
+            text
+        };
         if text.is_empty() {
             return;
         }
@@ -269,7 +299,11 @@ impl Builder {
 /// Inside a dropped HTML element, raw-text children still switch the tokenizer (so `</template>` in a script
 /// string does not end the skip); inside svg/math they do not.
 fn raw_inside(root: &str, tag: &Tag) -> TokenSinkResult<()> {
-    let raw = if tag.kind == TagKind::StartTag && !tags::is_foreign(root) { tags::raw(&tag.name) } else { None };
+    let raw = if tag.kind == TagKind::StartTag && !tags::is_foreign(root) {
+        tags::raw(&tag.name)
+    } else {
+        None
+    };
     match raw {
         Some(Raw::Drop(kind) | Raw::Keep(kind)) => TokenSinkResult::RawData(kind),
         _ => TokenSinkResult::Continue,

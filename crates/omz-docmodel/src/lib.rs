@@ -23,15 +23,19 @@ mod yjs;
 
 pub use attrs::url_allowed;
 pub use confluence::{
-    ConfluenceCtx, ImportNote, Imported, NOTE_CODES, NoteKind, PageKey, RefKind, Resolution, ResolveError,
-    SourceAnchor, SourceExcerpt, SourceRef, from_confluence, from_confluence_storage, has_placeholders, resolve_refs,
+    ConfluenceCtx, ImportNote, Imported, NOTE_CODES, NoteKind, PageKey, RefKind, Resolution,
+    ResolveError, SourceAnchor, SourceExcerpt, SourceRef, from_confluence, from_confluence_storage,
+    has_placeholders, resolve_refs,
 };
 pub use diff::{BlockChange, ChangeKind, diff};
 pub use html::{HtmlOpts, Width, from_html, from_html_noted, to_html};
 pub use ids::{new_block_id, seed_new_block_ids, slug};
-pub use markdown::{MarkdownOpts, PageTitle, from_markdown, from_markdown_noted, to_markdown, to_markdown_with};
+pub use markdown::{
+    MarkdownOpts, PageTitle, from_markdown, from_markdown_noted, to_markdown, to_markdown_with,
+};
 pub use mentions::{
-    PERSON_ID_PATTERN, People, mention_addresses, mention_person_id, name_mentions, normalize_mentions,
+    PERSON_ID_PATTERN, People, mention_addresses, mention_person_id, name_mentions,
+    normalize_mentions,
 };
 pub use merge::{from_html_onto, from_markdown_onto, keep_unchanged};
 pub use model::{Doc, Heading, Mark, Node, Refs, SchemaError, SchemaErrorCode};
@@ -44,9 +48,9 @@ pub use text::{check_storable, check_tables, outline, refs, to_text};
 pub use urls::ReadNotes;
 pub use validate::{MAX_DEPTH, MAX_NODES, MAX_TABLE_CELLS, MAX_TEXT, validate, validate_blocks};
 pub use yjs::{
-    AttrReplaced, Damage, FRAGMENT, Kept, KeptWhy, MAX_YJS_DELETE_DEPTH, PageRead, UnknownElement, UnreadBlock,
-    UnreadInline, WriteSource, Written, check_unread_inline, ensure_block_ids, read_full, read_with_aliases, read_y,
-    write_y, write_y_checked, write_y_checked_by_reading,
+    AttrReplaced, Damage, FRAGMENT, Kept, KeptWhy, MAX_YJS_DELETE_DEPTH, PageRead, UnknownElement,
+    UnreadBlock, UnreadInline, WriteSource, Written, check_unread_inline, ensure_block_ids,
+    read_full, read_with_aliases, read_y, write_y, write_y_checked, write_y_checked_by_reading,
 };
 
 /// The parsed schema this crate validates against.

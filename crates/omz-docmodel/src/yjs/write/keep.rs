@@ -24,15 +24,28 @@ pub(in crate::yjs) struct Keeper {
 
 impl Keeper {
     /// Read ids of every holder among `kids` (the page's top-level children) and below.
-    pub fn holder_ids<T: ReadTxn>(&mut self, txn: &T, owners: &Owners, kids: &Kids) -> HashSet<String> {
+    pub fn holder_ids<T: ReadTxn>(
+        &mut self,
+        txn: &T,
+        owners: &Owners,
+        kids: &Kids,
+    ) -> HashSet<String> {
         let mut out = HashSet::new();
         self.scan(txn, owners, (kids, 2), &mut out);
         out
     }
 
     /// True when child `k` of `kids` (at `depth`) is unread or holds unread content.
-    fn kid<T: ReadTxn>(&mut self, txn: &T, owners: &Owners, kids: &Kids, (k, depth): (usize, usize)) -> bool {
-        let Some(kid) = kids.kids.get(k) else { return false };
+    fn kid<T: ReadTxn>(
+        &mut self,
+        txn: &T,
+        owners: &Owners,
+        kids: &Kids,
+        (k, depth): (usize, usize),
+    ) -> bool {
+        let Some(kid) = kids.kids.get(k) else {
+            return false;
+        };
         match (&kid.old, &kid.y) {
             (Old::Keep, _) => true,
             (_, XmlOut::Element(el)) => self.element(txn, owners, el, (depth, kid.inner)),
@@ -40,7 +53,13 @@ impl Keeper {
         }
     }
 
-    fn element<T: ReadTxn>(&mut self, txn: &T, owners: &Owners, el: &XmlElementRef, at: (usize, Budget)) -> bool {
+    fn element<T: ReadTxn>(
+        &mut self,
+        txn: &T,
+        owners: &Owners,
+        el: &XmlElementRef,
+        at: (usize, Budget),
+    ) -> bool {
         match self.memo.get(&item_id(el)) {
             Some(v) => *v,
             None => self.scan_element(txn, owners, el, at, &mut HashSet::new()),
@@ -59,7 +78,9 @@ impl Keeper {
         for kid in &kids.kids {
             any |= match (&kid.old, &kid.y) {
                 (Old::Keep, _) => true,
-                (_, XmlOut::Element(el)) => self.scan_element(txn, owners, el, (depth, kid.inner), out),
+                (_, XmlOut::Element(el)) => {
+                    self.scan_element(txn, owners, el, (depth, kid.inner), out)
+                }
                 _ => false,
             };
         }
@@ -110,12 +131,22 @@ impl Keeper {
         let mut stack = self.inserted.clone();
         while let Some(el) = stack.pop() {
             let stored = el.get_attribute(&*txn, "blockId").and_then(out_to_json);
-            if stored.as_ref().and_then(|v| v.as_str()).is_some_and(|id| self.kept.contains(id)) {
+            if stored
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .is_some_and(|id| self.kept.contains(id))
+            {
                 let taken = |id: &String| self.kept.contains(id) || held.contains(id);
                 let fresh = std::iter::repeat_with(crate::ids::new_block_id).find(|id| !taken(id));
                 el.insert_attribute(txn, "blockId", fresh.unwrap_or_default());
             }
-            stack.extend(el.children(&*txn).filter_map(|c| if let XmlOut::Element(e) = c { Some(e) } else { None }));
+            stack.extend(el.children(&*txn).filter_map(|c| {
+                if let XmlOut::Element(e) = c {
+                    Some(e)
+                } else {
+                    None
+                }
+            }));
         }
     }
 }
@@ -126,7 +157,9 @@ pub(super) fn read_id<T: ReadTxn>(txn: &T, owners: &Owners, el: &XmlElementRef) 
         return None;
     }
     let stored = el.get_attribute(txn, "blockId").and_then(out_to_json);
-    Some(Reader::new(txn, owners, crate::yjs::budget::Budget::spent()).block_id(el, stored.as_ref()))
+    Some(
+        Reader::new(txn, owners, crate::yjs::budget::Budget::spent()).block_id(el, stored.as_ref()),
+    )
 }
 
 /// Unpaired holders `new` has here (same id and type) but the plain anchors left out: (old child, new index).
@@ -137,13 +170,18 @@ pub(super) fn displaced<T: ReadTxn>(
     (new, pair): (&[Node], &[Option<usize>]),
     depth: usize,
 ) -> Vec<(usize, usize)> {
-    let by_id: HashMap<&str, usize> =
-        new.iter().enumerate().filter_map(|(j, n)| n.block_id().map(|id| (id, j))).collect();
+    let by_id: HashMap<&str, usize> = new
+        .iter()
+        .enumerate()
+        .filter_map(|(j, n)| n.block_id().map(|id| (id, j)))
+        .collect();
     let mut out = Vec::new();
     for k in (0..kids.kids.len()).filter(|&k| pair[k].is_none() && kids.in_place(k)) {
         let Some(o) = kids.node(k) else { continue };
         let j = o.block_id().and_then(|id| by_id.get(id).copied());
-        let Some(j) = j.filter(|&j| new.get(j).is_some_and(|n| n.kind == o.kind)) else { continue };
+        let Some(j) = j.filter(|&j| new.get(j).is_some_and(|n| n.kind == o.kind)) else {
+            continue;
+        };
         if holds(txn, cx, kids, (k, depth)) {
             out.push((k, j));
         }
@@ -166,21 +204,31 @@ pub(super) fn reduced<T: ReadTxn>(
 ) -> Vec<bool> {
     let mut out = vec![false; kids.kids.len()];
     for (k, kid) in kids.kids.iter().enumerate() {
-        let XmlOut::Element(el) = &kid.y else { continue };
+        let XmlOut::Element(el) = &kid.y else {
+            continue;
+        };
         if pair[k].is_some() || matches!(kid.old, Old::Keep) {
             continue;
         }
         let by_id = read_id(txn, cx.owners, el).is_some_and(|id| cx.deleted.contains(&id));
-        out[k] = !by_id && (tall.get(k).copied().unwrap_or(false) || holds(txn, cx, kids, (k, depth)));
+        out[k] =
+            !by_id && (tall.get(k).copied().unwrap_or(false) || holds(txn, cx, kids, (k, depth)));
     }
     out
 }
 
 /// Reduces the holder `el` (at `depth`) to what the reader could not read: its readable content goes as the new
 /// document says (nothing of it is left), unread children and holders below stay. Its ids are noted as kept.
-pub(super) fn reduce(txn: &mut TransactionMut, cx: &mut Cx<'_>, (el, inner): (&XmlElementRef, Budget), depth: usize) {
+pub(super) fn reduce(
+    txn: &mut TransactionMut,
+    cx: &mut Cx<'_>,
+    (el, inner): (&XmlElementRef, Budget),
+    depth: usize,
+) {
     let stored = el.get_attribute(&*txn, "blockId").and_then(out_to_json);
-    cx.keep.kept.extend(stored.as_ref().and_then(|v| v.as_str()).map(String::from));
+    cx.keep
+        .kept
+        .extend(stored.as_ref().and_then(|v| v.as_str()).map(String::from));
     let id = read_id(&*txn, cx.owners, el);
     cx.keep.kept.extend(id.clone());
     let tag = el.tag().to_string();

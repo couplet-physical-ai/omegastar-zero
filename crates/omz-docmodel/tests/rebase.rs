@@ -33,14 +33,23 @@ use serde_json::Value;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 /// Pinned 3 for markdown: mine read back from the agent's markdown, onto an unchanged page, is that merge itself.
 fn markdown_two_way(seed: u64) -> Result<(), String> {
     let c = prop::case(seed, 4);
     let mine = edits::edited(&c.base, &c.agent.ops)?;
-    let md = to_markdown_with(&mine, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &mine,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let merged = from_markdown_onto(&c.base, &md);
     match rebase_onto(&c.base, &merged, &c.base) {
         Ok(d) if d == merged => Ok(()),
@@ -93,10 +102,14 @@ fn y_tiptap_accepts_rebased_states() {
     let dir = node::batch_dir("rebase-accept");
     let mut n = 0;
     for seed in 0..u64::from(cases(96)) {
-        let c = prop::disjoint(seed.wrapping_mul(7919).wrapping_add(11)).unwrap_or_else(|e| panic!("{e}"));
-        let case: Value = c.page.case();
-        std::fs::write(dir.join(format!("rebase-{seed}.rust.json")), case.to_string())
+        let c = prop::disjoint(seed.wrapping_mul(7919).wrapping_add(11))
             .unwrap_or_else(|e| panic!("{e}"));
+        let case: Value = c.page.case();
+        std::fs::write(
+            dir.join(format!("rebase-{seed}.rust.json")),
+            case.to_string(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         n += 1;
     }
     let out = node::run(&work, "accept", &dir, 600);

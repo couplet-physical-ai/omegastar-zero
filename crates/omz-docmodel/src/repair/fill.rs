@@ -9,7 +9,10 @@ static FILL: LazyLock<Vec<Vec<bool>>> = LazyLock::new(|| fill_table(schema()));
 
 /// True when a node of type `t` can be created, with its required content, at depth `depth`.
 pub fn fillable_at(t: usize, depth: usize) -> bool {
-    FILL.get(depth).and_then(|row| row.get(t)).copied().unwrap_or(false)
+    FILL.get(depth)
+        .and_then(|row| row.get(t))
+        .copied()
+        .unwrap_or(false)
 }
 
 fn fill_table(s: &Schema) -> Vec<Vec<bool>> {
@@ -17,7 +20,12 @@ fn fill_table(s: &Schema) -> Vec<Vec<bool>> {
     let mut table = vec![vec![false; s.nodes.len()]; MAX_DEPTH + 2];
     for d in (1..=MAX_DEPTH).rev() {
         let below = table[d + 1].clone();
-        let row: Vec<bool> = s.nodes.iter().enumerate().map(|(t, spec)| base[t] && fits_at(spec, d, &below)).collect();
+        let row: Vec<bool> = s
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(t, spec)| base[t] && fits_at(spec, d, &below))
+            .collect();
         table[d] = row;
     }
     table
@@ -29,7 +37,9 @@ fn fits_at(spec: &NodeSpec, depth: usize, below: &[bool]) -> bool {
     if c.allows_empty() {
         return true;
     }
-    depth < MAX_DEPTH && c.fill_end(&c.start(), &|x| below.get(x).copied().unwrap_or(false)).is_some()
+    depth < MAX_DEPTH
+        && c.fill_end(&c.start(), &|x| below.get(x).copied().unwrap_or(false))
+            .is_some()
 }
 
 fn fillable_types(s: &Schema) -> Vec<bool> {
@@ -53,7 +63,11 @@ fn can_fill(spec: &NodeSpec, known: &[bool]) -> bool {
     }
     match &spec.content {
         None => !spec.is_text(),
-        Some(c) => c.allows_empty() || c.fill_end(&c.start(), &|x| known.get(x).copied().unwrap_or(false)).is_some(),
+        Some(c) => {
+            c.allows_empty()
+                || c.fill_end(&c.start(), &|x| known.get(x).copied().unwrap_or(false))
+                    .is_some()
+        }
     }
 }
 

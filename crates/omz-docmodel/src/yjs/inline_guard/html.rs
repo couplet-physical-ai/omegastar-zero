@@ -3,17 +3,19 @@
 use super::Marks;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
-use html5ever::tokenizer::{BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use std::cell::RefCell;
 
 const VOID: &[&str] = &[
-    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "image", "img", "input", "keygen",
-    "link", "meta", "param", "source", "track", "wbr",
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "image", "img",
+    "input", "keygen", "link", "meta", "param", "source", "track", "wbr",
 ];
 /// Code, and the subtrees the HTML reader drops: no placeholder counts inside.
 const OPAQUE: &[&str] = &[
-    "pre", "code", "applet", "audio", "button", "canvas", "datalist", "frameset", "math", "meter", "object", "output",
-    "progress", "select", "svg", "template", "video",
+    "pre", "code", "applet", "audio", "button", "canvas", "datalist", "frameset", "math", "meter",
+    "object", "output", "progress", "select", "svg", "template", "video",
 ];
 const RAW: &[(&str, RawKind)] = &[
     ("script", RawKind::ScriptData),
@@ -46,7 +48,9 @@ fn tags(html: &str) -> Marks {
     let sink = Sink(RefCell::new(Counter::default()));
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
-    input.push_back(StrTendril::from_slice(&html[..html.floor_char_boundary(MAX_INPUT)]));
+    input.push_back(StrTendril::from_slice(
+        &html[..html.floor_char_boundary(MAX_INPUT)],
+    ));
     let _ = tok.feed(&input);
     tok.end();
     tok.sink.0.into_inner().marks
@@ -58,7 +62,9 @@ impl TokenSink for Sink {
     type Handle = ();
 
     fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
-        let Token::TagToken(tag) = token else { return TokenSinkResult::Continue };
+        let Token::TagToken(tag) = token else {
+            return TokenSinkResult::Continue;
+        };
         match self.0.try_borrow_mut() {
             Ok(mut c) => c.tag(&tag),
             Err(_) => TokenSinkResult::Continue,
@@ -91,7 +97,12 @@ impl Counter {
         let id = attr(tag, "data-block-id");
         self.marks.ids.extend(id.clone());
         if name == "span" && !self.inside_opaque() && has_class(tag, "os-unknown") {
-            let at = self.stack.iter().rev().find_map(|o| o.id.clone()).unwrap_or_default();
+            let at = self
+                .stack
+                .iter()
+                .rev()
+                .find_map(|o| o.id.clone())
+                .unwrap_or_default();
             *self.marks.per_id.entry(at).or_default() += 1;
         }
         self.open(name, id, tag.self_closing)
@@ -102,7 +113,11 @@ impl Counter {
         let plain = name == "plaintext";
         if !VOID.contains(&name) && !self_closing && self.stack.len() < MAX_OPEN {
             let opaque = OPAQUE.contains(&name) || raw.is_some() || plain;
-            self.stack.push(Open { name: name.to_string(), id, opaque });
+            self.stack.push(Open {
+                name: name.to_string(),
+                id,
+                opaque,
+            });
         }
         match (raw, plain) {
             (Some(kind), _) => TokenSinkResult::RawData(kind),
@@ -117,7 +132,10 @@ impl Counter {
 }
 
 fn attr(tag: &Tag, name: &str) -> Option<String> {
-    tag.attrs.iter().find(|a| &*a.name.local == name).map(|a| a.value.to_string())
+    tag.attrs
+        .iter()
+        .find(|a| &*a.name.local == name)
+        .map(|a| a.value.to_string())
 }
 
 fn has_class(tag: &Tag, class: &str) -> bool {

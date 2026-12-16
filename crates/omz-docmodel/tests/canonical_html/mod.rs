@@ -2,7 +2,9 @@
 //! canonicalization, serialization, and the asserted edits golden tests use to name each server difference.
 #![allow(dead_code)]
 use html5ever::tendril::StrTendril;
-use html5ever::tokenizer::{BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
 use std::cell::RefCell;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,8 +20,10 @@ pub struct El {
     pub kids: Vec<Tree>,
 }
 
-const VOID: &[&str] =
-    &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
 
 struct Builder(RefCell<Vec<El>>);
 
@@ -30,9 +34,21 @@ impl TokenSink for Builder {
         let mut stack = self.0.borrow_mut();
         match token {
             Token::TagToken(t) if t.kind == TagKind::StartTag => {
-                let attrs = t.attrs.iter().map(|a| (a.name.local.to_string(), a.value.to_string())).collect();
-                let el = El { name: t.name.to_string(), attrs, kids: Vec::new() };
-                if VOID.contains(&el.name.as_str()) { push(&mut stack, Tree::El(el)) } else { stack.push(el) }
+                let attrs = t
+                    .attrs
+                    .iter()
+                    .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                    .collect();
+                let el = El {
+                    name: t.name.to_string(),
+                    attrs,
+                    kids: Vec::new(),
+                };
+                if VOID.contains(&el.name.as_str()) {
+                    push(&mut stack, Tree::El(el))
+                } else {
+                    stack.push(el)
+                }
             }
             Token::TagToken(t) => close(&mut stack, &t.name),
             Token::CharacterTokens(s) => push(&mut stack, Tree::Text(s.to_string())),
@@ -51,7 +67,10 @@ fn push(stack: &mut [El], node: Tree) {
 }
 
 fn close(stack: &mut Vec<El>, name: &str) {
-    let open = stack.iter().rposition(|e| e.name == name).unwrap_or_else(|| panic!("</{name}> closes nothing"));
+    let open = stack
+        .iter()
+        .rposition(|e| e.name == name)
+        .unwrap_or_else(|| panic!("</{name}> closes nothing"));
     while stack.len() > open.max(1) {
         let done = stack.pop().unwrap_or_default();
         push(stack, Tree::El(done));
@@ -60,23 +79,35 @@ fn close(stack: &mut Vec<El>, name: &str) {
 
 /// Both inputs are well-formed serializer output; the root is a nameless element holding the top-level nodes.
 pub fn parse(html: &str) -> El {
-    let tok = Tokenizer::new(Builder(RefCell::new(vec![El::default()])), TokenizerOpts::default());
+    let tok = Tokenizer::new(
+        Builder(RefCell::new(vec![El::default()])),
+        TokenizerOpts::default(),
+    );
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html));
     let _ = tok.feed(&input);
     tok.end();
     let mut stack = tok.sink.0.into_inner();
-    assert_eq!(stack.len(), 1, "unclosed elements: {:?}", stack.iter().map(|e| &e.name).collect::<Vec<_>>());
+    assert_eq!(
+        stack.len(),
+        1,
+        "unclosed elements: {:?}",
+        stack.iter().map(|e| &e.name).collect::<Vec<_>>()
+    );
     stack.pop().unwrap_or_default()
 }
 
 impl El {
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn has_class(&self, class: &str) -> bool {
-        self.attr("class").is_some_and(|c| c.split_ascii_whitespace().any(|x| x == class))
+        self.attr("class")
+            .is_some_and(|c| c.split_ascii_whitespace().any(|x| x == class))
     }
 }
 
@@ -95,11 +126,22 @@ const DROP_CLASSES: &[&str] = &["react-renderer", "tiptap", "ProseMirror"];
 
 pub fn canonicalize(el: El) -> El {
     let actions = el.has_class("os-code-actions");
-    let kids = el.kids.into_iter().filter_map(|k| canonical_kid(k, actions)).collect();
-    let mut attrs: Vec<(String, String)> =
-        el.attrs.into_iter().filter_map(|(k, v)| canonical_attr(&k, &v).map(|v| (k, v))).collect();
+    let kids = el
+        .kids
+        .into_iter()
+        .filter_map(|k| canonical_kid(k, actions))
+        .collect();
+    let mut attrs: Vec<(String, String)> = el
+        .attrs
+        .into_iter()
+        .filter_map(|(k, v)| canonical_attr(&k, &v).map(|v| (k, v)))
+        .collect();
     attrs.sort();
-    El { name: el.name, attrs, kids }
+    El {
+        name: el.name,
+        attrs,
+        kids,
+    }
 }
 
 /// `img.ProseMirror-separator`, `svg` and `.os-code-actions > button` go with their subtree.
@@ -116,7 +158,10 @@ fn canonical_attr(name: &str, value: &str) -> Option<String> {
     }
     let out = match name {
         "class" => {
-            let mut cls: Vec<&str> = value.split_whitespace().filter(|c| !DROP_CLASSES.contains(c)).collect();
+            let mut cls: Vec<&str> = value
+                .split_whitespace()
+                .filter(|c| !DROP_CLASSES.contains(c))
+                .collect();
             cls.sort();
             cls.join(" ")
         }
@@ -130,11 +175,20 @@ fn canonical_style(css: &str) -> String {
     let mut decls: Vec<(String, String)> = css
         .split(';')
         .filter_map(|d| d.split_once(':'))
-        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .map(|(k, v)| {
+            (
+                k.trim().to_ascii_lowercase(),
+                v.split_whitespace().collect::<Vec<_>>().join(" "),
+            )
+        })
         .filter(|(k, _)| !k.is_empty() && k != "white-space")
         .collect();
     decls.sort();
-    decls.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("; ")
+    decls
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 pub fn serialize(el: &El, out: &mut String) {
@@ -160,7 +214,10 @@ fn serialize_el(e: &El, out: &mut String) {
 }
 
 fn escape(s: &str, attr: bool) -> String {
-    let s = s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let s = s
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     if attr { s.replace('"', "&quot;") } else { s }
 }
 
@@ -185,14 +242,24 @@ pub fn find_opt<'a>(el: &'a mut El, pred: &dyn Fn(&El) -> bool) -> Option<&'a mu
     if pred(el) {
         return Some(el);
     }
-    el.kids.iter_mut().find_map(|k| if let Tree::El(e) = k { find_opt(e, pred) } else { None })
+    el.kids.iter_mut().find_map(|k| {
+        if let Tree::El(e) = k {
+            find_opt(e, pred)
+        } else {
+            None
+        }
+    })
 }
 
 /// Every element matching `pred`, in document order (not descending into a match).
 pub fn find_all<'a>(el: &'a El, pred: &dyn Fn(&El) -> bool, out: &mut Vec<&'a El>) {
     for kid in &el.kids {
         let Tree::El(e) = kid else { continue };
-        if pred(e) { out.push(e) } else { find_all(e, pred, out) }
+        if pred(e) {
+            out.push(e)
+        } else {
+            find_all(e, pred, out)
+        }
     }
 }
 
@@ -204,7 +271,12 @@ pub fn class(c: &'static str) -> impl Fn(&El) -> bool {
 pub fn extra_attr(el: &mut El, name: &str, value: &str) {
     let at = el.attrs.iter().position(|(k, _)| k == name);
     let found = at.map(|i| el.attrs.remove(i).1);
-    assert_eq!(found.as_deref(), Some(value), "server {name} on <{}>", el.name);
+    assert_eq!(
+        found.as_deref(),
+        Some(value),
+        "server {name} on <{}>",
+        el.name
+    );
 }
 
 pub fn swap_attr(el: &mut El, name: &str, server: &str, client: &str) {
@@ -215,7 +287,12 @@ pub fn swap_attr(el: &mut El, name: &str, server: &str, client: &str) {
 }
 
 pub fn swap_text(el: &mut El, server: &str, client: &str) {
-    assert_eq!(el.kids, vec![Tree::Text(server.into())], "server text of <{}>", el.name);
+    assert_eq!(
+        el.kids,
+        vec![Tree::Text(server.into())],
+        "server text of <{}>",
+        el.name
+    );
     el.kids = vec![Tree::Text(client.into())];
 }
 
@@ -233,13 +310,21 @@ pub fn golden_el(golden: &El, pred: &dyn Fn(&El) -> bool) -> El {
 pub fn first_difference(a: &str, b: &str) -> String {
     let at = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
     let from = a.floor_char_boundary(at.saturating_sub(160));
-    let ctx = |s: &str| s[from.min(s.len())..s.floor_char_boundary((at + 160).min(s.len()))].to_string();
-    format!("first difference at byte {at}:\n server: {}\n golden: {}", ctx(a), ctx(b))
+    let ctx =
+        |s: &str| s[from.min(s.len())..s.floor_char_boundary((at + 160).min(s.len()))].to_string();
+    format!(
+        "first difference at byte {at}:\n server: {}\n golden: {}",
+        ctx(a),
+        ctx(b)
+    )
 }
 
 /// CANONICAL.md, "Values the server may differ on": the first cell of each row, in order.
 pub fn canonical_rows(canonical_md: &str) -> Vec<String> {
-    let table = canonical_md.split("## Values the server may differ on").nth(1).unwrap_or("");
+    let table = canonical_md
+        .split("## Values the server may differ on")
+        .nth(1)
+        .unwrap_or("");
     table
         .lines()
         .skip_while(|l| !l.starts_with('|'))

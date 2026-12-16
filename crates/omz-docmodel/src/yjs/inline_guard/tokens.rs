@@ -55,7 +55,12 @@ pub fn count(md: &str, marker: &str, parse: fn(&str) -> Node) -> Marks {
         return marks;
     };
     for (k, spot) in a {
-        let Some(real) = b.get(&k).filter(|r| r.id == spot.id && r.before == spot.before) else { continue };
+        let Some(real) = b
+            .get(&k)
+            .filter(|r| r.id == spot.id && r.before == spot.before)
+        else {
+            continue;
+        };
         *marks.per_id.entry(spot.id).or_default() += 1;
         if let Some(offset) = real.offset {
             marks.at.entry(real.id.clone()).or_default().push(offset);
@@ -95,7 +100,9 @@ fn prefix(md: &str, plain: &Node) -> Option<String> {
     (1..=MAX_BODY)
         .find_map(|m| {
             let taken: HashSet<String> = bodies(md, m).chain(bodies(&text, m)).collect();
-            (0..10u64.pow(m)).map(|i| body(i, m)).find(|b| !taken.contains(b))
+            (0..10u64.pow(m))
+                .map(|i| body(i, m))
+                .find(|b| !taken.contains(b))
         })
         .map(|b| format!("{OPEN}{b}{SEP}"))
 }
@@ -176,7 +183,16 @@ fn spots(root: &Node, prefix: &str, n: usize) -> Option<Spots> {
 
 /// A node's inline content as one string (an atom as U+FFFC), where tokens are found.
 fn flat(n: &Node) -> String {
-    n.content.iter().map(|c| if c.is_text() { c.text.as_deref().unwrap_or("") } else { "\u{FFFC}" }).collect()
+    n.content
+        .iter()
+        .map(|c| {
+            if c.is_text() {
+                c.text.as_deref().unwrap_or("")
+            } else {
+                "\u{FFFC}"
+            }
+        })
+        .collect()
 }
 
 /// Records each token of one textblock's `text`; returns how many characters the tokens take.
@@ -189,7 +205,11 @@ fn scan(text: &str, prefix: &str, (id, n): (&str, usize), out: &mut Spots) -> Op
         let k = rest[..end].parse::<usize>().ok().filter(|k| *k < n)?;
         let before = text[from..at].chars().count();
         units += before;
-        let spot = Spot { id: id.to_string(), before, offset: Some(units) };
+        let spot = Spot {
+            id: id.to_string(),
+            before,
+            offset: Some(units),
+        };
         if out.insert(k, spot).is_some() {
             return None;
         }

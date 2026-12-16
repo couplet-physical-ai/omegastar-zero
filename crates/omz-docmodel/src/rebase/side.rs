@@ -18,9 +18,25 @@ pub struct Side<'a> {
 impl<'a> Side<'a> {
     pub fn new(t: Tree<'a>, b: &Tree<'a>) -> Side<'a> {
         let n = t.nodes.len();
-        let base: Vec<Option<usize>> = (0..n).map(|i| if i == ROOT { Some(ROOT) } else { b.id(t.id_of(i)) }).collect();
-        let own = (0..n).map(|i| own_changed(&t, b, i, base.get(i).copied().flatten())).collect();
-        let mut s = Side { t, base, own, moved: vec![false; n], dirty: vec![false; n] };
+        let base: Vec<Option<usize>> = (0..n)
+            .map(|i| {
+                if i == ROOT {
+                    Some(ROOT)
+                } else {
+                    b.id(t.id_of(i))
+                }
+            })
+            .collect();
+        let own = (0..n)
+            .map(|i| own_changed(&t, b, i, base.get(i).copied().flatten()))
+            .collect();
+        let mut s = Side {
+            t,
+            base,
+            own,
+            moved: vec![false; n],
+            dirty: vec![false; n],
+        };
         for p in 0..n {
             s.mark_moves(b, p);
         }
@@ -61,7 +77,10 @@ impl<'a> Side<'a> {
         let kids = self.t.kids(p).to_vec();
         let mut pairs = Vec::new();
         for (k, &kid) in kids.iter().enumerate() {
-            let kb = self.base_of(kid).and_then(|x| b.get(x)).filter(|e| e.parent.is_some() && e.parent == pb);
+            let kb = self
+                .base_of(kid)
+                .and_then(|x| b.get(x))
+                .filter(|e| e.parent.is_some() && e.parent == pb);
             if let Some(e) = kb {
                 pairs.push((k, e.pos));
             }
@@ -77,8 +96,12 @@ impl<'a> Side<'a> {
     }
 
     fn subtree_changed(&self, b: &Tree, i: usize) -> bool {
-        let Some(bi) = self.base_of(i) else { return true };
-        self.own_at(i) || !self.t.kid_ids(i).eq(b.kid_ids(bi)) || self.t.kids(i).iter().any(|&k| self.dirty_at(k))
+        let Some(bi) = self.base_of(i) else {
+            return true;
+        };
+        self.own_at(i)
+            || !self.t.kid_ids(i).eq(b.kid_ids(bi))
+            || self.t.kids(i).iter().any(|&k| self.dirty_at(k))
     }
 }
 

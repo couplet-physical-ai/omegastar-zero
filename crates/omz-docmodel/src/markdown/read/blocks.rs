@@ -6,7 +6,9 @@ use serde_json::{Map, Value};
 
 /// A paragraph's inline nodes as blocks: a lone `$$…$$` is a math block, images split it into blocks.
 pub fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
-    if nbsp && matches!(nodes.as_slice(), [n] if n.text.as_deref() == Some("\u{a0}") && n.marks.is_empty()) {
+    if nbsp
+        && matches!(nodes.as_slice(), [n] if n.text.as_deref() == Some("\u{a0}") && n.marks.is_empty())
+    {
         return vec![paragraph(Vec::new())];
     }
     if let Some(latex) = lone_display(&nodes) {
@@ -30,7 +32,9 @@ pub fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
 }
 
 fn push_run(out: &mut Vec<Node>, run: Vec<Node>) {
-    let blank = run.iter().all(|n| n.is_text() && n.text.as_deref().is_none_or(|t| t.trim().is_empty()));
+    let blank = run
+        .iter()
+        .all(|n| n.is_text() && n.text.as_deref().is_none_or(|t| t.trim().is_empty()));
     if !blank {
         out.push(paragraph(inline_math(run)));
     }
@@ -72,7 +76,11 @@ pub fn heading(level: u8, nodes: Vec<Node>) -> Node {
 
 /// A code-content node (`codeBlock`, `mathBlock`, `diagram`) holding `text`.
 pub fn code_like(kind: &str, attrs: Map<String, Value>, text: &str) -> Node {
-    let content = if text.is_empty() { Vec::new() } else { vec![Node::text(text, Vec::new())] };
+    let content = if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Node::text(text, Vec::new())]
+    };
     Node::element(kind, attrs, content)
 }
 
@@ -95,7 +103,9 @@ pub fn code(info: Option<&str>, text: &str) -> Node {
 
 /// A blockquote; GitHub alerts (`> [!WARNING]`) become panels.
 pub fn quote(kind: Option<BlockQuoteKind>, blocks: Vec<Node>) -> Node {
-    let Some(k) = kind else { return Node::element("blockquote", Map::new(), blocks) };
+    let Some(k) = kind else {
+        return Node::element("blockquote", Map::new(), blocks);
+    };
     let panel = match k {
         BlockQuoteKind::Note => "note",
         BlockQuoteKind::Tip => "tip",
@@ -147,7 +157,12 @@ pub fn cell(head: bool, align: Alignment, nodes: Vec<Node>) -> Node {
         Alignment::None => None,
     };
     for b in blocks.iter_mut().filter(|b| b.kind == "paragraph") {
-        b.attrs.extend(a.map(|a| ("textAlign".to_string(), Value::String(a.into()))));
+        b.attrs
+            .extend(a.map(|a| ("textAlign".to_string(), Value::String(a.into()))));
     }
-    Node::element(if head { "tableHeader" } else { "tableCell" }, Map::new(), blocks)
+    Node::element(
+        if head { "tableHeader" } else { "tableCell" },
+        Map::new(),
+        blocks,
+    )
 }

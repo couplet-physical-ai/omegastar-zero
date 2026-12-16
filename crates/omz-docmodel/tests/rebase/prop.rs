@@ -5,7 +5,9 @@ use super::edits::edited;
 use super::inventory::{Block, Inventory};
 use super::ydoc::Page;
 use crate::docgen;
-use omz_docmodel::{ConflictKind, Doc, MarkdownOpts, from_markdown_onto, rebase_onto, to_markdown_with};
+use omz_docmodel::{
+    ConflictKind, Doc, MarkdownOpts, from_markdown_onto, rebase_onto, to_markdown_with,
+};
 
 pub struct Case {
     pub base: Doc,
@@ -26,7 +28,13 @@ pub fn case(seed: u64, n: usize) -> Case {
         g.side(&mut typist, &agent, t);
         g.side(&mut agent, &typist, a);
     }
-    Case { base, page, g, agent, typist }
+    Case {
+        base,
+        page,
+        g,
+        agent,
+        typist,
+    }
 }
 
 /// Writes the typist's edits into the page and returns current as read back.
@@ -66,7 +74,10 @@ fn keeps_items(c: &Case, got: &Doc) -> Result<(), String> {
     let touched = |id: &String| c.agent.touch.own.contains(id) || c.agent.touch.del.contains(id);
     for (id, item) in before.iter().filter(|(id, _)| !touched(id)) {
         if after.get(id) != Some(item) {
-            return Err(format!("untouched {id} lost its Yjs items\nagent {:?}", c.agent.ops));
+            return Err(format!(
+                "untouched {id} lost its Yjs items\nagent {:?}",
+                c.agent.ops
+            ));
         }
     }
     if &c.page.read() != got {
@@ -79,12 +90,24 @@ fn keeps_items(c: &Case, got: &Doc) -> Result<(), String> {
 fn pair(c: &mut Case, b: &Block, k: usize) -> Option<ConflictKind> {
     let (g, a, t) = (&mut c.g, &mut c.agent, &mut c.typist);
     let done = match k {
-        0 => g.text(a, t, b).and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
-        1 => g.attr(a, t, b, 1).and_then(|_| g.attr(t, &Side::without(a, &b.subtree), b, 2)),
-        2 => g.text(a, t, b).and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
-        3 => g.delete(a, t, b).and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
-        4 => g.relocate(a, t, b).and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
-        _ => g.delete(a, t, b).and_then(|_| g.relocate(t, &Side::without(a, &b.subtree), b)),
+        0 => g
+            .text(a, t, b)
+            .and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
+        1 => g
+            .attr(a, t, b, 1)
+            .and_then(|_| g.attr(t, &Side::without(a, &b.subtree), b, 2)),
+        2 => g
+            .text(a, t, b)
+            .and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
+        3 => g
+            .delete(a, t, b)
+            .and_then(|_| g.text(t, &Side::without(a, &b.subtree), b)),
+        4 => g
+            .relocate(a, t, b)
+            .and_then(|_| g.delete(t, &Side::without(a, &b.subtree), b)),
+        _ => g
+            .delete(a, t, b)
+            .and_then(|_| g.relocate(t, &Side::without(a, &b.subtree), b)),
     };
     done?;
     Some(match k {
@@ -100,7 +123,14 @@ fn fresh_target(c: &mut Case, k: usize) -> Option<Block> {
     let (a, t) = (&c.agent, &c.typist);
     let free = |b: &&Block| !a.touch_any(&b.subtree) && !t.touch_any(&b.subtree);
     let ok = |b: &&Block| k != 1 || !matches!(b.kind.as_str(), "taskItem" | "decisionItem");
-    let cands: Vec<Block> = c.g.inv.blocks.iter().filter(free).filter(ok).cloned().collect();
+    let cands: Vec<Block> =
+        c.g.inv
+            .blocks
+            .iter()
+            .filter(free)
+            .filter(ok)
+            .cloned()
+            .collect();
     let i = c.g.r.below(cands.len().max(1));
     cands.get(i).cloned()
 }
@@ -111,7 +141,9 @@ pub fn overlap(seed: u64) -> Result<Vec<(String, ConflictKind)>, String> {
     let mut want: Vec<(String, ConflictKind)> = Vec::new();
     for _ in 0..12 {
         let k = c.g.r.below(6);
-        let Some(b) = fresh_target(&mut c, k) else { break };
+        let Some(b) = fresh_target(&mut c, k) else {
+            break;
+        };
         if let Some(kind) = pair(&mut c, &b, k) {
             want.push((b.id.clone(), kind));
         }
@@ -125,11 +157,23 @@ pub fn overlap(seed: u64) -> Result<Vec<(String, ConflictKind)>, String> {
     let mine = edited(&c.base, &c.agent.ops)?;
     let current = type_into(&c)?;
     let got = match rebase_onto(&c.base, &mine, &current) {
-        Ok(_) => return Err(format!("no conflict, want {want:?}\nagent {:?}\ntypist {:?}", c.agent.ops, c.typist.ops)),
-        Err(e) => e.conflicts.into_iter().map(|x| (x.block_id, x.kind)).collect::<Vec<_>>(),
+        Ok(_) => {
+            return Err(format!(
+                "no conflict, want {want:?}\nagent {:?}\ntypist {:?}",
+                c.agent.ops, c.typist.ops
+            ));
+        }
+        Err(e) => e
+            .conflicts
+            .into_iter()
+            .map(|x| (x.block_id, x.kind))
+            .collect::<Vec<_>>(),
     };
     if sorted(&got) != sorted(&want) {
-        return Err(format!("conflicts {got:?} != {want:?}\nagent {:?}\ntypist {:?}", c.agent.ops, c.typist.ops));
+        return Err(format!(
+            "conflicts {got:?} != {want:?}\nagent {:?}\ntypist {:?}",
+            c.agent.ops, c.typist.ops
+        ));
     }
     Ok(want)
 }
@@ -157,7 +201,8 @@ pub fn coverage(seeds: u64) -> Result<(), String> {
     for seed in 0..seeds {
         let c = case(seed, 4);
         for (side, ops) in [("agent", &c.agent.ops), ("typist", &c.typist.ops)] {
-            ops.iter().for_each(|op| *seen.entry(format!("{side} {}", op_kind(op))).or_default() += 1);
+            ops.iter()
+                .for_each(|op| *seen.entry(format!("{side} {}", op_kind(op))).or_default() += 1);
         }
         for (_, k) in overlap(seed)? {
             *seen.entry(format!("{k:?}")).or_default() += 1;
@@ -167,28 +212,57 @@ pub fn coverage(seeds: u64) -> Result<(), String> {
         .iter()
         .flat_map(|s| ["text", "attr", "delete", "insert", "move"].map(|k| format!("{s} {k}")));
     let kinds = ["BothChanged", "ChangedDeleted", "DeletedChanged"].map(String::from);
-    let missing: Vec<String> = sides.chain(kinds).filter(|k| seen.get(k).copied().unwrap_or(0) < 3).collect();
+    let missing: Vec<String> = sides
+        .chain(kinds)
+        .filter(|k| seen.get(k).copied().unwrap_or(0) < 3)
+        .collect();
     eprintln!("generator coverage over {seeds} seeds: {seen:?}");
-    if missing.is_empty() { Ok(()) } else { Err(format!("rarely or never generated: {missing:?} in {seen:?}")) }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "rarely or never generated: {missing:?} in {seen:?}"
+        ))
+    }
 }
 
 /// The markdown path on a typed page: mine is the agent's markdown merged onto the base; the rebase succeeds,
 /// keeps every block the typist changed as current has it and every block the agent changed as mine has it.
 pub fn markdown_onto_typed(seed: u64) -> Result<(), String> {
     let c = case(seed, 4);
-    let md =
-        to_markdown_with(&edited(&c.base, &c.agent.ops)?, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+    let md = to_markdown_with(
+        &edited(&c.base, &c.agent.ops)?,
+        &MarkdownOpts {
+            block_ids: true,
+            ..MarkdownOpts::default()
+        },
+    );
     let mine = from_markdown_onto(&c.base, &md);
     let current = type_into(&c)?;
     let got = rebase_onto(&c.base, &mine, &current)
         .map_err(|e| format!("{e:?}\nagent {:?}\ntypist {:?}", c.agent.ops, c.typist.ops))?;
     let same = |id: &String, d: &Doc| own(got.find_block(id)) == own(d.find_block(id));
-    let typist = c.typist.touch.own.iter().filter(|id| !same(id, &current)).collect::<Vec<_>>();
-    let agent = c.agent.touch.own.iter().filter(|id| !same(id, &mine)).collect::<Vec<_>>();
+    let typist = c
+        .typist
+        .touch
+        .own
+        .iter()
+        .filter(|id| !same(id, &current))
+        .collect::<Vec<_>>();
+    let agent = c
+        .agent
+        .touch
+        .own
+        .iter()
+        .filter(|id| !same(id, &mine))
+        .collect::<Vec<_>>();
     if typist.is_empty() && agent.is_empty() {
         return Ok(());
     }
-    Err(format!("lost typist {typist:?} / agent {agent:?}\nagent {:?}\ntypist {:?}", c.agent.ops, c.typist.ops))
+    Err(format!(
+        "lost typist {typist:?} / agent {agent:?}\nagent {:?}\ntypist {:?}",
+        c.agent.ops, c.typist.ops
+    ))
 }
 
 /// What a side's edit of a block decides: kind and attrs of a container, all of anything else.

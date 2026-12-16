@@ -14,7 +14,10 @@ pub struct Conflicts {
 impl Conflicts {
     pub fn add(&mut self, id: &str, kind: ConflictKind) {
         if self.seen.insert(id.to_string()) {
-            self.list.push(BlockConflict { block_id: id.to_string(), kind });
+            self.list.push(BlockConflict {
+                block_id: id.to_string(),
+                kind,
+            });
         }
     }
 
@@ -35,7 +38,9 @@ impl<'r, 'a> Check<'r, 'a> {
     pub fn new(b: &'r Tree<'a>, m: &'r Side<'a>, c: &'r Side<'a>) -> Check<'r, 'a> {
         let mut del_root: Vec<usize> = (0..b.nodes.len()).collect();
         for i in 1..b.nodes.len() {
-            let up = b.parent(i).filter(|&p| p != ROOT && m.t.id(b.id_of(p)).is_none());
+            let up = b
+                .parent(i)
+                .filter(|&p| p != ROOT && m.t.id(b.id_of(p)).is_none());
             if let Some(r) = up.and_then(|p| del_root.get(p).copied()) {
                 del_root.get_mut(i).into_iter().for_each(|s| *s = r);
             }
@@ -59,8 +64,12 @@ impl<'r, 'a> Check<'r, 'a> {
         let id = self.b.id_of(bi);
         match (self.m.t.id(id), self.c.t.id(id)) {
             (Some(mi), Some(ci)) => self.kept_by_both(id, mi, ci, out),
-            (Some(mi), None) if self.m.own_at(mi) || self.m.moved_at(mi) => out.add(id, ConflictKind::ChangedDeleted),
-            (None, Some(ci)) if self.c.own_at(ci) || self.c.moved_at(ci) => self.deleted_changed(bi, out),
+            (Some(mi), None) if self.m.own_at(mi) || self.m.moved_at(mi) => {
+                out.add(id, ConflictKind::ChangedDeleted)
+            }
+            (None, Some(ci)) if self.c.own_at(ci) || self.c.moved_at(ci) => {
+                self.deleted_changed(bi, out)
+            }
             (None, None) => self.gone_from_both(bi, id, out),
             _ => {}
         }
@@ -68,7 +77,9 @@ impl<'r, 'a> Check<'r, 'a> {
 
     /// Own content changed differently, a retyped container whose other side changed inside, or moved by both.
     fn kept_by_both(&self, id: &str, mi: usize, ci: usize, out: &mut Conflicts) {
-        let (Some(me), Some(ce)) = (self.m.t.get(mi), self.c.t.get(ci)) else { return };
+        let (Some(me), Some(ce)) = (self.m.t.get(mi), self.c.t.get(ci)) else {
+            return;
+        };
         let own = self.m.own_at(mi) && self.c.own_at(ci) && !own_eq(me, ce);
         let retyped = me.node.kind != ce.node.kind && self.m.dirty_at(mi) && self.c.dirty_at(ci);
         let moved = self.m.moved_at(mi) && self.c.moved_at(ci) && !self.same_place(mi, ci);
@@ -78,7 +89,8 @@ impl<'r, 'a> Check<'r, 'a> {
     }
 
     fn same_place(&self, mi: usize, ci: usize) -> bool {
-        parent_id(self.m, mi) == parent_id(self.c, ci) && self.m.t.prev_id(mi) == self.c.t.prev_id(ci)
+        parent_id(self.m, mi) == parent_id(self.c, ci)
+            && self.m.t.prev_id(mi) == self.c.t.prev_id(ci)
     }
 
     fn deleted_changed(&self, bi: usize, out: &mut Conflicts) {
@@ -106,7 +118,11 @@ impl<'r, 'a> Check<'r, 'a> {
         if !(new || self.m.moved_at(mi)) {
             return;
         }
-        let parent = self.m.t.parent(mi).filter(|&p| p != ROOT && self.m.base_of(p).is_some());
+        let parent = self
+            .m
+            .t
+            .parent(mi)
+            .filter(|&p| p != ROOT && self.m.base_of(p).is_some());
         if parent.is_some_and(|p| self.c.t.id(self.m.t.id_of(p)).is_none()) {
             out.add(id, ConflictKind::AnchorGone);
         }
@@ -115,7 +131,9 @@ impl<'r, 'a> Check<'r, 'a> {
     /// A node current placed (new, or where the agent left it) inside a block the agent deleted.
     fn current_node(&self, ci: usize, out: &mut Conflicts) {
         let placed = in_current_place(self.m, self.c, ci);
-        let Some(p) = self.c.t.parent(ci).filter(|&p| placed && p != ROOT) else { return };
+        let Some(p) = self.c.t.parent(ci).filter(|&p| placed && p != ROOT) else {
+            return;
+        };
         let Some(pb) = self.c.base_of(p) else { return };
         if self.m.t.id(self.c.t.id_of(p)).is_none() {
             self.deleted_changed(pb, out);

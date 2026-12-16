@@ -4,7 +4,8 @@
 mod util;
 
 use omz_docmodel::{
-    ConfluenceCtx, Imported, Resolution, from_confluence_storage, has_placeholders, resolve_refs, validate,
+    ConfluenceCtx, Imported, Resolution, from_confluence_storage, has_placeholders, resolve_refs,
+    validate,
 };
 use proptest::prelude::*;
 use std::time::{Duration, Instant};
@@ -126,11 +127,24 @@ fn ctx() -> ConfluenceCtx {
 fn check(input: &str) -> Imported {
     let imp = from_confluence_storage(input, &ctx());
     let again = validate(imp.doc.to_json());
-    assert!(again.is_ok(), "invalid doc: {:?} for {input:?}", again.err());
-    assert_eq!(has_placeholders(&imp.doc), !imp.refs.is_empty(), "foreign placeholder for {input:?}");
-    let resolved = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::ReplaceWithParagraph("gone".into()))
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert!(!has_placeholders(&resolved) && validate(resolved.to_json()).is_ok(), "resolution for {input:?}");
+    assert!(
+        again.is_ok(),
+        "invalid doc: {:?} for {input:?}",
+        again.err()
+    );
+    assert_eq!(
+        has_placeholders(&imp.doc),
+        !imp.refs.is_empty(),
+        "foreign placeholder for {input:?}"
+    );
+    let resolved = resolve_refs(&imp.doc, &imp.refs, |_| {
+        Resolution::ReplaceWithParagraph("gone".into())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !has_placeholders(&resolved) && validate(resolved.to_json()).is_ok(),
+        "resolution for {input:?}"
+    );
     imp
 }
 
@@ -218,19 +232,33 @@ fn timed(what: &str, limit: Duration, f: impl FnOnce() -> Imported) -> Imported 
 fn hundred_thousand_nested_expands_flatten() {
     let open = "<ac:structured-macro ac:name=\"expand\"><ac:rich-text-body>";
     let close = "</ac:rich-text-body></ac:structured-macro>";
-    let input = format!("{}<p>deepest Zorblax</p>{}", open.repeat(100_000), close.repeat(100_000));
+    let input = format!(
+        "{}<p>deepest Zorblax</p>{}",
+        open.repeat(100_000),
+        close.repeat(100_000)
+    );
     let imp = timed("nested expands", Duration::from_secs(60), || check(&input));
-    assert!(omz_docmodel::to_text(&imp.doc).contains("deepest Zorblax"), "the deepest text survives");
+    assert!(
+        omz_docmodel::to_text(&imp.doc).contains("deepest Zorblax"),
+        "the deepest text survives"
+    );
     assert!(imp.notes.iter().any(|n| n.name == "depth"));
 }
 
 #[test]
 fn deep_inline_and_list_nesting() {
     for input in [
-        format!("<p>{}x{}</p>", "<span><strong>".repeat(50_000), "</strong></span>".repeat(50_000)),
+        format!(
+            "<p>{}x{}</p>",
+            "<span><strong>".repeat(50_000),
+            "</strong></span>".repeat(50_000)
+        ),
         format!("{}y", "<ul><li>".repeat(20_000)),
         format!("{}z", "<table><tr><td>".repeat(5_000)),
-        format!("{}w", "<ac:layout><ac:layout-section ac:type=\"two_equal\"><ac:layout-cell>".repeat(5_000)),
+        format!(
+            "{}w",
+            "<ac:layout><ac:layout-section ac:type=\"two_equal\"><ac:layout-cell>".repeat(5_000)
+        ),
         "<b>".repeat(200_000),
     ] {
         let imp = timed("deep nesting", Duration::from_secs(30), || check(&input));
@@ -240,8 +268,12 @@ fn deep_inline_and_list_nesting() {
 
 #[test]
 fn five_thousand_row_table_is_fast() {
-    let rows: String = (0..5_000).map(|i| format!("<tr><td><p>row {i}</p></td><td>v{i}</td></tr>")).collect();
-    let input = format!("<table><colgroup><col style=\"width: 100px\"/><col/></colgroup><tbody>{rows}</tbody></table>");
+    let rows: String = (0..5_000)
+        .map(|i| format!("<tr><td><p>row {i}</p></td><td>v{i}</td></tr>"))
+        .collect();
+    let input = format!(
+        "<table><colgroup><col style=\"width: 100px\"/><col/></colgroup><tbody>{rows}</tbody></table>"
+    );
     let imp = timed("5 000 rows", Duration::from_secs(20), || check(&input));
     let table = &imp.doc.blocks()[0];
     assert_eq!((table.kind.as_str(), table.content.len()), ("table", 5_000));
@@ -251,11 +283,18 @@ fn five_thousand_row_table_is_fast() {
 #[test]
 fn big_text_and_many_elements() {
     let words = "Zorblax sprocket spin test ".repeat(10_000);
-    let imp = timed("270 KB paragraph", Duration::from_secs(20), || check(&format!("<p>{words}</p>")));
+    let imp = timed("270 KB paragraph", Duration::from_secs(20), || {
+        check(&format!("<p>{words}</p>"))
+    });
     assert_eq!(imp.doc.blocks().len(), 1);
     let many = "<p>a<br/>b</p>".repeat(60_000);
-    let imp = timed("60 000 paragraphs", Duration::from_secs(60), || check(&many));
-    assert!(imp.notes.iter().any(|n| n.name == "output.size"), "node budget enforced");
+    let imp = timed("60 000 paragraphs", Duration::from_secs(60), || {
+        check(&many)
+    });
+    assert!(
+        imp.notes.iter().any(|n| n.name == "output.size"),
+        "node budget enforced"
+    );
 }
 
 #[test]
@@ -267,7 +306,14 @@ fn injected_urls_never_survive() {
         <ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<script>alert(1)</script>]]></ac:plain-text-body></ac:structured-macro>"#;
     let imp = check(input);
     let json = imp.doc.to_json().to_string().to_ascii_lowercase();
-    assert!(!json.contains("javascript:\"") && !json.contains("\"href\":\"javascript") && !json.contains("data:image"));
+    assert!(
+        !json.contains("javascript:\"")
+            && !json.contains("\"href\":\"javascript")
+            && !json.contains("data:image")
+    );
     assert!(imp.refs.is_empty() && !has_placeholders(&imp.doc));
-    assert!(json.contains("<script>alert(1)</script>"), "html macro source kept only as code text");
+    assert!(
+        json.contains("<script>alert(1)</script>"),
+        "html macro source kept only as code text"
+    );
 }

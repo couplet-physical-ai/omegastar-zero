@@ -40,7 +40,9 @@ pub fn parse(css: &str) -> Style {
     let mut s = Style::default();
     let css = &css[..css.floor_char_boundary(MAX_STYLE)];
     for decl in css.split(';') {
-        let Some((prop, value)) = decl.split_once(':') else { continue };
+        let Some((prop, value)) = decl.split_once(':') else {
+            continue;
+        };
         let prop = prop.trim().to_ascii_lowercase();
         let value = value.trim().to_ascii_lowercase();
         let value = value.trim_end_matches("!important").trim();
@@ -95,11 +97,17 @@ fn mso_list(s: &mut Style, v: &str) {
         s.mso_ignore = true;
         return;
     }
-    s.mso_level = v.split_whitespace().find_map(|w| w.strip_prefix("level")).and_then(|n| n.parse().ok());
+    s.mso_level = v
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("level"))
+        .and_then(|n| n.parse().ok());
 }
 
 fn width(s: &mut Style, v: &str) {
-    s.width = v.strip_suffix("px").and_then(|n| n.trim().parse::<f64>().ok()).filter(|n| n.is_finite());
+    s.width = v
+        .strip_suffix("px")
+        .and_then(|n| n.trim().parse::<f64>().ok())
+        .filter(|n| n.is_finite());
 }
 
 #[cfg(test)]
@@ -108,7 +116,9 @@ mod tests {
 
     #[test]
     fn reads_the_declarations_that_matter() {
-        let s = parse("font-weight:700;font-style:italic;text-decoration:underline line-through;white-space:pre-wrap");
+        let s = parse(
+            "font-weight:700;font-style:italic;text-decoration:underline line-through;white-space:pre-wrap",
+        );
         assert_eq!(
             (s.bold, s.italic, s.underline, s.strike, s.preserve),
             (Some(true), Some(true), true, true, Some(true))

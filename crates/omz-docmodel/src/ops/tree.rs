@@ -13,25 +13,48 @@ type Path = Vec<usize>;
 type Ids<'a> = (&'a HashMap<String, String>, &'a HashSet<String>);
 
 /// Applies one op; returns the ids of the top-level blocks it inserted.
-pub fn apply(root: &mut Node, ids: Ids<'_>, op: &BlockOp, index: usize) -> Result<Vec<String>, OpError> {
+pub fn apply(
+    root: &mut Node,
+    ids: Ids<'_>,
+    op: &BlockOp,
+    index: usize,
+) -> Result<Vec<String>, OpError> {
     let (aliases, held) = ids;
     match op {
         BlockOp::Append { blocks, markdown } => {
             let at = root.content.len();
-            insert(root, &[], at, content(root, held, (blocks, markdown), index, None)?, index)
+            insert(
+                root,
+                &[],
+                at,
+                content(root, held, (blocks, markdown), index, None)?,
+                index,
+            )
         }
-        BlockOp::InsertAfter { block_id, blocks, markdown } => {
-            insert_near(root, ids, block_id, (blocks, markdown), 1, index)
-        }
-        BlockOp::InsertBefore { block_id, blocks, markdown } => {
-            insert_near(root, ids, block_id, (blocks, markdown), 0, index)
-        }
-        BlockOp::Replace { block_id, blocks, markdown } => replace(root, ids, block_id, (blocks, markdown), index),
+        BlockOp::InsertAfter {
+            block_id,
+            blocks,
+            markdown,
+        } => insert_near(root, ids, block_id, (blocks, markdown), 1, index),
+        BlockOp::InsertBefore {
+            block_id,
+            blocks,
+            markdown,
+        } => insert_near(root, ids, block_id, (blocks, markdown), 0, index),
+        BlockOp::Replace {
+            block_id,
+            blocks,
+            markdown,
+        } => replace(root, ids, block_id, (blocks, markdown), index),
         BlockOp::Delete { block_id } => delete(root, aliases, block_id, index).map(|_| Vec::new()),
-        BlockOp::SetAttrs { block_id, attrs } => set_attrs(root, aliases, block_id, attrs, index).map(|_| Vec::new()),
-        BlockOp::ReplaceText { block_id, find, replace } => {
-            replace_text(root, aliases, block_id, (find, replace), index)
+        BlockOp::SetAttrs { block_id, attrs } => {
+            set_attrs(root, aliases, block_id, attrs, index).map(|_| Vec::new())
         }
+        BlockOp::ReplaceText {
+            block_id,
+            find,
+            replace,
+        } => replace_text(root, aliases, block_id, (find, replace), index),
     }
 }
 
@@ -75,7 +98,8 @@ fn replace(
     let Some(old) = node_mut(root, parent).map(|p| p.content.remove(at)) else {
         return Err(not_found(root, id, index));
     };
-    let result = content(root, held, src, index, Some(&old)).and_then(|blocks| insert(root, parent, at, blocks, index));
+    let result = content(root, held, src, index, Some(&old))
+        .and_then(|blocks| insert(root, parent, at, blocks, index));
     if result.is_err()
         && let Some(p) = node_mut(root, parent)
     {
@@ -86,34 +110,50 @@ fn replace(
 
 /// A replacement of the same kind keeps the old block's id (deep links, comments) unless JSON gave its own.
 fn inherit_id(blocks: &mut [Node], old: &Node, from_markdown: bool) {
-    let Some(first) = blocks.first_mut() else { return };
+    let Some(first) = blocks.first_mut() else {
+        return;
+    };
     if first.kind == old.kind
         && (from_markdown || first.block_id().is_none())
         && let Some(id) = old.block_id()
     {
-        first.attrs.insert("blockId".into(), Value::String(id.to_string()));
+        first
+            .attrs
+            .insert("blockId".into(), Value::String(id.to_string()));
     }
 }
 
-fn delete(root: &mut Node, aliases: &HashMap<String, String>, id: &str, index: usize) -> Result<(), OpError> {
+fn delete(
+    root: &mut Node,
+    aliases: &HashMap<String, String>,
+    id: &str,
+    index: usize,
+) -> Result<(), OpError> {
     let path = locate(root, aliases, id, index)?;
     let (parent_path, at) = split(&path);
-    let Some(parent) = node_mut(root, parent_path) else { return Err(not_found(root, id, index)) };
+    let Some(parent) = node_mut(root, parent_path) else {
+        return Err(not_found(root, id, index));
+    };
     let removed = parent.content.remove(at);
     if fits(parent) {
         return Ok(());
     }
     if parent_path.is_empty() && parent.content.is_empty() {
-        parent.content.push(Node::element("paragraph", Map::new(), Vec::new()));
+        parent
+            .content
+            .push(Node::element("paragraph", Map::new(), Vec::new()));
         return Ok(());
     }
     parent.content.insert(at, removed);
-    let owner = parent
-        .block_id()
-        .map_or_else(|| format!("its `{}`", parent.kind), |b| format!("its `{}` (block `{b}`)", parent.kind));
+    let owner = parent.block_id().map_or_else(
+        || format!("its `{}`", parent.kind),
+        |b| format!("its `{}` (block `{b}`)", parent.kind),
+    );
     Err(OpError::NotAllowed {
         index,
-        message: format!("deleting `{id}` would leave {owner} invalid: delete or replace the parent instead"),
+        message: format!(
+            "deleting `{id}` would leave {owner} invalid: delete or replace the parent instead"
+        ),
     })
 }
 
@@ -126,13 +166,19 @@ fn set_attrs(
 ) -> Result<(), OpError> {
     let path = locate(root, aliases, id, index)?;
     let node = node_mut(root, &path).ok_or_else(|| vanished(id, index))?;
-    let Some((_, spec)) = schema().node(&node.kind) else { return Err(not_found(root, id, index)) };
+    let Some((_, spec)) = schema().node(&node.kind) else {
+        return Err(not_found(root, id, index));
+    };
     for (k, v) in attrs {
         let value = given_value(spec, k, v, index)?;
         node.attrs.insert(k.clone(), value);
     }
     match spec.missing_required(&node.attrs) {
-        Some(a) => Err(invalid(index, SchemaErrorCode::MissingAttr, format!("{} is required", a.needed()))),
+        Some(a) => Err(invalid(
+            index,
+            SchemaErrorCode::MissingAttr,
+            format!("{} is required", a.needed()),
+        )),
         None => Ok(()),
     }
 }
@@ -140,10 +186,17 @@ fn set_attrs(
 /// One value an op sets: an attr of the node other than `blockId`, in its stored form, passing its rule.
 fn given_value(spec: &NodeSpec, k: &str, v: &Value, index: usize) -> Result<Value, OpError> {
     if k == "blockId" {
-        return Err(OpError::NotAllowed { index, message: "blockId cannot be changed".into() });
+        return Err(OpError::NotAllowed {
+            index,
+            message: "blockId cannot be changed".into(),
+        });
     }
     let Some(aspec) = spec.attr(k) else {
-        return Err(invalid(index, SchemaErrorCode::UnknownAttr, format!("`{}` has no attr `{k}`", spec.name)));
+        return Err(invalid(
+            index,
+            SchemaErrorCode::UnknownAttr,
+            format!("`{}` has no attr `{k}`", spec.name),
+        ));
     };
     match check_given(aspec, v.clone()) {
         Check::Ok(v) | Check::Sanitized(v) => Ok(v),
@@ -160,10 +213,17 @@ fn content(
     inherit: Option<&Node>,
 ) -> Result<Vec<Node>, OpError> {
     let mut nodes = match src {
-        (Some(b), None) => crate::validate::validate_blocks(b.clone(), &format!("/ops/{index}/blocks"))
-            .map_err(|e| OpError::InvalidContent { index, error: e })?,
+        (Some(b), None) => {
+            crate::validate::validate_blocks(b.clone(), &format!("/ops/{index}/blocks"))
+                .map_err(|e| OpError::InvalidContent { index, error: e })?
+        }
         (None, Some(md)) => crate::markdown::from_markdown(md).into_node().content,
-        _ => return Err(OpError::NotAllowed { index, message: "give exactly one of `blocks` or `markdown`".into() }),
+        _ => {
+            return Err(OpError::NotAllowed {
+                index,
+                message: "give exactly one of `blocks` or `markdown`".into(),
+            });
+        }
     };
     if let Some(old) = inherit {
         inherit_id(&mut nodes, old, src.1.is_some());
@@ -184,20 +244,32 @@ fn insert(
     index: usize,
 ) -> Result<Vec<String>, OpError> {
     let Some(p) = node_mut(root, parent) else {
-        return Err(OpError::NotAllowed { index, message: "parent vanished".into() });
+        return Err(OpError::NotAllowed {
+            index,
+            message: "parent vanished".into(),
+        });
     };
     let at = at.min(p.content.len());
-    for candidate in [blocks.clone(), blocks.iter().flat_map(|b| b.content.clone()).collect()] {
+    for candidate in [
+        blocks.clone(),
+        blocks.iter().flat_map(|b| b.content.clone()).collect(),
+    ] {
         let mut trial = p.content.clone();
         trial.splice(at..at, candidate.iter().cloned());
         if !candidate.is_empty() && fits_children(&p.kind, &trial) {
-            let ids = candidate.iter().filter_map(|b| b.block_id().map(String::from)).collect();
+            let ids = candidate
+                .iter()
+                .filter_map(|b| b.block_id().map(String::from))
+                .collect();
             p.content = trial;
             return Ok(ids);
         }
     }
     let kinds: Vec<&str> = blocks.iter().map(|b| b.kind.as_str()).collect();
-    Err(OpError::NotAllowed { index, message: format!("[{}] cannot go inside `{}` there", kinds.join(", "), p.kind) })
+    Err(OpError::NotAllowed {
+        index,
+        message: format!("[{}] cannot go inside `{}` there", kinds.join(", "), p.kind),
+    })
 }
 
 fn fits(node: &Node) -> bool {
@@ -206,16 +278,30 @@ fn fits(node: &Node) -> bool {
 
 fn fits_children(kind: &str, children: &[Node]) -> bool {
     let s = schema();
-    let Some((_, spec)) = s.node(kind) else { return false };
-    let Some(expr) = &spec.content else { return children.is_empty() };
-    let types: Option<Vec<usize>> = children.iter().map(|c| s.node(&c.kind).map(|(i, _)| i)).collect();
+    let Some((_, spec)) = s.node(kind) else {
+        return false;
+    };
+    let Some(expr) = &spec.content else {
+        return children.is_empty();
+    };
+    let types: Option<Vec<usize>> = children
+        .iter()
+        .map(|c| s.node(&c.kind).map(|(i, _)| i))
+        .collect();
     types.is_some_and(|t| expr.matches(&t))
 }
 
 /// Path to the block with `id`: its own id first, then a derived-id alias.
-fn locate(root: &Node, aliases: &HashMap<String, String>, id: &str, index: usize) -> Result<Path, OpError> {
+fn locate(
+    root: &Node,
+    aliases: &HashMap<String, String>,
+    id: &str,
+    index: usize,
+) -> Result<Path, OpError> {
     let found = find(root, id).or_else(|| aliases.get(id).and_then(|real| find(root, real)));
-    found.filter(|p| !p.is_empty()).ok_or_else(|| not_found(root, id, index))
+    found
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| not_found(root, id, index))
 }
 
 fn find(node: &Node, id: &str) -> Option<Path> {
@@ -253,25 +339,43 @@ const NEAREST_SCAN: usize = 50_000;
 
 fn not_found(root: &Node, id: &str, index: usize) -> OpError {
     let near = |x: &&String| x.len().abs_diff(id.len()) <= 3;
-    let mut ids: Vec<(usize, String)> =
-        all_ids(root).into_iter().filter(|x| near(&x)).take(NEAREST_SCAN).map(|x| (distance(&x, id), x)).collect();
+    let mut ids: Vec<(usize, String)> = all_ids(root)
+        .into_iter()
+        .filter(|x| near(&x))
+        .take(NEAREST_SCAN)
+        .map(|x| (distance(&x, id), x))
+        .collect();
     ids.retain(|(d, _)| *d <= 3);
     ids.sort();
     let nearest = ids.into_iter().take(5).map(|(_, x)| x).collect();
-    OpError::BlockNotFound { index, block_id: id.to_string(), nearest }
+    OpError::BlockNotFound {
+        index,
+        block_id: id.to_string(),
+        nearest,
+    }
 }
 
 fn vanished(id: &str, index: usize) -> OpError {
-    OpError::BlockNotFound { index, block_id: id.to_string(), nearest: Vec::new() }
+    OpError::BlockNotFound {
+        index,
+        block_id: id.to_string(),
+        nearest: Vec::new(),
+    }
 }
 
 fn invalid(index: usize, code: SchemaErrorCode, message: String) -> OpError {
-    OpError::InvalidContent { index, error: SchemaError::new(code, &format!("/ops/{index}/attrs"), message) }
+    OpError::InvalidContent {
+        index,
+        error: SchemaError::new(code, &format!("/ops/{index}/attrs"), message),
+    }
 }
 
 /// Levenshtein distance on bytes (ids are ASCII), capped for long inputs.
 fn distance(a: &str, b: &str) -> usize {
-    let (a, b) = (&a.as_bytes()[..a.len().min(64)], &b.as_bytes()[..b.len().min(64)]);
+    let (a, b) = (
+        &a.as_bytes()[..a.len().min(64)],
+        &b.as_bytes()[..b.len().min(64)],
+    );
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1];

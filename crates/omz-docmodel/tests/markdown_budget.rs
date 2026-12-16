@@ -3,7 +3,8 @@
 mod cpu_time;
 
 use omz_docmodel::{
-    Doc, MAX_NODES, MarkdownOpts, Node, from_markdown, from_markdown_onto, to_markdown_with, validate,
+    Doc, MAX_NODES, MarkdownOpts, Node, from_markdown, from_markdown_onto, to_markdown_with,
+    validate,
 };
 use serde_json::json;
 use std::process::{Command, Stdio};
@@ -36,7 +37,14 @@ const CASES: &[(&str, u64, u64)] = &[
 ];
 
 fn input(name: &str) -> String {
-    let ragged = |n: usize| format!("{}\n{}\n{}", "|a".repeat(n), "|-".repeat(n), "|x\n".repeat(n));
+    let ragged = |n: usize| {
+        format!(
+            "{}\n{}\n{}",
+            "|a".repeat(n),
+            "|-".repeat(n),
+            "|x\n".repeat(n)
+        )
+    };
     match name {
         "ragged table 300" => ragged(300),
         "ragged table 1000" => ragged(1000),
@@ -60,7 +68,11 @@ fn more(name: &str) -> String {
         "1 MB emphasis" => "*a **b ***c ".repeat(80_000),
         "1 MB brackets" => "[".repeat(1_000_000),
         "1 MB colons" => ":a".repeat(500_000),
-        "long link reference" => format!("[a]: https://x.io/{}\n\n{}", "a".repeat(100_000), "[x][a] ".repeat(100_000)),
+        "long link reference" => format!(
+            "[a]: https://x.io/{}\n\n{}",
+            "a".repeat(100_000),
+            "[x][a] ".repeat(100_000)
+        ),
         _ => String::new(),
     }
 }
@@ -71,8 +83,14 @@ fn count(n: &Node) -> usize {
 
 fn proc_kb(key: &str) -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = status.lines().find(|l| l.starts_with(key)).unwrap_or_default();
-    line.split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0)
+    let line = status
+        .lines()
+        .find(|l| l.starts_with(key))
+        .unwrap_or_default();
+    line.split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 fn page(n: usize) -> Doc {
@@ -81,16 +99,26 @@ fn page(n: usize) -> Doc {
             {"type": "text", "text": format!("Paragraph {i} with ")},
             {"type": "text", "text": "bold", "marks": [{"type": "bold"}]}, {"type": "text", "text": " text."}]})
     };
-    validate(json!({"type": "doc", "content": (0..n).map(para).collect::<Vec<_>>()})).unwrap_or_else(|e| panic!("{e}"))
+    validate(json!({"type": "doc", "content": (0..n).map(para).collect::<Vec<_>>()}))
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Child side: runs one case and prints `ms peak_kb nodes valid`.
 fn run_case(name: &str) {
     let (work, base): (Box<dyn FnOnce() -> Doc>, u64) = if name == "60k-block write-back" {
         let d = page(60_000);
-        let md = to_markdown_with(&d, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() });
+        let md = to_markdown_with(
+            &d,
+            &MarkdownOpts {
+                block_ids: true,
+                ..MarkdownOpts::default()
+            },
+        );
         let edited = md.replacen("Paragraph 30000 ", "Paragraph thirty thousand ", 1);
-        (Box::new(move || from_markdown_onto(&d, &edited)), proc_kb("VmRSS:"))
+        (
+            Box::new(move || from_markdown_onto(&d, &edited)),
+            proc_kb("VmRSS:"),
+        )
     } else {
         let md = input(name);
         assert!(!md.is_empty(), "unknown case {name}");
@@ -125,8 +153,19 @@ fn child(name: &str, limit: Duration) -> Vec<u64> {
     }
     let out = c.wait_with_output().unwrap_or_else(|e| panic!("{e}"));
     let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find_map(|l| l.split("BUDGET ").nth(1)).unwrap_or_else(|| panic!("{name}: {text}"));
-    line.split_whitespace().map(|v| if v == "true" { 1 } else { v.parse().unwrap_or(0) }).collect()
+    let line = text
+        .lines()
+        .find_map(|l| l.split("BUDGET ").nth(1))
+        .unwrap_or_else(|| panic!("{name}: {text}"));
+    line.split_whitespace()
+        .map(|v| {
+            if v == "true" {
+                1
+            } else {
+                v.parse().unwrap_or(0)
+            }
+        })
+        .collect()
 }
 
 #[test]
@@ -136,11 +175,20 @@ fn hostile_markdown_stays_within_time_and_memory() {
     }
     for &(name, secs, mb) in CASES {
         let r = child(name, Duration::from_secs(secs * 6 + 60));
-        let [ms, peak_kb, nodes, valid] = r[..] else { panic!("{name}: {r:?}") };
-        eprintln!("{name:<24} {ms:>6} ms  peak +{:>5} MB  {nodes:>7} nodes", peak_kb / 1024);
+        let [ms, peak_kb, nodes, valid] = r[..] else {
+            panic!("{name}: {r:?}")
+        };
+        eprintln!(
+            "{name:<24} {ms:>6} ms  peak +{:>5} MB  {nodes:>7} nodes",
+            peak_kb / 1024
+        );
         assert_eq!(valid, 1, "{name}: validate refused the result");
         assert!(nodes as usize <= MAX_NODES, "{name}: {nodes} nodes");
         assert!(ms <= secs * 1000, "{name}: {ms} ms (bound {secs} s)");
-        assert!(peak_kb <= mb * 1024, "{name}: peak +{} MB (bound {mb} MB)", peak_kb / 1024);
+        assert!(
+            peak_kb <= mb * 1024,
+            "{name}: peak +{} MB (bound {mb} MB)",
+            peak_kb / 1024
+        );
     }
 }

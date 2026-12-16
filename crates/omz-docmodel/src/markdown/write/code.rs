@@ -10,13 +10,17 @@ pub fn code(n: &Node) -> Vec<String> {
         "diagram" => fenced("mermaid", &text),
         "mathBlock" if dollar_safe(&text) => vec!["$$".into(), text, "$$".into()],
         "mathBlock" => fenced("math", &text),
-        _ => fenced(n.attr_str("language").filter(|l| info_ok(l)).unwrap_or(""), &text),
+        _ => fenced(
+            n.attr_str("language").filter(|l| info_ok(l)).unwrap_or(""),
+            &text,
+        ),
     }
 }
 
 /// A language the schema pattern allows (anything else could end the info string or the fence).
 fn info_ok(lang: &str) -> bool {
-    lang.chars().all(|c| c.is_ascii_alphanumeric() || "_+#.-".contains(c))
+    lang.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_+#.-".contains(c))
 }
 
 /// One line of LaTeX that a `$$` paragraph keeps verbatim (and that reads as plain text without math support).
@@ -60,7 +64,14 @@ fn fenced(info: &str, text: &str) -> Vec<String> {
 
 pub fn image_md(alt: &str, src: &str, caption: Option<&str>) -> String {
     let mut esc = escape::Esc { dollar: true };
-    let alt = escape::text(alt, escape::Place { link: true, ..escape::Place::default() }, &mut esc);
+    let alt = escape::text(
+        alt,
+        escape::Place {
+            link: true,
+            ..escape::Place::default()
+        },
+        &mut esc,
+    );
     let src = marks::dest(src);
     let title = caption.map(|c| format!(" \"{}\"", title(c)));
     format!("![{alt}]({src}{})", title.unwrap_or_default())

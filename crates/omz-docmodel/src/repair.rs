@@ -40,8 +40,15 @@ pub(crate) fn repair_counted(mut root: Node, deterministic: bool) -> (Doc, Fixes
     let cut = full::prune(&mut root);
     let s = schema();
     let top = s.nodes[s.top].name.clone();
-    let content = if root.kind == top { root.content } else { vec![root] };
-    let mut doc = Node { kind: top.clone(), ..Node::default() };
+    let content = if root.kind == top {
+        root.content
+    } else {
+        vec![root]
+    };
+    let mut doc = Node {
+        kind: top.clone(),
+        ..Node::default()
+    };
     let r = Repairer::new(s);
     doc.content = r.children(&top, content, 2).unwrap_or_default();
     let mut filler = IdFiller::default();
@@ -54,12 +61,17 @@ pub(crate) fn repair_counted(mut root: Node, deterministic: bool) -> (Doc, Fixes
 
 /// Repairs children destined for a `parent` node whose children sit at `depth`, without filling ids.
 pub(crate) fn repair_children_at(parent: &str, content: Vec<Node>, depth: usize) -> Vec<Node> {
-    Repairer::new(schema()).children(parent, content, depth).unwrap_or_default()
+    Repairer::new(schema())
+        .children(parent, content, depth)
+        .unwrap_or_default()
 }
 
 /// `repair_children_at` keeping U+0000 in text, so a Yjs text run and its read count the same units (writes).
 pub(crate) fn repair_children_raw(parent: &str, content: Vec<Node>, depth: usize) -> Vec<Node> {
-    let r = Repairer { keep_nul: true, ..Repairer::new(schema()) };
+    let r = Repairer {
+        keep_nul: true,
+        ..Repairer::new(schema())
+    };
     r.children(parent, content, depth).unwrap_or_default()
 }
 
@@ -91,9 +103,13 @@ pub(crate) fn fit_tracked(
 ) -> (Vec<Node>, Vec<Fate>) {
     let s = schema();
     let mut fates = vec![Fate::Lost; inputs];
-    let Some((_, pspec)) = s.node(parent) else { return (Vec::new(), fates) };
+    let Some((_, pspec)) = s.node(parent) else {
+        return (Vec::new(), fates);
+    };
     let tagged = kids.into_iter().map(|(n, i)| (n, Some(i))).collect();
-    let out = Repairer::new(s).fit(pspec, tagged, depth, &mut fates).unwrap_or_default();
+    let out = Repairer::new(s)
+        .fit(pspec, tagged, depth, &mut fates)
+        .unwrap_or_default();
     (out, fates)
 }
 
@@ -108,7 +124,11 @@ struct Repairer<'a> {
 
 impl<'a> Repairer<'a> {
     fn new(s: &'a Schema) -> Self {
-        Repairer { s, fixes: RefCell::default(), keep_nul: false }
+        Repairer {
+            s,
+            fixes: RefCell::default(),
+            keep_nul: false,
+        }
     }
 
     /// Normalizes one node at `depth`; an empty result drops it, several splice unwrapped children.
@@ -117,7 +137,11 @@ impl<'a> Repairer<'a> {
             if depth >= 2 * MAX_DEPTH {
                 return Vec::new();
             }
-            return n.content.into_iter().flat_map(|c| self.node(c, depth + 1)).collect();
+            return n
+                .content
+                .into_iter()
+                .flat_map(|c| self.node(c, depth + 1))
+                .collect();
         };
         if spec.is_text() {
             return self.text(n);
@@ -132,13 +156,19 @@ impl<'a> Repairer<'a> {
     fn element(&self, mut n: Node, spec: &NodeSpec, depth: usize) -> Vec<Node> {
         let mut found = Found::default();
         n.attrs = clean_attrs_noted(&spec.attrs, std::mem::take(&mut n.attrs), &mut found);
-        n.marks = if spec.inline { self.clean_marks(std::mem::take(&mut n.marks), &mut found) } else { Vec::new() };
+        n.marks = if spec.inline {
+            self.clean_marks(std::mem::take(&mut n.marks), &mut found)
+        } else {
+            Vec::new()
+        };
         n.text = None;
         let own = n.block_id().map(String::from);
         let entered = self.fixes.borrow_mut().enter(own.as_deref());
         let content = self.content(spec, std::mem::take(&mut n.content), depth);
         self.fixes.borrow_mut().leave(entered);
-        let Some(content) = content else { return Vec::new() };
+        let Some(content) = content else {
+            return Vec::new();
+        };
         n.content = content;
         fixup(&mut n);
         if spec.missing_required(&n.attrs).is_some() {
@@ -161,7 +191,9 @@ impl<'a> Repairer<'a> {
 
     /// A node's content at `depth`; `None` when no valid content exists there (nothing fits under `MAX_DEPTH`).
     fn content(&self, spec: &NodeSpec, kids: Vec<Node>, depth: usize) -> Option<Vec<Node>> {
-        let Some(expr) = &spec.content else { return Some(Vec::new()) };
+        let Some(expr) = &spec.content else {
+            return Some(Vec::new());
+        };
         if depth >= MAX_DEPTH {
             if kids.iter().any(|k| !k.plain_text().is_empty()) {
                 self.fixes.borrow_mut().lost_text();
@@ -175,7 +207,11 @@ impl<'a> Repairer<'a> {
     fn text(&self, mut n: Node) -> Vec<Node> {
         let mut found = Found::default();
         let t = n.text.take().unwrap_or_default();
-        let t = if self.keep_nul { t } else { strip_nul(&t, &mut found.nul) };
+        let t = if self.keep_nul {
+            t
+        } else {
+            strip_nul(&t, &mut found.nul)
+        };
         let marks = self.clean_marks(n.marks, &mut found);
         self.fixes.borrow_mut().commit(None, found);
         if t.is_empty() {
@@ -191,7 +227,10 @@ impl<'a> Repairer<'a> {
                 let (_, spec) = self.s.mark(&m.kind)?;
                 let attrs = clean_attrs_noted(&spec.attrs, m.attrs, found);
                 let dead_link = m.kind == "link" && attrs.get("href").is_none_or(Value::is_null);
-                (!dead_link).then_some(Mark { kind: m.kind, attrs })
+                (!dead_link).then_some(Mark {
+                    kind: m.kind,
+                    attrs,
+                })
             })
             .collect();
         dedupe_marks(self.s, kept)
@@ -210,7 +249,13 @@ impl<'a> Repairer<'a> {
     }
 
     /// Greedy fit against the content NFA: keep, wrap, unwrap, or drop each child; then fill the end.
-    fn fit(&self, pspec: &NodeSpec, kids: Vec<Tagged>, depth: usize, fates: &mut [Fate]) -> Option<Vec<Node>> {
+    fn fit(
+        &self,
+        pspec: &NodeSpec,
+        kids: Vec<Tagged>,
+        depth: usize,
+        fates: &mut [Fate],
+    ) -> Option<Vec<Node>> {
         let expr = pspec.content.as_ref()?;
         let mut st = expr.start();
         let mut out: Vec<Node> = Vec::with_capacity(kids.len());
@@ -222,7 +267,9 @@ impl<'a> Repairer<'a> {
                 out.push(k);
                 continue;
             }
-            if let Some((wrapped, next)) = self.wrap(expr, &st, (k.clone(), origin), &mut queue, (depth, fates)) {
+            if let Some((wrapped, next)) =
+                self.wrap(expr, &st, (k.clone(), origin), &mut queue, (depth, fates))
+            {
                 st = next;
                 out.push(wrapped);
                 continue;
@@ -266,13 +313,24 @@ impl<'a> Repairer<'a> {
             return None;
         }
         let inline = self.s.nodes[t].inline;
-        let w = expr.allowed_types(st).into_iter().find(|&w| self.wraps(w, t, depth))?;
+        let w = expr
+            .allowed_types(st)
+            .into_iter()
+            .find(|&w| self.wraps(w, t, depth))?;
         let wspec = &self.s.nodes[w];
         let mut group = vec![first];
-        while inline && rest.front().is_some_and(|n| self.type_of(&n.0).is_some_and(|x| self.s.nodes[x].inline)) {
+        while inline
+            && rest
+                .front()
+                .is_some_and(|n| self.type_of(&n.0).is_some_and(|x| self.s.nodes[x].inline))
+        {
             group.extend(rest.pop_front());
         }
-        let mut node = Node { kind: wspec.name.clone(), attrs: default_attrs(wspec), ..Node::default() };
+        let mut node = Node {
+            kind: wspec.name.clone(),
+            attrs: default_attrs(wspec),
+            ..Node::default()
+        };
         for (_, origin) in &group {
             mark(fates, *origin, Fate::Wrapped);
         }
@@ -285,19 +343,31 @@ impl<'a> Repairer<'a> {
     /// True when a `w` created at `depth` can take a first child of type `t`.
     fn wraps(&self, w: usize, t: usize, depth: usize) -> bool {
         let wspec = &self.s.nodes[w];
-        let takes = wspec.content.as_ref().is_some_and(|c| c.step(&c.start(), t).is_some());
+        let takes = wspec
+            .content
+            .as_ref()
+            .is_some_and(|c| c.step(&c.start(), t).is_some());
         takes && fillable_at(w, depth)
     }
 
     /// A default node of type `t` at `depth` with its required content filled.
     fn create(&self, t: usize, depth: usize) -> Node {
         let spec = &self.s.nodes[t];
-        let mut n = Node { kind: spec.name.clone(), attrs: default_attrs(spec), ..Node::default() };
+        let mut n = Node {
+            kind: spec.name.clone(),
+            attrs: default_attrs(spec),
+            ..Node::default()
+        };
         if let Some(c) = &spec.content
             && depth < MAX_DEPTH
         {
-            let fill = c.fill_end(&c.start(), &|x| fillable_at(x, depth + 1)).unwrap_or_default();
-            n.content = fill.into_iter().map(|x| self.create(x, depth + 1)).collect();
+            let fill = c
+                .fill_end(&c.start(), &|x| fillable_at(x, depth + 1))
+                .unwrap_or_default();
+            n.content = fill
+                .into_iter()
+                .map(|x| self.create(x, depth + 1))
+                .collect();
         }
         n
     }

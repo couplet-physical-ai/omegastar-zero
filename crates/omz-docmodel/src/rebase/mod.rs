@@ -60,7 +60,12 @@ impl RebaseConflict {
 
     fn named(&self) -> String {
         let ids = self.block_ids();
-        let shown = ids.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
+        let shown = ids
+            .iter()
+            .take(NAMED)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
         match ids.len().saturating_sub(NAMED) {
             0 => shown,
             more => format!("{shown} and {more} more"),
@@ -70,7 +75,12 @@ impl RebaseConflict {
 
 impl std::fmt::Display for RebaseConflict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the page changed since it was read: {} conflicting block(s): {}", self.conflicts.len(), self.named())
+        write!(
+            f,
+            "the page changed since it was read: {} conflicting block(s): {}",
+            self.conflicts.len(),
+            self.named()
+        )
     }
 }
 
@@ -89,7 +99,12 @@ pub fn rebase_read(base: &PageRead, mine: &Doc, current: &PageRead) -> Result<Do
     rebase(&base.doc, mine, &current.doc, &fresh)
 }
 
-fn rebase(base: &Doc, mine: &Doc, current: &Doc, holders: &[String]) -> Result<Doc, RebaseConflict> {
+fn rebase(
+    base: &Doc,
+    mine: &Doc,
+    current: &Doc,
+    holders: &[String],
+) -> Result<Doc, RebaseConflict> {
     let b = Tree::new(base.root());
     let ct = Tree::new(current.root());
     let mine = fresh::fresh_ids(&b, mine, &ct);
@@ -98,14 +113,21 @@ fn rebase(base: &Doc, mine: &Doc, current: &Doc, holders: &[String]) -> Result<D
     let mut out = Conflicts::default();
     Check::new(&b, &m, &c).run(&mut out);
     unread::check(&b, &m, holders, &mut out);
-    let mut build = build::Build { m: &m, c: &c, seen: HashSet::new(), out: &mut out };
+    let mut build = build::Build {
+        m: &m,
+        c: &c,
+        seen: HashSet::new(),
+        out: &mut out,
+    };
     let mut root = build.root();
     let seen = std::mem::take(&mut build.seen);
     if out.is_empty() {
         missing(&m, &c, &seen, &mut out);
     }
     if !out.is_empty() {
-        return Err(RebaseConflict { conflicts: out.list });
+        return Err(RebaseConflict {
+            conflicts: out.list,
+        });
     }
     IdFiller::default().fill(schema(), &mut root);
     Ok(crate::markdown::fit(Doc(root)))
@@ -114,9 +136,16 @@ fn rebase(base: &Doc, mine: &Doc, current: &Doc, holders: &[String]) -> Result<D
 /// Nodes both sides keep that no parent chain reached (the agent moved a block into one current moved into it):
 /// named by the agent's moves among them, else all.
 fn missing(m: &Side, c: &Side, seen: &HashSet<&str>, out: &mut Conflicts) {
-    let kept = (1..c.t.nodes.len()).filter(|&i| c.base_of(i).is_none() || m.t.id(c.t.id_of(i)).is_some());
-    let new = (1..m.t.nodes.len()).filter(|&i| m.base_of(i).is_none()).map(|i| m.t.id_of(i));
-    let lost: Vec<&str> = kept.map(|i| c.t.id_of(i)).chain(new).filter(|id| !seen.contains(id)).collect();
+    let kept =
+        (1..c.t.nodes.len()).filter(|&i| c.base_of(i).is_none() || m.t.id(c.t.id_of(i)).is_some());
+    let new = (1..m.t.nodes.len())
+        .filter(|&i| m.base_of(i).is_none())
+        .map(|i| m.t.id_of(i));
+    let lost: Vec<&str> = kept
+        .map(|i| c.t.id_of(i))
+        .chain(new)
+        .filter(|id| !seen.contains(id))
+        .collect();
     let placed = |id: &&str| m.t.id(id).is_some_and(|i| !m.stays(i));
     let named: Vec<&str> = lost.iter().copied().filter(placed).collect();
     for id in if named.is_empty() { lost } else { named } {

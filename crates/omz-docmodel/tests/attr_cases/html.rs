@@ -27,7 +27,8 @@ fn re(p: &str) -> Regex {
 
 fn style_ok(v: &str) -> bool {
     static ALL: OnceLock<Regex> = OnceLock::new();
-    ALL.get_or_init(|| re(&format!("^({})$", STYLES.join("|")))).is_match(v)
+    ALL.get_or_init(|| re(&format!("^({})$", STYLES.join("|"))))
+        .is_match(v)
 }
 
 /// Class tokens in the writer's string literals (`os-*`, `is-*`, `has-*`, the two editor names), read from its source.
@@ -46,8 +47,11 @@ fn literal_tokens() -> &'static BTreeSet<String> {
 
 fn class_ok(token: &str) -> bool {
     static FIXED: OnceLock<Regex> = OnceLock::new();
-    let fixed = FIXED.get_or_init(|| re(r"^(os-doc--(narrow|wide|full)|language-[A-Za-z0-9_+#.-]{1,32})$"));
-    let node = token.strip_prefix("node-").is_some_and(|k| doc_schema().node(k).is_some());
+    let fixed =
+        FIXED.get_or_init(|| re(r"^(os-doc--(narrow|wide|full)|language-[A-Za-z0-9_+#.-]{1,32})$"));
+    let node = token
+        .strip_prefix("node-")
+        .is_some_and(|k| doc_schema().node(k).is_some());
     node || fixed.is_match(token) || literal_tokens().contains(token)
 }
 
@@ -61,7 +65,12 @@ pub fn strays(html: &str) -> Vec<String> {
         if name == "style" && !style_ok(value) {
             out.push(format!("style=\"{value}\""));
         }
-        out.extend(value.split(' ').filter(|t| name == "class" && !class_ok(t)).map(|t| format!("class {t}")));
+        out.extend(
+            value
+                .split(' ')
+                .filter(|t| name == "class" && !class_ok(t))
+                .map(|t| format!("class {t}")),
+        );
     }
     out
 }
@@ -89,7 +98,14 @@ fn hostile() -> impl Strategy<Value = Value> {
         "[ -~]{0,24}".prop_map(Value::from),
         any::<i64>().prop_map(Value::from),
         (-1e6f64..1e6).prop_map(Value::from),
-        prop::sample::select(vec![json!(0), json!(1), json!(-1), json!(1e300), json!(u64::MAX), json!(2.5)]),
+        prop::sample::select(vec![
+            json!(0),
+            json!(1),
+            json!(-1),
+            json!(1e300),
+            json!(u64::MAX),
+            json!(2.5)
+        ]),
         any::<bool>().prop_map(Value::from),
         Just(Value::Null),
     ];
@@ -104,24 +120,45 @@ fn hostile() -> impl Strategy<Value = Value> {
 /// The attr slots of the fixture in depth-first order: (node or mark name, attr name) per node and mark.
 fn slots(v: &Value, out: &mut Vec<String>) {
     let s = doc_schema();
-    let names = |attrs: &[omz_docmodel::AttrSpec]| attrs.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
-    out.extend(s.node(v["type"].as_str().unwrap_or("")).map(|(_, n)| names(&n.attrs)).unwrap_or_default());
+    let names =
+        |attrs: &[omz_docmodel::AttrSpec]| attrs.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+    out.extend(
+        s.node(v["type"].as_str().unwrap_or(""))
+            .map(|(_, n)| names(&n.attrs))
+            .unwrap_or_default(),
+    );
     for m in v["marks"].as_array().into_iter().flatten() {
-        out.extend(s.mark(m["type"].as_str().unwrap_or("")).map(|(_, spec)| names(&spec.attrs)).unwrap_or_default());
+        out.extend(
+            s.mark(m["type"].as_str().unwrap_or(""))
+                .map(|(_, spec)| names(&spec.attrs))
+                .unwrap_or_default(),
+        );
     }
-    v["content"].as_array().into_iter().flatten().for_each(|c| slots(c, out));
+    v["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .for_each(|c| slots(c, out));
 }
 
 /// Sets the planted values (in `slots` order; `None` keeps the fixture's) on the nodes and marks of `v`.
 fn plant(v: &mut Value, values: &mut impl Iterator<Item = (String, Option<Value>)>) {
     let s = doc_schema();
-    let n = s.node(v["type"].as_str().unwrap_or("")).map_or(0, |(_, n)| n.attrs.len());
+    let n = s
+        .node(v["type"].as_str().unwrap_or(""))
+        .map_or(0, |(_, n)| n.attrs.len());
     set(v, values.take(n).collect());
     for m in v["marks"].as_array_mut().into_iter().flatten() {
-        let n = s.mark(m["type"].as_str().unwrap_or("")).map_or(0, |(_, spec)| spec.attrs.len());
+        let n = s
+            .mark(m["type"].as_str().unwrap_or(""))
+            .map_or(0, |(_, spec)| spec.attrs.len());
         set(m, values.take(n).collect());
     }
-    v["content"].as_array_mut().into_iter().flatten().for_each(|c| plant(c, values));
+    v["content"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .for_each(|c| plant(c, values));
 }
 
 fn set(v: &mut Value, values: Vec<(String, Option<Value>)>) {
@@ -131,7 +168,10 @@ fn set(v: &mut Value, values: Vec<(String, Option<Value>)>) {
 }
 
 fn cases() -> u32 {
-    std::env::var("DOCMODEL_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(256)
+    std::env::var("DOCMODEL_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(256)
 }
 
 proptest! {
@@ -162,9 +202,20 @@ proptest! {
 
 #[test]
 fn the_writer_vocabulary_is_closed() {
-    assert!(literal_tokens().contains("os-code") && literal_tokens().contains("is-wrap"), "{:?}", literal_tokens());
-    assert!(!class_ok("evil") && !class_ok("language-a\"b") && class_ok("node-paragraph") && !class_ok("node-x"));
-    assert!(!style_ok("text-align:left;position:fixed") && !style_ok("width:1px;background:url(x)"));
+    assert!(
+        literal_tokens().contains("os-code") && literal_tokens().contains("is-wrap"),
+        "{:?}",
+        literal_tokens()
+    );
+    assert!(
+        !class_ok("evil")
+            && !class_ok("language-a\"b")
+            && class_ok("node-paragraph")
+            && !class_ok("node-x")
+    );
+    assert!(
+        !style_ok("text-align:left;position:fixed") && !style_ok("width:1px;background:url(x)")
+    );
     let probe = r#"<p style="text-align:center"><b class="os-panel x"></b><i style="position:fixed"></i></p>"#;
     assert_eq!(strays(probe), ["class x", "style=\"position:fixed\""]);
 }

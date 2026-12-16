@@ -36,19 +36,34 @@ pub struct MatchState(Vec<usize>);
 
 impl ContentExpr {
     /// Compiles `src`; `resolve` maps a node or group name to the node types it stands for.
-    pub fn compile(src: &str, resolve: &dyn Fn(&str) -> Option<Vec<usize>>) -> Result<ContentExpr, String> {
+    pub fn compile(
+        src: &str,
+        resolve: &dyn Fn(&str) -> Option<Vec<usize>>,
+    ) -> Result<ContentExpr, String> {
         let tokens = tokenize(src);
         let mut p = Parser { tokens, pos: 0 };
         let expr = p.choice()?;
         if p.pos != p.tokens.len() {
-            return Err(format!("unexpected `{}` in content expression `{src}`", p.tokens[p.pos]));
+            return Err(format!(
+                "unexpected `{}` in content expression `{src}`",
+                p.tokens[p.pos]
+            ));
         }
-        let mut b = Builder { states: vec![Vec::new()], terms: Vec::new(), resolve };
+        let mut b = Builder {
+            states: vec![Vec::new()],
+            terms: Vec::new(),
+            resolve,
+        };
         let end = b.build(&expr, 0)?;
         let mut allowed: Vec<usize> = b.terms.iter().flatten().copied().collect();
         allowed.sort_unstable();
         allowed.dedup();
-        Ok(ContentExpr { states: b.states, terms: b.terms, accept: end, allowed })
+        Ok(ContentExpr {
+            states: b.states,
+            terms: b.terms,
+            accept: end,
+            allowed,
+        })
     }
 
     pub fn start(&self) -> MatchState {
@@ -67,7 +82,11 @@ impl ContentExpr {
                 }
             }
         }
-        if next.is_empty() { None } else { Some(self.closure(next)) }
+        if next.is_empty() {
+            None
+        } else {
+            Some(self.closure(next))
+        }
     }
 
     pub fn accepts(&self, st: &MatchState) -> bool {
@@ -87,7 +106,11 @@ impl ContentExpr {
     }
 
     /// The shortest sequence of `fillable` node types that completes the match from `st`.
-    pub fn fill_end(&self, st: &MatchState, fillable: &dyn Fn(usize) -> bool) -> Option<Vec<usize>> {
+    pub fn fill_end(
+        &self,
+        st: &MatchState,
+        fillable: &dyn Fn(usize) -> bool,
+    ) -> Option<Vec<usize>> {
         let mut queue = std::collections::VecDeque::from([(st.clone(), Vec::new())]);
         let mut seen = std::collections::HashSet::from([st.clone()]);
         let mut steps = 0;
@@ -100,7 +123,9 @@ impl ContentExpr {
                 return None;
             }
             for t in self.next_types(&cur).into_iter().filter(|t| fillable(*t)) {
-                let Some(n) = self.step(&cur, t) else { continue };
+                let Some(n) = self.step(&cur, t) else {
+                    continue;
+                };
                 if seen.insert(n.clone()) {
                     let mut p = path.clone();
                     p.push(t);
@@ -213,7 +238,11 @@ impl Parser {
         while self.eat("|") {
             alts.push(self.seq()?);
         }
-        Ok(if alts.len() == 1 { alts.remove(0) } else { Expr::Choice(alts) })
+        Ok(if alts.len() == 1 {
+            alts.remove(0)
+        } else {
+            Expr::Choice(alts)
+        })
     }
 
     fn seq(&mut self) -> Result<Expr, String> {
@@ -227,7 +256,11 @@ impl Parser {
         if items.is_empty() {
             return Err("empty content expression".into());
         }
-        Ok(if items.len() == 1 { items.remove(0) } else { Expr::Seq(items) })
+        Ok(if items.len() == 1 {
+            items.remove(0)
+        } else {
+            Expr::Seq(items)
+        })
     }
 
     fn subscript(&mut self) -> Result<Expr, String> {
@@ -249,8 +282,15 @@ impl Parser {
     fn range(&mut self, e: Expr) -> Result<Expr, String> {
         self.pos += 1;
         let min = self.number()?;
-        let max =
-            if self.eat(",") { if self.peek() == Some("}") { None } else { Some(self.number()?) } } else { Some(min) };
+        let max = if self.eat(",") {
+            if self.peek() == Some("}") {
+                None
+            } else {
+                Some(self.number()?)
+            }
+        } else {
+            Some(min)
+        };
         if !self.eat("}") {
             return Err("unterminated `{` in content expression".into());
         }
@@ -258,7 +298,10 @@ impl Parser {
     }
 
     fn number(&mut self) -> Result<usize, String> {
-        let n = self.peek().and_then(|t| t.parse::<usize>().ok()).ok_or("expected a number")?;
+        let n = self
+            .peek()
+            .and_then(|t| t.parse::<usize>().ok())
+            .ok_or("expected a number")?;
         self.pos += 1;
         if n > MAX_REPEAT {
             return Err(format!("repeat count {n} exceeds {MAX_REPEAT}"));
@@ -274,8 +317,14 @@ impl Parser {
             }
             return Ok(e);
         }
-        let t = self.peek().ok_or("unexpected end of content expression")?.to_string();
-        if !t.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+        let t = self
+            .peek()
+            .ok_or("unexpected end of content expression")?
+            .to_string();
+        if !t
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        {
             return Err(format!("unexpected `{t}` in content expression"));
         }
         self.pos += 1;
@@ -346,12 +395,20 @@ impl Builder<'_> {
         Ok(loop_start)
     }
 
-    fn range(&mut self, inner: &Expr, min: usize, max: Option<usize>, from: usize) -> Result<usize, String> {
+    fn range(
+        &mut self,
+        inner: &Expr,
+        min: usize,
+        max: Option<usize>,
+        from: usize,
+    ) -> Result<usize, String> {
         let mut at = from;
         for _ in 0..min {
             at = self.build(inner, at)?;
         }
-        let Some(max) = max else { return self.star(inner, at) };
+        let Some(max) = max else {
+            return self.star(inner, at);
+        };
         let end = self.node();
         self.eps(at, end);
         for _ in min..max {
@@ -397,7 +454,8 @@ mod tests {
 
     #[test]
     fn fill_finds_the_shortest_completion() {
-        let e = ContentExpr::compile("paragraph block*", &resolve).unwrap_or_else(|e| panic!("{e}"));
+        let e =
+            ContentExpr::compile("paragraph block*", &resolve).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(e.fill_end(&e.start(), &|_| true), Some(vec![0]));
         let cols = ContentExpr::compile("column{2,3}", &resolve).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(cols.fill_end(&cols.start(), &|_| true), Some(vec![3, 3]));

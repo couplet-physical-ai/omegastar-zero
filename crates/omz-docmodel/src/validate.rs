@@ -26,10 +26,18 @@ const MAX_JSON_DEPTH: usize = 2 * MAX_DEPTH + 8;
 pub fn validate(json: Value) -> Result<Doc, SchemaError> {
     let json = shallow(json, "")?;
     let s = schema();
-    let mut v = Validator { s, nodes: 0, text: 0 };
+    let mut v = Validator {
+        s,
+        nodes: 0,
+        text: 0,
+    };
     let mut root = v.node(json, "", 1)?;
     if root.kind != s.nodes[s.top].name {
-        return Err(SchemaError::new(Code::BadContent, "", format!("the root must be `{}`", s.nodes[s.top].name)));
+        return Err(SchemaError::new(
+            Code::BadContent,
+            "",
+            format!("the root must be `{}`", s.nodes[s.top].name),
+        ));
     }
     fixup_tree(&mut root);
     check_tree(s, &root, "")?;
@@ -39,8 +47,14 @@ pub fn validate(json: Value) -> Result<Doc, SchemaError> {
 
 /// Validates a list of blocks to be placed in `parent` (a node type name); used by block ops.
 pub fn validate_blocks(blocks: Vec<Value>, path: &str) -> Result<Vec<Node>, SchemaError> {
-    let Value::Array(blocks) = shallow(Value::Array(blocks), path)? else { return Ok(Vec::new()) };
-    let mut v = Validator { s: schema(), nodes: 0, text: 0 };
+    let Value::Array(blocks) = shallow(Value::Array(blocks), path)? else {
+        return Ok(Vec::new());
+    };
+    let mut v = Validator {
+        s: schema(),
+        nodes: 0,
+        text: 0,
+    };
     let mut out = Vec::with_capacity(blocks.len());
     for (i, b) in blocks.into_iter().enumerate() {
         let p = format!("{path}/{i}");
@@ -62,17 +76,20 @@ impl Validator<'_> {
     fn node(&mut self, json: Value, path: &str, depth: usize) -> Result<Node, SchemaError> {
         self.budget(path, depth)?;
         let Value::Object(mut obj) = json else {
-            return Err(SchemaError::new(Code::NotANode, path, "expected a node object"));
+            return Err(SchemaError::new(
+                Code::NotANode,
+                path,
+                "expected a node object",
+            ));
         };
-        let kind =
-            take_str(&mut obj, "type").ok_or_else(|| SchemaError::new(Code::NotANode, path, "missing `type`"))?;
+        let kind = take_str(&mut obj, "type")
+            .ok_or_else(|| SchemaError::new(Code::NotANode, path, "missing `type`"))?;
         if kind.contains('\0') {
             return Err(nul(path, "`type`"));
         }
-        let (_, spec) = self
-            .s
-            .node(&kind)
-            .ok_or_else(|| SchemaError::new(Code::UnknownNode, path, format!("unknown node `{kind}`")))?;
+        let (_, spec) = self.s.node(&kind).ok_or_else(|| {
+            SchemaError::new(Code::UnknownNode, path, format!("unknown node `{kind}`"))
+        })?;
         if spec.is_text() {
             return self.text_node(obj, path);
         }
@@ -92,33 +109,57 @@ impl Validator<'_> {
         let attrs = self.attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
         let marks = self.marks(obj.remove("marks"), path)?;
         if !marks.is_empty() && !spec.inline {
-            return Err(SchemaError::new(Code::BadMarks, path, "only inline nodes carry marks"));
+            return Err(SchemaError::new(
+                Code::BadMarks,
+                path,
+                "only inline nodes carry marks",
+            ));
         }
         let content = self.children(&kind, obj.remove("content"), path, depth)?;
         reject_extra(&obj, path)?;
-        Ok(Node { kind, attrs, content, marks, text: None })
+        Ok(Node {
+            kind,
+            attrs,
+            content,
+            marks,
+            text: None,
+        })
     }
 
     fn budget(&mut self, path: &str, depth: usize) -> Result<(), SchemaError> {
         self.nodes += 1;
         if depth > MAX_DEPTH {
-            return Err(SchemaError::new(Code::TooDeep, path, format!("nesting deeper than {MAX_DEPTH}")));
+            return Err(SchemaError::new(
+                Code::TooDeep,
+                path,
+                format!("nesting deeper than {MAX_DEPTH}"),
+            ));
         }
         if self.nodes > MAX_NODES {
-            return Err(SchemaError::new(Code::TooLarge, path, format!("more than {MAX_NODES} nodes")));
+            return Err(SchemaError::new(
+                Code::TooLarge,
+                path,
+                format!("more than {MAX_NODES} nodes"),
+            ));
         }
         Ok(())
     }
 
     fn text_node(&mut self, mut obj: Map<String, Value>, path: &str) -> Result<Node, SchemaError> {
         let text = take_str(&mut obj, "text").filter(|t| !t.is_empty());
-        let text = text.ok_or_else(|| SchemaError::new(Code::BadText, path, "text nodes need non-empty `text`"))?;
+        let text = text.ok_or_else(|| {
+            SchemaError::new(Code::BadText, path, "text nodes need non-empty `text`")
+        })?;
         if text.contains('\0') {
             return Err(nul(path, "`text`"));
         }
         self.text += text.len();
         if self.text > MAX_TEXT {
-            return Err(SchemaError::new(Code::TooLarge, path, "more than 16 MiB of text"));
+            return Err(SchemaError::new(
+                Code::TooLarge,
+                path,
+                "more than 16 MiB of text",
+            ));
         }
         let marks = self.marks(obj.remove("marks"), path)?;
         reject_extra(&obj, path)?;
@@ -135,7 +176,13 @@ impl Validator<'_> {
         let mut given = match given {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(m)) => m,
-            Some(_) => return Err(SchemaError::new(Code::BadAttr, path, "`attrs` must be an object")),
+            Some(_) => {
+                return Err(SchemaError::new(
+                    Code::BadAttr,
+                    path,
+                    "`attrs` must be an object",
+                ));
+            }
         };
         if given.iter().any(|(k, v)| k.contains('\0') || has_nul(v)) {
             return Err(nul(path, &format!("an attr of `{owner}`")));
@@ -146,9 +193,17 @@ impl Validator<'_> {
             out.insert(spec.name.clone(), v);
         }
         match given.keys().next() {
-            Some(k) => Err(SchemaError::new(Code::UnknownAttr, path, format!("`{owner}` has no attr `{k}`"))),
+            Some(k) => Err(SchemaError::new(
+                Code::UnknownAttr,
+                path,
+                format!("`{owner}` has no attr `{k}`"),
+            )),
             None => match attrs::length_off(specs, &out) {
-                Some(a) => Err(SchemaError::new(Code::BadAttr, path, attrs::length_reason(owner, a))),
+                Some(a) => Err(SchemaError::new(
+                    Code::BadAttr,
+                    path,
+                    attrs::length_reason(owner, a),
+                )),
                 None => Ok(out),
             },
         }
@@ -158,7 +213,13 @@ impl Validator<'_> {
         let list = match given {
             None | Some(Value::Null) => return Ok(Vec::new()),
             Some(Value::Array(a)) => a,
-            Some(_) => return Err(SchemaError::new(Code::BadMarks, path, "`marks` must be an array")),
+            Some(_) => {
+                return Err(SchemaError::new(
+                    Code::BadMarks,
+                    path,
+                    "`marks` must be an array",
+                ));
+            }
         };
         let mut out = Vec::with_capacity(list.len());
         for m in list {
@@ -173,17 +234,20 @@ impl Validator<'_> {
     /// One mark; `None` when it was a link whose URL was unsafe (the link is dropped, the text kept).
     fn mark(&self, json: Value, path: &str) -> Result<Option<Mark>, SchemaError> {
         let Value::Object(mut obj) = json else {
-            return Err(SchemaError::new(Code::BadMarks, path, "a mark must be an object"));
+            return Err(SchemaError::new(
+                Code::BadMarks,
+                path,
+                "a mark must be an object",
+            ));
         };
-        let kind =
-            take_str(&mut obj, "type").ok_or_else(|| SchemaError::new(Code::BadMarks, path, "mark without `type`"))?;
+        let kind = take_str(&mut obj, "type")
+            .ok_or_else(|| SchemaError::new(Code::BadMarks, path, "mark without `type`"))?;
         if kind.contains('\0') {
             return Err(nul(path, "a mark's `type`"));
         }
-        let (_, spec) = self
-            .s
-            .mark(&kind)
-            .ok_or_else(|| SchemaError::new(Code::UnknownMark, path, format!("unknown mark `{kind}`")))?;
+        let (_, spec) = self.s.mark(&kind).ok_or_else(|| {
+            SchemaError::new(Code::UnknownMark, path, format!("unknown mark `{kind}`"))
+        })?;
         let attrs = self.attrs(&kind, &spec.attrs, obj.remove("attrs"), path)?;
         reject_extra(&obj, path)?;
         let unsafe_link = kind == "link" && attrs.get("href").is_none_or(Value::is_null);
@@ -200,7 +264,13 @@ impl Validator<'_> {
         let list = match given {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(a)) => a,
-            Some(_) => return Err(SchemaError::new(Code::BadContent, path, "`content` must be an array")),
+            Some(_) => {
+                return Err(SchemaError::new(
+                    Code::BadContent,
+                    path,
+                    "`content` must be an array",
+                ));
+            }
         };
         let mut out = Vec::with_capacity(list.len());
         for (i, c) in list.into_iter().enumerate() {
@@ -212,15 +282,24 @@ impl Validator<'_> {
     }
 
     fn check_content(&self, kind: &str, children: &[Node], path: &str) -> Result<(), SchemaError> {
-        let Some((_, spec)) = self.s.node(kind) else { return Ok(()) };
+        let Some((_, spec)) = self.s.node(kind) else {
+            return Ok(());
+        };
         let Some(expr) = &spec.content else {
             return if children.is_empty() {
                 Ok(())
             } else {
-                Err(SchemaError::new(Code::BadContent, path, format!("`{kind}` is a leaf")))
+                Err(SchemaError::new(
+                    Code::BadContent,
+                    path,
+                    format!("`{kind}` is a leaf"),
+                ))
             };
         };
-        let types: Vec<usize> = children.iter().filter_map(|c| self.s.node(&c.kind).map(|(i, _)| i)).collect();
+        let types: Vec<usize> = children
+            .iter()
+            .filter_map(|c| self.s.node(&c.kind).map(|(i, _)| i))
+            .collect();
         if !expr.matches(&types) {
             let names: Vec<&str> = children.iter().map(|c| c.kind.as_str()).collect();
             return Err(SchemaError::new(
@@ -239,25 +318,41 @@ impl Validator<'_> {
         children: &[Node],
         path: &str,
     ) -> Result<(), SchemaError> {
-        let Some(allowed) = allowed else { return Ok(()) };
-        let bad = children
-            .iter()
-            .flat_map(|c| &c.marks)
-            .find(|m| self.s.mark(&m.kind).is_none_or(|(i, _)| !allowed.contains(&i)));
+        let Some(allowed) = allowed else {
+            return Ok(());
+        };
+        let bad = children.iter().flat_map(|c| &c.marks).find(|m| {
+            self.s
+                .mark(&m.kind)
+                .is_none_or(|(i, _)| !allowed.contains(&i))
+        });
         match bad {
-            Some(m) => {
-                Err(SchemaError::new(Code::BadMarks, path, format!("`{kind}` does not allow mark `{}`", m.kind)))
-            }
+            Some(m) => Err(SchemaError::new(
+                Code::BadMarks,
+                path,
+                format!("`{kind}` does not allow mark `{}`", m.kind),
+            )),
             None => Ok(()),
         }
     }
 }
 
-fn attr_value(owner: &str, spec: &AttrSpec, given: Option<Value>, path: &str) -> Result<Value, SchemaError> {
-    let Some(v) = given else { return Ok(spec.default.clone()) };
+fn attr_value(
+    owner: &str,
+    spec: &AttrSpec,
+    given: Option<Value>,
+    path: &str,
+) -> Result<Value, SchemaError> {
+    let Some(v) = given else {
+        return Ok(spec.default.clone());
+    };
     match attrs::check_given(spec, v) {
         Check::Ok(v) | Check::Sanitized(v) => Ok(v),
-        Check::Bad(why) => Err(SchemaError::new(Code::BadAttr, path, format!("`{owner}`: {why}"))),
+        Check::Bad(why) => Err(SchemaError::new(
+            Code::BadAttr,
+            path,
+            format!("`{owner}`: {why}"),
+        )),
     }
 }
 
@@ -271,7 +366,11 @@ fn take_str(obj: &mut Map<String, Value>, key: &str) -> Option<String> {
 fn reject_extra(obj: &Map<String, Value>, path: &str) -> Result<(), SchemaError> {
     match obj.keys().next() {
         Some(k) if k.contains('\0') => Err(nul(path, "a field name")),
-        Some(k) => Err(SchemaError::new(Code::NotANode, path, format!("unexpected field `{k}`"))),
+        Some(k) => Err(SchemaError::new(
+            Code::NotANode,
+            path,
+            format!("unexpected field `{k}`"),
+        )),
         None => Ok(()),
     }
 }
@@ -287,14 +386,25 @@ fn shallow(json: Value, path: &str) -> Result<Value, SchemaError> {
         return Ok(json);
     }
     drop_flat(json);
-    Err(SchemaError::new(Code::TooDeep, path, format!("nesting deeper than {MAX_DEPTH}")))
+    Err(SchemaError::new(
+        Code::TooDeep,
+        path,
+        format!("nesting deeper than {MAX_DEPTH}"),
+    ))
 }
 
 /// Required attrs (`required`, or `requiredWithout` an unset attr) must be set after sanitizing: an unsafe or
 /// foreign URL is refused here.
 fn check_tree(s: &Schema, node: &Node, path: &str) -> Result<(), SchemaError> {
-    if let Some(a) = s.node(&node.kind).and_then(|(_, spec)| spec.missing_required(&node.attrs)) {
-        let why = if node.kind == "embed" { " (embeds need an https URL on an allow-listed provider)" } else { "" };
+    if let Some(a) = s
+        .node(&node.kind)
+        .and_then(|(_, spec)| spec.missing_required(&node.attrs))
+    {
+        let why = if node.kind == "embed" {
+            " (embeds need an https URL on an allow-listed provider)"
+        } else {
+            ""
+        };
         let msg = format!("`{}` needs a valid {}{why}", node.kind, a.needed());
         return Err(SchemaError::new(Code::MissingAttr, path, msg));
     }

@@ -3,8 +3,8 @@
 use crate::{docgen, generate, qa};
 use docgen::Rng;
 use omz_docmodel::{
-    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, WriteSource, from_html_onto, from_markdown_onto, read_y, repair,
-    to_html, to_markdown_with, validate, write_y, write_y_checked,
+    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, WriteSource, from_html_onto, from_markdown_onto,
+    read_y, repair, to_html, to_markdown_with, validate, write_y, write_y_checked,
 };
 use serde_json::{Value, json};
 use yrs::{Doc as YDoc, OffsetKind, Options, Transact, XmlFragmentRef};
@@ -54,14 +54,27 @@ fn text_runs(v: &Value, at: &str, out: &mut Vec<String>) {
     if v.get("type").and_then(Value::as_str) == Some("text") {
         out.push(at.to_string());
     }
-    for (i, c) in v.get("content").and_then(Value::as_array).into_iter().flatten().enumerate() {
+    for (i, c) in v
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         text_runs(c, &format!("{at}/content/{i}"), out);
     }
 }
 
 pub fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
-    let offset_kind = if utf16 { OffsetKind::Utf16 } else { OffsetKind::Bytes };
-    let y = YDoc::with_options(Options { offset_kind, ..Options::default() });
+    let offset_kind = if utf16 {
+        OffsetKind::Utf16
+    } else {
+        OffsetKind::Bytes
+    };
+    let y = YDoc::with_options(Options {
+        offset_kind,
+        ..Options::default()
+    });
     let frag = y.get_or_insert_xml_fragment(FRAGMENT);
     (y, frag)
 }
@@ -84,7 +97,13 @@ pub fn edited(d: &Doc) -> Result<Doc, String> {
 /// The page as the agent reads it in `format` (markdown with block ids, default HTML, JSON).
 pub fn source(read: &Doc, format: usize) -> String {
     match format {
-        0 => to_markdown_with(read, &MarkdownOpts { block_ids: true, ..MarkdownOpts::default() }),
+        0 => to_markdown_with(
+            read,
+            &MarkdownOpts {
+                block_ids: true,
+                ..MarkdownOpts::default()
+            },
+        ),
         1 => to_html(read, &HtmlOpts::default()),
         _ => read.to_json().to_string(),
     }
@@ -97,22 +116,43 @@ pub fn write_back(y: &YDoc, f: &XmlFragmentRef, format: usize, edit: bool) -> Re
     let text = source(&read, format);
     let count = text.matches(TOKEN).count();
     if count == 0 || (count > 1 && format != 1) {
-        let at: Vec<&str> = text.match_indices(TOKEN).map(|(i, _)| around(&text, i)).collect();
-        return Err(format!("the token occurs {count} times in the {}\n{}", FORMATS[format], at.join("\n")));
+        let at: Vec<&str> = text
+            .match_indices(TOKEN)
+            .map(|(i, _)| around(&text, i))
+            .collect();
+        return Err(format!(
+            "the token occurs {count} times in the {}\n{}",
+            FORMATS[format],
+            at.join("\n")
+        ));
     }
-    let text = if edit { text.replace(TOKEN, EDITED) } else { text };
+    let text = if edit {
+        text.replace(TOKEN, EDITED)
+    } else {
+        text
+    };
     let (next, src) = match format {
-        0 => (from_markdown_onto(&read, &text), WriteSource::Markdown(&text)),
+        0 => (
+            from_markdown_onto(&read, &text),
+            WriteSource::Markdown(&text),
+        ),
         1 => (from_html_onto(&read, &text), WriteSource::Html(&text)),
         _ => (json_doc(&text)?, WriteSource::Json),
     };
-    write_y_checked(&mut y.transact_mut(), f, &next, src).map(drop).map_err(|e| format!("refused: {e:?}"))
+    write_y_checked(&mut y.transact_mut(), f, &next, src)
+        .map(drop)
+        .map_err(|e| format!("refused: {e:?}"))
 }
 
 /// Up to 100 bytes either side of byte `i` of `s`.
 fn around(s: &str, i: usize) -> &str {
-    let lo = (0..=i.saturating_sub(100)).rev().find(|&k| s.is_char_boundary(k)).unwrap_or(0);
-    let hi = ((i + 100).min(s.len())..=s.len()).find(|&k| s.is_char_boundary(k)).unwrap_or(s.len());
+    let lo = (0..=i.saturating_sub(100))
+        .rev()
+        .find(|&k| s.is_char_boundary(k))
+        .unwrap_or(0);
+    let hi = ((i + 100).min(s.len())..=s.len())
+        .find(|&k| s.is_char_boundary(k))
+        .unwrap_or(s.len());
     &s[lo..hi]
 }
 

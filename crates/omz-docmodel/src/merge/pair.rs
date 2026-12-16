@@ -14,13 +14,21 @@ impl<'i, 'a> Pairing<'i, 'a> {
 
     /// The current node `n` names by a block id the format writes (an unwritten id can only be pasted).
     fn by_id(&self, n: &Node) -> Option<usize> {
-        n.block_id().and_then(|id| self.ix.id(id)).filter(|&c| self.ix.visible(c))
+        n.block_id()
+            .and_then(|id| self.ix.id(id))
+            .filter(|&c| self.ix.visible(c))
     }
 
     /// For each block child of `n` (which continues `paired`), the current node it continues.
     pub fn pairs(&self, n: &Node, paired: Option<usize>) -> Vec<Option<usize>> {
-        let slots = paired.filter(|&p| self.ix.aligned(p, n)).map(|p| self.ix.children(p)).unwrap_or_default();
-        blocks(n).enumerate().map(|(k, ch)| self.by_id(ch).or_else(|| self.slot(ch, slots.get(k)))).collect()
+        let slots = paired
+            .filter(|&p| self.ix.aligned(p, n))
+            .map(|p| self.ix.children(p))
+            .unwrap_or_default();
+        blocks(n)
+            .enumerate()
+            .map(|(k, ch)| self.by_id(ch).or_else(|| self.slot(ch, slots.get(k))))
+            .collect()
     }
 
     /// A node whose id the format writes is only continued by a node carrying that id.
@@ -34,7 +42,9 @@ impl<'i, 'a> Pairing<'i, 'a> {
     /// How far the `k`-th child (pairings `pairs`, parent paired with `parent`) is from its current node's place:
     /// 2 minus the neighbours continuing that node's neighbours (an only child staying one: 0; another parent: 2).
     pub fn misplaced(&self, pairs: &[Option<usize>], k: usize, parent: Option<usize>) -> usize {
-        let Some(e) = pairs.get(k).copied().flatten().and_then(|c| self.ix.get(c)) else { return 2 };
+        let Some(e) = pairs.get(k).copied().flatten().and_then(|c| self.ix.get(c)) else {
+            return 2;
+        };
         if e.parent != parent {
             return 2;
         }

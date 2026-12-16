@@ -23,7 +23,9 @@ pub fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
         r.refuse("image", &bad);
         return flow.text(&alt_or(&attrs, &bad), &ctx.marks, true);
     }
-    let Some(attrs) = complete("image", attrs).filter(|a| a.get("src").is_some_and(Value::is_string)) else {
+    let Some(attrs) =
+        complete("image", attrs).filter(|a| a.get("src").is_some_and(Value::is_string))
+    else {
         return;
     };
     let node = r.node("image", attrs, Vec::new());
@@ -37,7 +39,10 @@ fn img_attrs(img: El<'_>, attrs: &mut Attrs, own: bool) -> Option<String> {
     if let Some(alt) = img.attr("alt").filter(|_| !attrs.contains_key("alt")) {
         attrs.insert("alt".into(), fit(alt, 1000).into());
     }
-    let width = img.attr("width").and_then(|w| w.trim().parse::<u64>().ok()).filter(|w| (16..=4000).contains(w));
+    let width = img
+        .attr("width")
+        .and_then(|w| w.trim().parse::<u64>().ok())
+        .filter(|w| (16..=4000).contains(w));
     if let Some(w) = width.filter(|_| !own) {
         attrs.insert("width".into(), w.into());
     }
@@ -49,8 +54,11 @@ fn take_src(img: El<'_>, attrs: &mut Attrs) -> Option<String> {
     if attrs.contains_key("src") || attrs.contains_key("attachmentId") {
         return None;
     }
-    let given: Vec<&str> =
-        [img.attr("src"), img.attr("data-src")].into_iter().flatten().map(as_written_pasted).collect();
+    let given: Vec<&str> = [img.attr("src"), img.attr("data-src")]
+        .into_iter()
+        .flatten()
+        .map(as_written_pasted)
+        .collect();
     let given: Vec<&str> = given.into_iter().filter(|s| !s.is_empty()).collect();
     match given.iter().find(|s| src_ok(s)) {
         Some(src) => {
@@ -68,7 +76,10 @@ fn src_ok(s: &str) -> bool {
 
 /// The alt text, else a placeholder naming at most the host: the refused URL never becomes text.
 fn alt_or(attrs: &Attrs, bad: &str) -> String {
-    let alt = attrs.get("alt").and_then(Value::as_str).filter(|a| !a.trim().is_empty());
+    let alt = attrs
+        .get("alt")
+        .and_then(Value::as_str)
+        .filter(|a| !a.trim().is_empty());
     alt.map_or_else(|| removed_image(bad), String::from)
 }
 
@@ -85,15 +96,23 @@ fn natural_size(img: El<'_>, attrs: &mut Attrs) {
 /// The pending box (`div.os-image-missing.is-pending`): `src` from its link, `alt` from its label unless that is
 /// the generated `Image from <host>` (a real alt equal to it rides as `data-alt`).
 fn pending(dom: &Dom, el: El<'_>, attrs: &mut Attrs) {
-    let Some(boxed) = find_by(dom, el.id, &|e| e.has_class("os-image-missing") && e.has_class("is-pending")) else {
+    let Some(boxed) = find_by(dom, el.id, &|e| {
+        e.has_class("os-image-missing") && e.has_class("is-pending")
+    }) else {
         return;
     };
-    let href = find(dom, boxed.id, "a").and_then(|a| a.attr("href")).map(as_written_pasted);
-    if let Some(src) = href.filter(|_| !attrs.contains_key("src") && !attrs.contains_key("attachmentId")) {
+    let href = find(dom, boxed.id, "a")
+        .and_then(|a| a.attr("href"))
+        .map(as_written_pasted);
+    if let Some(src) =
+        href.filter(|_| !attrs.contains_key("src") && !attrs.contains_key("attachmentId"))
+    {
         attrs.insert("src".into(), src.into());
     }
     let generated = attrs.get("src").and_then(Value::as_str).map(pending_label);
-    let label = boxed.attr("aria-label").filter(|l| Some(*l) != generated.as_deref());
+    let label = boxed
+        .attr("aria-label")
+        .filter(|l| Some(*l) != generated.as_deref());
     if let Some(alt) = label.filter(|_| !attrs.contains_key("alt")) {
         attrs.insert("alt".into(), fit(alt, 1000).into());
     }
@@ -107,11 +126,21 @@ pub fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     if !own && img.is_none() {
         return super::block(r, el, ctx, flow);
     }
-    let mut attrs = if own { data_attrs(el, "image") } else { Map::new() };
+    let mut attrs = if own {
+        data_attrs(el, "image")
+    } else {
+        Map::new()
+    };
     own_view(dom, el, img, &mut attrs);
-    let refused = img.and_then(|img| img_attrs(img, &mut attrs, own)).or_else(|| bad_src(&attrs));
+    let refused = img
+        .and_then(|img| img_attrs(img, &mut attrs, own))
+        .or_else(|| bad_src(&attrs));
     if let Some(bad) = refused.filter(|_| !has_file(&attrs)) {
-        return if own { refused_figure(r, el, &attrs, &bad, flow) } else { super::block(r, el, ctx, flow) };
+        return if own {
+            refused_figure(r, el, &attrs, &bad, flow)
+        } else {
+            super::block(r, el, ctx, flow)
+        };
     }
     caption(r, el, own, &mut attrs);
     let keep = |a: &Attrs| own || a.get("src").is_some_and(Value::is_string);
@@ -123,9 +152,16 @@ pub fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
 
 /// The `<figcaption>` (as written in ours, whitespace collapsed in pasted figures) unless `data-*` set a caption.
 fn caption(r: &mut Reader<'_>, el: El<'_>, own: bool, attrs: &mut Attrs) {
-    let Some(cap) = find(r.dom, el.id, "figcaption").filter(|_| !attrs.contains_key("caption")) else { return };
+    let Some(cap) = find(r.dom, el.id, "figcaption").filter(|_| !attrs.contains_key("caption"))
+    else {
+        return;
+    };
     let text = r.raw_text(cap.id);
-    let text = if own { text } else { collapse(&text).trim().to_string() };
+    let text = if own {
+        text
+    } else {
+        collapse(&text).trim().to_string()
+    };
     attrs.insert("caption".into(), fit(&text, 2000).into());
 }
 
@@ -142,12 +178,18 @@ fn own_view(dom: &Dom, el: El<'_>, img: Option<El<'_>>, attrs: &mut Attrs) {
 
 /// A `src` from `data-*` or the pending box that the rule refuses.
 fn bad_src(attrs: &Attrs) -> Option<String> {
-    attrs.get("src").and_then(Value::as_str).filter(|s| !s.is_empty() && !src_ok(s)).map(String::from)
+    attrs
+        .get("src")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && !src_ok(s))
+        .map(String::from)
 }
 
 /// An attachment or blob: the image stays (without the refused `src`).
 fn has_file(attrs: &Attrs) -> bool {
-    ["attachmentId", "blobId"].iter().any(|k| attrs.get(*k).is_some_and(Value::is_string))
+    ["attachmentId", "blobId"]
+        .iter()
+        .any(|k| attrs.get(*k).is_some_and(Value::is_string))
 }
 
 /// Our figure with a refused source and no file: a paragraph of its alt text (else a placeholder), then its caption.
@@ -155,7 +197,9 @@ fn refused_figure(r: &mut Reader<'_>, el: El<'_>, attrs: &Attrs, bad: &str, flow
     r.refuse("image", bad);
     let caption = match attrs.get("caption").and_then(Value::as_str) {
         Some(c) => Some(c.to_string()),
-        None => find(r.dom, el.id, "figcaption").map(|c| c.id).map(|id| r.raw_text(id)),
+        None => find(r.dom, el.id, "figcaption")
+            .map(|c| c.id)
+            .map(|id| r.raw_text(id)),
     };
     let texts = std::iter::once(alt_or(attrs, bad)).chain(caption.filter(|c| !c.is_empty()));
     for text in texts {
