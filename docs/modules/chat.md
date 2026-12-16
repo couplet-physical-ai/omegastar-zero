@@ -30,3 +30,7 @@ The request bodies are described in `/api/openapi.json`; anything in [Zulip's RE
 | `chat:write` | Send messages and make any other change through the proxy. |
 
 Members and guests get both.
+
+## Search on an external database
+
+Zulip ships its own stemming dictionaries for chat search, and they must sit on the database server. On a database without them, Zulip logs a warning that they are missing. Search still works, but it matches word forms less well. On a database server you manage, installing Zulip's dictionary files restores full search; [Zulip's PostgreSQL notes](https://zulip.readthedocs.io/en/latest/production/postgresql.html) cover remote databases. Hosted database services usually do not allow it.
