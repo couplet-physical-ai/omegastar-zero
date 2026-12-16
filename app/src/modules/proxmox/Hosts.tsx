@@ -1,14 +1,33 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { Link } from "../../shell/router";
-import { Button, CopyButton, Dialog, Field, Input, Skeleton, Spinner, StatusDot, Switch, useToast } from "../../ui";
+import {
+  Button,
+  CopyButton,
+  Dialog,
+  Form,
+  FormField,
+  formKey,
+  Input,
+  readDraft,
+  SecretField,
+  Skeleton,
+  Spinner,
+  StatusDot,
+  SubmitButton,
+  Switch,
+  TextField,
+  useForm,
+  useToast,
+} from "../../ui";
 import { pveApi, type HostTest } from "./api";
 import { errorText, keys, useHosts, useSettings } from "./data";
 import { ago } from "./format";
 import { LoadError, Section, useNow } from "./parts";
 import { nodePath } from "./routes";
+import { hostRules, hostServerCodes, hostServerFields, type HostValues, settingsRules, settingsServerFields, type SettingsValues } from "./rules";
 import type { EnrollCode, Host, PveSettings } from "./types";
 
 const hostTone = (status: string) => (status === "ok" ? "ok" : status === "unreachable" ? "error" : "neutral");
@@ -19,28 +38,44 @@ function minutesLeft(expires: string, now: number): number {
 }
 
 /** The one-line enroll command, then a live wait that turns into "Added <node>" once the host has run it. */
+const ADDRESS_KEY = formKey("proxmox", "enroll-address");
+
 export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolean; onAdded?: (host: Host) => void }) {
   const client = useQueryClient();
   const [code, setCode] = useState<EnrollCode | null>(null);
-  const [address, setAddress] = useState("");
-  const [otherAddress, setOtherAddress] = useState(false);
+  const [otherAddress, setOtherAddress] = useState(() => readDraft(ADDRESS_KEY) !== null);
   const [added, setAdded] = useState<Host | null>(null);
   const known = useRef<ReadonlySet<string> | null>(null);
   const waiting = code !== null && added === null;
   const hosts = useHosts(waiting);
   const now = useNow(10_000);
+  const started = (next: EnrollCode) => {
+    known.current = new Set((client.getQueryData<Host[]>(keys.hosts) ?? hosts.data ?? []).map((host) => host.id));
+    setAdded(null);
+    setCode(next);
+  };
+  const addressForm = useForm({
+    formKey: ADDRESS_KEY,
+    initial: { address: "" },
+    rules: { address: { label: "Address", required: true } },
+    serverCodes: { invalid_address: "address" },
+    onSubmit: (values: { address: string }) => pveApi.enrollCode(values.address.trim()),
+    onSuccess: started,
+  });
   const create = useMutation({
-    mutationFn: () => pveApi.enrollCode(address.trim() || undefined),
-    onSuccess: (next) => {
-      known.current = new Set((client.getQueryData<Host[]>(keys.hosts) ?? hosts.data ?? []).map((host) => host.id));
-      setAdded(null);
-      setCode(next);
+    mutationFn: () => pveApi.enrollCode(addressForm.values.address.trim() || undefined),
+    onSuccess: started,
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "invalid_address") {
+        setOtherAddress(true);
+        addressForm.fail(error);
+      }
     },
   });
-  const started = useRef(false);
+  const autoStarted = useRef(false);
   useEffect(() => {
-    if (autoStart && !started.current) {
-      started.current = true;
+    if (autoStart && !autoStarted.current) {
+      autoStarted.current = true;
       create.mutate();
     }
   }, [autoStart, create]);
@@ -57,7 +92,7 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
   }, [waiting, hosts.data, client, onAdded]);
 
   const expired = code ? minutesLeft(code.expires_at, now) === 0 : false;
-  const addressError = create.error instanceof ApiError && create.error.code === "invalid_address" ? create.error.message : undefined;
+  const addressError = create.error instanceof ApiError && create.error.code === "invalid_address";
   return (
     <div className="pve-enroll">
       <p className="pve-enroll__lead">
@@ -80,20 +115,19 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
             <CopyButton text={code.command} label="Copy command" />
           </div>
           {otherAddress ? (
-            <form
-              className="pve-enroll__address"
-              onSubmit={(event) => {
-                event.preventDefault();
-                create.mutate();
-              }}
-            >
-              <Field label="Hosts reach this server at" hint="An address or name with its port, as the Proxmox nodes see it" error={addressError}>
-                {(id) => <Input id={id} mono value={address} onChange={(event) => setAddress(event.target.value)} placeholder="10.0.0.5:7443" autoComplete="off" />}
-              </Field>
-              <Button type="submit" busy={create.isPending} disabled={!address.trim()}>
+            <Form form={addressForm} className="pve-enroll__address" summary="never">
+              <TextField
+                name="address"
+                label="Hosts reach this server at"
+                hint="An address or name with its port, as the Proxmox nodes see it"
+                mono
+                placeholder="10.0.0.5:7443"
+                autoComplete="off"
+              />
+              <SubmitButton variant="default" busy={create.isPending}>
                 Update command
-              </Button>
-            </form>
+              </SubmitButton>
+            </Form>
           ) : (
             <button type="button" className="pve-link-btn" onClick={() => setOtherAddress(true)}>
               The hosts reach this server at another address?
@@ -129,51 +163,52 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
   );
 }
 
-/** Adding a host by its address and an API token made by hand. */
+const HOST_START: HostValues = { url: "", apiId: "", tokenSecret: "", fingerprint: "" };
+
+/** Adding a host by its address and an API token made by hand. The token secret never goes into the draft. */
 export function ManualForm({ onAdded }: { onAdded?: (host: Host) => void }) {
   const client = useQueryClient();
   const toast = useToast();
-  const [url, setUrl] = useState("");
-  const [tokenId, setTokenId] = useState("");
-  const [secret, setSecret] = useState("");
-  const [fingerprint, setFingerprint] = useState("");
-  const add = useMutation({
-    mutationFn: () => pveApi.addHost({ url: url.trim(), token_id: tokenId.trim(), token_secret: secret, ...(fingerprint.trim() ? { fingerprint: fingerprint.trim() } : {}) }),
+  const form = useForm({
+    formKey: formKey("proxmox", "add-host"),
+    initial: HOST_START,
+    rules: hostRules,
+    secret: ["tokenSecret"],
+    serverFields: hostServerFields,
+    serverCodes: hostServerCodes,
+    afterSuccess: "reset",
+    onSubmit: (values: HostValues) =>
+      pveApi.addHost({
+        url: values.url.trim(),
+        token_id: values.apiId.trim(),
+        token_secret: values.tokenSecret,
+        ...(values.fingerprint.trim() ? { fingerprint: values.fingerprint.trim() } : {}),
+      }),
     onSuccess: (host) => {
       void client.invalidateQueries({ queryKey: keys.all });
       toast({ message: `Added ${host.nodes.join(", ") || host.name}`, tone: "ok" });
-      setSecret("");
       onAdded?.(host);
     },
   });
-  const fields = add.error instanceof ApiError ? add.error.fields : {};
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    add.mutate();
-  };
   return (
-    <form className="pve-form" onSubmit={submit}>
-      <Field label="Address" hint="The host's web interface, port 8006" error={fields.url}>
-        {(id) => <Input id={id} mono value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://pve1.lan:8006" autoComplete="off" required />}
-      </Field>
+    <Form form={form} className="pve-form" aria-label="Add a host by hand">
+      <TextField name="url" label="Address" hint="The host's web interface, port 8006" mono placeholder="https://pve1.lan:8006" autoComplete="off" />
       <div className="pve-form__row">
-        <Field label="Token id" hint="user@realm!name" error={fields.token_id}>
-          {(id) => <Input id={id} mono value={tokenId} onChange={(event) => setTokenId(event.target.value)} placeholder="omz@pve!omz" autoComplete="off" required />}
-        </Field>
-        <Field label="Token secret" error={fields.token_secret}>
-          {(id) => <Input id={id} mono type="password" value={secret} onChange={(event) => setSecret(event.target.value)} autoComplete="off" required />}
-        </Field>
+        <TextField name="apiId" label="Token id" hint="user@realm!name" mono placeholder="omz@pve!omz" autoComplete="off" />
+        <SecretField name="tokenSecret" label="Token secret" autoComplete="off" />
       </div>
-      <Field label="Certificate fingerprint" hint="SHA-256, optional. Left empty, the certificate the host shows now is pinned." error={fields.fingerprint}>
-        {(id) => <Input id={id} mono value={fingerprint} onChange={(event) => setFingerprint(event.target.value)} placeholder="AB:CD:…" autoComplete="off" />}
-      </Field>
-      {add.error && !Object.keys(fields).length ? <LoadError text={errorText(add.error)} /> : null}
+      <TextField
+        name="fingerprint"
+        label="Certificate fingerprint"
+        hint="SHA-256, optional. Left empty, the certificate the host shows now is pinned."
+        mono
+        placeholder="AB:CD:…"
+        autoComplete="off"
+      />
       <div>
-        <Button type="submit" busy={add.isPending}>
-          Add host
-        </Button>
+        <SubmitButton variant="default">Add host</SubmitButton>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -277,102 +312,110 @@ export function HostList() {
 
 const asPercent = (fraction: number) => String(Math.round(fraction * 100));
 
+const toValues = (settings: PveSettings): SettingsValues => ({
+  cpu: asPercent(settings.thresholds.cpu),
+  mem: asPercent(settings.thresholds.mem),
+  storage: asPercent(settings.thresholds.storage),
+  sustain: String(Math.round(settings.thresholds.sustain_s / 60)),
+  poll: String(settings.poll_s),
+  notify: settings.notify,
+});
+
+const toSettings = (values: SettingsValues): PveSettings => ({
+  poll_s: Number(values.poll),
+  thresholds: {
+    cpu: Number(values.cpu) / 100,
+    mem: Number(values.mem) / 100,
+    storage: Number(values.storage) / 100,
+    sustain_s: Number(values.sustain) * 60,
+  },
+  notify: values.notify,
+});
+
+function UnitField({ name, label, hint, unit, min, max }: { name: keyof SettingsValues; label: string; hint: string; unit: string; min: number; max: number }) {
+  return (
+    <FormField name={name} label={label} hint={hint}>
+      {(field) => (
+        <span className="pve-unit">
+          <Input
+            id={field.id}
+            name={field.name}
+            type="number"
+            inputMode="numeric"
+            min={min}
+            max={max}
+            step={1}
+            mono
+            value={String(field.value)}
+            onChange={(event) => field.onChange(event.target.value)}
+            onBlur={field.onBlur}
+            aria-invalid={field.error ? true : undefined}
+            aria-describedby={field.describedBy}
+            aria-required={field.required || undefined}
+          />
+          <span className="pve-muted">{unit}</span>
+        </span>
+      )}
+    </FormField>
+  );
+}
+
 export function ThresholdsForm() {
   const settings = useSettings();
+  if (settings.error && !settings.data) return <LoadError text={errorText(settings.error)} onRetry={() => void settings.refetch()} />;
+  if (!settings.data) return <Skeleton height={120} />;
+  return <ThresholdsEditor settings={settings.data} />;
+}
+
+function ThresholdsEditor({ settings }: { settings: PveSettings }) {
   const client = useQueryClient();
   const toast = useToast();
-  const [draft, setDraft] = useState<PveSettings | null>(null);
-  const value = draft ?? settings.data ?? null;
-  const save = useMutation({
-    mutationFn: (next: PveSettings) => pveApi.saveSettings(next),
+  const form = useForm({
+    formKey: formKey("proxmox", "settings"),
+    initial: toValues(settings),
+    rules: settingsRules,
+    serverFields: settingsServerFields,
+    onSubmit: (values: SettingsValues) => pveApi.saveSettings(toSettings(values)),
     onSuccess: (next) => {
       client.setQueryData(keys.settings, next);
-      setDraft(null);
       toast({ message: "Alert settings saved", tone: "ok" });
     },
   });
-  const fields = save.error instanceof ApiError ? save.error.fields : {};
-  const set = useMemo(
-    () => (change: (old: PveSettings) => PveSettings) => setDraft((old) => (old ?? settings.data ? change(structuredClone(old ?? (settings.data as PveSettings))) : old)),
-    [settings.data],
-  );
-  if (settings.error && !settings.data) return <LoadError text={errorText(settings.error)} onRetry={() => void settings.refetch()} />;
-  if (!value) return <Skeleton height={120} />;
-  const percent = (key: "cpu" | "mem" | "storage", label: string, hint: string) => (
-    <Field label={label} hint={hint} error={fields[`thresholds.${key}`]}>
-      {(id) => (
-        <span className="pve-unit">
-          <Input
-            id={id}
-            type="number"
-            min={10}
-            max={100}
-            step={1}
-            mono
-            value={asPercent(value.thresholds[key])}
-            onChange={(event) => set((old) => ({ ...old, thresholds: { ...old.thresholds, [key]: Math.min(1, Math.max(0.1, Number(event.target.value) / 100)) } }))}
-          />
-          <span className="pve-muted">%</span>
-        </span>
-      )}
-    </Field>
-  );
+  const [shown, setShown] = useState(settings);
+  if (settings !== shown) {
+    setShown(settings);
+    if (!form.dirty) form.reset(toValues(settings));
+  }
+  const notify = form.field("notify");
   return (
-    <form
-      className="pve-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate(value);
-      }}
-    >
+    <Form form={form} className="pve-form" aria-label="Alert settings">
       <div className="pve-form__row pve-form__row--3">
-        {percent("cpu", "CPU", "A node above this for the time below raises an alert")}
-        {percent("mem", "Memory", "Used memory on a node")}
-        {percent("storage", "Storage", "Any storage, pool or root disk")}
+        <UnitField name="cpu" label="CPU" hint="A node above this for the time below raises an alert" unit="%" min={1} max={100} />
+        <UnitField name="mem" label="Memory" hint="Used memory on a node" unit="%" min={1} max={100} />
+        <UnitField name="storage" label="Storage" hint="Any storage, pool or root disk" unit="%" min={1} max={100} />
       </div>
       <div className="pve-form__row pve-form__row--3">
-        <Field label="For at least" hint="Short spikes stay quiet">
-          {(id) => (
-            <span className="pve-unit">
-              <Input
-                id={id}
-                type="number"
-                min={0}
-                max={120}
-                mono
-                value={String(Math.round(value.thresholds.sustain_s / 60))}
-                onChange={(event) => set((old) => ({ ...old, thresholds: { ...old.thresholds, sustain_s: Math.max(0, Number(event.target.value)) * 60 } }))}
-              />
-              <span className="pve-muted">min</span>
-            </span>
-          )}
-        </Field>
-        <Field label="Check every" hint="How often each host is asked" error={fields.poll_s}>
-          {(id) => (
-            <span className="pve-unit">
-              <Input id={id} type="number" min={2} max={300} mono value={String(value.poll_s)} onChange={(event) => set((old) => ({ ...old, poll_s: Math.max(2, Number(event.target.value)) }))} />
-              <span className="pve-muted">s</span>
-            </span>
-          )}
-        </Field>
+        <UnitField name="sustain" label="For at least" hint="Short spikes stay quiet" unit="min" min={0} max={1440} />
+        <UnitField name="poll" label="Check every" hint="How often each host is asked" unit="s" min={2} max={300} />
         <div className="ui-field">
           <span className="ui-field__label" id="pve-notify-label">
             Notify admins
           </span>
           <span className="pve-inline">
-            <Switch checked={value.notify} onChange={(checked) => set((old) => ({ ...old, notify: checked }))} label="Notify admins when an alert opens or clears" />
-            <span className="pve-muted">{value.notify ? "When an alert opens or clears" : "Off"}</span>
+            <Switch checked={notify.value} onChange={notify.onChange} label="Notify admins when an alert opens or clears" />
+            <span className="pve-muted">{notify.value ? "When an alert opens or clears" : "Off"}</span>
           </span>
         </div>
       </div>
-      {save.error && !Object.keys(fields).length ? <LoadError text={errorText(save.error)} /> : null}
       <div className="pve-form__actions">
-        <Button type="submit" variant="primary" busy={save.isPending} disabled={!draft}>
-          Save
-        </Button>
-        {draft ? <Button onClick={() => setDraft(null)}>Discard</Button> : null}
+        <SubmitButton disabled={!form.dirty}>Save</SubmitButton>
+        {form.dirty ? (
+          <Button onClick={form.discard} disabled={form.submitting}>
+            Discard
+          </Button>
+        ) : null}
       </div>
-    </form>
+    </Form>
   );
 }
 
