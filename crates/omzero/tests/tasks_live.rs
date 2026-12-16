@@ -12,7 +12,7 @@
 mod tests {
     use std::env;
     use std::fs;
-    use std::future::ready;
+    use std::future::{Future, ready};
     use std::io::Write;
     use std::panic::resume_unwind;
     use std::path::{Path, PathBuf};
@@ -20,12 +20,15 @@ mod tests {
     use std::str::FromStr;
     use std::time::Duration;
 
+    use axum::Json;
     use axum::http::{HeaderMap, header};
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::get;
     use omz_core::auth::AuthFuture;
     use omz_core::config::{RuntimeKind, Secret};
     use omz_core::crypto::install_crypto_provider;
     use omz_core::module::{self, ModuleState};
-    use omz_core::{Actor, AppState, Config, Db, Error, settings};
+    use omz_core::{Actor, AppState, Config, Db, Error, Mode, settings};
     use omz_runtime::{Backend, Policy, Runtime};
     use serde_json::{Value, json};
     use sqlx::postgres::{PgConnectOptions, PgPool};
@@ -65,7 +68,19 @@ mod tests {
                 key(ADMIN, &ADMIN_SCOPES)
             }
             Some(_) => Err(Error::Unauthorized),
-            None => Ok(Actor::Anonymous),
+            None => Ok(match person(headers) {
+                Some(Seat::Member) => Actor::User {
+                    id: MEMBER,
+                    email: "sam@example.com".to_owned(),
+                    roles: MEMBER_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
+                },
+                Some(Seat::Admin) => Actor::User {
+                    id: ADMIN,
+                    email: "ada@example.com".to_owned(),
+                    roles: vec!["admin".to_owned()],
+                },
+                None => Actor::Anonymous,
+            }),
         };
         Box::pin(ready(actor))
     }
@@ -212,6 +227,29 @@ mod tests {
 
     #[tokio::test]
     async fn two_people_work_over_the_cli_and_mcp_against_a_real_engine() {
+        with_engine(0, story).await;
+    }
+
+    /// Not a check: holds a server with the web app up for a browser run (docs/modules/tasks.md).
+    /// Runs only when `OMZ_TEST_TASKS_UI_PORT` is set; serves `app/dist` there, the member signed in
+    /// with the cookie `omz_session=member` and the admin with `omz_session=admin`, until the file
+    /// `OMZ_TEST_TASKS_UI_STOP` appears (or an hour passes).
+    #[tokio::test]
+    async fn hold_the_web_app_for_a_browser_run() {
+        if env::var("OMZ_TEST_TASKS_UI_PORT").is_err() {
+            eprintln!("skipped: OMZ_TEST_TASKS_UI_PORT is not set");
+            return;
+        }
+        with_engine(1, hold).await;
+    }
+
+    /// Makes two databases and starts the engine on `OMZ_TEST_TASKS_PORT + offset`, runs `body`,
+    /// then removes both; skips without `OMZ_TEST_DATABASE_URL` and `OMZ_TEST_TASKS_ENGINE=podman`.
+    async fn with_engine<F, Fut>(offset: u16, body: F)
+    where
+        F: FnOnce(Story) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
         install_crypto_provider();
         let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
             eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
@@ -222,7 +260,9 @@ mod tests {
             return;
         }
         let name = env::var("OMZ_TEST_TASKS_NAME").unwrap_or_else(|_| "omz-test-tasks".to_owned());
-        let port: u16 = env::var("OMZ_TEST_TASKS_PORT").map_or(17645, |port| port.parse().unwrap());
+        let name = format!("{name}{}", if offset == 0 { "" } else { "-ui" });
+        let port: u16 =
+            env::var("OMZ_TEST_TASKS_PORT").map_or(17645, |port| port.parse().unwrap()) + offset;
         let prefix = env::var("OMZ_TEST_TASKS_DB").unwrap_or_else(|_| "omz_t_tasks".to_owned());
         let run_id = Uuid::now_v7().simple().to_string();
         let server_db = format!("{prefix}_{}", run_id.chars().skip(20).collect::<String>());
@@ -246,7 +286,7 @@ mod tests {
             &Secret::new(&run_id),
         );
         runtime.ensure(&spec, Policy::IfChanged).await.unwrap();
-        let told = tokio::spawn(story(Story {
+        let told = tokio::spawn(body(Story {
             engine_url: format!("http://127.0.0.1:{port}"),
             engine_db: plain_database_url(&base, &engine_db),
             server_db: database_url(&base, &server_db),
@@ -268,21 +308,13 @@ mod tests {
         }
     }
 
-    struct Story {
-        engine_url: String,
-        engine_db: String,
-        server_db: String,
-        secret: String,
-        data_dir: PathBuf,
-    }
-
-    /// Everything between starting the engine and removing it.
-    #[expect(
-        clippy::too_many_lines,
-        clippy::cognitive_complexity,
-        reason = "one story, start to end"
-    )]
-    async fn story(story: Story) {
+    /// The server on `listener`: Tasks, People, Notify and MCP on a new database, the engine adopted,
+    /// the two people in the directory, the web app from `web_dir` when there is one.
+    async fn serve(
+        story: Story,
+        listener: TcpListener,
+        web_dir: Option<PathBuf>,
+    ) -> (AppState, Live) {
         let Story {
             engine_url,
             engine_db,
@@ -295,6 +327,7 @@ mod tests {
         // The server: Tasks, People, Notify and MCP on a new database, the engine adopted.
         let config = Config {
             data_dir,
+            web_dir,
             ..Config::default()
         };
         let state = AppState::new(
@@ -305,6 +338,7 @@ mod tests {
                 omz_tasks::spec(),
                 omz_mcp::spec(),
                 omz_services::spec(),
+                omz_mentions::spec(),
             ],
             authenticate,
         )
@@ -326,12 +360,11 @@ mod tests {
                 .await
                 .unwrap();
         }
-        for id in ["people", "notify", "tasks", "mcp"] {
+        for id in ["people", "notify", "tasks", "mcp", "mentions"] {
             module::set_state(&state, id, ModuleState::Enabled)
                 .await
                 .unwrap();
         }
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         settings::set(
             &pool,
@@ -351,17 +384,91 @@ mod tests {
         )
         .await
         .unwrap();
-        let served = state.clone();
+        state.set_mode(Mode::Ready);
+        let app = omz_server::router(state.clone()).route("/api/me", get(me));
         tokio::spawn(async move {
-            axum::serve(listener, omz_server::router(served))
-                .await
-                .unwrap();
+            axum::serve(listener, app).await.unwrap();
         });
         let live = Live {
             url,
-            pool: pool.clone(),
+            pool,
             home: tempfile::tempdir().unwrap(),
         };
+        (state, live)
+    }
+
+    /// Holds the web app up, as `hold_the_web_app_for_a_browser_run` says.
+    async fn hold(story: Story) {
+        let port = env::var("OMZ_TEST_TASKS_UI_PORT").unwrap_or_default();
+        let listener = TcpListener::bind(format!("127.0.0.1:{port}"))
+            .await
+            .unwrap();
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/dist");
+        let (_state, live) = serve(story, listener, Some(web)).await;
+        let stop = PathBuf::from(
+            env::var("OMZ_TEST_TASKS_UI_STOP").unwrap_or_else(|_| "/nonexistent".to_owned()),
+        );
+        eprintln!("the web app is up at {}", live.url);
+        for _ in 0..3600 {
+            if stop.exists() {
+                break;
+            }
+            sleep(Duration::from_secs(1)).await;
+        }
+        live.pool.close().await;
+    }
+
+    /// `/api/me` for the two people, which the identity module answers on a real server.
+    async fn me(headers: HeaderMap) -> Response {
+        let all: Vec<String> = ["people", "notify", "tasks", "mcp", "services"]
+            .iter()
+            .flat_map(|id| ["read", "write", "admin"].map(|level| format!("{id}:{level}")))
+            .collect();
+        let member: Vec<String> = MEMBER_SCOPES.iter().map(|s| (*s).to_owned()).collect();
+        match person(&headers) {
+            Some(Seat::Member) => Json(json!({"id": MEMBER, "email": "sam@example.com",
+                "name": "Sam Member", "roles": member, "permissions": member, "photo_url": null}))
+            .into_response(),
+            Some(Seat::Admin) => Json(json!({"id": ADMIN, "email": "ada@example.com",
+                "name": "Ada Admin", "roles": ["admin"], "permissions": all, "photo_url": null}))
+            .into_response(),
+            None => Error::Unauthorized.into_response(),
+        }
+    }
+
+    enum Seat {
+        Member,
+        Admin,
+    }
+
+    /// Who the browser's session cookie says is signed in.
+    fn person(headers: &HeaderMap) -> Option<Seat> {
+        let cookies = headers.get(header::COOKIE)?.to_str().ok()?;
+        cookies.split(';').find_map(|cookie| match cookie.trim() {
+            "omz_session=member" => Some(Seat::Member),
+            "omz_session=admin" => Some(Seat::Admin),
+            _ => None,
+        })
+    }
+
+    struct Story {
+        engine_url: String,
+        engine_db: String,
+        server_db: String,
+        secret: String,
+        data_dir: PathBuf,
+    }
+
+    /// Everything between starting the engine and removing it.
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "one story, start to end"
+    )]
+    async fn story(story: Story) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (_state, live) = serve(story, listener, None).await;
+        let pool = live.pool.clone();
 
         // The member makes a project and a task over the CLI.
         let workspaces = cli(&live, MEMBER_KEY, &["tasks", "workspaces"])
