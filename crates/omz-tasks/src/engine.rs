@@ -71,7 +71,27 @@ fn secret(key: &str, value: &Secret) -> (String, Secret) {
 
 /// The engine's service: one container, ready when `/api/health` answers.
 pub(crate) fn service(kind: RuntimeKind, inputs: &Inputs) -> ServiceSpec {
-    let mut spec = shape(kind);
+    with_secrets(shape(kind), inputs)
+}
+
+/// The engine as the runtime runs it for the server, but as service `name` on `port`, so a second
+/// engine can run beside the server's own: the live tests start theirs with it.
+pub fn side_engine(
+    kind: RuntimeKind,
+    name: &str,
+    port: u16,
+    database_url: &Secret,
+    auth_secret: &Secret,
+) -> ServiceSpec {
+    let inputs = Inputs {
+        database_url: Secret::new(database_url.expose()),
+        auth_secret: Secret::new(auth_secret.expose()),
+        notification_key: Secret::new(auth_secret.expose()),
+    };
+    with_secrets(shape_at(kind, name, port), &inputs)
+}
+
+fn with_secrets(mut spec: ServiceSpec, inputs: &Inputs) -> ServiceSpec {
     if let Some(container) = spec.containers.first_mut() {
         container.secret_env = vec![
             secret("DATABASE_URL", &inputs.database_url),
@@ -87,12 +107,17 @@ pub(crate) fn service(kind: RuntimeKind, inputs: &Inputs) -> ServiceSpec {
 
 /// The service without its secrets: enough to stop it, read its health or find its address.
 pub(crate) fn shape(kind: RuntimeKind) -> ServiceSpec {
+    shape_at(kind, SERVICE, PORT)
+}
+
+fn shape_at(kind: RuntimeKind, name: &str, listen: u16) -> ServiceSpec {
     let bind = match kind {
         RuntimeKind::Podman => "127.0.0.1",
         RuntimeKind::K3s => "0.0.0.0",
     };
-    let port = PORT.to_string();
-    let mut container = Container::new(CONTAINER, KANEO);
+    let port = listen.to_string();
+    let container_name = name.strip_prefix("omz-").unwrap_or(CONTAINER);
+    let mut container = Container::new(container_name, KANEO);
     container.args = vec!["node".to_owned(), "-e".to_owned(), PRELOAD.to_owned()];
     container.env = vec![
         pair("OMZ_TASKS_PORT", &port),
@@ -101,25 +126,25 @@ pub(crate) fn shape(kind: RuntimeKind) -> ServiceSpec {
         pair("KANEO_API_URL", &format!("{ORIGIN}/api")),
         pair(
             "KANEO_INTERNAL_API_URL",
-            &format!("http://127.0.0.1:{PORT}"),
+            &format!("http://127.0.0.1:{listen}"),
         ),
         pair("DATABASE_POOL_MAX", "5"),
         pair("DISABLE_PASSWORD_REGISTRATION", "true"),
         pair("KANEO_ALLOW_PRIVATE_WEBHOOK_DESTINATIONS", "true"),
     ];
     container.readiness = Some(Probe::Http {
-        port: PORT,
+        port: listen,
         path: "/api/health".to_owned(),
     });
     container.memory_mib = Some(MEMORY_MIB);
     ServiceSpec {
-        name: SERVICE.to_owned(),
+        name: name.to_owned(),
         hostname: None,
         host_network: kind == RuntimeKind::Podman,
         containers: vec![container],
         ports: vec![Port {
             name: "http".to_owned(),
-            port: PORT,
+            port: listen,
             host_port: None,
         }],
         volumes: Vec::new(),
@@ -318,7 +343,7 @@ mod tests {
     use omz_runtime::images::KANEO;
     use omz_runtime::{Probe, ServiceSpec};
 
-    use super::{Inputs, ORIGIN, PORT, PRELOAD, service, shape};
+    use super::{Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine};
 
     fn inputs() -> Inputs {
         Inputs {
@@ -391,6 +416,52 @@ mod tests {
             path.contains('/') && tag.starts_with(|c: char| c.is_ascii_digit()),
             "{KANEO}"
         );
+    }
+
+    #[test]
+    fn a_side_engine_is_the_same_engine_under_its_own_name_and_port() {
+        let ours = service(RuntimeKind::Podman, &inputs());
+        let side = side_engine(
+            RuntimeKind::Podman,
+            "omz-w-tasks-kaneo",
+            17645,
+            &Secret::new("postgres://r:pw@db:5432/side"),
+            &Secret::new("side-auth"),
+        );
+        assert_eq!(side.name, "omz-w-tasks-kaneo");
+        let container = side.containers.first().unwrap();
+        assert_eq!(container.name, "w-tasks-kaneo");
+        assert_eq!(
+            container.readiness,
+            Some(Probe::Http {
+                port: 17645,
+                path: "/api/health".to_owned()
+            })
+        );
+        assert_eq!(side.ports.first().unwrap().port, 17645);
+        for (key, value) in [
+            ("OMZ_TASKS_PORT", "17645"),
+            ("KANEO_INTERNAL_API_URL", "http://127.0.0.1:17645"),
+            ("DATABASE_URL", "postgres://r:pw@db:5432/side"),
+            ("AUTH_SECRET", "side-auth"),
+            ("NOTIFICATION_SECRET_ENCRYPTION_KEY", "side-auth"),
+        ] {
+            assert_eq!(env(&side, key), Some(value), "{key}");
+        }
+        assert_eq!(
+            env(&side, "KANEO_CLIENT_URL"),
+            env(&ours, "KANEO_CLIENT_URL")
+        );
+        assert_eq!(container.args, ours.containers.first().unwrap().args);
+        let plain = side_engine(
+            RuntimeKind::K3s,
+            "kaneo",
+            9,
+            &Secret::new("db"),
+            &Secret::new("a"),
+        );
+        assert_eq!(plain.containers.first().unwrap().name, "tasks");
+        assert_eq!(env(&plain, "OMZ_TASKS_HOST"), Some("0.0.0.0"));
     }
 
     #[test]

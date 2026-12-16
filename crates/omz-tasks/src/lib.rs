@@ -36,7 +36,7 @@ use omz_core::{AppState, ModuleSpec, Result, settings};
 use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
-pub use engine::start;
+pub use engine::{side_engine, start};
 pub use model::{Activity, Comment, Hit, Label, Link, Priority, Project, Status, Task};
 
 /// Module id, also the prefix of its permissions.

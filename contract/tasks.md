@@ -36,6 +36,7 @@ Comment   { id, task_id, author_id, body, created_at, updated_at }
 | `Task.status` | A `Status.id` of the task's project. A task whose status the project no longer has shows in the first column. |
 | `Task.priority` | One of `no-priority`, `low`, `medium`, `high`, `urgent`. |
 | `Task.assignee_id`, `creator_id`, `Comment.author_id` | OMZ person id, or `null` when the engine user maps to nobody in the directory. |
+| `Task.creator_id` | The person behind the first entry of the task's history, since the engine keeps no creator. Only answers about one task (`tasks.get`, `tasks.create`, `tasks.update`) carry it; in lists it is `null`. |
 | `Task.description`, `Comment.body` | Markdown with mentions in the [mention markup](mentions.md), `@[Name](person:<id>)`. |
 | `Status.is_final` | Tasks in a final column count as done. The first final column (by `position`) is where "mark done" moves a task; the first open one is where "mark open" moves it back. |
 

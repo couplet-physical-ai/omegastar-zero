@@ -309,7 +309,8 @@ pub(crate) fn task(value: &Value, project_key: &str, directory: &Directory) -> T
         status: text(value, "status"),
         priority: Priority::of(&text(value, "priority")),
         assignee_id: directory.person_at(value, "assigneeId"),
-        creator_id: directory.person_at(value, "userId"),
+        // The engine's `userId` is the assignee; it keeps no creator (see `creator`).
+        creator_id: None,
         start_date: day(value, "startDate"),
         due_date: day(value, "dueDate"),
         labels: value
@@ -356,6 +357,15 @@ pub(crate) fn activity(value: &Value, directory: &Directory) -> Activity {
     }
 }
 
+/// Who made a task: the engine keeps no creator, so the person of the first entry in its history.
+pub(crate) fn creator(history: &Value, directory: &Directory) -> Option<Uuid> {
+    items(history)
+        .iter()
+        .map(|raw| activity(raw, directory))
+        .min_by(|a, b| a.created_at.cmp(&b.created_at))
+        .and_then(|first| first.actor_id)
+}
+
 pub(crate) fn hit(value: &Value) -> Hit {
     Hit {
         id: text(value, "id"),
@@ -373,8 +383,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Directory, Priority, activity, comment, day, hit, is_task_ref, items, label, maybe_text,
-        project, status, task, timestamp,
+        Directory, Priority, activity, comment, creator, day, hit, is_task_ref, items, label,
+        maybe_text, project, status, task, timestamp,
     };
 
     const ADA: Uuid = Uuid::from_u128(0xada);
@@ -433,7 +443,13 @@ mod tests {
         assert_eq!(made.description, format!("for @[Ada](person:{ADA})"));
         assert_eq!(made.status, "in-progress");
         assert_eq!(made.priority, Priority::High);
-        assert_eq!((made.assignee_id, made.creator_id), (Some(BOB), Some(ADA)));
+        assert_eq!((made.assignee_id, made.creator_id), (Some(BOB), None));
+        let history = json!([
+            {"id": "a2", "type": "status_changed", "userId": "kBob", "createdAt": "2026-12-16T09:00:00.000Z"},
+            {"id": "a1", "type": "create", "userId": "kAda", "createdAt": "2026-12-16T08:47:21.162Z"},
+        ]);
+        assert_eq!(creator(&history, &directory()), Some(ADA));
+        assert_eq!(creator(&json!([]), &directory()), None);
         assert_eq!(made.start_date, None);
         assert_eq!(made.due_date.as_deref(), Some("2027-01-05"));
         assert_eq!(made.labels, [label(&value["labels"][0])]);

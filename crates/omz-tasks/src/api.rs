@@ -293,6 +293,9 @@ impl Caller {
                 &Call::get(&["external-link", "task", &id]).what("task"),
             )
             .await?;
+        let history = self
+            .run(state, &Call::get(&["activity", &id]).what("task"))
+            .await?;
         let mut raw = raw;
         if let Some(object) = raw.as_object_mut() {
             object.insert("labels".to_owned(), labels);
@@ -300,6 +303,7 @@ impl Caller {
         }
         let directory = people::directory(state).await?;
         let mut task = model::task(&raw, &text(&project, "slug"), &directory);
+        task.creator_id = model::creator(&history, &directory);
         relabel(&mut task.labels, &self.labels(state).await?);
         Ok(task)
     }
