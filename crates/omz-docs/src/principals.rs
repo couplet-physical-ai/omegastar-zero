@@ -83,8 +83,9 @@ pub fn unit_of(key: &str) -> Option<(UnitKind, Uuid)> {
     Some((UnitKind::parse(kind)?, Uuid::parse_str(id).ok()?))
 }
 
-/// The stored key for what a client sent: `everyone`, a kind and an id in any case or form (written lower-case
-/// hyphenated), or `role:` and a name of printable ASCII (written lower case); `None` in any other form.
+/// The stored key for what a client sent, or `None` for a malformed one.
+/// `everyone` stays as is. A kind and an id, in any case or form, are written lower-case hyphenated.
+/// `role:` and a name of printable ASCII are written lower case.
 pub fn normalize(raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.eq_ignore_ascii_case(EVERYONE) {
@@ -123,8 +124,9 @@ pub fn normalize_keys(raw: &[String]) -> Result<Vec<String>> {
     }
 }
 
-/// Refuses stored `keys` unless each is well formed and names an active person, a department People lists, or a
-/// team or group the identity provider lists; `everyone` and roles always pass.
+/// Refuses stored `keys` unless each is well formed and names someone.
+/// That is an active person, a department People lists, or a team or group the identity provider lists.
+/// `everyone` and roles always pass.
 pub async fn validate(conn: &mut PgConnection, state: &AppState, keys: &[String]) -> Result<()> {
     let bad: Vec<String> = keys
         .iter()

@@ -870,9 +870,11 @@ mod tests {
         test_db.close().await;
     }
 
-    /// ENG (everyone view, Bob admin) with a page on its list, one on its own list (Ada edit) and one in the
-    /// trash; ARCH (archived, everyone edit); Ada's personal space; HID (hidden) and DEL (deleted), everyone view;
-    /// RESTR (Bob view) whose one page is on its own list (Carol view). Each other space holds one page.
+    /// ENG: everyone view, Bob admin.
+    /// It holds a page on its list, one on its own list (Ada edit) and one in the trash.
+    /// ARCH is archived, everyone edit. HID is hidden and DEL deleted, both everyone view.
+    /// RESTR is Bob view; its one page is on its own list (Carol view).
+    /// ARCH, HID, DEL and Ada's personal space hold one page each.
     struct World {
         eng: Uuid,
         eng_acl: Uuid,

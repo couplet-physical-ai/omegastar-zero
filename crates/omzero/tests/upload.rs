@@ -13,6 +13,7 @@ mod tests {
     use omz_core::auth::AuthFuture;
     use omz_core::module::{self, ModuleState};
     use omz_core::{Actor, AppState, Config, Db, Error};
+    use omz_server::modules;
     use serde_json::Value;
     use sqlx::postgres::{PgConnectOptions, PgPool};
     use sqlx::{AssertSqlSafe, ConnectOptions};
@@ -75,7 +76,7 @@ mod tests {
         url.set_path(&name);
         let state = AppState::new(
             Config::default(),
-            omz_server::modules::all()
+            modules::all()
                 .into_iter()
                 .filter(|spec| ["access", "people", "docs", "mcp"].contains(&spec.id))
                 .collect(),

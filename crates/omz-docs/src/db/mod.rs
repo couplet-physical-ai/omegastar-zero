@@ -17,8 +17,8 @@ use crate::caller::Caller;
 /// A docs transaction.
 pub type Tx = Transaction<'static, Postgres>;
 
-/// How long a docs write waits for a row lock before failing, so one held row never parks a request behind a
-/// whole batch.
+/// How long a docs write waits for a row lock before failing.
+/// One held row never parks a request behind a whole batch.
 pub const LOCK_TIMEOUT: &str = "3s";
 
 /// A write transaction whose row-lock waits end after [`LOCK_TIMEOUT`].
@@ -40,8 +40,9 @@ pub async fn snapshot(state: &AppState) -> Result<Tx> {
         .await?)
 }
 
-/// Appends `action` on `target` (such as `page:<id>`) to the audit log inside `tx`. `data` gains `api_key_id` when
-/// the caller came with an API key and `via_agent` when an agent made the request through MCP.
+/// Appends `action` on `target`, such as `page:<id>`, to the audit log inside `tx`.
+/// `data` gains `api_key_id` when the caller came with an API key,
+/// and `via_agent` when an agent made the request through MCP.
 pub async fn audit(
     tx: &mut Tx,
     caller: &Caller,
@@ -65,8 +66,8 @@ pub async fn audit(
     .await
 }
 
-/// A PATCH field that can be cleared: omitted is `None` (keep), `null` is `Some(None)` (clear). Pair with
-/// `#[serde(default)]`.
+/// A PATCH field that can be cleared: omitted is `None` (keep), `null` is `Some(None)` (clear).
+/// Pair with `#[serde(default)]`.
 pub fn nullable<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<Uuid>>, D::Error> {

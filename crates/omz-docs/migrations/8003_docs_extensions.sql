@@ -8,8 +8,9 @@ EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'pg_trgm is not available, docs search uses ILIKE: %', SQLERRM;
 END $$;
 
--- The schema pg_trgm is installed in, or null without it. Trigram objects name its operator classes and functions
--- through it, so an extension installed in another schema before this migration works too.
+-- The schema pg_trgm is installed in, or null without it.
+-- Trigram objects name its operator classes and functions through it,
+-- so an extension an operator installed in another schema works too.
 CREATE FUNCTION omz.docs_trgm_schema() RETURNS text
   LANGUAGE sql STABLE PARALLEL SAFE
   RETURN (SELECT n.nspname::text FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace

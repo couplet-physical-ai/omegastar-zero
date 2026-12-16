@@ -63,15 +63,17 @@ CREATE INDEX docs_pages_search_idx ON omz.docs_pages USING gin (search);
 ALTER TABLE omz.docs_spaces ADD CONSTRAINT docs_spaces_home_page_fk
   FOREIGN KEY (home_page_id) REFERENCES omz.docs_pages(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
 
--- Access lexemes 'acl <uuid>' and 'spc <uuid>': the space keeps them apart from words (no parser emits one), so
--- only a search's own access probe, built from stored ids, can name them.
+-- Access lexemes are 'acl <uuid>' and 'spc <uuid>'.
+-- No parser emits a lexeme with a space, so only a search's own access probe, built from stored ids, names them.
 CREATE FUNCTION omz.docs_access_lexemes(acl uuid, space uuid) RETURNS tsvector
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
   RETURN array_to_tsvector(ARRAY['acl ' || acl::text, 'spc ' || space::text]);
 
--- One indexed value per page holds words and access, so a probe for "words AND access key" cannot be planned as
--- "all matches, then filter by access": hidden pages add no rows. fastupdate off: every probe would otherwise read
--- the whole pending list, and a search makes one probe per access key.
+-- One indexed value per page holds words and access.
+-- A probe for "words AND access key" then cannot be planned as "all matches, then filter by access",
+-- so hidden pages add no rows.
+-- fastupdate is off: every probe would otherwise read the whole pending list,
+-- and a search makes one probe per access key.
 CREATE INDEX docs_pages_search_access_idx
   ON omz.docs_pages USING gin ((search || omz.docs_access_lexemes(acl_id, space_id)))
   WITH (fastupdate = off) WHERE deleted_at IS NULL;

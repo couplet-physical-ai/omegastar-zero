@@ -44,8 +44,9 @@ CREATE TABLE omz.docs_reactions (
 );
 CREATE INDEX docs_reactions_page_idx ON omz.docs_reactions (page_id);
 
--- People mentioned in a page body (comment_id null) or a comment. A new row is a notification (sent through
--- omz-notify); a re-save that keeps the mention adds no row, so nothing is sent twice.
+-- People mentioned in a page body (comment_id null) or a comment.
+-- A new row is a notification, sent through omz-notify.
+-- A re-save that keeps the mention adds no row, so nothing is sent twice.
 CREATE TABLE omz.docs_mentions (
   id            uuid PRIMARY KEY DEFAULT omz.docs_uuid_v7(),
   page_id       uuid NOT NULL REFERENCES omz.docs_pages(id) ON DELETE CASCADE,

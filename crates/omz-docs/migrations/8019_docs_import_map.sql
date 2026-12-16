@@ -1,8 +1,9 @@
 -- Where imported records came from, retired page ids and list-cursor keys.
 
--- Re-runs upsert by (source, source_kind, source_id). pending_hash and pending_at: the payload of the update in
--- flight on a page mapping and its lease start (database clock); a lapsed or released lease is resumed by the next
--- post of that payload.
+-- Re-runs upsert by (source, source_kind, source_id).
+-- pending_hash is the payload of the update in flight on a page mapping.
+-- pending_at is its lease start, by the database clock.
+-- The next post of that payload resumes a lapsed or released lease.
 CREATE TABLE omz.docs_import_map (
   source          text NOT NULL CHECK (source ~ '^[a-z][a-z0-9_-]{0,31}$'),
   source_kind     text NOT NULL CHECK (source_kind IN ('space', 'page', 'attachment', 'comment')),
@@ -50,8 +51,9 @@ CREATE TABLE omz.docs_purged_page_ids (
   purged_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Server-made secrets that seal list cursors (ChaCha20-Poly1305 keys are derived from them). A newer row of the
--- same name rotates: sealing uses the newest, opening the id a cursor names. Servers only read this table.
+-- Server-made secrets that seal list cursors; the ChaCha20-Poly1305 keys are derived from them.
+-- A newer row of the same name rotates: sealing uses the newest, opening the id a cursor names.
+-- Servers only read this table.
 CREATE TABLE omz.docs_cursor_keys (
   id          smallint PRIMARY KEY CHECK (id > 0),
   name        text NOT NULL CHECK (name ~ '^[a-z][a-z0-9-]{0,31}$'),

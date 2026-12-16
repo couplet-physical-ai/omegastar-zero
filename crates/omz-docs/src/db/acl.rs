@@ -1,6 +1,7 @@
-//! A caller's level on one page or space, from the access lists and the `omz_docmodel::access` rules, plus the
-//! `ETag` helpers. A page the caller cannot view answers 404 like a missing one; so does anything in another
-//! person's personal space or a hidden space.
+//! A caller's level on one page or space, from the access lists and the `omz_docmodel::access` rules.
+//! Also the `ETag` helpers.
+//! A page the caller cannot view answers 404 like a missing one.
+//! So does anything in another person's personal space or a hidden space.
 
 use axum::http::{HeaderMap, HeaderValue, header};
 use omz_core::{AppState, Result};
@@ -87,8 +88,8 @@ fn in_archive(level: Level, needed: Level) -> Result<()> {
     Ok(())
 }
 
-/// The effective level from the levels the caller's keys reach in the governing and the space access lists, and
-/// whether only the server admin override gave it.
+/// The effective level from what the caller's keys reach in the governing list and in the space list.
+/// The flag is set when only the server admin override gave it.
 pub fn effective(caller: &Caller, acl_level: i16, space_level: i16) -> (Option<Level>, bool) {
     let acl_level =
         u8::try_from(acl_level.clamp(0, i16::from(rules::ADMIN))).unwrap_or(rules::NONE);
@@ -187,8 +188,9 @@ pub async fn page_in(tx: &mut Tx, caller: &Caller, id: Uuid) -> Result<PageAcces
     untrashed(page_any_in(tx, caller, id).await?)
 }
 
-/// [`page_in`] for a writer that then updates the page row: the row is held FOR NO KEY UPDATE (two FOR SHARE
-/// holders upgrading the same row would deadlock), its access lists FOR SHARE.
+/// [`page_in`] for a writer that then updates the page row.
+/// The row is held FOR NO KEY UPDATE and its access lists FOR SHARE.
+/// Two FOR SHARE holders upgrading the same row would deadlock.
 pub async fn page_for_update_in(tx: &mut Tx, caller: &Caller, id: Uuid) -> Result<PageAccess> {
     untrashed(held_page(tx, caller, id, Hold::Update).await?)
 }
@@ -232,8 +234,8 @@ pub async fn hold_acls(tx: &mut Tx, acls: &[Uuid]) -> Result<()> {
     Ok(())
 }
 
-/// An access change holds the list it rewrites FOR UPDATE: it waits for every writer holding it FOR SHARE, and
-/// every later writer decides on the new grants.
+/// An access change holds the list it rewrites FOR UPDATE.
+/// It waits for every writer holding it FOR SHARE, and every later writer decides on the new grants.
 pub async fn hold_for_change(tx: &mut Tx, acl: Uuid) -> Result<()> {
     sqlx::query("SELECT id FROM omz.docs_acls WHERE id = $1 FOR UPDATE")
         .bind(acl)

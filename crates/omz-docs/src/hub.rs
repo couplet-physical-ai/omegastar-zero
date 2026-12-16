@@ -1,6 +1,6 @@
-//! The docs hub: what the routes and the background tasks of one server share (principal and directory caches,
-//! later the live rooms and the events feed), kept in the state's typed slot so every clone of the state finds the
-//! same one. [`start`] runs before serving and [`Docs::stop`] after, so background work ends cleanly.
+//! The docs hub holds the principal and directory caches that the routes and the background tasks of one server
+//! share, and every clone of the state finds the same hub in its typed slot.
+//! [`start`] runs before serving and [`Docs::stop`] after.
 
 use std::future::Future;
 use std::mem;
@@ -85,8 +85,8 @@ pub fn start(state: &AppState) -> Docs {
 }
 
 impl Docs {
-    /// Tells every background task to stop and waits up to [`STOP_WITHIN`] for them; tasks still running then are
-    /// aborted.
+    /// Tells every background task to stop and waits up to [`STOP_WITHIN`] for them.
+    /// Tasks still running then are aborted.
     pub async fn stop(self) {
         self.stop_within(STOP_WITHIN).await;
     }

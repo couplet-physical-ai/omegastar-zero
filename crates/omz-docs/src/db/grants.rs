@@ -34,11 +34,11 @@ pub struct Grant {
     /// The current name.
     pub label: String,
     pub level: Level,
-    /// The person a person grant names; null when People no longer has them.
+    /// The person a person grant names; null when People does not list them.
     pub person: Option<Person>,
     /// Active people it covers now, where known: everyone and departments.
     pub member_count: Option<i64>,
-    /// True for a department, team or group that no longer exists: it confers nothing (absent otherwise).
+    /// True for a department, team or group that is gone: it confers nothing. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gone: Option<bool>,
 }
@@ -79,8 +79,8 @@ pub fn space_defaults(caller: &Caller) -> Vec<(String, Level)> {
     out
 }
 
-/// Refuses grants new to `acl` (all of them for a new list) that name no one; a grant already there may stay
-/// (a department that was removed, a person who left), a new one may not.
+/// Refuses grants new to `acl` that name no one. For a new list, every grant is new.
+/// A grant already there may stay, such as a removed department or a person who left.
 pub async fn check_new(
     conn: &mut PgConnection,
     state: &AppState,
@@ -186,8 +186,9 @@ struct GrantRow {
     gone: bool,
 }
 
-/// The grants of `acl`, highest level first, then by principal. Team and group names come from the identity
-/// provider; one it no longer lists is `gone`, labelled as it was when granted.
+/// The grants of `acl`, highest level first, then by principal.
+/// Team and group names come from the identity provider.
+/// One it does not list is `gone`, labelled as it was when granted.
 pub async fn list(conn: &mut PgConnection, state: &AppState, acl: Uuid) -> Result<Vec<Grant>> {
     let rows: Vec<GrantRow> = sqlx::query_as(
         "SELECT g.principal, g.level, omz.docs_principal_label(g.principal) AS label, g.label AS stored_label, \

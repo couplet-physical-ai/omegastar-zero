@@ -52,9 +52,10 @@ CREATE TRIGGER docs_acl_grants_person_upd BEFORE UPDATE OF principal ON omz.docs
   WHEN (NEW.principal LIKE 'person:%' AND NEW.principal IS DISTINCT FROM OLD.principal)
   EXECUTE FUNCTION omz.docs_refuse_unknown_person_grant();
 
--- Team spaces use upper-case keys; personal spaces use ~<email local part>. A personal space is its owner's alone:
--- no grant and no admin reaches it. A hidden space (an import's personal space with no owner left) is seen by
--- nobody; only the admin orphan list finds it.
+-- Team spaces use upper-case keys; personal spaces use ~<email local part>.
+-- A personal space is its owner's alone: no grant and no admin reaches it.
+-- A hidden space, an import's personal space with no owner left, is seen by nobody;
+-- only the admin orphan list finds it.
 CREATE TABLE omz.docs_spaces (
   id             uuid PRIMARY KEY DEFAULT omz.docs_uuid_v7(),
   key            text NOT NULL UNIQUE CHECK (key ~ '^[A-Z][A-Z0-9]{1,15}$' OR key ~ '^~[a-z0-9][a-z0-9._-]{0,63}$'),
@@ -115,8 +116,8 @@ CREATE FUNCTION omz.docs_principal_label(p text) RETURNS text
     WHEN p LIKE 'role:%' THEN substr(p, 6)
   END $$;
 
--- A department People no longer lists: its grants stay listed and confer nothing. Teams and groups live in the
--- identity provider, so the server judges them.
+-- A department People does not list: its grants stay listed and confer nothing.
+-- Teams and groups live in the identity provider, so the server judges them.
 CREATE FUNCTION omz.docs_principal_gone(p text) RETURNS boolean
   LANGUAGE sql STABLE PARALLEL SAFE
   AS $$ SELECT p LIKE 'department:%'

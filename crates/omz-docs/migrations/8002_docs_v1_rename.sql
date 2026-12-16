@@ -1,5 +1,5 @@
--- The v0.1 Docs tables move aside as omz.docs_v1_*, with their indexes and constraints, so the new schema can use
--- the names. The upgrade converter reads them; v0.3 drops them.
+-- The v0.1 Docs tables move aside as omz.docs_v1_*, with their indexes and constraints.
+-- The new schema takes the names; v0.1 content is converted from these tables, and v0.3 drops them.
 DO $$
 DECLARE
   t text;

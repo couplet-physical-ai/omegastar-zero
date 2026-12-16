@@ -1,5 +1,6 @@
-//! Who the caller is to docs: the [`Level`] scale, the principal keys of the person behind a request (reused for
-//! [`PRINCIPALS_TTL`]) and the [`Caller`] every docs seam takes. Lists filter with `principal = ANY(keys)` in SQL.
+//! Who the caller is to docs: the [`Level`] scale, the principal keys of the person behind a request,
+//! and the [`Caller`] every docs seam takes.
+//! Keys are reused for [`PRINCIPALS_TTL`]. Lists filter with `principal = ANY(keys)` in SQL.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -104,8 +105,9 @@ pub struct Caller {
 }
 
 impl Caller {
-    /// The caller of `actor`, principals reused for up to [`PRINCIPALS_TTL`]. Anonymous and setup callers, and
-    /// people People does not list as active, are refused with 403 `docs_verified_required`.
+    /// The caller of `actor`, principals reused for up to [`PRINCIPALS_TTL`].
+    /// Anonymous and setup callers, and people People does not list as active,
+    /// are refused with 403 `docs_verified_required`.
     pub async fn resolve(state: &AppState, actor: &Actor, origin: Origin) -> Result<Self> {
         Self::resolve_within(state, actor, origin, PRINCIPALS_TTL).await
     }
@@ -139,8 +141,8 @@ impl Caller {
         })
     }
 
-    /// `person` reading as themselves (who may be told about a page): no roles, never a super admin. `None` when
-    /// People does not list them as active.
+    /// `person` reading as themselves, to decide who may be told about a page: no roles, never a super admin.
+    /// `None` when People does not list them as active.
     pub async fn reader(state: &AppState, person: Uuid) -> Result<Option<Self>> {
         let Some(principals) = hub(state)
             .principals

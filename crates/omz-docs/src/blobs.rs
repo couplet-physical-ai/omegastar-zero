@@ -1,6 +1,8 @@
-//! The bytes behind attachments and covers. A file row (`omz.docs_files`) names its content by SHA-256 and the
-//! store holding it; the `pg` store keeps one `omz.docs_blobs` row per content, the `fs` store one file per content
-//! under `<data dir>/docs-blobs/<first byte>/<sha256>`. Downloads go through the docs routes after an access check.
+//! The bytes behind attachments and covers.
+//! A file row (`omz.docs_files`) names its content by SHA-256 and the store holding it.
+//! The `pg` store keeps one `omz.docs_blobs` row per content.
+//! The `fs` store keeps one file per content under `<data dir>/docs-blobs/<first byte>/<sha256>`.
+//! Downloads go through the docs routes after an access check.
 
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -99,8 +101,8 @@ pub struct File {
     pub store: StoreKind,
 }
 
-/// Keeps `bytes` in the configured store (`docs.blob_store`) and records a file row naming `caller` (and the key
-/// and agent marker it came with).
+/// Keeps `bytes` in the configured store (`docs.blob_store`) and records a file row naming `caller`.
+/// The row also names the key and the agent marker the caller came with.
 pub async fn save(
     conn: &mut PgConnection,
     state: &AppState,
