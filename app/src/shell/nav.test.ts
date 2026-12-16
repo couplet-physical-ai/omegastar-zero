@@ -115,4 +115,8 @@ describe("landingPath", () => {
   it("does not pick Tasks before the server answers", () => {
     expect(landingPath(entries, null)).toBe("/chat");
   });
+
+  it("opens the first pinned page of a saved layout", () => {
+    expect(landingPath(entries, on("tasks", "chat", "docs", "people"), { pinned: ["people", "docs"], more: [] })).toBe("/people");
+  });
 });

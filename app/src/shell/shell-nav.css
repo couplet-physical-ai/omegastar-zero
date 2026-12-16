@@ -1,22 +1,12 @@
-/* The sidebar's More row: Tasks, Chat and Docs sit above it, everything else opens from it. */
+/* The sidebar's More row: the pinned pages sit above it, and it opens the rest of the nav in place below it. */
 
-.sidebar__nav--short {
-  /* three links and More never scroll; a scroll box would clip the More menu */
-  overflow: visible;
-}
-
-.sidebar__more,
-.sidebar__more > .ui-menu {
+.sidebar__more {
   display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
-.sidebar__more > .ui-menu {
-  flex: 1;
-  min-width: 0;
-}
-
-.sidebar__more .sidebar__link {
-  flex: 1;
+.sidebar__more > .sidebar__link {
   width: 100%;
   border: none;
   background: none;
@@ -25,20 +15,20 @@
   cursor: pointer;
 }
 
-.sidebar__more .sidebar__link:hover {
+.sidebar__more > .sidebar__link:hover {
   background: var(--hover);
 }
 
-.sidebar__more .sidebar__link.is-current {
+.sidebar__more > .sidebar__link.is-current {
   background: var(--nav-active);
   color: var(--text);
 }
 
-.sidebar__more .sidebar__link.is-current .ui-icon {
+.sidebar__more > .sidebar__link.is-current .ui-icon {
   color: var(--text);
 }
 
-.sidebar__more .sidebar__link > span:nth-of-type(1) {
+.sidebar__more > .sidebar__link > span:nth-of-type(1) {
   flex: none;
 }
 
@@ -51,11 +41,40 @@
   font-weight: var(--fw-regular);
 }
 
-.sidebar__more .ui-menu-list {
-  width: max-content;
-  max-width: 280px;
-  max-height: calc(100dvh - 140px);
-  overflow-y: auto;
+.sidebar__more .sidebar__more-chevron {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.sidebar__more-here + .sidebar__more-chevron {
+  margin-left: 0;
+}
+
+.sidebar__more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar__more-list[hidden] {
+  display: none;
+}
+
+.sidebar__more-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: var(--hair) solid var(--hairline-soft);
+}
+
+.sidebar__more-title {
+  padding: 2px 9px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
 }
 
 .sidebar__foot--end {
@@ -63,8 +82,39 @@
 }
 
 @media (max-width: 900px) {
-  .sidebar__more .sidebar__link {
+  .sidebar__more > .sidebar__link {
     justify-content: center;
     padding: 0;
+  }
+
+  .sidebar__more-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* the phone's More list, in place between the page and the tab bar */
+.tabbar-more {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .tabbar-more {
+    display: block;
+    grid-row: 2;
+    max-height: 60dvh;
+    padding: var(--s-2) calc(var(--s-3) + env(safe-area-inset-right)) 0 calc(var(--s-3) + env(safe-area-inset-left));
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-top: var(--hair) solid var(--hairline);
+    background: var(--surface);
+  }
+
+  .tabbar-more[hidden] {
+    display: none;
   }
 }

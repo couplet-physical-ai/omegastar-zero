@@ -3751,6 +3751,7 @@ dependencies = [
  "omz-services",
  "omz-setup",
  "omz-tasks",
+ "omz-ui",
  "omz-vault",
  "reqwest",
  "serde",
@@ -3869,6 +3870,22 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "omz-ui"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "omz-core",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
  "utoipa",
  "uuid",
 ]

@@ -10,10 +10,10 @@ export interface ServerModule {
 }
 
 /** Server modules with no page of their own: they run behind the scenes or live under Settings. */
-export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform", "notify", "services", "mentions"]);
+export const SYSTEM_MODULES: ReadonlySet<string> = new Set(["setup", "mcp", "platform", "notify", "services", "mentions", "ui"]);
 
-/** Modules that Settings may not turn off, since the app needs them to sign in. */
-export const REQUIRED_MODULES: ReadonlySet<string> = new Set(["setup", "access"]);
+/** Modules that Settings may not turn off: the app needs them to sign in and to lay out its sidebar. */
+export const REQUIRED_MODULES: ReadonlySet<string> = new Set(["setup", "access", "ui"]);
 
 const ICONS: Record<string, IconName> = {
   tasks: "task",
@@ -39,8 +39,17 @@ export type Viewer = "admin" | "member";
 /** Whether `viewer` may open the registry entry at all, enabled or not. */
 export const visibleTo = (entry: ModuleEntry, viewer: Viewer): boolean => viewer === "admin" || !entry.admin;
 
-/** Modules the nav shows first, in this order. Everything else waits under More. */
+/** Modules the nav shows first, in this order, until someone saves a layout. Everything else waits under More. */
 export const PRIMARY_MODULES: readonly string[] = ["tasks", "chat", "docs"];
+
+/** Which module ids sit at the top of the sidebar and which under More, each in order. */
+export interface SidebarLayout {
+  pinned: readonly string[];
+  more: readonly string[];
+}
+
+/** The layout while nobody has saved one. */
+export const BUILT_IN_LAYOUT: SidebarLayout = { pinned: PRIMARY_MODULES, more: [] };
 
 /**
  * Registry pages the nav keeps while the server lists no such module: the page says how to set it up.
@@ -74,18 +83,24 @@ export function navEntries(
   return [...known, ...extra];
 }
 
-/** Splits the nav into the primary entries, in `PRIMARY_MODULES` order, and the rest for More, in nav order. */
-export function splitNav<T extends { id: string }>(entries: readonly T[]): { primary: T[]; more: T[] } {
-  const primary = PRIMARY_MODULES.flatMap((id) => entries.filter((entry) => entry.id === id));
-  return { primary, more: entries.filter((entry) => !primary.includes(entry)) };
+/**
+ * Splits the nav by `layout`: its pinned entries in its order, then for More its More entries in its order
+ * and every other entry in nav order. Ids the nav lacks are skipped, so a page the person cannot open never shows.
+ */
+export function splitNav<T extends { id: string }>(entries: readonly T[], layout: SidebarLayout = BUILT_IN_LAYOUT): { primary: T[]; more: T[] } {
+  const pick = (ids: readonly string[]) => ids.flatMap((id) => entries.filter((entry) => entry.id === id));
+  const primary = pick(layout.pinned);
+  const listed = pick(layout.more).filter((entry) => !primary.includes(entry));
+  const rest = entries.filter((entry) => !primary.includes(entry) && !listed.includes(entry));
+  return { primary, more: [...listed, ...rest] };
 }
 
 /**
- * Where `/` goes: the first of Tasks, Chat and Docs that works on this server, else the first page.
+ * Where `/` goes: the first pinned page that works on this server, else the first page.
  * Tasks counts only once the server lists it; until then its page only says it is not set up.
  */
-export function landingPath(entries: readonly ModuleEntry[], server: readonly ServerModule[] | null): string | null {
+export function landingPath(entries: readonly ModuleEntry[], server: readonly ServerModule[] | null, layout?: SidebarLayout): string | null {
   const works = (entry: ModuleEntry) => !SETUP_PAGES.has(entry.id) || isEnabled(server, entry.server ?? entry.id);
-  const { primary, more } = splitNav(entries);
+  const { primary, more } = splitNav(entries, layout);
   return (primary.find(works) ?? more.find(works) ?? entries[0])?.path ?? null;
 }

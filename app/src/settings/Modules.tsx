@@ -29,6 +29,7 @@ const describe = (module: ServerModule): string => {
   if (module.id === "mcp") return "Agent access over MCP at /mcp";
   if (module.id === "services") return "Runs service modules next to the server";
   if (module.id === "notify") return "Inbox and push notifications";
+  if (module.id === "ui") return "The sidebar's default and each person's own";
   if (module.kind === "service") return "Service module";
   return registry.some((entry) => entry.id === module.id) ? "Built in" : "Plugin";
 };
