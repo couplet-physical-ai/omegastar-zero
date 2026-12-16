@@ -362,6 +362,7 @@ struct Client {
     tags: std::collections::HashSet<u8>,
     count: Option<u64>,
     presence: Vec<String>,
+    presence_ids: Vec<u64>,
     closed: Option<u16>,
 }
 
@@ -373,6 +374,7 @@ impl Client {
             tags: std::collections::HashSet::new(),
             count: None,
             presence: Vec::new(),
+            presence_ids: Vec::new(),
             closed: None,
         }
     }
@@ -427,7 +429,10 @@ impl Client {
                         self.count = Some(n);
                     }
                 }
-                Message::Awareness(_) => self.presence.extend(presence_of(&m)),
+                Message::Awareness(u) => {
+                    self.presence_ids.extend(u.clients.keys().map(|c| c.get()));
+                    self.presence.extend(presence_of(&m));
+                }
                 _ => {}
             }
         }
@@ -909,6 +914,7 @@ async fn derived_text(kit: &Kit, page: Uuid) -> String {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one boot-to-stop catch-up story")]
 async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
     let Some(kit) = Kit::create().await else {
         return;
@@ -996,6 +1002,10 @@ async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one write story from agent to viewer"
+)]
 async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
     use crate::caller::{Caller, Origin};
     use crate::content::{self, Format, Wrote};
@@ -1055,6 +1065,28 @@ async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
         .unwrap();
     assert_eq!(second.content_rev, Some(2));
     assert!(a.pump(WAIT, |c| c.text().contains("bob adds")).await);
+    assert!(
+        a.presence_ids
+            .iter()
+            .all(|id| *id != 1 && *id <= u64::from(u32::MAX)),
+        "agent presence takes a fresh 32-bit client id: {:?}",
+        a.presence_ids
+    );
+    let mut conn = kit.pool.acquire().await.unwrap();
+    grants::replace(&mut conn, kit.acl, &[(person_key(ADA), Level::View)], None)
+        .await
+        .unwrap();
+    drop(conn);
+    let viewer = Caller::resolve_fresh(&server.state, &user(ADA), Origin::Direct)
+        .await
+        .unwrap();
+    let refused = content::parse(Format::Markdown, serde_json::json!("viewer words")).unwrap();
+    assert!(
+        content::write_doc(&server.state, &viewer, kit.page, refused)
+            .await
+            .is_err()
+    );
+    assert!(!derived_text(&kit, kit.page).await.contains("viewer words"));
     assert!(
         !a.presence[presence_before..]
             .iter()

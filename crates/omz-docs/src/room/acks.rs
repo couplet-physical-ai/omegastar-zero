@@ -127,3 +127,44 @@ impl Acks {
         self.nudge.notified().await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use yrs::StateVector;
+
+    use super::{Acks, COUNT_TAG, count_message};
+    use crate::room::{Applied, Taken};
+
+    fn taken(ticket: u64, owed: &[(u64, u32)]) -> Taken {
+        Taken {
+            applied: Applied {
+                missing: false,
+                added: false,
+            },
+            ticket: Some(ticket),
+            owed: StateVector::from_iter(owed.iter().map(|(c, k)| (yrs::ClientID::new(*c), *k))),
+        }
+    }
+
+    #[test]
+    fn a_batch_lacking_content_is_acked_once_a_later_batch_settles_it() {
+        let acks = Acks::default();
+        acks.record(2, &taken(1, &[(7, 3)]));
+        assert_eq!(acks.last_ticket(), None);
+        assert!(!acks.owed().is_empty());
+        assert_eq!(acks.due(u64::MAX - 1), None);
+        acks.record(1, &taken(4, &[]));
+        assert!(acks.owed().is_empty());
+        assert_eq!(acks.last_ticket(), Some(4));
+        assert_eq!(acks.due(3), None);
+        assert_eq!(acks.due(4), Some(3));
+        assert_eq!(acks.due(4), None);
+    }
+
+    #[test]
+    fn counts_encode_as_varuint_custom_messages() {
+        assert_eq!(COUNT_TAG, 102);
+        assert_eq!(count_message(0).as_ref(), [102, 1, 0]);
+        assert_eq!(count_message(300).as_ref(), [102, 2, 0xac, 0x02]);
+    }
+}
