@@ -314,6 +314,32 @@ omzero access roles-create --data '{"name": "buyers", "permissions": ["procure:w
 omzero access user-roles-set <user id> --data '{"roles": ["member", "buyers"]}'
 ```
 
+## Sign
+
+`omzero sign …` puts documents out for signature as the caller; the engine's audit trail names them. The [Sign module](../modules/sign.md) explains how it runs and the three kinds of link.
+
+```sh
+omzero sign info                                      # running?, public_url, email, what you may do
+omzero sign documents-create --file file=@nda.pdf --title "Mutual NDA"
+omzero sign recipients-set 7 --data '{"recipients": [{"name": "Bob Ray", "email": "bob@example.net", "role": "signer"}, {"name": "Dee Ko", "email": "dee@example.net", "role": "cc"}]}'
+omzero sign fields-set 7 --data '{"fields": [{"recipient_email": "bob@example.net", "type": "signature", "page": 1, "x": 10, "y": 80, "width": 30, "height": 6}]}'
+omzero sign documents-send 7 --data '{}'          # answers every recipient's signing_url
+omzero sign documents-links 7                     # the signing links again, to paste anywhere
+omzero sign documents-get 7                       # status, each recipient's status
+omzero sign documents-audit 7
+omzero sign documents-file 7 --kind signed > nda-signed.pdf
+omzero sign documents-file 7 --kind certificate > nda-certificate.pdf
+omzero sign shares-create 7 --data '{"expires_in_days": 14}'   # a link anyone can open to the signed PDF
+omzero sign documents-void 8 --data '{"reason": "Wrong amount"}'
+omzero sign templates-create --file file=@waiver.pdf
+omzero sign templates-use 3 --data '{"recipients": [{"id": "12", "name": "Eve Park", "email": "eve@example.net"}], "send": true}'
+omzero sign public-link-create 3 --data '{"recipient_id": "12"}'   # anyone with the link can sign
+omzero sign admin install
+omzero sign admin status
+```
+
+Lists are pages: `--limit` takes up to 100 and `--cursor <next_cursor>` gets the next page; `documents-list --status pending` filters. `404 sign_not_installed` means an admin has not installed Sign. `409 sign_not_draft`: the document was sent; void it and send a new one. `409 sign_not_completed`: the signed PDF and share links wait for every signature. `422 sign_invalid` names the wrong field.
+
 ## ERP
 
 `omzero erp …` works the books as the caller. The ERP records whoever owns the profile's key as the owner, submitter or payer. It refuses what their `erp:*` permissions and ERPNext roles do not allow. The [ERP module](../modules/erp.md) explains how it runs.

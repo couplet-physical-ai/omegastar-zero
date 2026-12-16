@@ -1,0 +1,43 @@
+[package]
+name = "omz-sign"
+version = "0.2.1"
+description = "Omegastar Zero Sign module: runs Documenso Community Edition as a separate service and serves the Sign API"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["multipart"] }
+base64.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+omz-core.workspace = true
+omz-identity.workspace = true
+omz-notify.workspace = true
+omz-runtime.workspace = true
+omz-services.workspace = true
+omz-setup.workspace = true
+p12-keystore.workspace = true
+rcgen.workspace = true
+reqwest = { workspace = true, features = ["multipart", "query"] }
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+omz-mcp.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

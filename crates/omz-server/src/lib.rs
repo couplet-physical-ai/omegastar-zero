@@ -122,6 +122,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     omz_tasks::start(&state);
     omz_proxmox::start(&state);
     omz_erp::start(&state, &setup);
+    omz_sign::start(&state, &setup);
     let docs = omz_docs::start(&state);
     let app = router(state);
     for addr in internal {

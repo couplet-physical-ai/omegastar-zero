@@ -17,6 +17,8 @@ pub const COTURN: &str = "docker.io/coturn/coturn:4.7.0";
 pub const KANEO: &str = "ghcr.io/usekaneo/kaneo:2.53.0";
 pub const ERP: &str = "ghcr.io/couplet-physical-ai/omz-erp:16.63.0-3";
 pub const ERP_MARIADB: &str = "docker.io/library/mariadb:11.8.10";
+/// The Sign module's signing engine, Documenso Community Edition (AGPL-3.0), run unmodified from its official image.
+pub const DOCUMENSO: &str = "docker.io/documenso/documenso:v2.23.1";
 
 /// Every bundled image, smallest first so most downloads finish early.
 pub const BUNDLED: [&str; 6] = [MEMCACHED, REDIS, VAULTWARDEN, RABBITMQ, KEYCLOAK, ZULIP];

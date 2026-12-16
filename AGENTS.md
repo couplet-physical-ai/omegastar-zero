@@ -80,7 +80,8 @@ Server code builds on `omz-core`:
 | 14000 to 14999 | `omz-meet` |
 | 15000 to 15999 | `omz-proxmox` |
 | 16000 to 16999 | `omz-ui` |
-| 17000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
+| 17000 to 17999 | `omz-sign` |
+| 18000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
 
 ## Add a module
 
