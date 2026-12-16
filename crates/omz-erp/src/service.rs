@@ -430,11 +430,11 @@ fn runtime_error(error: &RuntimeError) -> Error {
 #[cfg(test)]
 mod tests {
     use omz_core::config::RuntimeKind;
-    use omz_runtime::{Probe, images};
+    use omz_runtime::{Output, Probe, images};
 
     use super::{
-        HTTP_PORT, Keep, PROCESSES, SERVICE, backups_dir, env, failed, job_output, redis_script,
-        spec, tail_lines,
+        HTTP_PORT, Keep, PROCESSES, SERVICE, backups_dir, checked, env, failed, job_output, redis,
+        redis_script, spec, tail_lines,
     };
     use crate::store::Secrets;
 
@@ -513,7 +513,41 @@ mod tests {
     }
 
     #[test]
+    fn a_command_answers_its_output_or_why_it_failed() {
+        let ran = Output {
+            code: Some(0),
+            stdout: b" erp.local\n".to_vec(),
+            stderr: Vec::new(),
+        };
+        assert_eq!(checked(&ran, "bench").unwrap(), "erp.local");
+        let refused = Output {
+            code: Some(1),
+            stdout: b"erp.local\n".to_vec(),
+            stderr: b"Site erp.local does not exist\n".to_vec(),
+        };
+        let error = checked(&refused, "bench").unwrap_err().to_string();
+        assert!(
+            error.contains("bench") && error.contains("does not exist"),
+            "{error}"
+        );
+        let killed = Output { code: None, ..ran };
+        assert!(checked(&killed, "bench").is_err());
+    }
+
+    #[test]
     fn redis_keeps_the_queue_and_not_the_cache() {
+        let kept = redis(&secrets(), "erp-queue", 8485, Keep::Data);
+        assert_eq!(
+            kept.mounts
+                .iter()
+                .map(|mount| (mount.volume.as_str(), mount.path.as_str()))
+                .collect::<Vec<_>>(),
+            [("omz-erp-redis", "/data")]
+        );
+        assert_eq!(
+            redis(&secrets(), "erp-cache", 8484, Keep::Nothing).mounts,
+            []
+        );
         let queue = redis_script(8485, Keep::Data);
         assert!(
             queue.contains("appendonly yes") && queue.contains("port 8485"),
