@@ -109,6 +109,31 @@ describe("More actions", () => {
     expect(within(dialog).queryByRole("button", { name: "Publish anyway" })).toBeNull();
   });
 
+  it("a refused rename keeps the typed title with the reason under it, and keeps it over a reload", async () => {
+    s.addSpace("ENG", "Engineering", "edit");
+    const p = s.addPage("ENG", "Runbook");
+    const me = { id: s.me.id, name: s.me.name, email: s.me.email, color: "#000" };
+    const page = await docs().page(p.id);
+    s.failNext = { match: /^PATCH \/pages\//, error: new ConnectError({ status: 400, code: "docs_text_too_long", message: "title is at most 500 characters", hint: "", fields: { title: "Title is at most 500 characters" } }) };
+    const head = render(<PageHeader page={page} live={null} state={null} me={me} />);
+    let title = screen.getByLabelText("Page title") as HTMLTextAreaElement;
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Runbook for the north field" } });
+    await act(async () => fireEvent.blur(title));
+    await waitFor(() => expect(title.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.getElementById(title.getAttribute("aria-describedby")!)?.textContent).toBe("Title is at most 500 characters.");
+    expect(title.value).toBe("Runbook for the north field");
+    expect(s.stored(p.id).meta.title).toBe("Runbook");
+    head.unmount();
+    render(<PageHeader page={await docs().page(p.id)} live={null} state={null} me={me} />);
+    title = screen.getByLabelText("Page title") as HTMLTextAreaElement;
+    expect(title.value).toBe("Runbook for the north field");
+    fireEvent.focus(title);
+    await act(async () => fireEvent.blur(title));
+    await waitFor(() => expect(s.stored(p.id).meta.title).toBe("Runbook for the north field"));
+    expect(title.getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("a page over the read limits: one line under the title says so; Copy… and Save as template… are off; an export says it is the readable part", async () => {
     installViewRoutes(s);
     s.addSpace("ENG", "Engineering", "admin");

@@ -38,6 +38,7 @@
 }
 .dx-title-edit { outline: none; }
 .dx-title-edit::placeholder { color: var(--ink-3); }
+.dx-title-error { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--bad); }
 .dx-cut-line { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .dx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 10px; font-size: var(--fs-sm); color: var(--ink-2); }
 .dx-meta-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
