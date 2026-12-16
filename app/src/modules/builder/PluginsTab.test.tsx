@@ -17,7 +17,7 @@ describe("Register a plugin", () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "GET" && path === "/api/v1/platform/plugins") return { status: 200, body: { items: [] } };
       if (method === "PUT" && path === "/api/v1/platform/plugins/acme.board") return { status: 200, body: { id: "acme.board", name: "Board", enabled: false, audience: { everyone: false, people: [], roles: [], groups: [] }, current_version: null } };
-      if (method === "POST" && path === "/api/v1/platform/plugins/acme.board/versions") return invalid("invalid_input", "url: its host is not in the plugins.url_hosts setting");
+      if (method === "POST" && path === "/api/v1/platform/plugins/acme.board/versions") return invalid("invalid_input", "url: its host is not in the plugins.url_hosts setting", { url: "its host is not in the plugins.url_hosts setting" });
       return undefined;
     });
     const host = await render(<PluginsTab />);

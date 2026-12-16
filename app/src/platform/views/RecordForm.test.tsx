@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PermissionsProvider } from "../../ui";
-import { button, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { createRecord } from "../api";
 import type { Collection } from "../types";
 import { RecordForm } from "./RecordForm";
@@ -14,6 +14,7 @@ const ORDERS: Collection = {
     name: { type: "string", required: true, max: 10 },
     qty: { type: "integer", min: 1, max: 50 },
     meta: { type: "json" },
+    tags: { type: "array", items: { type: "string" } },
     vendor: { type: "ref", to: "vendors", title: "Vendor" },
   },
 };
@@ -48,13 +49,14 @@ describe("Record form", () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "POST" && path === "/api/v1/x/orders") {
         attempt += 1;
-        if (attempt === 1) return invalid("invalid_input", "qty: must be at most 5");
+        if (attempt === 1) return invalid("invalid_input", "qty: must be at most 5", { qty: "must be at most 5" });
         return { status: 201, body: { id: "0190a3c4-0000-7000-8000-0000000000aa", name: "Bolts", qty: 4 } };
       }
       return listing(path);
     });
     const host = await render(form());
     await settle();
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "name"), "Bolts");
     await type(field(host, "qty"), "9");
     await submit(field(host, "name"));
@@ -91,10 +93,31 @@ describe("Record form", () => {
     expect(calls.some((call) => call.method === "POST" && call.path === "/api/v1/x/orders")).toBe(false);
   });
 
+  it("says which fields the schema requires, and puts an item's error from the server on its list field", async () => {
+    fakeApi(({ method, path }) => {
+      if (method === "POST" && path === "/api/v1/x/orders") return invalid("invalid_input", "tags[1]: must be a string", { "tags.1": "must be a string" });
+      return listing(path);
+    });
+    const host = await render(form());
+    await settle();
+    const mark = (name: string) => host.querySelector(`label[for="${field(host, name).id}"] .ui-field__mark`)?.textContent;
+    expect(mark("name")).toBe("Required");
+    expect(field(host, "name").getAttribute("aria-required")).toBe("true");
+    expect(mark("qty")).toBe("Optional");
+    expect(field(host, "qty").hasAttribute("aria-required")).toBe(false);
+
+    await type(field(host, "name"), "Bolts");
+    await type(field(host, "tags"), '["a", 2]');
+    await submit(field(host, "name"));
+    expect(fieldError(field(host, "tags"))).toBe("Item 2: must be a string.");
+    expect(host.querySelector(".ui-form__message")).toBeNull();
+  });
+
   it("lists a reference field's records and ends the list with Add new for people who may write them", async () => {
     fakeApi(({ path }) => listing(path));
     let host = await render(form(true));
     await settle();
+    expect(unmarkedFields(host)).toEqual([]);
     let options = [...(field(host, "vendor") as unknown as HTMLSelectElement).options].map((option) => option.text);
     expect(options).toEqual(["—", "Acme", "Add new vendor…"]);
     await unmount();
