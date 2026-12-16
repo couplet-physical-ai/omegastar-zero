@@ -25,6 +25,9 @@
   --dur-1: var(--dur-instant);
   --dur-2: var(--dur);
   --toolbar-h: 40px;
+  /* Two Folio names mean something else in the app: --focus is a colour there, --accent-text the text on an accent fill. */
+  --doc-focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);
+  --doc-accent-text: var(--link);
 
   --doc-c-gray: #6b6b70;
   --doc-c-red: #c4302f;

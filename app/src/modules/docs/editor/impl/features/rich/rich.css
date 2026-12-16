@@ -47,7 +47,7 @@
 .os-col-handle-line { width: var(--hair); height: 100%; background: var(--line-2); }
 .os-col-handle:hover .os-col-handle-line { width: 2px; background: var(--ink-3); }
 .os-col-handle.is-dragging .os-col-handle-line, .os-col-handle:focus-visible .os-col-handle-line { width: 2px; background: var(--doc-drop-line, var(--ink-2)); }
-.os-col-handle:focus-visible { border-radius: var(--r-xs); box-shadow: var(--focus); }
+.os-col-handle:focus-visible { border-radius: var(--r-xs); box-shadow: var(--doc-focus); }
 
 /* Editing affordances on the shared block views (live editor only; never on the read-only page inside an include). */
 .ProseMirror[contenteditable="true"] .os-panel-head:not(.os-include-body *) > * { cursor: pointer; }

@@ -27,7 +27,7 @@
 .os-upload-err-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-upload-btn { all: unset; padding: 2px 6px; border-radius: var(--r-xs); color: var(--ink); font-weight: var(--fw-medium); cursor: pointer; }
 .os-upload-btn:hover { background: var(--hover); }
-.os-upload-btn:focus-visible { box-shadow: var(--focus); }
+.os-upload-btn:focus-visible { box-shadow: var(--doc-focus); }
 .os-upload-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .os-upload-fill { display: block; width: 100%; height: 100%; background: var(--ink-2); transform: scaleX(var(--p, 0)); transform-origin: left center; transition: transform var(--dur-2) linear; }
 .os-upload-card { position: relative; display: flex; align-items: center; gap: 0.7em; max-width: 26em; padding: 0.55em 0.7em; overflow: hidden; border-radius: var(--radius); background: var(--panel-2); box-shadow: inset 0 0 0 var(--hair) var(--line); line-height: 1.35; }

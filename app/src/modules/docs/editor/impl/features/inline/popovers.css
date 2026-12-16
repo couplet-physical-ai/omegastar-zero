@@ -15,7 +15,7 @@
   cursor: pointer;
 }
 .os-in-textbtn:hover { background: var(--hover); }
-.os-in-textbtn:focus-visible { box-shadow: var(--focus); }
+.os-in-textbtn:focus-visible { box-shadow: var(--doc-focus); }
 .os-in-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 
 /* Person card */
@@ -51,10 +51,10 @@
 }
 .os-in-day:hover { background: var(--hover); }
 .os-in-day.is-out { color: var(--ink-3); }
-.os-in-day.is-today { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.os-in-day.is-today { color: var(--doc-accent-text); font-weight: var(--fw-semibold); }
 .os-in-day.is-today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }
 .os-in-day.is-selected { background: var(--press); font-weight: var(--fw-semibold); }
-.os-in-day:focus-visible { box-shadow: var(--focus); }
+.os-in-day:focus-visible { box-shadow: var(--doc-focus); }
 .os-in-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: var(--hair) solid var(--line); }
 
 /* Status editor: tones as dot + word in the tone's colour */
@@ -75,7 +75,7 @@
 }
 .os-in-tone:hover { background: var(--hover); }
 .os-in-tone[aria-checked="true"] { background: var(--press); }
-.os-in-tone:focus-visible { box-shadow: var(--focus); }
+.os-in-tone:focus-visible { box-shadow: var(--doc-focus); }
 .os-in-tone-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .os-in-tone[data-tone="neutral"] { color: var(--ink-2); }
 .os-in-tone[data-tone="info"] { color: var(--info); }

@@ -45,4 +45,4 @@
 }
 .os-diff .os-diff-gap::before, .os-diff .os-diff-gap::after { content: ""; flex: 1; height: var(--hair); background: var(--line); }
 .os-diff .os-diff-gap:hover { color: var(--ink-2); }
-.os-diff .os-diff-gap:focus-visible { box-shadow: var(--focus); border-radius: var(--r-xs); }
+.os-diff .os-diff-gap:focus-visible { box-shadow: var(--doc-focus); border-radius: var(--r-xs); }

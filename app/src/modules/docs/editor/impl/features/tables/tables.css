@@ -24,7 +24,7 @@ body:has(.os-fmt-bubblepop) .os-pop.os-tbl-bar { display: none; }
 .os-tbl-picker-size { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .os-tbl-picker-grid { display: grid; gap: 3px; padding: 2px; margin: -2px; border-radius: var(--r-xs); }
 .os-tbl-picker-grid:focus { outline: none; }
-.os-tbl-picker-grid:focus-visible { box-shadow: var(--focus); }
+.os-tbl-picker-grid:focus-visible { box-shadow: var(--doc-focus); }
 .os-tbl-picker-row { display: flex; gap: 3px; }
 .os-tbl-picker-cell { width: 17px; height: 17px; border-radius: 3px; background: var(--hover); box-shadow: inset 0 0 0 var(--hair) var(--line-2); cursor: pointer; }
 .os-tbl-picker-cell[data-on] { background: var(--selection); box-shadow: none; }

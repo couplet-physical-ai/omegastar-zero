@@ -20,7 +20,7 @@
 .os-expand-head { display: flex; align-items: center; gap: 0.35em; min-height: calc(var(--doc-lh) * 1em); }
 .os-expand-toggle { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 1.4em; height: 1.4em; border-radius: var(--r-xs); color: var(--ink-2); cursor: pointer; }
 .os-expand-toggle:hover { background: var(--hover); color: var(--ink); }
-.os-expand-toggle:focus-visible { box-shadow: var(--focus); }
+.os-expand-toggle:focus-visible { box-shadow: var(--doc-focus); }
 .os-expand-toggle svg { transition: transform var(--dur-1) var(--ease); }
 .os-expand.is-open .os-expand-toggle svg { transform: rotate(90deg); }
 .os-expand-title { flex: 1; min-width: 0; font: inherit; font-weight: var(--fw-medium); color: var(--ink); background: none; border: none; padding: 0; outline: none; cursor: pointer; }
@@ -46,7 +46,7 @@
 .os-code-actions button { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: var(--r-xs); color: var(--ink-3); cursor: pointer; }
 .os-code-actions button:hover { background: var(--hover); color: var(--ink); }
 .os-code-actions button[aria-pressed="true"] { color: var(--ink); background: var(--press); }
-.os-code-actions button:focus-visible { box-shadow: var(--focus); }
+.os-code-actions button:focus-visible { box-shadow: var(--doc-focus); }
 .os-code-body { position: relative; }
 .os-doc-body .os-code pre { margin: 0; padding: 0.35em 0.9em 0.8em; overflow-x: auto; white-space: pre; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; tab-size: 2; }
 .os-doc-body .os-code.is-wrap pre { white-space: pre-wrap; }
@@ -111,7 +111,7 @@
 .os-include-notice { display: flex; align-items: center; gap: 0.45em; color: var(--ink-3); font-size: 0.92em; }
 .os-include-link { all: unset; color: var(--ink-2); text-decoration: underline; cursor: pointer; border-radius: var(--r-xs); }
 .os-include-link:hover { color: var(--ink); }
-.os-include-link:focus-visible { box-shadow: var(--focus); }
+.os-include-link:focus-visible { box-shadow: var(--doc-focus); }
 
 /* Columns: proportional widths (inline flex from column.width); they stack when the layout is under 640px wide. */
 .os-doc-body .os-columns { display: flex; flex-wrap: wrap; gap: var(--s-6); align-items: flex-start; container-type: inline-size; }

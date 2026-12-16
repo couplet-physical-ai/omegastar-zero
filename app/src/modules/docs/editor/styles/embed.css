@@ -6,7 +6,7 @@
 .os-embed-poster { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-3); font-size: 0.9em; }
 .os-embed-play { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--s-3); max-width: calc(100% - 2 * var(--s-4)); padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2); border-radius: var(--r-md); color: var(--ink-2); cursor: pointer; }
 .os-embed-play:hover { background: var(--hover); color: var(--ink); }
-.os-embed-play:focus-visible { box-shadow: var(--focus); }
+.os-embed-play:focus-visible { box-shadow: var(--doc-focus); }
 .os-embed-play-glyph { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.4em; height: 2.4em; border-radius: 50%; background: var(--ink); color: var(--panel); }
 .os-embed-play-glyph svg { margin-left: 2px; fill: currentColor; }
 .os-embed-poster-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }

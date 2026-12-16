@@ -74,7 +74,7 @@
 }
 .os-ib:hover { background: var(--hover); color: var(--ink); }
 .os-ib[aria-pressed="true"], .os-ib[aria-expanded="true"] { background: var(--press); color: var(--ink); }
-.os-ib:focus-visible { box-shadow: var(--focus); }
+.os-ib:focus-visible { box-shadow: var(--doc-focus); }
 .os-ib:disabled, .os-ib[aria-disabled="true"] { color: var(--ink-3); opacity: 0.6; cursor: default; background: none; }
 
 /* Tooltip: label + shortcut, shown on hover/focus after a short delay (no motion beyond a fade). */
@@ -104,7 +104,7 @@
   font: inherit;
   font-size: var(--fs-sm);
 }
-.os-field:focus { outline: none; box-shadow: var(--focus); border-color: transparent; }
+.os-field:focus { outline: none; box-shadow: var(--doc-focus); border-color: transparent; }
 .os-field::placeholder { color: var(--ink-3); }
 
 /* Swatches (text colour, highlight, cell background): a neutral ring, never a coloured border on content. */
@@ -112,4 +112,4 @@
 .os-swatch { all: unset; box-sizing: border-box; width: 28px; height: 28px; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .os-swatch:hover { background: var(--hover); }
 .os-swatch[aria-checked="true"] { background: var(--press); }
-.os-swatch:focus-visible { box-shadow: var(--focus); }
+.os-swatch:focus-visible { box-shadow: var(--doc-focus); }
