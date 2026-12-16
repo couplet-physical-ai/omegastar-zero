@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { api, ApiError } from "../api/client";
-import { Button, CopyField, Form, FormField, formKey, Input, SecretField, Spinner, StatusDot, SubmitButton, TextField, useForm } from "../ui";
+import { Button, CopyField, Form, formKey, SecretField, Spinner, StatusDot, SubmitButton, TextField, useForm } from "../ui";
 import {
   adminRules,
   adminServerCodes,
@@ -17,7 +17,6 @@ import {
   ssoServerCodes,
   ssoServerFields,
   type SsoValues,
-  withHint,
 } from "./rules";
 import type { SetupStep } from "./state";
 
@@ -83,11 +82,7 @@ export function DatabaseScreen() {
     secret: ["url"],
     serverCodes: databaseServerCodes,
     onSubmit: async (values: DatabaseValues) => {
-      try {
-        await api.post("/api/setup/database", { url: values.url.trim() });
-      } catch (failure) {
-        throw withHint(failure);
-      }
+      await api.post("/api/setup/database", { url: values.url.trim() });
     },
     onSuccess: step.done,
   });
@@ -100,24 +95,17 @@ export function DatabaseScreen() {
         </p>
       </ScreenHead>
       <Form form={form} aria-label="Database">
-        <FormField name="url" label="Connection string" hint="PostgreSQL 14 or newer, reachable from the server." secret>
-          {(field) => (
-            <Input
-              id={field.id}
-              name={field.name}
-              mono
-              autoFocus
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="postgres://user:password@db.example.com:5432/work"
-              value={String(field.value ?? "")}
-              onChange={(event) => field.onChange(event.target.value)}
-              onBlur={field.onBlur}
-              aria-invalid={field.error ? true : undefined}
-              aria-describedby={field.describedBy}
-            />
-          )}
-        </FormField>
+        <TextField
+          name="url"
+          label="Connection string"
+          hint="PostgreSQL 14 or newer, reachable from the server."
+          mono
+          autoFocus
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          placeholder="postgres://user:password@db.example.com:5432/work"
+        />
         <div className="wizard__actions">
           <SubmitButton busy={step.sent}>Connect</SubmitButton>
         </div>
@@ -136,11 +124,7 @@ export function DomainScreen({ onChosen }: { onChosen: (domain: string | null) =
     serverCodes: domainServerCodes,
     onSubmit: async (values: DomainValues) => {
       const chosen = values.domain.trim().toLowerCase();
-      try {
-        await api.post("/api/setup/domain", { domain: chosen });
-      } catch (failure) {
-        throw withHint(failure);
-      }
+      await api.post("/api/setup/domain", { domain: chosen });
       return chosen;
     },
     onSuccess: (chosen) => {
@@ -169,7 +153,7 @@ export function DomainScreen({ onChosen }: { onChosen: (domain: string | null) =
         </p>
       </ScreenHead>
       <Form form={form} aria-label="Domain">
-        <TextField name="domain" label="Domain" autoFocus autoComplete="off" placeholder="work.example.com" />
+        <TextField name="domain" label="Domain" autoFocus autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="work.example.com" />
         <div className="wizard__actions">
           <Button onClick={() => void skip()} busy={skipping} disabled={form.submitting || step.sent}>
             Skip, use the address
@@ -217,7 +201,7 @@ export function SsoScreen({ domain }: { domain: string | null }) {
       <Form form={form} aria-label="Google sign-in">
         <div className="stack">
           <CopyField text={redirect} label="Redirect URI" />
-          <TextField name="clientId" label="Client ID" mono autoComplete="off" />
+          <TextField name="clientId" label="Client ID" mono autoComplete="off" autoCapitalize="off" spellCheck={false} />
           <SecretField name="clientSecret" label="Client secret" autoComplete="off" />
         </div>
         <div className="wizard__actions">

@@ -3,8 +3,7 @@
 // in `api.rs` for the domain and the first admin, and `sso` in `api.rs` for Google sign-in. `rules.test.ts` reads
 // those files and fails when a limit here drifts from them. Pairing codes and server addresses are read on the page
 // only (`pairing.ts`, contract/pairing.md).
-import { ApiError } from "../api/client";
-import { type FormRules, sentence } from "../ui";
+import type { FormRules } from "../ui";
 import { decodePairingCode, fingerprintFrom, serverAddress, setupTokenFrom } from "./pairing";
 
 export const MIN_ADMIN_PASSWORD = 8;
@@ -122,7 +121,10 @@ export const adminRules: FormRules<AdminValues> = {
   password: { label: "Password", required: true, minLength: MIN_ADMIN_PASSWORD },
 };
 
-/** Where the setup answers land. None of them names a field in `error.fields` yet, so the codes place them. */
+/**
+ * Where the setup answers land. The server names the field in `error.fields` and writes what to fix into the message
+ * (`SetupError::Field`); the codes are a fallback for an answer without fields.
+ */
 export const databaseServerCodes = {
   invalid_database_url: "url",
   database_unreachable: "url",
@@ -132,14 +134,6 @@ export const databaseServerCodes = {
 } as const;
 export const domainServerCodes = { invalid_domain: "domain" } as const;
 export const ssoServerFields = { client_id: "clientId", client_secret: "clientSecret", "google.client_id": "clientId", "google.client_secret": "clientSecret" } as const;
-export const ssoServerCodes = { invalid_google_client: "clientId" } as const;
+/** `invalid_google_client` names `client_id` or `client_secret` itself, so no code maps to one field. */
+export const ssoServerCodes = {} as const;
 export const adminServerCodes = { invalid_name: "name", invalid_email: "email", weak_password: "password" } as const;
-
-/**
- * The server's hint joined to its message, for steps whose hint tells the person what to fix (the database and the
- * domain); a code placed on a field shows only the message otherwise.
- */
-export function withHint(failure: unknown): unknown {
-  if (!(failure instanceof ApiError) || !failure.hint) return failure;
-  return new ApiError(failure.status, failure.code, `${sentence(failure.message)} ${sentence(failure.hint)}`, "", { ...failure.fields });
-}
