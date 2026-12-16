@@ -8,9 +8,9 @@ import { useTransport } from "../../api/client";
 import { type Transport, webTransport } from "../../api/transport";
 import type { ServerModule } from "../../shell/nav";
 import { RouterProvider } from "../../shell/router";
-import { SessionProvider } from "../../shell/session";
+import { type Me, SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
-import { fieldError } from "../../ui/form/testing";
+import { fieldError, storedDrafts } from "../../ui/form/testing";
 import { createFakeErp, type FakeErp } from "./fake";
 import ErpPage from "./index";
 import { actionsFor } from "./detail";
@@ -44,7 +44,7 @@ function transport(fake: FakeErp, modules: ServerModule[], override?: (method: s
   };
 }
 
-const ADMIN = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
+const ADMIN: Me = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
 const MEMBER = { ...ADMIN, roles: ["member"] };
 
 let root: Root | null = null;
@@ -279,11 +279,13 @@ describe("forms", () => {
     if (!name) throw new Error("no name field");
     await click(byText("button", "Add supplier") as Element);
     await until(() => name.getAttribute("aria-invalid") === "true", "client check");
-    expect(open.textContent).toContain("Enter the supplier's name.");
+    expect(fieldError(name)).toBe("Name is required.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
     expect(await violations(open)).toEqual([]);
     await type(name, "Mesa Logistics");
     await click(byText("button", "Add supplier") as Element);
-    await until(() => byText('[role="alert"]', /already exists/), "server message");
+    await until(() => fieldError(name) === "Mesa Logistics already exists.", "server error on the name");
+    expect(name.value).toBe("Mesa Logistics");
     await type(name, "Pinecrest Fasteners");
     await click(byText("button", "Add supplier") as Element);
     await until(() => window.location.pathname === "/erp/suppliers/Pinecrest%20Fasteners", "opened the new supplier");
@@ -303,8 +305,8 @@ describe("forms", () => {
     await until(() => code.getAttribute("aria-invalid") === "true", "server field error");
     expect(open.textContent).toContain("Item VLV-DN50 already exists.");
     await until(() => document.activeElement === code, "focus on the code");
-    const note = document.getElementById(code.getAttribute("aria-describedby") ?? "");
-    expect(note?.textContent).toBe("Item VLV-DN50 already exists.");
+    expect(fieldError(code)).toBe("Item VLV-DN50 already exists.");
+    expect(name.value).toBe("Another valve");
   });
 
   it("drafts a bill from a purchase order, submits it after a confirm and pays it", async () => {
@@ -423,6 +425,98 @@ describe("forms", () => {
     expect(title.value).toBe("Chase the invoice");
     await click(byText("button", "Link", open) as Element);
     await until(() => byText(".erp-link__title", "Chase the invoice"), "new link");
+  });
+});
+
+const lineCells = (open: Element, row: number) => {
+  const group = open.querySelector(`[role="group"][aria-label="Line ${row}"]`);
+  if (!group) throw new Error(`no line ${row}`);
+  const [qty, rate] = [...group.querySelectorAll<HTMLInputElement>("input:not([role=combobox])")];
+  return { item: group.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement, qty: qty as HTMLInputElement, rate: rate as HTMLInputElement };
+};
+
+async function pickFirst(lookup: HTMLInputElement, text: string) {
+  await focus(lookup);
+  await type(lookup, text);
+  await until(() => document.querySelector(`#${CSS.escape(lookup.getAttribute("aria-controls") ?? "")} [role="option"]`), `options for ${text}`, 3000);
+  await press(lookup, "Enter");
+}
+
+async function openNew(): Promise<HTMLDialogElement> {
+  await render("/erp/purchase-orders");
+  await until(() => rows().length === 5, "rows");
+  await click(byText("button", "New purchase order") as Element);
+  return until(dialog, "po dialog");
+}
+
+describe("purchase order form", () => {
+  it("keeps the header and every line when the save fails, shows error.fields on their cells, and comes back after a close", async () => {
+    let attempts = 0;
+    useTransport(
+      transport(fake, ERP_ON, (method, path) => {
+        if (method !== "POST" || path !== "/api/v1/erp/purchase-orders") return null;
+        attempts += 1;
+        if (attempts > 1) return null;
+        return {
+          status: 422,
+          body: { error: { code: "erp_invalid", message: "lines.0.qty must be more than zero", fields: { "lines.0.qty": "must be more than zero", required_by: "must be a date such as 2026-12-16" } } },
+        };
+      }),
+    );
+    const open = await openNew();
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await pickFirst(supplier, "harbor");
+    await click(byText("button", "Add line", open) as Element);
+    const second = lineCells(open, 2);
+    await pickFirst(second.item, "valve");
+    await until(() => lineCells(open, 2).rate.value === "212.75", "rate from the item");
+    await type(lineCells(open, 2).qty, "4");
+    const item = lineCells(open, 2).item.value;
+    await click(byText("button", "Save as draft", open) as Element);
+
+    const qty = await until(() => (lineCells(open, 2).qty.getAttribute("aria-invalid") === "true" ? lineCells(open, 2).qty : null), "error on the second line's qty");
+    expect(fieldError(qty)).toBe("Must be more than zero.");
+    expect(lineCells(open, 1).qty.getAttribute("aria-invalid")).toBeNull();
+    const requiredBy = open.querySelector<HTMLInputElement>('[name="required_by"]') as HTMLInputElement;
+    expect(fieldError(requiredBy)).toBe("Must be a date such as 2026-12-16.");
+    expect(supplier.value).toBe("Harbor Valve Co");
+    expect(lineCells(open, 2).item.value).toBe(item);
+    expect(qty.value).toBe("4");
+    expect(lineCells(open, 2).rate.value).toBe("212.75");
+    expect(dialog()).toBe(open);
+    expect(storedDrafts()).toContain("Harbor Valve Co");
+
+    await click(open.querySelector('[aria-label="Close"]') as Element);
+    await until(() => !dialog(), "closed");
+    await click(byText("button", "New purchase order") as Element);
+    const again = await until(dialog, "reopened");
+    expect(again.textContent).toContain("Your unsaved entries are back.");
+    expect((again.querySelector('[role="combobox"]') as HTMLInputElement).value).toBe("Harbor Valve Co");
+    expect(lineCells(again, 2).qty.value).toBe("4");
+    expect(lineCells(again, 2).item.value).toBe(item);
+
+    await click(byText("button", "Save as draft", again) as Element);
+    await until(() => window.location.pathname === "/erp/purchase-orders/PUR-ORD-2026-00006", "saved");
+    const sent = fake.calls.filter((call) => call.method === "POST" && call.path === "/api/v1/erp/purchase-orders");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ supplier: "Harbor Valve Co", lines: [{ qty: 4, rate: "212.75" }] });
+    expect(storedDrafts()).toBe("");
+  });
+
+  it("checks the header and each line on the page before it sends anything", async () => {
+    const open = await openNew();
+    await type(lineCells(open, 1).qty, "0");
+    await type(lineCells(open, 1).rate, "12,34,5");
+    await click(byText("button", "Save as draft", open) as Element);
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await until(() => supplier.getAttribute("aria-invalid") === "true", "client check");
+    expect(fieldError(supplier)).toBe("Supplier is required.");
+    expect(fieldError(lineCells(open, 1).item)).toBe("Choose an item.");
+    expect(fieldError(lineCells(open, 1).qty)).toBe("Enter a quantity more than zero.");
+    expect(fieldError(lineCells(open, 1).rate)).toBe("Enter a price such as 1890.00.");
+    expect(document.activeElement).toBe(supplier);
+    expect(open.textContent).toContain("4 fields need a change");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
   });
 });
 
