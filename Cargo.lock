@@ -3596,6 +3596,7 @@ dependencies = [
  "omz-core",
  "omz-docs",
  "omz-mcp",
+ "omz-meet",
  "omz-profile",
  "omz-server",
  "omz-setup",
