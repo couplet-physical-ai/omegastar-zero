@@ -226,13 +226,25 @@ mod tests {
         assert_eq!(personal, "~ada");
         assert_eq!(me["person"]["id"], json!(ADA));
         assert_eq!(me["counts"]["starred"], json!(0));
+        assert_eq!(me["default_space_key"], json!("~ada"));
+        assert_eq!(me["super_admin"], json!(false));
+        assert_eq!(me["limits"]["max_copy_pages"], json!(500));
+        assert_eq!(me["schema_version"], json!(omz_docmodel::schema_version()));
+        let principals = me["principals"].as_array().unwrap();
+        assert!(principals.contains(&json!(format!("person:{ADA}"))));
+        assert!(principals.contains(&json!(format!("department:{ENG}"))));
+        let root = app.ok(ROOT, Method::GET, "/api/v1/docs/me", None).await;
+        assert_eq!(root["super_admin"], json!(true));
+        assert_eq!(root["personal_space"]["key"], json!("~root"));
         let again = app.ok(ADA, Method::GET, "/api/v1/docs/me", None).await;
         assert_eq!(again["personal_space"], me["personal_space"]);
-        let count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM omz.docs_spaces WHERE kind = 'personal'")
-                .fetch_one(&app.pool)
-                .await
-                .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.docs_spaces WHERE kind = 'personal' AND owner_id = $1",
+        )
+        .bind(ADA)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
         assert_eq!(count, 1);
         let mine = app.ok(ADA, Method::GET, "/api/v1/docs/spaces", None).await;
         assert!(keys_of(&mine).contains(&personal));
