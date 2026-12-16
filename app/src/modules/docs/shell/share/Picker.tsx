@@ -1,8 +1,8 @@
 // "Add people, departments, teams or roles": the app's shared picker over GET /principals, results grouped by kind,
 // then a level and Add. The key sent is exactly the one the server gave; labels are only for reading.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { PeoplePicker, type PrincipalKind as PickKind, type PrincipalRef, type PrincipalSource } from "../../../../ui";
+import { useCallback, useEffect, useId, useRef } from "react";
+import { PeoplePicker, type PrincipalKind as PickKind, type PrincipalRef, type PrincipalSource, useForm } from "../../../../ui";
 import { docs } from "../../data/store";
 import type { Level, Principal } from "../../data/types";
 import { LEVEL_WORDS, isGroup, peopleCount, principalLabel } from "./summary";
@@ -32,8 +32,20 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   const inputId = useId();
   const addBtn = useRef<HTMLButtonElement | null>(null);
   const seen = useRef(new Map<string, Principal>());
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [level, setLevel] = useState<Level>("view");
+  // No draft: a pick is only good with the row the search returned for it, which a reload doesn't bring back.
+  const form = useForm({
+    formKey: null,
+    initial: { who: "", level: "view" as Level },
+    rules: { who: { label: LABEL, required: true } },
+    afterSuccess: "reset",
+    onSubmit: ({ who, level }: { who: string; level: Level }) => {
+      const p = seen.current.get(who);
+      if (p) onAdd(p, level);
+      window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
+    },
+  });
+  const chosen = form.values.who || null;
+  const level = form.field("level");
   const source = useCallback<PrincipalSource>(
     (q) =>
       docs()
@@ -45,19 +57,9 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
     [],
   );
   const choose = (keys: string[]) => {
-    const key = keys.at(-1) ?? null;
-    setChosen(key);
-    if (key) {
-      setLevel(existing.get(key) ?? "view");
-      window.setTimeout(() => addBtn.current?.focus(), 0);
-    }
-  };
-  const add = () => {
-    const p = chosen ? seen.current.get(chosen) : undefined;
-    if (!p) return;
-    onAdd(p, level);
-    setChosen(null);
-    window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
+    const key = keys.at(-1) ?? "";
+    form.patch(key ? { who: key, level: existing.get(key) ?? "view" } : { who: "" });
+    if (key) window.setTimeout(() => addBtn.current?.focus(), 0);
   };
   const has = useCallback((p: PrincipalRef) => {
     const l = existing.get(p.key);
@@ -71,17 +73,11 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   }, [autoFocus, inputId]);
   return (
     <div className="dx-share-pick">
-      <form
-        className="dx-share-pick-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add();
-        }}
-      >
+      <form {...form.formProps} className="dx-share-pick-row">
         <div className="dx-share-pick-field">
           <PeoplePicker id={inputId} label={LABEL} placeholder={LABEL} value={chosen ? [chosen] : []} onChange={choose} multiple={false} kinds={KINDS} principalSource={source} note={has} />
         </div>
-        <LevelSelect value={level} onChange={setLevel} label="Level for who you add" />
+        <LevelSelect id={level.id} value={level.value} onChange={level.onChange} label="Level for who you add" />
         <button ref={addBtn} type="submit" className="btn primary" disabled={!chosen}>
           Add
         </button>

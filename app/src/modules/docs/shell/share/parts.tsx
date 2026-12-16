@@ -24,9 +24,9 @@ export function Mark({ kind, label, email, avatar, size = 28 }: { kind: Principa
   );
 }
 
-export function LevelSelect({ value, onChange, label, levels = LEVELS, className }: { value: Level; onChange(l: Level): void; label: string; levels?: readonly Level[]; className?: string }) {
+export function LevelSelect({ value, onChange, label, levels = LEVELS, className, id }: { value: Level; onChange(l: Level): void; label: string; levels?: readonly Level[]; className?: string; id?: string }) {
   return (
-    <select className={`field dx-level ${className ?? ""}`} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Level)}>
+    <select id={id} className={`field dx-level ${className ?? ""}`} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Level)}>
       {levels.map((l) => (
         <option key={l} value={l}>
           {LEVEL_WORDS[l]}

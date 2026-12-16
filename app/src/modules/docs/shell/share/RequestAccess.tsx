@@ -1,9 +1,12 @@
 // Ask a page's owners for access: the no-access page state and read-only levels use it. The server always says
 // "requested" (no existence leak), so the confirmation is the same for every page id.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { formKey, useForm } from "../../../../ui";
 import { Check } from "lucide-react";
 import { docs } from "../../data/store";
+import { asConnectError, withWords } from "../../host/connect";
+import { requestNote } from "../../rules";
 import type { Level } from "../../data/types";
 import { refusal, type Refusal } from "./access";
 import { LevelSelect, RefusalLine } from "./parts";
@@ -23,17 +26,42 @@ export interface RequestAccessProps {
   className?: string;
 }
 
+interface AskValues {
+  level: Askable;
+  message: string;
+}
+
 export function RequestAccess({ pageId, current = null, onDone, autoFocus, className }: RequestAccessProps) {
   const options = ASKABLE.filter((l) => !current || rank(l) > rank(current));
-  const [level, setLevel] = useState<Askable>(current ? (options.at(-1) ?? "edit") : "view");
-  const [message, setMessage] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
-  const [problem, setProblem] = useState<Refusal | null>(null);
-  const form = useRef<HTMLFormElement | null>(null);
+  const [sent, setSent] = useState(false);
+  // The refusal as the Share dialog words it (title and hint); the form holds the failure itself.
+  const [said, setSaid] = useState<Refusal | null>(null);
+  const form = useForm({
+    formKey: formKey("docs", "access-request", pageId),
+    initial: { level: current ? (options.at(-1) ?? "edit") : "view", message: "" } as AskValues,
+    rules: { message: requestNote },
+    serverCodes: { bad_request: "message" },
+    onSubmit: async ({ level, message }: AskValues) => {
+      const note = message.trim();
+      setSaid(null);
+      try {
+        await docs().requestAccess(pageId, { level, ...(note ? { message: note } : {}) });
+      } catch (e) {
+        // A refused note: the server's words go under the note, without the Share dialog's hint.
+        if (asConnectError(e).code === "bad_request") throw withWords(e, asConnectError(e).message);
+        const r = refusal(e);
+        setSaid(r);
+        throw withWords(e, `${r.title} ${r.hint}`);
+      }
+    },
+    onSuccess: () => (setSent(true), onDone?.()),
+  });
+  const level = form.field("level");
+  const note = form.input("message");
   useEffect(() => {
-    if (autoFocus) form.current?.querySelector("select")?.focus();
-  }, [autoFocus]);
-  if (state === "sent") {
+    if (autoFocus) document.getElementById(level.id)?.focus();
+  }, [autoFocus, level.id]);
+  if (sent) {
     return (
       <p className={`dx-ask-done ${className ?? ""}`} role="status">
         <Check size={14} aria-hidden />
@@ -42,52 +70,36 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
     );
   }
   if (!options.length) return null;
-  const send = () => {
-    if (state === "sending") return;
-    setState("sending");
-    setProblem(null);
-    const note = message.trim();
-    docs()
-      .requestAccess(pageId, { level, ...(note ? { message: note } : {}) })
-      .then(
-        () => (setState("sent"), onDone?.()),
-        (e) => (setState("idle"), setProblem(refusal(e))),
-      );
-  };
   const submitKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), send());
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), void form.submit());
   };
+  const problem = form.message ? (said ?? { title: form.message, hint: "" }) : null;
   return (
-    <form
-      ref={form}
-      className={`dx-ask ${className ?? ""}`}
-      aria-label="Ask for access"
-      onSubmit={(e) => {
-        e.preventDefault();
-        send();
-      }}
-    >
+    <form {...form.formProps} className={`dx-ask ${className ?? ""}`} aria-label="Ask for access">
       <div className="dx-ask-row">
         <span className="dx-ask-label" aria-hidden>
           Ask for
         </span>
-        <LevelSelect value={level} levels={options} label="Access to ask for" onChange={(l) => setLevel(l as Askable)} />
+        <LevelSelect id={level.id} value={level.value} levels={options} label="Access to ask for" onChange={(l) => level.onChange(l as Askable)} />
       </div>
       <textarea
         className="field dx-ask-note"
         rows={2}
-        maxLength={500}
         aria-label="Note for the page's owners"
         placeholder="Add a note for the owners (optional)"
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
+        {...note}
         onKeyDown={submitKey}
       />
+      {form.errors.message && (
+        <p className="dx-share-problem ui-field__error" id={`${note.id}-error`}>
+          {form.errors.message}
+        </p>
+      )}
       <RefusalLine refusal={problem} />
       <div className="dx-ask-actions">
-        <button type="submit" className="btn primary" disabled={state === "sending"}>
-          {state === "sending" ? "Sending…" : "Send request"}
+        <button type="submit" className="btn primary" disabled={form.submitting}>
+          {form.submitting ? "Sending…" : "Send request"}
         </button>
       </div>
     </form>

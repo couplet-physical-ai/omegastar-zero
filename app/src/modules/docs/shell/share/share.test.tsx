@@ -28,6 +28,7 @@ const onClose = vi.fn();
 const openPage = (id: string) => render(<ShareDialog target={{ kind: "page", page: s.page(id) }} onClose={onClose} />);
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   share = installShareRoutes(s);
   setDocsTransport(s);
@@ -394,6 +395,32 @@ describe("RequestAccess", () => {
     expect(await screen.findByText("Asked. The page's owners will see your request.")).toBeTruthy();
     expect(share.writes.map(({ call, body }) => ({ call, body }))).toEqual([{ call: `POST /pages/${p.id}/access-requests`, body: { level: "comment", message: "For the design review" } }]);
     expect(done).toHaveBeenCalledOnce();
+  });
+});
+
+describe("RequestAccess: a refusal", () => {
+  it("keeps the level and the note, puts a refused note's reason under it, and checks its length first", async () => {
+    s.addSpace("ENG", "Engineering", null);
+    const p = s.addPage("ENG", "Secret");
+    s.failNext = { match: /^POST \/pages\/.*\/access-requests$/, error: new ConnectError({ status: 400, code: "bad_request", message: "message is at most 1000 characters", hint: "" }) };
+    const view = render(<RequestAccess pageId={p.id} />);
+    fireEvent.change(select("Access to ask for"), { target: { value: "edit" } });
+    const note = screen.getByLabelText("Note for the page's owners") as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "For the design review" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    await waitFor(() => expect(note.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.getElementById(note.getAttribute("aria-describedby")!)?.textContent).toBe("Message is at most 1000 characters.");
+    expect(note.value).toBe("For the design review");
+    expect(select("Access to ask for").value).toBe("edit");
+    view.unmount();
+    render(<RequestAccess pageId={p.id} />);
+    const again = screen.getByLabelText("Note for the page's owners") as HTMLTextAreaElement;
+    expect(again.value).toBe("For the design review");
+    expect(select("Access to ask for").value).toBe("edit");
+    fireEvent.change(again, { target: { value: "x".repeat(1001) } });
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    await waitFor(() => expect(again.getAttribute("aria-invalid")).toBe("true"));
+    expect(s.calls.filter((c) => c.endsWith("/access-requests"))).toHaveLength(1);
   });
 });
 
