@@ -2,15 +2,20 @@
 // `Symbol.for("omegastar-zero.host")` on `globalThis` before any plugin loads, and shares its own copy of this
 // module with every plugin as a Module Federation singleton. Every function here calls through the host, so a
 // plugin never holds a token: requests go out as the signed-in person.
-import { type ComponentType, createElement, type ReactElement, useMemo } from "react";
+import { type ComponentType, createElement, type ReactElement, type ReactNode, useMemo } from "react";
 
 import type {
   Actor,
   ApiClient,
   CheckboxFieldProps,
   CreateEntry,
+  CreateFormProps,
+  CreateRow,
   Creator,
+  FieldAria,
+  FieldBinding,
   FieldGroupProps,
+  FieldLabelProps,
   FileFieldProps,
   FormActionsProps,
   FormApi,
@@ -160,6 +165,21 @@ export const useForm = <V extends FormValues, R = unknown>(options: UseFormOptio
 /** The "Add new …" entry of a custom list: whether to show it, its words, and the create dialog it opens. */
 export const useCreateEntry = <T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry =>
   forms().useCreateEntry(creator, onCreated);
+/** Several "Add new …" rows in one list, one per creator, and the dialog of the chosen one. */
+export const useCreateEntries = <T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode } =>
+  forms().useCreateEntries(creators, onCreated);
+/** A creator of one kind made into a creator of another, such as a team creator that hands back a share principal. */
+export function mapCreator<T, U>(creator: Creator<T>, convert: (created: T) => U): Creator<U> {
+  const Mapped = ({ initialText, onCreated, onClose }: CreateFormProps<U>): ReactElement =>
+    createElement(creator.Form, { initialText, onClose, onCreated: (created: T) => onCreated(convert(created)) });
+  return { noun: creator.noun, permission: creator.permission, Form: Mapped };
+}
+/** `required`, `aria-required`, `aria-invalid` and `aria-describedby` for a hand-drawn control. */
+export const fieldAria = (field: FieldBinding): FieldAria => forms().fieldAria(field);
+/** The label of a hand-drawn control, with its Required or Optional mark. */
+export const FieldLabel = (props: FieldLabelProps): ReactElement => createElement(forms().FieldLabel, props);
+/** The error of a hand-drawn control, under it. */
+export const FieldError = (props: { field: FieldBinding }): ReactElement => createElement(forms().FieldError, props);
 
 /** A form from `useForm`, with the restored-draft note, the failure that names no field and the error summary on top. */
 export function Form<V extends FormValues>(props: FormProps<V>): ReactElement {

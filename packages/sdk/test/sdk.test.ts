@@ -169,7 +169,7 @@ describe("forms", () => {
     expect(() => sdk.TextField({ name: "title", label: "Title" })).toThrow("this app has no shared forms; it needs SDK 1.2 or later");
     expect(() => sdk.useForm({ formKey: "x", initial: {}, onSubmit: () => undefined })).toThrow("needs SDK 1.2");
     const kit = Object.fromEntries(
-      ["Form", "FormField", "FieldGroup", "TextField", "TextAreaField", "SelectField", "CheckboxField", "DateField", "SecretField", "PickerField", "FileField", "FormActions", "SubmitButton", "FormDialog"].map((name) => [name, Kit]),
+      ["Form", "FormField", "FieldGroup", "FieldLabel", "FieldError", "TextField", "TextAreaField", "SelectField", "CheckboxField", "DateField", "SecretField", "PickerField", "FileField", "FormActions", "SubmitButton", "FormDialog"].map((name) => [name, Kit]),
     );
     const useForm = () => ({ id: "f1" });
     sdk.installHost({ ...fakeHost([]), forms: { ...kit, useForm, useCreateEntry: () => ({ allowed: false, label: "", start() {}, open: false, dialog: null }) } as never });
@@ -177,6 +177,21 @@ describe("forms", () => {
     expect(field.type).toBe(Kit);
     expect(field.props).toEqual({ name: "token", label: "Token" });
     expect(sdk.useForm({ formKey: "x", initial: {}, onSubmit: () => undefined }).id).toBe("f1");
+  });
+
+  test("mapCreator hands the list what it needs and keeps the noun and permission", () => {
+    const made: string[] = [];
+    const Inner = (props: { onCreated: (created: { id: string }) => void }) => {
+      props.onCreated({ id: "t-9" });
+      return null;
+    };
+    const teams = { noun: "team", permission: "people:write", Form: Inner as never };
+    const principals = sdk.mapCreator(teams, (team: { id: string }) => `team:${team.id}`);
+    expect(principals.noun).toBe("team");
+    expect(principals.permission).toBe("people:write");
+    const element = principals.Form({ initialText: "Ops", onClose: () => undefined, onCreated: (key) => made.push(key) }) as unknown as { type: typeof Inner; props: Parameters<typeof Inner>[0] };
+    element.type(element.props);
+    expect(made).toEqual(["team:t-9"]);
   });
 
   test("formKey joins the parts the way the app does", () => {

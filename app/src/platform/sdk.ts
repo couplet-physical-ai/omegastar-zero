@@ -1,7 +1,7 @@
 // The plugin ↔ host contract (`@omegastar-zero/sdk`, host version 1). The app publishes its host under
 // `Symbol.for("omegastar-zero.host")` on `globalThis` before any plugin loads; the plugin-facing functions below call through it, so
 // plugins never hold a token. The same module is shared with remotes as `@omegastar-zero/sdk`.
-import { type ComponentType, createContext, createElement, type ReactElement, useContext, useEffect, useMemo, useState } from "react";
+import { type ComponentType, createContext, createElement, type ReactElement, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api/client";
 import * as uiForm from "../ui/form";
@@ -112,6 +112,13 @@ export type PickerFieldProps = uiForm.PickerFieldProps;
 export type FileFieldProps = uiForm.FileFieldProps;
 export type FormFieldProps = uiForm.FormFieldProps;
 export type FieldGroupProps = uiForm.FieldGroupProps;
+export type CreateRow = uiForm.CreateRow;
+export type FieldAria = ReturnType<typeof uiForm.fieldAria>;
+export interface FieldLabelProps {
+  field: FieldBinding;
+  children: ReactNode;
+  className?: string;
+}
 export type FormActionsProps = uiForm.FormActionsProps;
 export type SubmitButtonProps = uiForm.SubmitButtonProps;
 export type FormDialogProps<V extends FormValues = FormValues> = uiForm.FormDialogProps<V>;
@@ -120,6 +127,10 @@ export type FormDialogProps<V extends FormValues = FormValues> = uiForm.FormDial
 export interface FormKit {
   useForm<V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V>;
   useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
+  useCreateEntries<T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode };
+  fieldAria(field: FieldBinding): FieldAria;
+  FieldLabel: ComponentType<FieldLabelProps>;
+  FieldError: ComponentType<{ field: FieldBinding }>;
   Form: ComponentType<FormProps<FormValues>>;
   FormField: ComponentType<FormFieldProps>;
   FieldGroup: ComponentType<FieldGroupProps>;
@@ -310,6 +321,10 @@ function usePluginForm<V extends FormValues, R = unknown>(options: UseFormOption
 export const formKit: FormKit = {
   useForm: usePluginForm,
   useCreateEntry: uiForm.useCreateEntry,
+  useCreateEntries: uiForm.useCreateEntries,
+  fieldAria: uiForm.fieldAria,
+  FieldLabel: uiForm.FieldLabel,
+  FieldError: uiForm.FieldError,
   Form: uiForm.Form as ComponentType<FormProps<FormValues>>,
   FormField: uiForm.FormField,
   FieldGroup: uiForm.FieldGroup,
@@ -483,6 +498,12 @@ function forms(): FormKit {
 export const formKey = uiForm.formKey;
 export const useForm = <V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V> => forms().useForm(options);
 export const useCreateEntry = <T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry => forms().useCreateEntry(creator, onCreated);
+export const useCreateEntries = <T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode } =>
+  forms().useCreateEntries(creators, onCreated);
+export const mapCreator = uiForm.mapCreator;
+export const fieldAria = (field: FieldBinding): FieldAria => forms().fieldAria(field);
+export const FieldLabel = (props: FieldLabelProps): ReactElement => createElement(forms().FieldLabel, props);
+export const FieldError = (props: { field: FieldBinding }): ReactElement => createElement(forms().FieldError, props);
 export function Form<V extends FormValues>(props: FormProps<V>): ReactElement {
   return createElement(forms().Form, props as unknown as FormProps<FormValues>);
 }

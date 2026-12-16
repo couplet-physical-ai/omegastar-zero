@@ -314,6 +314,8 @@ export interface UseFormOptions<V extends FormValues, R = unknown> {
   /** Error code to the form field it is about, for answers that name no field. */
   serverCodes?: Readonly<Record<string, string>>;
   afterSuccess?: "keep" | "reset";
+  /** Follow `initial` while nothing was typed, for an inline editor of a record that changes live. */
+  followInitial?: boolean;
 }
 
 export interface FieldBinding<T = unknown> {
@@ -367,7 +369,8 @@ export interface FormApi<V extends FormValues = FormValues> {
   dirty: boolean;
   fileHints: Readonly<Record<string, string>>;
   set<K extends keyof V & string>(name: K, value: V[K]): void;
-  patch(values: Partial<V>): void;
+  /** Several values at once; given a function, it gets the latest values. */
+  patch(values: Partial<V> | ((values: V) => Partial<V>)): void;
   field<K extends keyof V & string>(name: K, options?: FieldOptions): FieldBinding<V[K]>;
   input(name: keyof V & string, options?: FieldOptions): InputProps;
   register(name: string, info: FieldInfo): void;
@@ -408,11 +411,34 @@ export interface CreateEntry {
   dialog: ReactNode;
 }
 
+/** One "Add new …" row of a list that creates several kinds of thing. */
+export interface CreateRow {
+  allowed: boolean;
+  label: string;
+  start: (text?: string) => void;
+}
+
+/** The attributes a hand-drawn control takes from its field. */
+export interface FieldAria {
+  required: boolean;
+  "aria-invalid": true | undefined;
+  "aria-describedby": string | undefined;
+  "aria-required": true | undefined;
+}
+
+export interface FieldLabelProps {
+  field: FieldBinding;
+  children: ReactNode;
+  className?: string;
+}
+
 export interface FormProps<V extends FormValues = FormValues> {
   form: FormApi<V>;
   children?: ReactNode | ((form: FormApi<V>) => ReactNode);
   className?: string;
   summary?: "auto" | "always" | "never";
+  /** Say so when a draft filled the form (the default). */
+  restoredNote?: boolean;
   "aria-label"?: string;
 }
 
@@ -512,6 +538,10 @@ export interface FormDialogProps<V extends FormValues = FormValues> {
 export interface FormKit {
   useForm<V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V>;
   useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
+  useCreateEntries<T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode };
+  fieldAria(field: FieldBinding): FieldAria;
+  FieldLabel: ComponentType<FieldLabelProps>;
+  FieldError: ComponentType<{ field: FieldBinding }>;
   Form: ComponentType<FormProps<FormValues>>;
   FormField: ComponentType<FormFieldProps>;
   FieldGroup: ComponentType<FieldGroupProps>;
