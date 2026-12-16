@@ -19,7 +19,7 @@ pub(crate) const GOOGLE_SETTING: &str = "access.google";
 pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
 pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
 pub(crate) const CALLBACK_PATH: &str = "/api/auth/callback";
-const MEMBER_ROLES: [&str; 10] = [
+const MEMBER_ROLES: [&str; 12] = [
     "people:read",
     "chat:read",
     "chat:write",
@@ -30,6 +30,8 @@ const MEMBER_ROLES: [&str; 10] = [
     "connections:read",
     "notify:read",
     "notify:write",
+    "meet:read",
+    "meet:write",
 ];
 const GUEST_ROLES: [&str; 5] = [
     "people:read",
@@ -607,6 +609,7 @@ mod tests {
             "chat",
             "docs",
             "notify",
+            "meet",
             "platform",
         ];
         let plan = role_plan(&ids);
@@ -629,7 +632,9 @@ mod tests {
                 "docs:read",
                 "docs:write",
                 "notify:read",
-                "notify:write"
+                "notify:write",
+                "meet:read",
+                "meet:write"
             ]
         );
         assert_eq!(
