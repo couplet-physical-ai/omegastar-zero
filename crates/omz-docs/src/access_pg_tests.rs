@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[expect(clippy::too_many_lines, reason = "each test walks one flow end to end")]
 mod tests {
     use std::env;
     use std::str::FromStr;

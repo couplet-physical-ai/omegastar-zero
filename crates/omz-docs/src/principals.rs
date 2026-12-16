@@ -14,7 +14,7 @@ use omz_core::{AppState, Error, ListQuery, Result};
 use omz_identity::kc::{KcGroup, Keycloak};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use utoipa::{IntoParams, OpenApi, ToSchema};
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::caller::{Caller, PRINCIPALS_TTL};
@@ -334,7 +334,7 @@ pub fn like_escape(text: &str) -> String {
         .replace('_', "\\_")
 }
 
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PrincipalQuery {
     /// Contains, in a name, an email or a role (prefix matches first); blank lists the first ones.
