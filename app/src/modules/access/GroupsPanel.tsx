@@ -9,7 +9,7 @@ import {
   EmptyState,
   Field,
   Input,
-  SearchField,
+  PersonSearch,
   Select,
   Spinner,
   StatusDot,
@@ -18,6 +18,7 @@ import {
 import type { SelectOption } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
 import type { AccessGroup, AccessRole, AccessUser, UserRoleSummary } from "./state";
+import { searchAccessUsers } from "./users";
 
 interface Items<T> {
   items: T[];
@@ -38,7 +39,6 @@ const EMPTY_GROUPS: AccessGroup[] = [];
 export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [memberQuery, setMemberQuery] = useState("");
   const [groupDialogOpen, setGroupDialogOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupParent, setGroupParent] = useState("");
@@ -63,13 +63,6 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
     () => roles.filter((role) => role.kind !== "permission").toSorted((a, b) => a.name.localeCompare(b.name)),
     [roles],
   );
-  const search = memberQuery.trim();
-  const matchKey = selectedId && search.length >= 2 ? `${selectedId}:${search}` : null;
-  const matchRequest = useAsync(matchKey, () => api.get<Items<AccessUser>>("/api/v1/access/users", {
-    search,
-    max: 20,
-  }));
-  const matches = matchRequest.data?.items ?? [];
   const selectedGroup = groups.find((group) => group.id === selectedId) ?? null;
   const tree = useMemo(() => makeTree(groups), [groups]);
 
@@ -129,11 +122,10 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
     }
   }
 
-  async function addMember(user: AccessUser) {
+  async function addMember(user: Pick<AccessUser, "id">) {
     if (!selectedGroup) return;
     try {
       await api.put(`/api/v1/access/groups/${selectedGroup.id}/members/${user.id}`);
-      setMemberQuery("");
       memberRequest.refresh();
       toast({ message: "Person added to group", tone: "ok" });
     } catch {
@@ -227,25 +219,12 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
               <div className="access-subsection-head">
                 <div>
                   <h3 id="access-group-members-title">Members</h3>
-                  <p>{members.length} people in this group.</p>
+                  <p>{members.length === 1 ? "1 person" : `${members.length} people`} in this group.</p>
                 </div>
               </div>
               {canAdmin ? (
                 <div className="access-member-search">
-                  <SearchField value={memberQuery} onChange={setMemberQuery} placeholder="Search people to add" label="Search people to add" />
-                  {matchRequest.loading ? <Spinner label="Searching people" size={14} /> : null}
-                  {memberQuery.trim().length >= 2 && matches.length ? (
-                    <ul className="access-member-results" aria-label="People to add">
-                      {matches.filter((user) => !memberIds.has(user.id)).map((user) => (
-                        <li key={user.id}>
-                          <span><strong>{user.name}</strong><small>{user.email}</small></span>
-                          <Button size="sm" onClick={() => void addMember(user)}>Add</Button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {matchRequest.error ? <p className="access-inline-error" role="alert">People could not be searched.</p> : null}
-                  {search.length >= 2 && !matchRequest.loading && !matchRequest.error && !matches.length ? <p className="access-muted">No matching people.</p> : null}
+                  <PersonSearch label="Search people to add" placeholder="Search people to add" source={searchAccessUsers} exclude={memberIds} onPick={(person) => void addMember(person)} />
                 </div>
               ) : null}
               {memberRequest.error ? (

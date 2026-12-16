@@ -97,8 +97,7 @@
 
 .access-role-list,
 .access-group-tree,
-.access-member-list,
-.access-member-results {
+.access-member-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -294,8 +293,7 @@
 }
 
 .access-person-select > span,
-.access-member-list small,
-.access-member-results small {
+.access-member-list small {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -397,25 +395,6 @@
   min-height: 36px;
 }
 
-.access-member-results {
-  position: absolute;
-  z-index: var(--z-popover);
-  top: calc(100% + var(--s-1));
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  width: min(440px, 100%);
-  max-height: 240px;
-  padding: var(--s-1);
-  overflow-y: auto;
-  border: var(--hair) solid var(--hairline-strong);
-  border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-pop);
-  animation: ui-drop-in var(--dur) var(--ease-enter);
-}
-
-.access-member-results li,
 .access-member-list li {
   display: flex;
   align-items: center;
@@ -424,12 +403,10 @@
   padding: var(--s-2);
 }
 
-.access-member-results li + li,
 .access-member-list li + li {
   border-top: var(--hair) solid var(--hairline-soft);
 }
 
-.access-member-results li > span,
 .access-member-list__person {
   display: flex;
   flex: 1;
@@ -438,7 +415,6 @@
   gap: 2px;
 }
 
-.access-member-results li > span strong,
 .access-member-list__person strong {
   overflow-wrap: anywhere;
   font-weight: var(--fw-medium);
