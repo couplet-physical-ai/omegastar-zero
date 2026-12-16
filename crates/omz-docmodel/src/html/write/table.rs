@@ -1,6 +1,7 @@
 //! Tables as the editor frames them: `div.tableWrapper` (block id, numbered, layout) around a `table` whose
 //! `colgroup` and width come from the first row's `colwidth`s (the editor's `tableFrame`, `tableDom.ts`).
 use super::W;
+use crate::attrs::float_to_u64;
 use crate::model::Node;
 use serde_json::Value;
 
@@ -56,7 +57,9 @@ fn span_of(v: Option<&Value>) -> usize {
     let n = v
         .and_then(Value::as_f64)
         .filter(|n| n.fract() == 0.0 && *n > 1.0);
-    n.map_or(1, |n| n.min(MAX_SPAN) as usize)
+    n.map_or(1, |n| {
+        usize::try_from(float_to_u64(n.min(MAX_SPAN))).unwrap_or(1)
+    })
 }
 
 /// The editor's `widthOf`: a finite number above 0, else no width (0 is a column without one).
@@ -64,7 +67,7 @@ fn width_of(v: Option<&Value>) -> Option<u64> {
     let w = v
         .and_then(Value::as_f64)
         .filter(|w| w.is_finite() && *w > 0.0)?;
-    Some(w as u64)
+    Some(float_to_u64(w))
 }
 
 /// The editor's `sumOf`: each column at least `MIN_WIDTH`, a column without a width exactly that.
@@ -81,7 +84,10 @@ fn fit(cols: Vec<Option<u64>>) -> Vec<Option<u64>> {
         return cols;
     }
     let scale = |w: u64| {
-        (u128::from(w.max(MIN_WIDTH)) * u128::from(MAX_TABLE_WIDTH) / u128::from(total)) as u64
+        u64::try_from(
+            u128::from(w.max(MIN_WIDTH)) * u128::from(MAX_TABLE_WIDTH) / u128::from(total),
+        )
+        .unwrap_or(u64::MAX)
     };
     cols.into_iter()
         .map(|c| c.map(|w| scale(w).max(MIN_WIDTH)))

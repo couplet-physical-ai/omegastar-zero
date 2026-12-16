@@ -211,7 +211,7 @@ fn int(n: &Node, key: &str) -> Option<u64> {
     let v = n.attrs.get(key)?;
     let whole = |f: &f64| f.fract() == 0.0 && (1.0..=MAX_SAFE).contains(f);
     v.as_u64()
-        .or_else(|| v.as_f64().filter(whole).map(|f| f as u64))
+        .or_else(|| v.as_f64().filter(whole).map(attrs::float_to_u64))
         .filter(|v| *v > 0)
 }
 

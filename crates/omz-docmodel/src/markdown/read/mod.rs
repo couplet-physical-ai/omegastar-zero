@@ -12,7 +12,9 @@ use super::syntax::{Carrier, Dir};
 use crate::model::{Mark, Node};
 use budget::Budget;
 use inline::{Inline, TextKind};
-use pulldown_cmark::{Alignment, BlockQuoteKind, Event, LinkType, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Alignment, BlockQuoteKind, Event, HeadingLevel, LinkType, Parser, Tag, TagEnd,
+};
 use serde_json::Value;
 use std::ops::Range;
 
@@ -40,6 +42,17 @@ pub(super) fn parse_spans(md: &str) -> (Node, Option<Vec<Range<usize>>>) {
 }
 
 type Spans = Option<Vec<Range<usize>>>;
+
+fn heading_level(level: HeadingLevel) -> u8 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
 
 fn run(md: &str) -> (Node, Spans, Vec<String>) {
     let pre = scan::prepare(md);
@@ -165,7 +178,7 @@ impl<'p> Builder<'p> {
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => self.open_text(TextKind::Para),
-            Tag::Heading { level, .. } => self.open_text(TextKind::Heading(level as u8)),
+            Tag::Heading { level, .. } => self.open_text(TextKind::Heading(heading_level(level))),
             Tag::BlockQuote(k) => self.push(FrameKind::Quote(k)),
             Tag::CodeBlock(k) => self.open_code(k),
             Tag::HtmlBlock => {

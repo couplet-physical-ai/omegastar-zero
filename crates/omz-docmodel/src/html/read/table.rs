@@ -3,6 +3,7 @@
 use super::flow::Flow;
 use super::own::data_attrs;
 use super::{Ctx, Reader};
+use crate::attrs::float_to_u64;
 use crate::html::arena::{Dom, El};
 use crate::html::style;
 use crate::model::Node;
@@ -117,7 +118,7 @@ fn span(cell: &Node, key: &str) -> usize {
     cell.attrs
         .get(key)
         .and_then(Value::as_u64)
-        .map_or(1, |n| n.clamp(1, 1000) as usize)
+        .map_or(1, |n| usize::try_from(n.clamp(1, 1000)).unwrap_or(1))
 }
 
 fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<u64>]) -> Node {
@@ -135,7 +136,7 @@ fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<
     let colspan = attrs
         .get("colspan")
         .and_then(Value::as_u64)
-        .map_or(1, |n| n.clamp(1, 1000) as usize);
+        .map_or(1, |n| usize::try_from(n.clamp(1, 1000)).unwrap_or(1));
     if !attrs.contains_key("colwidth")
         && let Some(w) = cell_widths(widths, col, colspan).or_else(|| width_attr(el, colspan))
     {
@@ -165,7 +166,7 @@ fn width_attr(el: El<'_>, colspan: usize) -> Option<Value> {
         .parse::<f64>()
         .ok()
         .filter(|w| w.is_finite() && *w >= 1.0)?;
-    (colspan == 1).then(|| Value::Array(vec![Value::from(px.round().min(10_000.0) as u64)]))
+    (colspan == 1).then(|| Value::Array(vec![Value::from(float_to_u64(px.round().min(10_000.0)))]))
 }
 
 /// Confluence server's `highlight-<colour>` cell classes.
@@ -213,5 +214,5 @@ fn col_width(col: El<'_>) -> Option<u64> {
         .find_map(|w| w.trim().parse::<f64>().ok());
     let styled = || col.attr("style").and_then(|s| style::parse(s).width);
     let px = attr.or_else(styled)?;
-    (px.is_finite() && px >= 1.0).then(|| px.round().min(10_000.0) as u64)
+    (px.is_finite() && px >= 1.0).then(|| float_to_u64(px.round().min(10_000.0)))
 }

@@ -5,6 +5,10 @@ use crate::schema::schema;
 use crate::validate::MAX_TABLE_CELLS;
 use std::collections::{HashMap, HashSet};
 
+#[expect(
+    clippy::as_conversions,
+    reason = "TryFrom is not const; a usize always fits a u64"
+)]
 const CAP: u64 = MAX_TABLE_CELLS as u64;
 
 /// Refuses a body PostgreSQL cannot store: `text` and `jsonb` reject U+0000. The server checks raw markdown and
@@ -121,7 +125,10 @@ pub(crate) fn table_cells(table: &Node) -> u64 {
         run = run.saturating_add(*d);
         run
     });
-    (height as u64).saturating_mul(width.max().unwrap_or(0).max(0) as u64)
+    let width = u64::try_from(width.max().unwrap_or(0)).unwrap_or(0);
+    u64::try_from(height)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(width)
 }
 
 fn span(cell: &Node, key: &str, max: u64) -> i64 {
@@ -269,7 +276,8 @@ fn collect_headings(node: &Node, out: &mut Vec<Heading>) {
             .get("level")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(1)
-            .clamp(1, 6) as u8;
+            .clamp(1, 6);
+        let level = u8::try_from(level).unwrap_or(1);
         let text: String = node.content.iter().map(inline_text).collect();
         let id = node.block_id().map(String::from);
         out.push(Heading {

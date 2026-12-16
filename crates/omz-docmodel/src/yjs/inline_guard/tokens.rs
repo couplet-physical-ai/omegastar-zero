@@ -118,10 +118,11 @@ fn body(mut i: u64, m: u32) -> String {
 
 /// The bodies of length `m` written in `s` as `OPEN body SEP`.
 fn bodies(s: &str, m: u32) -> impl Iterator<Item = String> + '_ {
+    let m = usize::try_from(m).unwrap_or(usize::MAX);
     s.match_indices(OPEN).filter_map(move |(at, _)| {
         let rest = s.get(at + OPEN.len_utf8()..).unwrap_or_default();
-        let b: String = rest.chars().take(m as usize).collect();
-        let ok = b.chars().count() == m as usize && b.chars().all(|c| DIGITS.contains(&c));
+        let b: String = rest.chars().take(m).collect();
+        let ok = b.chars().count() == m && b.chars().all(|c| DIGITS.contains(&c));
         (ok && rest.get(b.len()..).unwrap_or_default().starts_with(SEP)).then_some(b)
     })
 }

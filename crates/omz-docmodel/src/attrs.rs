@@ -224,7 +224,8 @@ pub(crate) fn wrong_length(spec: &AttrSpec, attrs: &Map<String, Value>) -> bool 
     let Some(items) = attrs.get(&spec.name).and_then(Value::as_array) else {
         return false;
     };
-    attrs.get(other).and_then(Value::as_f64) != Some(items.len() as f64)
+    attrs.get(other).and_then(Value::as_f64)
+        != Some(f64::from(u32::try_from(items.len()).unwrap_or(u32::MAX)))
 }
 
 /// The first attr of `specs` whose array in `attrs` (a node's full, checked attrs) has the wrong length for its
@@ -261,6 +262,30 @@ fn passes_text(spec: &AttrSpec, v: &Value) -> bool {
 /// Largest integer JS represents exactly (`Number.MAX_SAFE_INTEGER`); yrs writes anything larger as a `BigInt`.
 pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
+/// [`MAX_SAFE_INTEGER`] as a float, exact below 2^53.
+pub(crate) const MAX_SAFE_F64: f64 = 9_007_199_254_740_991.0;
+
+/// The integer part of `f`: NaN and negatives give 0, anything past `u64::MAX` gives `u64::MAX`.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "f64 has no TryFrom; a float-to-int `as` saturates, which is the clamp every caller wants"
+)]
+pub(crate) fn float_to_u64(f: f64) -> u64 {
+    f as u64
+}
+
+/// The integer part of `f`, saturating at the `i64` range; NaN gives 0.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "f64 has no TryFrom; a float-to-int `as` saturates, which is the clamp every caller wants"
+)]
+pub(crate) fn float_to_i64(f: f64) -> i64 {
+    f as i64
+}
+
 /// JS `Number.isSafeInteger`: integral, finite and |n| ≤ 2^53 − 1 (`2.0` counts).
 fn is_integer(v: &Value) -> bool {
     if let Some(n) = v.as_i64() {
@@ -270,7 +295,7 @@ fn is_integer(v: &Value) -> bool {
         return false;
     }
     v.as_f64()
-        .is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_INTEGER as f64)
+        .is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_F64)
 }
 
 fn in_range(spec: &AttrSpec, n: f64) -> bool {

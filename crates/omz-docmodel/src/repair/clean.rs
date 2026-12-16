@@ -1,7 +1,7 @@
 //! Repair's attr rule (docs-editor's, shared through `schema/attr-cases.json`): keep a value the editor accepts,
 //! clamp a finite number of the right kind into range, reset anything else to its default. Each change is noted.
 use super::tally::Found;
-use crate::attrs::{self, Check, MAX_SAFE_INTEGER};
+use crate::attrs::{self, Check, MAX_SAFE_F64, MAX_SAFE_INTEGER, float_to_i64};
 use crate::schema::{AttrSpec, AttrType};
 use serde_json::{Map, Value};
 
@@ -117,7 +117,7 @@ fn clamped(spec: &AttrSpec, v: &Value) -> Option<Value> {
 /// An integral number moved into `[min, max]` and into JS's safe integers.
 fn clamp_integer(spec: &AttrSpec, v: &Value) -> Option<Value> {
     let n = v.as_f64().filter(|n| n.fract() == 0.0)?;
-    let safe = MAX_SAFE_INTEGER as f64;
+    let safe = MAX_SAFE_F64;
     Some(number(n.max(lo(spec, -safe)).min(hi(spec, safe))))
 }
 
@@ -131,8 +131,8 @@ fn hi(spec: &AttrSpec, ceiling: f64) -> f64 {
 
 /// A whole number as a JSON integer (what JS writes for it), anything else as a float.
 fn number(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER as f64 {
-        Value::from(n as i64)
+    if n.fract() == 0.0 && n.abs() <= MAX_SAFE_F64 {
+        Value::from(float_to_i64(n))
     } else {
         Value::from(n)
     }

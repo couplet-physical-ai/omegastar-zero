@@ -67,7 +67,8 @@ pub(super) fn group(blocks: Vec<Node>, depth: usize) -> Vec<Node> {
 }
 
 fn push_item(stack: &mut Vec<Open>, out: &mut Vec<Node>, para: Node, tag: &Value, max: usize) {
-    let level = tag["level"].as_u64().unwrap_or(1).min(max as u64) as u32;
+    let max = u64::try_from(max).unwrap_or(u64::MAX);
+    let level = u32::try_from(tag["level"].as_u64().unwrap_or(1).min(max)).unwrap_or(u32::MAX);
     let ordered = tag["ordered"].as_bool().unwrap_or(false);
     while stack.last().is_some_and(|o| o.level > level) {
         close_one(stack, out);

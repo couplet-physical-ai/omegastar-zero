@@ -1,4 +1,5 @@
 //! CSS colours (rgb, hex, names, Atlassian design tokens) → the schema's colour tokens, by hue.
+use crate::attrs::float_to_u64;
 
 /// Atlassian palette entries the editors offer; `None` = the default text colour or white.
 const EXACT: &[(&str, Option<&str>)] = &[
@@ -197,7 +198,8 @@ fn parse_args(args: &str) -> Option<[u8; 3]> {
         .map(|s| s.trim().parse::<f64>().ok());
     let mut c = [0u8; 3];
     for slot in &mut c {
-        *slot = it.next().flatten()?.clamp(0.0, 255.0).round() as u8;
+        *slot = u8::try_from(float_to_u64(it.next().flatten()?.clamp(0.0, 255.0).round()))
+            .unwrap_or(u8::MAX);
     }
     Some(c)
 }

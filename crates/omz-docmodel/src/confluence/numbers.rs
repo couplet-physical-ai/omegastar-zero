@@ -79,7 +79,7 @@ impl Scan {
         else {
             return;
         };
-        let n = self.n.equation_list.len() as u32 + 1;
+        let n = u32::try_from(self.n.equation_list.len()).map_or(u32::MAX, |n| n.saturating_add(1));
         self.n.equations.entry(anchor.clone()).or_insert(n);
         self.n.equation_at.insert(el, n);
         self.n.equation_list.push((n, anchor, latex));
@@ -109,7 +109,7 @@ impl Scan {
             .or_else(|| param(cx, el, "compiledCite"))
             .unwrap_or_default();
         let key = key.trim().to_string();
-        let next = self.n.references.len() as u32 + 1;
+        let next = u32::try_from(self.n.references.len()).map_or(u32::MAX, |n| n.saturating_add(1));
         let n = if key.is_empty() {
             next
         } else {
