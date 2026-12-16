@@ -12,6 +12,7 @@ use utoipa::OpenApi;
 
 use crate::api::{self, Query as Filters};
 use crate::docs::{self, Bill, Context, Invoice, Kind, Payment, PurchaseOrder};
+use crate::frappe::ListCall;
 use crate::keys::{Session, with_session};
 use crate::model::{ErpError, ErpResult, Items, Paging};
 use crate::writes::Mode;
@@ -370,12 +371,51 @@ async fn read<T>(state: &AppState, actor: &Actor, shape: Shape<T>, id: String) -
     .await
 }
 
+const PRICE_FIELDS: [&str; 4] = [
+    "name",
+    "standard_rate",
+    "valuation_rate",
+    "last_purchase_rate",
+];
+
+/// Lines sent without a rate take their item's price; the books would price them at zero.
+#[cfg_attr(test, mutants::skip)]
+async fn priced(session: &Session, mut doc: Value) -> ErpResult<Value> {
+    let codes = writes::unpriced(&doc);
+    if codes.is_empty() {
+        return Ok(doc);
+    }
+    let call = ListCall {
+        doctype: "Item",
+        fields: &PRICE_FIELDS,
+        fetch: u32::try_from(codes.len()).unwrap_or(u32::MAX),
+        filters: vec![json!(["name", "in", codes])],
+        or_filters: Vec::new(),
+        order_by: "name asc",
+        group_by: "",
+        start: 0,
+    };
+    let items = session.frappe.list(&call).await?;
+    let prices = items
+        .iter()
+        .filter_map(|item| {
+            Some((
+                item.get("name")?.as_str()?.to_owned(),
+                docs::item_price(item),
+            ))
+        })
+        .collect();
+    writes::price(&mut doc, &prices);
+    Ok(doc)
+}
+
 /// Inserts a new draft.
 async fn create<T>(state: &AppState, actor: &Actor, shape: Shape<T>, doc: Value) -> ErpResult<T> {
     let Shape { kind, convert } = shape;
     with_session(state, actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
+            let doc = priced(&session, doc).await?;
             let made = session.frappe.insert(kind.doctype(), &doc).await?;
             api::one(&state, &session, kind, made, convert).await
         }
@@ -397,6 +437,7 @@ async fn update<T>(
         async move {
             let current = session.frappe.get(kind.doctype(), &id).await?;
             api::draft(kind, &current)?;
+            let doc = priced(&session, doc).await?;
             let changed = session.frappe.update(kind.doctype(), &id, &doc).await?;
             api::one(&state, &session, kind, changed, convert).await
         }

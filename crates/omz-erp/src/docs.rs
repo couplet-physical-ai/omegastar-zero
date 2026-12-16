@@ -346,6 +346,13 @@ fn price_field(doc: &Value) -> &'static str {
         .unwrap_or("standard_rate")
 }
 
+/// The item's price as a number: what [`Item::rate`] shows.
+pub(crate) fn item_price(doc: &Value) -> f64 {
+    doc.get(price_field(doc))
+        .and_then(Value::as_f64)
+        .unwrap_or_default()
+}
+
 pub(crate) fn item(ctx: &Context, doc: &Value) -> Item {
     let id = text(doc, "name");
     let name = optional(doc, "item_name").unwrap_or_else(|| id.clone());
@@ -553,8 +560,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Context, KINDS, Kind, bill, customer, emails, invoice, item, payment, purchase_order,
-        quantity, supplier, time,
+        Context, KINDS, Kind, bill, customer, emails, invoice, item, item_price, payment,
+        purchase_order, quantity, supplier, time,
     };
 
     fn ctx() -> Context {
@@ -757,5 +764,13 @@ mod tests {
             emails(&json!({"owner": "a@x", "modified_by": "b@x"})),
             ["a@x", "b@x"]
         );
+    }
+
+    #[test]
+    fn an_items_price_is_its_first_rate_that_is_not_zero() {
+        assert!(
+            (item_price(&json!({"standard_rate": 0, "valuation_rate": 2.5})) - 2.5).abs() < 1e-9
+        );
+        assert!(item_price(&json!({"name": "N"})).abs() < 1e-9);
     }
 }

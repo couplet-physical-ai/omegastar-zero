@@ -239,6 +239,38 @@ pub(crate) fn lines(
         .collect()
 }
 
+/// The item codes of the lines of `doc` sent without a rate.
+pub(crate) fn unpriced(doc: &Value) -> Vec<String> {
+    let lines = doc.get("items").and_then(Value::as_array);
+    let mut codes: Vec<String> = lines
+        .into_iter()
+        .flatten()
+        .filter(|line| line.get("rate").is_none())
+        .filter_map(|line| line.get("item_code").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect();
+    codes.sort();
+    codes.dedup();
+    codes
+}
+
+/// Gives each line of `doc` sent without a rate its item's price from `prices`.
+pub(crate) fn price(doc: &mut Value, prices: &BTreeMap<String, f64>) {
+    let lines = doc.get_mut("items").and_then(Value::as_array_mut);
+    for line in lines.into_iter().flatten() {
+        let Some(row) = line.as_object_mut() else {
+            continue;
+        };
+        let known = row
+            .get("item_code")
+            .and_then(Value::as_str)
+            .and_then(|code| prices.get(code));
+        if let (None, Some(rate)) = (row.get("rate"), known) {
+            row.insert("rate".to_owned(), json!(rate));
+        }
+    }
+}
+
 pub(crate) fn supplier(body: &SupplierWrite, mode: Mode) -> ErpResult<Value> {
     let creating = mode == Mode::Create;
     let mut check = Check::default();
@@ -255,9 +287,7 @@ pub(crate) fn supplier(body: &SupplierWrite, mode: Mode) -> ErpResult<Value> {
     put(&mut doc, "default_currency", string(body.currency.as_ref()));
     put(&mut doc, "disabled", bit(body.disabled));
     check.finish()?;
-    if creating && !doc.contains_key("supplier_group") {
-        doc.insert("supplier_group".to_owned(), json!("All Supplier Groups"));
-    }
+    // No group by default: the books refuse a group node such as "All Supplier Groups", and need none.
     Ok(Value::Object(doc))
 }
 
@@ -268,11 +298,7 @@ pub(crate) fn customer(body: &CustomerWrite) -> ErpResult<Value> {
     let mut doc = Map::new();
     put(&mut doc, "customer_name", string(body.name.as_ref()));
     put(&mut doc, "customer_type", Some(json!("Company")));
-    put(
-        &mut doc,
-        "customer_group",
-        string(body.group.as_ref()).or_else(|| Some(json!("All Customer Groups"))),
-    );
+    put(&mut doc, "customer_group", string(body.group.as_ref()));
     put(&mut doc, "email_id", string(body.email.as_ref()));
     put(&mut doc, "default_currency", string(body.currency.as_ref()));
     Ok(Value::Object(doc))
@@ -490,12 +516,14 @@ pub(crate) fn field_name(field: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::{Map, json};
 
     use super::{
         BillWrite, Check, CustomerWrite, InvoiceWrite, ItemWrite, LineWrite, Mode, PaymentWrite,
         PurchaseOrderWrite, ReceiptLine, ReceiveWrite, SupplierWrite, bill, customer, field_name,
-        invoice, is_date, item, lines, payment, purchase_order, receipt, supplier,
+        invoice, is_date, item, lines, payment, price, purchase_order, receipt, supplier, unpriced,
     };
     use crate::model::ErpError;
 
@@ -586,7 +614,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             made,
-            json!({"supplier_name": "Calder", "email_id": "a@b", "disabled": 1, "supplier_group": "All Supplier Groups"})
+            json!({"supplier_name": "Calder", "email_id": "a@b", "disabled": 1})
         );
         let patch = supplier(
             &SupplierWrite {
@@ -611,7 +639,35 @@ mod tests {
             ..CustomerWrite::default()
         })
         .unwrap();
-        assert_eq!(plain["customer_group"], "All Customer Groups");
+        assert_eq!(plain.get("customer_group"), None);
+    }
+
+    #[test]
+    fn lines_without_a_rate_take_the_items_price() {
+        let mut doc = json!({"supplier": "S", "items": [
+            {"item_code": "B", "qty": 1},
+            {"item_code": "A", "qty": 2, "rate": 5.0},
+            {"item_code": "B", "qty": 3},
+            {"item_code": "C", "qty": 4}
+        ]});
+        assert_eq!(unpriced(&doc), ["B", "C"]);
+        assert_eq!(unpriced(&json!({"supplier": "S"})), Vec::<String>::new());
+        price(
+            &mut doc,
+            &BTreeMap::from([("A".to_owned(), 9.0), ("B".to_owned(), 1890.0)]),
+        );
+        assert_eq!(
+            doc["items"],
+            json!([
+                {"item_code": "B", "qty": 1, "rate": 1890.0},
+                {"item_code": "A", "qty": 2, "rate": 5.0},
+                {"item_code": "B", "qty": 3, "rate": 1890.0},
+                {"item_code": "C", "qty": 4}
+            ])
+        );
+        let mut odd = json!({"items": ["x", {"qty": 1}]});
+        price(&mut odd, &BTreeMap::from([("A".to_owned(), 9.0)]));
+        assert_eq!(odd, json!({"items": ["x", {"qty": 1}]}));
     }
 
     #[test]
