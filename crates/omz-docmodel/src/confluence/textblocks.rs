@@ -99,10 +99,25 @@ pub(super) fn hard_break(_cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
 pub(super) fn pre(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let t = cx.dom.text(el);
     let t = t.strip_prefix('\n').unwrap_or(&t);
-    vec![Item::Block(code_block(Value::Null, Value::Null, false, t))]
+    vec![Item::Block(code_block(
+        Value::Null,
+        Value::Null,
+        LineNumbers::Hidden,
+        t,
+    ))]
 }
 
-pub(super) fn code_block(language: Value, title: Value, line_numbers: bool, text: &str) -> Node {
+flag! {
+    /// Whether a code block shows line numbers.
+    pub(super) enum LineNumbers { Shown, Hidden }
+}
+
+pub(super) fn code_block(
+    language: Value,
+    title: Value,
+    line_numbers: LineNumbers,
+    text: &str,
+) -> Node {
     let text = text.trim_end_matches(['\n', '\r']);
     let content = if text.is_empty() {
         Vec::new()
@@ -112,7 +127,10 @@ pub(super) fn code_block(language: Value, title: Value, line_numbers: bool, text
     let attrs = [
         ("language", language),
         ("title", title),
-        ("lineNumbers", Value::Bool(line_numbers)),
+        (
+            "lineNumbers",
+            Value::Bool(line_numbers == LineNumbers::Shown),
+        ),
     ];
     node("codeBlock", &attrs, content)
 }

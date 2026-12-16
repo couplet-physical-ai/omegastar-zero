@@ -5,6 +5,7 @@ use super::own::data_attrs;
 use super::{Ctx, Reader};
 use crate::attrs::float_to_u64;
 use crate::html::arena::{Dom, El};
+use crate::html::read::Origin;
 use crate::html::style;
 use crate::model::Node;
 use serde_json::{Map, Value};
@@ -14,19 +15,26 @@ const MAX_COLS: usize = 1000;
 
 pub(super) fn table(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let own = el.attr("data-block-id").is_some();
-    read(r, el, el, own, ctx, flow);
+    read(r, el, el, Origin::from(own), ctx, flow);
 }
 
 /// `div.tableWrapper` (ours and the editor's): its attrs and its `table`, whose cells carry their own widths.
 pub(super) fn wrapper(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     match r.dom.child_els(el.id).find(|c| c.name == "table") {
-        Some(table) => read(r, table, el, true, ctx, flow),
+        Some(table) => read(r, table, el, Origin::Ours, ctx, flow),
         None => super::block(r, el, ctx, flow),
     }
 }
 
 /// `table`'s rows into a table node with `attrs_from`'s `data-*`; foreign tables take widths from the colgroup.
-fn read(r: &mut Reader<'_>, el: El<'_>, attrs_from: El<'_>, own: bool, ctx: &Ctx, flow: &mut Flow) {
+fn read(
+    r: &mut Reader<'_>,
+    el: El<'_>,
+    attrs_from: El<'_>,
+    own: Origin,
+    ctx: &Ctx,
+    flow: &mut Flow,
+) {
     if !ctx.room(4) {
         return super::block(r, el, ctx, flow);
     }
@@ -35,7 +43,11 @@ fn read(r: &mut Reader<'_>, el: El<'_>, attrs_from: El<'_>, own: bool, ctx: &Ctx
         let blocks = r.blocks_of(caption.id, ctx);
         flow.extend(blocks);
     }
-    let widths = if own { Vec::new() } else { col_widths(dom, el) };
+    let widths = if own == Origin::Ours {
+        Vec::new()
+    } else {
+        col_widths(dom, el)
+    };
     let mut rows = Vec::new();
     for id in row_sources(r.dom, el) {
         if r.exhausted() {

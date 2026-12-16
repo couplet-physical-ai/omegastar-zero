@@ -45,7 +45,7 @@ pub(super) fn code_block(w: &mut W<'_>, n: &Node) {
     code_text(w, &text);
     w.raw("</div></code></pre>");
     if lines {
-        line_numbers(w, &text, wrap);
+        line_numbers(w, &text, Wrap::from(wrap));
     }
     w.raw("</div>");
     w.end_view("div", "div");
@@ -112,12 +112,21 @@ fn code_head(w: &mut W<'_>, title: Option<&str>, label: &str) {
     w.raw("<span class=\"os-code-actions\"></span></div>");
 }
 
+flag! {
+    /// Whether a code block wraps its lines.
+    enum Wrap { On, Off }
+}
+
 /// One span per line: a space, or the line itself when wrapping (so a wrapped line's number spans its height).
-fn line_numbers(w: &mut W<'_>, text: &str, wrap: bool) {
+fn line_numbers(w: &mut W<'_>, text: &str, wrap: Wrap) {
     w.raw("<div class=\"os-code-lines\" aria-hidden=\"true\">");
     for line in text.split('\n') {
         w.raw("<span>");
-        w.text(if wrap && !line.is_empty() { line } else { " " });
+        w.text(if wrap == Wrap::On && !line.is_empty() {
+            line
+        } else {
+            " "
+        });
         w.raw("</span>");
     }
     w.raw("</div>");

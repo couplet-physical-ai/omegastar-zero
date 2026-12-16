@@ -110,13 +110,18 @@ fn replace(
     result
 }
 
+flag! {
+    /// What the op's new blocks came as.
+    enum Given { Markdown, Json }
+}
+
 /// A replacement of the same kind keeps the old block's id (deep links, comments) unless JSON gave its own.
-fn inherit_id(blocks: &mut [Node], old: &Node, from_markdown: bool) {
+fn inherit_id(blocks: &mut [Node], old: &Node, from_markdown: Given) {
     let Some(first) = blocks.first_mut() else {
         return;
     };
     if first.kind == old.kind
-        && (from_markdown || first.block_id().is_none())
+        && (from_markdown == Given::Markdown || first.block_id().is_none())
         && let Some(id) = old.block_id()
     {
         first
@@ -226,7 +231,7 @@ fn content(
         }
     };
     if let Some(old) = inherit {
-        inherit_id(&mut nodes, old, src.1.is_some());
+        inherit_id(&mut nodes, old, Given::from(src.1.is_some()));
     }
     let mut filler = IdFiller::with_existing(all_ids(root).into_iter().chain(held.iter().cloned()));
     for n in &mut nodes {

@@ -19,6 +19,7 @@ use serde_json::Value;
 use std::ops::Range;
 
 use crate::attrs;
+use crate::markdown::read::inline::MathMode;
 use crate::urls;
 pub(crate) use budget::fit;
 pub(super) use nodes::{alias_out, hidden, label_attr};
@@ -99,8 +100,13 @@ struct Frame {
     flat: bool,
 }
 
+flag! {
+    /// Whether a frame builds a node or splices its children into the parent.
+    enum Nesting { Flat, Nested }
+}
+
 impl Frame {
-    fn new(kind: FrameKind, depth: usize, flat: bool) -> Frame {
+    fn new(kind: FrameKind, depth: usize, flat: Nesting) -> Frame {
         Frame {
             kind,
             blocks: Vec::new(),
@@ -108,7 +114,7 @@ impl Frame {
             task: None,
             lead: None,
             depth,
-            flat,
+            flat: flat == Nesting::Flat,
         }
     }
 }
@@ -130,12 +136,17 @@ struct Builder<'p> {
     spans: Option<Vec<Range<usize>>>,
 }
 
+flag! {
+    /// A task item's state.
+    enum TaskState { Done, Open }
+}
+
 impl<'p> Builder<'p> {
     fn new(pre: &'p Pre, budget: &'p Budget) -> Builder<'p> {
         Builder {
             pre,
             budget,
-            frames: vec![Frame::new(FrameKind::Root, 1, false)],
+            frames: vec![Frame::new(FrameKind::Root, 1, Nesting::Nested)],
             inline: None,
             implicit: false,
             nbsp: false,
@@ -154,8 +165,8 @@ impl<'p> Builder<'p> {
             Event::End(tag) => self.end(tag),
             Event::Text(t) => self.text(&t, r),
             Event::Code(t) => self.inline_mut().code(&t),
-            Event::InlineMath(t) => self.inline_mut().math(&t, false),
-            Event::DisplayMath(t) => self.inline_mut().math(&t, true),
+            Event::InlineMath(t) => self.inline_mut().math(&t, MathMode::Inline),
+            Event::DisplayMath(t) => self.inline_mut().math(&t, MathMode::Display),
             Event::Html(t) | Event::InlineHtml(t) => self.html_text(&t),
             other @ (Event::FootnoteReference(_)
             | Event::SoftBreak
@@ -174,7 +185,7 @@ impl<'p> Builder<'p> {
                 serde_json::Map::new(),
                 Vec::new(),
             )),
-            Event::TaskListMarker(checked) => self.task(checked),
+            Event::TaskListMarker(checked) => self.task(TaskState::from(checked)),
             Event::Start(_)
             | Event::End(_)
             | Event::Text(_)
@@ -356,13 +367,13 @@ impl<'p> Builder<'p> {
         self.inline_mut().open_mark(mark);
     }
 
-    fn task(&mut self, checked: bool) {
+    fn task(&mut self, checked: TaskState) {
         if let Some(f) = self
             .frames
             .last_mut()
             .filter(|f| matches!(f.kind, FrameKind::Item))
         {
-            f.task = Some(checked);
+            f.task = Some(checked == TaskState::Done);
         }
     }
 

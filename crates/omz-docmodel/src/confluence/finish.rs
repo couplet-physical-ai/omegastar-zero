@@ -6,6 +6,7 @@ use super::resolve::{format_ph, parse_ph, ph_kind, visit_ph};
 use super::{Imported, NoteKind, RefKind, SourceAnchor, SourceRef};
 use crate::model::Node;
 use crate::repair;
+use crate::repair::NewIds;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -38,7 +39,7 @@ pub(super) fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spa
         );
     }
     width_note(&mut cx);
-    let mut doc = repair::repair_with(root, true);
+    let mut doc = repair::repair_with(root, NewIds::Deterministic);
     let refs = renumber(&mut doc.0, mem::take(&mut cx.refs));
     let ids = block_ids(doc.root());
     let mut notes = mem::take(&mut cx.notes);

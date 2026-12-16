@@ -47,8 +47,12 @@ pub(super) fn count(md: &str, marker: &str, parse: fn(&str) -> Node) -> Marks {
         marks.failed = true;
         return marks;
     };
-    let without = parse(&tagged(md, (marker, &prefix), false));
-    let a = spots(&parse(&tagged(md, (marker, &prefix), true)), &prefix, n);
+    let without = parse(&tagged(md, (marker, &prefix), Marker::Drop));
+    let a = spots(
+        &parse(&tagged(md, (marker, &prefix), Marker::Keep)),
+        &prefix,
+        n,
+    );
     let b = spots(&without, &prefix, n);
     let (Some(a), Some(b)) = (a, b) else {
         marks.failed = true;
@@ -138,12 +142,17 @@ fn all_text(root: &Node) -> String {
     out
 }
 
+flag! {
+    /// Whether the marker stays in the tagged text.
+    enum Marker { Keep, Drop }
+}
+
 /// `md` with token `k` after occurrence `k` of the marker (and the marker itself only when `keep`).
-fn tagged(md: &str, (marker, prefix): (&str, &str), keep: bool) -> String {
+fn tagged(md: &str, (marker, prefix): (&str, &str), keep: Marker) -> String {
     let mut out = String::with_capacity(md.len() + md.len() / 2);
     for (k, part) in md.split(marker).enumerate() {
         if k > 0 {
-            if keep {
+            if keep == Marker::Keep {
                 out.push_str(marker);
             }
             out.push_str(&format!("{prefix}{}{CLOSE}", k - 1));

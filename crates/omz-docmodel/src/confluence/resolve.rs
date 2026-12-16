@@ -5,6 +5,7 @@ use crate::attrs::{Check, check_given};
 use crate::mentions;
 use crate::model::{Doc, Mark, Node};
 use crate::repair;
+use crate::repair::NewIds;
 use crate::schema::{AttrSpec, schema};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -133,7 +134,7 @@ pub fn resolve_refs(
         Err(e)
     } else {
         mentions::strip_attrs(&mut root);
-        Ok(repair::repair_with(root, true))
+        Ok(repair::repair_with(root, NewIds::Deterministic))
     }
 }
 
@@ -285,21 +286,32 @@ fn apply(mut n: Node, res: Resolution) -> Applied {
         Resolution::ReplaceWithLink { href, text } => {
             let mut marks = if inline { n.marks.clone() } else { Vec::new() };
             marks.push(super::links::link_mark(&href));
-            (replace(&n, inline, Node::text(&text, marks)), None)
+            (
+                replace(&n, Level::from(inline), Node::text(&text, marks)),
+                None,
+            )
         }
         Resolution::ReplaceWithText(t) | Resolution::ReplaceWithParagraph(t) => {
             let marks = if inline { n.marks.clone() } else { Vec::new() };
-            (replace(&n, inline, Node::text(&t, marks)), None)
+            (
+                replace(&n, Level::from(inline), Node::text(&t, marks)),
+                None,
+            )
         }
         Resolution::ReplaceWithPageLink {
             page_id,
             target_block_id,
-        } => page_link(&n, inline, page_id, target_block_id),
+        } => page_link(&n, Level::from(inline), page_id, target_block_id),
     }
 }
 
+flag! {
+    /// Where a node sits.
+    enum Level { Inline, Block }
+}
+
 /// The `pageLink` that stands in for an include whose excerpt is missing (amendment 6).
-fn page_link(n: &Node, inline: bool, page_id: String, target: Option<String>) -> Applied {
+fn page_link(n: &Node, inline: Level, page_id: String, target: Option<String>) -> Applied {
     let mut link = node("pageLink", &[], Vec::new());
     let given = Map::from_iter([
         ("pageId".to_string(), Value::String(page_id)),
@@ -309,7 +321,7 @@ fn page_link(n: &Node, inline: bool, page_id: String, target: Option<String>) ->
         ),
     ]);
     let refused = set_node_attrs(&mut link, given);
-    if refused.is_some() || inline {
+    if refused.is_some() || inline == Level::Inline {
         return (vec![link], refused);
     }
     let id = n.attrs.get("blockId").cloned().unwrap_or(Value::Null);
@@ -320,13 +332,13 @@ fn page_link(n: &Node, inline: bool, page_id: String, target: Option<String>) ->
 }
 
 /// An inline atom becomes `text` (nothing when empty); a block becomes a paragraph keeping its block id.
-fn replace(n: &Node, inline: bool, text: Node) -> Vec<Node> {
+fn replace(n: &Node, inline: Level, text: Node) -> Vec<Node> {
     let content = if text.text.as_deref().is_some_and(|t| !t.is_empty()) {
         vec![text]
     } else {
         Vec::new()
     };
-    if inline {
+    if inline == Level::Inline {
         return content;
     }
     let id = n.attrs.get("blockId").cloned().unwrap_or(Value::Null);

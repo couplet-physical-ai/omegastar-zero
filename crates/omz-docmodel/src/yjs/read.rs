@@ -10,6 +10,8 @@ use crate::model::Node;
 use crate::render::Standins;
 use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
+use crate::yjs::budget::Inside;
+use crate::yjs::read::cut::CutAt;
 use cut::{Ctx, Cut};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -147,7 +149,7 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
                 self.kid(&child, i, depth)
             };
             if self.budget.cut && matches!(kid, RawKid::Skip) {
-                self.leave(&child, i, was);
+                self.leave(&child, i, CutAt::from(was));
                 kid = self.cut_standin(depth).unwrap_or(kid);
             }
             out.push((child, kid));
@@ -183,10 +185,10 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
     fn element(&mut self, el: &XmlElementRef, depth: usize) -> RawKid {
         let kind = el.tag().to_string();
         let mut attrs = self.attrs(el);
-        if !self
-            .budget
-            .take(1, own_text(&kind, &attrs, self.ctx.code, depth))
-        {
+        if !self.budget.take(
+            1,
+            own_text(&kind, &attrs, Inside::from(self.ctx.code), depth),
+        ) {
             return RawKid::Skip;
         }
         let inner = self.budget;

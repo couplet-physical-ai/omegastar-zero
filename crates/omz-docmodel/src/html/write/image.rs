@@ -1,6 +1,7 @@
 //! Images (the editor's `views/media.tsx` `ImageView`): nothing loads from a third party. An attachment is an
 //! `<img>` of the attachment URL, an https `src` one through `image_proxy`, else the pending box links the original.
 use super::{W, doc_url_ok, int, site_relative};
+use crate::attrs::Relative;
 use crate::attrs::url_allowed;
 use crate::model::Node;
 use crate::urls::site;
@@ -82,7 +83,7 @@ fn https(src: &str) -> bool {
 
 /// An https URL or a same-site path (the editor's `safeSrc`), from options: never http, data or javascript.
 fn own_src(url: &str) -> bool {
-    url_allowed(url, &[String::from("https")], false) || site_relative(url)
+    url_allowed(url, &[String::from("https")], Relative::Refused) || site_relative(url)
 }
 
 /// Attrs the markup shows exactly, so they do not ride as `data-*`.

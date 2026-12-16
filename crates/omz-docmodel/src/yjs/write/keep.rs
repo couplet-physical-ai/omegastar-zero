@@ -11,6 +11,7 @@ use crate::yjs::read;
 use crate::yjs::read::{Owners, Reader};
 use crate::yjs::text::{has_unread, update_inline};
 use crate::yjs::values::{item_id, out_to_json};
+use crate::yjs::write::track::Visit;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -250,5 +251,5 @@ pub(super) fn reduce(
         let kids = read_kids(&*txn, cx.owners, (el, &tag), depth + 1, inner);
         reconcile(txn, cx, el, &kids, &[], depth + 1);
     }
-    cx.leave(entered);
+    cx.leave(Visit::from(entered));
 }

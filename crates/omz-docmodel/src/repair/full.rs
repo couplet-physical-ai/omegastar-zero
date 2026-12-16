@@ -2,6 +2,7 @@
 //! is never silent, and freed one node at a time (`Node`'s own drop recurses per level).
 use super::repair_counted;
 use crate::model::Node;
+use crate::repair::NewIds;
 use crate::validate::MAX_DEPTH;
 use crate::yjs::{Damage, PageRead};
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ const MAX_INPUT_DEPTH: usize = 2 * MAX_DEPTH + 1;
 /// `repair` with what it changed or left out: `damage.cut` names the first input node nested past what `repair`
 /// reads (never for a tree the crate's readers build), plus the attr and U+0000 counts. Aliases are empty.
 pub fn repair_full(root: Node) -> PageRead {
-    let (doc, fixes) = repair_counted(root, false);
+    let (doc, fixes) = repair_counted(root, NewIds::Random);
     let mut damage = Damage::default();
     damage.add_fixes(fixes);
     PageRead {

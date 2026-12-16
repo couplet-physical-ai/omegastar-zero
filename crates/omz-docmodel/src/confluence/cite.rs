@@ -5,6 +5,7 @@ use super::links::{link_mark, safe_link};
 use super::lists::first_para;
 use super::macros::{body_el, is_true, param};
 use super::math::anchor_link;
+use crate::confluence::cx::Document;
 use crate::model::{Mark, Node};
 use crate::urls;
 use serde_json::{Value, json};
@@ -143,7 +144,7 @@ pub(super) fn summary(cx: &mut Cx<'_>, _el: usize, fl: &Fl) -> Vec<Item> {
 fn entry(cx: &mut Cx<'_>, m: usize, fl: &Fl) -> Vec<Node> {
     let rendered = cx.rendered;
     if let Some(dom) = rendered.html.get(&m) {
-        let blocks = cx.in_dom(dom, false, |cx| cx.blocks_of(0, fl));
+        let blocks = cx.in_dom(dom, Document::Parameter, |cx| cx.blocks_of(0, fl));
         if !blocks.is_empty() {
             return blocks;
         }

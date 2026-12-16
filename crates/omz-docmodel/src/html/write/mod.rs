@@ -14,6 +14,7 @@ mod views;
 use super::HtmlOpts;
 use super::tags::kebab;
 use crate::attrs;
+use crate::attrs::Relative;
 use crate::attrs::url_allowed;
 use crate::model::{Doc, Node};
 use crate::schema::schema;
@@ -190,12 +191,16 @@ fn doc_url_ok(kind: &str, attr: &str, url: &str) -> bool {
 
 /// An http(s)/omegastar URL or a same-site path or fragment, built from options (pages, files, entities).
 fn local_url_ok(url: &str) -> bool {
-    url_allowed(url, &["http", "https", "omegastar"].map(String::from), true)
+    url_allowed(
+        url,
+        &["http", "https", "omegastar"].map(String::from),
+        Relative::Allowed,
+    )
 }
 
 /// A same-site path (`/d/…`, not `//`), from options rather than the document.
 fn site_relative(url: &str) -> bool {
-    url.starts_with('/') && url_allowed(url, &[], true)
+    url.starts_with('/') && url_allowed(url, &[], Relative::Allowed)
 }
 
 fn value_text(v: &Value) -> String {

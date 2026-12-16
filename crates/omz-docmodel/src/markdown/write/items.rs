@@ -1,19 +1,25 @@
 //! List, task and decision items: the marker line carries the item's comment, then its first paragraph's text.
 use super::inline::{self, Ctx};
 use super::{Writer, atoms, family, indented, inert, needs_guard};
+use crate::markdown::write::Markers;
+use crate::markdown::write::inline::Fence;
 use crate::model::Node;
 use serde_json::Value;
 
 impl Writer<'_> {
-    pub(super) fn list(&self, n: &Node, alt: bool) -> Vec<String> {
+    pub(super) fn list(&self, n: &Node, alt: Markers) -> Vec<String> {
         let start = n.attrs.get("start").and_then(Value::as_u64).unwrap_or(1);
         let mut out = Vec::new();
         for (i, item) in (0u64..).zip(&n.content) {
             let marker = match n.kind.as_str() {
                 "orderedList" => {
-                    format!("{}{}", start.saturating_add(i), if alt { ')' } else { '.' })
+                    format!(
+                        "{}{}",
+                        start.saturating_add(i),
+                        if alt == Markers::Alt { ')' } else { '.' }
+                    )
                 }
-                _ => (if alt { "*" } else { "-" }).to_string(),
+                _ => (if alt == Markers::Alt { "*" } else { "-" }).to_string(),
             };
             out.extend(self.item(item, &marker));
         }
@@ -36,8 +42,14 @@ impl Writer<'_> {
             Vec::new()
         };
         let comment = atoms::comment(&ids, &first.map_or_default(atoms::hidden_pairs));
-        let lines = first
-            .map_or_default(|p| inline::lines(&p.content, Ctx::Para, self.page_title, self.fenced));
+        let lines = first.map_or_default(|p| {
+            inline::lines(
+                &p.content,
+                Ctx::Para,
+                self.page_title,
+                Fence::from(self.fenced),
+            )
+        });
         let raw = !task && first.is_some_and(|p| inert::raw_unsafe(&p.content, self.page_title));
         let (comment, mut lines) = if raw {
             split(comment, lines)
@@ -61,7 +73,12 @@ impl Writer<'_> {
         } else {
             Vec::new()
         };
-        let lines = inline::lines(&d.content, Ctx::Para, self.page_title, self.fenced);
+        let lines = inline::lines(
+            &d.content,
+            Ctx::Para,
+            self.page_title,
+            Fence::from(self.fenced),
+        );
         let comment = guard(atoms::comment(&ids, &[]), &lines);
         self.item_lines(head.to_string(), comment, lines, &[], 2)
     }
@@ -91,7 +108,7 @@ impl Writer<'_> {
             if prev.is_some() || !interrupts(b) {
                 out.push(String::new());
             }
-            out.extend(indented(&indent, self.block(b, alt)));
+            out.extend(indented(&indent, self.block(b, Markers::from(alt))));
             prev = Some(b);
         }
         out

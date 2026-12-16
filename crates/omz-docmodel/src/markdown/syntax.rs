@@ -88,7 +88,7 @@ pub(super) fn fence(line: &str) -> Option<Option<Dir>> {
     if rest.trim().is_empty() {
         return Some(None);
     }
-    let (dir, used) = named(rest, CONTAINERS, false)?;
+    let (dir, used) = named(rest, CONTAINERS, Label::Refused)?;
     rest.get(used..)
         .unwrap_or_default()
         .trim()
@@ -102,7 +102,7 @@ pub(super) fn leaf(line: &str) -> Option<Dir> {
     if rest.starts_with(':') {
         return None;
     }
-    let (dir, used) = named(rest, LEAVES, true)?;
+    let (dir, used) = named(rest, LEAVES, Label::Allowed)?;
     rest.get(used..)
         .unwrap_or_default()
         .trim()
@@ -110,13 +110,18 @@ pub(super) fn leaf(line: &str) -> Option<Dir> {
         .then_some(dir)
 }
 
+flag! {
+    /// Whether known `:shortcode:`s count as inline directives.
+    pub(super) enum Shortcodes { Known, Off }
+}
+
 /// An inline directive (or, when `shortcodes`, a known `:shortcode:`) at the start of `s`; returns its length.
-pub(super) fn inline(s: &str, shortcodes: bool) -> Option<(Dir, usize)> {
+pub(super) fn inline(s: &str, shortcodes: Shortcodes) -> Option<(Dir, usize)> {
     let rest = s.strip_prefix(':')?;
-    if let Some(found) = shortcode(rest).filter(|_| shortcodes) {
+    if let Some(found) = shortcode(rest).filter(|_| shortcodes == Shortcodes::Known) {
         return Some(found);
     }
-    let (dir, used) = named(rest, INLINES, true)?;
+    let (dir, used) = named(rest, INLINES, Label::Allowed)?;
     let bare = dir.label.is_none()
         && dir.attrs.is_empty()
         && !rest.get(..used).unwrap_or_default().ends_with('}');
@@ -136,8 +141,13 @@ fn shortcode(rest: &str) -> Option<(Dir, usize)> {
     ))
 }
 
+flag! {
+    /// Whether a directive may carry a `[label]`.
+    enum Label { Allowed, Refused }
+}
+
 /// `name[label]{attrs}` with `name` in `table`; the label is only accepted when `labelled`.
-fn named(s: &str, table: &[(&str, &'static str)], labelled: bool) -> Option<(Dir, usize)> {
+fn named(s: &str, table: &[(&str, &'static str)], labelled: Label) -> Option<(Dir, usize)> {
     let len = s
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
@@ -148,7 +158,7 @@ fn named(s: &str, table: &[(&str, &'static str)], labelled: bool) -> Option<(Dir
         ..Dir::default()
     };
     let mut pos = len;
-    if labelled && s.get(pos..).unwrap_or_default().starts_with('[') {
+    if labelled == Label::Allowed && s.get(pos..).unwrap_or_default().starts_with('[') {
         let (label, used) = label(s.get(pos..).unwrap_or_default())?;
         dir.label = Some(label);
         pos += used;
@@ -208,6 +218,11 @@ struct Lexer<'a> {
     pos: usize,
 }
 
+flag! {
+    /// What a bare word is: a key also stops at `=`.
+    enum Word { Key, Value }
+}
+
 impl Lexer<'_> {
     /// `key=value` tokens up to `end`; `None` when `end` never comes or a line ends first.
     fn attrs(&mut self, end: &str) -> Option<Attrs> {
@@ -231,13 +246,13 @@ impl Lexer<'_> {
     }
 
     fn pair(&mut self, end: &str) -> Option<Option<(String, String)>> {
-        let key = self.token(end, true);
+        let key = self.token(end, Word::Key);
         if self.s.get(self.pos..).unwrap_or_default().starts_with('=') {
             self.pos += 1;
             let value = if self.s.get(self.pos..).unwrap_or_default().starts_with('"') {
                 self.quoted()?
             } else {
-                self.token(end, false)
+                self.token(end, Word::Value)
             };
             return Some(Some((key, value)));
         }
@@ -255,14 +270,14 @@ impl Lexer<'_> {
     }
 
     /// A bare word; keys also stop at `=`.
-    fn token(&mut self, end: &str, key: bool) -> String {
+    fn token(&mut self, end: &str, key: Word) -> String {
         let rest = self.s.get(self.pos..).unwrap_or_default();
         let len = rest
             .char_indices()
             .take(MAX_SPAN)
             .find(|&(i, c)| {
                 c.is_whitespace()
-                    || (key && c == '=')
+                    || (key == Word::Key && c == '=')
                     || c == '"'
                     || rest.get(i..).unwrap_or_default().starts_with(end)
             })

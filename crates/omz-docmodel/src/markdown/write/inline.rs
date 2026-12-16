@@ -4,6 +4,7 @@ use super::super::PageTitle;
 use super::atoms;
 use super::escape::{self, Esc, Place};
 use super::normalize::{is_break, normalize};
+use crate::markdown::write::marks::Near;
 use crate::model::{Mark, Node};
 use crate::schema::schema;
 
@@ -35,13 +36,18 @@ struct Writer<'o> {
     page_title: Option<PageTitle<'o>>,
 }
 
+flag! {
+    /// Whether a textblock sits inside a directive container's fence lines.
+    pub(super) enum Fence { Inside, Outside }
+}
+
 /// The source lines of a textblock (paragraph lines end in `\` when a hard break follows). `fenced`: inside a
 /// directive container, whose fence lines join blocks into one paragraph for a first parse, so every `$` is escaped.
 pub(super) fn lines(
     nodes: &[Node],
     ctx: Ctx,
     page_title: Option<PageTitle<'_>>,
-    fenced: bool,
+    fenced: Fence,
 ) -> Vec<String> {
     let mut nodes = normalize(nodes);
     let mut tail = 0;
@@ -53,7 +59,7 @@ pub(super) fn lines(
         return only_breaks(tail);
     }
     let esc = Esc {
-        dollar: fenced || needs_dollar(&nodes),
+        dollar: fenced == Fence::Inside || needs_dollar(&nodes),
     };
     let mut w = Writer {
         esc,
@@ -176,19 +182,39 @@ struct Edge<'m> {
     parent: Option<&'m str>,
 }
 
+flag! {
+    /// Whether text sits inside a link.
+    enum Linked { Inside, Outside }
+}
+
+flag! {
+    /// Whether a part ends its line.
+    enum End { Line, Mid }
+}
+
+flag! {
+    /// Whether a part starts its line.
+    enum Start { Line, Mid }
+}
+
 impl Writer<'_> {
     fn seq(&mut self, items: &[Tree<'_>], edge: Edge<'_>) -> String {
         let last = items.len().saturating_sub(1);
         let mut parts = Vec::with_capacity(items.len());
         for (k, t) in items.iter().enumerate() {
-            parts.push(self.part(t, k == 0 && edge.start, k == last && edge.end, edge));
+            parts.push(self.part(
+                t,
+                Start::from(k == 0 && edge.start),
+                End::from(k == last && edge.end),
+                edge,
+            ));
         }
         assemble(&parts, edge)
     }
 
-    fn part<'a>(&mut self, t: &Tree<'a>, start: bool, end: bool, edge: Edge<'_>) -> Part<'a> {
+    fn part<'a>(&mut self, t: &Tree<'a>, start: Start, end: End, edge: Edge<'_>) -> Part<'a> {
         match t {
-            Tree::Leaf(n) => Part::Text(self.leaf(n, start, end, edge.link)),
+            Tree::Leaf(n) => Part::Text(self.leaf(n, start, end, Linked::from(edge.link))),
             Tree::Code(text) => Part::Text(code_span(text)),
             Tree::Span(m, kids) => {
                 let link = edge.link || m.kind == "link";
@@ -203,14 +229,14 @@ impl Writer<'_> {
         }
     }
 
-    fn leaf(&mut self, n: &Node, start: bool, end: bool, link: bool) -> String {
+    fn leaf(&mut self, n: &Node, start: Start, end: End, link: Linked) -> String {
         if let Some(t) = &n.text {
             let place = Place {
-                block_start: start && self.ctx == Ctx::Para,
-                ws_start: start,
-                ws_end: end,
-                heading_end: end && self.ctx == Ctx::Heading,
-                link,
+                block_start: start == Start::Line && self.ctx == Ctx::Para,
+                ws_start: start == Start::Line,
+                ws_end: end == End::Line,
+                heading_end: end == End::Line && self.ctx == Ctx::Heading,
+                link: link == Linked::Inside,
             };
             return escape::text(t, place, &mut self.esc);
         }
@@ -255,8 +281,8 @@ fn assemble(parts: &[Part<'_>], edge: Edge<'_>) -> String {
                     m,
                     inner,
                     prev,
-                    next_char(after, edge.end),
-                    bold_near,
+                    next_char(after, End::from(edge.end)),
+                    Near::from(bold_near),
                 ));
             }
         }
@@ -264,10 +290,10 @@ fn assemble(parts: &[Part<'_>], edge: Edge<'_>) -> String {
     out
 }
 
-fn next_char(after: Option<&Part<'_>>, line_end: bool) -> Option<char> {
+fn next_char(after: Option<&Part<'_>>, line_end: End) -> Option<char> {
     match after {
         Some(Part::Text(s)) => s.chars().next(),
-        None if line_end => None,
+        None if line_end == End::Line => None,
         Some(Part::Span(..)) | None => Some('!'),
     }
 }

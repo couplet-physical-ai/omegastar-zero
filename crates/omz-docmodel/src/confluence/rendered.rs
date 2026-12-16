@@ -4,6 +4,7 @@ use super::RefKind;
 use super::cx::{Cx, Fl, Item, atom};
 use super::dom::{Dom, Kid};
 use super::parse;
+use crate::confluence::cx::Document;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -174,7 +175,7 @@ pub(super) fn snapshot(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
         let name = super::macros::macro_name(cx, el);
         return super::macros::unknown(cx, el, fl, &name);
     };
-    cx.in_dom(&rendered.view, true, |cx| {
+    cx.in_dom(&rendered.view, Document::PageView, |cx| {
         els.iter().flat_map(|&v| cx.element(v, fl)).collect()
     })
 }

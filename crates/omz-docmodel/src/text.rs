@@ -332,6 +332,11 @@ struct Collector {
     seen: [HashSet<String>; 7],
 }
 
+flag! {
+    /// What a file node is.
+    enum FileKind { Image, Attachment }
+}
+
 impl Collector {
     /// Adds `v` once; empty values and import placeholders are not references.
     fn push(&mut self, list: usize, v: Option<&str>) {
@@ -355,8 +360,8 @@ impl Collector {
         }
         match n.kind.as_str() {
             "linkCard" | "embed" => self.push(LINKS, n.attr_str("url")),
-            "image" => self.files(n, true),
-            "file" => self.files(n, false),
+            "image" => self.files(n, FileKind::Image),
+            "file" => self.files(n, FileKind::Attachment),
             "pageLink" | "include" | "childPages" => self.push(PAGE_IDS, n.attr_str("pageId")),
             "mention" => self.mention(n),
             "entityLink" => {
@@ -379,10 +384,10 @@ impl Collector {
         }
     }
 
-    fn files(&mut self, n: &Node, image: bool) {
+    fn files(&mut self, n: &Node, image: FileKind) {
         self.push(BLOB_IDS, n.attr_str("blobId"));
         self.push(ATTACHMENT_IDS, n.attr_str("attachmentId"));
-        if image {
+        if image == FileKind::Image {
             self.push(LINKS, n.attr_str("src"));
         }
     }

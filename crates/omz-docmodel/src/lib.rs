@@ -1,6 +1,25 @@
 //! Docs document model: the Tiptap schema mirror, validation, the Yjs (y-prosemirror) mapping,
 //! markdown/HTML/Confluence conversion, block ops and diffs, and the page access, space key, link preview
 //! and image sniffing rules. Pure: no IO, no async, no database.
+/// A two-variant enum named for what a flag means at the call site, instead of a `bool` parameter, and the
+/// `From<bool>` that maps `true` to the first variant.
+macro_rules! flag {
+    ($(#[$m:meta])* $vis:vis enum $name:ident { $yes:ident, $no:ident }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $vis enum $name {
+            $yes,
+            $no,
+        }
+
+        impl From<bool> for $name {
+            fn from(b: bool) -> Self {
+                if b { Self::$yes } else { Self::$no }
+            }
+        }
+    };
+}
+
 pub mod access;
 mod attrs;
 mod confluence;
@@ -26,7 +45,7 @@ mod urls;
 mod validate;
 mod yjs;
 
-pub use attrs::url_allowed;
+pub use attrs::{Relative, url_allowed};
 pub use confluence::{
     ConfluenceCtx, ImportNote, Imported, NOTE_CODES, NoteKind, PageKey, RefKind, Resolution,
     ResolveError, SourceAnchor, SourceExcerpt, SourceRef, from_confluence, from_confluence_storage,

@@ -59,7 +59,7 @@ pub(super) fn text(s: &str, at: Place, esc: &mut Esc) -> String {
         if i < lead || i == trail_at {
             out.push_str(if c == '\t' { "&#9;" } else { "&#32;" });
         } else if matches!(c, '*' | '_' | '~') {
-            i = run(&chars, i, Some(i) == line_start, &mut out);
+            i = run(&chars, i, Force::from(Some(i) == line_start), &mut out);
             continue;
         } else {
             let forced = Some(i) == line_start || Some(i) == heading_hash;
@@ -99,7 +99,7 @@ fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
         '&' => entity_like(chars.get(i + 1..).unwrap_or_default()),
         '$' => esc.dollar,
         '{' => i == 0,
-        ':' => colon(chars, i, at.block_start) || scheme_colon(chars, i),
+        ':' => colon(chars, i, Position::from(at.block_start)) || scheme_colon(chars, i),
         '.' => www_dot(chars, i),
         _ => false,
     }
@@ -145,8 +145,13 @@ pub(super) fn autolink_like(s: &str) -> bool {
     (0..chars.len()).any(|i| www_dot(&chars, i) || scheme_colon(&chars, i))
 }
 
+flag! {
+    /// Whether a delimiter run is escaped whatever its neighbours.
+    enum Force { Always, IfDelimiting }
+}
+
 /// A `*`/`_`/`~` run: escaped as a whole when it could open or close emphasis (or starts a fence/rule).
-fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
+fn run(chars: &[char], i: usize, force: Force, out: &mut String) -> usize {
     let Some(&c) = chars.get(i) else {
         return chars.len();
     };
@@ -163,7 +168,8 @@ fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
         .unwrap_or(BOUNDARY);
     let next = chars.get(end).copied().unwrap_or(BOUNDARY);
     let len = end - i;
-    let delim = force || (!(c == '~' && len > 2) && may_delimit(c, len, prev, next));
+    let delim =
+        force == Force::Always || (!(c == '~' && len > 2) && may_delimit(c, len, prev, next));
     for _ in i..end {
         if delim {
             out.push('\\');
@@ -179,8 +185,13 @@ fn unsure(c: char) -> bool {
     !c.is_ascii() && !c.is_alphanumeric() && !c.is_whitespace()
 }
 
-fn punct_with(c: char, guess: bool) -> bool {
-    c.is_ascii_punctuation() || (unsure(c) && guess)
+flag! {
+    /// How an uncertain character is classified.
+    enum Unsure { Punctuation, Plain }
+}
+
+fn punct_with(c: char, guess: Unsure) -> bool {
+    c.is_ascii_punctuation() || (unsure(c) && guess == Unsure::Punctuation)
 }
 
 /// Each side's uncertain character classified on its own: a symbol next to a format character (U+200B) differs.
@@ -191,10 +202,10 @@ fn opens(c: char, len: usize, prev: char, next: char, (gp, gn): (bool, bool)) ->
     if next.is_whitespace() {
         return false;
     }
-    if (c == '*' && !punct_with(next, gn)) || (c == '~' && len > 1) {
+    if (c == '*' && !punct_with(next, Unsure::from(gn))) || (c == '~' && len > 1) {
         return true;
     }
-    prev.is_whitespace() || punct_with(prev, gp)
+    prev.is_whitespace() || punct_with(prev, Unsure::from(gp))
 }
 
 /// pulldown-cmark's `delim_run_can_close`.
@@ -202,10 +213,10 @@ fn closes(c: char, len: usize, prev: char, next: char, (gp, gn): (bool, bool)) -
     if prev.is_whitespace() {
         return false;
     }
-    if (c == '*' || (c == '~' && len > 1)) && !punct_with(prev, gp) {
+    if (c == '*' || (c == '~' && len > 1)) && !punct_with(prev, Unsure::from(gp)) {
         return true;
     }
-    next.is_whitespace() || punct_with(next, gn)
+    next.is_whitespace() || punct_with(next, Unsure::from(gn))
 }
 
 /// The run can open under any classification (for escaping: when in doubt, escape).
@@ -242,8 +253,13 @@ pub(super) fn entity_like(rest: &[char]) -> bool {
     closed && ok
 }
 
+flag! {
+    /// Where a character sits.
+    enum Position { BlockStart, Within }
+}
+
 /// A `:` that would start a directive, a `::` line or a known `:shortcode:`.
-fn colon(chars: &[char], i: usize, line: bool) -> bool {
+fn colon(chars: &[char], i: usize, line: Position) -> bool {
     let rest: String = chars
         .get(i + 1..)
         .unwrap_or_default()
@@ -251,7 +267,7 @@ fn colon(chars: &[char], i: usize, line: bool) -> bool {
         .take(48)
         .collect();
     if rest.starts_with(':') {
-        return i == 0 && line;
+        return i == 0 && line == Position::BlockStart;
     }
     let name_len = rest
         .bytes()

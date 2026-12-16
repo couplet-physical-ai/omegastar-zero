@@ -41,6 +41,11 @@ struct Image {
     nested: usize,
 }
 
+flag! {
+    /// How math is set.
+    pub(super) enum MathMode { Display, Inline }
+}
+
 impl<'p> Inline<'p> {
     pub(super) fn new(pre: &'p Pre, budget: &'p Budget, kind: TextKind) -> Inline<'p> {
         Inline {
@@ -116,14 +121,18 @@ impl<'p> Inline<'p> {
         self.push(Node::text(&s, marks));
     }
 
-    pub(super) fn math(&mut self, s: &str, display: bool) {
+    pub(super) fn math(&mut self, s: &str, display: MathMode) {
         let latex = self.pre.restore(s);
         if let Some(img) = &mut self.image {
             img.alt.push_str(&latex);
             return;
         }
         self.flush();
-        let kind = if display { "__display" } else { "math" };
+        let kind = if display == MathMode::Display {
+            "__display"
+        } else {
+            "math"
+        };
         let mut n = Node::element(kind, Map::new(), Vec::new());
         n.attrs.insert("latex".into(), Value::String(latex));
         n.marks = self.marks_now();

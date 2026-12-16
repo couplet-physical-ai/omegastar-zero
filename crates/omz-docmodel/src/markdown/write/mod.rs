@@ -13,6 +13,7 @@ mod table;
 use super::MarkdownOpts;
 use super::PageTitle;
 use super::syntax::{self, CONTAINERS};
+use crate::markdown::write::inline::Fence;
 use crate::model::{Doc, Node};
 use inline::Ctx;
 use serde_json::Value;
@@ -63,6 +64,11 @@ fn indented(indent: &str, lines: Vec<String>) -> impl Iterator<Item = String> {
     })
 }
 
+flag! {
+    /// Which list markers a list uses: the alternates keep two adjacent lists apart.
+    enum Markers { Alt, Main }
+}
+
 impl Writer<'_> {
     fn blocks(&self, nodes: &[Node]) -> Vec<String> {
         let mut out = Vec::new();
@@ -82,13 +88,13 @@ impl Writer<'_> {
         let mut out = Vec::with_capacity(nodes.len());
         for n in nodes {
             alt = prev.is_some_and(|p| family(p).is_some() && family(p) == family(n)) && !alt;
-            out.push(self.block(n, alt));
+            out.push(self.block(n, Markers::from(alt)));
             prev = Some(n);
         }
         out
     }
 
-    fn block(&self, n: &Node, alt: bool) -> Vec<String> {
+    fn block(&self, n: &Node, alt: Markers) -> Vec<String> {
         if let Some(lines) = marker::block(&n.kind) {
             return lines;
         }
@@ -104,13 +110,13 @@ impl Writer<'_> {
             return guarded(
                 comment,
                 body,
-                inert::raw_unsafe(&n.content, self.page_title),
+                RawHtml::from(inert::raw_unsafe(&n.content, self.page_title)),
             );
         }
         comment.into_iter().chain(body).collect()
     }
 
-    fn body(&self, n: &Node, alt: bool) -> Vec<String> {
+    fn body(&self, n: &Node, alt: Markers) -> Vec<String> {
         match n.kind.as_str() {
             "paragraph" => self.paragraph(n),
             "heading" => vec![self.heading(n)],
@@ -124,14 +130,19 @@ impl Writer<'_> {
         match n.kind.as_str() {
             "codeBlock" | "mathBlock" | "diagram" => code::code(n),
             "horizontalRule" => vec!["---".into()],
-            "table" if table::simple(n) => table::gfm(n, self.page_title, self.fenced),
+            "table" if table::simple(n) => table::gfm(n, self.page_title, Fence::from(self.fenced)),
             "image" => vec![self.image(n)],
             _ => self.directive(n),
         }
     }
 
     fn paragraph(&self, n: &Node) -> Vec<String> {
-        let lines = inline::lines(&n.content, Ctx::Para, self.page_title, self.fenced);
+        let lines = inline::lines(
+            &n.content,
+            Ctx::Para,
+            self.page_title,
+            Fence::from(self.fenced),
+        );
         if lines.is_empty() {
             vec!["&nbsp;".into()]
         } else {
@@ -147,7 +158,13 @@ impl Writer<'_> {
             .unwrap_or(1)
             .clamp(1, 6);
         let hashes = "#".repeat(usize::try_from(level).unwrap_or(1));
-        let text = inline::lines(&n.content, Ctx::Heading, self.page_title, self.fenced).concat();
+        let text = inline::lines(
+            &n.content,
+            Ctx::Heading,
+            self.page_title,
+            Fence::from(self.fenced),
+        )
+        .concat();
         if text.is_empty() {
             hashes
         } else {
@@ -210,10 +227,15 @@ impl Writer<'_> {
     }
 }
 
+flag! {
+    /// Whether a paragraph's text could read as raw HTML.
+    enum RawHtml { Unsafe, Safe }
+}
+
 /// A paragraph whose first line must not open a line: its comment (or a no-op one) goes in front, unless the text
 /// could hold a tag (the line would be raw HTML): then the comment keeps its own line and the guard leads the text.
-fn guarded(comment: Option<String>, mut body: Vec<String>, raw_unsafe: bool) -> Vec<String> {
-    if raw_unsafe {
+fn guarded(comment: Option<String>, mut body: Vec<String>, raw_unsafe: RawHtml) -> Vec<String> {
+    if raw_unsafe == RawHtml::Unsafe {
         body.first_mut()
             .into_iter()
             .for_each(|l| l.insert_str(0, inert::GUARD));

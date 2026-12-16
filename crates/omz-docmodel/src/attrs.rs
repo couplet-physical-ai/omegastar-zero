@@ -73,7 +73,7 @@ fn check_url(spec: &AttrSpec, value: Value) -> Check {
 
 /// The whole rule for a `url` attr: [`url_allowed`] with its schemes and `relative`, and `maxLength`.
 pub(crate) fn url_ok(spec: &AttrSpec, s: &str) -> bool {
-    string_ok(spec, s) && url_allowed(s, &spec.schemes, spec.relative)
+    string_ok(spec, s) && url_allowed(s, &spec.schemes, Relative::from(spec.relative))
 }
 
 /// [`url_ok`] for attr `attr` of node or mark `owner` (false when there is no such attr).
@@ -156,13 +156,18 @@ fn forbidden(c: char) -> bool {
     FORBIDDEN.iter().any(|(lo, hi)| (*lo..=*hi).contains(&c))
 }
 
+flag! {
+    /// Whether a URL may be relative (`#…`, `/…`) instead of carrying a listed scheme.
+    pub enum Relative { Allowed, Refused }
+}
+
 /// The one URL rule (editor `urlAllowed`, cases `schema/url-cases.json`), nothing trimmed: no [`FORBIDDEN`] char;
 /// `relative` allows `#…` and `/…` (not `//`, `/\`); else a listed `scheme:`. `maxLength` is the caller's.
-pub fn url_allowed(value: &str, schemes: &[String], relative: bool) -> bool {
+pub fn url_allowed(value: &str, schemes: &[String], relative: Relative) -> bool {
     if value.chars().any(forbidden) {
         return false;
     }
-    if relative && same_origin(value) {
+    if relative == Relative::Allowed && same_origin(value) {
         return true;
     }
     super::urls::scheme(value).is_some_and(|sc| schemes.contains(&sc)) && !has_userinfo(value)

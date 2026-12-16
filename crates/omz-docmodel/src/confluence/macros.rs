@@ -2,6 +2,7 @@
 use super::cx::{Cx, Fl, Item, Target, atom, cut16, node, opt_str, para};
 use super::flow::Handler;
 use super::{NoteKind, cite, code, layout, math, media, nav, rendered};
+use crate::confluence::textblocks::LineNumbers;
 use crate::model::{Mark, Node};
 use serde_json::{Value, json};
 
@@ -195,7 +196,7 @@ pub(super) fn unknown(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<It
         out.push(Item::Block(super::textblocks::code_block(
             Value::Null,
             Value::Null,
-            false,
+            LineNumbers::Hidden,
             &t,
         )));
         return out;

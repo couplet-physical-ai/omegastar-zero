@@ -3,6 +3,7 @@
 use crate::attrs;
 use crate::model::{Doc, Node};
 use crate::repair;
+use crate::repair::NewIds;
 use crate::schema::schema;
 use crate::text;
 use crate::validate::{MAX_NODES, MAX_TEXT};
@@ -95,7 +96,7 @@ pub(crate) fn fit(doc: Doc) -> Doc {
     let mut root = doc.into_node();
     let mut left = NODE_BUDGET;
     cut(&mut root, &mut left);
-    repair::repair_with(root, true)
+    repair::repair_with(root, NewIds::Deterministic)
 }
 
 fn count(n: &Node) -> usize {

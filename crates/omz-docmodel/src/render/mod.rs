@@ -9,7 +9,7 @@ use crate::model::Doc;
 use crate::yjs::{Damage, read_marked};
 use yrs::{ReadTxn, XmlFragmentRef};
 
-pub(crate) use standin::Standins;
+pub(crate) use standin::{ReadKind, Standins};
 
 /// One render read of a page: write it in any format. `damage` is `read_full`'s report (`cut` when it stopped).
 #[derive(Clone, Debug)]

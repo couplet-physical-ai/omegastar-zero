@@ -5,6 +5,7 @@ use super::flow::{Flow, collapse};
 use super::own::{complete, fit};
 use super::{Ctx, Handler, Reader, container};
 use crate::html::arena::El;
+use crate::html::read::flow::Whitespace;
 use crate::model::Node;
 use serde_json::{Map, Value};
 
@@ -133,7 +134,7 @@ pub(super) fn emoticon(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flo
     }
     if attrs.is_empty() {
         let alt = el.attr("alt").unwrap_or("");
-        return flow.text(alt, &ctx.marks, false);
+        return flow.text(alt, &ctx.marks, Whitespace::Collapse);
     }
     push_inline(r, ctx, flow, "emoji", attrs);
 }

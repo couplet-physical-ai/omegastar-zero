@@ -12,20 +12,25 @@ pub(super) const GUARD: &str = "<u></u>";
 
 /// `[label]` for output.
 pub(super) fn label(s: &str) -> String {
-    harden(&syntax::label_out(s), true)
+    harden(&syntax::label_out(s), Autolinks::Escape)
+}
+
+flag! {
+    /// What an attr value is.
+    pub(super) enum AttrValue { OwnUrl, Plain }
 }
 
 /// `key=value` for output; a bare value GFM would autolink is quoted and escaped unless it is the node's own URL.
-pub(super) fn attr(key: &str, value: &str, url: bool) -> String {
+pub(super) fn attr(key: &str, value: &str, url: AttrValue) -> String {
     let out = syntax::attr(key, value);
     let quoted = out.get(key.len() + 1..).is_some_and(|v| v.starts_with('"'));
     if quoted {
-        return harden(&out, !url);
+        return harden(&out, Autolinks::from(url == AttrValue::Plain));
     }
-    if url || !autolink_like(value) {
+    if url == AttrValue::OwnUrl || !autolink_like(value) {
         return out;
     }
-    format!("{key}=\"{}\"", harden(value, true))
+    format!("{key}=\"{}\"", harden(value, Autolinks::Escape))
 }
 
 /// Inline math source that reads as plain text without math support: no tag, code span, link bracket or bare URL.
@@ -33,8 +38,13 @@ pub(super) fn plain_math(latex: &str) -> bool {
     !tag_like(latex) && !latex.contains(['`', '[', ']']) && !autolink_like(latex)
 }
 
+flag! {
+    /// Whether text GFM would autolink is escaped.
+    enum Autolinks { Escape, Keep }
+}
+
 /// A backslash before each plain character a renderer would turn into markup (escaped pairs are kept as they are).
-fn harden(s: &str, autolinks: bool) -> String {
+fn harden(s: &str, autolinks: Autolinks) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len() + 8);
     let mut i = 0;
@@ -53,11 +63,11 @@ fn harden(s: &str, autolinks: bool) -> String {
     out
 }
 
-fn risky(chars: &[char], i: usize, autolinks: bool) -> bool {
+fn risky(chars: &[char], i: usize, autolinks: Autolinks) -> bool {
     match chars.get(i) {
         Some('<') => chars.get(i + 1).copied().is_some_and(tag_start),
         Some('&') => entity_like(chars.get(i + 1..).unwrap_or_default()),
-        _ => autolinks && (www_dot(chars, i) || scheme_colon(chars, i)),
+        _ => autolinks == Autolinks::Escape && (www_dot(chars, i) || scheme_colon(chars, i)),
     }
 }
 

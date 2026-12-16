@@ -2,6 +2,7 @@
 //! `'sentinel'`. Code and raw HTML spans (from a first parse) are left as they are.
 use super::super::syntax;
 use super::{Item, Kind, options, unescape, unescape_kind};
+use crate::markdown::syntax::Shortcodes;
 use pulldown_cmark::{Event, Parser, Tag};
 use std::mem;
 
@@ -168,6 +169,16 @@ struct Rewriter {
     map: Vec<(usize, usize)>,
 }
 
+flag! {
+    /// Which sentinel stands in for a source span.
+    enum Sentinel { Block, Inline }
+}
+
+flag! {
+    /// What comes before a line's content.
+    enum Lead { Marker, Plain }
+}
+
 impl Rewriter {
     fn line(&mut self, line: &str, at: usize) {
         let body = line.strip_suffix('\n').unwrap_or(line);
@@ -175,7 +186,7 @@ impl Rewriter {
         let (prefix, content) = body.split_at(plen);
         self.out.push_str(prefix);
         if !self.block(content, at + plen) {
-            self.content(content, at + plen, after_marker);
+            self.content(content, at + plen, Lead::from(after_marker));
         }
         if body.len() < line.len() {
             self.out.push('\n');
@@ -194,11 +205,11 @@ impl Rewriter {
                 None => return false,
             },
         };
-        self.sentinel(content, kind, true, abs + content.len());
+        self.sentinel(content, kind, Sentinel::Block, abs + content.len());
         true
     }
 
-    fn content(&mut self, content: &str, abs: usize, after_marker: bool) {
+    fn content(&mut self, content: &str, abs: usize, after_marker: Lead) {
         let found = if self.ranges.at(abs) == Some(true) {
             None
         } else {
@@ -208,10 +219,15 @@ impl Rewriter {
             return self.inline(content, abs);
         };
         let (comment, rest) = content.split_at(len);
-        if rest.trim().is_empty() && !after_marker {
-            return self.sentinel(content, Kind::Carrier(carrier), true, abs + content.len());
+        if rest.trim().is_empty() && after_marker == Lead::Plain {
+            return self.sentinel(
+                content,
+                Kind::Carrier(carrier),
+                Sentinel::Block,
+                abs + content.len(),
+            );
         }
-        self.sentinel(comment, Kind::Carrier(carrier), false, abs + len);
+        self.sentinel(comment, Kind::Carrier(carrier), Sentinel::Inline, abs + len);
         let line = mem::replace(&mut self.ranges, Ranges::after_comment(rest, abs + len));
         self.inline(rest, abs + len);
         self.ranges = line;
@@ -240,7 +256,7 @@ impl Rewriter {
             self.sentinel(
                 seg.get(p..p + len).unwrap_or_default(),
                 Kind::Inline(dir),
-                false,
+                Sentinel::Inline,
                 abs + p + len,
             );
             last = p + len;
@@ -260,15 +276,16 @@ impl Rewriter {
         if escaped || in_span {
             return None;
         }
-        let (dir, len) = syntax::inline(seg.get(p..).unwrap_or_default(), !glued)?;
+        let (dir, len) =
+            syntax::inline(seg.get(p..).unwrap_or_default(), Shortcodes::from(!glued))?;
         (!self.ranges.code_overlaps(abs + p, abs + p + len)).then_some((dir, len))
     }
 
     /// Writes a sentinel for `source`, which ends at input offset `end`.
-    fn sentinel(&mut self, source: &str, kind: Kind, block: bool, end: usize) {
+    fn sentinel(&mut self, source: &str, kind: Kind, block: Sentinel, end: usize) {
         let idx = self.items.len();
         let m = self.marker;
-        if block {
+        if block == Sentinel::Block {
             self.out.push_str(&format!("<!--{m}{idx}{m}-->"));
         } else {
             self.out.push_str(&format!("'{m}{idx}{m}'"));
@@ -278,7 +295,7 @@ impl Rewriter {
         self.items.push(Item {
             source,
             kind: unescape_kind(kind),
-            block,
+            block: block == Sentinel::Block,
         });
     }
 }

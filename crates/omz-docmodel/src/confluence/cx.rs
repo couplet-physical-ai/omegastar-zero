@@ -131,6 +131,11 @@ pub(super) struct Cx<'a> {
     once: HashSet<(NoteKind, String)>,
 }
 
+flag! {
+    /// Which parsed document is the current one.
+    pub(super) enum Document { PageView, Parameter }
+}
+
 impl<'a> Cx<'a> {
     pub(super) fn new(dom: &'a Dom, ctx: &'a ConfluenceCtx, rendered: &'a Rendered) -> Cx<'a> {
         let seed = fnv(ctx.content_id.as_bytes());
@@ -159,12 +164,12 @@ impl<'a> Cx<'a> {
     pub(super) fn in_dom<T>(
         &mut self,
         dom: &'a Dom,
-        view: bool,
+        view: Document,
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let saved = (
             mem::replace(&mut self.dom, dom),
-            mem::replace(&mut self.in_view, view),
+            mem::replace(&mut self.in_view, view == Document::PageView),
         );
         let out = f(self);
         (self.dom, self.in_view) = saved;

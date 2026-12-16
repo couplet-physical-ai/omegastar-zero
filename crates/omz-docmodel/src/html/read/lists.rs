@@ -48,12 +48,12 @@ fn list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow, kind: Kind) 
     }
     let confluence = el.has_class("inline-task-list");
     let plain = matches!(kind, Kind::Bullet | Kind::Ordered);
-    let kind = if plain && all_tasks(r.dom, el, confluence) {
+    let kind = if plain && all_tasks(r.dom, el, Dialect::from(confluence)) {
         Kind::Task
     } else {
         kind
     };
-    let items = items(r, el, &ctx.deeper(1), kind, confluence);
+    let items = items(r, el, &ctx.deeper(1), kind, Dialect::from(confluence));
     if items.is_empty() {
         return;
     }
@@ -79,8 +79,13 @@ fn list_attrs(el: El<'_>, kind: Kind) -> Map<String, Value> {
     attrs
 }
 
+flag! {
+    /// The HTML a list comes from.
+    enum Dialect { Confluence, Plain }
+}
+
 /// `<li>` children become items; anything else between them joins the previous item.
-fn items(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, kind: Kind, confluence: bool) -> Vec<Node> {
+fn items(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, kind: Kind, confluence: Dialect) -> Vec<Node> {
     let dom = r.dom;
     let mut out: Vec<Node> = Vec::new();
     for &c in dom.children(el.id) {
@@ -111,7 +116,7 @@ fn stray(r: &mut Reader<'_>, id: usize, ctx: &Ctx, kind: Kind, out: &mut Vec<Nod
     }
 }
 
-fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind, confluence: bool) -> Node {
+fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind, confluence: Dialect) -> Node {
     let name = kind.names().1;
     let view = dom_view(r.dom, li).filter(|_| kind == Kind::Decision);
     let mut attrs = data_attrs(view.unwrap_or(li), name);
@@ -169,20 +174,20 @@ fn inline_only(blocks: Vec<Node>) -> Vec<Node> {
     out
 }
 
-fn all_tasks(dom: &Dom, el: El<'_>, confluence: bool) -> bool {
+fn all_tasks(dom: &Dom, el: El<'_>, confluence: Dialect) -> bool {
     let mut lis = dom.child_els(el.id).filter(|c| c.name == "li").peekable();
     lis.peek().is_some() && lis.all(|li| task_state(dom, li, confluence).is_some())
 }
 
 /// `Some(checked)` when `li` is a task item.
-fn task_state(dom: &Dom, li: El<'_>, confluence: bool) -> Option<bool> {
+fn task_state(dom: &Dom, li: El<'_>, confluence: Dialect) -> Option<bool> {
     if let Some(c) = li.attr("data-checked") {
         return Some(c == "true");
     }
     if li.attr("role") == Some("checkbox") {
         return Some(li.attr("aria-checked") == Some("true"));
     }
-    if confluence {
+    if confluence == Dialect::Confluence {
         return Some(li.has_class("checked"));
     }
     leading_checkbox(dom, li)

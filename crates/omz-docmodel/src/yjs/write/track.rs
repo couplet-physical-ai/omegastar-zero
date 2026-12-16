@@ -2,6 +2,7 @@
 //! fix it may have changed (its fix scope edited, or deleted with its id written again), that fix before the write.
 use super::keep::read_id;
 use crate::model::Node;
+use crate::repair::NewIds;
 use crate::repair::repair_counted;
 use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
@@ -47,6 +48,11 @@ struct Scope {
     depth: usize,
 }
 
+flag! {
+    /// Whether the matching `enter` entered a block.
+    pub(super) enum Visit { Entered, Skipped }
+}
+
 impl Track {
     pub(super) fn new(next: &Node) -> Track {
         let mut next_ids = HashSet::new();
@@ -82,8 +88,8 @@ impl Track {
         true
     }
 
-    pub(super) fn leave(&mut self, entered: bool) {
-        if entered {
+    pub(super) fn leave(&mut self, entered: Visit) {
+        if entered == Visit::Entered {
             self.scope.pop();
         }
     }
@@ -194,7 +200,10 @@ fn fixes_in<T: ReadTxn>(
     } else {
         Reader::new(txn, owners, inner).children(el, depth + 1)
     };
-    repair_counted(Node::element(el.tag(), attrs, content), true)
-        .1
-        .by_block
+    repair_counted(
+        Node::element(el.tag(), attrs, content),
+        NewIds::Deterministic,
+    )
+    .1
+    .by_block
 }

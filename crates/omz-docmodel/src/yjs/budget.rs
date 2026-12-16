@@ -90,16 +90,21 @@ pub(super) fn size(nodes: &[Node]) -> usize {
     n
 }
 
+flag! {
+    /// What an element sits in.
+    pub(super) enum Inside { Code, Prose }
+}
+
 /// Text an element adds by itself: a hard break in code reads as "\n", an inline atom missing a required attr
 /// as its text (`repair`'s fallback).
 pub(super) fn own_text(
     kind: &str,
     attrs: &Map<String, Value>,
-    in_code: bool,
+    in_code: Inside,
     depth: usize,
 ) -> usize {
     if kind == "hardBreak" {
-        return usize::from(in_code);
+        return usize::from(in_code == Inside::Code);
     }
     let inline = schema().node(kind).is_some_and(|(_, s)| s.inline);
     if !inline || super::damage::unreadable_reason(kind, attrs).is_none() {

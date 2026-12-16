@@ -97,8 +97,8 @@ pub(super) fn a(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
         return refused_link(cx, el, fl, &href);
     }
     match cx.dom.attr(el, "data-card-appearance") {
-        Some("block") => card(cx, el, fl, &href, false),
-        Some("embed") => card(cx, el, fl, &href, true),
+        Some("block") => card(cx, el, fl, &href, Card::Link),
+        Some("embed") => card(cx, el, fl, &href, Card::Embed),
         _ => cx.items(el, &fl.with_mark(link_mark(&href))),
     }
 }
@@ -167,9 +167,16 @@ fn refused_link(cx: &mut Cx<'_>, el: usize, fl: &Fl, href: &str) -> Vec<Item> {
     cx.items(el, fl)
 }
 
+flag! {
+    /// How a smart link shows.
+    enum Card { Embed, Link }
+}
+
 /// A smart-link card: `embed` on an allow-listed provider, else `linkCard`; non-web URLs stay inline links.
-fn card(cx: &mut Cx<'_>, el: usize, fl: &Fl, href: &str, embed: bool) -> Vec<Item> {
-    if embed && let Some(provider) = embed_for(href) {
+fn card(cx: &mut Cx<'_>, el: usize, fl: &Fl, href: &str, embed: Card) -> Vec<Item> {
+    if embed == Card::Embed
+        && let Some(provider) = embed_for(href)
+    {
         return vec![Item::Block(embed_node(provider, href, Value::Null))];
     }
     if card_ok(href) {
