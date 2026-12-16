@@ -1,0 +1,50 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "image",
+      "attrs": {
+        "blockId": "isz1aaaaaa",
+        "attachmentId": "019a8f2e-7c1d-7a3b-9c2e-0123456789b1",
+        "blobId": null,
+        "src": null,
+        "alt": "Stored size",
+        "caption": "1200 \u00d7 800 stored",
+        "width": 480,
+        "naturalWidth": 1200,
+        "naturalHeight": 800,
+        "align": "center"
+      }
+    },
+    {
+      "type": "image",
+      "attrs": {
+        "blockId": "isz2aaaaaa",
+        "attachmentId": "019a8f2e-7c1d-7a3b-9c2e-0123456789b2",
+        "blobId": null,
+        "src": null,
+        "alt": "Stored size, natural width",
+        "caption": null,
+        "width": null,
+        "naturalWidth": 640,
+        "naturalHeight": 360,
+        "align": "center"
+      }
+    },
+    {
+      "type": "image",
+      "attrs": {
+        "blockId": "isz3aaaaaa",
+        "attachmentId": "019a8f2e-7c1d-7a3b-9c2e-0123456789b3",
+        "blobId": null,
+        "src": null,
+        "alt": "No stored size",
+        "caption": null,
+        "width": null,
+        "naturalWidth": null,
+        "naturalHeight": null,
+        "align": "center"
+      }
+    }
+  ]
+}
