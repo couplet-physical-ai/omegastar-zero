@@ -133,15 +133,9 @@
   position: absolute;
   top: -4px;
   right: 0;
-  cursor: pointer;
 }
 
-.server__pem-field input:focus-visible + .server__file {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.server__pem {
+.server__pem textarea {
   font-size: var(--fs-sm);
   white-space: pre-wrap;
   word-break: break-all;

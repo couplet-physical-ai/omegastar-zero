@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   apnsServerCodes,
+  apnsServerFields,
   certificateServerCodes,
+  certificateServerFields,
   domainRule,
   domainServerCodes,
   googleServerCodes,
+  googleServerFields,
   installManifestCodes,
   isClock,
   isTimeZone,
@@ -15,7 +18,8 @@ import {
   MAX_PASSKEY_LABEL,
   passkeyServerCodes,
   passwordServerCodes,
-  quietServerCodes,
+  passwordServerFields,
+  quietServerFields,
 } from "./rules";
 
 const crate = (path: string) => readFileSync(new URL(`../../../crates/${path}`, import.meta.url), "utf8");
@@ -54,6 +58,15 @@ describe("Settings rules follow the server", () => {
     const services = ["http.rs", "install.rs", "manifest.rs"].map((file) => crate(`omz-services/src/${file}`)).join("\n");
     expect(codes(services, Object.fromEntries(installManifestCodes.map((code) => [code, code])))).toEqual([]);
     const notify = ["handlers.rs", "apns.rs", "quiet.rs"].map((file) => crate(`omz-notify/src/${file}`)).join("\n");
-    expect(codes(notify, { ...quietServerCodes, ...apnsServerCodes })).toEqual([]);
+    expect(codes(notify, apnsServerCodes)).toEqual([]);
+  });
+
+  it("maps the field names the handlers put in error.fields", () => {
+    const identity = ["http.rs", "credentials.rs", "security.rs", "kc.rs"].map((file) => crate(`omz-identity/src/${file}`)).join("\n");
+    expect(codes(identity, { new: passwordServerFields.new })).toEqual([]);
+    const setup = ["api.rs", "server_api.rs", "tls.rs"].map((file) => crate(`omz-setup/src/${file}`)).join("\n");
+    expect(codes(setup, { ...certificateServerFields, ...googleServerFields })).toEqual([]);
+    const notify = ["handlers.rs", "apns.rs", "quiet.rs"].map((file) => crate(`omz-notify/src/${file}`)).join("\n");
+    expect(codes(notify, { ...quietServerFields, ...apnsServerFields, team_id: "", key_id: "" })).toEqual([]);
   });
 });

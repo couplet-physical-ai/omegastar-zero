@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PermissionsProvider } from "../../ui";
-import { button, click, fieldError, render, storedDrafts, settle, submit, type, unmount } from "../../ui/form/testing";
+import { button, choose, click, fieldError, render, storedDrafts, settle, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { VaultError } from "./bitwarden";
 import { ItemEditor } from "./ItemEditor";
 import { emptyItem, type Item } from "./vault";
@@ -32,6 +32,9 @@ describe("the vault item editor", () => {
       />
     );
     await render(editor());
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(field("kind"));
+    expect(field("password").getAttribute("aria-required")).toBeNull();
     await type(field("name"), "Router admin");
     await type(field("username"), "ops");
     await type(field("password"), "Kq7-vane-tulip-42");
@@ -89,5 +92,11 @@ describe("the vault item editor", () => {
     );
     const options = [...(field("collectionId") as unknown as HTMLSelectElement).options].map((option) => option.textContent);
     expect(options).toEqual(["General", "Add new collection…"]);
+    expect(unmarkedFields(document.body)).toEqual([]);
+
+    await choose(field("collectionId"), "\u0000create");
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement?.getAttribute("name")).toBe("name");
   });
 });

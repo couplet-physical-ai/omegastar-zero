@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type Me, SessionProvider } from "../shell/session";
-import { button, type Call, click, fakeApi, fieldError, invalid, type Reply, render, settle, storedDrafts, submit, type, unmount } from "../ui/form/testing";
+import { button, type Call, click, fakeApi, fieldError, invalid, type Reply, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { Modules } from "./Modules";
 
 const ADMIN: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["admin"], permissions: [], photo_url: null };
@@ -18,6 +18,7 @@ const page = () => (
 );
 
 const field = (name: string) => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`);
+const mark = (name: string) => document.querySelector(`label[for="${field(name)?.id}"] .ui-field__mark`)?.textContent;
 
 function server(extra: (call: Call) => Reply | undefined = () => undefined) {
   return fakeApi((call) => {
@@ -54,13 +55,21 @@ describe("Install a service module", () => {
     await render(page());
     await settle();
     await click(button(document.body, "Install a service module"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect([mark("source"), mark("manifest")]).toEqual(["Required", "Required"]);
     await type(field("manifest"), "{not json");
+    expect([mark("source"), mark("manifest")]).toEqual(["Optional", "Required"]);
     await submit(field("manifest"));
     expect(fieldError(field("manifest"))).toMatch(/^The manifest is not JSON/);
     await type(field("manifest"), "");
     await submit(field("manifest"));
     expect(fieldError(field("source"))).toBe("Give a manifest URL or image, or paste omz-module.json.");
+    expect(fieldError(field("manifest"))).toBe("Paste omz-module.json, or give a manifest URL or image above.");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
+
+    await type(field("source"), "ghcr.io/org/wiki:1.0.0");
+    expect([mark("source"), mark("manifest")]).toEqual(["Required", "Optional"]);
+    expect(fieldError(field("manifest"))).toBeNull();
   });
 });
 
@@ -70,6 +79,9 @@ describe("Remove a service module", () => {
     await render(page());
     await settle();
     await click(document.querySelector('[aria-label="Remove Wiki"]'));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(button(document.body, "Remove")?.className).toContain("danger");
+    expect(document.activeElement).toBe(field("purge"));
     await click(field("purge"));
     await submit(field("purge"));
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/services/wiki"]);

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, choose, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, choose, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { AdminPage } from "./AdminPage";
 
 const ME: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["member"], permissions: ["people:read", "people:write"], photo_url: null };
@@ -38,6 +38,7 @@ describe("Add person", () => {
       return undefined;
     });
     const host = await render(page());
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "name"), "Lin Wu");
     await type(field(host, "email"), "lin@example.org");
     await type(field(host, "title"), "Engineer");
@@ -58,6 +59,23 @@ describe("Add person", () => {
     expect(host.textContent).toContain("Lin Wu was added");
     expect(storedDrafts()).toBe("");
     expect(storedDrafts()).not.toContain("password");
+  });
+
+  it("shows an unknown team on the team and an unknown manager on the manager", async () => {
+    fakeApi(({ method, path }) => {
+      if (path === "/api/modules") return { status: 200, body: { items: [] } };
+      if (path === "/api/v1/people/teams") return { status: 200, body: { items: [{ id: "t1", name: "Platform" }] } };
+      if (path === "/api/v1/people/departments") return { status: 200, body: { items: [] } };
+      if (method === "POST" && path === "/api/v1/people") return invalid("unknown_team", "no such team", { team_ids: "no such team" });
+      return undefined;
+    });
+    const host = await render(page());
+    await type(field(host, "name"), "Lin Wu");
+    await type(field(host, "email"), "lin@example.org");
+    await choose(field(host, "teamId"), "t1");
+    await submit(field(host, "name"));
+    expect(fieldError(field(host, "teamId"))).toBe("No such team.");
+    expect(host.querySelector(".ui-form__message")).toBeNull();
   });
 
   it("checks the fields on the page before it sends anything", async () => {

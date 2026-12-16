@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { GroupsPage } from "./GroupsPage";
 
 const ME: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["member"], permissions: ["people:read", "people:write"], photo_url: null };
@@ -31,12 +31,13 @@ describe("Teams", () => {
       if (method === "GET" && (path === "/api/v1/people/teams" || path === "/api/v1/people/org-chart")) return { status: 200, body: { items: [] } };
       if (method === "POST" && path === "/api/v1/people/teams") {
         attempt += 1;
-        if (attempt === 1) return invalid("already_exists", "A group with this name exists");
+        if (attempt === 1) return { status: 409, body: { error: { code: "already_exists", message: "A group with this name exists", hint: "" } } };
         return { status: 201, body: { id: "t1", name: "Platform", description: "Builds the base" } };
       }
       return undefined;
     });
     const host = await render(page());
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "name"), "Platform");
     await type(field(host, "description"), "Builds the base");
     await submit(field(host, "name"));
@@ -53,6 +54,20 @@ describe("Teams", () => {
     ]);
     expect(host.querySelector(".people-group-list")?.textContent).toContain("Platform");
     expect(storedDrafts()).toBe("");
+  });
+
+  it("shows an unknown lead on the lead", async () => {
+    fakeApi(({ method, path }) => {
+      if (path === "/api/modules") return { status: 200, body: { items: [] } };
+      if (method === "GET" && path.startsWith("/api/v1/people/")) return { status: 200, body: { items: [] } };
+      if (method === "POST" && path === "/api/v1/people/teams") return invalid("unknown_lead", "no such person", { lead_id: "no such person" });
+      return undefined;
+    });
+    const host = await render(page());
+    await type(field(host, "name"), "Platform");
+    await submit(field(host, "name"));
+    expect(host.querySelector(".ui-field__error")?.textContent).toBe("No such person.");
+    expect(host.querySelector(".ui-form__message")).toBeNull();
   });
 
   it("checks the name on the page before it sends anything", async () => {

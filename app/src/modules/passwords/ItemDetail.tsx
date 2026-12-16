@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { Button, Drawer, formKey, FormStatus, IconButton, Select, SubmitButton, useForm, useToast } from "../../ui";
+import { Button, Drawer, fieldAria, type FieldBinding, FieldError, FieldLabel, formKey, FormStatus, IconButton, Select, SubmitButton, useForm, useToast } from "../../ui";
 import { type CreateCollection, useCollectionCreator } from "./ItemEditor";
 import type { Collection, Item, Organization } from "./vault";
 import { copy, hostOf } from "./VaultView";
@@ -44,19 +44,26 @@ function MoveToShared({
       onShare(item, { organizationId: shared.id, collectionIds: values.collectionId ? [values.collectionId] : [] }),
   });
   const field = form.field("collectionId");
+  // The shared label, error and aria helpers take an untyped binding.
+  const bound = field as unknown as FieldBinding;
   return (
     <form {...form.formProps} className="pw-foot-actions pw-move" aria-label="Move to Shared">
       <FormStatus form={form} />
       {collections.length > 1 || creator ? (
-        <Select
-          id={field.id}
-          name={field.name}
-          aria-label="Collection"
-          value={field.value}
-          onChange={field.onChange}
-          options={[...(field.value ? [] : [{ value: "", label: "No collection" }]), ...collections.map((c) => ({ value: c.id, label: c.name }))]}
-          create={creator}
-        />
+        <>
+          <FieldLabel field={bound}>Collection</FieldLabel>
+          <Select
+            id={field.id}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            options={[...(field.value ? [] : [{ value: "", label: "No collection" }]), ...collections.map((c) => ({ value: c.id, label: c.name }))]}
+            create={creator}
+            {...fieldAria(bound)}
+          />
+          <FieldError field={bound} />
+        </>
       ) : null}
       <SubmitButton size="sm" form={form}>
         Move to Shared

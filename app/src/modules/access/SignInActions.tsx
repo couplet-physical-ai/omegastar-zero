@@ -47,7 +47,7 @@ function ResetPasswordDialog({ user, onClose }: { user: AccessUser; onClose: () 
         Their current password stops working. Their passkeys keep working. The server makes a new password unless you type one.
       </p>
       <CheckboxField name="custom" label="Type the new password myself" />
-      {form.values.custom ? <TextField name="password" label="New password" hint="At least 8 characters." mono autoFocus autoComplete="off" /> : null}
+      {form.values.custom ? <TextField name="password" label="New password" hint="At least 8 characters." mono autoFocus autoComplete="off" spellCheck={false} autoCapitalize="off" /> : null}
       <CheckboxField name="temporary" label="Ask them to choose a new password when they sign in" />
     </FormDialog>
   );

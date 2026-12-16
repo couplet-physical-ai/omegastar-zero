@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type Me, SessionProvider } from "../shell/session";
-import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { ApiKeys } from "./ApiKeys";
 
 const ME: Me = { id: "me", email: "lin@example.org", name: "Lin", roles: ["member"], permissions: ["docs:write", "people:read"], photo_url: null };
@@ -29,13 +29,15 @@ describe("New API key", () => {
       if (path === "/api/modules" || (method === "GET" && path === "/api/keys")) return { status: 200, body: { items: [] } };
       if (method === "POST" && path === "/api/keys") {
         attempt += 1;
-        if (attempt === 1) return invalid("invalid_name", "a key name has 1 to 100 characters");
+        if (attempt === 1) return invalid("invalid_name", "a key name has 1 to 100 characters", { name: "a key name has 1 to 100 characters" });
         return { status: 201, body: { id: "k1", token: "omz_key_s3cr3t_value", name: "laptop CLI", scopes: ["member", "people:read"] } };
       }
       return undefined;
     });
     await render(page());
     await click(button(document.body, "New key"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(name());
     await type(name(), "laptop CLI");
     await click(scope("docs:write"));
     await submit(name());
@@ -64,8 +66,23 @@ describe("New API key", () => {
     for (const value of ["member", "docs:write", "people:read"]) await click(scope(value));
     await submit(name());
     expect(fieldError(name())).toBe("Name is required.");
-    expect(fieldError(scope("member"))).toBe("At least one scope is required.");
+    expect(fieldError(scope("member"))).toBe("Choose at least one scope.");
+    expect(document.querySelector("fieldset.settings__scopes > legend")?.textContent).toBe("ScopesRequired");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("puts a refused scope list on the scopes", async () => {
+    fakeApi(({ method, path }) => {
+      if (path === "/api/modules" || (method === "GET" && path === "/api/keys")) return { status: 200, body: { items: [] } };
+      if (method === "POST" && path === "/api/keys") return invalid("invalid_scopes", "you do not hold docs:write", { scopes: "you do not hold docs:write" });
+      return undefined;
+    });
+    await render(page());
+    await click(button(document.body, "New key"));
+    await type(name(), "laptop CLI");
+    await submit(name());
+    expect(fieldError(scope("member"))).toBe("You do not hold docs:write.");
+    expect(fieldError(name())).toBeNull();
   });
 
   it("gives the typed name back when the dialog opens again", async () => {

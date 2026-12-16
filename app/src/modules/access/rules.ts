@@ -41,7 +41,7 @@ export interface RoleValues {
 /** A new role needs at least one permission: the page asks for one, though the server would take none. */
 export const newRoleRules: FormRules<RoleValues> = {
   name: roleName,
-  permissions: { label: "A permission", required: true },
+  permissions: { label: "Permissions", required: true, requiredMessage: "Choose at least one permission." },
 };
 
 export const roleServerCodes = { invalid_role_name: "name", already_exists: "name", unknown_permission: "permissions" } as const;
@@ -67,16 +67,16 @@ export interface ResetPasswordValues {
   temporary: boolean;
 }
 
-/** The typed password counts only while "Type the new password myself" is checked; a hidden one is never checked. */
+/** The typed password is needed only while "Type the new password myself" is checked; a hidden one is never checked. */
 export const resetPasswordRules: FormRules<ResetPasswordValues> = {
-  custom: {
-    check: (value, values) => (value === true && values.password.trim() === "" ? "Type the new password, or uncheck this to have the server make one." : null),
-  },
   password: {
     label: "New password",
+    required: (values) => values.custom,
+    requiredMessage: "Type the new password, or uncheck “Type the new password myself” to have the server make one.",
     check: (value, values) =>
       values.custom && [...String(value)].length < MIN_RESET_PASSWORD ? `The new password needs at least ${MIN_RESET_PASSWORD} characters.` : null,
   },
 };
 
-export const resetPasswordServerCodes = { invalid_password: "password" } as const;
+/** The server names `password` for both; the codes keep the reason on the field should an answer come without it. */
+export const resetPasswordServerCodes = { invalid_password: "password", rejected: "password" } as const;

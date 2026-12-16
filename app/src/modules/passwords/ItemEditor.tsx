@@ -7,6 +7,7 @@ import {
   type Creator,
   Dialog,
   Field,
+  fieldAria,
   FormDialog,
   FormField,
   formKey,
@@ -148,8 +149,7 @@ export function ItemEditor({
                   value={String(field.value ?? "")}
                   onChange={(event) => field.onChange(event.target.value)}
                   onBlur={field.onBlur}
-                  aria-invalid={field.error ? true : undefined}
-                  aria-describedby={field.describedBy}
+                  {...fieldAria(field)}
                 />
                 <Button variant="ghost" onClick={() => setReveal((value) => !value)}>
                   {reveal ? "Hide" : "Show"}

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { SignInActions } from "./SignInActions";
 
 const USER = { id: "u1", name: "Lin Wu", email: "lin@example.org", enabled: true };
@@ -20,7 +20,7 @@ describe("Reset a password", () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "POST" && path === "/api/v1/access/users/u1/password") {
         attempt += 1;
-        if (attempt === 1) return invalid("invalid_password", "the new password is empty");
+        if (attempt === 1) return invalid("invalid_password", "the new password is empty", { password: "the new password is empty" });
         return { status: 200, body: { password: null, temporary: false } };
       }
       return undefined;
@@ -52,13 +52,22 @@ describe("Reset a password", () => {
     expect(storedDrafts()).toBe("");
   });
 
-  it("asks for the password when Type it myself is checked and nothing is typed", async () => {
+  it("makes the password Required once Type it myself is checked, and asks for it before sending", async () => {
     const calls = fakeApi(() => undefined);
     const host = await render(<SignInActions user={USER} />);
     await click(button(host, "Reset password"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(field("password")).toBeNull();
+    await click(field("custom"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(field("password").getAttribute("aria-required")).toBe("true");
+    expect(document.querySelector(`label[for="${field("password").id}"]`)?.textContent).toBe("New passwordRequired");
+    await submit(field("custom"));
+    expect(fieldError(field("password"))).toBe("Type the new password, or uncheck “Type the new password myself” to have the server make one.");
+    expect(calls).toHaveLength(0);
+
     await click(field("custom"));
     await submit(field("custom"));
-    expect(fieldError(field("custom"))).toBe("Type the new password, or uncheck this to have the server make one.");
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
   });
 });

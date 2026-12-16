@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PermissionsProvider } from "../../ui";
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { GroupsPanel } from "./GroupsPanel";
 import { PeoplePanel } from "./PeoplePanel";
 import type { AccessRole } from "./state";
@@ -30,17 +30,18 @@ describe("A person's roles", () => {
     const calls = fakeApi(({ method, path }) => {
       if (path === "/api/v1/access/users") return { status: 200, body: { items: [{ id: "u1", name: "Lin Wu", email: "lin@example.org", enabled: true }] } };
       if (method === "GET" && path === "/api/v1/access/users/u1/roles") return { status: 200, body: { roles: ["member"], permissions: [] } };
-      if (method === "PUT" && path === "/api/v1/access/users/u1/roles") return invalid("invalid_role", "writer cannot be granted");
+      if (method === "PUT" && path === "/api/v1/access/users/u1/roles") return invalid("invalid_role", "writer cannot be granted", { roles: "writer cannot be granted" });
       return undefined;
     });
     const host = await render(admin(<PeoplePanel roles={ROLES} canAdmin onRolesChanged={changed} onError={() => undefined} />));
     await settle();
     await click(host.querySelector(".access-person-select"));
     await settle();
+    expect(unmarkedFields(host)).toEqual([]);
     await click(checkbox(host, "writer"));
     await submit(button(host, "Save roles"));
 
-    const list = host.querySelector('[role="group"][aria-labelledby="access-person-roles-title"]');
+    const list = [...host.querySelectorAll("fieldset")].find((item) => item.querySelector("legend")?.textContent === "Direct rolesOptional") ?? null;
     expect(fieldError(list)).toBe("Writer cannot be granted.");
     expect(checkbox(host, "writer").checked).toBe(true);
     expect(checkbox(host, "member").checked).toBe(true);
@@ -54,12 +55,13 @@ describe("Add a group", () => {
   it("keeps the name when the server refuses it and checks the name before sending", async () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "GET" && path === "/api/v1/access/groups") return { status: 200, body: { items: GROUPS } };
-      if (method === "POST" && path === "/api/v1/access/groups") return invalid("already_exists", "A group with this name exists");
+      if (method === "POST" && path === "/api/v1/access/groups") return { status: 409, body: { error: { code: "already_exists", message: "A group with this name exists", hint: "" } } };
       return undefined;
     });
     const host = await render(admin(<GroupsPanel roles={ROLES} canAdmin onRolesChanged={changed} onError={() => undefined} />));
     await settle();
     await click(button(host, "Add group"));
+    expect(unmarkedFields(document.body)).toEqual([]);
     const name = document.querySelector('[name="name"]') as HTMLInputElement;
     await type(name, "a/b");
     await submit(name);

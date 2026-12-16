@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, setSetupToken } from "../api/client";
 import { desktop, type Profile } from "../host";
 import { Logo, MarkBackdrop } from "../shell/Logo";
-import { Button, Form, FormField, formKey, Icon, Input, StatusDot, SubmitButton, Textarea, useForm } from "../ui";
+import { Button, fieldAria, Form, FormField, formKey, Icon, Input, StatusDot, SubmitButton, TextAreaField, useForm } from "../ui";
 import { decodePairingCode, fingerprintFrom, serverAddress, serverUrl, setupTokenFrom } from "./pairing";
 import { ProgressPanel } from "./ProgressPanel";
 import { connectRules, type ConnectValues, pairRules, type PairValues } from "./rules";
@@ -106,24 +106,7 @@ function PairScreen({ host, onPaired, onBack, notice }: { host: WizardHost; onPa
         </p>
       </ScreenHead>
       <Form form={form} aria-label="Pairing code">
-        <FormField name="code" label="Pairing code" secret>
-          {(field) => (
-            <Textarea
-              id={field.id}
-              name={field.name}
-              className="ui-input--mono"
-              rows={4}
-              autoFocus
-              spellCheck={false}
-              placeholder="OMZ1-…"
-              value={String(field.value ?? "")}
-              onChange={(event) => field.onChange(event.target.value)}
-              onBlur={field.onBlur}
-              aria-invalid={field.error ? true : undefined}
-              aria-describedby={field.describedBy}
-            />
-          )}
-        </FormField>
+        <TextAreaField name="code" label="Pairing code" rows={4} mono secret autoFocus placeholder="OMZ1-…" />
         {attempts.length > 0 ? (
           <ul className="attempts" aria-label="Addresses tried">
             {attempts.map((attempt) => (
@@ -165,6 +148,7 @@ function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBac
     },
     onSuccess: onConnected,
   });
+  // `TextField` takes no `autoCorrect`, which Safari would otherwise apply to an address or a fingerprint.
   const plain = { autoCapitalize: "off", autoCorrect: "off", spellCheck: false } as const;
   return (
     <>
@@ -189,8 +173,7 @@ function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBac
                 value={String(field.value ?? "")}
                 onChange={(event) => field.onChange(event.target.value)}
                 onBlur={field.onBlur}
-                aria-invalid={field.error ? true : undefined}
-                aria-describedby={field.describedBy}
+                {...fieldAria(field)}
               />
             )}
           </FormField>
@@ -205,8 +188,7 @@ function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBac
                 value={String(field.value ?? "")}
                 onChange={(event) => field.onChange(event.target.value)}
                 onBlur={field.onBlur}
-                aria-invalid={field.error ? true : undefined}
-                aria-describedby={field.describedBy}
+                {...fieldAria(field)}
               />
             )}
           </FormField>
