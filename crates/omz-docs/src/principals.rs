@@ -788,7 +788,7 @@ mod tests {
         };
         let mut seen = Vec::new();
         let mut pages = 0;
-        loop {
+        while pages < 10 {
             let found = page(all.clone(), &query).unwrap();
             pages += 1;
             assert!(found.items.len() <= 2);
