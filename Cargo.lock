@@ -3540,6 +3540,7 @@ name = "omz-tasks"
 version = "0.1.1"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "futures-util",
  "hex",
@@ -3595,9 +3596,15 @@ dependencies = [
  "omz-core",
  "omz-docs",
  "omz-mcp",
+ "omz-mentions",
+ "omz-notify",
+ "omz-people",
  "omz-profile",
+ "omz-runtime",
  "omz-server",
+ "omz-services",
  "omz-setup",
+ "omz-tasks",
  "rcgen 0.14.12",
  "reqwest",
  "rustls",
