@@ -3,7 +3,8 @@
 // `error.fields` answer lands on the same fields. A module keeps its rules in one file beside the form (for People,
 // `modules/people/rules.ts`) with a comment naming the Rust function they mirror.
 
-export type FormValues = Record<string, unknown>;
+/** A form's values by field name. `any` rather than `unknown`, so an interface without an index signature fits. */
+export type FormValues = Record<string, any>;
 
 /** Field name to the message about it. */
 export type FieldErrors = Record<string, string>;

@@ -24,9 +24,9 @@ export interface UseFormOptions<V extends FormValues, R = unknown> {
   /** Runs after a successful submit, once the draft is gone. */
   onSuccess?: (result: R, values: V) => void;
   /** Request body field to form field, where the names differ (`department_id` to `departmentId`). */
-  serverFields?: Readonly<Record<string, FieldName<V>>>;
+  serverFields?: Readonly<Record<string, string>>;
   /** Error code to the form field it is about, for answers that name no field (`already_exists` to `email`). */
-  serverCodes?: Readonly<Record<string, FieldName<V>>>;
+  serverCodes?: Readonly<Record<string, string>>;
   /** After a successful submit: keep the values (the default) or go back to `initial`, as a create form that stays open does. */
   afterSuccess?: "keep" | "reset";
 }
