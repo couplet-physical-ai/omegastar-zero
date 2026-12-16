@@ -552,6 +552,7 @@ export interface DocsEvent {
   tree_rev?: number;
 }
 
+/** GET /unfurl. This server sends no subtitle, image, favicon or page; they stay optional. */
 export interface LinkPreview {
   url: string;
   canonical_url: string;
@@ -559,15 +560,15 @@ export interface LinkPreview {
   provider_label: string;
   kind: string;
   title: string | null;
-  subtitle: string | null;
+  subtitle?: string | null;
   summary: string | null;
-  image: string | null;
-  favicon_url: string | null;
-  image_width: number | null;
-  image_height: number | null;
+  image?: string | null;
+  favicon_url?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
   site_name: string | null;
   fetched_at: string;
   restricted: boolean;
-  page: PageRef | null;
+  page?: PageRef | null;
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written
