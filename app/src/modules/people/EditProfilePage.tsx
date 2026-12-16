@@ -1,195 +1,168 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { Button, Field as UiField, Input, Textarea } from "../../ui";
+import { useSession } from "../../shell/session";
+import { DateField, Form, FormActions, FormField, formKey, PickerField, SelectField, TextAreaField, TextField, useForm } from "../../ui";
+import { canWritePeople } from "./access";
 import { CropPreview } from "./CropPreview";
 import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, usePeopleNavigate } from "./components";
+import { departmentCreator, personCreator } from "./creators";
 import { peopleApi } from "./people-api";
-import type { Person, PersonPatch } from "./types";
-
-interface ProfileForm {
-  name: string;
-  title: string;
-  phone: string;
-  location: string;
-  timezone: string;
-  pronouns: string;
-  bio: string;
-  status_text: string;
-  status_emoji: string;
-}
-
-const EMPTY_FORM: ProfileForm = {
-  name: "",
-  title: "",
-  phone: "",
-  location: "",
-  timezone: "",
-  pronouns: "",
-  bio: "",
-  status_text: "",
-  status_emoji: "",
-};
+import { profileRules, profileServerCodes, profileServerFields, type ProfileValues } from "./rules";
+import type { Department, Person, PersonPatch } from "./types";
 
 export function EditProfilePage() {
-  const navigate = usePeopleNavigate();
-  const [person, setPerson] = useState<Person | null>(null);
-  const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
-  const [photo, setPhoto] = useState<Blob | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const { me } = useSession();
+  const canWrite = canWritePeople(me.permissions);
+  const [loaded, setLoaded] = useState<{ person: Person; departments: Department[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void peopleApi.currentPersonId().then(
-      ({ id }) => peopleApi.get(id).then(
-        (record) => {
-          if (cancelled) return;
-          setPerson(record);
-          setForm({
-            name: record.name,
-            title: record.title ?? "",
-            phone: record.phone ?? "",
-            location: record.location ?? "",
-            timezone: record.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-            pronouns: record.pronouns ?? "",
-            bio: record.bio ?? "",
-            status_text: record.status_text ?? "",
-            status_emoji: record.status_emoji ?? "",
-          });
-          setLoading(false);
+      ({ id }) => Promise.all([peopleApi.get(id), canWrite ? peopleApi.listDepartments() : Promise.resolve([])]).then(
+        ([person, departments]) => {
+          if (!cancelled) setLoaded({ person, departments });
         },
       ),
     ).catch((reason: unknown) => {
-      if (cancelled) return;
-      setError(messageFor(reason, "Your profile could not be loaded."));
-      setLoading(false);
+      if (!cancelled) setError(messageFor(reason, "Your profile could not be loaded."));
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [canWrite]);
 
-  useEffect(() => () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview);
-  }, [photoPreview]);
+  // A reload brings the form back filled: what was typed is in the draft.
+  if (error) return <ErrorState error={error} retry={() => window.location.reload()} />;
+  if (!loaded) return <Loading label="Loading your profile…" />;
+  return <EditProfile person={loaded.person} departments={loaded.departments} canWrite={canWrite} />;
+}
 
-  const acceptCrop = (image: Blob) => {
-    setPhoto(image);
-    setPhotoPreview(URL.createObjectURL(image));
+function startValues(person: Person): ProfileValues {
+  return {
+    name: person.name,
+    title: person.title ?? "",
+    departmentId: person.department_id ?? "",
+    managerId: person.manager_id ?? "",
+    phone: person.phone ?? "",
+    location: person.location ?? "",
+    timezone: person.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    pronouns: person.pronouns ?? "",
+    bio: person.bio ?? "",
+    status_text: person.status_text ?? "",
+    status_emoji: person.status_emoji ?? "",
+    start_date: person.start_date ?? "",
+    photo: null,
   };
+}
 
-  const setField = (key: keyof ProfileForm, value: string) => {
-    setForm((current) => ({ ...current, [key]: value }));
+/** The changes to send. Department, manager and start date need People write, so they go only when they changed. */
+function profilePatch(values: ProfileValues, person: Person, canWrite: boolean): PersonPatch {
+  const patch: PersonPatch = {
+    name: values.name.trim(),
+    title: values.title.trim(),
+    phone: values.phone.trim(),
+    location: values.location.trim(),
+    timezone: values.timezone.trim(),
+    pronouns: values.pronouns.trim(),
+    bio: values.bio.trim(),
+    status_text: values.status_text.trim(),
+    status_emoji: values.status_emoji.trim(),
   };
+  if (!canWrite) return patch;
+  if (values.departmentId !== (person.department_id ?? "")) patch.department_id = values.departmentId || null;
+  if (values.managerId !== (person.manager_id ?? "")) patch.manager_id = values.managerId || null;
+  if (values.start_date && values.start_date !== (person.start_date ?? "")) patch.start_date = values.start_date;
+  return patch;
+}
 
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!person) return;
-    const name = form.name.trim();
-    if (!name) {
-      setError("Enter your name before saving.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    const patch: PersonPatch = {
-      name,
-      title: form.title.trim(),
-      phone: form.phone.trim(),
-      location: form.location.trim(),
-      timezone: form.timezone.trim(),
-      pronouns: form.pronouns.trim(),
-      bio: form.bio.trim(),
-      status_text: form.status_text.trim(),
-      status_emoji: form.status_emoji.trim(),
-    };
-    try {
-      await peopleApi.update(person.id, patch);
-      if (photo) await peopleApi.uploadPhoto(person.id, photo);
-      setNotice("Profile saved.");
+function EditProfile({ person, canWrite, ...props }: { person: Person; departments: Department[]; canWrite: boolean }) {
+  const navigate = usePeopleNavigate();
+  const [departments, setDepartments] = useState(props.departments);
+  const [saved, setSaved] = useState(false);
+  const form = useForm({
+    formKey: formKey("people", "edit-profile", person.id),
+    initial: startValues(person),
+    rules: profileRules,
+    serverFields: profileServerFields,
+    serverCodes: profileServerCodes,
+    onSubmit: async (values: ProfileValues) => {
+      await peopleApi.update(person.id, profilePatch(values, person, canWrite));
+      if (values.photo) await peopleApi.uploadPhoto(person.id, values.photo);
+    },
+    onSuccess: () => {
+      setSaved(true);
       window.setTimeout(() => navigate(`/people/${person.id}`), 500);
-    } catch (reason) {
-      setError(messageFor(reason, "Your profile could not be saved."));
-    } finally {
-      setSaving(false);
-    }
+    },
+  });
+  const self = useMemo(() => new Set([person.id]), [person.id]);
+  const { photo } = form.values;
+  const [cropped, setCropped] = useState<{ image: Blob; url: string } | null>(null);
+  useEffect(() => () => {
+    if (cropped) URL.revokeObjectURL(cropped.url);
+  }, [cropped]);
+  const photoPreview = cropped && cropped.image === photo ? cropped.url : null;
+  const acceptCrop = (image: Blob) => {
+    setCropped({ image, url: URL.createObjectURL(image) });
+    form.set("photo", image);
   };
-
-  if (loading) return <Loading label="Loading your profile…" />;
-  if (error && !person) return <ErrorState error={error} retry={() => window.location.reload()} />;
-  if (!person) return <p className="people-empty-inline">Your profile is unavailable.</p>;
+  const photoHint = form.fileHints.photo && !photo ? "The photo you cropped before was not kept. Choose it again." : undefined;
+  const leave = () => navigate(`/people/${person.id}`);
 
   return (
     <div className="people-content people-edit-content">
       <PageHeader
         title="Edit my profile"
-        action={<PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>}
+        action={<PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary" onNavigate={() => form.discard()}>Cancel</PeopleLink>}
       />
-      <form className="people-form" onSubmit={(event) => void save(event)}>
+      <Form form={form} className="people-form" aria-label="Edit my profile">
         <div className="people-form-layout">
           <div className="people-form-fields">
             <fieldset>
               <legend>About you</legend>
-              <Field label="Name" name="name" value={form.name} onChange={(value) => setField("name", value)} required />
-              <Field label="Job title" name="title" value={form.title} onChange={(value) => setField("title", value)} />
-              <Field label="Pronouns" name="pronouns" value={form.pronouns} onChange={(value) => setField("pronouns", value)} />
-              <UiField label="About"><Textarea name="bio" rows={4} value={form.bio} onChange={(event) => setField("bio", event.target.value)} /></UiField>
+              <TextField name="name" label="Name" autoComplete="name" />
+              <TextField name="title" label="Job title" autoComplete="off" />
+              <TextField name="pronouns" label="Pronouns" autoComplete="off" />
+              <TextAreaField name="bio" label="About" rows={4} />
             </fieldset>
+            {canWrite ? (
+              <fieldset>
+                <legend>Work</legend>
+                <SelectField
+                  name="departmentId"
+                  label="Department"
+                  options={[{ value: "", label: "No department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]}
+                  create={departmentCreator}
+                  onCreated={(option) => setDepartments((all) => [...all, { id: option.value, name: option.label }])}
+                />
+                <PickerField name="managerId" label="Manager" multiple={false} emptyLabel="No manager" exclude={self} create={personCreator} />
+                <DateField name="start_date" label="Start date" />
+              </fieldset>
+            ) : null}
             <fieldset>
               <legend>Contact</legend>
-              <Field label="Phone" name="phone" type="tel" value={form.phone} onChange={(value) => setField("phone", value)} />
-              <Field label="Location" name="location" value={form.location} onChange={(value) => setField("location", value)} />
-              <Field label="Time zone" name="timezone" value={form.timezone} onChange={(value) => setField("timezone", value)} placeholder="America/Chicago" />
-              <Field label="Status" name="status_text" value={form.status_text} onChange={(value) => setField("status_text", value)} placeholder="What are you working on?" />
-              <Field label="Status symbol" name="status_emoji" value={form.status_emoji} onChange={(value) => setField("status_emoji", value)} placeholder="Optional emoji" />
+              <TextField name="phone" label="Phone" type="tel" autoComplete="tel" />
+              <TextField name="location" label="Location" autoComplete="off" />
+              <TextField name="timezone" label="Time zone" autoComplete="off" placeholder="America/Chicago" />
+              <TextField name="status_text" label="Status" autoComplete="off" placeholder="What are you working on?" />
+              <TextField name="status_emoji" label="Status symbol" autoComplete="off" placeholder="Optional emoji" />
             </fieldset>
-            <CropPreview onCrop={acceptCrop} />
+            <FormField name="photo" label="Profile photo" hint={photoHint}>
+              {(field) => <CropPreview id={field.id} onCrop={acceptCrop} invalid={Boolean(field.error)} describedBy={field.describedBy} />}
+            </FormField>
           </div>
           <aside className="people-form-aside">
             <div className="people-profile-preview">
               <h2>Preview</h2>
               {photoPreview ? <img src={photoPreview} alt="Cropped profile photo preview" /> : <PersonAvatar id={person.id} name={person.name} size="profile" />}
-              <strong>{form.name.trim() || "Your name"}</strong>
-              <span>{form.title.trim() || "Job title"}</span>
+              <strong>{form.values.name.trim() || "Your name"}</strong>
+              <span>{form.values.title.trim() || "Job title"}</span>
             </div>
             <p className="people-muted">Email address: {person.email}</p>
           </aside>
         </div>
-        {error ? <p className="people-inline-error" role="alert">{error}</p> : null}
-        {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
-        <div className="people-form-actions">
-          <PeopleLink to={`/people/${person.id}`} className="ui-btn people-button people-button--secondary">Cancel</PeopleLink>
-          <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : "Save changes"}</Button>
-        </div>
-      </form>
+        {saved ? <p className="people-inline-note" role="status">Profile saved.</p> : null}
+        <FormActions submit={form.submitting ? "Saving…" : "Save changes"} onCancel={leave} className="people-form-actions" />
+      </Form>
     </div>
-  );
-}
-
-function Field({
-  label,
-  name,
-  value,
-  onChange,
-  type = "text",
-  required = false,
-  placeholder,
-}: {
-  label: string;
-  name: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  required?: boolean;
-  placeholder?: string;
-}) {
-  const fieldLabel = <>{label}{required ? <em>Required</em> : null}</>;
-  return (
-    <UiField label={fieldLabel}>
-      {(id) => <Input id={id} type={type} name={name} value={value} onChange={(event) => onChange(event.target.value)} required={required} placeholder={placeholder} autoComplete={name === "phone" ? "tel" : name === "name" ? "name" : "off"} />}
-    </UiField>
   );
 }
 

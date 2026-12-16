@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Field, Input } from "../../ui";
 import { squareCrop } from "./crop";
 
-export function CropPreview({ onCrop }: { onCrop: (image: Blob) => void }) {
+/** The photo control of Edit profile: a file input and a square crop. The label, hint and error come from the form field around it. */
+export function CropPreview({ id, onCrop, invalid, describedBy }: { id: string; onCrop: (image: Blob) => void; invalid?: boolean; describedBy?: string }) {
   const [selection, setSelection] = useState<{ file: File; url: string } | null>(null);
   const previewUrl = selection?.url ?? null;
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -69,7 +70,7 @@ export function CropPreview({ onCrop }: { onCrop: (image: Blob) => void }) {
 
   return (
     <section className="people-crop-editor" aria-label="Profile photo">
-      <Field label="Profile photo"><Input type="file" name="photo" accept="image/*" onChange={(event) => chooseFile(event.currentTarget.files?.[0])} /></Field>
+      <Input id={id} type="file" name="photo" accept="image/*" aria-invalid={invalid ? true : undefined} aria-describedby={describedBy} onChange={(event) => chooseFile(event.currentTarget.files?.[0])} />
       {previewUrl && dimensions && crop ? (
         <div className="people-crop-workspace">
           <div className="people-crop-frame" role="img" aria-label="Square crop preview">
