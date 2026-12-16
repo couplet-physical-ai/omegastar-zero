@@ -553,7 +553,7 @@ mod tests {
 
     use super::{
         CertificateCommand, DomainCommand, GoogleCommand, HostnamesCommand, ServerCommand,
-        check_summary, domain_summary, failure, settled, to_request, wait_for,
+        check_summary, domain_summary, failure, hostname_line, settled, to_request, wait_for,
     };
 
     fn sent(command: &ServerCommand) -> (String, String, Option<Value>) {
@@ -578,6 +578,24 @@ mod tests {
             no_wait: false,
             timeout: 5,
         })
+    }
+
+    #[test]
+    fn a_service_host_line_shows_its_certificate_only_when_it_has_one() {
+        let host = json!({
+            "service": "chat",
+            "url": "https://203.0.113.7:7446",
+            "upstream": "127.0.0.1:9991",
+            "port": 7446,
+            "certificate": null
+        });
+        assert_eq!(
+            hostname_line(&host),
+            "  chat         https://203.0.113.7:7446 -> 127.0.0.1:9991 (port 7446)"
+        );
+        let mut issued = host;
+        issued["certificate"] = json!({"status": "active"});
+        assert!(hostname_line(&issued).ends_with("(port 7446), certificate active"));
     }
 
     #[test]

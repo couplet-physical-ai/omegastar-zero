@@ -520,6 +520,14 @@ mod tests {
             .unwrap()
     }
 
+    async fn audit_data(setup: &Setup, action: &str) -> Vec<Value> {
+        sqlx::query_scalar("SELECT data FROM omz.audit_log WHERE action = $1 ORDER BY id")
+            .bind(action)
+            .fetch_all(setup.app().db().unwrap().pool())
+            .await
+            .unwrap()
+    }
+
     async fn settled(setup: &Setup) -> ApplyStatus {
         for _ in 0..200 {
             let status = setup.apply().state().status;
@@ -684,6 +692,8 @@ mod tests {
         let input = json!({"domain": "work.example.com", "skip_checks": true});
         let (status, _) = call(&fx.setup, Method::PUT, path, admin(), input).await;
         assert_eq!(status, StatusCode::ACCEPTED);
+        let sets = audit_data(&fx.setup, "server.domain.set").await;
+        assert_eq!(sets[0]["meetings"], true, "a new domain turns Meetings on");
         let pool = fx.setup.app().db().unwrap().pool().clone();
         settings::set(&pool, GOOGLE_SETTING, &true).await.unwrap();
         let (status, body) = call(&fx.setup, Method::DELETE, path, admin(), json!(null)).await;
