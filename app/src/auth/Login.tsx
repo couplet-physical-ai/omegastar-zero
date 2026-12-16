@@ -1,12 +1,21 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { asProviders, type HandoffMethod, type LoginAnswer, passkeyStartPath } from "../api/auth";
 import { api, ApiError } from "../api/client";
 import { inTauri } from "../api/tauri";
-import { errorText } from "../setup/screens";
 import { Logo, MarkBackdrop } from "../shell/Logo";
-import { Button, Field, Input, Spinner } from "../ui";
+import { Button, Form, formKey, SecretField, Spinner, SubmitButton, TextField, useForm } from "../ui";
 import { type HandoffState, useHandoff } from "./handoff";
+import {
+  MIN_NEW_PASSWORD,
+  newPasswordRules,
+  newPasswordServerCodes,
+  newPasswordServerFields,
+  type NewPasswordValues,
+  signInRules,
+  signInServerCodes,
+  type SignInValues,
+} from "./rules";
 import "./login.css";
 
 export interface Providers {
@@ -94,31 +103,43 @@ function Waiting({ state, onReopen, onCancel }: { state: Extract<HandoffState, {
 }
 
 export function Login({ providers, onSignedIn, onSwitchServer, googleUrl, native = inTauri() }: LoginProps) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [returned] = useState(takeLoginError);
   const [temporary, setTemporary] = useState(false);
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
   const handoff = useHandoff(onSignedIn);
   const methods = signInMethods(providers, native, googleUrl);
-  const mismatch = temporary && confirm.length > 0 && next !== confirm;
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const body = temporary ? { email: email.trim(), password, new_password: next } : { email: email.trim(), password };
-      const answer = await api.post<LoginAnswer>("/api/auth/login", body);
+  const signIn = useForm({
+    formKey: formKey("auth", "sign-in"),
+    initial: { email: "", password: "" },
+    rules: signInRules,
+    secret: ["password"],
+    serverCodes: signInServerCodes,
+    onSubmit: async (values: SignInValues): Promise<"signed-in" | "temporary"> => {
+      try {
+        const answer = await api.post<LoginAnswer>("/api/auth/login", { email: values.email.trim(), password: values.password });
+        await onSignedIn(answer ?? {});
+        return "signed-in";
+      } catch (failure) {
+        if (needsNewPassword(failure)) return "temporary";
+        throw failure;
+      }
+    },
+    onSuccess: (outcome) => {
+      if (outcome === "temporary") setTemporary(true);
+    },
+  });
+  // Both fields are secrets, so this form keeps no draft.
+  const change = useForm({
+    formKey: null,
+    initial: { newPassword: "", confirmPassword: "" },
+    rules: newPasswordRules,
+    serverFields: newPasswordServerFields,
+    serverCodes: newPasswordServerCodes,
+    onSubmit: async (values: NewPasswordValues) => {
+      const { email, password } = signIn.values;
+      const answer = await api.post<LoginAnswer>("/api/auth/login", { email: email.trim(), password, new_password: values.newPassword });
       await onSignedIn(answer ?? {});
-    } catch (failure) {
-      if (!temporary && needsNewPassword(failure)) setTemporary(true);
-      else setError(errorText(failure));
-      setBusy(false);
-    }
-  };
+    },
+  });
   const withPasskey = () => {
     if (native) void handoff.start("passkey");
     else window.location.assign(passkeyStartPath(`${window.location.pathname}${window.location.search}`));
@@ -142,35 +163,26 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl, native
         {waiting ? (
           <Waiting state={waiting} onReopen={handoff.reopen} onCancel={handoff.cancel} />
         ) : temporary ? (
-          <form className="stack" onSubmit={submit} aria-labelledby="login-new-title">
+          <Form form={change} className="stack" aria-labelledby="login-new-title">
             <h2 id="login-new-title" className="login__handoff-title">
               Choose a new password
             </h2>
-            <p className="login__handoff-text">Your password was reset. Choose your own to finish signing in as {email.trim()}.</p>
-            <Field label="New password" hint="At least 8 characters.">
-              {(id) => (
-                <Input id={id} type="password" autoComplete="new-password" autoFocus value={next} onChange={(event) => setNext(event.target.value)} />
-              )}
-            </Field>
-            <Field label="Confirm new password" error={mismatch ? "The passwords do not match." : error || undefined}>
-              {(id) => <Input id={id} type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />}
-            </Field>
-            <Button className="login__wide" variant="primary" type="submit" busy={busy} disabled={next.length < 8 || next !== confirm}>
-              Save and sign in
-            </Button>
+            <p className="login__handoff-text">Your password was reset. Choose your own to finish signing in as {signIn.values.email.trim()}.</p>
+            <SecretField name="newPassword" label="New password" hint={`At least ${MIN_NEW_PASSWORD} characters.`} autoFocus />
+            <SecretField name="confirmPassword" label="Confirm new password" />
+            <SubmitButton className="login__wide">Save and sign in</SubmitButton>
             <Button
               className="login__wide"
               variant="ghost"
+              disabled={change.submitting}
               onClick={() => {
+                change.discard();
                 setTemporary(false);
-                setNext("");
-                setConfirm("");
-                setError("");
               }}
             >
               Back
             </Button>
-          </form>
+          </Form>
         ) : (
           <>
             {methods.passkey ? (
@@ -190,34 +202,13 @@ export function Login({ providers, onSignedIn, onSwitchServer, googleUrl, native
             ) : null}
             {quick && methods.password ? <div className="login__or">or with a password</div> : null}
             {methods.password ? (
-              <form className="stack" onSubmit={submit}>
-                <Field label="Email">
-                  {(id) => (
-                    <Input
-                      id={id}
-                      type="email"
-                      autoComplete="username"
-                      autoFocus={!methods.passkey}
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label="Password" error={error || undefined}>
-                  {(id) => (
-                    <Input id={id} type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-                  )}
-                </Field>
-                <Button
-                  className="login__wide"
-                  variant={methods.passkey ? "default" : "primary"}
-                  type="submit"
-                  busy={busy}
-                  disabled={!email.trim() || !password}
-                >
+              <Form form={signIn} className="stack" aria-label="Sign in with a password">
+                <TextField name="email" label="Email" type="email" autoComplete="username" autoFocus={!methods.passkey} />
+                <SecretField name="password" label="Password" autoComplete="current-password" />
+                <SubmitButton className="login__wide" variant={methods.passkey ? "default" : "primary"}>
                   Sign in
-                </Button>
-              </form>
+                </SubmitButton>
+              </Form>
             ) : null}
             {methods.none ? <p className="muted">This server has no sign-in method turned on.</p> : null}
           </>
