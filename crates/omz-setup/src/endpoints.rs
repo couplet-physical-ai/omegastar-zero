@@ -221,7 +221,8 @@ mod tests {
     use omz_runtime::Endpoint;
 
     use super::{
-        apply, daemon_address, drop_v011_urls, is_v011_loopback, lacks_urls, missing, save, upstream,
+        apply, daemon_address, drop_v011_urls, is_v011_loopback, lacks_urls, missing, save,
+        upstream,
     };
     use crate::services::Bundled;
 

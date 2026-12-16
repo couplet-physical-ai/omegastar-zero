@@ -3,7 +3,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::future::ready;
-    use std::io::Write;
+    use std::io::{Cursor, Read, Write};
     use std::net::TcpListener as StdListener;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output, Stdio};
@@ -30,6 +30,8 @@ mod tests {
     use utoipa::openapi::OpenApi as Spec;
     use utoipa::{OpenApi, ToSchema};
     use uuid::Uuid;
+    use zip::write::SimpleFileOptions;
+    use zip::{ZipArchive, ZipWriter};
 
     #[derive(Debug, Deserialize, ToSchema)]
     struct NewItem {
@@ -66,13 +68,35 @@ mod tests {
         Ok((StatusCode::CREATED, Json(json!({"name": item.name}))))
     }
 
+    /// The archive `zip_item` answers: one file holding bytes that are not UTF-8.
+    fn archive() -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        let mut zip = ZipWriter::new(&mut out);
+        zip.start_file("item.bin", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&[0xff, 0xfe, 0x00, 0x9c, 0x80, b'x'])
+            .unwrap();
+        zip.finish().unwrap();
+        out.into_inner()
+    }
+
+    /// Download one item as a zip
+    #[utoipa::path(get, path = "/api/v1/test/items/{id}/zip", operation_id = "test.zip", tag = "test",
+        params(("id" = String, Path)), responses((status = 200, description = "The zip")))]
+    async fn zip_item(
+        UrlPath(_id): UrlPath<String>,
+    ) -> ([(header::HeaderName, &'static str); 1], Vec<u8>) {
+        ([(header::CONTENT_TYPE, "application/zip")], archive())
+    }
+
     #[derive(OpenApi)]
-    #[openapi(paths(get_item, create_item))]
+    #[openapi(paths(get_item, create_item, zip_item))]
     struct TestApi;
 
     fn test_routes(_state: AppState) -> Router {
         Router::new()
             .route("/api/v1/test/items/{id}", get(get_item))
+            .route("/api/v1/test/items/{id}/zip", get(zip_item))
             .route("/api/v1/test/items", post(create_item))
     }
 
@@ -456,6 +480,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_zip_answer_reaches_stdout_byte_for_byte() {
+        let f = fixture().await;
+        let generated = f.run(&["test", "zip", "7"], Env::Key, None).await;
+        assert!(generated.status.success(), "{}", err(&generated));
+        assert_eq!(generated.stdout, archive());
+        let raw = f
+            .run(&["api", "GET", "/api/v1/test/items/7/zip"], Env::Key, None)
+            .await;
+        assert!(raw.status.success(), "{}", err(&raw));
+        assert_eq!(raw.stdout, archive());
+        let mut opened = ZipArchive::new(Cursor::new(generated.stdout)).unwrap();
+        let mut inner = Vec::new();
+        opened
+            .by_name("item.bin")
+            .unwrap()
+            .read_to_end(&mut inner)
+            .unwrap();
+        assert_eq!(inner, [0xff, 0xfe, 0x00, 0x9c, 0x80, b'x']);
+    }
+
+    #[tokio::test]
     async fn api_sends_any_request() {
         let f = fixture().await;
         let modules = f
@@ -524,7 +569,8 @@ mod tests {
                 "list_modules",
                 "api_request",
                 "test_create",
-                "test_get"
+                "test_get",
+                "test_zip"
             ]
         );
         assert_eq!(
