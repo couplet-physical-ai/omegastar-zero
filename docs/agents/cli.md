@@ -169,6 +169,15 @@ omzero mentions search --q "east slab" --kinds task
 omzero mentions notify --data '{"text": "@[Ada Lovelace](person:0193a8c4-…) please review", "url": "/docs/pages/0193b0c4-…", "title": "Q1 plan"}'
 ```
 
+People are named by id or by any of their emails. A person added without a password gets an invite link; `omzero people invite` makes a new one and prints it:
+
+```sh
+omzero people create --data '{"name": "Lin Example", "email": "lin@example.com", "invite": {"expires_in_days": 14}}'
+omzero people invite lin@example.com
+omzero people email add lin@example.com --data '{"email": "lin@home.example"}'
+omzero people email primary lin@example.com lin@home.example
+```
+
 Type a first word alone to list its commands:
 
 ```text

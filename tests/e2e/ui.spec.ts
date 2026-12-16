@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Browser, type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 const env = (name: string, fallback?: string): string => {
   const value = process.env[name] ?? fallback;
@@ -53,12 +53,6 @@ async function signIn(browser: Browser, who: { email: string; password: string }
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "People" })).toBeVisible();
   return { context, page };
-}
-
-/** Checks a checkbox by its label inside `scope`, if it is not checked yet. */
-async function tick(scope: Locator | Page, label: string): Promise<void> {
-  const box = scope.getByLabel(label, { exact: true });
-  if (!(await box.isChecked())) await box.check();
 }
 
 test("setup wizard, when the server is in setup mode", async ({ page, request }) => {
@@ -124,12 +118,32 @@ test("people: departments, teams, a new person, the org chart and your own profi
   await page.getByLabel("Department").selectOption({ label: `Research ${RUN}` });
   await page.getByLabel("Team").selectOption({ label: `Studio ${RUN}` });
   await page.getByLabel("Manager").selectOption({ label: ADMIN.name });
-  await tick(page, "Create a password");
-  await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByLabel("First sign-in").selectOption("invite");
+  await page.getByRole("button", { name: "Add and get link" }).click();
   await expect(page.getByText(`${MEMBER.name} was added`)).toBeVisible({ timeout: 60_000 });
-  MEMBER.password = ((await page.locator(".people-password-share code").textContent()) ?? "").trim();
-  expect(MEMBER.password.length).toBeGreaterThan(8);
+  const link = ((await page.locator(".people-invite-url").textContent()) ?? "").trim();
+  expect(link).toMatch(/\/join\/[A-Za-z0-9_-]{16,}$/);
   await shot(page, "people-added");
+
+  // The invite link signs the new person in once and makes them choose a password.
+  const joining = await browser.newContext();
+  const join = await joining.newPage();
+  await join.goto(new URL(link).pathname);
+  await expect(join.getByRole("heading", { name: /You've been invited to/ })).toBeVisible();
+  await expect(join.getByLabel("Email")).toHaveValue(MEMBER.email);
+  await shot(join, "join-invited");
+  await join.getByRole("button", { name: "Continue" }).click();
+  MEMBER.password = `Rowan-${RUN}-own-password`;
+  await join.getByLabel("New password", { exact: true }).fill(MEMBER.password);
+  await join.getByLabel("Confirm new password").fill(MEMBER.password);
+  await join.getByRole("button", { name: "Save and sign in" }).click();
+  const notNow = join.getByRole("button", { name: "Not now" });
+  await expect(notNow.or(join.getByRole("link", { name: "People" }))).toBeVisible({ timeout: 30_000 });
+  if (await notNow.isVisible()) await notNow.click();
+  await expect(join.getByRole("link", { name: "People" })).toBeVisible();
+  await join.goto(new URL(link).pathname);
+  await expect(join.getByRole("heading", { name: "This invite link was already used" })).toBeVisible();
+  await joining.close();
 
   await page.goto("/people/teams");
   await page.locator(".people-group-list button", { hasText: `Studio ${RUN}` }).click();
