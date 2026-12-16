@@ -87,6 +87,13 @@
     padding: 0;
   }
 
+  /* in the icon rail a hairline tells the opened pages from the pinned ones */
+  .sidebar__more-list {
+    margin-top: 2px;
+    padding-top: 3px;
+    border-top: var(--hair) solid var(--hairline-soft);
+  }
+
   .sidebar__more-title {
     position: absolute;
     width: 1px;
