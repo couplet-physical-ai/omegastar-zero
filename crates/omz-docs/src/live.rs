@@ -340,11 +340,6 @@ async fn verdict(st: &AppState, p: &LivePeer, page: Uuid) -> Verdict {
     match acl::page(st, &c, page).await {
         Ok(a) => Verdict::Level(a.level),
         Err(Error::NotFound { .. } | Error::Forbidden { .. }) => Verdict::Lost,
-        Err(Error::Domain { status, .. })
-            if status == StatusCode::NOT_FOUND || status == StatusCode::FORBIDDEN =>
-        {
-            Verdict::Lost
-        }
         Err(e) => {
             tracing::warn!(%page, error = %e, "re-checking a live socket failed; the next sweep retries");
             Verdict::Level(p.level)
