@@ -1,0 +1,18 @@
+{
+ "data": [
+  {
+   "id": "quorum",
+   "node": "pve-1",
+   "quorate": 1,
+   "type": "quorum",
+   "status": "OK"
+  },
+  {
+   "type": "fencing",
+   "id": "fencing",
+   "node": "pve-1",
+   "status": "standby (CRM watchdog standby)",
+   "armed-state": "standby"
+  }
+ ]
+}
