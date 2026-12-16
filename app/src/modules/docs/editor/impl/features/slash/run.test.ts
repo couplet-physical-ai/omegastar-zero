@@ -77,7 +77,7 @@ describe("what the menu offers (real editor)", () => {
     expect(names(editor)).not.toContain("embed-youtube");
     editor.destroy();
     editor = makeEditor({ extra: [fakeCommands(["osInsertPanel", "osInsertEmbed", "osInsertDecision"], [])] });
-    expect(names(editor)).toEqual(expect.arrayContaining(["panel-info", "panel-success", "embed-youtube", "embed-canvas", "decision"]));
+    expect(names(editor)).toEqual(expect.arrayContaining(["panel-info", "panel-success", "embed-youtube", "embed-figma", "decision"]));
     expect(names(editor)).not.toContain("mention");
   });
 

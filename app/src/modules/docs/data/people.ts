@@ -17,9 +17,9 @@ export const mentionIdOf = (v: unknown): string => (typeof v === "string" && UUI
 /** An id-less mention, in the editor's words too (views/inline NOT_LINKED): the same sentence everywhere. */
 export const NOT_LINKED = "Not linked to a person, so no one is notified";
 /** A mention whose id this reader can't look up (unknown, or refused): its stored label is all there is. */
-export const NOT_CONFIRMED = "Omega Star can't confirm who this names";
+export const NOT_CONFIRMED = "Docs can't confirm who this names";
 /** A mention of someone not active in Omega Star (never a claim about employment): their name, nobody is told. */
-export const NO_LONGER = "Not active in Omega Star, so no one is notified";
+export const NO_LONGER = "Not an active member, so no one is notified";
 
 /** A query that is exactly a person id (the editor's person card asks by id): the lowercase id, else null. */
 export const askedById = (q: string): string | null => (UUID_RE.test(q.trim()) ? q.trim().toLowerCase() : null);

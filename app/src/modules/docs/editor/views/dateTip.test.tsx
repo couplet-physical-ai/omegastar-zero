@@ -27,15 +27,15 @@ describe("date tooltip", () => {
   it("static: the visible text is the full date with its year; markup carries no time-dependent title", () => {
     const r = render(<DocStatic doc={DOC} width="narrow" services={services} />);
     const time = r.container.querySelector(".os-date time")!;
-    expect(time.getAttribute("datetime")).toBe("2026-11-17");
-    expect(time.textContent).toBe("Nov 17, 2026");
+    expect(time.getAttribute("datetime")).toBe("2026-11-18");
+    expect(time.textContent).toBe("Nov 18, 2026");
     expect(time.hasAttribute("title")).toBe(false);
   });
 
   it("focus sets the full form, as hover does", async () => {
     // The relative day depends on today: pin it to the day after the date (only Date is faked; timers stay real).
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 10, 18, 12));
+    vi.setSystemTime(new Date(2026, 10, 19, 12));
     const r = render(<DocStatic doc={DOC} width="narrow" services={services} />);
     const time = r.container.querySelector<HTMLElement>(".os-date time")!;
     fireEvent.focusIn(time);

@@ -8,6 +8,9 @@ import * as Y from "yjs";
 import { Observable, ObservableV2 } from "lib0/observable";
 import { liveLifetimes, startedCount, trackLifetimes } from "./timers";
 
+// Dates format in UTC on every machine, as the suite expects.
+process.env.TZ = "UTC";
+
 const empty = () => new DOMRect(0, 0, 0, 0);
 const none = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= empty;

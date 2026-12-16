@@ -3,7 +3,7 @@ import type { ChainedCommands, Editor } from "@tiptap/core";
 import {
   AtSign, Boxes, Calendar, CircleCheck, CircleDot, Code, Columns2, Columns3, FileText, FolderTree, HardDrive,
   Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Image, Info, Lightbulb, Link2, List, ListChecks,
-  ListCollapse, ListOrdered, Minus, Network, Omega, OctagonX, Paperclip, PenTool, Pilcrow, Presentation, Radical,
+  ListCollapse, ListOrdered, Minus, Network, OctagonX, Paperclip, PenTool, Pilcrow, Presentation, Radical,
   Sheet, Sigma, Signpost, Smile, SquarePlay, StickyNote, Table, TableOfContents, TextQuote, TriangleAlert, Video, FileSymlink,
   FileInput, type LucideIcon,
 } from "lucide-react";
@@ -84,7 +84,6 @@ const EMBEDS: [EmbedProvider, string, LucideIcon, string, string[]][] = [
   ["gsheets", "Google Sheets", Sheet, "Embed a spreadsheet", ["gsheet", "spreadsheet"]],
   ["gslides", "Google Slides", Presentation, "Embed a presentation", ["gslides", "deck", "slides"]],
   ["figma", "Figma", PenTool, "Embed a Figma design", ["design", "prototype"]],
-  ["canvas", "Canvas", Omega, "Embed a canvas", ["canvas", "whiteboard"]],
 ];
 
 const MEDIA: SlashItem[] = [

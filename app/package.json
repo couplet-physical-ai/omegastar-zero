@@ -53,7 +53,7 @@
     "katex": "^0.16.47",
     "lib0": "^0.2.120",
     "lowlight": "^3.3.0",
-    "lucide-react": "^1.57.0",
+    "lucide-react": "1.57.0",
     "marked": "^18.1.1",
     "mermaid": "^11.17.2",
     "react": "^19.3.1",

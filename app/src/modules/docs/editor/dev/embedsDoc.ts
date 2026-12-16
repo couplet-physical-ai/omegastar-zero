@@ -9,16 +9,17 @@ export const EMBED_URLS = [
   "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit",
   "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit",
   "https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/Storage-block",
+  // A canvas embed as an imported page stored it: no URL becomes one here, but the block still paints.
   "https://docs.example.com/c/019a8f2e-7c1d-7a3b-9c2e-00000000cccc",
 ];
 
 const p = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 
 export function embedsDoc() {
-  const embeds = EMBED_URLS.map((url) => parseEmbed(url)).map((t, i) => ({
-    type: "embed",
-    attrs: { blockId: `emb${i}aaaaaa`, provider: t!.provider, url: t!.href },
-  }));
+  const embeds = EMBED_URLS.map((url, i) => {
+    const t = parseEmbed(url);
+    return { type: "embed", attrs: { blockId: `emb${i}aaaaaa`, provider: t?.provider ?? "canvas", url: t?.href ?? url } };
+  });
   return {
     type: "doc",
     content: [

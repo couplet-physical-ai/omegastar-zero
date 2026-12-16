@@ -8,7 +8,7 @@ const live = new Map<unknown, string>();
 let started = 0;
 const track = (key: unknown, what: string) => void (live.set(key, what), (started += 1));
 /** Editor source: not test-only code (*.test.*, testing/, dev/, a testkit). Fixed here; no test can widen it. */
-const OURS = /src[\\/]docs[\\/]editor[\\/](?!testing[\\/]|dev[\\/])[^\s)?]*?(?<!\.test|testkit)\.tsx?(?:\?[^:\s)]*)?:\d+/;
+const OURS = /src[\\/]modules[\\/]docs[\\/]editor[\\/](?!testing[\\/]|dev[\\/])[^\s)?]*?(?<!\.test|testkit)\.tsx?(?:\?[^:\s)]*)?:\d+/;
 
 /** The frame that called the wrapped function, when it is editor code (`depth`: frames inside this file). */
 function callerOf(depth = 3): string | null {

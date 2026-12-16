@@ -10,7 +10,7 @@ import { onKeptChange } from "../impl/features/recover/kept";
 import { anchorSpans, holdAnchors } from "../anchors";
 import { subscribeTheme } from "../views/mermaid";
 
-const at = (file: string, what: string) => expect.stringMatching(new RegExp(`src[\\\\/]docs[\\\\/]editor[\\\\/]${file}:\\d+ ${what}$`));
+const at = (file: string, what: string) => expect.stringMatching(new RegExp(`src[\\\\/]modules[\\\\/]docs[\\\\/]editor[\\\\/]${file}:\\d+ ${what}$`));
 
 it("a timer, by the line that started it, until cleared", () => {
   markActive(7);
