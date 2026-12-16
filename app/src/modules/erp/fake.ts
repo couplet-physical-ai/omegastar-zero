@@ -378,7 +378,7 @@ export function createFakeErp(options: { today?: string; info?: Partial<ErpInfo>
       const row = {
         id: name,
         name,
-        group: (body.group as string) || "All Supplier Groups",
+        group: (body.group as string) || null,
         country: (body.country as string) || null,
         tax_id: (body.tax_id as string) || null,
         email: (body.email as string) || null,
