@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api } from "../../api/client";
 import { haptic } from "../../mobile/native";
@@ -6,23 +6,37 @@ import {
   Button,
   Dialog,
   EmptyState,
-  Field,
-  Input,
+  FormDialog,
+  formKey,
   PageHeader,
+  PickerField,
+  SecretField,
   Spinner,
   StatusDot,
   Table,
   Tabs,
-  Textarea,
+  TextAreaField,
+  TextField,
+  useForm,
   useToast,
   type Column,
   type Tab,
 } from "../../ui";
-import { GroupPicker, PeoplePicker, PersonChip, shortId, type GroupRef } from "./people";
-import { initialRequestDialogState, requestDialogReducer, type AccessLevel } from "./state";
+import { personCreator } from "../people/creators";
+import { GroupPicker, PersonChip, shortId, type GroupRef } from "./people";
+import {
+  type AuthKind,
+  type ConnectionValues,
+  connectionRules,
+  connectionServerCodes,
+  missingParameter,
+  type RequestValues,
+  requestRules,
+  requestServerCodes,
+} from "./rules";
+import type { AccessLevel } from "./state";
 import "./connections.css";
 
-type AuthKind = "bearer" | "header" | "basic" | "query" | "none";
 type TargetKind = "person" | "group";
 type Section = "catalogue" | "approvals" | "grants" | "calls";
 
@@ -89,19 +103,7 @@ interface CallRow {
   created_at: string;
 }
 
-interface ConnectionForm {
-  name: string;
-  slug: string;
-  description: string;
-  base_url: string;
-  auth_kind: AuthKind;
-  auth_parameter: string;
-  secret: string;
-  people: string[];
-  groups: string[];
-}
-
-const blankConnection: ConnectionForm = {
+const blankConnection: ConnectionValues = {
   name: "",
   slug: "",
   description: "",
@@ -142,14 +144,10 @@ export default function ConnectionsPage() {
     window.addEventListener("popstate", follow);
     return () => window.removeEventListener("popstate", follow);
   }, []);
-  const [requestDialog, dispatchRequest] = useReducer(requestDialogReducer, initialRequestDialogState);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [form, setForm] = useState<ConnectionForm>(blankConnection);
-  const [formOpen, setFormOpen] = useState(false);
+  const [requestSlug, setRequestSlug] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ slug: string | null; initial: ConnectionValues } | null>(null);
   const [deleting, setDeleting] = useState<Connection | null>(null);
   const [loading, setLoading] = useState(true);
-  const [requestBusy, setRequestBusy] = useState(false);
-  const [formBusy, setFormBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -187,34 +185,8 @@ export default function ConnectionsPage() {
     void Promise.resolve().then(refresh);
   }, [refresh]);
 
-  function patchForm(patch: Partial<ConnectionForm>) {
-    setForm((current) => ({ ...current, ...patch }));
-  }
-
-  async function submitRequest(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!requestDialog.slug) return;
-    setRequestBusy(true);
-    try {
-      await api.post(`${root}/requests`, {
-        connection_slug: requestDialog.slug,
-        level: requestDialog.level,
-        reason: requestDialog.reason,
-      });
-      dispatchRequest({ type: "close" });
-      toast({ message: "Access request sent", tone: "ok" });
-      await refresh();
-    } catch (failure) {
-      reportError(failure);
-    } finally {
-      setRequestBusy(false);
-    }
-  }
-
   function openCreate() {
-    setEditing(null);
-    setForm(blankConnection);
-    setFormOpen(true);
+    setEditing({ slug: null, initial: blankConnection });
   }
 
   async function openEdit(connection: Connection) {
@@ -222,8 +194,7 @@ export default function ConnectionsPage() {
       const approvers = (await api.get<Items<{ target_kind: TargetKind; target_id: string }>>(
         `${root}/${encodeURIComponent(connection.slug)}/approvers`,
       )).items;
-      setEditing(connection.slug);
-      setForm({
+      setEditing({ slug: connection.slug, initial: {
         name: connection.name,
         slug: connection.slug,
         description: connection.description,
@@ -233,40 +204,9 @@ export default function ConnectionsPage() {
         secret: "",
         people: approvers.filter((item) => item.target_kind === "person").map((item) => item.target_id),
         groups: approvers.filter((item) => item.target_kind === "group").map((item) => item.target_id),
-      });
-      setFormOpen(true);
+      } });
     } catch (failure) {
       reportError(failure);
-    }
-  }
-
-  async function submitConnection(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormBusy(true);
-    const input = {
-      name: form.name.trim(),
-      slug: form.slug.trim(),
-      description: form.description,
-      base_url: form.base_url.trim(),
-      auth_kind: form.auth_kind,
-      auth_parameter: form.auth_parameter.trim() || null,
-    };
-    try {
-      const connection = editing
-        ? await api.put<Connection>(`${root}/${encodeURIComponent(editing)}`, input)
-        : await api.post<Connection>(root, input);
-      const path = `${root}/${encodeURIComponent(connection.slug)}`;
-      if (form.secret.trim()) {
-        await api.put(`${path}/secret`, { secret: form.secret });
-      }
-      await api.put(`${path}/approvers`, { people: form.people, groups: form.groups });
-      setFormOpen(false);
-      toast({ message: editing ? "Connection updated" : "Connection created", tone: "ok" });
-      await refresh();
-    } catch (failure) {
-      reportError(failure);
-    } finally {
-      setFormBusy(false);
     }
   }
 
@@ -353,7 +293,7 @@ export default function ConnectionsPage() {
             canAdmin={catalogue.can_admin}
             connections={catalogue.items}
             onEdit={(connection) => void openEdit(connection)}
-            onRequest={(slug) => dispatchRequest({ type: "open", slug })}
+            onRequest={setRequestSlug}
             onCreate={openCreate}
             onRemove={setDeleting}
           />
@@ -381,121 +321,32 @@ export default function ConnectionsPage() {
         </div>
       </section>
 
-      {requestDialog.open ? (
-        <Dialog
-          open
-          title={`Request access to ${requestDialog.slug}`}
-          onClose={() => dispatchRequest({ type: "close" })}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => dispatchRequest({ type: "close" })}>Cancel</Button>
-              <Button variant="primary" type="submit" form="connections-request-form" busy={requestBusy}>Send request</Button>
-            </>
-          }
-        >
-          <form id="connections-request-form" className="connections-form" onSubmit={(event) => void submitRequest(event)}>
-            <fieldset className="connections-choice-fieldset">
-              <legend>Access level</legend>
-              <div className="connections-choice-list">
-                {accessLevels.map((level) => (
-                  <label className="connections-choice" key={level.id}>
-                    <input
-                      type="radio"
-                      name="request-level"
-                      value={level.id}
-                      checked={requestDialog.level === level.id}
-                      onChange={() => dispatchRequest({ type: "level", level: level.id })}
-                    />
-                    <span><strong>{level.label}</strong><small>{level.detail}</small></span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <Field label="Reason for access">
-              {(id) => (
-                <Textarea
-                  id={id}
-                  name="reason"
-                  required
-                  maxLength={2000}
-                  rows={4}
-                  value={requestDialog.reason}
-                  onChange={(event) => dispatchRequest({ type: "reason", reason: event.target.value })}
-                />
-              )}
-            </Field>
-          </form>
-        </Dialog>
+      {requestSlug ? (
+        <RequestDialog
+          key={requestSlug}
+          slug={requestSlug}
+          onClose={() => setRequestSlug(null)}
+          onSent={() => {
+            setRequestSlug(null);
+            toast({ message: "Access request sent", tone: "ok" });
+            void refresh();
+          }}
+        />
       ) : null}
 
-      {formOpen && catalogue.can_admin ? (
-        <Dialog
-          open
-          wide
-          title={editing ? `Edit ${editing}` : "Add a connection"}
-          onClose={() => setFormOpen(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setFormOpen(false)}>Cancel</Button>
-              <Button variant="primary" type="submit" form="connections-admin-form" busy={formBusy}>
-                {editing ? "Save changes" : "Create connection"}
-              </Button>
-            </>
-          }
-        >
-          <form id="connections-admin-form" className="connections-form" onSubmit={(event) => void submitConnection(event)}>
-            <Field label="Name">
-              {(id) => <Input id={id} name="name" required maxLength={200} value={form.name} onChange={(event) => patchForm({ name: event.target.value })} />}
-            </Field>
-            <Field label="Slug" hint="Lowercase letters, numbers, and hyphens.">
-              {(id) => <Input id={id} name="slug" required pattern="[a-z0-9-]+" maxLength={68} value={form.slug} onChange={(event) => patchForm({ slug: event.target.value })} />}
-            </Field>
-            <Field label="Upstream base URL" hint="Use the service root, without a query string or credentials.">
-              {(id) => <Input id={id} name="base_url" required type="url" value={form.base_url} placeholder="https://service.example" onChange={(event) => patchForm({ base_url: event.target.value })} />}
-            </Field>
-            <fieldset className="connections-choice-fieldset">
-              <legend>Authentication</legend>
-              <div className="connections-auth-options">
-                {authKinds.map((kind) => (
-                  <label className="connections-auth-option" key={kind.id}>
-                    <input
-                      type="radio"
-                      name="auth-kind"
-                      value={kind.id}
-                      checked={form.auth_kind === kind.id}
-                      onChange={() => patchForm({
-                        auth_kind: kind.id,
-                        auth_parameter: kind.id === "header" || kind.id === "query" ? form.auth_parameter : "",
-                      })}
-                    />
-                    <span>{kind.label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {(form.auth_kind === "header" || form.auth_kind === "query") ? (
-              <Field label={form.auth_kind === "header" ? "Header name" : "Query parameter"}>
-                {(id) => <Input id={id} name="auth_parameter" required value={form.auth_parameter} onChange={(event) => patchForm({ auth_parameter: event.target.value })} />}
-              </Field>
-            ) : null}
-            <Field
-              label={editing ? "Replace upstream secret (leave blank to keep the current one)" : "Upstream secret"}
-              hint="Write-only. It is encrypted before storage and never shown again."
-            >
-              {(id) => <Input id={id} name="secret" type="password" autoComplete="new-password" value={form.secret} onChange={(event) => patchForm({ secret: event.target.value })} />}
-            </Field>
-            <Field label="Description">
-              {(id) => <Textarea id={id} name="description" rows={3} value={form.description} onChange={(event) => patchForm({ description: event.target.value })} />}
-            </Field>
-            <Field label="Approvers" hint="People who may approve access requests. Admins always may.">
-              {(id) => <PeoplePicker id={id} value={form.people} onChange={(people) => patchForm({ people })} />}
-            </Field>
-            <fieldset className="connections-choice-fieldset">
-              <legend>Approver groups</legend>
-              <GroupPicker groups={groups} value={form.groups} onChange={(chosen) => patchForm({ groups: chosen })} />
-            </fieldset>
-          </form>
-        </Dialog>
+      {editing && catalogue.can_admin ? (
+        <ConnectionDialog
+          key={editing.slug ?? "new"}
+          slug={editing.slug}
+          initial={editing.initial}
+          groups={groups}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            toast({ message: editing.slug ? "Connection updated" : "Connection created", tone: "ok" });
+            void refresh();
+          }}
+        />
       ) : null}
 
       {deleting ? (
@@ -514,6 +365,124 @@ export default function ConnectionsPage() {
         </Dialog>
       ) : null}
     </section>
+  );
+}
+
+function RequestDialog({ slug, onClose, onSent }: { slug: string; onClose: () => void; onSent: () => void }) {
+  const form = useForm({
+    formKey: formKey("connections", "request", slug),
+    initial: { level: "read", reason: "" } as RequestValues,
+    rules: requestRules,
+    serverCodes: requestServerCodes,
+    onSubmit: (values: RequestValues) => api.post(`${root}/requests`, { connection_slug: slug, level: values.level, reason: values.reason }),
+    onSuccess: onSent,
+  });
+  const level = form.field("level");
+  return (
+    <FormDialog form={form} title={`Request access to ${slug}`} submit="Send request" onClose={onClose} className="connections-form">
+      <fieldset className="connections-choice-fieldset">
+        <legend>Access level</legend>
+        <div className="connections-choice-list">
+          {accessLevels.map((item) => (
+            <label className="connections-choice" key={item.id}>
+              <input type="radio" name="request-level" value={item.id} checked={level.value === item.id} onChange={() => level.onChange(item.id)} />
+              <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <TextAreaField name="reason" label="Reason for access" rows={4} />
+    </FormDialog>
+  );
+}
+
+const usesParameter = (kind: AuthKind): boolean => kind === "header" || kind === "query";
+
+function ConnectionDialog({
+  slug,
+  initial,
+  groups,
+  onClose,
+  onSaved,
+}: {
+  slug: string | null;
+  initial: ConnectionValues;
+  groups: GroupRef[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  // Once a new connection is made, Try again after a failed secret or approvers step updates it instead of making another.
+  const saved = useRef(slug);
+  const form = useForm({
+    formKey: formKey("connections", "connection", slug ?? "new"),
+    initial,
+    rules: connectionRules,
+    serverCodes: connectionServerCodes,
+    onSubmit: async (values: ConnectionValues) => {
+      const missing = missingParameter(values);
+      if (missing) throw missing;
+      const input = {
+        name: values.name.trim(),
+        slug: values.slug.trim(),
+        description: values.description,
+        base_url: values.base_url.trim(),
+        auth_kind: values.auth_kind,
+        auth_parameter: usesParameter(values.auth_kind) ? values.auth_parameter.trim() || null : null,
+      };
+      const target = saved.current;
+      const connection = target
+        ? await api.put<Connection>(`${root}/${encodeURIComponent(target)}`, input)
+        : await api.post<Connection>(root, input);
+      saved.current = connection.slug;
+      const path = `${root}/${encodeURIComponent(connection.slug)}`;
+      if (values.secret.trim()) await api.put(`${path}/secret`, { secret: values.secret });
+      await api.put(`${path}/approvers`, { people: values.people, groups: values.groups });
+    },
+    onSuccess: onSaved,
+  });
+  const kind = form.values.auth_kind;
+  const chosenGroups = form.field("groups");
+  return (
+    <FormDialog form={form} wide title={slug ? `Edit ${slug}` : "Add a connection"} submit={slug ? "Save changes" : "Create connection"} onClose={onClose} className="connections-form">
+      <TextField name="name" label="Name" />
+      <TextField name="slug" label="Slug" hint="Lowercase letters, numbers, and hyphens." />
+      <TextField name="base_url" label="Upstream base URL" type="url" placeholder="https://service.example" hint="Use the service root, without a query string or credentials." />
+      <fieldset className="connections-choice-fieldset">
+        <legend>Authentication</legend>
+        <div className="connections-auth-options">
+          {authKinds.map((item) => (
+            <label className="connections-auth-option" key={item.id}>
+              <input
+                type="radio"
+                name="auth-kind"
+                value={item.id}
+                checked={kind === item.id}
+                onChange={() => form.patch({ auth_kind: item.id, auth_parameter: usesParameter(item.id) ? form.values.auth_parameter : "" })}
+              />
+              <span>{item.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {usesParameter(kind) ? <TextField name="auth_parameter" label={kind === "header" ? "Header name" : "Query parameter"} /> : null}
+      <SecretField
+        name="secret"
+        label={slug ? "Replace upstream secret (leave blank to keep the current one)" : "Upstream secret"}
+        hint="Write-only. It is encrypted before storage and never shown again."
+      />
+      <TextAreaField name="description" label="Description" rows={3} />
+      <PickerField
+        name="people"
+        label="Approvers"
+        hint="People who may approve access requests. Admins always may."
+        placeholder="Search people by name or email"
+        create={personCreator}
+      />
+      <fieldset className="connections-choice-fieldset">
+        <legend>Approver groups</legend>
+        <GroupPicker groups={groups} value={chosenGroups.value} onChange={chosenGroups.onChange} />
+      </fieldset>
+    </FormDialog>
   );
 }
 

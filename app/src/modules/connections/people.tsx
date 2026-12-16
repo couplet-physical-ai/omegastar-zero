@@ -1,4 +1,4 @@
-import { Checkbox, PeoplePicker as PickPeople } from "../../ui";
+import { Checkbox } from "../../ui";
 
 export { lookupPerson, PersonChip, type PersonRef, photoPath, searchPeople, shortId } from "../../shared/people";
 
@@ -7,19 +7,6 @@ export interface GroupRef {
   name: string;
   path: string;
   parent_id?: string | null;
-}
-
-/** Picks approvers by searching the directory by name or email. */
-export function PeoplePicker({
-  id,
-  value,
-  onChange,
-}: {
-  id: string;
-  value: string[];
-  onChange: (ids: string[]) => void;
-}) {
-  return <PickPeople id={id} label="Find an approver" placeholder="Search people by name or email" value={value} onChange={onChange} />;
 }
 
 /** Picks groups from the identity groups (teams and departments). */
