@@ -69,6 +69,25 @@ fn person(actor: &Actor, permission: &str) -> Result<Uuid> {
     actor.person().ok_or(Error::Unauthorized)
 }
 
+/// A `.p8` key that does not read, as a failure of the body field `key_p8`.
+fn key_field(error: Error) -> Error {
+    if matches!(
+        error,
+        Error::Domain {
+            code: "invalid_apns_key",
+            ..
+        }
+    ) {
+        Error::field(
+            "invalid_apns_key",
+            "key_p8",
+            "Paste the whole AuthKey .p8 file, including the BEGIN and END lines",
+        )
+    } else {
+        error
+    }
+}
+
 fn bad_request(code: &'static str, message: &str) -> Error {
     Error::BadRequest {
         code,
@@ -96,14 +115,19 @@ impl RegisterDevice {
             && token.len() <= TOKEN_LIMIT
             && token.bytes().all(|b| b.is_ascii_hexdigit());
         if !hex {
-            return Err(bad_request(
+            return Err(Error::field(
                 "invalid_device_token",
-                "token must be the APNs device token in hex",
+                "token",
+                "Use the APNs device token in hex",
             ));
         }
         let bundle_id = self.bundle_id.trim().to_owned();
         if bundle_id.is_empty() {
-            return Err(bad_request("invalid_bundle_id", "bundle_id is required"));
+            return Err(Error::field(
+                "invalid_bundle_id",
+                "bundle_id",
+                "A bundle id is required",
+            ));
         }
         let Platform::Ios = self.platform;
         Ok(NewDevice {
@@ -335,15 +359,17 @@ async fn set_apns(
     let pool = state.db()?.pool();
     let team_id = input.team_id.trim().to_owned();
     let key_id = input.key_id.trim().to_owned();
-    if team_id.is_empty() || key_id.is_empty() {
-        return Err(bad_request(
-            "invalid_apns_setup",
-            "team_id and key_id are required",
-        ));
+    for (field, value, message) in [
+        ("team_id", &team_id, "A team id is required"),
+        ("key_id", &key_id, "A key id is required"),
+    ] {
+        if value.is_empty() {
+            return Err(Error::field("invalid_apns_setup", field, message));
+        }
     }
     let key = match input.key_p8 {
         Some(pem) => {
-            Signer::new(&team_id, &key_id, &pem)?;
+            Signer::new(&team_id, &key_id, &pem).map_err(key_field)?;
             Some(crypto::seal(pool, pem.as_bytes()).await?)
         }
         None => apns::stored(pool).await?.key,

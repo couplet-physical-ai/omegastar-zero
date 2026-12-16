@@ -480,6 +480,10 @@ async fn preferences_default_to_everything_and_quiet_hours_are_checked() {
     let (status, error) = fx.put(&ada, PREFERENCES, bad).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"]["code"], "invalid_quiet_hours");
+    assert_eq!(
+        error["error"]["fields"],
+        json!({"quiet_hours.tz": "Use a time zone such as Europe/Berlin"})
+    );
     assert_eq!(fx.get(&ada, PREFERENCES).await.1, chosen);
     fx.drop().await;
 }
@@ -527,11 +531,11 @@ async fn apple_push_setup_is_for_admins_and_keeps_the_key_inside() {
     let (status, error) = fx.put(&ada, APNS, apns_setup("T", "K", Some("nope"))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"]["code"], "invalid_apns_key");
-    for (team, key) in [(" ", "K"), ("T", "")] {
-        assert_eq!(
-            fx.put(&ada, APNS, apns_setup(team, key, None)).await.0,
-            StatusCode::BAD_REQUEST
-        );
+    assert!(error["error"]["fields"]["key_p8"].is_string());
+    for (team, key, field) in [(" ", "K", "team_id"), ("T", "", "key_id")] {
+        let (status, error) = fx.put(&ada, APNS, apns_setup(team, key, None)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error["error"]["fields"][field].is_string(), "{field}");
     }
     assert_eq!(fx.get(&ada, APNS).await.1, configured);
     let audited: i64 =
@@ -831,20 +835,21 @@ async fn holders_of_notify_send_reach_other_people_s_inboxes() {
     assert_eq!(item["subtitle"], "Hello module");
     assert_eq!(item["actor"]["name"], "Mara Okafor");
     assert_eq!(inbox["unread_count"], 1);
-    for (bad, why) in [
-        (json!({"to": [], "title": "t", "url": "/x"}), "no one"),
-        (json!({"to": [ada], "title": " ", "url": "/x"}), "no title"),
+    for (bad, field) in [
+        (json!({"to": [], "title": "t", "url": "/x"}), "to"),
+        (json!({"to": [ada], "title": " ", "url": "/x"}), "title"),
         (
             json!({"to": [ada], "title": "t", "url": "https://elsewhere"}),
-            "not an app path",
+            "url",
         ),
     ] {
         let (status, error) = fx.post(&module, "/api/v1/notify/send", bad).await;
         assert_eq!(
             (status, &error["error"]["code"]),
             (StatusCode::BAD_REQUEST, &json!("invalid_notification")),
-            "{why}"
+            "{field}"
         );
+        assert!(error["error"]["fields"][field].is_string(), "{field}");
     }
     let (status, sent) = fx
         .post(

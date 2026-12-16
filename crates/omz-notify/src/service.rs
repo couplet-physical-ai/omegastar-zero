@@ -52,11 +52,8 @@ pub(crate) struct Sent {
     items: Vec<SentItem>,
 }
 
-fn invalid(message: &str) -> Error {
-    Error::BadRequest {
-        code: "invalid_notification",
-        message: message.to_owned(),
-    }
+fn invalid(field: &str, message: &str) -> Error {
+    Error::field("invalid_notification", field, message)
 }
 
 #[utoipa::path(post, path = "/api/v1/notify/send", operation_id = "notify.send", tag = "notify",
@@ -72,13 +69,13 @@ pub(crate) async fn send_to(
     people.sort();
     people.dedup();
     if people.is_empty() || people.len() > MAX_RECIPIENTS {
-        return Err(invalid("to must name 1 to 100 people"));
+        return Err(invalid("to", "Choose 1 to 100 people"));
     }
     if input.title.trim().is_empty() {
-        return Err(invalid("title must not be empty"));
+        return Err(invalid("title", "A title is required"));
     }
     if !input.url.starts_with('/') {
-        return Err(invalid("url must be an app path starting with /"));
+        return Err(invalid("url", "Use an app path starting with /"));
     }
     let mut data = match input.data {
         Value::Object(map) => map,

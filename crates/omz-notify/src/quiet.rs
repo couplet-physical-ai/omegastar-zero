@@ -1,4 +1,5 @@
-use axum::http::StatusCode;
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use jiff::civil::Time;
 use jiff::tz::TimeZone;
@@ -14,21 +15,31 @@ fn clock(text: &str) -> Option<Time> {
     Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
 }
 
-/// `Ok` when both times are `HH:MM` and the zone is a known IANA name.
+/// `Ok` when both times are `HH:MM` and the zone is a known IANA name; else each wrong one is named in
+/// `error.fields` as `quiet_hours.start`, `quiet_hours.end` or `quiet_hours.tz`.
 pub(crate) fn check(quiet: &QuietHours) -> Result<()> {
-    let valid = clock(&quiet.start).is_some()
-        && clock(&quiet.end).is_some()
-        && TimeZone::get(&quiet.tz).is_ok();
-    if valid {
-        Ok(())
-    } else {
-        Err(Error::Domain {
-            status: StatusCode::BAD_REQUEST,
-            code: "invalid_quiet_hours",
-            message: "quiet hours need start and end as HH:MM and an IANA time zone".to_owned(),
-            hint: "Send for example {\"start\":\"22:00\",\"end\":\"07:00\",\"tz\":\"Europe/Berlin\"}.",
-        })
+    let time = "Use a time as HH:MM, such as 22:00";
+    let fields: BTreeMap<String, String> = [
+        ("quiet_hours.start", clock(&quiet.start).is_none(), time),
+        ("quiet_hours.end", clock(&quiet.end).is_none(), time),
+        (
+            "quiet_hours.tz",
+            TimeZone::get(&quiet.tz).is_err(),
+            "Use a time zone such as Europe/Berlin",
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, wrong, _)| *wrong)
+    .map(|(field, _, message)| (field.to_owned(), message.to_owned()))
+    .collect();
+    if fields.is_empty() {
+        return Ok(());
     }
+    Err(Error::Invalid {
+        code: "invalid_quiet_hours",
+        message: "quiet hours need start and end as HH:MM and an IANA time zone".to_owned(),
+        fields,
+    })
 }
 
 /// Whether `now` falls inside the quiet window, read in the window's own time zone.
@@ -105,14 +116,15 @@ mod tests {
     #[test]
     fn malformed_windows_are_refused_and_never_silence() {
         let bad = [
-            window("22", "07:00", "UTC"),
-            window("22:00", "7:00", "UTC"),
-            window("25:00", "07:00", "UTC"),
-            window("22:00", "07:60", "UTC"),
-            window("22:00", "07:00", "Mars/Olympus"),
+            (window("22", "07:00", "UTC"), "quiet_hours.start"),
+            (window("22:00", "7:00", "UTC"), "quiet_hours.end"),
+            (window("25:00", "07:00", "UTC"), "quiet_hours.start"),
+            (window("22:00", "07:60", "UTC"), "quiet_hours.end"),
+            (window("22:00", "07:00", "Mars/Olympus"), "quiet_hours.tz"),
         ];
-        for quiet in bad {
-            assert!(check(&quiet).is_err(), "{quiet:?}");
+        for (quiet, field) in bad {
+            let fields = check(&quiet).unwrap_err().body().error.fields;
+            assert_eq!(fields.into_keys().collect::<Vec<_>>(), [field], "{quiet:?}");
             assert!(!active(&quiet, at("2026-12-10T23:00:00Z")), "{quiet:?}");
         }
         assert!(check(&window("22:00", "07:00", "Europe/Berlin")).is_ok());
