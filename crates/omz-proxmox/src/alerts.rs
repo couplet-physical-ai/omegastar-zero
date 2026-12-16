@@ -1,5 +1,5 @@
-//! Alerts: conditions found in each poll open an alert once they have held for their sustain window,
-//! and clear as soon as a poll that looked at them no longer finds them.
+//! Alerts: a condition found in each poll opens an alert once it has held for its sustain window.
+//! The alert clears on the first poll that looks for it and does not find it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

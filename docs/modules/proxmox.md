@@ -32,7 +32,8 @@ The server connects back before it saves anything, then pins the certificate it 
 
 Running the command again makes a new token and the old one stops working. Read the script first with `omzero proxmox enroll-script`.
 
-To add a host with a token you made yourself, give the URL and the token; the fingerprint is optional, and a certificate the server does not trust is then pinned as it is first seen:
+A host can also be added with a token you made yourself. Give the URL and the token. The fingerprint is optional: without it, a certificate the server does not trust is pinned as it is first seen.
+
 
 ```sh
 omzero proxmox host-add --data '{"url": "https://10.0.0.21:8006", "token_id": "omz@pve!omz", "token_secret": "…", "fingerprint": "05:C6:34:…:50:50"}'
@@ -45,7 +46,7 @@ omzero proxmox host-list
 omzero proxmox host-remove 01a2802a-b1a8-739b-b575-e08c756f144b
 ```
 
-The host's nodes and guests leave the page at once and its alerts close. To delete the user, token and role on the Proxmox side, run the enroll command there with `--remove` in place of the code: `curl … /api/v1/proxmox/enroll.sh | bash -s -- --remove`.
+The host's nodes and guests leave the page at once and its alerts close. The user, token and role stay on the Proxmox side. To delete them, run the enroll command there with `--remove` in place of the code: `curl … /api/v1/proxmox/enroll.sh | bash -s -- --remove`.
 
 ## What you see
 
@@ -59,9 +60,11 @@ omzero proxmox history --target node:omzlab/pve-1 --timeframe day --cf MAX
 
 Ids are `<cluster>/<node>` for a node, `<cluster>/<vmid>` for a guest and `<cluster>/<node>/<storage>` for storage. The CLI and MCP encode them; in a raw request path, write the slash as `%2F`.
 
-- **Live.** Each cluster is read every 5 seconds: nodes, guests and storage from `/cluster/resources`, and memory, swap, load, versions and kernel from each node's status. Network rates of guests come from their counters; node rates, ZFS pools, HA and backups are read every minute, and disks with their SMART health and pending updates every 15 minutes. The page updates from the event stream as each poll lands.
-- **History.** Charts for the last hour, day, week, month or year come from the node's own round-robin database, averaged or the maximum per step. Nodes have CPU, memory, network, load and IO wait; guests have CPU, memory, network and disk IO; storage has used and total space. Answers are kept 30 seconds for an hour and up to 10 minutes for a year.
-- **Tasks and logs.** Backups, migrations, starts and every other task, with the output of each:
+Each cluster is read every 5 seconds: nodes, guests and storage from `/cluster/resources`, and memory, swap, load, versions and kernel from each node's status. Guest network rates come from their counters. Node network rates, ZFS pools, HA and backups are read every minute. Disk SMART health and pending updates are read every 15 minutes. The page updates from the event stream as each poll lands.
+
+Charts for the last hour, day, week, month or year come from the node's own round-robin database, averaged or the maximum per step. Nodes have CPU, memory, network, load and IO wait; guests have CPU, memory, network and disk IO; storage has used and total space. Answers are kept 30 seconds for an hour and up to 10 minutes for a year.
+
+Tasks cover backups, migrations, starts and the rest, each with its output. The journal is a node's systemd journal, and without a node it is the cluster log:
 
 ```sh
 omzero proxmox task-list --errors true --limit 20

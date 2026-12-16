@@ -503,8 +503,8 @@ pub struct HostAdd {
     /// `omz@pve!omz`.
     pub token_id: String,
     pub token_secret: String,
-    /// The certificate's SHA-256 as `pvenode cert info` prints it. Without it, a certificate the
-    /// system does not trust is pinned as first seen.
+    /// The certificate's SHA-256 as `pvenode cert info` prints it.
+    /// Without it, a certificate the system does not trust is pinned as first seen.
     pub fingerprint: Option<String>,
 }
 

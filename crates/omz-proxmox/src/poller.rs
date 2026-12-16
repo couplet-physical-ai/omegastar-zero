@@ -1,5 +1,6 @@
-//! The poll loop inside the daemon: every `poll_s` seconds it reads every enrolled host, updates the
-//! in-memory snapshot, runs the alert rules and tells the people who hold `proxmox:admin`.
+//! The poll loop inside the daemon.
+//! Every `poll_s` seconds it reads every enrolled host, updates the in-memory snapshot,
+//! runs the alert rules and tells the people who hold `proxmox:admin`.
 
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
