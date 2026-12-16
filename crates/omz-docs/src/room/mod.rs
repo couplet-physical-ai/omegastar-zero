@@ -244,7 +244,7 @@ impl DocState {
         let produced: Arc<StdMutex<Vec<Vec<u8>>>> = Arc::default();
         let sink = Arc::clone(&produced);
         doc.observe_update_v1("omegastar-persist", move |_, e| {
-            lock(&sink).push(e.update.clone())
+            lock(&sink).push(e.update.clone());
         })
         .map_err(|e| internal(&format!("observing the doc: {e}")))?;
         let rows: usize = stored.updates.iter().map(|u| u.1.len()).sum();
@@ -449,7 +449,9 @@ fn lacking(
     applied: Applied,
 ) -> StateVector {
     if applied.missing {
-        updates.iter().for_each(|u| reach(u, &mut owed));
+        for u in updates {
+            reach(u, &mut owed);
+        }
     }
     let sv = txn.state_vector();
     if owed.iter().all(|(client, clock)| sv.get(client) >= *clock) {
@@ -472,6 +474,7 @@ fn reach(update: &[u8], into: &mut StateVector) {
     }
 }
 
+#[expect(clippy::map_unwrap_or, reason = "ported verbatim from Folio")]
 fn waiting(txn: &TransactionMut<'_>) -> Option<(StateVector, usize)> {
     let store = txn.store();
     let blocks = store.pending_update().map(|p| p.update.encode_v1().len());
@@ -504,7 +507,7 @@ impl<S: RoomStore> Clone for RoomCtx<S> {
     fn clone(&self) -> Self {
         Self {
             store: Arc::clone(&self.store),
-            registry: self.registry.clone(),
+            registry: Weak::clone(&self.registry),
             loads: Arc::clone(&self.loads),
         }
     }
@@ -701,6 +704,10 @@ impl<S: RoomStore> Room<S> {
     }
 
     // The write lock (behind another open's load, maybe) and this open's own load both end by `deadline`.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the dropped error only says the other side is gone or the wait ended"
+    )]
     async fn loaded_write(&self, deadline: Deadline) -> Result<WriteGuard<'_>> {
         let mut g = match self.doc.try_write() {
             Ok(g) => g,
@@ -737,6 +744,10 @@ impl<S: RoomStore> Room<S> {
     }
 
     /// Read guard over the loaded document (loads it on first use, answering `db_busy` past [`ROOM_LOAD_WAIT`]).
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the dropped error only says the other side is gone or the wait ended"
+    )]
     pub async fn read(&self) -> Result<RwLockReadGuard<'_, DocState>> {
         self.touch();
         let deadline = self.ctx.loads.deadline();
@@ -1074,7 +1085,7 @@ impl<S: RoomStore> Room<S> {
                 Ok(seq) => return Some(seq),
                 Err(e) if n == RETRY_BACKOFF_MS.len() => self.store_failing(&e),
                 Err(e) => {
-                    tracing::warn!(kind = S::KIND, id = %self.id, error = %e, "storing room updates failed")
+                    tracing::warn!(kind = S::KIND, id = %self.id, error = %e, "storing room updates failed");
                 }
             }
         }
@@ -1163,6 +1174,10 @@ impl<S: RoomStore> Room<S> {
     }
 
     // The snapshot is taken after the rows up to `upto` were applied, so it holds them (and maybe more).
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "ported verbatim from Folio; one ordered protocol step per branch"
+    )]
     async fn maybe_compact(&self) {
         let skip = self.poisoned.load(Ordering::Acquire) || self.held().is_some();
         if !self.compaction_due() || skip {
@@ -1187,7 +1202,7 @@ impl<S: RoomStore> Room<S> {
                 self.since_bytes.store(0, Ordering::Release);
             }
             Err(e) => {
-                tracing::warn!(kind = S::KIND, id = %self.id, error = %e, "room compaction failed")
+                tracing::warn!(kind = S::KIND, id = %self.id, error = %e, "room compaction failed");
             }
         }
     }
@@ -1237,6 +1252,10 @@ impl<S: RoomStore> Room<S> {
 
     /// [`Room::apply_remote_gated`] for a socket that counts its messages: also the ticket that stores the batch
     /// and what the socket sent that the document still lacks (`owed`: what earlier batches still lacked).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ported verbatim from Folio; each argument is a distinct room input"
+    )]
     pub async fn take_remote(
         self: &Arc<Self>,
         origin: u64,
@@ -1309,6 +1328,10 @@ impl<S: RoomStore> Room<S> {
 
     /// What a new peer is sent before anything it says is read: our `SyncStep1`, the durable acknowledgement when
     /// it asked (`ack`, so it always precedes our `SyncStep2`), then the awareness states if anyone is present.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+    )]
     pub async fn greeting(&self, ack: bool) -> Result<Vec<Bytes>> {
         let sv = self.read().await?.doc.transact().state_vector();
         let mut out = vec![Bytes::from(
@@ -1441,7 +1464,7 @@ impl<S: RoomStore> Room<S> {
             return;
         }
         match runtime::Handle::try_current() {
-            Ok(rt) => drop(rt.spawn(evict_loop(self.ctx.registry.clone(), self.id))),
+            Ok(rt) => drop(rt.spawn(evict_loop(Weak::clone(&self.ctx.registry), self.id))),
             Err(_) => self.evict_scheduled.store(false, Ordering::Release),
         }
     }
@@ -1451,6 +1474,10 @@ impl<S: RoomStore> Room<S> {
     }
 
     // `None` = publish now; `Some(wait)` = schedule the one trailing publish; skip when one is pending.
+    #[expect(
+        clippy::option_option,
+        reason = "outer None = not looked up, inner None = absent"
+    )]
     fn throttle_delay(&self) -> Option<Option<Duration>> {
         let now = Instant::now();
         let mut t = lock(&self.throttle);
@@ -1535,6 +1562,10 @@ impl<S: RoomStore> fmt::Debug for Rooms<S> {
 
 impl<S: RoomStore> Rooms<S> {
     /// A registry with room-load permits of its own (tests; the server shares one set, see [`Rooms::with_loads`]).
+    #[expect(
+        clippy::as_conversions,
+        reason = "checked lossless here, ported verbatim from Folio"
+    )]
     pub fn new(store: S) -> Arc<Self> {
         Self::with_loads(store, Permits::new("room_load", ROOM_LOAD_PERMITS as usize))
     }
@@ -1589,6 +1620,10 @@ impl<S: RoomStore> Rooms<S> {
     }
 
     // Only the registry may hold a reference: `strong_count == 1` under its lock means nobody is mid-write.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+    )]
     fn try_evict(&self, id: Uuid, force: bool) -> Evict {
         let mut map = lock(&self.map);
         let Some(room) = map.get(&id) else {

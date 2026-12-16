@@ -227,6 +227,10 @@ impl Streak {
 }
 
 /// The stable class of a derive failure (its log and gauge key).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 pub fn class_of(e: &Error) -> &'static str {
     match e {
         Error::Db(sqlx::Error::Database(d)) if d.code().as_deref() == Some("55P03") => {

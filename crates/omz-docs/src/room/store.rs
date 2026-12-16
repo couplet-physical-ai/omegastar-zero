@@ -36,6 +36,7 @@ tokio::task_local! {
 
 /// The docs room store: persistence plus the derived-content refresh after updates.
 #[derive(Clone)]
+#[expect(clippy::rc_buffer, reason = "shared read-only bytes")]
 pub struct DocsStore {
     pub db: PgPool,
     /// The room writers' own small pool (request traffic never starves keystroke storage)
@@ -89,6 +90,10 @@ pub fn not_holding_refresh_lock() -> Result<()> {
 }
 
 /// The refresh stripe `page` shares with other pages.
+#[expect(
+    clippy::as_conversions,
+    reason = "checked lossless here, ported verbatim from Folio"
+)]
 pub fn refresh_stripe(page: Uuid) -> usize {
     usize::try_from(page.as_u128() % REFRESH_STRIPES as u128).unwrap_or_default()
 }
@@ -179,6 +184,10 @@ pub async fn bounded<T>(
     out
 }
 
+#[expect(
+    clippy::as_conversions,
+    reason = "checked lossless here, ported verbatim from Folio"
+)]
 async fn in_bounded_tx<T>(
     conn: &mut PgConnection,
     within: Duration,

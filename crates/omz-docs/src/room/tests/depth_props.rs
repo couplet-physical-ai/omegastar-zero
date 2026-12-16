@@ -1,5 +1,24 @@
 //! YJS-STACK properties: the depth index matches yrs on random multi-client documents and its own rebuild from a
 //! snapshot; the scanner stays linear and iterative on mutated and crafted updates and refuses what yrs cannot hold.
+#![expect(
+    clippy::absolute_paths,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::let_underscore_must_use,
+    clippy::match_bool,
+    clippy::needless_for_each,
+    clippy::needless_pass_by_value,
+    clippy::panic_in_result_fn,
+    clippy::rc_buffer,
+    clippy::redundant_closure_for_method_calls,
+    clippy::semicolon_if_nothing_returned,
+    clippy::string_slice,
+    clippy::unwrap_in_result,
+    clippy::wildcard_enum_match_arm,
+    reason = "test module ported verbatim from Folio's room tests"
+)]
 
 use std::collections::{BTreeMap, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -817,14 +836,14 @@ fn the_engine_recursion_follows_the_scanner_depth() {
 // Disagreements with yrs found here: each test was a failing repro before the fix in src/room/depth
 
 /// One local transaction of `doc`, as the update it produced.
-fn edit(doc: &Doc, f: impl FnOnce(&mut TransactionMut)) -> Vec<u8> {
+fn edit(doc: &Doc, f: impl FnOnce(&mut TransactionMut<'_>)) -> Vec<u8> {
     let before = doc.transact().state_vector();
     f(&mut doc.transact_mut());
     doc.transact().encode_state_as_update_v1(&before)
 }
 
 /// Arrays nested `levels` deep in root `b`; the deepest one.
-fn nest_arrays(txn: &mut TransactionMut, levels: u32) -> ArrayRef {
+fn nest_arrays(txn: &mut TransactionMut<'_>, levels: u32) -> ArrayRef {
     let mut at = txn
         .get_or_insert_array("b")
         .insert(txn, 0, ArrayPrelim::default());
@@ -1263,7 +1282,7 @@ fn span(rng: &mut SmallRng, len: u32) -> (u32, u32) {
     (i, rng.random_range(1..=(len - i).min(4)))
 }
 
-fn edit_array(txn: &mut TransactionMut, rng: &mut SmallRng, a: &ArrayRef, room: u8) {
+fn edit_array(txn: &mut TransactionMut<'_>, rng: &mut SmallRng, a: &ArrayRef, room: u8) {
     let len = a.len(txn);
     let at = rng.random_range(0..=len);
     match rng.random_range(0..6) {
@@ -1283,7 +1302,7 @@ fn edit_array(txn: &mut TransactionMut, rng: &mut SmallRng, a: &ArrayRef, room: 
     }
 }
 
-fn edit_map(txn: &mut TransactionMut, rng: &mut SmallRng, m: &MapRef, room: u8) {
+fn edit_map(txn: &mut TransactionMut<'_>, rng: &mut SmallRng, m: &MapRef, room: u8) {
     let key = match rng.random_bool(0.5) {
         true => KEYS[rng.random_range(0..KEYS.len())].to_string(),
         false => format!("n{}", rng.random_range(0..40)),
@@ -1318,7 +1337,7 @@ fn range(rng: &mut SmallRng, at: &[u32]) -> (u32, u32) {
 }
 
 /// Text and XmlText: plain and formatted inserts, formatting, embeds (values and shared types), deletes.
-fn edit_text<X: yrs::Text>(txn: &mut TransactionMut, rng: &mut SmallRng, t: &X, room: u8) {
+fn edit_text<X: yrs::Text>(txn: &mut TransactionMut<'_>, rng: &mut SmallRng, t: &X, room: u8) {
     let at = boundaries(txn, t);
     let i = at[rng.random_range(0..at.len())];
     match rng.random_range(0..8) {
@@ -1338,7 +1357,7 @@ fn edit_text<X: yrs::Text>(txn: &mut TransactionMut, rng: &mut SmallRng, t: &X, 
 }
 
 fn embed_shared<X: yrs::Text>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     rng: &mut SmallRng,
     t: &X,
     i: u32,
@@ -1351,7 +1370,12 @@ fn embed_shared<X: yrs::Text>(
     }
 }
 
-fn edit_xml<X: yrs::XmlFragment>(txn: &mut TransactionMut, rng: &mut SmallRng, x: &X, room: u8) {
+fn edit_xml<X: yrs::XmlFragment>(
+    txn: &mut TransactionMut<'_>,
+    rng: &mut SmallRng,
+    x: &X,
+    room: u8,
+) {
     let len = x.len(txn);
     let at = rng.random_range(0..=len);
     match rng.random_range(0..5) {
@@ -1376,7 +1400,7 @@ fn shared_height(rng: &mut SmallRng, room: u8) -> u8 {
     }
 }
 
-fn edit_node(txn: &mut TransactionMut, rng: &mut SmallRng, node: &Out, room: u8) {
+fn edit_node(txn: &mut TransactionMut<'_>, rng: &mut SmallRng, node: &Out, room: u8) {
     match node {
         Out::YArray(a) => edit_array(txn, rng, a, room),
         Out::YMap(m) => edit_map(txn, rng, m, room),
@@ -1388,14 +1412,19 @@ fn edit_node(txn: &mut TransactionMut, rng: &mut SmallRng, node: &Out, room: u8)
     }
 }
 
-fn edit_xml_text(txn: &mut TransactionMut, rng: &mut SmallRng, t: &XmlTextRef, room: u8) {
+fn edit_xml_text(txn: &mut TransactionMut<'_>, rng: &mut SmallRng, t: &XmlTextRef, room: u8) {
     match rng.random_bool(0.2) {
         true => drop(t.insert_attribute(txn, KEYS[rng.random_range(0..KEYS.len())], text(rng))),
         false => edit_text(txn, rng, t, room),
     }
 }
 
-fn edit_element(txn: &mut TransactionMut, rng: &mut SmallRng, e: &yrs::XmlElementRef, room: u8) {
+fn edit_element(
+    txn: &mut TransactionMut<'_>,
+    rng: &mut SmallRng,
+    e: &yrs::XmlElementRef,
+    room: u8,
+) {
     match rng.random_bool(0.2) {
         true => drop(e.insert_attribute(txn, KEYS[rng.random_range(0..KEYS.len())], text(rng))),
         false => edit_xml(txn, rng, e, room),
@@ -1418,7 +1447,7 @@ fn types_of<T: ReadTxn>(txn: &T) -> Vec<(Out, u32)> {
 }
 
 /// One edit in a random live type, often the deepest one (so documents reach the bound).
-fn edit_once(txn: &mut TransactionMut, rng: &mut SmallRng) {
+fn edit_once(txn: &mut TransactionMut<'_>, rng: &mut SmallRng) {
     let all = types_of(txn);
     let deepest = all.iter().max_by_key(|(_, d)| *d).cloned();
     let (node, own) = match rng.random_bool(0.25) {

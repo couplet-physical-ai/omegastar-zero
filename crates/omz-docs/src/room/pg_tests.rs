@@ -1,3 +1,10 @@
+#![expect(
+    clippy::absolute_paths,
+    clippy::fn_params_excessive_bools,
+    clippy::similar_names,
+    clippy::wildcard_enum_match_arm,
+    reason = "test module: protocol frames and helper flags read clearer inline"
+)]
 use std::collections::HashMap;
 use std::env;
 use std::future::ready;
@@ -335,8 +342,7 @@ async fn close_code(ws: &mut Ws, wait: Duration) -> Option<u16> {
 fn text_of(doc: &Doc) -> String {
     let txn = doc.transact();
     txn.get_xml_fragment(FRAGMENT)
-        .map(|f| to_text(&read_full(&txn, &f).doc))
-        .unwrap_or_default()
+        .map_or_else(String::new, |f| to_text(&read_full(&txn, &f).doc))
 }
 
 fn count_of(m: &Message) -> Option<u64> {
@@ -399,7 +405,7 @@ impl Client {
             match next {
                 Some(Ok(WsMessage::Binary(bytes))) => self.heard(&bytes),
                 Some(Ok(WsMessage::Close(f))) => {
-                    self.closed = Some(f.map_or(1005, |f| u16::from(f.code)))
+                    self.closed = Some(f.map_or(1005, |f| u16::from(f.code)));
                 }
                 Some(Ok(_)) => {}
                 Some(Err(_)) | None => self.closed = Some(self.closed.unwrap_or(1006)),
@@ -716,7 +722,9 @@ async fn cookie_sockets_need_our_origin_and_bearer_needs_none() {
     let server = Server::start(&kit).await;
     let ada = issue(user(ADA));
     let cookie = ("cookie", format!("omz_session={ada}"));
-    let no_origin = server.try_connect(kit.page, &[cookie.clone()], false).await;
+    let no_origin = server
+        .try_connect(kit.page, std::slice::from_ref(&cookie), false)
+        .await;
     assert_eq!(
         no_origin.as_ref().err().and_then(refused_status),
         Some(http::StatusCode::FORBIDDEN)

@@ -24,7 +24,7 @@ pub static UNAUDITED_WRITES: AtomicU64 = AtomicU64::new(0);
 pub static PENDING_COMPLETIONS: AtomicU64 = AtomicU64::new(0);
 /// A completion still waiting this long logs one warning, then keeps waiting.
 pub const COMPLETION_WARN: Duration = Duration::from_secs(120);
-/// A page with this many completions waiting refuses new server-side content writes (503 db_busy).
+/// A page with this many completions waiting refuses new server-side content writes (503 `db_busy`).
 pub const MAX_PENDING_COMPLETIONS: usize = 32;
 
 /// Completions waiting per page, over the process.
@@ -93,6 +93,7 @@ impl Drop for Pending {
 }
 
 // A 202 write: waits (no time limit, one warning past COMPLETION_WARN) until the room stores it, then derives.
+#[expect(clippy::single_match_else, reason = "ported verbatim from Folio")]
 fn spawn_completion(room: &Arc<DocRoom>, author: Author, ticket: u64) {
     let pending = Pending::new(room.id);
     let room = Arc::clone(room);
@@ -114,13 +115,17 @@ fn spawn_completion(room: &Arc<DocRoom>, author: Author, ticket: u64) {
                 }
             }
             Settled::Abandoned => {
-                tracing::warn!(page = %room.id, ticket, "write dropped before it was stored")
+                tracing::warn!(page = %room.id, ticket, "write dropped before it was stored");
             }
         }
     }));
 }
 
 /// Writes the audit row of a stored write; a failure is counted and logged (the change is in the page).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 pub async fn audit(st: &AppState, c: &Caller, page: Uuid, action: &str, counts: Value) {
     let data = match counts {
         Value::Object(m) => m,

@@ -190,6 +190,11 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    clippy::too_many_arguments,
+    reason = "the dropped error only says the other side is gone or the wait ended; ported verbatim from Folio; each argument is a distinct room input"
+)]
 async fn upgrade(
     State(st): State<AppState>,
     actor: Actor,
@@ -291,7 +296,7 @@ pub async fn own_origins(st: &AppState) -> Vec<String> {
             Ok(Some(url)) => out.push(url),
             Ok(None) => {}
             Err(e) => {
-                tracing::warn!(error = %e, "reading the public URL for a socket's origin check failed")
+                tracing::warn!(error = %e, "reading the public URL for a socket's origin check failed");
             }
         }
     }
@@ -347,6 +352,7 @@ async fn verdict(st: &AppState, p: &LivePeer, page: Uuid) -> Verdict {
     }
 }
 
+#[expect(clippy::match_same_arms, reason = "arms kept apart to name each case")]
 fn same_principal(now: &Actor, then: &Actor) -> bool {
     match (now, then) {
         (Actor::User { id: a, .. }, Actor::User { id: b, .. }) => a == b,
@@ -475,6 +481,10 @@ pub fn start(state: &AppState) {
     });
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "ported verbatim from Folio; one ordered protocol step per branch"
+)]
 fn log_sweep(swept: Result<catchup::Caught>) {
     match swept {
         Ok(c) => tracing::info!(

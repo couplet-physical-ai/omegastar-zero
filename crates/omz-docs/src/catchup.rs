@@ -73,6 +73,10 @@ pub async fn sweep(st: &AppState) -> Result<Caught> {
 }
 
 /// At stop: every loaded room whose derived content is behind is derived, within `wait` in all.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "ported verbatim from Folio; one ordered protocol step per branch"
+)]
 pub async fn drain(st: &AppState, wait: Duration) -> Caught {
     let Ok(rooms) = live::rooms(st) else {
         return Caught::default();

@@ -22,6 +22,10 @@ impl Spans {
 }
 
 /// Records the span values among the new structs (`containers[i]` set) into `add`; `strict` refuses a bad value.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 pub(super) fn scan(
     base: &Spans,
     add: &mut Spans,
@@ -43,6 +47,10 @@ pub(super) fn scan(
 }
 
 // Whole numbers from 1 to the key's bound, or deleted content; anything else is refused.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn judge(key: SpanKey, value: SpanValue) -> Result<(), Refusal> {
     match value {
         SpanValue::Gone => Ok(()),
@@ -51,6 +59,11 @@ fn judge(key: SpanKey, value: SpanValue) -> Result<(), Refusal> {
     }
 }
 
+#[expect(
+    clippy::option_option,
+    clippy::struct_field_names,
+    reason = "outer None = not looked up, inner None = absent; ported verbatim from Folio"
+)]
 struct Keys<'a> {
     base: &'a Spans,
     add: &'a Spans,
@@ -84,6 +97,10 @@ impl<'a> Keys<'a> {
     }
 
     // References were checked acyclic by `resolve`; the stack bound only guards that promise.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn resolve(mut self) -> Result<Vec<Option<SpanKey>>, Refusal> {
         for start in 0..self.structs.len() {
             let mut stack = vec![start];
@@ -104,6 +121,10 @@ impl<'a> Keys<'a> {
     }
 
     // The key of new struct `i` (its own, else its origin's, else its right origin's), or the struct it waits on.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn step(&self, i: usize) -> Result<Option<SpanKey>, usize> {
         if let Some(known) = self.keys[i] {
             return Ok(known);
@@ -126,6 +147,10 @@ impl<'a> Keys<'a> {
         Ok(from_origin.or(from_right))
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn key_at(&self, id: Id) -> Result<Option<SpanKey>, usize> {
         match self.find(id) {
             Some(j) => self.keys[j].ok_or(j),
@@ -134,6 +159,10 @@ impl<'a> Keys<'a> {
     }
 
     // The new struct of this update that holds `id`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn find(&self, (client, clock): Id) -> Option<usize> {
         let (from, to) = *self.by_client.get(&client)?;
         let run = &self.structs[from..to];

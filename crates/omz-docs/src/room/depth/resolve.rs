@@ -30,6 +30,10 @@ struct Ctx<'a> {
 
 /// Container depth per struct (`None` for skips and structs the document already has); refuses an update yrs
 /// would not apply in full now (gaps, unknown origins or parents) and one that refers forward or in a cycle.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "bounds checked just before, ported verbatim from Folio"
+)]
 pub(super) fn containers(view: &View<'_>, structs: &[Struct]) -> Result<Vec<Option<u8>>, Refusal> {
     let mut cx = Ctx::new(view, structs)?;
     for i in 0..structs.len() {
@@ -51,6 +55,10 @@ pub(super) fn containers(view: &View<'_>, structs: &[Struct]) -> Result<Vec<Opti
 }
 
 impl<'a> Ctx<'a> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn new(view: &'a View<'a>, structs: &'a [Struct]) -> Result<Self, Refusal> {
         let mut by_client: HashMap<u64, (usize, usize)> = HashMap::new();
         for (i, s) in structs.iter().enumerate() {
@@ -69,6 +77,10 @@ impl<'a> Ctx<'a> {
         Ok(cx)
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn visit(&mut self, start: usize) -> Result<(), Refusal> {
         let mut stack = vec![start];
         while let Some(&i) = stack.last() {
@@ -89,6 +101,10 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn step(&self, i: usize) -> Result<Look, Refusal> {
         let s = &self.structs[i];
         let Kind::Item {
@@ -110,12 +126,16 @@ impl<'a> Ctx<'a> {
             let Some(id) = id else { continue };
             match self.look(s, id)? {
                 Look::Known(d) => found[k] = Some(d),
-                need => return Ok(need),
+                need @ Look::Need(_) => return Ok(need),
             }
         }
         self.container(s, parent, found).map(Look::Known)
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn look(&self, s: &Struct, id: Id) -> Result<Look, Refusal> {
         if id.0 == s.client && id.1 >= s.clock {
             return Err(Refusal::Malformed(
@@ -132,6 +152,10 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "bounds checked just before, ported verbatim from Folio"
+    )]
     fn find(&self, (client, clock): Id) -> Option<usize> {
         let (from, to) = *self.by_client.get(&client)?;
         let run = &self.structs[from..to];
@@ -152,6 +176,7 @@ impl<'a> Ctx<'a> {
     }
 
     // The last element the document has of a struct that continues its clocks (yrs splits the struct there).
+    #[expect(clippy::match_bool, reason = "ported verbatim from Folio")]
     fn stored_part(&self, s: &Struct) -> Result<Option<u8>, Refusal> {
         let end = self.view.end(s.client);
         match s.clock < end {

@@ -1,5 +1,10 @@
 //! The refusal loop bound: only refused updates are strikes, a hold never grows from being asked about, the level
 //! decays, the table is capped; and against the shipped client's 200 ms retry, one decode per minute in steady state.
+#![expect(
+    clippy::as_conversions,
+    clippy::unchecked_time_subtraction,
+    reason = "test module ported verbatim from Folio's room tests"
+)]
 
 use std::time::{Duration, Instant};
 
@@ -97,7 +102,7 @@ fn the_level_decays_after_ten_quiet_minutes() {
         Uuid::now_v7(),
         Instant::now(),
     );
-    let _ = hammer(&mut s, room, who, start, Duration::from_secs(600));
+    drop(hammer(&mut s, room, who, start, Duration::from_secs(600)));
     let quiet = start + Duration::from_secs(600) + DECAY;
     s.strike(room, who, quiet);
     assert_eq!(
@@ -118,7 +123,7 @@ fn the_level_decays_after_ten_quiet_minutes() {
 fn another_person_or_another_room_is_never_held() {
     let (mut s, room, start) = (Strikes::new(CAP), Uuid::now_v7(), Instant::now());
     let (alice, bob) = (Uuid::now_v7(), Uuid::now_v7());
-    let _ = hammer(&mut s, room, alice, start, Duration::from_secs(120));
+    drop(hammer(&mut s, room, alice, start, Duration::from_secs(120)));
     let now = start + Duration::from_secs(120);
     assert!(s.held(room, alice, now).is_some());
     assert_eq!(s.held(room, bob, now), None, "a second person in the room");

@@ -201,13 +201,17 @@ async fn derive_task(room: &Arc<DocRoom>, author: Author, lane: Lane) -> Result<
     out
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "ported verbatim from Folio; one ordered protocol step per branch"
+)]
 fn note(page: Uuid, n: Note, out: &Result<Option<i64>>) {
     let Err(e) = out else { return };
     let class = derive_state::class_of(e);
     match n {
         Note::Quiet => {}
         Note::Warn => {
-            tracing::warn!(%page, class, error = %e, "deriving the page failed; the next edit or sweep retries")
+            tracing::warn!(%page, class, error = %e, "deriving the page failed; the next edit or sweep retries");
         }
         Note::Alert => {
             tracing::error!(%page, class, error = %e, failures = FAILING_ALERT, "the page keeps failing to derive");

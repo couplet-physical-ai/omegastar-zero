@@ -138,6 +138,11 @@ fn bad<E>(_: E) -> Refusal {
 
 /// Every struct of a whole lib0-v1 update; anything yrs could not read, or would read past, is refused (and a bigint
 /// value anywhere when `no_bigint`).
+#[expect(
+    clippy::fn_params_excessive_bools,
+    clippy::match_bool,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits; ported verbatim from Folio"
+)]
 pub(super) fn read(bytes: &[u8], no_bigint: bool) -> Result<Vec<Struct>, Refusal> {
     let mut d = D {
         d: DecoderV1::from(bytes),
@@ -202,6 +207,7 @@ fn read_blocks(
     Ok(kept)
 }
 
+#[expect(clippy::match_bool, reason = "ported verbatim from Folio")]
 fn client_id(d: &mut D<'_>) -> Result<u64, Refusal> {
     let client: u64 = d.read_var().map_err(bad)?;
     match client < CLIENT_LIMIT {
@@ -224,6 +230,7 @@ fn read_struct(d: &mut D<'_>) -> Result<Option<(u32, Kind)>, Refusal> {
     }
 }
 
+#[expect(clippy::match_bool, reason = "ported verbatim from Folio")]
 fn read_item(d: &mut D<'_>, info: u8) -> Result<(u32, Kind), Refusal> {
     let origin = (info & HAS_ORIGIN != 0).then(|| read_id(d)).transpose()?;
     let right = (info & HAS_RIGHT_ORIGIN != 0)
@@ -247,6 +254,7 @@ fn read_item(d: &mut D<'_>, info: u8) -> Result<(u32, Kind), Refusal> {
     ))
 }
 
+#[expect(clippy::match_bool, reason = "ported verbatim from Folio")]
 fn read_parent(d: &mut D<'_>, info: u8) -> Result<(Parent, Option<SpanKey>), Refusal> {
     let parent = match d.read_parent_info().map_err(bad)? {
         true => d.read_string().map(|_| Parent::Root).map_err(bad)?,
@@ -319,6 +327,11 @@ fn json_depth(text: &str) -> usize {
 }
 
 // One byte inside a JSON string: (still inside, the next byte is escaped).
+#[expect(
+    clippy::fn_params_excessive_bools,
+    clippy::match_same_arms,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits; arms kept apart to name each case"
+)]
 fn string_byte(b: u8, escaped: bool) -> (bool, bool) {
     match (escaped, b) {
         (true, _) => (true, false),
@@ -334,6 +347,11 @@ fn utf16_len(s: &str) -> Result<u32, Refusal> {
 
 // yrs reads `len + 1` strings for JSON content after reserving `len as i32 as usize` slots, which fails when `len`
 // overflows an i32: mirrored exactly.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_wrap,
+    reason = "checked lossless here, ported verbatim from Folio; checked in range just before"
+)]
 fn json_strings(d: &mut D<'_>) -> Result<(u32, bool), Refusal> {
     let mut remaining = d.read_len().map_err(bad)? as i32;
     if remaining < 0 {
@@ -407,6 +425,10 @@ fn skip_any(d: &mut D<'_>) -> Result<SpanValue, Refusal> {
 }
 
 // The next value of an open array or map: read whole when a scalar, else the level it opens.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 fn next_value(d: &mut D<'_>, keyed: bool) -> Result<Option<Open>, Refusal> {
     if keyed {
         d.read_string().map_err(bad)?;
@@ -448,6 +470,11 @@ fn scalar(d: &mut D<'_>, tag: u8) -> Result<SpanValue, Refusal> {
     read.map_err(bad)
 }
 
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "checked lossless here, ported verbatim from Folio; checked in range just before"
+)]
 fn whole(f: f64) -> SpanValue {
     let fits = f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e18;
     if fits {

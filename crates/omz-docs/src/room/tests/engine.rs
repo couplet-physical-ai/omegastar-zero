@@ -1,5 +1,14 @@
 //! The shared room engine on an in-memory store that can hold or fail writes: applying never waits for the store,
 //! a lost write resets the room and closes every peer, the log replays to the room, one room per document.
+#![expect(
+    clippy::absolute_paths,
+    clippy::as_conversions,
+    clippy::assert_is_empty,
+    clippy::map_unwrap_or,
+    clippy::range_plus_one,
+    clippy::unused_async_trait_impl,
+    reason = "test module ported verbatim from Folio's room tests"
+)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

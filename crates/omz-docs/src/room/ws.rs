@@ -142,6 +142,10 @@ impl<S: RoomStore> Drop for PeerGuard<S> {
 }
 
 /// Serves one upgraded socket until it closes.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "ported verbatim from Folio; one ordered protocol step per branch"
+)]
 pub async fn serve<S: RoomStore>(p: Peer<S>, socket: WebSocket) {
     let peer = next_peer_id();
     let bcast = p.room.join();
@@ -197,6 +201,10 @@ pub async fn serve<S: RoomStore>(p: Peer<S>, socket: WebSocket) {
 }
 
 // On `?ack=1` a count acknowledgement of 0 comes first: the server confirms what it stores.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 async fn greet<S: RoomStore>(room: &Room<S>, direct: &mpsc::Sender<Outgoing>, ack: bool) {
     match room.greeting(ack).await {
         Ok(msgs) => {
@@ -329,6 +337,10 @@ fn sync_updates(msgs: Vec<WsMessage>) -> (Vec<Vec<u8>>, bool) {
     (updates, false)
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn update_of(m: Message) -> Option<Vec<u8>> {
     match m {
         Message::Sync(SyncMessage::SyncStep2(u) | SyncMessage::Update(u)) => Some(u),
@@ -336,6 +348,10 @@ fn update_of(m: Message) -> Option<Vec<u8>> {
     }
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn frame_len(m: &WsMessage) -> usize {
     match m {
         WsMessage::Binary(b) => b.len(),
@@ -405,7 +421,7 @@ fn count_refusal<S: RoomStore>(room: &Arc<Room<S>>, guard: &PeerGuard<S>, r: &Re
     };
     let (told, author, bytes) = (Arc::clone(room), guard.author, r.bytes);
     drop(tokio::spawn(async move {
-        told.store().on_refused(told.id, author, kind, bytes).await
+        told.store().on_refused(told.id, author, kind, bytes).await;
     }));
     if code == close::PAGE_FULL {
         return;
@@ -415,6 +431,10 @@ fn count_refusal<S: RoomStore>(room: &Arc<Room<S>>, guard: &PeerGuard<S>, r: &Re
     }
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn close_for<S: RoomStore>(e: &Error) -> (u16, &'static str) {
     match e {
         Error::BadRequest { .. } => (close::INVALID, "invalid message"),
@@ -432,6 +452,10 @@ fn close_for<S: RoomStore>(e: &Error) -> (u16, &'static str) {
 }
 
 /// Decodes every y-protocol message in one WebSocket frame.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the dropped error only says the other side is gone or the wait ended"
+)]
 pub fn decode_frame(bytes: &[u8]) -> Result<Vec<Message>> {
     panic::catch_unwind(|| {
         let mut decoder = DecoderV1::new(Cursor::new(bytes));
@@ -442,6 +466,10 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Vec<Message>> {
 }
 
 // Messages in order; consecutive document updates are applied together, before anything that follows them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 async fn handle_all<S: RoomStore>(
     room: &Arc<Room<S>>,
     frames: Vec<(Result<Vec<Message>>, usize)>,
@@ -476,6 +504,7 @@ async fn answer<S: RoomStore>(
 }
 
 // Applies the batched updates (refused at apply time when the peer is read-only), then re-sync bookkeeping.
+#[expect(clippy::map_unwrap_or, reason = "ported verbatim from Folio")]
 async fn flush<S: RoomStore>(
     room: &Arc<Room<S>>,
     batch: &mut Vec<Vec<u8>>,
@@ -502,6 +531,10 @@ async fn flush<S: RoomStore>(
 }
 
 // A dependency the room never got: ask the sender for what it has (SyncStep1); close it if that does not help.
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "ported verbatim from Folio; one ordered protocol step per branch"
+)]
 async fn resync<S: RoomStore>(
     room: &Arc<Room<S>>,
     applied: Applied,
@@ -526,6 +559,7 @@ async fn resync<S: RoomStore>(
 }
 
 // What to answer the sender directly, if anything; auth is decided at upgrade time and custom tags are ignored.
+#[expect(clippy::match_same_arms, reason = "arms kept apart to name each case")]
 async fn handle_message<S: RoomStore>(
     room: &Arc<Room<S>>,
     msg: Message,
@@ -560,6 +594,10 @@ pub const MAX_AWARENESS_STATE_BYTES: usize = 8 * 1024;
 
 // With an identity: states carry `user.id` = that identity and fit the bound, `agent` is the server's to set
 // (dropped), and a peer changes or removes only its own clients' states (no presence spoofing or takeover).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn own_states(
     mut update: AwarenessUpdate,
     identity: Option<&Identity>,
@@ -620,6 +658,10 @@ fn pinned_state(json: &str, me: &Identity) -> Pinned {
     Pinned::Keep(Arc::from(v.to_string()))
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the dropped error only says the other side is gone or the wait ended"
+)]
 async fn send_direct(direct: &mpsc::Sender<Outgoing>, msg: Vec<u8>) -> Result<()> {
     direct
         .send(Outgoing::Data(Bytes::from(msg)))
@@ -727,6 +769,10 @@ async fn next_outgoing(out: &mut Outbound, ping: &mut time::Interval) -> Outcome
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 fn on_frame(
     f: result::Result<Frame, broadcast::error::RecvError>,
     peer: u64,
@@ -742,6 +788,10 @@ fn on_frame(
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 fn route(frame: Frame, peer: u64, person: Uuid, ack: bool) -> Outcome {
     match frame {
         Frame::Data {

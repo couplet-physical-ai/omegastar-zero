@@ -64,6 +64,10 @@ impl Gates {
     }
 
     /// A slot sized by `input_bytes`, for blocking work its holder runs (and drops the slot) itself.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the dropped error only says the other side is gone or the wait ended"
+    )]
     pub async fn slot(&self, input_bytes: usize) -> Result<OwnedSemaphorePermit> {
         let gate = if input_bytes > LARGE_INPUT {
             &self.large

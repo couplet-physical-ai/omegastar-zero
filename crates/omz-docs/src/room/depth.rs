@@ -14,9 +14,9 @@ use spans::Spans;
 use std::iter;
 use wire::{Id, Kind, Struct};
 
-/// Deepest shared type (a root type's children are at 1). Pages need 49 (docmodel's 48 + text), canvases 4.
+/// Deepest shared type (a root type's children are at 1). Pages need 49 (`omz-docmodel`'s 48 + text), canvases 4.
 pub const MAX_NESTING: u8 = 64;
-/// Deepest array/map nesting inside one value (serde_json's own limit, so every JSON the server takes fits).
+/// Deepest array/map nesting inside one value (`serde_json`'s own limit, so every JSON the server takes fits).
 pub const MAX_VALUE_DEPTH: usize = 128;
 /// Container depth of elements yrs garbage-collected (their content and anything placed against them is gone).
 const COLLECTED: u8 = u8::MAX;
@@ -110,6 +110,7 @@ impl Runs {
         self.end = end;
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "ported verbatim from Folio")]
     fn extend(&mut self, more: Runs) {
         for (i, (start, depth)) in more.starts.iter().zip(&more.depths).enumerate() {
             let end = more.starts.get(i + 1).copied().unwrap_or(more.end);
@@ -256,6 +257,10 @@ impl View<'_> {
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
+)]
 fn scan(base: &Depths, add: &mut Depths, bytes: &[u8], strict: bool) -> Result<(), Refusal> {
     let structs = wire::read(bytes, strict && base.spans.is_some())?;
     let containers = resolve::containers(&View { base, add }, &structs)?;

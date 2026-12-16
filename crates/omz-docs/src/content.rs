@@ -87,6 +87,10 @@ pub fn invalid_content(e: &SchemaError) -> Error {
     }
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other variant is handled the same way on purpose"
+)]
 fn op_failed(e: &OpError) -> Error {
     let conflict = |code| Error::Domain {
         status: StatusCode::CONFLICT,
@@ -131,6 +135,7 @@ pub fn parse(format: Format, content: Value) -> Result<Doc> {
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "ported verbatim from Folio")]
 fn text(v: Value) -> Result<String> {
     v.as_str()
         .map(str::to_owned)
