@@ -18,6 +18,8 @@ export function AccessStatus({ person }: { person: Person }) {
   return <StatusDot tone={tone} label={label} />;
 }
 
+export const accessLabel = (person: Person): string => ACCESS_LABEL[accessState(person)][1];
+
 /** Whether an admin can still send this person an invite link. */
 export const invitable = (person: Person): boolean => {
   const state = accessState(person);

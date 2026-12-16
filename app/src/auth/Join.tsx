@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { loadProviders, type LoginAnswer } from "../api/auth";
 import { api, ApiError } from "../api/client";
+import { registerPasskey } from "../api/security";
 import { errorText } from "../setup/screens";
 import { Logo, MarkBackdrop } from "../shell/Logo";
 import { Button, Field, Input, Spinner } from "../ui";
@@ -120,7 +121,7 @@ export function JoinPage({ token }: { token: string }) {
     setBusy(true);
     setError("");
     try {
-      const { url } = await api.post<{ url: string }>("/api/me/passkeys/register", { return: "/" });
+      const { url } = await registerPasskey("/");
       window.location.assign(url);
     } catch (failure) {
       setError(errorText(failure));

@@ -90,7 +90,7 @@ export function AdminPage() {
       name,
       email,
       title: form.title.trim(),
-      department: department?.name ?? "",
+      ...(department ? { department: department.name } : {}),
       roles: [form.role],
       team_ids: form.teamId ? [form.teamId] : [],
       manager_id: form.managerId || null,

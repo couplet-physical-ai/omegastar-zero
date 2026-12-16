@@ -16,7 +16,7 @@ export interface NewPerson {
   name: string;
   email: string;
   title: string;
-  department: string;
+  department?: string;
   roles: string[];
   team_ids: string[];
   manager_id: string | null;
