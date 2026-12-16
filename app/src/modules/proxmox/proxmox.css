@@ -735,8 +735,8 @@
   .pve-table tbody tr:first-child,
   .pve-table--plain tbody tr {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s-2) var(--s-3);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2) var(--s-5);
     padding: var(--s-3) 2px;
     border-bottom: var(--hair) solid var(--hairline-soft);
   }

@@ -98,7 +98,7 @@ export function NetCell({ node, samples }: { node: PveNode; samples: readonly Sa
   if (node.status !== "online") return <span className="pve-muted">–</span>;
   return (
     <span className="pve-net">
-      <Sparkline a={a} b={b} label={`Network of ${node.name} over the last hour: in solid, out dashed`} />
+      <Sparkline a={a} b={b} width={64} label={`Network of ${node.name} over the last hour: in solid, out dashed`} />
       <span className="pve-net__rates pve-num">
         <span>
           <span className="pve-sr">In </span>

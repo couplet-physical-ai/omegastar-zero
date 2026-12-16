@@ -147,5 +147,10 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
 export function TasksView() {
   const overview = useOverview();
   const names = useMemo(() => [...new Set((overview.data?.nodes ?? []).map((entry) => entry.name))].toSorted(), [overview.data]);
-  return <TaskList node={null} nodes={names} />;
+  return (
+    <>
+      <h2 className="pve-sr">All tasks</h2>
+      <TaskList node={null} nodes={names} />
+    </>
+  );
 }

@@ -150,7 +150,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       label: "Network",
       sortBy: (node) => node.net_in_bps + node.net_out_bps,
       descFirst: true,
-      width: 180,
+      width: 184,
       pri: 1,
       cell: (node) => <NetCell node={node} samples={samples.get(node.id)} />,
     },

@@ -223,6 +223,7 @@ export function GuestsView() {
 
   return (
     <div className="pve-stack">
+      <h2 className="pve-sr">All guests</h2>
       <div className="pve-filters" role="toolbar" aria-label="Filter guests">
         <SearchField value={query} onChange={setQuery} placeholder="Find by name, ID or tag" className="pve-filters__search" />
         <Select
