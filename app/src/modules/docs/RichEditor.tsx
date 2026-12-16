@@ -9,7 +9,7 @@ import { api } from "../../api/client";
 import { useAuthedSrc } from "../../api/useAuthedSrc";
 import { Button, Dialog, findTrigger, Input, menuKey, PeopleMenu, usePeopleResults } from "../../ui";
 import { type PersonRef, rememberPerson } from "../../ui/peopleSearch";
-import { mentionNodes, personOfHref } from "./mentions";
+import { type InlineChild, mentionNodes, mentionSpanAt, personOfHref } from "./mentions";
 import type { Attachment, DocContent } from "./types";
 
 interface SlashRange {
@@ -111,6 +111,17 @@ export function RichEditor({ content, editable, onChange, onUpload, onOpen }: Ri
     immediatelyRender: false,
     editorProps: {
       attributes: { class: "docs-editor__content", "aria-label": "Page content" },
+      handleKeyDown: (view, event) => {
+        const { selection } = view.state;
+        if (event.key !== "Backspace" || !selection.empty) return false;
+        const children: InlineChild[] = [];
+        selection.$from.parent.forEach((child) => children.push(child));
+        const span = mentionSpanAt(children, selection.$from.parentOffset - 1);
+        if (!span) return false;
+        const start = selection.$from.start();
+        view.dispatch(view.state.tr.delete(start + span.start, start + span.end));
+        return true;
+      },
       handleClick: (_view, _position, event) => {
         if (!(event.target instanceof Element)) return false;
         const link = event.target.closest<HTMLAnchorElement>("a");
@@ -157,11 +168,17 @@ export function RichEditor({ content, editable, onChange, onUpload, onOpen }: Ri
   const mentionActive = mentionHighlight.query === mentionQuery ? Math.min(mentionHighlight.index, Math.max(0, people.people.length - 1)) : 0;
   const [mentionPlace, setMentionPlace] = useState<CSSProperties | null>(null);
   useEffect(() => {
-    if (!editor || !mentionOpen || !mention || !box.current) return;
-    const at = editor.view.coordsAtPos(mention.from);
-    const frame = box.current.getBoundingClientRect();
-    const left = Math.max(0, Math.min(at.left - frame.left, frame.width - 320));
-    setMentionPlace({ top: at.bottom - frame.top + 6, left, width: Math.min(320, frame.width) });
+    const frameBox = box.current;
+    if (!editor || !mentionOpen || !mention || !frameBox) return undefined;
+    const place = () => {
+      const at = editor.view.coordsAtPos(mention.from);
+      const frame = frameBox.getBoundingClientRect();
+      const left = Math.max(0, Math.min(at.left - frame.left, frame.width - 320));
+      setMentionPlace({ top: at.bottom - frame.top + 6, left, width: Math.min(320, frame.width) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [editor, mentionOpen, mention]);
 
   // The editor is a combobox while the list is open, so screen readers follow the highlighted person.

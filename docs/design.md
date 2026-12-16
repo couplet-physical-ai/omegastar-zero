@@ -175,7 +175,7 @@ All of these are exported from `app/src/ui`.
 | `PersonSearch` | A search field that hands one picked person to the page and clears, for "add someone" rows. |
 | `MentionInput` | A textarea where `@` opens the same people menu at the caret. A picked person shows as `@Name` on the soft accent and is stored as `@[Name](person:<id>)`; Backspace removes a mention whole. |
 | `MentionText` | Stored text with each mention as an `@Name` link. |
-| `PeopleMenu` | The listbox the three above share: avatar, name, then title or email in muted text, and a footer with the keys. The Docs editor opens it for `@` too. |
+| `PeopleMenu` | The listbox the three above share: avatar, name, then title or email in muted text, and a footer with the keys. The Docs editor opens it for `@` too, and there Backspace removes a mention whole as well. |
 
 The shell adds `Logo` (the app mark) and the command palette (⌘K or Ctrl K, or the Search row in the sidebar).
 

@@ -81,6 +81,10 @@ describe("menuKey", () => {
   });
 });
 
+const menuOf = (people: PersonRef[]) => (
+  <PeopleMenu id="m" query="a" results={{ people, loading: false, failed: false, recent: false }} active={0} onActive={() => undefined} onPick={() => undefined} />
+);
+
 describe("PeopleMenu", () => {
   it("is a listbox with the active option selected", () => {
     const html = renderToStaticMarkup(
@@ -96,6 +100,21 @@ describe("PeopleMenu", () => {
       <PeopleMenu id="m" query="zed" results={{ people: [], loading: false, failed: false, recent: false }} active={0} onActive={() => undefined} onPick={() => undefined} />,
     );
     expect(html).toContain("No one matches “zed”.");
+  });
+
+  it("brings itself into view as it opens and as its rows change", async () => {
+    const asked: ScrollIntoViewOptions[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (how?: boolean | ScrollIntoViewOptions) {
+      if (typeof how === "object") asked.push(how);
+    };
+    try {
+      await render(menuOf([ADA]));
+      await act(async () => root?.render(menuOf([ADA, ADAM])));
+      expect(asked).toEqual([{ block: "nearest" }, { block: "nearest" }]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
   });
 });
 

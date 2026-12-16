@@ -110,9 +110,16 @@ export interface PeopleMenuProps {
 /** The option id of row `index` in the list `id`, for `aria-activedescendant`. */
 export const optionId = (id: string, index: number) => `${id}-${index}`;
 
-/** The list of people under a search field or at an `@`. Rows keep the focus where it is. */
+/**
+ * The list of people under a search field or at an `@`. Rows keep the focus where it is. Near the
+ * bottom of a dialog or page, the list scrolls its container just enough to show itself whole.
+ */
 export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style }: PeopleMenuProps) {
   const { people, loading, failed, recent } = results;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  });
   const q = query.trim();
   let status: string | null = null;
   if (failed) status = "People could not be searched. Try again in a moment.";
@@ -120,7 +127,7 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
   else if (!people.length && loading) status = "Searching…";
   else if (!people.length) status = `No one matches “${q}”.`;
   return (
-    <div className={cx("ui-people-menu", className)} style={style}>
+    <div ref={box} className={cx("ui-people-menu", className)} style={style}>
       <div className="ui-people-menu__head">
         <span>{recent ? "Recent" : "People"}</span>
         {loading && people.length ? <Spinner size={11} label="Searching" /> : null}

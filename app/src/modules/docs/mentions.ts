@@ -40,3 +40,28 @@ export function documentMentions(document: DocContent): string[] {
   visit(document as Node);
   return found;
 }
+
+/** An inline node as the editor holds it: its size and its marks. */
+export interface InlineChild {
+  nodeSize: number;
+  marks: readonly { type: { name: string }; attrs: Readonly<Record<string, unknown>> }[];
+}
+
+/**
+ * The `[start, end)` offsets of the mention holding offset `at` in a block's inline children: the run
+ * of neighbours linked to the same person. Backspace removes that span whole. Null outside a mention.
+ */
+export function mentionSpanAt(children: readonly InlineChild[], at: number): { start: number; end: number } | null {
+  const spans: { start: number; end: number; href: string }[] = [];
+  let offset = 0;
+  for (const child of children) {
+    const href = child.marks.find((mark) => mark.type.name === "link")?.attrs.href;
+    const person = typeof href === "string" && personOfHref(href) ? href : null;
+    const last = spans.at(-1);
+    if (person && last?.href === person && last.end === offset) last.end = offset + child.nodeSize;
+    else if (person) spans.push({ start: offset, end: offset + child.nodeSize, href: person });
+    offset += child.nodeSize;
+  }
+  const span = spans.find((candidate) => candidate.start <= at && at < candidate.end);
+  return span ? { start: span.start, end: span.end } : null;
+}

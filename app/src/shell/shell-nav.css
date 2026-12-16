@@ -10,6 +10,11 @@
   display: flex;
 }
 
+.sidebar__more > .ui-menu {
+  flex: 1;
+  min-width: 0;
+}
+
 .sidebar__more .sidebar__link {
   flex: 1;
   width: 100%;
