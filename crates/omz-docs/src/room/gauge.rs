@@ -177,7 +177,37 @@ impl Gauge {
 
 #[cfg(test)]
 mod tests {
-    use super::compact_bytes;
+    use yrs::updates::decoder::Decode as _;
+    use yrs::{Doc, ReadTxn as _, Text as _, Transact as _, Update};
+
+    use super::{Gauge, compact_bytes, full_size};
+
+    #[test]
+    fn a_full_document_still_takes_deletions_but_not_insertions() {
+        let doc = Doc::new();
+        let text = doc.get_or_insert_text("t");
+        text.insert(&mut doc.transact_mut(), 0, "hello world");
+        let size = full_size(&doc.transact());
+        let mut gauge = Gauge::new(Some(size));
+        gauge.loaded(size);
+        let other = Doc::new();
+        let state = doc
+            .transact()
+            .encode_state_as_update_v1(&yrs::StateVector::default());
+        other
+            .transact_mut()
+            .apply_update(Update::decode_v1(&state).unwrap())
+            .unwrap();
+        let before = other.transact().state_vector();
+        let theirs = other.get_or_insert_text("t");
+        theirs.remove_range(&mut other.transact_mut(), 0, 5);
+        let delete = other.transact().encode_state_as_update_v1(&before);
+        assert!(gauge.admit(&doc.transact(), &[&delete]).is_ok());
+        let before = other.transact().state_vector();
+        theirs.insert(&mut other.transact_mut(), 0, "more words");
+        let insert = other.transact().encode_state_as_update_v1(&before);
+        assert!(gauge.admit(&doc.transact(), &[&insert]).is_err());
+    }
 
     #[test]
     fn a_bounded_document_compacts_at_half_its_bound() {
