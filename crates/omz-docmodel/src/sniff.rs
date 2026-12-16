@@ -23,7 +23,7 @@ pub enum ImageKind {
 /// The largest side [`dimensions`] reports. A bigger or zero side is no size at all.
 pub const MAX_SIDE: u32 = 20000;
 
-// ---- magic --------------------------------------------------------------------------------------------
+// Magic
 
 /// `s[i..i + 4]` is `magic`.
 fn b4(s: &[u8], i: usize, magic: [u8; 4]) -> bool {
@@ -125,7 +125,7 @@ pub fn mime(kind: ImageKind) -> &'static str {
     }
 }
 
-// ---- dimensions ---------------------------------------------------------------------------------------
+// Dimensions
 
 /// A size [`dimensions`] may report: both sides in `1..=MAX_SIDE`.
 fn sized(w: u32, h: u32) -> Option<(u32, u32)> {
@@ -291,7 +291,7 @@ mod tests {
         ImageKind::None,
     ];
 
-    // ---- sample bytes ---------------------------------------------------------------------------------
+    // Sample bytes
 
     fn png_1x1() -> Vec<u8> {
         STANDARD.decode(PNG_1X1).unwrap()
