@@ -385,61 +385,6 @@ input[type="radio"] {
   color: var(--text);
 }
 
-.sidebar__space {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sidebar__space-head {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 26px;
-  margin-bottom: 1px;
-}
-
-.sidebar__space-toggle {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-left: 2px;
-  padding: 0;
-  border: none;
-  border-radius: var(--r-xs);
-  background: none;
-  color: var(--faint);
-  cursor: pointer;
-}
-
-.sidebar__space-toggle:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.sidebar__space-toggle:focus-visible {
-  outline: 2px solid var(--focus);
-}
-
-.sidebar__space-title {
-  overflow: hidden;
-  padding: 2px 4px;
-  border-radius: var(--r-xs);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-a.sidebar__space-title:hover {
-  color: var(--text);
-}
-
 .sidebar__foot {
   display: flex;
   align-items: center;
@@ -1390,19 +1335,13 @@ a.sidebar__space-title:hover {
 
   .sidebar__brand-text,
   .sidebar__search > span,
-  .sidebar__link span,
-  .sidebar__space-head {
+  .sidebar__link span {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-
-  .sidebar__space {
-    padding-top: var(--s-2);
-    border-top: var(--hair) solid var(--hairline-soft);
   }
 
   .sidebar__foot {

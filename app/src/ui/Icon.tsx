@@ -19,6 +19,8 @@ const paths = {
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   box: "M12 3 4 7v10l8 4 8-4V7l-8-4Zm0 8L4 7m8 4 8-4m-8 4v10",
   more: "M6 12h.01M12 12h.01M18 12h.01",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  task: "M5 4h14v16H5zM8.5 12.5l2.5 2.5 4.5-5",
   logout: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10",
   server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
   command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6Z",
