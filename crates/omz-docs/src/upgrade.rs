@@ -131,12 +131,6 @@ async fn finish(pool: &PgPool, report: &Report) -> Result<()> {
     settings::set(&mut *tx, DONE, &data).await?;
     audit::record(&mut *tx, &Actor::Setup, "docs.v1_converted", "docs", &data).await?;
     tx.commit().await?;
-    if !report.damaged.is_empty() {
-        tracing::warn!(
-            pages = ?report.damaged,
-            "docs: v0.1 pages had content outside the v0.2 schema; their originals stay in omz.docs_v1_pages"
-        );
-    }
     Ok(())
 }
 

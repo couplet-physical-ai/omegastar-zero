@@ -26,6 +26,7 @@ const ANA: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00a1);
 const BO: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00b2);
 const CHEN: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00c3);
 const DAN: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00d4);
+const BO2: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00b9);
 const GONE: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_00e5);
 
 const S_ENG: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_1001);
@@ -135,7 +136,8 @@ fn people_sql() -> String {
     format!(
         "INSERT INTO omz.people (id, email, name, active) VALUES \
            ('{ANA}', 'ana@example.org', 'Ana Diaz', true), ('{BO}', 'bo@example.org', 'Bo Li', true), \
-           ('{CHEN}', 'chen@example.org', 'Chen Wu', false), ('{DAN}', 'dan@example.org', 'Dan Ito', true);"
+           ('{CHEN}', 'chen@example.org', 'Chen Wu', false), ('{DAN}', 'dan@example.org', 'Dan Ito', true), \
+           ('{BO2}', 'bo@elsewhere.org', 'Bo Two', true);"
     )
 }
 
@@ -151,7 +153,7 @@ fn seed() -> String {
             {"type":"text","text":"care","marks":[{"type":"bold"},{"type":"italic"}]},
             {"type":"hardBreak"},
             {"type":"text","text":"x = 1","marks":[{"type":"code"}]},
-            {"type":"text","text":" cc @ana and @ghost."}]},
+            {"type":"text","text":" cc @ana and @ghost, @bo or @bo@example.org."}]},
         {"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"tag the build"}]}]}]},
         {"type":"orderedList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"ship it"}]}]}]},
         {"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":true},"content":[{"type":"paragraph","content":[{"type":"text","text":"tests green"}]}]}]},
@@ -167,7 +169,7 @@ fn seed() -> String {
     let first = simple("first page body");
     let child = simple("child body");
     let bin = simple("trashed body");
-    let ops = simple("secret ops plan for @dan");
+    let ops = simple("secret ops plan for @dan and @bo");
     let rev1 = simple("draft one");
     format!(
         "{people}
@@ -435,7 +437,7 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     for part in [
         "# Release checklist",
         &format!("@[Bo Li](person:{BO})"),
-        &format!("cc @[Ana Diaz](person:{ANA}) and @ghost."),
+        &format!("cc @[Ana Diaz](person:{ANA}) and @ghost, @bo or @[Bo Li](person:{BO})."),
         &format!("(/api/v1/docs/attachments/{A_TXT}/content)"),
         "**_care_**",
         "`x = 1`",
@@ -490,7 +492,10 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     )
     .await;
     assert!(
-        ops["content"].as_str().unwrap().contains("secret ops plan"),
+        ops["content"]
+            .as_str()
+            .unwrap()
+            .contains("secret ops plan for @dan and @Bo Li"),
         "{ops}"
     );
     let (status, _) = get(
@@ -661,7 +666,10 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(ops_mentions, 0, "dan could not read the ops space in v0.1");
+    assert_eq!(
+        ops_mentions, 1,
+        "bo created the ops space and is in it; dan could not read it"
+    );
 
     let stars: Vec<(Uuid, String, Uuid)> =
         sqlx::query_as("SELECT person_id, target_kind, target_id FROM omz.docs_stars")
