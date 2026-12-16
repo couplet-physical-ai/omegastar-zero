@@ -322,6 +322,21 @@ impl Caller {
     async fn user(&self, state: &AppState, person: Uuid) -> Result<String> {
         people::ensure(state, &self.bridge, person).await
     }
+
+    /// The engine user for `person`, sent as `assignee_id`; an inactive person fails on that field.
+    async fn assignee(&self, state: &AppState, person: Uuid) -> Result<String> {
+        self.user(state, person).await.map_err(|error| {
+            if people::is_inactive(&error) {
+                Error::field(
+                    "tasks_person_inactive",
+                    "assignee_id",
+                    "Choose an active person",
+                )
+            } else {
+                error
+            }
+        })
+    }
 }
 
 /// Gives the engine's per-task label copies the ids of the labels people pick from, by name.
@@ -382,18 +397,18 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Field<T> {
 }
 
 fn day(field: &'static str, value: &str) -> Result<String> {
-    timestamp(value).ok_or_else(|| {
-        bad(
-            "invalid_date",
-            format!("{field} must be a date such as 2027-01-31"),
-        )
-    })
+    timestamp(value)
+        .ok_or_else(|| Error::field("invalid_date", field, "Use a date such as 2027-01-31"))
 }
 
 fn title_of(title: &str) -> Result<String> {
     let title = title.trim();
     if title.is_empty() {
-        return Err(bad("invalid_title", "title is required"));
+        return Err(Error::field(
+            "invalid_title",
+            "title",
+            "A title is required",
+        ));
     }
     Ok(title.to_owned())
 }
@@ -490,9 +505,10 @@ fn key_of(key: &str) -> Result<String> {
         && key.starts_with(|c: char| c.is_ascii_alphabetic())
         && key.chars().all(|c| c.is_ascii_alphanumeric());
     if !valid {
-        return Err(bad(
+        return Err(Error::field(
             "invalid_key",
-            "key must be 2 to 10 letters and digits, starting with a letter",
+            "key",
+            "Use 2 to 10 letters and digits, starting with a letter",
         ));
     }
     Ok(key)
@@ -515,7 +531,7 @@ fn key_taken(key: &str) -> impl Fn(Error) -> Error {
 fn name_of(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(bad("invalid_name", "name is required"));
+        return Err(Error::field("invalid_name", "name", "A name is required"));
     }
     Ok(name.to_owned())
 }
@@ -842,7 +858,7 @@ async fn create(
     );
     set(&mut body, "status", status);
     if let Some(person) = input.assignee_id {
-        set(&mut body, "userId", caller.user(&state, person).await?);
+        set(&mut body, "userId", caller.assignee(&state, person).await?);
     }
     if let Some(due) = due {
         set(&mut body, "dueDate", due);
@@ -984,7 +1000,7 @@ async fn apply(state: &AppState, caller: &Caller, id: &str, input: &TaskPatch) -
         None => None,
     };
     let assignee = match input.assignee_id {
-        Field::Value(person) => Some(caller.user(state, person).await?),
+        Field::Value(person) => Some(caller.assignee(state, person).await?),
         Field::Null | Field::Absent => None,
     };
     for call in changes(id, input, description, assignee)? {
@@ -1005,7 +1021,9 @@ async fn set_labels(state: &AppState, caller: &Caller, id: &str, wanted: &[Strin
             known
                 .iter()
                 .find(|label| label.id == *wanted)
-                .ok_or(Error::NotFound { what: "label" })
+                .ok_or_else(|| {
+                    Error::field("unknown_label", "label_ids", "This label does not exist")
+                })
         })
         .collect::<Result<_>>()?;
     let on_task = caller
@@ -1183,7 +1201,7 @@ pub(crate) struct NewComment {
 
 fn body_of(body: &str) -> Result<&str> {
     if body.trim().is_empty() {
-        return Err(bad("invalid_body", "body is required"));
+        return Err(Error::field("invalid_body", "body", "Write a comment"));
     }
     Ok(body)
 }
@@ -1320,9 +1338,10 @@ pub(crate) struct NewLabel {
 fn color_of(color: &str) -> Result<String> {
     let hex = color.strip_prefix('#').unwrap_or_default();
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(bad(
+        return Err(Error::field(
             "invalid_color",
-            "color must be #rrggbb, such as #3366ff",
+            "color",
+            "Use #rrggbb, such as #3366ff",
         ));
     }
     Ok(color.to_ascii_lowercase())
@@ -1474,7 +1493,7 @@ async fn link_add(
     let parsed = url::Url::parse(input.url.trim())
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .ok_or_else(|| bad("invalid_url", "url must be an http or https URL"))?;
+        .ok_or_else(|| Error::field("invalid_url", "url", "Use an http or https URL"))?;
     let caller = caller(&state, &actor, Need::Write).await?;
     let raw = caller.task(&state, &task).await?;
     let id = text(&raw, "id");
@@ -1606,6 +1625,10 @@ mod tests {
         error.body().error.code
     }
 
+    fn fields(error: &Error) -> Vec<String> {
+        error.body().error.fields.into_keys().collect()
+    }
+
     #[test]
     fn rights_include_the_lesser_ones() {
         for roles in [[READ].as_slice(), &[WRITE], &[ADMIN]] {
@@ -1625,17 +1648,24 @@ mod tests {
     }
 
     #[test]
-    fn keys_names_titles_and_colours_are_checked() {
+    fn keys_are_checked() {
         assert_eq!(key_of(" lau2 ").unwrap(), "LAU2");
         assert_eq!(key_of("ab").unwrap(), "AB");
         assert_eq!(key_of("ABCDEFGHIJ").unwrap(), "ABCDEFGHIJ");
         for wrong in ["", "A", "1AB", "AB-C", "ABCDEFGHIJK"] {
             assert_eq!(code(&key_of(wrong).unwrap_err()), "invalid_key", "{wrong}");
+            assert_eq!(fields(&key_of(wrong).unwrap_err()), ["key"], "{wrong}");
         }
+    }
+
+    #[test]
+    fn names_titles_and_colours_are_checked() {
         assert_eq!(name_of("  Launch ").unwrap(), "Launch");
         assert_eq!(code(&name_of(" ").unwrap_err()), "invalid_name");
+        assert_eq!(fields(&name_of(" ").unwrap_err()), ["name"]);
         assert_eq!(title_of(" Ship ").unwrap(), "Ship");
         assert_eq!(code(&title_of("").unwrap_err()), "invalid_title");
+        assert_eq!(fields(&title_of("").unwrap_err()), ["title"]);
         assert_eq!(color_of("#3366FF").unwrap(), "#3366ff");
         for wrong in ["3366ff", "#3366f", "#3366fg", "#3366ff0", ""] {
             assert_eq!(
@@ -1643,6 +1673,7 @@ mod tests {
                 "invalid_color",
                 "{wrong}"
             );
+            assert_eq!(fields(&color_of(wrong).unwrap_err()), ["color"], "{wrong}");
         }
     }
 
@@ -1758,13 +1789,16 @@ mod tests {
         );
         assert!(made[1].contains(r#""dueDate":"2027-02-03T00:00:00.000Z""#));
         assert!(made[2].contains(r#""startDate":null"#), "{made:?}");
-        for wrong in [
-            json!({"title": " "}),
-            json!({"due_date": "soon"}),
-            json!({"start_date": "2027-13-01"}),
+        for (wrong, field) in [
+            (json!({"title": " "}), "title"),
+            (json!({"due_date": "soon"}), "due_date"),
+            (json!({"start_date": "2027-13-01"}), "start_date"),
         ] {
             let patch: TaskPatch = serde_json::from_value(wrong).unwrap();
-            assert!(changes("t1", &patch, None, None).is_err());
+            assert_eq!(
+                fields(&changes("t1", &patch, None, None).unwrap_err()),
+                [field]
+            );
         }
     }
 

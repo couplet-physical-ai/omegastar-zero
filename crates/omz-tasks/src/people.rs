@@ -321,6 +321,16 @@ pub(crate) async fn ensure(state: &AppState, bridge: &Bridge, person: Uuid) -> R
     create(state, bridge, &listed).await
 }
 
+pub(crate) fn is_inactive(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Domain {
+            code: "tasks_person_inactive",
+            ..
+        }
+    )
+}
+
 fn inactive() -> Error {
     Error::Domain {
         status: StatusCode::FORBIDDEN,
@@ -419,9 +429,18 @@ pub(crate) async fn counts(state: &AppState) -> Result<(i64, i64)> {
 mod tests {
     use uuid::Uuid;
 
-    use super::{Known, Person, Step, Synced, count, steps};
+    use omz_core::Error;
+
+    use super::{Known, Person, Step, Synced, count, inactive, is_inactive, steps};
 
     const ADA: Uuid = Uuid::from_u128(0xada);
+
+    #[test]
+    fn only_the_inactive_refusal_reads_as_inactive() {
+        assert!(is_inactive(&inactive()));
+        assert!(!is_inactive(&Error::Unauthorized));
+        assert!(!is_inactive(&Error::NotFound { what: "person" }));
+    }
 
     #[expect(
         clippy::fn_params_excessive_bools,
