@@ -96,8 +96,8 @@ The daemon is their only door to the outside:
 
 The daemon always serves HTTPS.
 
-- **Without a domain** it makes a self-signed certificate for its addresses, kept in `/var/lib/omegastar-zero/tls` and made again when the addresses change. The **fingerprint** is the SHA-256 of the certificate's DER bytes. The pairing code carries it, and the desktop app and the CLI save it in their profile and accept only that certificate; host names are not checked. Browsers show a warning.
-- **With a domain** the daemon also listens on port 443 and gets a certificate from Let's Encrypt with the TLS-ALPN-01 challenge. Connections that ask for the domain name get that certificate; connections by address keep the pinned one. Profiles for a domain have an empty fingerprint and use the system's trust store.
+- Without a domain, it makes a self-signed certificate for its addresses the first time it starts, kept in `/var/lib/omegastar-zero/tls`. It keeps that certificate when the addresses change; only `omzero server certificate rotate-pinned` replaces it. The **fingerprint** is the SHA-256 of the certificate's DER bytes. The pairing code carries it, and the desktop app and the CLI save it in their profile and accept only that certificate; host names are not checked. Browsers show a warning.
+- With a domain, the daemon also listens on port 443 and gets a certificate from Let's Encrypt with the TLS-ALPN-01 challenge. Connections that ask for the domain name get that certificate; connections by address keep the pinned one. Profiles for a domain have an empty fingerprint and use the system's trust store.
 
 ## Setup state machine
 

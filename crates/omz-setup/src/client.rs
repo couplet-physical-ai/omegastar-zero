@@ -210,7 +210,7 @@ mod tests {
         let server = axum_server::from_tcp_rustls(listener, rustls).unwrap();
         tokio::spawn(server.serve(app.into_make_service()));
 
-        let client = pinned_client(&format!(" {} ", tls.fingerprint.to_uppercase())).unwrap();
+        let client = pinned_client(&format!(" {} ", tls.fingerprint().to_uppercase())).unwrap();
         let expected = Health {
             ok: true,
             version: "1.2.3".into(),

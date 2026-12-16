@@ -48,7 +48,7 @@ Root on the server machine can call every endpoint as an admin, without signing 
 |-------|---------|
 | `status` | `none` without a domain, else the domain certificate's state: `issuing`, `active` or `error`. |
 | `certificate` | What browsers get for the domain, or the pinned certificate without one. `source` is `self_signed`, `acme` or `custom`. |
-| `fingerprint` | SHA-256 of the pinned certificate. Connections by address always get it, so it never changes with the domain. |
+| `fingerprint` | SHA-256 of the pinned certificate. Connections by address always get it, so it never changes with the domain or the addresses; only `server.certificate.rotate_pinned` changes it. |
 | `error` | Why the certificate failed, `{code: "certificate_failed", message}`; the server keeps retrying. |
 | `google.redirect_uri` | The authorized redirect URI to add to the Google OAuth client; null without a domain. |
 | `custom_certificate` | The uploaded certificate, if any. |
@@ -135,6 +135,16 @@ Errors: `400 invalid_certificate`, `400 certificate_expired`.
 ### `DELETE /api/v1/server/certificate` (`server.certificate.remove`)
 
 Stops using the uploaded certificate; its names go back to Let's Encrypt or the pinned certificate. Idempotent. Answers `200` with the domain view.
+
+### `POST /api/v1/server/certificate/pinned/rotate` (`server.certificate.rotate_pinned`)
+
+The server makes the pinned self-signed certificate once, for its addresses, `127.0.0.1` and `localhost`. It keeps it across restarts and address changes. Pinned clients accept it by fingerprint, so connecting by an address it does not name still works.
+
+Only this operation replaces it. The server makes a new pair for its current addresses and writes it to `<data_dir>/tls/cert.pem` and `key.pem`. New connections get it at once, without a restart. No body. Answers `200` with the domain view; its `fingerprint` is the new pin.
+
+Every client that pinned the old fingerprint must pair or log in again. `omzero server certificate rotate-pinned` updates the CLI profile it ran with. The audit log keeps the old and new fingerprints.
+
+Errors: `409 pinned_certificate_configured` when `tls_cert` and `tls_key` in `server.toml` set the pinned certificate.
 
 ## Google sign-in
 

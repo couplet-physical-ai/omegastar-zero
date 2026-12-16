@@ -51,6 +51,7 @@ An admin's agent can move a server to a domain, upload a certificate and turn on
 | `server_domain_remove` | destructive, idempotent | Removes the domain. |
 | `server_certificate_set` | idempotent | Serves `{cert_pem, key_pem}` for the DNS names it covers. |
 | `server_certificate_remove` | destructive, idempotent | Stops using the uploaded certificate. |
+| `server_certificate_rotate_pinned` | destructive | Replaces the pinned self-signed certificate; the answer's `fingerprint` is the new pin. |
 | `server_google_set` | idempotent | Turns Google sign-in on with `{client_id, client_secret}`. |
 | `server_google_remove` | destructive, idempotent | Turns it off. |
 | `server_hostnames_list` | read-only | Services with a host of their own. |

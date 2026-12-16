@@ -81,6 +81,8 @@ pub enum SetupError {
     NoCertificate { path: PathBuf },
     #[error("the certificate and key do not make a TLS configuration")]
     Tls(#[from] rustls::Error),
+    #[error("the pinned certificate is tls_cert in server.toml, so the server does not replace it")]
+    PinnedConfigured,
     #[error("the {step:?} step cannot run now")]
     WrongStep { step: StepId },
     #[error("{message}")]
@@ -139,6 +141,11 @@ impl From<SetupError> for Error {
             SetupError::Invalid { code, .. } => {
                 domain(StatusCode::BAD_REQUEST, code, invalid_hint(code))
             }
+            SetupError::PinnedConfigured => domain(
+                StatusCode::CONFLICT,
+                "pinned_certificate_configured",
+                "Replace the files tls_cert and tls_key name, then restart the server.",
+            ),
             SetupError::Core(_)
             | SetupError::File { .. }
             | SetupError::Toml { .. }
@@ -224,6 +231,11 @@ mod tests {
                 },
                 StatusCode::BAD_REQUEST,
                 "database_no_create",
+            ),
+            (
+                SetupError::PinnedConfigured,
+                StatusCode::CONFLICT,
+                "pinned_certificate_configured",
             ),
             (
                 SetupError::WrongStep {

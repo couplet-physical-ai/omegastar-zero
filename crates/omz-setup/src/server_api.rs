@@ -26,6 +26,7 @@ use crate::{SetupError, peers, tls};
     remove_domain,
     set_certificate,
     remove_certificate,
+    rotate_pinned,
     set_google,
     remove_google,
     list_hostnames,
@@ -44,6 +45,10 @@ pub(crate) fn router(setup: Setup) -> Router {
         .route(
             "/api/v1/server/certificate",
             put(set_certificate).delete(remove_certificate),
+        )
+        .route(
+            "/api/v1/server/certificate/pinned/rotate",
+            post(rotate_pinned),
         )
         .route(
             "/api/v1/server/sso/google",
@@ -300,6 +305,37 @@ async fn remove_certificate(
     Ok(Json(domain::view(&setup).await))
 }
 
+/// Replace the pinned certificate.
+#[utoipa::path(post, path = "/api/v1/server/certificate/pinned/rotate", operation_id = "server.certificate.rotate_pinned", tag = "server",
+    summary = "Replace the pinned self-signed certificate with a new one; every paired client must pin the new fingerprint",
+    description = "The pinned certificate, which connections by address get, keeps its fingerprint across restarts and \
+        address changes; only this replaces it. The new one names the server's current addresses and is served from the \
+        next connection on, without a restart. `fingerprint` in the answer is the new pin. Desktop apps, phones and CLI \
+        profiles that pinned the old one stop connecting until they pair or log in again. 409 \
+        `pinned_certificate_configured` when `tls_cert` and `tls_key` in server.toml set the pinned certificate.",
+    extensions(("x-omz-destructive" = json!(true))),
+    responses((status = 200, description = "Domain and certificates", body = DomainView)))]
+async fn rotate_pinned(
+    State(setup): State<Setup>,
+    actor: Actor,
+) -> Result<Json<DomainView>, Error> {
+    ready(&setup, &actor)?;
+    let old = setup.tls().fingerprint();
+    let names = tls::names(setup.hosts());
+    tls::rotate_pinned(setup.app().config(), setup.tls(), &names)?;
+    let new = setup.tls().fingerprint();
+    let data = json!({"old_fingerprint": old, "fingerprint": new, "names": names});
+    record(
+        &setup,
+        &actor,
+        "server.certificate.rotate_pinned",
+        &new,
+        &data,
+    )
+    .await?;
+    Ok(Json(domain::view(&setup).await))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct GoogleInput {
@@ -463,6 +499,7 @@ mod tests {
     use crate::domain::{ApplyStatus, GOOGLE_SETTING};
     use crate::machine::Setup;
     use crate::testing::{Fixture, fixture, fixture_with_db};
+    use crate::tls::fingerprint;
 
     fn admin() -> Actor {
         Actor::User {
@@ -566,7 +603,7 @@ mod tests {
         assert_eq!(body["domain"], Value::Null);
         assert_eq!(body["certificate"]["source"], "self_signed");
         assert_eq!(body["public_ip"], "203.0.113.7");
-        assert_eq!(body["fingerprint"], fx.setup.tls().fingerprint);
+        assert_eq!(body["fingerprint"], fx.setup.tls().fingerprint());
         assert_eq!(body["google"]["redirect_uri"], Value::Null);
         assert_eq!(body["apply"]["status"], "idle");
         let input = json!({"domain": "work.example.com", "skip_checks": true});
@@ -776,6 +813,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rotating_the_pinned_certificate_is_for_admins_and_changes_the_pin() {
+        let Some(fx) = ready().await else {
+            return;
+        };
+        let path = "/api/v1/server/certificate/pinned/rotate";
+        let before = fx.setup.tls().fingerprint();
+        let (status, body) = call(&fx.setup, Method::POST, path, member(), json!(null)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(fx.setup.tls().fingerprint(), before);
+        let (status, body) = call(&fx.setup, Method::POST, path, admin(), json!(null)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let after = fx.setup.tls().fingerprint();
+        assert_ne!(after, before);
+        assert_eq!(body["fingerprint"], after);
+        assert_eq!(fingerprint(fx.setup.app().config()).unwrap(), after);
+        let audit = audit_data(&fx.setup, "server.certificate.rotate_pinned").await;
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0]["old_fingerprint"], before);
+        assert_eq!(audit[0]["fingerprint"], after);
+        let names = json!(["127.0.0.1", "203.0.113.7", "localhost"]);
+        assert_eq!(audit[0]["names"], names);
+        assert_eq!(body["certificate"]["names"], names);
+        let targets: Vec<String> = actions(&fx.setup).await.into_iter().map(|a| a.1).collect();
+        assert_eq!(targets, [after]);
+    }
+
+    #[tokio::test]
     async fn google_needs_a_domain_and_a_client() {
         let Some(fx) = ready().await else {
             return;
@@ -890,6 +954,7 @@ mod tests {
             ids,
             [
                 "server.certificate.remove",
+                "server.certificate.rotate_pinned",
                 "server.certificate.set",
                 "server.domain.check",
                 "server.domain.remove",

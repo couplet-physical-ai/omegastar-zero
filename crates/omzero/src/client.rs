@@ -202,6 +202,53 @@ impl Client {
     }
 }
 
+impl Client {
+    /// Pins `fingerprint` in the saved profile this client came from,
+    /// when that profile pinned the certificate the server just replaced.
+    /// Returns the profile's name when it changed.
+    #[cfg_attr(test, mutants::skip)]
+    pub(crate) fn repin(&self, fingerprint: &str) -> Result<Option<String>> {
+        let (Some(name), Some(old)) = (
+            self.saved_as.as_deref(),
+            self.profile.fingerprint.as_deref(),
+        ) else {
+            return Ok(None);
+        };
+        let mut profiles = Profiles::load()?;
+        if !repin(&mut profiles, name, old, fingerprint) {
+            return Ok(None);
+        }
+        profiles.save()?;
+        Ok(Some(name.to_owned()))
+    }
+}
+
+/// Plain lowercase hex, as a fingerprint is written with or without openssl's colons.
+fn plain_hex(fingerprint: &str) -> String {
+    fingerprint
+        .chars()
+        .filter(|c| *c != ':')
+        .collect::<String>()
+        .trim()
+        .to_lowercase()
+}
+
+/// Changes the pin of profile `name` to `new` when it still pins `old`.
+fn repin(profiles: &mut Profiles, name: &str, old: &str, new: &str) -> bool {
+    match profiles.profiles.get_mut(name) {
+        Some(profile)
+            if profile
+                .fingerprint
+                .as_deref()
+                .is_some_and(|pinned| plain_hex(pinned) == plain_hex(old)) =>
+        {
+            profile.fingerprint = Some(new.to_owned());
+            true
+        }
+        Some(_) | None => false,
+    }
+}
+
 /// Points profile `name` at `to` without a pinned certificate when it still points at `from`.
 fn follow(profiles: &mut Profiles, name: &str, from: &str, to: &str) -> bool {
     match profiles.profiles.get_mut(name) {
@@ -270,7 +317,28 @@ pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiReques
 mod tests {
     use omz_profile::{Overrides, Profile, Profiles, Resolved, Secret};
 
-    use super::{Client, follow};
+    use super::{Client, follow, repin};
+
+    #[test]
+    fn a_saved_profile_pins_the_new_certificate_only_when_it_pinned_the_old_one() {
+        let mut profiles = Profiles::default();
+        let old = "ab".repeat(32);
+        let new = "cd".repeat(32);
+        let pinned = |fingerprint: Option<String>| Profile {
+            url: "https://203.0.113.7:7443".into(),
+            fingerprint,
+            ..Profile::default()
+        };
+        profiles.upsert("work", pinned(Some(format!("{}AB", "AB:".repeat(31)))));
+        profiles.upsert("domain", pinned(None));
+        assert!(!repin(&mut profiles, "other", &old, &new));
+        assert!(!repin(&mut profiles, "domain", &old, &new));
+        assert_eq!(profiles.profiles["domain"].fingerprint, None);
+        assert!(!repin(&mut profiles, "work", &"ef".repeat(32), &new));
+        assert!(repin(&mut profiles, "work", &old, &new));
+        assert_eq!(profiles.profiles["work"].fingerprint, Some(new.clone()));
+        assert!(!repin(&mut profiles, "work", &old, &new));
+    }
 
     #[test]
     fn only_a_saved_profile_used_as_saved_follows_the_domain() {

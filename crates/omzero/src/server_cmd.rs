@@ -103,6 +103,8 @@ pub(crate) enum CertificateCommand {
     },
     /// Stop using the uploaded certificate
     Remove,
+    /// Replace the pinned self-signed certificate; every paired client must pin the new fingerprint
+    RotatePinned,
 }
 
 #[derive(Debug, Subcommand)]
@@ -210,6 +212,9 @@ pub(crate) fn to_request(command: &ServerCommand) -> Result<ApiRequest> {
         ServerCommand::Certificate {
             command: CertificateCommand::Remove,
         } => request("DELETE", CERTIFICATE, None),
+        ServerCommand::Certificate {
+            command: CertificateCommand::RotatePinned,
+        } => request("POST", &format!("{CERTIFICATE}/pinned/rotate"), None),
         ServerCommand::Google {
             command:
                 GoogleCommand::Set {
@@ -396,6 +401,14 @@ pub(crate) fn check_summary(check: &Value) -> String {
     lines.join("\n")
 }
 
+/// What everyone who pinned the old certificate has to do after a rotation.
+fn rotated_notice(fingerprint: &str) -> String {
+    format!(
+        "the pinned certificate is new: {fingerprint}\n\
+         desktop apps, phones and other CLI profiles that pinned the old one must pair or log in again"
+    )
+}
+
 /// Whether a change is still under way: services moving, or the domain's certificate on its way.
 fn settled(view: &Value) -> bool {
     text(view, "/apply/status") != "running" && text(view, "/status") != "issuing"
@@ -519,6 +532,18 @@ pub(crate) async fn run(command: ServerCommand, output: Output) -> Result<()> {
     if let Some(limit) = wait_for(&command) {
         answer = wait(&client, answer, limit).await?;
     }
+    if matches!(
+        command,
+        ServerCommand::Certificate {
+            command: CertificateCommand::RotatePinned
+        }
+    ) {
+        let pin = text(&answer, "/fingerprint");
+        if let Some(name) = client.repin(pin)? {
+            eprintln!("profile {name} now pins the new certificate");
+        }
+        eprintln!("{}", rotated_notice(pin));
+    }
     let text = match (&command, output) {
         (_, Output::Json) => render(&answer, output),
         (
@@ -578,8 +603,8 @@ mod tests {
 
     use super::{
         CertificateCommand, DomainCommand, GoogleCommand, HostnamesCommand, ServerCommand,
-        api_words, check_summary, domain_summary, failure, hostname_line, settled, to_request,
-        wait_for,
+        api_words, check_summary, domain_summary, failure, hostname_line, rotated_notice, settled,
+        to_request, wait_for,
     };
 
     #[derive(Debug, Parser)]
@@ -774,6 +799,26 @@ mod tests {
             command: CertificateCommand::Remove,
         };
         assert_eq!(sent(&remove).0, "DELETE");
+    }
+
+    #[test]
+    fn rotating_the_pinned_certificate_is_one_post_that_says_who_must_pair_again() {
+        let parsed = Server::try_parse_from(["server", "certificate", "rotate-pinned"])
+            .unwrap()
+            .command;
+        assert_eq!(
+            sent(&parsed),
+            (
+                "POST".into(),
+                "/api/v1/server/certificate/pinned/rotate".into(),
+                None
+            )
+        );
+        assert_eq!(wait_for(&parsed), None);
+        assert_eq!(failure(&parsed, &json!({"status": "error"})), None);
+        let notice = rotated_notice("cd12");
+        assert!(notice.starts_with("the pinned certificate is new: cd12\n"));
+        assert!(notice.ends_with("must pair or log in again"));
     }
 
     #[test]

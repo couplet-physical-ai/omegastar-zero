@@ -86,7 +86,7 @@ mod tests {
         local_admin::rotate(dir.path()).unwrap();
         let client = client_for(&config).unwrap();
         assert_eq!(client.base, "https://127.0.0.1:7555");
-        assert_eq!(client.pinned(), Some(tls.fingerprint.as_str()));
+        assert_eq!(client.pinned(), Some(tls.fingerprint().as_str()));
         let token = local_admin::read(dir.path()).unwrap();
         assert_eq!(client.local_header(), Some(format!("Local {token}")));
     }

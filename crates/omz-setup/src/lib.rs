@@ -99,8 +99,8 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn fingerprint(&self) -> &str {
-        &self.tls.fingerprint
+    pub fn fingerprint(&self) -> String {
+        self.tls.fingerprint()
     }
 
     pub fn server_config(&self) -> Result<Arc<ServerConfig>, SetupError> {
@@ -204,7 +204,7 @@ fn pairing_code(config: &Config, prepared: &Prepared) -> PairingCode {
             .as_ref()
             .map(|token| token.expose().to_owned())
             .unwrap_or_default(),
-        f: prepared.tls.fingerprint.clone(),
+        f: prepared.tls.fingerprint(),
     }
 }
 
@@ -245,7 +245,7 @@ mod tests {
     #[tokio::test]
     async fn start_saves_the_pairing_code_and_serves_the_setup_routes() {
         let (dir, app, prepared) = prepared_app().await;
-        let fingerprint = prepared.fingerprint().to_owned();
+        let fingerprint = prepared.fingerprint();
         let setup = start(&app, prepared).await.unwrap();
         assert!(running().is_some());
         let code = pairing::load(dir.path()).unwrap();

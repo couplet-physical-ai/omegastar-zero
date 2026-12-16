@@ -225,6 +225,7 @@ omzero api POST /api/v1/chat/user_uploads --file file=@plan.pdf
 | `omzero server domain remove [--no-wait]` | `server.domain.remove` | Back to the address and the pinned certificate. |
 | `omzero server certificate set --cert <pem> --key <pem>` | `server.certificate.set` | Serves your own certificate for the names it covers. |
 | `omzero server certificate remove` | `server.certificate.remove` | Stops using it. |
+| `omzero server certificate rotate-pinned` | `server.certificate.rotate_pinned` | Replaces the pinned self-signed certificate and updates the profile it ran with; other paired clients must pair again. |
 | `omzero server google set --client-id <id>` | `server.google.set` | Turns Google sign-in on; the secret comes from `--client-secret`, `OMZ_GOOGLE_CLIENT_SECRET` or standard input. |
 | `omzero server google remove` | `server.google.remove` | Turns it off. |
 | `omzero server hostnames list` | `server.hostnames.list` | Services with a host of their own. |

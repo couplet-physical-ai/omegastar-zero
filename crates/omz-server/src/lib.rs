@@ -111,7 +111,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     let (config, prepared) = omz_setup::prepare(config, config_path).await?;
     local_admin::rotate(&config.data_dir)?;
     let tls = RustlsConfig::from_config(prepared.server_config()?);
-    let fingerprint = prepared.fingerprint().to_owned();
+    let fingerprint = prepared.fingerprint();
     let (handle, stopping) = drain_on_signal().map_err(ServeError::Signals)?;
     let state = boot(config).await?;
     let setup = omz_setup::start(&state, prepared).await?;

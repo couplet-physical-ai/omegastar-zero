@@ -360,7 +360,7 @@ pub(crate) async fn view(setup: &Setup) -> DomainView {
     let domain = setup.current_domain();
     let resolver = setup.tls().resolver();
     let (status, certificate, error) = match &domain {
-        None => (DomainStatus::None, Some(resolver.own_info().clone()), None),
+        None => (DomainStatus::None, Some(resolver.own_info()), None),
         Some(name) => {
             let state = resolver.name_cert(name);
             let status = match state.status {
@@ -381,7 +381,7 @@ pub(crate) async fn view(setup: &Setup) -> DomainView {
         services: service_views(setup).await,
         status,
         certificate,
-        fingerprint: setup.tls().fingerprint.clone(),
+        fingerprint: setup.tls().fingerprint(),
         public_ip: setup.address().to_string(),
         public_url: setup.public().base_url,
         error,

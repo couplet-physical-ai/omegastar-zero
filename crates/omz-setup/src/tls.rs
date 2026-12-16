@@ -42,12 +42,15 @@ const CUSTOM_KEY: &str = "custom-key.pem";
 /// The server's TLS identity.
 #[derive(Debug, Clone)]
 pub struct ServerTls {
-    /// SHA-256 of the pinned leaf certificate's DER, lowercase hex: what clients pin.
-    pub fingerprint: String,
     resolver: Arc<CertResolver>,
 }
 
 impl ServerTls {
+    /// SHA-256 of the pinned leaf certificate's DER, lowercase hex: what clients pin.
+    pub fn fingerprint(&self) -> String {
+        read(&self.resolver.own).fingerprint.clone()
+    }
+
     pub fn server_config(&self) -> Result<Arc<ServerConfig>, SetupError> {
         let resolver: Arc<dyn ResolvesServerCert> = Arc::<CertResolver>::clone(&self.resolver);
         let mut config = ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
@@ -380,13 +383,20 @@ impl Names {
     }
 }
 
+/// The pinned certificate, which connections by address get.
+#[derive(Debug)]
+struct Own {
+    key: Arc<CertifiedKey>,
+    info: CertInfo,
+    fingerprint: String,
+}
+
 /// Picks the certificate per connection by the name the client asked for (SNI).
 /// The uploaded certificate wins when it covers the name, else the one issued for it, else the pinned one.
 /// Connections without a name get the pinned one.
 #[derive(Debug)]
 pub struct CertResolver {
-    own: Arc<CertifiedKey>,
-    own_info: CertInfo,
+    own: RwLock<Own>,
     authority: Authority,
     names: RwLock<Names>,
 }
@@ -410,18 +420,21 @@ impl ResolvesServerCert for CertResolver {
         drop(names);
         issuer
             .and_then(|issuer| issuer.resolve(hello))
-            .or_else(|| Some(Arc::clone(&self.own)))
+            .or_else(|| Some(self.own_key()))
     }
 }
 
 impl CertResolver {
-    fn new(own: Arc<CertifiedKey>, own_info: CertInfo, authority: Authority) -> Self {
+    fn new(own: Own, authority: Authority) -> Self {
         Self {
-            own,
-            own_info,
+            own: RwLock::new(own),
             authority,
             names: RwLock::new(Names::default()),
         }
+    }
+
+    fn own_key(&self) -> Arc<CertifiedKey> {
+        Arc::clone(&read(&self.own).key)
     }
 
     /// The domain whose names get certificates from the ACME authority (which needs port 443 open to it), or none.
@@ -460,8 +473,8 @@ impl CertResolver {
     }
 
     /// The pinned certificate, which answers connections by address.
-    pub fn own_info(&self) -> &CertInfo {
-        &self.own_info
+    pub fn own_info(&self) -> CertInfo {
+        read(&self.own).info.clone()
     }
 
     /// The names with an ACME task, sorted.
@@ -614,8 +627,8 @@ pub fn names(hosts: &[IpAddr]) -> Vec<String> {
 }
 
 /// Uses `tls_cert`/`tls_key` when both are configured.
-/// Otherwise uses the pair in `data_dir/tls`, generating a self-signed one when there is none,
-/// or when it lacks one of `names`. Extra names stay, so removing a name keeps the pin.
+/// Otherwise uses the pair in `data_dir/tls`, generating a self-signed one for `names` only when there is none.
+/// The pair stays when the server's addresses change, so the pin does too; only [`rotate_pinned`] replaces it.
 /// Also loads the uploaded certificate, and the ACME authority from `[acme]`.
 pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, SetupError> {
     let authority = Authority::from_config(config)?;
@@ -632,27 +645,40 @@ pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, Se
     Ok(tls)
 }
 
-/// The self-signed pair in `dir`, made again when missing or when it lacks one of `names`.
+/// The self-signed pair in `dir`, made for `names` only when a file of it is missing.
 fn self_signed(dir: &Path, names: &[String]) -> Result<(PathBuf, PathBuf), SetupError> {
-    let cert = dir.join("cert.pem");
-    let key = dir.join("key.pem");
-    let names_file = dir.join("names");
-    let current = read_text(&names_file).unwrap_or_default();
-    let covered = names
-        .iter()
-        .all(|name| current.lines().any(|line| line == name));
-    if !cert.exists() || !covered {
-        let wanted = names.join("\n");
-        info!(names = %names.join(","), "creating a self-signed certificate");
-        let Generated {
-            cert: certificate,
-            signing_key,
-        } = rcgen::generate_simple_self_signed(names.to_vec())?;
-        write_private(&key, signing_key.serialize_pem().as_bytes())?;
-        write_private(&cert, certificate.pem().as_bytes())?;
-        write_private(&names_file, wanted.as_bytes())?;
+    let (cert, key) = pair_paths(dir);
+    if !cert.exists() || !key.exists() {
+        generate(&cert, &key, names)?;
     }
     Ok((cert, key))
+}
+
+fn pair_paths(dir: &Path) -> (PathBuf, PathBuf) {
+    (dir.join("cert.pem"), dir.join("key.pem"))
+}
+
+fn generate(cert: &Path, key: &Path, names: &[String]) -> Result<(), SetupError> {
+    info!(names = %names.join(","), "creating a self-signed certificate");
+    let Generated {
+        cert: certificate,
+        signing_key,
+    } = rcgen::generate_simple_self_signed(names.to_vec())?;
+    write_private(key, signing_key.serialize_pem().as_bytes())?;
+    write_private(cert, certificate.pem().as_bytes())
+}
+
+/// Replaces the self-signed pinned pair with a new one for `names`, served from the next connection on.
+/// Every client that pinned the old fingerprint has to pin the new one.
+/// Refused while `tls_cert`/`tls_key` set the pinned certificate.
+pub fn rotate_pinned(config: &Config, tls: &ServerTls, names: &[String]) -> Result<(), SetupError> {
+    if config.tls_cert.is_some() && config.tls_key.is_some() {
+        return Err(SetupError::PinnedConfigured);
+    }
+    let (cert, key) = pair_paths(&config.data_dir.join("tls"));
+    generate(&cert, &key, names)?;
+    *write(&tls.resolver.own) = own(&cert, &key, Source::SelfSigned)?;
+    Ok(())
 }
 
 fn pem_error(path: &Path) -> impl FnOnce(PemError) -> SetupError + use<> {
@@ -687,18 +713,25 @@ fn load(
     source: Source,
     authority: Authority,
 ) -> Result<ServerTls, SetupError> {
+    Ok(ServerTls {
+        resolver: Arc::new(CertResolver::new(own(cert, key, source)?, authority)),
+    })
+}
+
+fn own(cert: &Path, key: &Path, source: Source) -> Result<Own, SetupError> {
     let (chain, fingerprint) = read_chain(cert)?;
     let leaf = chain.first().ok_or_else(|| SetupError::NoCertificate {
         path: cert.to_owned(),
     })?;
-    let own_info = CertInfo::parse(source, leaf)?;
+    let info = CertInfo::parse(source, leaf)?;
     let key = PrivateKeyDer::from_pem_file(key).map_err(pem_error(key))?;
     let signing = crypto_provider().key_provider.load_private_key(key)?;
-    let own = Arc::new(CertifiedKey::new(chain, signing));
-    own.keys_match()?;
-    Ok(ServerTls {
+    let key = Arc::new(CertifiedKey::new(chain, signing));
+    key.keys_match()?;
+    Ok(Own {
+        key,
+        info,
         fingerprint,
-        resolver: Arc::new(CertResolver::new(own, own_info, authority)),
     })
 }
 
@@ -815,7 +848,8 @@ mod tests {
 
     use super::{
         CertInfo, CertStatus, Issuer, Seen, Source, Watched, contact_uri, fingerprint, ip_text,
-        load_custom, load_or_create, names, parse_custom, remove_custom, root_client, save_custom,
+        load_custom, load_or_create, names, parse_custom, remove_custom, root_client,
+        rotate_pinned, save_custom,
     };
     use crate::SetupError;
     use crate::client::pinned_tls_config;
@@ -872,7 +906,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
         let issuer = Issuer {
-            resolver: Arc::new(Issued(Arc::clone(&tls.resolver.own))),
+            resolver: Arc::new(Issued(tls.resolver.own_key())),
             seen: Arc::default(),
             task: Some(task),
         };
@@ -977,15 +1011,18 @@ mod tests {
     }
 
     #[test]
-    fn the_pair_is_kept_while_it_covers_every_name() {
+    fn the_pair_is_kept_when_addresses_come_and_go() {
         let dir = tempfile::tempdir().unwrap();
         let first_names = names(&[ip("203.0.113.7"), ip("10.0.0.5")]);
         let first = load_or_create(&config(dir.path()), &first_names).unwrap();
         let again = load_or_create(&config(dir.path()), &first_names).unwrap();
-        assert_eq!(first.fingerprint, again.fingerprint);
-        assert_eq!(fingerprint(&config(dir.path())).unwrap(), first.fingerprint);
+        assert_eq!(first.fingerprint(), again.fingerprint());
         assert_eq!(
-            first.fingerprint,
+            fingerprint(&config(dir.path())).unwrap(),
+            first.fingerprint()
+        );
+        assert_eq!(
+            first.fingerprint(),
             hex::encode(Sha256::digest(leaf(dir.path())))
         );
         assert!(contains(&leaf(dir.path()), &[203, 0, 113, 7]));
@@ -1004,15 +1041,92 @@ mod tests {
             ["10.0.0.5", "127.0.0.1", "203.0.113.7", "localhost"]
         );
 
-        let fewer = names(&[ip("10.0.0.5")]);
-        let kept = load_or_create(&config(dir.path()), &fewer).unwrap();
-        assert_eq!(kept.fingerprint, first.fingerprint);
+        let added = names(&[ip("203.0.113.7"), ip("10.0.0.5"), ip("10.251.5.1")]);
+        let kept = load_or_create(&config(dir.path()), &added).unwrap();
+        assert_eq!(kept.fingerprint(), first.fingerprint());
+        assert!(!contains(&leaf(dir.path()), &[10, 251, 5, 1]));
 
-        let moved = names(&[ip("198.51.100.9"), ip("10.0.0.5")]);
-        let changed = load_or_create(&config(dir.path()), &moved).unwrap();
-        assert_ne!(changed.fingerprint, first.fingerprint);
-        assert!(contains(&leaf(dir.path()), &[198, 51, 100, 9]));
-        assert!(!contains(&leaf(dir.path()), &[203, 0, 113, 7]));
+        let moved = names(&[ip("198.51.100.9")]);
+        let kept = load_or_create(&config(dir.path()), &moved).unwrap();
+        assert_eq!(kept.fingerprint(), first.fingerprint());
+        assert_eq!(kept.resolver().own_info().names, info.names);
+    }
+
+    #[test]
+    fn a_missing_key_makes_a_new_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        fs::remove_file(dir.path().join("tls/key.pem")).unwrap();
+        let made = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        assert_ne!(made.fingerprint(), first.fingerprint());
+        assert_eq!(
+            fingerprint(&config(dir.path())).unwrap(),
+            made.fingerprint()
+        );
+    }
+
+    #[test]
+    fn rotating_makes_a_new_pinned_pair_and_serves_it_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        let server = tls.server_config().unwrap();
+        let old = tls.fingerprint();
+        assert!(handshake(Arc::clone(&server), &old, "127.0.0.1", &[]));
+
+        let wanted = names(&[ip("198.51.100.9")]);
+        rotate_pinned(&config(dir.path()), &tls, &wanted).unwrap();
+        let new = tls.fingerprint();
+        assert_ne!(new, old);
+        assert_eq!(fingerprint(&config(dir.path())).unwrap(), new);
+        assert_eq!(new, hex::encode(Sha256::digest(leaf(dir.path()))));
+        assert_eq!(tls.resolver().own_info().names, wanted);
+        assert!(handshake(Arc::clone(&server), &new, "127.0.0.1", &[]));
+        assert!(!handshake(server, &old, "127.0.0.1", &[]));
+
+        let restarted = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        assert_eq!(restarted.fingerprint(), new);
+    }
+
+    #[test]
+    fn a_configured_pinned_certificate_is_not_rotated() {
+        let generated = tempfile::tempdir().unwrap();
+        load_or_create(&config(generated.path()), &names(&[])).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let config = Config {
+            tls_cert: Some(generated.path().join("tls/cert.pem")),
+            tls_key: Some(generated.path().join("tls/key.pem")),
+            ..config(elsewhere.path())
+        };
+        let tls = load_or_create(&config, &names(&[])).unwrap();
+        let before = tls.fingerprint();
+        assert!(matches!(
+            rotate_pinned(&config, &tls, &names(&[])),
+            Err(SetupError::PinnedConfigured)
+        ));
+        assert_eq!(tls.fingerprint(), before);
+        assert!(!elsewhere.path().join("tls").exists());
+    }
+
+    #[test]
+    fn tls_cert_without_tls_key_leaves_the_generated_pair_to_rotate() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            tls_cert: Some(dir.path().join("unused.pem")),
+            ..config(dir.path())
+        };
+        let tls = load_or_create(&config, &names(&[])).unwrap();
+        let before = tls.fingerprint();
+        rotate_pinned(&config, &tls, &names(&[])).unwrap();
+        assert_ne!(tls.fingerprint(), before);
+    }
+
+    #[test]
+    fn pinned_clients_connect_by_an_address_the_certificate_does_not_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        assert!(!tls.resolver().own_info().covers("203.0.113.50"));
+        let server = tls.server_config().unwrap();
+        assert!(handshake(server, &tls.fingerprint(), "203.0.113.50", &[]));
     }
 
     #[test]
@@ -1027,7 +1141,7 @@ mod tests {
         };
         let other_names = names(&[ip("203.0.113.7")]);
         let loaded = load_or_create(&config, &other_names).unwrap();
-        assert_eq!(loaded.fingerprint, own.fingerprint);
+        assert_eq!(loaded.fingerprint(), own.fingerprint());
         assert_eq!(loaded.resolver().own_info().source, Source::Custom);
         assert!(!elsewhere.path().join("tls").exists());
     }
@@ -1100,7 +1214,7 @@ mod tests {
             server.alpn_protocols,
             [b"h2".to_vec(), b"http/1.1".to_vec(), b"acme-tls/1".to_vec()]
         );
-        let fp = &tls.fingerprint;
+        let fp = &tls.fingerprint();
         assert!(handshake(
             Arc::clone(&server),
             fp,
@@ -1161,35 +1275,35 @@ mod tests {
         let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
         let other = tempfile::tempdir().unwrap();
         let issued = load_or_create(&config(other.path()), &names(&[])).unwrap();
-        let fake = Arc::new(Issued(Arc::clone(&issued.resolver.own)));
+        let fake = Arc::new(Issued(issued.resolver.own_key()));
         let info = CertInfo {
             source: Source::Acme,
-            ..issued.resolver.own_info().clone()
+            ..issued.resolver.own_info()
         };
         tls.resolver()
             .set_issuer("work.example.com", fake, Some(info.clone()));
         let server = tls.server_config().unwrap();
         assert!(handshake(
             Arc::clone(&server),
-            &issued.fingerprint,
+            &issued.fingerprint(),
             "work.example.com",
             &[]
         ));
         assert!(!handshake(
             Arc::clone(&server),
-            &tls.fingerprint,
+            &tls.fingerprint(),
             "work.example.com",
             &[]
         ));
         assert!(handshake(
             Arc::clone(&server),
-            &tls.fingerprint,
+            &tls.fingerprint(),
             "other.example.com",
             &[]
         ));
         assert!(!handshake(
             server,
-            &issued.fingerprint,
+            &issued.fingerprint(),
             "other.example.com",
             &[]
         ));
@@ -1228,7 +1342,7 @@ mod tests {
         }
         for name in ["a.b.work.example.com", "other.example.com", "203.0.113.7"] {
             assert!(
-                handshake(Arc::clone(&server), &tls.fingerprint, name, &[]),
+                handshake(Arc::clone(&server), &tls.fingerprint(), name, &[]),
                 "{name}"
             );
         }
@@ -1240,7 +1354,12 @@ mod tests {
             Some(Source::Custom)
         );
         tls.resolver().set_custom(None);
-        assert!(handshake(server, &tls.fingerprint, "work.example.com", &[]));
+        assert!(handshake(
+            server,
+            &tls.fingerprint(),
+            "work.example.com",
+            &[]
+        ));
         assert_eq!(tls.resolver().custom(), None);
     }
 

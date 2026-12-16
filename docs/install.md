@@ -228,6 +228,14 @@ omzero server domain remove      # back to https://<address>:7443; turn Google s
 
 Connections by address keep the pinned certificate throughout, and its fingerprint never changes.
 
+**A new pinned certificate.** Restarts and new addresses keep the pinned certificate, so paired apps keep working. To replace it, for example after its key leaked:
+
+```sh
+omzero server certificate rotate-pinned
+```
+
+The server uses the new certificate at once. The command prints the new fingerprint and updates its own CLI profile. Desktop apps, phones and other CLI profiles that pinned the old one must pair or log in again.
+
 **Your own certificate.** On a private network, or with a certificate from your company's authority, upload it instead of using Let's Encrypt. It is served for the DNS names it covers (wildcards included); Let's Encrypt stops for those names.
 
 ```sh
