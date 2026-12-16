@@ -14,6 +14,7 @@ import type { DocServices } from "../../../../types";
 import { LinkForm, USERINFO_ERROR, type LinkFormProps } from "./LinkForm";
 import { hasUserinfo } from "./userinfo";
 import { cleanPastedHtml } from "../../../paste/clean";
+import { unmarkedFields } from "../../../../../../../ui/form/testing";
 
 const SECRET = "s3cretPw";
 const CRED = `https://alice:${SECRET}@host.example.com/x`;
@@ -78,6 +79,26 @@ function form(over: Omit<Partial<LinkFormProps>, "value"> & { value?: Partial<Li
   const add = () => fireEvent.click(r.getByText("Add link"));
   return { r, p, url, text, set, add };
 }
+
+const mark = (el: HTMLInputElement) => el.labels?.[0]?.querySelector(".ui-field__mark")?.textContent;
+
+describe("the link form's fields", () => {
+  it("Link says Required and Text Optional; with the URL in Text, Link turns Optional; an empty Link is refused", () => {
+    const f = form();
+    expect(unmarkedFields(f.r.container)).toEqual([]);
+    expect([mark(f.url!), mark(f.text!)]).toEqual(["Required", "Optional"]);
+    expect(f.url!.getAttribute("aria-required")).toBe("true");
+    f.add();
+    expect(f.p.onApply).not.toHaveBeenCalled();
+    expect(f.r.getByRole("alert").textContent).toBe("Enter a link or search for a page");
+    f.set(f.text!, "https://example.com/a");
+    expect(mark(f.url!)).toBe("Optional");
+    expect(f.url!.hasAttribute("aria-required")).toBe(false);
+    expect(f.r.queryByRole("alert")).toBeNull();
+    f.add();
+    expect(f.p.onApply).toHaveBeenCalledWith(expect.objectContaining({ kind: "link", text: "" }));
+  });
+});
 
 describe("the link form refuses credentials without echoing them", () => {
   it.each([CRED, `alice:${SECRET}@host.example.com/x`, `alice:${SECRET}@intranet`])("typed in Link: %s", async (typed) => {

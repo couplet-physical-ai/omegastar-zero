@@ -1,6 +1,6 @@
 // The URL prompt (embed / link card commands without a URL) and the paste choice menu (lazy chunk).
 import { useEffect, useId, useRef, type RefObject } from "react";
-import { useForm } from "../../../../../../ui";
+import { FieldMark, useForm } from "../../../../../../ui";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { CircleAlert, Link2, PanelTop, SquarePlay } from "lucide-react";
@@ -125,13 +125,15 @@ export function UrlPrompt({ editor, prompt }: { editor: Editor; prompt: Prompt }
   return (
     <Popover open anchor={() => blockRect(editor.view, prompt.anchor.pos)} placement="bottom-start" onClose={(r) => close(r === "escape")} className="os-media-prompt" role="dialog" label={titleOf(prompt)}>
       <form {...form.formProps}>
-        <div className="os-media-prompt-title">{titleOf(prompt)}</div>
+        <label className="os-media-prompt-title" htmlFor={url.id}>
+          {titleOf(prompt)}
+          <FieldMark required={url.required} />
+        </label>
         <input
           ref={input}
           className="os-field"
           type="url"
           spellCheck={false}
-          aria-label="Link"
           placeholder={info ? EXAMPLE[info.id] : "https://"}
           {...url}
           aria-describedby={msg}
