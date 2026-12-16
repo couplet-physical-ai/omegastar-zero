@@ -853,6 +853,7 @@ mod tests {
         async fn restrict(&self, page: Uuid, grants: &[(String, Level)]) {
             let mut conn = self.pool.acquire().await.unwrap();
             let acl = grants::new_acl(&mut conn, grants, None).await.unwrap();
+            drop(conn);
             self.own_acl(page, acl).await;
         }
 
@@ -1711,6 +1712,219 @@ mod tests {
             Some(&json!(["title", "icon", "width", "verified", "status"]))
         );
         assert_eq!(fields.last(), Some(&json!(["owner_id"])));
+        app.db.close().await;
+    }
+
+    impl App {
+        async fn cached(&self, who: Uuid, uri: &str, etag: &str) -> StatusCode {
+            let mut request = Request::get(uri)
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(actor(who));
+            self.router.clone().oneshot(request).await.unwrap().status()
+        }
+    }
+
+    fn item<'a>(list: &'a Value, title: &str) -> &'a Value {
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"] == json!(title))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reads_hide_what_you_cannot_view_and_hang_orphans_under_what_you_can() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let top = app.page(ADA, "ENG", "Top", None).await;
+        let hidden = app.page(ADA, "ENG", "Hidden", Some(&json!(top))).await;
+        let orphan = app.page(ADA, "ENG", "Orphan", Some(&json!(hidden))).await;
+        let deep = app.page(ADA, "ENG", "Deep", Some(&json!(orphan))).await;
+        let open = app.space_acl("ENG").await;
+        app.restrict(hidden, &[(person(ADA), Level::Admin)]).await;
+        app.own_acl(orphan, open).await;
+        app.page(ADA, "ENG", "Seen", Some(&json!(top))).await;
+        let old = app.page(ADA, "ENG", "Old", Some(&json!(top))).await;
+        app.ok(
+            ADA,
+            Method::PATCH,
+            &format!("/api/v1/docs/pages/{old}"),
+            Some(json!({"status": "archived"})),
+        )
+        .await;
+        let tree_uri = "/api/v1/docs/spaces/ENG/tree";
+        let (_, ada_tree, ada_tag) = app.raw(ADA, Method::GET, tree_uri, None).await;
+        let (_, bob_tree, bob_tag) = app.raw(BOB, Method::GET, tree_uri, None).await;
+        assert_ne!(ada_tag, bob_tag);
+        assert_ne!(ada_tree["tree_rev"], bob_tree["tree_rev"]);
+        assert_eq!(
+            app.cached(BOB, tree_uri, &bob_tag).await,
+            StatusCode::NOT_MODIFIED
+        );
+        assert_eq!(app.cached(BOB, tree_uri, &ada_tag).await, StatusCode::OK);
+        assert_eq!(
+            titles(&ada_tree),
+            ["Deep", "Hidden", "Orphan", "Overview", "Seen", "Top"]
+        );
+        assert_eq!(
+            titles(&bob_tree),
+            ["Deep", "Orphan", "Overview", "Seen", "Top"]
+        );
+        let o = item(&bob_tree, "Orphan");
+        assert_eq!(
+            (o["parent_id"].clone(), o["detached"].clone()),
+            (json!(top), json!(true))
+        );
+        assert_eq!(item(&ada_tree, "Orphan")["detached"], json!(false));
+        assert_eq!(item(&ada_tree, "Hidden")["restricted"], json!(true));
+        assert_eq!(item(&bob_tree, "Top")["child_count"], json!(2));
+        let archived = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("{tree_uri}?include=archived"),
+                None,
+            )
+            .await;
+        assert_eq!(item(&archived, "Old")["status"], json!("archived"));
+        let kids = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/children"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&kids), ["Old", "Seen"]);
+        let first = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/children?limit=1"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&first), ["Hidden"]);
+        let cursor = first["next_cursor"].as_str().unwrap().to_owned();
+        let rest = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/children?limit=5&cursor={cursor}"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&rest), ["Old", "Seen"]);
+        assert_eq!(rest["next_cursor"], Value::Null);
+        let up = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{deep}/ancestors"),
+                None,
+            )
+            .await;
+        let names: Vec<&Value> = up["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| &a["title"])
+            .collect();
+        assert_eq!(names, [&json!("Top"), &json!("Orphan")]);
+        let summary = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{orphan}?format=none"),
+                None,
+            )
+            .await;
+        assert_eq!(summary["parent_id"], Value::Null);
+        let down = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/descendants?depth=5"),
+                None,
+            )
+            .await;
+        assert!(!down.to_string().contains("Deep"), "{down}");
+        let down = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/descendants?depth=3"),
+                None,
+            )
+            .await;
+        assert!(down.to_string().contains("Deep"), "{down}");
+        let shallow = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/descendants?depth=2"),
+                None,
+            )
+            .await;
+        assert!(!shallow.to_string().contains("Deep"), "{shallow}");
+        let one = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/descendants?depth=0"),
+                None,
+            )
+            .await;
+        assert!(
+            one.to_string().contains("Hidden") && !one.to_string().contains("Orphan"),
+            "{one}"
+        );
+        let most = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{top}/descendants?depth=9"),
+                None,
+            )
+            .await;
+        assert!(most.to_string().contains("Deep"), "{most}");
+        app.bulk_children("ENG", deep, 500).await;
+        let full = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{deep}/descendants"),
+                None,
+            )
+            .await;
+        assert_eq!(
+            (
+                full["items"].as_array().map(Vec::len),
+                full["truncated"].clone()
+            ),
+            (Some(500), json!(false))
+        );
+        app.page(ADA, "ENG", "One more", Some(&json!(deep))).await;
+        let over = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{deep}/descendants"),
+                None,
+            )
+            .await;
+        assert_eq!(
+            (
+                over["items"].as_array().map(Vec::len),
+                over["truncated"].clone()
+            ),
+            (Some(500), json!(true))
+        );
         app.db.close().await;
     }
 }
