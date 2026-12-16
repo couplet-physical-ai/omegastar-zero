@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::caller::{Caller, Level};
 use crate::db::{self, Tx, acl};
 use crate::error::{level_required, space_not_found};
+use crate::events;
 use crate::limits::{MAX_COPY, MAX_DEPTH, MAX_TITLE};
 use crate::moves::lock::{begin_space, busy, fits_under};
 use crate::moves::{Placement, placement_in, slot};
@@ -164,6 +165,7 @@ async fn page_copy(
         neighbours: (after, b.before_id),
     };
     if let Some(root) = commit(&state, &caller, &job, &b).await.map_err(busy)? {
+        events::publish_tree_of(&state, root, "created").await;
         let page = page_reads::summary(&state, &caller, root).await?;
         return Ok((StatusCode::CREATED, Json(CopyOut::Written(Box::new(page)))));
     }

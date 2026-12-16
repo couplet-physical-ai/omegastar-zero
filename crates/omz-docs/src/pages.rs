@@ -26,7 +26,7 @@ use crate::moves::lock::{begin_space, busy, fits_under};
 use crate::moves::{Placement, placement_in, slot};
 use crate::page_reads::{self, PageRef, PageSummary, PersonRef};
 use crate::spaces::v7;
-use crate::{recent, templates, trash};
+use crate::{events, recent, templates, trash};
 
 const WIDTHS: [&str; 3] = ["narrow", "wide", "full"];
 
@@ -259,9 +259,10 @@ pub async fn create(state: &AppState, caller: &Caller, mut b: NewPage) -> Result
     let doc = content.map(|v| parse(b.format, v)).transpose()?;
     let prepared = doc.as_ref().map(prepare).transpose()?;
     let id = v7(b.id)?;
-    write_new(state, caller, id, &b, (&width, prepared))
+    let space = write_new(state, caller, id, &b, (&width, prepared))
         .await
         .map_err(busy)?;
+    events::publish_tree(state, space, Some(id), "created").await;
     if let Some(doc) = doc
         && let Err(e) = mentions::body_saved(state, caller, id, &doc).await
     {
@@ -284,7 +285,7 @@ async fn write_new(
     id: Uuid,
     b: &NewPage,
     (width, prepared): (&str, Option<Prepared>),
-) -> Result<()> {
+) -> Result<Uuid> {
     let template_space = templates::space_of(state, b.template_id).await?;
     let (mut tx, space) = begin_space(state, c, &b.space_key, template_space).await?;
     let prepared = match b.template_id {
@@ -317,7 +318,7 @@ async fn write_new(
     }
     db::audit(&mut tx, c, "docs.page_created", &format!("page:{id}"), data).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(at.space_id)
 }
 
 /// A page row's columns as `insert_row` takes them: id, title, icon, width, position.
@@ -561,9 +562,8 @@ async fn page_update(
     check_patch(&p)?;
     check_owner(&state, &p).await?;
     let mut tx = db::begin(&state).await?;
-    acl::page_for_update_in(&mut tx, &caller, id)
-        .await?
-        .require(needed_for(&p))?;
+    let a = acl::page_for_update_in(&mut tx, &caller, id).await?;
+    a.require(needed_for(&p))?;
     write_patch(&mut tx, &caller, id, &p).await?;
     let mut data = Map::new();
     data.insert("fields".to_owned(), Value::from(patch_fields(&p)));
@@ -576,6 +576,10 @@ async fn page_update(
     )
     .await?;
     tx.commit().await?;
+    if p.title.is_some() || p.icon.is_some() {
+        events::publish_tree(&state, a.space_id, Some(id), "renamed").await;
+    }
+    events::publish_page(&state, id, a.space_id, "meta");
     read(&state, &caller, id, &bare()).await.map(Json)
 }
 

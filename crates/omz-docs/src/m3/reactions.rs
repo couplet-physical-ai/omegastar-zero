@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::caller::{Caller, Level};
 use crate::db::{self, acl};
+use crate::events;
 use crate::m3::comments::{comment_not_found, locate};
 
 const MAX_EMOJI_CHARS: usize = 64;
@@ -202,11 +203,34 @@ pub async fn change(
     }
     let mut all = summaries(&mut tx, caller, input.target_kind, &[input.target_id]).await?;
     tx.commit().await?;
+    if changed.rows_affected() > 0 {
+        publish(state, page, input).await;
+    }
     Ok(Reactions {
         target_kind: input.target_kind,
         target_id: input.target_id,
         reactions: all.remove(&input.target_id).unwrap_or_default(),
     })
+}
+
+async fn publish(state: &AppState, page: Uuid, input: &ReactionIn) {
+    if input.target_kind == TargetKind::Page {
+        if let Some(space) = events::space_of(state, page).await {
+            events::publish_page(state, page, space, "reaction");
+        }
+        return;
+    }
+    let thread: Option<Uuid> = match state.db() {
+        Ok(db) => sqlx::query_scalar("SELECT thread_id FROM omz.docs_comments WHERE id = $1")
+            .bind(input.target_id)
+            .fetch_optional(db.pool())
+            .await
+            .unwrap_or_default(),
+        Err(_) => None,
+    };
+    if let Some(thread) = thread {
+        events::publish_comment(state, page, input.target_id, thread, "reaction");
+    }
 }
 
 /// Each comment's reactions, in the order first chosen.

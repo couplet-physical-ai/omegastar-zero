@@ -23,6 +23,7 @@ use crate::db::acl::{self, SpaceAccess};
 use crate::db::grants::{self, GrantIn};
 use crate::db::{self, Tx};
 use crate::error::{id_taken, level_required, space_not_found};
+use crate::events;
 use crate::moves::lock::{begin_space, busy, lock_spaces};
 use crate::moves::lockout;
 use crate::page_reads::{self, PageSummary, Paged, PersonRef};
@@ -315,6 +316,9 @@ async fn space_create(
 ) -> Result<(StatusCode, Json<Space>)> {
     caller.write()?;
     let (created, s) = insert(&state, &caller, b).await?;
+    if created {
+        events::publish_space(&state, s.id, &s.key, "created");
+    }
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -491,7 +495,8 @@ async fn write_update(state: &AppState, c: &Caller, key: &str, p: &SpacePatch) -
         check_home(&mut tx, a.space_id, home).await?;
     }
     let fields = write_settings(&mut tx, a.space_id, p).await?;
-    if !fields.is_empty() {
+    let changed = !fields.is_empty();
+    if changed {
         let mut data = Map::new();
         data.insert("fields".to_owned(), Value::from(fields));
         db::audit(
@@ -504,6 +509,9 @@ async fn write_update(state: &AppState, c: &Caller, key: &str, p: &SpacePatch) -
         .await?;
     }
     tx.commit().await?;
+    if changed {
+        events::publish_space(state, a.space_id, &a.key, "updated");
+    }
     Ok(a.space_id)
 }
 
@@ -692,6 +700,7 @@ async fn write_delete(state: &AppState, c: &Caller, key: &str) -> Result<Deleted
     )
     .await?;
     tx.commit().await?;
+    events::publish_space(state, a.space_id, &a.key, "deleted");
     Ok(Deleted {
         id: a.space_id,
         deleted_at: at,
@@ -732,6 +741,7 @@ async fn space_restore(
     )
     .await?;
     tx.commit().await?;
+    events::publish_space(&state, id, &key, "restored");
     fetch(&state, &caller, id).await.map(Json)
 }
 
