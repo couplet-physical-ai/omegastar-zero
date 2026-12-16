@@ -8,7 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use omz_core::actor::{Membership, MembershipFuture};
-use omz_core::auth::setup_authenticator;
+use omz_core::auth::{Authenticator, setup_authenticator};
 use omz_core::{Actor, AppState, Config, Db, ModuleSpec};
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPool};
@@ -39,6 +39,15 @@ impl TestDb {
 
     /// As [`TestDb::create`], running `before` (SQL) ahead of the migrations.
     pub(crate) async fn create_with(config: Config, before: &str) -> Option<Self> {
+        Self::create_authed(config, before, setup_authenticator).await
+    }
+
+    /// As [`TestDb::create_with`], checking credentials with `auth`.
+    pub(crate) async fn create_authed(
+        config: Config,
+        before: &str,
+        auth: Authenticator,
+    ) -> Option<Self> {
         let Ok(base) = env::var("OMZ_TEST_DATABASE_URL") else {
             eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
             return None;
@@ -62,7 +71,7 @@ impl TestDb {
                 .unwrap();
             pool.close().await;
         }
-        let state = AppState::new(config, modules(), setup_authenticator).unwrap();
+        let state = AppState::new(config, modules(), auth).unwrap();
         state
             .attach_db(Db::connect(&url).await.unwrap())
             .await

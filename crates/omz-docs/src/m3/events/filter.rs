@@ -11,6 +11,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::caller::Level;
 use crate::events::DocsEvent;
 
 /// One `docs` frame's data; a notification never names its person.
@@ -45,6 +46,12 @@ pub enum Wire {
         space_key: String,
         op: &'static str,
     },
+    /// Your level on a page or space you were told about changed (`null` = lost).
+    Access {
+        page_id: Option<Uuid>,
+        space_id: Option<Uuid>,
+        my_level: Option<Level>,
+    },
 }
 
 /// Who may hear an event.
@@ -58,8 +65,88 @@ pub enum Target {
     /// A `page` frame: its space is the page's own when the frame is sent.
     PageNow(Uuid),
     Person(Uuid),
-    /// A page deleted forever: readers holding one of the keys that could view it. No keys reach nobody.
-    Gone(Arc<[String]>),
+    /// A page deleted forever: the streams told about it; `viewers` are the keys that could view it inside the purge.
+    Gone {
+        page: Uuid,
+        space: Uuid,
+        viewers: Arc<[String]>,
+    },
+}
+
+impl Target {
+    /// A `page` frame's audience once its page's current space `at` is known.
+    #[must_use]
+    pub fn resolved(self, at: Option<Uuid>) -> Self {
+        match self {
+            Self::PageNow(page) => Self::Names {
+                page: Some(page),
+                space: at,
+            },
+            target @ (Self::Names { .. } | Self::Person(_) | Self::Gone { .. }) => target,
+        }
+    }
+}
+
+/// A page or a space a stream may be told about, and later get an `access` frame for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    Page(Uuid),
+    Space(Uuid),
+}
+
+impl Item {
+    pub fn id(self) -> Uuid {
+        match self {
+            Self::Page(id) | Self::Space(id) => id,
+        }
+    }
+
+    /// The `access` frame for this item at `level` (`None` = lost): it never names anything else.
+    pub fn access(self, level: Option<i16>) -> Wire {
+        let my_level = level.and_then(Level::from_rank);
+        match self {
+            Self::Page(id) => Wire::Access {
+                page_id: Some(id),
+                space_id: None,
+                my_level,
+            },
+            Self::Space(id) => Wire::Access {
+                page_id: None,
+                space_id: Some(id),
+                my_level,
+            },
+        }
+    }
+}
+
+/// The space whose told pages (and itself) every stream re-checks after this event: access changes and moves.
+pub fn rechecks(event: &DocsEvent) -> Option<Uuid> {
+    match event {
+        DocsEvent::Tree {
+            space_id,
+            op: "access" | "moved",
+            ..
+        }
+        | DocsEvent::Space {
+            space_id,
+            op: "access",
+            ..
+        } => Some(*space_id),
+        DocsEvent::Tree { .. }
+        | DocsEvent::Space { .. }
+        | DocsEvent::Page { .. }
+        | DocsEvent::Comment { .. }
+        | DocsEvent::Notification { .. }
+        | DocsEvent::Purged { .. } => None,
+    }
+}
+
+fn gone_unseen(page: Uuid, space: Uuid) -> Target {
+    Target::Gone {
+        page,
+        space,
+        viewers: Arc::from(Vec::new()),
+    }
 }
 
 impl Wire {
@@ -86,8 +173,8 @@ impl Wire {
     }
 }
 
-/// The event's audience and its wire object. A `deleted` frame without a record of who could view the page reaches
-/// nobody (fail closed).
+/// The event's audience and its wire object. A `deleted` frame without a record of who could view the page gives
+/// every stream told about it one bare `access` null (fail closed).
 #[expect(
     clippy::too_many_lines,
     reason = "One arm per event kind; the whole mapping reads in one place."
@@ -102,7 +189,7 @@ pub fn wire(event: DocsEvent) -> (Target, Wire) {
             tree_rev,
         } => {
             let target = match page_id {
-                Some(_) if op == "deleted" => Target::Gone(Arc::from(Vec::new())),
+                Some(page) if op == "deleted" => gone_unseen(page, space_id),
                 page => Target::Names {
                     page,
                     space: Some(space_id),
@@ -124,7 +211,7 @@ pub fn wire(event: DocsEvent) -> (Target, Wire) {
             content_rev,
         } => {
             let target = if op == "deleted" {
-                Target::Gone(Arc::from(Vec::new()))
+                gone_unseen(page_id, space_id)
             } else {
                 Target::PageNow(page_id)
             };
@@ -186,7 +273,11 @@ pub fn wire(event: DocsEvent) -> (Target, Wire) {
             tree_rev,
             viewers,
         } => (
-            Target::Gone(viewers.into()),
+            Target::Gone {
+                page: page_id,
+                space: space_id,
+                viewers: viewers.into(),
+            },
             Wire::Tree {
                 space_id,
                 space_key,
@@ -198,63 +289,83 @@ pub fn wire(event: DocsEvent) -> (Target, Wire) {
     }
 }
 
-/// One subscriber as the query sees it: whose stream, and the principal keys it was resolved with.
+/// One subscriber as the query sees it: whose stream, and the principal keys it was last resolved with.
 #[derive(Debug, Clone)]
 pub struct Reader {
     pub person: Uuid,
     pub keys: Arc<[String]>,
 }
 
-/// One reader's view of a frame's page and space: whether it sees each.
+/// One reader's level now on the page and on the space a frame names (`None` = cannot see it; space 0 = seen only
+/// through its pages, or the named page lives there).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
-    pub page: bool,
-    pub space: bool,
+    pub page: Option<i16>,
+    pub space: Option<i16>,
 }
 
-/// Each reader's view of the page and the space a frame names, keyed by reader index.
-/// A reader who sees neither is absent.
-/// Also answers that space: `space`, else the page's current one.
-/// One round trip; inactive people see nothing.
+/// Each reader's levels on a frame's page and space (keyed by reader index; absent = sees neither), and that space:
+/// `space`, else the page's current one.
+pub type Levels = (HashMap<usize, Seen>, Option<Uuid>);
+
+type LevelRow = (i32, Option<i16>, Option<i16>, Option<Uuid>);
+
+#[derive(Default)]
+struct Probe {
+    key_reader: Vec<i32>,
+    keys: Vec<String>,
+    people: Vec<Uuid>,
+}
+
+fn probe(readers: &[Reader]) -> Probe {
+    let mut p = Probe::default();
+    for (i, reader) in readers.iter().enumerate() {
+        let n = i32::try_from(i).unwrap_or(i32::MAX);
+        p.key_reader.extend(iter::repeat_n(n, reader.keys.len()));
+        p.keys.extend(reader.keys.iter().cloned());
+        p.people.push(reader.person);
+    }
+    p
+}
+
+/// Each reader's levels now on the page and the space a frame names, in one round trip; inactive people see nothing.
+/// The page: a grant on its access list, or space admin. The space: a grant on it, or a visible page in it.
 pub async fn levels(
     conn: &mut PgConnection,
     readers: &[Reader],
     page: Option<Uuid>,
     space: Option<Uuid>,
-) -> Result<(HashMap<usize, Seen>, Option<Uuid>)> {
-    let mut key_reader = Vec::new();
-    let mut keys = Vec::new();
-    let mut people = Vec::new();
-    for (i, reader) in readers.iter().enumerate() {
-        let n = i32::try_from(i).unwrap_or(i32::MAX);
-        key_reader.extend(iter::repeat_n(n, reader.keys.len()));
-        keys.extend(reader.keys.iter().cloned());
-        people.push(reader.person);
-    }
-    let rows: Vec<(i32, bool, bool, Option<Uuid>)> = sqlx::query_as(
+) -> Result<Levels> {
+    let p = probe(readers);
+    let rows: Vec<LevelRow> = sqlx::query_as(
         "WITH who AS (SELECT (w.n - 1)::int4 AS r, w.person FROM unnest($3::uuid[]) WITH ORDINALITY AS w(person, n) \
                       JOIN omz.people pe ON pe.id = w.person WHERE pe.active), \
               k AS (SELECT k.r, k.key, who.person FROM unnest($1::int4[], $2::text[]) AS k(r, key) \
                     JOIN who ON who.r = k.r), \
               sp AS (SELECT coalesce($5, (SELECT space_id FROM omz.docs_pages WHERE id = $4)) AS id), \
-              pl AS (SELECT DISTINCT k.r FROM omz.docs_pages p \
+              pl AS (SELECT k.r, max(g.level)::int2 AS level, bool_or(p.space_id = (SELECT id FROM sp)) AS here \
+                     FROM omz.docs_pages p \
                      JOIN omz.docs_spaces s ON s.id = p.space_id AND s.deleted_at IS NULL \
                      JOIN k ON true \
                      JOIN omz.docs_acl_grants g ON g.principal = k.key \
                                                AND (g.acl_id = p.acl_id OR (g.acl_id = s.acl_id AND g.level = 4)) \
-                     WHERE p.id = $4 AND (s.shared OR s.owner_id = k.person)), \
-              sl AS (SELECT DISTINCT k.r FROM omz.docs_spaces s \
+                     WHERE p.id = $4 AND (s.shared OR s.owner_id = k.person) \
+                     GROUP BY k.r), \
+              sl AS (SELECT k.r, coalesce(max(g.level) FILTER (WHERE g.acl_id = s.acl_id), 0)::int2 AS level \
+                     FROM omz.docs_spaces s \
                      JOIN k ON true \
                      JOIN omz.docs_acl_grants g ON g.principal = k.key \
                      WHERE s.id = (SELECT id FROM sp) AND (s.shared OR s.owner_id = k.person) \
                        AND (g.acl_id = s.acl_id OR EXISTS (SELECT 1 FROM omz.docs_pages vp \
-                            WHERE vp.acl_id = g.acl_id AND vp.space_id = s.id AND vp.deleted_at IS NULL))) \
-         SELECT coalesce(pl.r, sl.r), pl.r IS NOT NULL, sl.r IS NOT NULL, (SELECT id FROM sp) \
+                            WHERE vp.acl_id = g.acl_id AND vp.space_id = s.id AND vp.deleted_at IS NULL)) \
+                     GROUP BY k.r) \
+         SELECT coalesce(pl.r, sl.r), pl.level, coalesce(sl.level, CASE WHEN pl.here THEN 0::int2 END), \
+                (SELECT id FROM sp) \
          FROM pl FULL JOIN sl ON sl.r = pl.r",
     )
-    .bind(&key_reader)
-    .bind(&keys)
-    .bind(&people)
+    .bind(&p.key_reader)
+    .bind(&p.keys)
+    .bind(&p.people)
     .bind(page)
     .bind(space)
     .fetch_all(conn)
@@ -270,35 +381,78 @@ pub async fn levels(
     Ok((seen, at))
 }
 
-/// Whether a reader who sees `seen` hears a frame aimed at `target` (already resolved: never `PageNow`).
-pub fn hears(target: &Target, reader: &Reader, seen: Seen) -> bool {
-    match target {
-        Target::Names { page, space } => {
-            (page.is_none() || seen.page) && (space.is_none() || seen.space)
-        }
-        Target::PageNow(_) => seen.page && seen.space,
-        Target::Person(person) => reader.person == *person,
-        Target::Gone(viewers) => reader.keys.iter().any(|key| viewers.contains(key)),
-    }
+/// Of the told ids (reader, id), those now in `space` (its pages, and itself) that their reader can no longer see.
+pub async fn hidden(
+    conn: &mut PgConnection,
+    readers: &[Reader],
+    told: &[(i32, Uuid)],
+    space: Uuid,
+) -> Result<Vec<(usize, Item)>> {
+    let p = probe(readers);
+    let (who, ids): (Vec<i32>, Vec<Uuid>) = told.iter().copied().unzip();
+    let rows: Vec<(i32, Uuid, bool)> = sqlx::query_as(
+        "WITH k AS (SELECT * FROM unnest($1::int4[], $2::text[]) AS k(r, key) \
+                    WHERE k.r IN (SELECT (w.n - 1)::int4 FROM unnest($3::uuid[]) WITH ORDINALITY AS w(person, n) \
+                                  JOIN omz.people pe ON pe.id = w.person WHERE pe.active)), \
+              t AS (SELECT * FROM unnest($4::int4[], $5::uuid[]) AS t(r, id)) \
+         SELECT t.r, t.id, (p.id IS NULL) \
+         FROM t \
+         JOIN omz.docs_spaces s ON s.id = $6 \
+         LEFT JOIN omz.docs_pages p ON p.id = t.id AND p.space_id = s.id \
+         WHERE (p.id IS NOT NULL OR t.id = s.id) \
+           AND (NOT coalesce(s.shared OR s.owner_id = ($3::uuid[])[t.r + 1], false) OR NOT EXISTS ( \
+             SELECT 1 FROM k JOIN omz.docs_acl_grants g ON g.principal = k.key \
+             WHERE k.r = t.r \
+               AND CASE WHEN p.id IS NULL \
+                        THEN g.acl_id = s.acl_id \
+                             OR EXISTS (SELECT 1 FROM omz.docs_pages vp \
+                                        WHERE vp.acl_id = g.acl_id AND vp.space_id = s.id \
+                                          AND vp.deleted_at IS NULL) \
+                        ELSE s.deleted_at IS NULL \
+                             AND (g.acl_id = p.acl_id OR (g.acl_id = s.acl_id AND g.level = 4)) \
+                   END))",
+    )
+    .bind(&p.key_reader)
+    .bind(&p.keys)
+    .bind(&p.people)
+    .bind(&who)
+    .bind(&ids)
+    .bind(space)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(r, id, is_space)| {
+            let item = if is_space {
+                Item::Space(id)
+            } else {
+                Item::Page(id)
+            };
+            Some((usize::try_from(r).ok()?, item))
+        })
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use uuid::Uuid;
 
-    use super::{Reader, Seen, Target, Wire, hears, wire};
+    use super::{Item, Target, Wire, rechecks, wire};
     use crate::events::DocsEvent;
 
     const PAGE: Uuid = Uuid::from_u128(1);
     const SPACE: Uuid = Uuid::from_u128(2);
     const ANA: Uuid = Uuid::from_u128(3);
 
-    fn reader(keys: &[&str]) -> Reader {
-        Reader {
-            person: ANA,
-            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+    fn gone(viewers: &[&str]) -> Target {
+        Target::Gone {
+            page: PAGE,
+            space: SPACE,
+            viewers: viewers
+                .iter()
+                .map(|key| (*key).to_owned())
+                .collect::<Vec<_>>()
+                .into(),
         }
     }
 
@@ -322,10 +476,7 @@ mod tests {
                 space: Some(SPACE)
             }
         );
-        assert_eq!(
-            wire(tree("deleted", Some(PAGE))).0,
-            Target::Gone(Arc::from(Vec::new()))
-        );
+        assert_eq!(wire(tree("deleted", Some(PAGE))).0, gone(&[]));
         assert_eq!(
             wire(tree("deleted", None)).0,
             Target::Names {
@@ -340,7 +491,7 @@ mod tests {
             content_rev: Some(4),
         };
         assert_eq!(wire(page("updated")).0, Target::PageNow(PAGE));
-        assert_eq!(wire(page("deleted")).0, Target::Gone(Arc::from(Vec::new())));
+        assert_eq!(wire(page("deleted")).0, gone(&[]));
         let comment = DocsEvent::Comment {
             page_id: PAGE,
             comment_id: SPACE,
@@ -385,7 +536,7 @@ mod tests {
             viewers: vec!["person:x".to_owned()],
         };
         let (target, sent) = wire(purged);
-        assert_eq!(target, Target::Gone(Arc::from(vec!["person:x".to_owned()])));
+        assert_eq!(target, gone(&["person:x"]));
         assert_eq!(
             sent,
             Wire::Tree {
@@ -426,44 +577,48 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "A flat table of audience cases."
-    )]
-    fn readers_hear_only_what_they_see() {
-        let both = Seen {
-            page: true,
-            space: true,
+    fn access_frames_name_one_item_and_moves_recheck_their_space() {
+        let lost = serde_json::to_value(Item::Page(PAGE).access(None)).unwrap();
+        assert_eq!(
+            lost,
+            serde_json::json!({"type":"access","page_id":PAGE,"space_id":null,"my_level":null})
+        );
+        let admin = serde_json::to_value(Item::Space(SPACE).access(Some(4))).unwrap();
+        assert_eq!(
+            admin,
+            serde_json::json!({"type":"access","page_id":null,"space_id":SPACE,"my_level":"admin"})
+        );
+        assert_eq!(
+            Item::Space(SPACE).access(Some(0)),
+            Item::Space(SPACE).access(None)
+        );
+        let tree = |op| DocsEvent::Tree {
+            space_id: SPACE,
+            space_key: "ENG".to_owned(),
+            page_id: Some(PAGE),
+            op,
+            tree_rev: 1,
         };
-        let page_only = Seen {
-            page: true,
-            space: false,
+        assert_eq!(rechecks(&tree("moved")), Some(SPACE));
+        assert_eq!(rechecks(&tree("access")), Some(SPACE));
+        assert_eq!(rechecks(&tree("renamed")), None);
+        let space = |op| DocsEvent::Space {
+            space_id: SPACE,
+            space_key: "ENG".to_owned(),
+            op,
         };
-        let space_only = Seen {
-            page: false,
-            space: true,
-        };
-        let ana = reader(&["person:a"]);
-        let names = |page, space| Target::Names { page, space };
-        assert!(hears(&names(Some(PAGE), Some(SPACE)), &ana, both));
-        assert!(!hears(&names(Some(PAGE), Some(SPACE)), &ana, page_only));
-        assert!(!hears(&names(Some(PAGE), Some(SPACE)), &ana, space_only));
-        assert!(hears(&names(Some(PAGE), None), &ana, page_only));
-        assert!(!hears(&names(Some(PAGE), None), &ana, space_only));
-        assert!(hears(&names(None, Some(SPACE)), &ana, space_only));
-        assert!(!hears(&names(None, Some(SPACE)), &ana, page_only));
-        assert!(hears(&Target::PageNow(PAGE), &ana, both));
-        assert!(!hears(&Target::PageNow(PAGE), &ana, page_only));
-        assert!(!hears(&Target::PageNow(PAGE), &ana, space_only));
-        assert!(hears(&Target::Person(ANA), &ana, Seen::default()));
-        assert!(!hears(&Target::Person(PAGE), &ana, both));
-        let viewers: Arc<[String]> = Arc::from(vec!["group:x".to_owned(), "person:a".to_owned()]);
-        assert!(hears(
-            &Target::Gone(Arc::clone(&viewers)),
-            &ana,
-            Seen::default()
-        ));
-        assert!(!hears(&Target::Gone(viewers), &reader(&["person:b"]), both));
-        assert!(!hears(&Target::Gone(Arc::from(Vec::new())), &ana, both));
+        assert_eq!(rechecks(&space("access")), Some(SPACE));
+        assert_eq!(rechecks(&space("updated")), None);
+        assert_eq!(
+            Target::PageNow(PAGE).resolved(Some(SPACE)),
+            Target::Names {
+                page: Some(PAGE),
+                space: Some(SPACE)
+            }
+        );
+        assert_eq!(
+            Target::Person(ANA).resolved(Some(SPACE)),
+            Target::Person(ANA)
+        );
     }
 }
