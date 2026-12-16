@@ -21,8 +21,8 @@ use tower::ServiceExt;
 
 use crate::openapi;
 use crate::ops::{
-    ApiRequest, FILES, Operation, OpsError, Part, Payload, decode_files, files_schema, multipart,
-    operations,
+    ApiRequest, Effect, FILES, Operation, OpsError, Part, Payload, decode_files, files_schema,
+    multipart, operations,
 };
 
 const MAX_RESPONSE: usize = 33_554_432;
@@ -163,11 +163,22 @@ fn op_tool(op: &Operation) -> Tool {
     } else {
         format!("{about}\n\n{} {}", op.method, op.path)
     };
-    let tool = Tool::new(op.tool_name(), description, op.input_schema());
-    if op.method == "GET" {
-        read_only(tool)
-    } else {
-        tool
+    let mut tool = Tool::new(op.tool_name(), description, op.input_schema());
+    tool.annotations = Some(annotations(op));
+    tool
+}
+
+/// The MCP hints of an operation. A write leaves `destructiveHint` unset, which clients read as "may be destructive".
+fn annotations(op: &Operation) -> ToolAnnotations {
+    let hints = ToolAnnotations::new();
+    match op.effect {
+        Effect::ReadOnly => hints.read_only(true),
+        Effect::Destructive => hints
+            .read_only(false)
+            .destructive(true)
+            .idempotent(op.method == "DELETE"),
+        Effect::Idempotent => hints.read_only(false).idempotent(true),
+        Effect::Write => hints.read_only(false),
     }
 }
 
@@ -359,7 +370,8 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{raw_body, refresh};
+    use super::{annotations, raw_body, refresh};
+    use crate::ops::operations;
     use crate::ops::{OpsError, Part, Payload};
 
     fn spec(ids: &[&str]) -> Value {
@@ -403,6 +415,53 @@ mod tests {
                 .description
                 .as_deref()
                 .map(|d| d.starts_with("Who you are")),
+            Some(true)
+        );
+    }
+
+    /// Operation id, then the read-only, destructive and idempotent hints.
+    type Hints = (String, Option<bool>, Option<bool>, Option<bool>);
+
+    #[test]
+    fn tools_carry_read_only_destructive_and_idempotent_hints() {
+        let spec = json!({"paths": {
+            "/a": {
+                "get": {"operationId": "a.list"},
+                "post": {"operationId": "a.create"},
+                "put": {"operationId": "a.set"},
+                "delete": {"operationId": "a.delete"}
+            },
+            "/a/check": {"post": {"operationId": "a.check", "x-omz-read-only": true}},
+            "/a/reset": {"post": {"operationId": "a.reset", "x-omz-destructive": true}},
+            "/a/odd": {"get": {"operationId": "a.odd", "x-omz-destructive": true, "x-omz-read-only": true}}
+        }});
+        let hints: Vec<Hints> = operations(&spec)
+            .iter()
+            .map(|op| {
+                let a = annotations(op);
+                (
+                    op.id.clone(),
+                    a.read_only_hint,
+                    a.destructive_hint,
+                    a.idempotent_hint,
+                )
+            })
+            .collect();
+        let expected = [
+            ("a.check", Some(true), None, None),
+            ("a.create", Some(false), None, None),
+            ("a.delete", Some(false), Some(true), Some(true)),
+            ("a.list", Some(true), None, None),
+            ("a.odd", Some(false), Some(true), Some(false)),
+            ("a.reset", Some(false), Some(true), Some(false)),
+            ("a.set", Some(false), None, Some(true)),
+        ]
+        .map(|(id, r, d, i)| (id.to_owned(), r, d, i));
+        assert_eq!(hints, expected);
+        let catalog = refresh(&Mutex::default(), &spec);
+        let tool = catalog.tools.iter().find(|t| t.name == "a_delete").unwrap();
+        assert_eq!(
+            tool.annotations.as_ref().and_then(|a| a.destructive_hint),
             Some(true)
         );
     }
