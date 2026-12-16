@@ -1,5 +1,6 @@
 //! Docs: spaces of pages with searchable `ProseMirror` content, revisions, comments and attachments.
 
+pub mod access;
 pub mod blobs;
 pub mod caller;
 pub mod catchup;
@@ -28,6 +29,7 @@ pub mod pages;
 pub mod personal;
 pub mod principals;
 pub mod recent;
+pub mod resolve;
 pub mod room;
 pub mod share;
 pub mod spaces;
@@ -77,6 +79,9 @@ fn routes(state: AppState) -> axum::Router {
         .merge(templates::routes(state.clone()))
         .merge(live::routes(state.clone()))
         .merge(m3::routes(state.clone()))
+        .merge(m3::replaces_v1(state.clone()))
+        .merge(access::routes(state.clone()))
+        .merge(resolve::routes(state.clone()))
         .merge(m3::search::routes(state.clone()))
         .merge(m3::labels::routes(state.clone()))
         .merge(m3::backlinks::routes(state.clone()))
@@ -90,7 +95,7 @@ fn routes(state: AppState) -> axum::Router {
 
 fn openapi() -> OpenApiDoc {
     let mut doc = principals::Operations::openapi();
-    for part in [
+    for part in vec![
         me::Operations::openapi(),
         spaces::Operations::openapi(),
         tree::Operations::openapi(),
@@ -115,12 +120,21 @@ fn openapi() -> OpenApiDoc {
     ] {
         doc.merge(part);
     }
+    doc.merge(m3::ReplacesV1::openapi());
+    doc.merge(access::Operations::openapi());
+    doc.merge(resolve::Operations::openapi());
     mark_destructive(&mut doc);
     doc
 }
 
 /// Operations that overwrite or delete, flagged `x-omz-destructive` for MCP hints.
-const DESTRUCTIVE: [&str; 2] = ["docs.space_delete", "docs.trash_purge"];
+const DESTRUCTIVE: [&str; 5] = [
+    "docs.space_delete",
+    "docs.trash_purge",
+    "docs.page_labels_set",
+    "docs.page_access_update",
+    "docs.space_access_update",
+];
 
 fn mark_destructive(doc: &mut OpenApiDoc) {
     for item in doc.paths.paths.values_mut() {
@@ -179,7 +193,7 @@ mod tests {
         }
     }
 
-    const OPS: [&str; 33] = [
+    const OPS: [&str; 42] = [
         "docs.me_get",
         "docs.spaces_list",
         "docs.space_create",
@@ -213,6 +227,23 @@ mod tests {
         "docs.template_delete",
         "docs.template_use",
         "docs.principals_list",
+        "docs.space_access_get",
+        "docs.space_access_update",
+        "docs.page_access_get",
+        "docs.page_access_update",
+        "docs.resolve",
+        "docs.page_labels_set",
+        "docs.comments_list",
+        "docs.comment_create",
+        "docs.comment_resolve",
+    ];
+
+    const PINNED_DESTRUCTIVE: [&str; 5] = [
+        "docs.space_delete",
+        "docs.trash_purge",
+        "docs.page_labels_set",
+        "docs.page_access_update",
+        "docs.space_access_update",
     ];
 
     #[test]
@@ -236,11 +267,7 @@ mod tests {
                 .extensions
                 .as_ref()
                 .is_some_and(|e| e.contains_key("x-omz-destructive"));
-            assert_eq!(
-                destructive,
-                id == "docs.space_delete" || id == "docs.trash_purge",
-                "{id}"
-            );
+            assert_eq!(destructive, PINNED_DESTRUCTIVE.contains(&id), "{id}");
         }
         let params = |id: &str| -> Vec<String> {
             found
