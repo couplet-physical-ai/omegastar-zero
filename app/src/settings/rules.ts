@@ -13,6 +13,7 @@ import { isDomainName, normalizeDomain } from "../api/server";
 import type { FieldRule, FormRules } from "../ui";
 import { passwordProblem } from "./credentials";
 import { looksLikeCertificate, looksLikeKey } from "./domain";
+import { installBody } from "./services";
 
 export const MAX_KEY_NAME = 100;
 export const MAX_PASSKEY_LABEL = 100;
@@ -103,7 +104,25 @@ export const googleRules: FormRules<GoogleValues> = {
 export const googleServerFields = { client_id: "clientId", client_secret: "clientSecret" } as const;
 export const googleServerCodes = { invalid_google_client: "clientId" } as const;
 
-export const installServerCodes = { invalid_manifest: "manifest", invalid_body: "source", module_exists: "source" } as const;
+export interface InstallValues {
+  source: string;
+  manifest: string;
+}
+
+/** A source or a pasted manifest, not both, and a manifest that reads as a JSON object. Neither at all is caught on submit. */
+export const installRules: FormRules<InstallValues> = {
+  source: { check: (_value, values) => (values.manifest.trim() ? "Give a URL or image, or paste a manifest, not both." : null) },
+  manifest: {
+    check: (value, values) => {
+      if (values.source.trim()) return null;
+      const body = installBody("", String(value));
+      return "error" in body ? body.error : null;
+    },
+  },
+};
+
+/** Install refusals about the manifest, shown on the field that gave it: the source, or the pasted manifest. */
+export const installManifestCodes: readonly string[] = ["invalid_manifest", "module_exists"];
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 

@@ -1,27 +1,32 @@
 import { useEffect, useState } from "react";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { modules as registry } from "../modules/registry";
 import { REQUIRED_MODULES, type ServerModule, moduleIcon } from "../shell/nav";
 import { useSession } from "../shell/session";
 import {
   Button,
-  Checkbox,
+  CheckboxField,
   Dialog,
   EmptyState,
-  Field,
+  Form,
+  FormDialog,
+  formKey,
   GroupHeader,
   Icon,
   IconButton,
-  Input,
   List,
   ListItem,
   Spinner,
   StatusDot,
+  SubmitButton,
   Switch,
-  Textarea,
+  TextAreaField,
+  TextField,
+  useForm,
   useToast,
 } from "../ui";
+import { installManifestCodes, installRules, type InstallValues } from "./rules";
 import { type CatalogEntry, installBody, offered } from "./services";
 
 const describe = (module: ServerModule): string => {
@@ -38,73 +43,47 @@ const reason = (failure: unknown): string => (failure instanceof Error ? failure
 
 /** Installs a service module from a manifest URL, an image reference or a pasted `omz-module.json`. */
 function InstallDialog({ onClose, onDone }: { onClose: () => void; onDone: (name: string) => void }) {
-  const [source, setSource] = useState("");
-  const [manifest, setManifest] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async () => {
-    const body = installBody(source, manifest);
-    if ("error" in body) {
-      setError(body.error);
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const made = await api.post<{ name: string }>("/api/v1/services", body.body);
-      onDone(made.name);
-    } catch (failure) {
-      setError(reason(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open
-      wide
-      title="Install a service module"
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
-            {busy ? "Installing…" : "Install"}
-          </Button>
-        </>
+  const form = useForm({
+    formKey: formKey("settings", "install-module"),
+    initial: { source: "", manifest: "" },
+    rules: installRules,
+    onSubmit: async (values: InstallValues) => {
+      const body = installBody(values.source, values.manifest);
+      // Only "neither field given" is left here: a rule runs once its own field is filled.
+      if ("error" in body) throw new ApiError(400, "invalid_body", body.error, "", { source: body.error });
+      try {
+        return await api.post<{ name: string }>("/api/v1/services", body.body);
+      } catch (failure) {
+        if (!(failure instanceof ApiError) || !installManifestCodes.includes(failure.code) || Object.keys(failure.fields).length > 0) throw failure;
+        const from = "manifest" in body.body ? "manifest" : "source";
+        throw new ApiError(failure.status, failure.code, failure.message, failure.hint, { [from]: failure.message });
       }
-    >
-      <Field
+    },
+    onSuccess: (made) => onDone(made.name),
+  });
+  return (
+    <FormDialog form={form} wide title="Install a service module" submit={form.submitting ? "Installing…" : "Install"} onClose={onClose}>
+      <TextField
+        name="source"
         label="Manifest URL, image or add-on"
         hint="An https URL of omz-module.json, an image with /omz-module.json inside, or the id of an add-on"
-      >
-        <Input mono value={source} onChange={(event) => setSource(event.target.value)} placeholder="ghcr.io/org/app:1.0.0" />
-      </Field>
-      <Field label="Or paste omz-module.json" error={error || undefined}>
-        <Textarea rows={8} value={manifest} onChange={(event) => setManifest(event.target.value)} spellCheck={false} />
-      </Field>
-    </Dialog>
+        mono
+        placeholder="ghcr.io/org/app:1.0.0"
+      />
+      <TextAreaField name="manifest" label="Or paste omz-module.json" rows={8} mono />
+    </FormDialog>
   );
 }
 
 /** Asks before removing a service module, and whether its data goes too. */
 function RemoveDialog({ module, onClose, onDone }: { module: ServerModule; onClose: () => void; onDone: () => void }) {
-  const [purge, setPurge] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-  const remove = async () => {
-    setBusy(true);
-    try {
-      await api.del(`/api/v1/services/${encodeURIComponent(module.id)}${purge ? "?purge=true" : ""}`);
-      onDone();
-    } catch (failure) {
-      toast({ message: `Could not remove ${module.name}`, hint: reason(failure), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
+  // No draft: a reopened dialog must never come back with "delete its data" already ticked.
+  const form = useForm({
+    formKey: null,
+    initial: { purge: false },
+    onSubmit: (values: { purge: boolean }) => api.del(`/api/v1/services/${encodeURIComponent(module.id)}${values.purge ? "?purge=true" : ""}`),
+    onSuccess: onDone,
+  });
   return (
     <Dialog
       open
@@ -112,17 +91,19 @@ function RemoveDialog({ module, onClose, onDone }: { module: ServerModule; onClo
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={onClose} disabled={form.submitting}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={() => void remove()} disabled={busy}>
-            {busy ? "Removing…" : "Remove"}
-          </Button>
+          <SubmitButton form={form} variant="danger">
+            {form.submitting ? "Removing…" : "Remove"}
+          </SubmitButton>
         </>
       }
     >
-      <p>The module stops and its pages, operations and permissions go away.</p>
-      <Checkbox label="Also delete its data (its database schema and secrets)" checked={purge} onChange={setPurge} />
+      <Form form={form}>
+        <p>The module stops and its pages, operations and permissions go away.</p>
+        <CheckboxField name="purge" label="Also delete its data (its database schema and secrets)" />
+      </Form>
     </Dialog>
   );
 }

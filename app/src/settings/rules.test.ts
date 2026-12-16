@@ -7,7 +7,7 @@ import {
   domainRule,
   domainServerCodes,
   googleServerCodes,
-  installServerCodes,
+  installManifestCodes,
   isClock,
   isTimeZone,
   keyServerCodes,
@@ -52,7 +52,7 @@ describe("Settings rules follow the server", () => {
     const setup = ["api.rs", "server_api.rs", "tls.rs"].map((file) => crate(`omz-setup/src/${file}`)).join("\n");
     expect(codes(setup, { ...domainServerCodes, ...certificateServerCodes, ...googleServerCodes })).toEqual([]);
     const services = ["http.rs", "install.rs", "manifest.rs"].map((file) => crate(`omz-services/src/${file}`)).join("\n");
-    expect(codes(services, installServerCodes)).toEqual([]);
+    expect(codes(services, Object.fromEntries(installManifestCodes.map((code) => [code, code])))).toEqual([]);
     const notify = ["handlers.rs", "apns.rs", "quiet.rs"].map((file) => crate(`omz-notify/src/${file}`)).join("\n");
     expect(codes(notify, { ...quietServerCodes, ...apnsServerCodes })).toEqual([]);
   });
