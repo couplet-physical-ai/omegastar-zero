@@ -18,6 +18,7 @@ import {
   validate,
 } from "../../ui";
 import { erpApi } from "./api";
+import { customerCreator, itemCreator, supplierCreator } from "./creators";
 import { LookupField, renameFields, withChecks } from "./fields";
 import { addDays, currencyDigits, formatDecimal, formatMoney, lineAmount, parseDecimal, sumDecimals, todayDate } from "./format";
 import { type LookupOption, Lookup, locale, useDialogFocus, useReturnFocus } from "./parts";
@@ -285,6 +286,7 @@ export function LinesEditor<V extends LinesValues>({ form, currency }: { form: F
                   onChange={(option) => void pickItem(index, line.key, option)}
                   search={searchItems}
                   placeholder="Search items"
+                  create={itemCreator}
                   invalid={Boolean(cell.error) || (index === 0 && Boolean(group.error))}
                   describedBy={[cell.describedBy, index === 0 ? groupError : undefined].filter(Boolean).join(" ") || undefined}
                 />
@@ -421,7 +423,7 @@ export function PurchaseOrderForm({ info, existing, onClose, onSaved }: FormProp
       className="erp-form erp-form-box"
     >
       <div className="erp-form__grid">
-        <LookupField name="supplier" label="Supplier" search={searchSuppliers} placeholder="Search suppliers" />
+        <LookupField name="supplier" label="Supplier" search={searchSuppliers} placeholder="Search suppliers" create={supplierCreator} />
         <TextField name="date" label="Order date" type="date" />
         <TextField name="required_by" label="Required by" type="date" />
       </div>
@@ -514,7 +516,7 @@ export function BillForm({ info, existing, fromPo, onClose, onSaved }: FormProps
         {existing ? null : fromOrder ? (
           <LookupField name="from_po" label="Purchase order" hint="Lines and prices come from the order." search={searchOpenOrders} placeholder="Search orders to bill" />
         ) : (
-          <LookupField name="supplier" label="Supplier" search={searchSuppliers} placeholder="Search suppliers" />
+          <LookupField name="supplier" label="Supplier" search={searchSuppliers} placeholder="Search suppliers" create={supplierCreator} />
         )}
         <TextField name="bill_no" label="Supplier's invoice number" />
         <TextField name="bill_date" label="Bill date" type="date" />
@@ -582,7 +584,7 @@ export function InvoiceForm({ info, existing, onClose, onSaved }: FormProps<Invo
       className="erp-form erp-form-box"
     >
       <div className="erp-form__grid">
-        <LookupField name="customer" label="Customer" search={searchCustomers} placeholder="Search customers" />
+        <LookupField name="customer" label="Customer" search={searchCustomers} placeholder="Search customers" create={customerCreator} />
         <TextField name="customer_ref" label="Customer's reference" hint="Their PO number, if any." />
         <TextField name="posting_date" label="Invoice date" type="date" />
         <TextField name="due_date" label="Due date" type="date" />

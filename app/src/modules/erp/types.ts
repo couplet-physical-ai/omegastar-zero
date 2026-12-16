@@ -215,6 +215,13 @@ export interface SupplierWrite {
   disabled?: boolean;
 }
 
+export interface CustomerWrite {
+  name?: string;
+  group?: string;
+  email?: string;
+  currency?: string;
+}
+
 export interface ItemWrite {
   code?: string;
   name?: string;

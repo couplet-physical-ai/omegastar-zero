@@ -518,6 +518,64 @@ describe("purchase order form", () => {
     expect(open.textContent).toContain("4 fields need a change");
     expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
   });
+
+  it("adds a new supplier from the lookup and picks it", async () => {
+    const open = await openNew();
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    const entry = await until(() => byText('[role="option"]', "Add new supplier…", open), "add new entry", 3000);
+    expect(entry.getAttribute("aria-selected")).toBe("true");
+    await press(supplier, "Enter");
+    const create = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog");
+    expect(create.textContent).toContain("New supplier");
+    await act(async () => create.dispatchEvent(new Event("cancel", { cancelable: true })));
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "escape closes only the create dialog");
+    expect(dialog()).toBe(open);
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    await press((await until(() => (byText('[role="option"]', "Add new supplier…", open) ? supplier : null), "add new again", 3000)) as Element, "Enter");
+    const again = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog again");
+    const name = again.querySelector<HTMLInputElement>('[name="name"]') as HTMLInputElement;
+    expect(name.value).toBe("Quarry Steel");
+    await until(() => document.activeElement === name, "focus on the name");
+    await click(byText("button", "Add supplier", again) as Element);
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "create dialog closed");
+    expect(supplier.value).toBe("Quarry Steel");
+    expect(fake.calls.find((call) => call.method === "POST" && call.path === "/api/v1/erp/suppliers")?.body).toMatchObject({ name: "Quarry Steel" });
+    expect(dialog()).toBe(open);
+  });
+
+  it("adds a new item from a line by click, picks it and takes its price", async () => {
+    const open = await openNew();
+    const item = lineCells(open, 1).item;
+    await focus(item);
+    await type(item, "Gasket");
+    const entry = await until(() => byText('[role="option"]', "Add new item…", open), "add new item", 3000);
+    await click(entry);
+    const create = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog");
+    expect((create.querySelector('[name="code"]') as HTMLInputElement).value).toBe("GASKET");
+    expect((create.querySelector('[name="name"]') as HTMLInputElement).value).toBe("Gasket");
+    await type(create.querySelector('[name="rate"]') as HTMLInputElement, "3.50");
+    await click(byText("button", "Add item", create) as Element);
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "create dialog closed");
+    expect(lineCells(open, 1).item.value).toBe("Gasket");
+    await until(() => lineCells(open, 1).rate.value === "3.50", "price of the new item");
+  });
+
+  it("offers Add new only to people who may create suppliers", async () => {
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await render("/erp/purchase-orders", { ...MEMBER, permissions: ["erp:read"] });
+    await until(() => rows().length === 5, "rows");
+    await click(byText("button", "New purchase order") as Element);
+    const open = await until(dialog, "po dialog");
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    await until(() => byText(".erp-lookup__none", "No matches", open), "no matches", 3000);
+    expect(byText('[role="option"]', "Add new supplier…", open)).toBeNull();
+  });
 });
 
 describe("reports", () => {

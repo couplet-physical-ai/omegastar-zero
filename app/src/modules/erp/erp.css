@@ -844,6 +844,10 @@
   padding: 6px 8px;
 }
 
+.erp-lookup__create .erp-lookup__label {
+  color: var(--text-2);
+}
+
 .erp-confirm {
   display: flex;
   flex-direction: column;
