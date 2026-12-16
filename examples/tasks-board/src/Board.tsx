@@ -1,6 +1,6 @@
 // The Tasks board: three columns over the config API `tasks`. Moving a card is one PATCH of its status.
-import { useState, type FormEvent } from "react";
-import { toast, useActor, useApi, useCollection, type PluginPageProps } from "@omegastar-zero/sdk";
+import { useState } from "react";
+import { Form, formKey, SubmitButton, TextField, toast, useActor, useApi, useCollection, useForm, type PluginPageProps } from "@omegastar-zero/sdk";
 
 export const API = "tasks";
 
@@ -31,8 +31,15 @@ export default function Board({ node }: PluginPageProps) {
   const me = useActor();
   const tasks = useCollection<Task>(API, { limit: 200 });
   const api = useApi(API);
-  const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const form = useForm({
+    formKey: formKey(API, "new"),
+    initial: { title: "" },
+    rules: { title: { required: true, maxLength: 200 } },
+    afterSuccess: "reset",
+    onSubmit: (values: { title: string }) => api.create({ title: values.title.trim() }),
+    onSuccess: () => tasks.refresh(),
+  });
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -44,15 +51,6 @@ export default function Board({ node }: PluginPageProps) {
     } finally {
       setBusy(false);
     }
-  }
-
-  function add(event: FormEvent) {
-    event.preventDefault();
-    if (!title.trim()) return;
-    void run(async () => {
-      await api.create({ title: title.trim() });
-      setTitle("");
-    });
   }
 
   const heading = (
@@ -79,12 +77,10 @@ export default function Board({ node }: PluginPageProps) {
   return (
     <section>
       {heading}
-      <form onSubmit={add} className="ui-toolbar" style={{ maxWidth: 520 }}>
-        <input className="ui-input" aria-label="New task" placeholder="New task" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} style={{ flex: 1, width: "auto" }} />
-        <button type="submit" className="ui-btn ui-btn--primary" disabled={busy || !title.trim()}>
-          Add
-        </button>
-      </form>
+      <Form form={form} className="ui-toolbar" aria-label="Add a task">
+        <TextField name="title" label="New task" placeholder="What needs doing" />
+        <SubmitButton>Add</SubmitButton>
+      </Form>
       {tasks.error ? <p className="ui-field__error">Could not load the tasks: {tasks.error.message}</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--s-3)", alignItems: "start" }}>
         {COLUMNS.map((column) => {

@@ -1,7 +1,6 @@
 // The Greetings page: greetings you sent or received, and a form to greet someone.
 // Calls go to /api/v1/hello/* through the app as the signed-in person; the server proxies them to the service.
-import { type FormEvent, useState } from "react";
-import { coreRequest, type PluginPageProps, toast, useCoreQuery } from "@omegastar-zero/sdk";
+import { coreRequest, Form, formKey, PickerField, type PluginPageProps, SubmitButton, TextField, toast, useCoreQuery, useForm } from "@omegastar-zero/sdk";
 
 interface Greeting {
   id: string;
@@ -19,40 +18,23 @@ interface Caller {
   permissions: string[];
 }
 
-interface Person {
-  id: string;
-  name: string;
-  email: string;
-}
-
-const failure = (e: unknown) => (e as { message?: string }).message ?? "That did not work";
-
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export default function Greetings({ node }: PluginPageProps) {
   const greetings = useCoreQuery<{ items: Greeting[]; caller: Caller }>("/hello/greetings", { limit: 50 });
-  const people = useCoreQuery<{ items: Person[] }>("/people", { limit: 200 });
-  const [to, setTo] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
   const caller = greetings.data?.caller;
   const mayGreet = caller?.permissions.some((p) => p === "hello:greet" || p === "hello:admin") ?? false;
-
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!to || !message.trim()) return;
-    setBusy(true);
-    try {
-      await coreRequest("POST", "/hello/greetings", { to, message: message.trim() });
-      setMessage("");
+  const form = useForm({
+    formKey: formKey("greetings", "new"),
+    initial: { to: "", message: "" },
+    rules: { to: { required: true, label: "Who to greet" }, message: { required: true, maxLength: 500 } },
+    afterSuccess: "reset",
+    onSubmit: (values: { to: string; message: string }) => coreRequest("POST", "/hello/greetings", { to: values.to, message: values.message.trim() }),
+    onSuccess: () => {
       toast("Greeting sent", { tone: "good" });
       greetings.refresh();
-    } catch (e) {
-      toast(failure(e), { tone: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
 
   return (
     <section style={{ padding: 24, display: "grid", gap: 20, maxWidth: 720 }}>
@@ -64,20 +46,11 @@ export default function Greetings({ node }: PluginPageProps) {
           </p>
         ) : null}
       </header>
-      <form onSubmit={(e) => void send(e)} style={{ display: "grid", gap: 8, gridTemplateColumns: "minmax(0, 220px) minmax(0, 1fr) auto" }}>
-        <select className="ui-select" aria-label="Who to greet" value={to} onChange={(e) => setTo(e.target.value)}>
-          <option value="">Someone…</option>
-          {(people.data?.items ?? []).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <input className="ui-input" aria-label="Message" placeholder="Say hello" maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} />
-        <button type="submit" className="ui-btn ui-btn--primary" disabled={busy || !to || !message.trim()}>
-          Send
-        </button>
-      </form>
+      <Form form={form} aria-label="Greet someone">
+        <PickerField name="to" label="Who to greet" multiple={false} />
+        <TextField name="message" label="Message" placeholder="Say hello" />
+        <SubmitButton disabled={!mayGreet}>Send</SubmitButton>
+      </Form>
       {caller && !mayGreet ? (
         <p style={{ margin: 0, color: "var(--muted)" }}>Sending needs the hello:greet permission; an admin can grant it under Access.</p>
       ) : null}
