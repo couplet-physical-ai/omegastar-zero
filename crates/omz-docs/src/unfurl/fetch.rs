@@ -110,7 +110,7 @@ pub enum FetchError {
 }
 
 impl FetchError {
-    /// A slow host, not a refusal: worth trying again later.
+    /// The host was slow to answer, so trying again later may work.
     pub fn is_timeout(self) -> bool {
         matches!(self, Self::Timeout | Self::DnsTimeout)
     }

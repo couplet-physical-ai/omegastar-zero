@@ -2,8 +2,9 @@
 //! They read the caller's access keys, then the visible candidates (words, else title typos),
 //! then the ranked page with highlights.
 //!
-//! Candidates come from one probe per group of access keys into an index (migration 8011).
-//! Its value holds each page's words or title trigrams, plus its access lexemes, so hidden pages are never read.
+//! Candidates come from an index (migration 8011).
+//! It is probed once per group of access keys,
+//! and its value holds each page's words or title trigrams plus its access lexemes, so hidden pages are never read.
 //! Without `pg_trgm` the typo stage is a plain title match over the pages the same keys reach.
 //! With a query embedding (pgvector, migration 8020) each candidate's score adds 0.3 times its cosine similarity.
 

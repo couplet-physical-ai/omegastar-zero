@@ -254,8 +254,8 @@ impl SiteConfig<'_> {
     }
 }
 
-/// Where the ERP sends webhooks: the `erp.hook_url` setting, else the daemon's internal listener at the
-/// daemon's address. Without that address, no webhooks.
+/// Where the ERP sends webhooks: the `erp.hook_url` setting,
+/// else the daemon's internal listener at the daemon's address. Without that address, no webhooks.
 async fn hook_url(state: &AppState) -> Result<Option<String>> {
     if let Some(url) = settings::get::<String>(state.db()?.pool(), store::HOOK_URL_SETTING).await? {
         return Ok(Some(url));

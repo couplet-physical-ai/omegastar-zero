@@ -305,7 +305,7 @@ On your computer, `omzero profile remove <name>` forgets the server, and `~/.con
 
 ## Troubleshooting
 
-**Where are the logs?** `journalctl -u omegastar-zero -f` for the daemon, `omzero server runtime logs keycloak` (or `sudo k3s kubectl -n omz logs deployment/omz-keycloak`) for a service, and `sudo omzero status` for a summary.
+**Where are the logs?** `journalctl -u omegastar-zero -f` shows the daemon's. For a service, run `omzero server runtime logs keycloak` or `sudo k3s kubectl -n omz logs deployment/omz-keycloak`. `sudo omzero status` gives a summary.
 
 **The installer says the system is not supported.** Use Ubuntu 24.04 on x86_64. ARM VMs do not work.
 

@@ -23,13 +23,17 @@ omzero meet disable
 
 ## Network
 
-Audio and video travel on UDP port 10000, straight to the server, so open it in any router or cloud firewall in front of it. On a home network, forward it on the router. With TURN on, open TCP port 3478 as well. The web page and sign-in use port 443 like the rest of the server.
+Audio and video travel on UDP port 10000, straight to the server, so open it in any router or cloud firewall in front of it. On a home network, forward it on the router. With TURN on, open TCP port 3478 as well.
+
+The web page and sign-in use port 443, like the rest of the server.
 
 `omzero meet status` checks this and lists what to fix under `advice`. It names a port that `ufw` or `firewalld` keeps closed, with the command that opens it, and warns when another program holds UDP port 10000. The same advice shows up in `server domain check` while a domain is being set.
 
 ## How it works
 
-The meetings service is one pod: Prosody for signaling, Jicofo to run the calls, the video bridge, and the Jitsi web front end. TURN adds a fifth container. It keeps no data of its own. Its passwords and its token secret are in the server's data directory under `meet/`. The server applies the K3s objects in [`deploy/k3s/meet/omz-meet.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/meet/omz-meet.yaml).
+The meetings service is one pod: Prosody for signaling, Jicofo to run the calls, the video bridge, and the Jitsi web front end. TURN adds a fifth container. It keeps no data of its own. Its passwords and its token secret are in the server's data directory under `meet/`.
+
+The server applies the K3s objects in [`deploy/k3s/meet/omz-meet.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/meet/omz-meet.yaml).
 
 Jitsi only lets in people with a room token. The server makes one when a signed-in person joins: it names them, holds for one hour and works for one room. Whoever made the room joins as moderator, and so do admins. Everyone else joins as a member. Guests can only join a call that a signed-in person has started.
 

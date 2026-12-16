@@ -1,6 +1,6 @@
-//! Page to web preview: no card for login walls or unusable titles; the image re-checked and sized; favicons
-//! never SVG or `data:`; same-site canonical only; image URLs not yet signed. Every probe goes through the
-//! same SSRF policy as the page.
+//! Page to web preview: no card for login walls or unusable titles; the image re-checked and sized;
+//! favicons never SVG or `data:`; same-site canonical only; image URLs not yet signed.
+//! Every probe goes through the same SSRF policy as the page.
 
 use std::time::Duration;
 

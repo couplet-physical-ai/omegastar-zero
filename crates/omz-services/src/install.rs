@@ -36,8 +36,8 @@ pub fn internal_url(config: &Config) -> String {
     format!("http://127.0.0.1:{}", config.services.internal_port)
 }
 
-/// Where a K3s pod reaches the server: the daemon's address at `[services] internal_port`, which
-/// [`internal_addrs`] serves on. None while the address is not known or is the loopback.
+/// Where a K3s pod reaches the server: the daemon's address at `[services] internal_port`,
+/// which [`internal_addrs`] serves on. None while the address is not known or is the loopback.
 pub fn pod_url(config: &Config) -> Option<String> {
     let daemon = config
         .runtime

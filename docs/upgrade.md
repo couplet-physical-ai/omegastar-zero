@@ -11,7 +11,7 @@ pg_dump --format=custom --file=omz-v0.1.1.dump 'postgres://omz:…@db.example.co
 sudo tar -czf omz-v0.1.1-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
 ```
 
-**Save the Vaultwarden data and the chat uploads.** Vaultwarden's attachments, Sends and signing key, and Zulip's uploads and generated settings, live in two volumes on the v0.1.1 machine, outside the database. v0.2.0 starts with new, empty volume claims, so save them now and put them back after the upgrade:
+**Save the Vaultwarden data and the chat uploads.** Vaultwarden keeps its attachments, Sends and signing key in a volume on the v0.1.1 machine, outside the database. Zulip keeps its uploads and generated settings in another. v0.2.0 starts with new, empty volume claims, so save them now and put them back after the upgrade:
 
 ```sh
 sudo tar -C /var/lib/containers/storage/volumes/omz-vault-data/_data -czf omz-v0.1.1-vault.tgz .
@@ -106,7 +106,9 @@ The images are the ones v0.1.1 pinned, so the files fit as they are. Until this 
 
 A server whose K3s is already installed with other settings can say where it is: `--k3s-config <path>` for the credentials file and `--namespace <name>` for the namespace. [K3s](k3s.md) lists every setting.
 
-Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app offers the update under **Settings → About**.
+Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before.
+
+The desktop app offers the update under **Settings → About**.
 
 ## What changes
 

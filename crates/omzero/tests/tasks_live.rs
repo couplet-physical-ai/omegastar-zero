@@ -5,9 +5,9 @@
 //! An @mention in a comment reaches the person it names through the engine's webhook, as a notification.
 //!
 //! It runs as root on a K3s node when `OMZ_TEST_DATABASE_URL` and `OMZ_TEST_TASKS_DAEMON_ADDRESS` are set,
-//! and skips otherwise. The database URL must name an address the engine's pod reaches, and
-//! `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its
-//! webhooks. Settings, with their defaults:
+//! and skips otherwise. The database URL must name an address the engine's pod reaches.
+//! `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it,
+//! where the engine sends its webhooks. Settings, with their defaults:
 //!
 //! - `OMZ_TEST_TASKS_NAME`: the engine's service, `omz-test-tasks`, in the namespace `omz`.
 //! - `OMZ_TEST_TASKS_PORT`: its port, 17645.

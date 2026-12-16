@@ -8,7 +8,7 @@ The work is done by a task engine, [Kaneo](https://github.com/usekaneo/kaneo) 2.
 
 ## Turning it on
 
-Turning the module on starts the engine. The server makes the engine's database (`omz_tasks`, with a login of its own) and its secrets, then applies a Deployment, a Service and a Secret named `omz-tasks` in the server's K3s namespace. [`deploy/k3s/tasks/tasks.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/tasks/tasks.yaml) shows what the server applies, with the secrets as placeholders.
+Turning the module on starts the engine. The server makes the engine's database (`omz_tasks`, with a login of its own) and its secrets. Then it applies a Deployment, a Service and a Secret named `omz-tasks` in the server's K3s namespace. [`deploy/k3s/tasks/tasks.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/tasks/tasks.yaml) shows what the server applies, with the secrets as placeholders.
 
 The server's database user needs `CREATEROLE` and `CREATEDB` to make that database and login. Without them the engine never starts, task calls answer `503 tasks_not_set_up`, and `omzero tasks admin-status` says which one is missing in `problem` (`engine_database_unavailable`), as the server log does. Grant both, for example `ALTER ROLE omz CREATEROLE CREATEDB`, and the server tries again within a minute.
 

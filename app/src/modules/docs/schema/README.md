@@ -33,9 +33,8 @@ More on some of them:
   `golden.test.tsx` fails when the hash does not match the fixture.
 - In `url-cases.json`, reader cases also carry `readerTrimmed`.
   That is the value after an HTML reader trims surrounding ASCII whitespace and U+00A0.
-  Markdown trims ASCII only, and stored values are never trimmed.
-  `schema.test.ts` and the Rust sanitizer both run every case.
-  A case the two sides disagree on is a bug.
+  Markdown trims ASCII only; stored values are never trimmed.
+  `schema.test.ts` and the Rust sanitizer both run every case, and a case the two sides disagree on is a bug.
 - The sanitizer in `check.ts` is `nodeAttrs(type, attrs)` and `markAttrs(type, attrs)`.
   It keeps only the attrs of that type, each one valid or replaced by its default.
   An unknown or built-in type name has no attrs.

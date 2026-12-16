@@ -1,6 +1,6 @@
 //! The ERP as one service of the server's runtime: MariaDB, two Redis and the five `ERPNext` processes in one pod,
-//! talking over the pod's loopback. K3s runs it as a Deployment with one replica, strategy `Recreate` and
-//! volume claims.
+//! talking over the pod's loopback.
+//! K3s runs it as a Deployment with one replica, strategy `Recreate` and volume claims.
 //! One-off steps run in the backend container, detached, and are followed until they end:
 //! creating the site, configuring it, backing it up and restoring it.
 
@@ -323,8 +323,8 @@ fn redis(secrets: &Secrets, name: &str, port: u16, keep: Keep) -> Container {
     container
 }
 
-/// The ERP service. Every process listens on the pod's loopback, and only the web front faces out, on the
-/// pod address, where the cluster Service reaches it.
+/// The ERP service. Every process listens on the pod's loopback, and only the web front faces out:
+/// on the pod address, where the cluster Service reaches it.
 pub(crate) fn spec(secrets: &Secrets) -> ServiceSpec {
     let mut containers = vec![
         database(secrets),

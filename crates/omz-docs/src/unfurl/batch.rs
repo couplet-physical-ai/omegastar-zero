@@ -1,5 +1,5 @@
-//! `POST /api/v1/docs/unfurl/batch`: distinct URLs under one deadline, internal links in the request's own task and
-//! public pages fetched concurrently.
+//! `POST /api/v1/docs/unfurl/batch`: distinct URLs under one deadline,
+//! internal links in the request's own task and public pages fetched concurrently.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -35,8 +35,8 @@ pub(super) fn distinct(urls: &[String]) -> Result<Vec<String>> {
     Ok(set.into_iter().cloned().collect())
 }
 
-/// Distinct URLs under one deadline: internal links read in this request's own task, one at a time; public pages
-/// fetched concurrently (at most 6 at a time), and a fetch past the deadline runs on and warms the cache.
+/// Distinct URLs under one deadline. Internal links are read in this request's own task, one at a time.
+/// Public pages are fetched concurrently, at most 6 at a time; a fetch past the deadline runs on and warms the cache.
 pub(super) async fn previews(
     state: &AppState,
     caller: &Caller,

@@ -1,6 +1,6 @@
 -- Meaning-based re-ranking for docs search, when the database has pgvector (`vector`).
--- A database without it still migrates: search ranks words and title trigrams only, and nothing here needs it
--- except the embedding column and its index, which omz.docs_vector_setup() adds once the extension exists.
+-- A database without it still migrates, and search then ranks words and title trigrams only.
+-- Only the embedding column and its index need it; omz.docs_vector_setup() adds them once the extension exists.
 
 -- The content revision each page's embedding was made from; -1 when it has none.
 ALTER TABLE omz.docs_pages ADD COLUMN embedded_rev bigint NOT NULL DEFAULT -1;
