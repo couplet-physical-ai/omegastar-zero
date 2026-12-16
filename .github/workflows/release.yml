@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+        target: [aarch64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add ${{ matrix.target }}
@@ -229,7 +229,7 @@ jobs:
         run: |
           mkdir -p release web-stage
           tar -xzf artifacts/web/omegastar-zero-web.tar.gz -C web-stage
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             if [ ! -d "artifacts/bin-$target" ] && [ "$GITHUB_EVENT_NAME" != push ]; then
               echo "skipping $target: not built in this run"
               continue
