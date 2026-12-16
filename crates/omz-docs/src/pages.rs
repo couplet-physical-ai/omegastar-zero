@@ -701,6 +701,7 @@ mod tests {
         patch_fields, prepare, render, section,
     };
     use crate::caller::Level;
+    use crate::limits::MAX_CONTENT_BYTES;
 
     fn doc() -> Doc {
         parse(
@@ -800,5 +801,23 @@ mod tests {
         assert_eq!(patch_fields(&p), vec!["title", "owner_id"]);
         assert_eq!(needed_for(&p), Level::Admin);
         assert_eq!(needed_for(&PagePatch::default()), Level::Edit);
+    }
+
+    #[test]
+    fn content_of_exactly_the_limit_is_stored_and_one_byte_more_is_refused() {
+        let sized = |n: usize| {
+            parse(
+                Format::Json,
+                json!({"type": "doc", "content": [{"type": "paragraph", "attrs": {"blockId": "blk-big"},
+                    "content": [{"type": "text", "text": "a".repeat(n)}]}]}),
+            )
+            .unwrap()
+        };
+        let overhead = sized(1).to_json().to_string().len() - 1;
+        let at = sized(MAX_CONTENT_BYTES - overhead);
+        assert_eq!(at.to_json().to_string().len(), MAX_CONTENT_BYTES);
+        assert!(prepare(&at).is_ok());
+        let over = prepare(&sized(MAX_CONTENT_BYTES - overhead + 1)).unwrap_err();
+        assert_eq!(over.body().error.code, "docs_content_too_large");
     }
 }

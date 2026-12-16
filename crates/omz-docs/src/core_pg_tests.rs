@@ -2473,4 +2473,42 @@ mod tests {
         assert_eq!(left, 2);
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn create_and_update_answer_the_page_without_its_content_or_a_visit() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "BARE", None).await;
+        let body = json!({"space_key": "BARE", "title": "Bare", "format": "markdown",
+            "content": "# Bare\n\nsome words"});
+        let created = app
+            .ok(ADA, Method::POST, "/api/v1/docs/pages", Some(body))
+            .await;
+        assert_eq!(created["title"], "Bare");
+        assert!(
+            created.get("content").is_none_or(Value::is_null),
+            "{created}"
+        );
+        let page = format!("/api/v1/docs/pages/{}", id(&created));
+        let patched = app
+            .ok(
+                ADA,
+                Method::PATCH,
+                &page,
+                Some(json!({"title": "Bare two"})),
+            )
+            .await;
+        assert_eq!(patched["title"], "Bare two");
+        assert!(
+            patched.get("content").is_none_or(Value::is_null),
+            "{patched}"
+        );
+        let visits: i64 = sqlx::query_scalar("SELECT count(*) FROM omz.docs_visits")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(visits, 0);
+        app.db.close().await;
+    }
 }
