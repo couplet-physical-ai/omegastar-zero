@@ -42,7 +42,7 @@ pub enum RuntimeKind {
     /// Rootful podman on the daemon's machine.
     #[default]
     Podman,
-    /// A namespace of a K3s cluster, through K3s's bundled `kubectl`.
+    /// A namespace of a K3s cluster, managed through the `k3s` executable.
     K3s,
 }
 

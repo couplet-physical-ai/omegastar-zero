@@ -7,7 +7,7 @@ use omz_core::Config;
 use omz_core::config::{RuntimeKind, Secret};
 use omz_runtime::{
     Applied, Backend, Container, HostAlias, Mount, Policy, Port, Probe, Runtime, ServiceSpec,
-    Target, Volume, images,
+    Target, Volume, ZULIP, images,
 };
 use tokio::time::sleep;
 use tracing::{info, warn};
@@ -21,9 +21,9 @@ use crate::serverfile::{Secrets, VAULT_URL, ZULIP_URL};
 pub const KEYCLOAK_SERVICE: &str = "omz-keycloak";
 pub const VAULTWARDEN_SERVICE: &str = "omz-vaultwarden";
 /// The chat pod: Zulip with its redis, memcached and rabbitmq, and Zulip's hostname.
-pub const CHAT_SERVICE: &str = "omz-chat";
+pub const CHAT_SERVICE: &str = ZULIP.service;
 /// The Zulip server container in the chat pod, which the chat module runs `manage.py` in.
-pub const ZULIP_CONTAINER: &str = "zulip";
+pub const ZULIP_CONTAINER: &str = ZULIP.container;
 const VAULT_VOLUME: &str = "omz-vault-data";
 const ZULIP_VOLUME: &str = "omz-zulip-data";
 /// The name pods reach the daemon by, for the push bouncer; podman provides it, K3s gets a host alias.
@@ -366,10 +366,7 @@ impl Bundled {
                 service: VAULTWARDEN_SERVICE,
                 container: "vaultwarden",
             },
-            Self::Zulip => Target {
-                service: CHAT_SERVICE,
-                container: ZULIP_CONTAINER,
-            },
+            Self::Zulip => ZULIP,
         }
     }
 

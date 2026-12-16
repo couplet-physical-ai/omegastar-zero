@@ -1,7 +1,7 @@
 [package]
 name = "omz-runtime"
 version = "0.1.1"
-description = "Omegastar Zero container runtimes: one interface to run services on podman or Kubernetes"
+description = "Omegastar Zero container runtimes: one interface to run services on podman or K3s"
 license = "Apache-2.0"
 publish = false
 edition.workspace = true

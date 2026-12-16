@@ -32,6 +32,12 @@ pub use k3s::{K3s, K3sSettings, SPEC_ANNOTATION, secret_name};
 pub use podman::Podman;
 pub use spec::{Container, HostAlias, Mount, Port, Probe, ServiceSpec, Target, Volume};
 
+/// The Zulip server container of the bundled chat pod, which the chat module runs `manage.py` in.
+pub const ZULIP: Target<'static> = Target {
+    service: "omz-chat",
+    container: "zulip",
+};
+
 /// The podman label holding a spec's fingerprint.
 pub const SPEC_LABEL: &str = "omzero.spec";
 /// The directory under `data_dir` for the podman env files.
