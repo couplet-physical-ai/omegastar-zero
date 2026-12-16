@@ -13,7 +13,7 @@ use omz_core::{AppState, Config, Error, settings};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::bootstrap::PASSKEY_SETTING;
+use crate::bootstrap::{GOOGLE_SETTING, PASSKEY_SETTING};
 use crate::kc::{Keycloak, REALM_SETTING};
 use crate::testing::{TempDb, app, call, state};
 use crate::{GoogleSso, bootstrap, configure_google, create_session, reconfigure, set_public_url};
@@ -595,6 +595,37 @@ async fn linked_and_left_alone(state: &AppState, kc: &Keycloak, app: &Router, ad
     .unwrap();
     kc.remove_password(dave).await.unwrap();
     assert_eq!(kc.required_actions(dave).await.unwrap(), ["VERIFY_EMAIL"]);
+    google_link_is_a_way_in(state, app, admin, dave).await;
+}
+
+/// With only a passkey and a Google link left, the link counts while Google sign-in is on.
+async fn google_link_is_a_way_in(state: &AppState, app: &Router, admin: &str, dave: Uuid) {
+    let clear = format!("/api/v1/access/users/{dave}/passkeys");
+    let pool = state.db().unwrap().pool();
+    settings::set(pool, GOOGLE_SETTING, &false).await.unwrap();
+    let (status, _, _) = call(
+        app,
+        Method::DELETE,
+        &clear,
+        &[("authorization", admin)],
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a link counts only while Google sign-in is on"
+    );
+    settings::set(pool, GOOGLE_SETTING, &true).await.unwrap();
+    let (status, _, body) = call(
+        app,
+        Method::DELETE,
+        &clear,
+        &[("authorization", admin)],
+        None,
+    )
+    .await;
+    assert_eq!((status, body), (StatusCode::OK, json!({"removed": 1})));
 }
 
 /// Keycloak's own page for a URL the server sends the browser to.
