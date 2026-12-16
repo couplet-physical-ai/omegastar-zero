@@ -56,10 +56,62 @@ interface SdkError {
   code: string;     // such as "forbidden", "not_found", "invalid_transition"
   message: string;
   hint?: string;
+  fields?: Record<string, string>;  // body field to message, when validation names the fields
 }
 ```
 
 Hook states hold the same object in `error`.
+
+## Forms
+
+Build every form with the app's shared form, so a plugin's forms behave like the app's own:
+
+- What a person types stays as a draft in the tab's `sessionStorage`, kept apart per plugin and per `formKey`. A failed save, a reload, Back or a dialog that closed gives the form back filled. A successful save or Cancel forgets it. Password inputs, `SecretField`s, fields in `secret` and names that read as secrets (`password`, `token`, `apiKey`, `clientSecret`, `totp`, …) are never stored; a file keeps only its name.
+- `rules` are checked on the page before anything is sent. Errors show under their fields (`aria-invalid`, `aria-describedby`), the focus moves to the first one, and a form of five fields or more lists them at the top.
+- A failed save shows on the same form with every value kept: the server's `error.fields` on their fields (rename them with `serverFields`, or point codes that name no field at one with `serverCodes`), anything else above the form.
+- A list of things people can create ends with "Add new …" when you pass `create`. The entry shows only to people who hold `creator.permission`; it opens your small create form in a dialog and picks what it created.
+
+```tsx
+import { Form, FormActions, formKey, SelectField, TextField, useApi, useForm, type Creator } from "@omegastar-zero/sdk";
+
+const rules = {
+  title: { required: true, maxLength: 200 },
+  owner: { required: true, format: "email" },
+} as const;
+
+export function NewOrder({ suppliers, supplierCreator }: { suppliers: { value: string; label: string }[]; supplierCreator: Creator<{ value: string; label: string }> }) {
+  const orders = useApi("orders");
+  const form = useForm({
+    formKey: formKey("orders", "new"),            // add the record id for an edit form
+    initial: { title: "", owner: "", supplier: "" },
+    rules,
+    afterSuccess: "reset",
+    serverFields: { supplier_id: "supplier" },
+    onSubmit: (values: { title: string; owner: string; supplier: string }) =>
+      orders.create({ title: values.title.trim(), owner: values.owner, supplier_id: values.supplier }),
+  });
+  return (
+    <Form form={form}>
+      <TextField name="title" label="Title" />
+      <TextField name="owner" label="Owner email" type="email" />
+      <SelectField name="supplier" label="Supplier" options={suppliers} create={supplierCreator} />
+      <FormActions submit="Create order" onCancel={() => history.back()} />
+    </Form>
+  );
+}
+```
+
+| Export | Use |
+|--------|-----|
+| `useForm(options)` | `formKey`, `initial`, `rules`, `onSubmit` (throw to fail; the values stay), `onSuccess`, `serverFields`, `serverCodes`, `secret`, `afterSuccess` (`keep` or `reset`). Returns the form: `values`, `errors`, `message`, `submitting`, `restored`, `set`, `field(name)`, `input(name)`, `submit`, `discard`, `reset`. |
+| `Form` | The `<form>`, with the restored-draft note (and its Discard), the failure that names no field and the error summary on top. |
+| `TextField`, `TextAreaField`, `SelectField`, `CheckboxField`, `DateField`, `SecretField`, `PickerField`, `FileField` | Labelled fields with their hint and error. `SelectField` and `PickerField` take `create`. |
+| `FormField` | A labelled field around any control; `children(field)` gets `id`, `value`, `onChange`, `error` and `describedBy`. |
+| `FormActions`, `SubmitButton`, `FormDialog` | Cancel (which forgets the draft) and submit; a form in a dialog whose close button keeps the draft. |
+| `useCreateEntry(creator, onCreated)` | The "Add new …" entry for a list of your own: `allowed`, `label`, `start(text)` and the `dialog` to render. |
+| `formKey(...parts)` | Joins the parts of a draft key. |
+
+Rules take `required`, `minLength`, `maxLength` (in characters, as the server counts them), `min`, `max`, `format` (`email`, `url`, `slug`, `hostname`, `uuid`, `date`, `integer`), `pattern` with `message`, `check(value, values)` and `label`. Mirror the checks your server makes and say in a comment where they live; the server stays the source of truth. These exports need SDK 1.2: declare `requiredVersion: "^1.2.0"`.
 
 ## The person and the shell
 
@@ -123,7 +175,7 @@ Section and widget exposes, placed on no-code pages, get `PluginSectionProps`: `
 import { installHost } from "@omegastar-zero/sdk";
 
 installHost({
-  v: 1, appVersion: "test", sdkVersion: "1.1.0",
+  v: 1, appVersion: "test", sdkVersion: "1.2.0",
   useActor: () => ({ personId: "p1", email: "ada@example.com", name: "Ada", roles: [], admin: false }),
   useCollection: () => ({ items: [], loading: false, error: null, more: false, next() {}, refresh() {} }),
   apiRequest: async () => ({}),
@@ -133,4 +185,4 @@ installHost({
 
 ## Versions
 
-`SDK_VERSION` is the version of the plugin ↔ host contract, `1.1.0`. Plugins declare `requiredVersion: "^1.0.0"` for the shared module, or `"^1.1.0"` when they use the people and mention exports that 1.1 added. The host interface is `HostV1`; additions are optional members, and a breaking change would be a new major version and a new interface.
+`SDK_VERSION` is the version of the plugin ↔ host contract, `1.2.0`. Plugins declare `requiredVersion: "^1.0.0"` for the shared module, `"^1.1.0"` when they use the people and mention exports that 1.1 added, or `"^1.2.0"` for the forms. The host interface is `HostV1`; additions are optional members, and a breaking change would be a new major version and a new interface.
