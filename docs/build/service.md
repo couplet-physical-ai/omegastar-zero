@@ -73,6 +73,7 @@ Unknown fields are refused, so a typo shows up at install instead of being ignor
 omzero modules install ./omz-module.json          # a manifest file
 omzero modules install https://example.com/procure/omz-module.json
 omzero modules install ghcr.io/example/procure:0.1.0   # an image with /omz-module.json inside
+omzero modules install procure                    # an add-on from omzero services catalog
 omzero modules list
 omzero modules logs procure --lines 100
 omzero modules disable procure                    # stops it; its routes answer 404 module_disabled
@@ -84,7 +85,7 @@ omzero modules remove procure                     # keeps its schema, role passw
 omzero modules remove procure --purge             # also drops its schema, role and secrets
 ```
 
-The same operations are `services.list`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one.
+The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one.
 
 Installing runs these steps and stops at the first failure, which `services.get` then shows as `status: failed` with the reason in `detail`:
 
