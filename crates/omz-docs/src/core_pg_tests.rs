@@ -20,6 +20,7 @@ mod tests {
     use crate::caller::Level;
     use crate::db::{self, grants};
     use crate::moves::lock;
+    use crate::recent;
 
     const ADA: Uuid = Uuid::from_u128(0xa1);
     const BOB: Uuid = Uuid::from_u128(0xb2);
@@ -1924,6 +1925,145 @@ mod tests {
                 over["truncated"].clone()
             ),
             (Some(500), json!(true))
+        );
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn stars_and_recent_pages_follow_access_order_and_filters() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(ADA, "OPS", None).await;
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let b = app.page(ADA, "OPS", "Beta", None).await;
+        let c = app.page(ADA, "ENG", "Gamma", None).await;
+        let star = |p: Uuid| format!("/api/v1/docs/pages/{p}/star");
+        assert_eq!(
+            app.ok(BOB, Method::PUT, &star(a), None).await,
+            json!({"starred": true})
+        );
+        app.ok(BOB, Method::PUT, &star(b), None).await;
+        app.ok(BOB, Method::PUT, "/api/v1/docs/spaces/OPS/star", None)
+            .await;
+        let list = app.ok(BOB, Method::GET, "/api/v1/docs/starred", None).await;
+        let kinds: Vec<(Value, Value)> = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                (
+                    i["kind"].clone(),
+                    if i["kind"] == json!("page") {
+                        i["page"]["title"].clone()
+                    } else {
+                        i["space"]["key"].clone()
+                    },
+                )
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (json!("space"), json!("OPS")),
+                (json!("page"), json!("Beta")),
+                (json!("page"), json!("Alpha"))
+            ]
+        );
+        let first = app
+            .ok(BOB, Method::GET, "/api/v1/docs/starred?limit=2", None)
+            .await;
+        let cursor = first["next_cursor"].as_str().unwrap().to_owned();
+        let rest = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/starred?limit=2&cursor={cursor}"),
+                None,
+            )
+            .await;
+        assert_eq!(rest["items"][0]["page"]["title"], json!("Alpha"));
+        app.restrict(b, &[(person(ADA), Level::Admin)]).await;
+        let after = app.ok(BOB, Method::GET, "/api/v1/docs/starred", None).await;
+        assert_eq!(after["items"].as_array().map(Vec::len), Some(2));
+        let me = app.ok(BOB, Method::GET, "/api/v1/docs/me", None).await;
+        assert_eq!(me["counts"]["starred"], json!(2));
+        let (status, _) = app.call(BOB, Method::PUT, &star(b), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        app.ok(
+            ADA,
+            Method::DELETE,
+            &format!("/api/v1/docs/pages/{c}"),
+            None,
+        )
+        .await;
+        let (status, _) = app.call(BOB, Method::PUT, &star(c), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = app
+            .call(BOB, Method::PUT, "/api/v1/docs/spaces/NOPE/star", None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.ok(BOB, Method::DELETE, &star(a), None).await,
+            json!({"starred": false})
+        );
+        assert_eq!(
+            app.ok(BOB, Method::DELETE, &star(a), None).await,
+            json!({"starred": false})
+        );
+        app.ok(
+            ADA,
+            Method::POST,
+            &format!("/api/v1/docs/pages/{c}/restore"),
+            None,
+        )
+        .await;
+        let d = app.page(ADA, "OPS", "Delta", None).await;
+        for p in [a, d, c] {
+            app.ok(BOB, Method::GET, &format!("/api/v1/docs/pages/{p}"), None)
+                .await;
+        }
+        recent::record(&app.pool, BOB, d, true).await.unwrap();
+        let recent = app.ok(BOB, Method::GET, "/api/v1/docs/recent", None).await;
+        let order: Vec<&Value> = recent["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| &v["title"])
+            .collect();
+        assert_eq!(order, [&json!("Delta"), &json!("Gamma"), &json!("Alpha")]);
+        assert_eq!(
+            titles(
+                &app.ok(BOB, Method::GET, "/api/v1/docs/recent?space=ENG", None)
+                    .await
+            ),
+            ["Alpha", "Gamma"]
+        );
+        assert_eq!(
+            titles(
+                &app.ok(BOB, Method::GET, "/api/v1/docs/recent?edited=true", None)
+                    .await
+            ),
+            ["Delta"]
+        );
+        let page = app
+            .ok(BOB, Method::GET, "/api/v1/docs/recent?limit=1", None)
+            .await;
+        let cursor = page["next_cursor"].as_str().unwrap().to_owned();
+        let next = app
+            .ok(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/recent?limit=1&cursor={cursor}"),
+                None,
+            )
+            .await;
+        assert_eq!(titles(&next), ["Gamma"]);
+        app.restrict(c, &[(person(ADA), Level::Admin)]).await;
+        assert_eq!(
+            titles(&app.ok(BOB, Method::GET, "/api/v1/docs/recent", None).await),
+            ["Alpha", "Delta"]
         );
         app.db.close().await;
     }
