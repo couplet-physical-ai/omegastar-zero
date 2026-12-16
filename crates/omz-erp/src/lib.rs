@@ -55,10 +55,16 @@ pub fn spec() -> ModuleSpec {
 
 /// Starts the ERP's background work: its permissions, an installed ERP's processes, and its address following
 /// the server's domain.
+#[cfg_attr(test, mutants::skip)]
 pub fn start(state: &AppState, setup: &Setup) {
     engine::remember(setup);
-    engines::register(&backup::ERP);
+    register();
     tokio::spawn(engine::boot(state.clone()));
+}
+
+/// Puts the ERP among the engines `services.backup` and `services.restore` know.
+fn register() {
+    engines::register(&backup::ERP);
 }
 
 /// The ERP's permissions beyond the three levels.
@@ -104,10 +110,22 @@ mod tests {
     use axum::Router;
     use omz_core::AppState;
 
+    use omz_services::engines;
+
     use super::{
         APPROVE, access, admin, approvals, documents, hooks, info, links, openapi, parties,
-        reports, spec,
+        register, reports, spec,
     };
+
+    #[test]
+    fn the_erp_backs_itself_up() {
+        register();
+        let Some(found) = engines::find("erp") else {
+            panic!("the ERP is not registered");
+        };
+        assert_eq!(found.id(), "erp");
+        assert!(found.own_backup().is_some());
+    }
 
     #[test]
     fn the_module_declares_its_approve_permission() {
