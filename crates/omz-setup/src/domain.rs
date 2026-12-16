@@ -484,7 +484,8 @@ async fn reconfigure_services(setup: &Setup, wanted: &Wanted) -> Result<String, 
     Ok(done.join("; "))
 }
 
-/// Points sign-in at `url`: Keycloak's client, redirect URIs and frontend URL.
+/// Points sign-in at `url` through [`omz_identity::reconfigure`]: Keycloak's client, redirect URIs, frontend URL,
+/// Google sign-in's state and the passkey policy, whose relying party is the new domain.
 #[cfg_attr(test, mutants::skip)]
 async fn reconfigure_identity(app: &AppState, url: &str) -> Result<(), SetupError> {
     peers::set_public_url(app, url)

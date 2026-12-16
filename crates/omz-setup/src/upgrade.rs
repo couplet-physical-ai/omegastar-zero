@@ -55,6 +55,7 @@ async fn bring_up(setup: &Setup) -> Result<(), SetupError> {
         wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
     }
     peers::identity_bootstrap(setup.app()).await?;
+    peers::follow_public_url(setup.app(), &setup.public().base_url).await?;
     Ok(())
 }
 
