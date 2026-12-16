@@ -430,7 +430,8 @@ impl Client {
                     }
                 }
                 Message::Awareness(u) => {
-                    self.presence_ids.extend(u.clients.keys().map(|c| c.get()));
+                    self.presence_ids
+                        .extend(u.clients.keys().map(yrs::ClientID::get));
                     self.presence.extend(presence_of(&m));
                 }
                 _ => {}
@@ -1068,7 +1069,7 @@ async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
     assert!(
         a.presence_ids
             .iter()
-            .all(|id| *id != 1 && *id <= u64::from(u32::MAX)),
+            .all(|id| *id != 1 && u32::try_from(*id).is_ok()),
         "agent presence takes a fresh 32-bit client id: {:?}",
         a.presence_ids
     );
@@ -1087,6 +1088,23 @@ async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
             .is_err()
     );
     assert!(!derived_text(&kit, kit.page).await.contains("viewer words"));
+    crate::landed::audit(
+        &server.state,
+        &agent,
+        kit.page,
+        "docs.page.content",
+        serde_json::json!(3),
+    )
+    .await;
+    let logged: serde_json::Value = sqlx::query_scalar(
+        "SELECT data FROM omz.audit_log WHERE action = 'docs.page.content' AND target = $1",
+    )
+    .bind(format!("page:{}", kit.page))
+    .fetch_one(&kit.pool)
+    .await
+    .unwrap();
+    assert_eq!(logged["counts"], 3);
+    assert_eq!(logged["via_agent"], true);
     assert!(
         !a.presence[presence_before..]
             .iter()

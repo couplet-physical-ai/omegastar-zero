@@ -143,3 +143,30 @@ pub async fn audit(st: &AppState, c: &Caller, page: Uuid, action: &str, counts: 
         tracing::error!(%page, action, error = %e, "docs write landed without its audit row");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::{MAX_PENDING_COMPLETIONS, Pending, admit, waiting};
+
+    #[test]
+    fn a_page_with_too_many_waiting_completions_refuses_new_writes() {
+        let page = Uuid::now_v7();
+        let other = Uuid::now_v7();
+        let mut held: Vec<Pending> = (0..MAX_PENDING_COMPLETIONS - 1)
+            .map(|_| Pending::new(page))
+            .collect();
+        assert!(admit(page).is_ok());
+        held.push(Pending::new(page));
+        assert!(admit(page).is_err());
+        assert!(admit(other).is_ok());
+        held.pop();
+        assert!(admit(page).is_ok());
+        held.push(Pending::new(page));
+        assert!(admit(page).is_err(), "the count survives a release");
+        held.clear();
+        assert!(admit(page).is_ok());
+        assert!(!waiting().contains_key(&page));
+    }
+}
