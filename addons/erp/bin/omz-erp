@@ -31,8 +31,56 @@ wait_db() {
 }
 
 backups="sites/${OMZ_ERP_SITE}/private/backups"
+jobs=/home/frappe/frappe-bench/sites/.omz/jobs
+
+# A step id or a path under the jobs directory, nothing else.
+job_path() {
+  case "$1" in
+    "$jobs"/*/* | *..* ) echo "invalid path" >&2; exit 2 ;;
+    "$jobs"/?*) ;;
+    *) echo "invalid path" >&2; exit 2 ;;
+  esac
+}
+
+job_id() {
+  case "${1:-}" in
+    *[!a-z0-9-]* | "") echo "invalid step id" >&2; exit 2 ;;
+  esac
+}
 
 case "${1:-}" in
+  job)
+    # $2: the step id; the rest: the omz-erp command to run detached. Its log and exit status stay in the jobs directory.
+    job_id "${2:-}"
+    id=$2
+    shift 2
+    mkdir -p "$jobs"
+    rm -f "$jobs/$id.rc" "$jobs/$id.log"
+    setsid sh -c 'omz-erp "$@" > "$0.log" 2>&1 < /dev/null; echo $? > "$0.rc.part"; mv "$0.rc.part" "$0.rc"' "$jobs/$id" "$@" > /dev/null 2>&1 < /dev/null &
+    echo started
+    ;;
+  job-status)
+    job_id "${2:-}"
+    if [ -f "$jobs/$2.rc" ]; then
+      echo "done $(cat "$jobs/$2.rc")"
+    else
+      echo running
+    fi
+    tail -c 6000 "$jobs/$2.log" 2>/dev/null || true
+    ;;
+  put)
+    # $2: a file in the jobs directory; stdin: its content, readable by the ERP user only.
+    job_path "${2:-}"
+    umask 077
+    mkdir -p "$jobs"
+    cat > "$2.part"
+    mv "$2.part" "$2"
+    ;;
+  take)
+    job_path "${2:-}"
+    cat "$2"
+    rm -f "$2"
+    ;;
   new-site)
     if [ -f "sites/${OMZ_ERP_SITE}/site_config.json" ]; then
       echo "the site exists"
@@ -90,7 +138,7 @@ case "${1:-}" in
     ;;
   frontend)
     export BACKEND="127.0.0.1:${OMZ_ERP_BACKEND_PORT}" SOCKETIO="unix:${socket}" \
-      NGINX_LISTEN_PORT="127.0.0.1:${OMZ_ERP_HTTP_PORT}" FRAPPE_SITE_NAME_HEADER="${OMZ_ERP_SITE}" \
+      NGINX_LISTEN_PORT="${OMZ_ERP_LISTEN:-127.0.0.1}:${OMZ_ERP_HTTP_PORT}" FRAPPE_SITE_NAME_HEADER="${OMZ_ERP_SITE}" \
       TRUST_UPSTREAM_FORWARDED_PROTO=on UPSTREAM_REAL_IP_ADDRESS=127.0.0.1 \
       UPSTREAM_REAL_IP_HEADER=X-Forwarded-For UPSTREAM_REAL_IP_RECURSIVE=off \
       PROXY_READ_TIMEOUT=300 CLIENT_MAX_BODY_SIZE=50m

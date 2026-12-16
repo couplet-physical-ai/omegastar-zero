@@ -140,20 +140,41 @@ def _signed_in():
         frappe.throw("Sign in first.", frappe.AuthenticationError)
 
 
+COUNTED = {
+    "purchase_orders": ("Purchase Order", [["docstatus", "<", 2]]),
+    "bills": ("Purchase Invoice", [["docstatus", "<", 2]]),
+    "invoices": ("Sales Invoice", [["docstatus", "<", 2]]),
+    "payments": ("Payment Entry", [["docstatus", "<", 2]]),
+    "suppliers": ("Supplier", [["disabled", "=", 0]]),
+    "customers": ("Customer", [["disabled", "=", 0]]),
+    "items": ("Item", [["disabled", "=", 0]]),
+}
+
+
+def _count(doctype: str, filters) -> int | None:
+    if not frappe.has_permission(doctype, "read"):
+        return None
+    rows = frappe.get_list(doctype, filters=filters, fields=["count(name) as n"], limit_page_length=1)
+    return int(rows[0].n) if rows else 0
+
+
 @frappe.whitelist(methods=["GET", "POST"])
 def info():
-    """The caller's user and roles, and the default company with its currency."""
+    """The caller's user and roles, the default company with its currency, and how many documents they can see."""
     _signed_in()
     company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value(
         "Global Defaults", "default_company"
     )
     currency = frappe.db.get_value("Company", company, "default_currency") if company else None
+    counts = {key: _count(doctype, filters) for key, (doctype, filters) in COUNTED.items()}
+    counts["approvals"] = len(_pending(True))
     return {
         "user": frappe.session.user,
         "full_name": frappe.utils.get_fullname(frappe.session.user),
         "roles": sorted(r for r in frappe.get_roles() if r not in ("All", "Guest")),
         "company": company,
         "currency": currency,
+        "counts": {k: v for k, v in counts.items() if v is not None},
     }
 
 
@@ -166,13 +187,20 @@ def submit(doctype: str, name: str):
     return doc.as_dict(convert_dates_to_str=True)
 
 
+BILL_FIELDS = ("bill_no", "bill_date", "due_date", "posting_date", "set_posting_time")
+
+
 @frappe.whitelist(methods=["POST"])
-def bill_from_po(name: str):
-    """A draft bill (Purchase Invoice) with the lines of a submitted purchase order."""
+def bill_from_po(name: str, values=None):
+    """A draft bill (Purchase Invoice) with the lines of a submitted purchase order, and `values` such as `bill_no`."""
     _signed_in()
     from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
 
+    extra = json.loads(values) if isinstance(values, str) else (values or {})
     doc = make_purchase_invoice(name)
+    doc.update({k: v for k, v in extra.items() if k in BILL_FIELDS})
+    if extra.get("posting_date"):
+        doc.set_posting_time = 1
     doc.insert()
     return doc.as_dict(convert_dates_to_str=True)
 
@@ -209,11 +237,13 @@ def receive_po(name: str, lines=None):
     return doc.as_dict(convert_dates_to_str=True)
 
 
-def _payment(dt: str, dn: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, submit=True):
+def _payment(dt: str, dn: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, posting_date=None, submit=True):
     from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
     amount = frappe.utils.flt(amount) if amount not in (None, "") else None
     pe = get_payment_entry(dt, dn, party_amount=amount)
+    if posting_date:
+        pe.posting_date = posting_date
     if mode_of_payment:
         pe.mode_of_payment = mode_of_payment
     pe.reference_no = reference_no or dn
@@ -225,17 +255,17 @@ def _payment(dt: str, dn: str, amount=None, mode_of_payment=None, reference_no=N
 
 
 @frappe.whitelist(methods=["POST"])
-def pay_bill(name: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, submit=1):
+def pay_bill(name: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, posting_date=None, submit=1):
     """Pays a submitted bill, in full when `amount` is absent."""
     _signed_in()
-    return _payment("Purchase Invoice", name, amount, mode_of_payment, reference_no, reference_date, submit)
+    return _payment("Purchase Invoice", name, amount, mode_of_payment, reference_no, reference_date, posting_date, submit)
 
 
 @frappe.whitelist(methods=["POST"])
-def receive_payment(name: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, submit=1):
+def receive_payment(name: str, amount=None, mode_of_payment=None, reference_no=None, reference_date=None, posting_date=None, submit=1):
     """Records a customer's payment of a submitted invoice, in full when `amount` is absent."""
     _signed_in()
-    return _payment("Sales Invoice", name, amount, mode_of_payment, reference_no, reference_date, submit)
+    return _payment("Sales Invoice", name, amount, mode_of_payment, reference_no, reference_date, posting_date, submit)
 
 
 APPROVABLE = ("Purchase Order", "Purchase Invoice", "Sales Invoice")
@@ -247,53 +277,65 @@ def _workflow(doctype: str):
     return get_workflow_name(doctype)
 
 
-@frappe.whitelist(methods=["GET", "POST"])
-def approvals(limit=50, after=None):
-    """Drafts the caller can approve, newest first: by workflow state when the doctype has a workflow,
-    else every draft the caller may submit. `after` is the last `[doctype, name]` of the previous page."""
-    _signed_in()
+PARTY_NAME = {
+    "Purchase Order": "supplier_name",
+    "Purchase Invoice": "supplier_name",
+    "Sales Invoice": "customer_name",
+}
+
+
+def _actions(doc, workflow) -> list:
     from frappe.model.workflow import get_transitions
 
-    limit = max(1, min(frappe.utils.cint(limit) or 50, 200))
+    if workflow:
+        return sorted({t.action for t in get_transitions(doc)})
+    if doc.docstatus == 0 and frappe.has_permission(doc.doctype, "submit", doc):
+        return ["Approve", "Reject"]
+    return []
+
+
+def _approval(doc, actions) -> dict:
+    return {
+        "doctype": doc.doctype,
+        "name": doc.name,
+        "title": doc.get(PARTY_NAME.get(doc.doctype, "title")) or doc.name,
+        "total": doc.get("grand_total"),
+        "currency": doc.get("currency"),
+        "workflow_state": doc.get("workflow_state"),
+        "docstatus": doc.docstatus,
+        "owner": doc.owner,
+        "modified": str(doc.modified),
+        "actions": actions,
+    }
+
+
+def _pending(mine: bool) -> list:
     found = []
     for doctype in APPROVABLE:
         if not frappe.has_permission(doctype, "read"):
             continue
         workflow = _workflow(doctype)
-        if not workflow and not frappe.has_permission(doctype, "submit"):
-            continue
-        rows = frappe.get_list(
-            doctype,
-            filters={"docstatus": 0},
-            fields=["name", "modified", "owner"],
-            order_by="modified desc",
-            limit_page_length=500,
+        names = frappe.get_list(
+            doctype, filters={"docstatus": 0}, pluck="name", order_by="modified desc", limit_page_length=500
         )
-        for row in rows:
-            actions = ["approve", "reject"]
-            if workflow:
-                transitions = get_transitions(frappe.get_doc(doctype, row.name))
-                actions = sorted({t.action for t in transitions})
-                if not actions:
-                    continue
-            found.append(
-                {
-                    "doctype": doctype,
-                    "name": row.name,
-                    "modified": str(row.modified),
-                    "owner": row.owner,
-                    "actions": actions,
-                }
-            )
+        for name in names:
+            doc = frappe.get_doc(doctype, name)
+            actions = _actions(doc, workflow)
+            if actions or not mine:
+                found.append(_approval(doc, actions))
     found.sort(key=lambda row: (row["modified"], row["doctype"], row["name"]), reverse=True)
-    if after:
-        marker = json.loads(after) if isinstance(after, str) else after
-        keys = [(r["doctype"], r["name"]) for r in found]
-        try:
-            found = found[keys.index(tuple(marker)) + 1 :]
-        except ValueError:
-            found = []
-    return {"items": found[:limit], "more": len(found) > limit}
+    return found
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def approvals(start=0, limit=50, mine=1):
+    """Drafts waiting for approval, newest first. With `mine`, only those the caller can act on: by workflow
+    transition when the doctype has a workflow, else drafts the caller may submit."""
+    _signed_in()
+    start = max(0, frappe.utils.cint(start))
+    limit = max(1, min(frappe.utils.cint(limit) or 50, 200))
+    found = _pending(bool(frappe.utils.cint(mine)))
+    return {"items": found[start : start + limit], "more": len(found) > start + limit}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -306,7 +348,10 @@ def act(doctype: str, name: str, action: str, reason=None):
     if _workflow(doctype):
         from frappe.model.workflow import apply_workflow
 
-        doc = apply_workflow(doc, action)
+        allowed = {a.lower(): a for a in _actions(doc, True)}
+        if action.lower() not in allowed:
+            frappe.throw(f"{action} is not an action of this approval; use one of {', '.join(allowed.values())}.")
+        doc = apply_workflow(doc, allowed[action.lower()])
     elif action.lower() == "approve":
         doc.submit()
     elif action.lower() == "reject":
@@ -317,7 +362,7 @@ def act(doctype: str, name: str, action: str, reason=None):
     if reason and action.lower() != "reject":
         doc.add_comment("Comment", reason)
     doc = frappe.get_doc(doctype, name)
-    return doc.as_dict(convert_dates_to_str=True)
+    return _approval(doc, _actions(doc, _workflow(doctype)))
 
 
 @frappe.whitelist(methods=["POST"])

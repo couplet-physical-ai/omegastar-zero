@@ -8,6 +8,8 @@ pub const ZULIP: &str = "docker.io/zulip/docker-zulip:11.6-0";
 pub const REDIS: &str = "docker.io/library/redis:8.12.2-alpine";
 pub const MEMCACHED: &str = "docker.io/library/memcached:1.6.47-alpine";
 pub const RABBITMQ: &str = "docker.io/library/rabbitmq:4.1.8";
+pub const ERP: &str = "ghcr.io/couplet-physical-ai/omz-erp:16.63.0-1";
+pub const ERP_MARIADB: &str = "docker.io/library/mariadb:11.8.10";
 
 /// Every bundled image, smallest first so most downloads finish early.
 pub const BUNDLED: [&str; 6] = [MEMCACHED, REDIS, VAULTWARDEN, RABBITMQ, KEYCLOAK, ZULIP];

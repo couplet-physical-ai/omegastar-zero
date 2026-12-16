@@ -69,7 +69,7 @@ def _complete_setup(company: dict, admin: dict) -> bool:
             "timezone": company.get("timezone") or "UTC",
             "currency": company.get("currency") or "USD",
             "full_name": admin.get("name") or "Administrator",
-            "email": admin.get("email") or "admin@example.com",
+            "email": admin.get("email") or "",
             "company_name": company["name"],
             "company_abbr": company.get("abbr") or _abbr(company["name"]),
             "chart_of_accounts": "Standard",
