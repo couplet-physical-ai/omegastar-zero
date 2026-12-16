@@ -229,6 +229,9 @@ fn install_k3s() -> Result<()> {
             );
             sh("systemctl", &["restart", "k3s"], 300).context("restarting K3s")?;
         }
+        let tries = if changed { "60" } else { "1" };
+        sh("sh", &["-c", TRAEFIK_RELEASE, "sh", tries], 300)
+            .context("removing Traefik's service")?;
         return Ok(());
     }
     step("Installing K3s");
@@ -376,6 +379,17 @@ fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
 
 /// K3s's own installer, which starts it as the `k3s` service.
 const K3S_INSTALL: &str = "curl -sfL https://get.k3s.io | sh -";
+
+/// Traefik's service keeps the load balancer's finalizer once the load balancer is off, so its removal never ends
+/// and K3s retries the uninstall for good. Releases it once the removal has started, checking `$1` times 2 seconds apart.
+const TRAEFIK_RELEASE: &str = r#"for _ in $(seq "$1"); do
+  k3s kubectl get --raw=/readyz >/dev/null 2>&1 || { sleep 2; continue; }
+  k3s kubectl -n kube-system get service traefik >/dev/null 2>&1 || exit 0
+  if [ -n "$(k3s kubectl -n kube-system get service traefik -o jsonpath='{.metadata.deletionTimestamp}')" ]; then
+    exec k3s kubectl -n kube-system patch service traefik --type=merge -p '{"metadata":{"finalizers":null}}'
+  fi
+  sleep 2
+done"#;
 
 /// The K3s configuration drop-in the installer writes.
 const K3S_DROP_IN: &str = "/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml";
