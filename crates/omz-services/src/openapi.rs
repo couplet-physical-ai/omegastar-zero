@@ -63,13 +63,12 @@ pub(crate) fn filter(doc: &Value, id: &str, name: &str, version: &str) -> Filter
     let components = doc
         .get("components")
         .and_then(Value::as_object)
-        .map(|c| {
+        .map_or_default(|c| {
             c.iter()
                 .filter(|(kind, _)| *kind != "securitySchemes")
                 .map(|(kind, entries)| (kind.clone(), renamed_keys(entries, id)))
                 .collect::<Map<String, Value>>()
-        })
-        .unwrap_or_default();
+        });
     let mut out = json!({
         "openapi": "3.1.0",
         "info": {"title": name, "version": version},

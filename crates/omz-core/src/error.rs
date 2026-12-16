@@ -169,6 +169,13 @@ fn db_answer(source: &sqlx::Error) -> Answer {
             "the database is busy",
             "Retry in a few seconds.",
         )
+    } else if lock_timed_out(source) {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "db_busy",
+            "the database is busy: a row this request needs stayed locked",
+            "Retry after Retry-After seconds; nothing was changed.",
+        )
     } else if kind == Some(ErrorKind::UniqueViolation) {
         (
             StatusCode::CONFLICT,
@@ -197,6 +204,14 @@ fn db_answer(source: &sqlx::Error) -> Answer {
         message: Cow::Borrowed(message),
         hint,
     }
+}
+
+/// SQLSTATE 55P03 `lock_not_available`: a lock wait passed the `lock_timeout` and the transaction rolled back.
+fn lock_timed_out(source: &sqlx::Error) -> bool {
+    source
+        .as_database_error()
+        .and_then(DatabaseError::code)
+        .is_some_and(|code| code == "55P03")
 }
 
 impl IntoResponse for Error {

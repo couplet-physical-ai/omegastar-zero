@@ -153,8 +153,7 @@ fn summary(answer: &Value) -> Option<String> {
         let ops: Vec<&str> = answer
             .get("operations")
             .and_then(Value::as_array)
-            .map(|ops| ops.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|ops| ops.iter().filter_map(Value::as_str).collect());
         if !ops.is_empty() {
             lines.push(format!("operations: {}", ops.join(", ")));
         }

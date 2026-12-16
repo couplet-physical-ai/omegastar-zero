@@ -132,8 +132,7 @@ pub(crate) fn check_platform(os_release: &str, arch: &str) -> Result<()> {
         os_release
             .lines()
             .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-            .map(|value| value.trim_matches('"').to_owned())
-            .unwrap_or_default()
+            .map_or_default(|value| value.trim_matches('"').to_owned())
     };
     if field("ID") == "ubuntu" && field("VERSION_ID") == "24.04" && arch == "x86_64" {
         return Ok(());

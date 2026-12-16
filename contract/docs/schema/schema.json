@@ -1,0 +1,492 @@
+{
+  "name": "omegastar-docs",
+  "version": 1,
+  "topNode": "doc",
+  "yjs": {
+    "fragment": "default",
+    "binding": "y-prosemirror mapping as implemented by @tiptap/y-tiptap 3.3.0 (Tiptap Collaboration)"
+  },
+  "blockId": {
+    "attr": "blockId",
+    "pattern": "^[A-Za-z0-9_-]{6,64}$",
+    "generate": { "alphabet": "0123456789abcdefghijklmnopqrstuvwxyz", "length": 10 },
+    "policy": "Every node whose spec has \"blockId\": true carries a unique blockId at any depth. Missing or duplicate ids are filled by the editor plugin (local edits) or the server (validate/write_y). A duplicate keeps the first occurrence in document order and re-ids the later ones."
+  },
+  "anchors": { "heading": "h-<blockId>", "block": "b-<blockId>" },
+  "tokens": {
+    "color": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"],
+    "statusTone": ["neutral", "info", "success", "warning", "error", "discovery"],
+    "panelKind": ["info", "note", "tip", "warning", "error", "success"],
+    "embedProvider": ["youtube", "loom", "gdrive", "gdocs", "gsheets", "gslides", "figma", "canvas"],
+    "linkSchemes": ["http", "https", "mailto", "tel", "omegastar"]
+  },
+  "groups": {
+    "block": "Blocks allowed anywhere a block is allowed (doc, list items after the first paragraph, quotes, panels, expands, table cells, columns).",
+    "layout": "Blocks allowed only directly in doc (columns).",
+    "list": "List containers (Tiptap uses it for list keymaps).",
+    "inline": "Inline content of textblocks."
+  },
+  "nodes": [
+    {
+      "name": "doc",
+      "content": "(block | layout)+",
+      "attrs": []
+    },
+    {
+      "name": "paragraph",
+      "group": "block",
+      "content": "inline*",
+      "blockId": true,
+      "dom": { "tag": "p" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "textAlign", "type": "enum", "values": ["left", "center", "right", "justify"], "nullable": true, "default": null },
+        { "name": "indent", "type": "integer", "default": 0, "min": 0, "max": 8 }
+      ]
+    },
+    {
+      "name": "heading",
+      "group": "block",
+      "content": "inline*",
+      "blockId": true,
+      "dom": { "tag": "h1-h6 by level" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "level", "type": "integer", "default": 1, "min": 1, "max": 6 },
+        { "name": "textAlign", "type": "enum", "values": ["left", "center", "right", "justify"], "nullable": true, "default": null },
+        { "name": "indent", "type": "integer", "default": 0, "min": 0, "max": 8 }
+      ]
+    },
+    {
+      "name": "bulletList",
+      "group": "block list",
+      "content": "listItem+",
+      "blockId": true,
+      "dom": { "tag": "ul" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "orderedList",
+      "group": "block list",
+      "content": "listItem+",
+      "blockId": true,
+      "dom": { "tag": "ol" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "start", "type": "integer", "default": 1, "min": 0, "max": 999999 },
+        { "name": "type", "type": "enum", "values": ["1", "a", "A", "i", "I"], "nullable": true, "default": null }
+      ]
+    },
+    {
+      "name": "listItem",
+      "content": "paragraph block*",
+      "blockId": true,
+      "dom": { "tag": "li" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "taskList",
+      "group": "block list",
+      "content": "taskItem+",
+      "blockId": true,
+      "dom": { "tag": "ul", "data-type": "taskList" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "taskItem",
+      "content": "paragraph block*",
+      "blockId": true,
+      "dom": { "tag": "li", "data-type": "taskItem" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "checked", "type": "boolean", "default": false }
+      ]
+    },
+    {
+      "name": "decisionList",
+      "group": "block list",
+      "content": "decisionItem+",
+      "blockId": true,
+      "dom": { "tag": "ul", "data-type": "decisionList" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "decisionItem",
+      "content": "inline*",
+      "blockId": true,
+      "dom": { "tag": "li", "data-type": "decisionItem" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "state", "type": "enum", "values": ["decided", "undecided"], "default": "decided" }
+      ]
+    },
+    {
+      "name": "blockquote",
+      "group": "block",
+      "content": "block+",
+      "blockId": true,
+      "dom": { "tag": "blockquote" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "codeBlock",
+      "group": "block",
+      "content": "text*",
+      "marks": "",
+      "code": true,
+      "blockId": true,
+      "dom": { "tag": "pre", "child": "code" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "language", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_+#.-]{1,32}$" },
+        { "name": "title", "type": "string", "nullable": true, "default": null, "maxLength": 200 },
+        { "name": "wrap", "type": "boolean", "default": false },
+        { "name": "lineNumbers", "type": "boolean", "default": false }
+      ]
+    },
+    {
+      "name": "horizontalRule",
+      "group": "block",
+      "blockId": true,
+      "dom": { "tag": "hr" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "table",
+      "group": "block",
+      "content": "tableRow+",
+      "blockId": true,
+      "dom": { "tag": "table" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "numbered", "type": "boolean", "default": false },
+        { "name": "layout", "type": "enum", "values": ["default", "wide", "full"], "default": "default" }
+      ]
+    },
+    {
+      "name": "tableRow",
+      "content": "(tableCell | tableHeader)*",
+      "dom": { "tag": "tr" },
+      "attrs": []
+    },
+    {
+      "name": "tableHeader",
+      "content": "block+",
+      "dom": { "tag": "th" },
+      "attrs": [
+        { "name": "colspan", "type": "integer", "default": 1, "min": 1, "max": 1000 },
+        { "name": "rowspan", "type": "integer", "default": 1, "min": 1, "max": 65534 },
+        { "name": "colwidth", "type": "integerArray", "nullable": true, "default": null, "min": 0, "max": 10000, "maxItems": 1000, "lengthEquals": "colspan" },
+        { "name": "background", "type": "enum", "values": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"], "nullable": true, "default": null }
+      ]
+    },
+    {
+      "name": "tableCell",
+      "content": "block+",
+      "dom": { "tag": "td" },
+      "attrs": [
+        { "name": "colspan", "type": "integer", "default": 1, "min": 1, "max": 1000 },
+        { "name": "rowspan", "type": "integer", "default": 1, "min": 1, "max": 65534 },
+        { "name": "colwidth", "type": "integerArray", "nullable": true, "default": null, "min": 0, "max": 10000, "maxItems": 1000, "lengthEquals": "colspan" },
+        { "name": "background", "type": "enum", "values": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"], "nullable": true, "default": null }
+      ]
+    },
+    {
+      "name": "image",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "figure", "data-type": "image" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "attachmentId", "type": "uuid", "nullable": true, "default": null },
+        { "name": "blobId", "type": "uuid", "nullable": true, "default": null },
+        { "name": "src", "type": "url", "schemes": ["https", "http"], "nullable": true, "default": null, "maxLength": 2048 },
+        { "name": "alt", "type": "string", "default": "", "maxLength": 1000 },
+        { "name": "caption", "type": "string", "nullable": true, "default": null, "maxLength": 2000 },
+        { "name": "width", "type": "integer", "nullable": true, "default": null, "min": 16, "max": 4000 },
+        { "name": "naturalWidth", "type": "integer", "nullable": true, "default": null, "min": 1, "max": 20000 },
+        { "name": "naturalHeight", "type": "integer", "nullable": true, "default": null, "min": 1, "max": 20000 },
+        { "name": "align", "type": "enum", "values": ["center", "left", "right", "wrapLeft", "wrapRight", "wide", "full"], "default": "center" }
+      ]
+    },
+    {
+      "name": "file",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "file" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "attachmentId", "type": "uuid", "nullable": true, "default": null },
+        { "name": "blobId", "type": "uuid", "nullable": true, "default": null, "required": true },
+        { "name": "name", "type": "string", "default": "", "maxLength": 512 },
+        { "name": "size", "type": "integer", "nullable": true, "default": null, "min": 0 },
+        { "name": "mime", "type": "string", "nullable": true, "default": null, "maxLength": 255 }
+      ]
+    },
+    {
+      "name": "embed",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "embed" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "provider", "type": "enum", "values": ["youtube", "loom", "gdrive", "gdocs", "gsheets", "gslides", "figma", "canvas"], "nullable": true, "default": null, "required": true },
+        { "name": "url", "type": "url", "schemes": ["https"], "nullable": true, "default": null, "maxLength": 2048, "required": true },
+        { "name": "height", "type": "integer", "nullable": true, "default": null, "min": 120, "max": 2000 }
+      ]
+    },
+    {
+      "name": "linkCard",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "linkCard" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "url", "type": "url", "schemes": ["http", "https", "omegastar"], "nullable": true, "default": null, "maxLength": 2048, "required": true }
+      ]
+    },
+    {
+      "name": "panel",
+      "group": "block",
+      "content": "block+",
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "panel" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "kind", "type": "enum", "values": ["info", "note", "tip", "warning", "error", "success"], "default": "info" },
+        { "name": "emoji", "type": "string", "nullable": true, "default": null, "maxLength": 32 }
+      ]
+    },
+    {
+      "name": "expand",
+      "group": "block",
+      "content": "block+",
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "expand" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "title", "type": "string", "default": "", "maxLength": 500 }
+      ]
+    },
+    {
+      "name": "columns",
+      "group": "layout",
+      "content": "column{2,3}",
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "columns" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "column",
+      "content": "block+",
+      "dom": { "tag": "div", "data-type": "column" },
+      "attrs": [
+        { "name": "width", "type": "number", "nullable": true, "default": null, "min": 10, "max": 90 }
+      ]
+    },
+    {
+      "name": "toc",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "toc" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "minLevel", "type": "integer", "default": 1, "min": 1, "max": 6 },
+        { "name": "maxLevel", "type": "integer", "default": 3, "min": 1, "max": 6 }
+      ]
+    },
+    {
+      "name": "childPages",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "childPages" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "pageId", "type": "uuid", "nullable": true, "default": null },
+        { "name": "depth", "type": "integer", "default": 1, "min": 1, "max": 5 }
+      ]
+    },
+    {
+      "name": "include",
+      "group": "block",
+      "atom": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "include" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "pageId", "type": "uuid", "nullable": true, "default": null, "required": true },
+        { "name": "targetBlockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "mathBlock",
+      "group": "block",
+      "content": "text*",
+      "marks": "",
+      "code": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "mathBlock" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "diagram",
+      "group": "block",
+      "content": "text*",
+      "marks": "",
+      "code": true,
+      "blockId": true,
+      "dom": { "tag": "div", "data-type": "diagram" },
+      "attrs": [
+        { "name": "blockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" },
+        { "name": "kind", "type": "enum", "values": ["mermaid"], "default": "mermaid" }
+      ]
+    },
+    {
+      "name": "text",
+      "group": "inline",
+      "attrs": []
+    },
+    {
+      "name": "hardBreak",
+      "group": "inline",
+      "inline": true,
+      "dom": { "tag": "br" },
+      "attrs": []
+    },
+    {
+      "name": "pageLink",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "a", "data-type": "pageLink" },
+      "attrs": [
+        { "name": "pageId", "type": "uuid", "nullable": true, "default": null, "required": true },
+        { "name": "targetBlockId", "type": "string", "nullable": true, "default": null, "pattern": "^[A-Za-z0-9_-]{6,64}$" }
+      ]
+    },
+    {
+      "name": "entityLink",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "a", "data-type": "entityLink" },
+      "attrs": [
+        { "name": "kind", "type": "string", "nullable": true, "default": null, "pattern": "^[a-z][a-z0-9_.-]{0,63}$", "required": true },
+        { "name": "id", "type": "string", "nullable": true, "default": null, "maxLength": 128, "required": true },
+        { "name": "label", "type": "string", "nullable": true, "default": null, "maxLength": 200 }
+      ]
+    },
+    {
+      "name": "mention",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "span", "data-type": "mention" },
+      "attrs": [
+        { "name": "id", "type": "string", "nullable": true, "default": null, "maxLength": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "lowercase": true },
+        { "name": "email", "type": "string", "nullable": true, "default": null, "maxLength": 320, "stripOnWrite": true },
+        { "name": "label", "type": "string", "nullable": true, "default": null, "maxLength": 200 }
+      ]
+    },
+    {
+      "name": "date",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "time", "data-type": "date" },
+      "attrs": [
+        { "name": "date", "type": "date", "nullable": true, "default": null, "required": true }
+      ]
+    },
+    {
+      "name": "status",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "span", "data-type": "status" },
+      "attrs": [
+        { "name": "text", "type": "string", "default": "", "maxLength": 64 },
+        { "name": "tone", "type": "enum", "values": ["neutral", "info", "success", "warning", "error", "discovery"], "default": "neutral" }
+      ]
+    },
+    {
+      "name": "emoji",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "span", "data-type": "emoji" },
+      "attrs": [
+        { "name": "char", "type": "string", "nullable": true, "default": null, "maxLength": 32 },
+        { "name": "name", "type": "string", "nullable": true, "default": null, "maxLength": 64 }
+      ]
+    },
+    {
+      "name": "math",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "dom": { "tag": "span", "data-type": "math" },
+      "attrs": [
+        { "name": "latex", "type": "string", "default": "", "maxLength": 4000 }
+      ]
+    }
+  ],
+  "marks": [
+    {
+      "name": "link",
+      "inclusive": false,
+      "dom": { "tag": "a" },
+      "attrs": [
+        { "name": "href", "type": "url", "schemes": ["http", "https", "mailto", "tel", "omegastar"], "relative": true, "nullable": true, "default": null, "maxLength": 2048, "required": true }
+      ]
+    },
+    { "name": "bold", "dom": { "tag": "strong" }, "attrs": [] },
+    { "name": "italic", "dom": { "tag": "em" }, "attrs": [] },
+    { "name": "underline", "dom": { "tag": "u" }, "attrs": [] },
+    { "name": "strike", "dom": { "tag": "s" }, "attrs": [] },
+    {
+      "name": "code",
+      "excludes": "bold italic underline strike textColor highlight subscript superscript code",
+      "dom": { "tag": "code" },
+      "attrs": []
+    },
+    {
+      "name": "textColor",
+      "dom": { "tag": "span", "data-type": "textColor" },
+      "attrs": [
+        { "name": "color", "type": "enum", "values": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"], "default": "gray" }
+      ]
+    },
+    {
+      "name": "highlight",
+      "dom": { "tag": "mark" },
+      "attrs": [
+        { "name": "color", "type": "enum", "values": ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"], "default": "yellow" }
+      ]
+    },
+    { "name": "subscript", "excludes": "superscript subscript", "dom": { "tag": "sub" }, "attrs": [] },
+    { "name": "superscript", "excludes": "subscript superscript", "dom": { "tag": "sup" }, "attrs": [] }
+  ]
+}

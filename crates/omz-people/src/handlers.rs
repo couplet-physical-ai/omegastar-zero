@@ -416,9 +416,7 @@ async fn store_photo(
 
 /// `/api/me` gives a `photo_url` only while this identity attribute exists, so it follows the stored photo.
 async fn sync_photo_attribute(state: &AppState, id: Uuid, version: Option<i32>) -> Result<()> {
-    let values = version
-        .map(|version| vec![version.to_string()])
-        .unwrap_or_default();
+    let values = version.map_or_default(|version| vec![version.to_string()]);
     Keycloak::new(state)
         .await?
         .update_user(

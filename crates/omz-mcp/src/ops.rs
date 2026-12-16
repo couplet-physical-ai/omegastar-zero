@@ -583,8 +583,7 @@ pub fn decode_files(value: &Value) -> Result<Vec<Part>, OpsError> {
 pub fn guess_type(filename: &str) -> &'static str {
     let extension = filename
         .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|(_, extension)| extension.to_ascii_lowercase());
     match extension.as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -613,13 +612,11 @@ pub fn multipart(parts: &[Part]) -> (String, Vec<u8>) {
         let filename = part
             .filename
             .as_ref()
-            .map(|name| format!("; filename=\"{}\"", quoted(name)))
-            .unwrap_or_default();
+            .map_or_default(|name| format!("; filename=\"{}\"", quoted(name)));
         let kind = part
             .content_type
             .as_ref()
-            .map(|kind| format!("\r\nContent-Type: {}", quoted(kind)))
-            .unwrap_or_default();
+            .map_or_default(|kind| format!("\r\nContent-Type: {}", quoted(kind)));
         let head = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"{filename}{kind}\r\n\r\n",
             quoted(&part.name)

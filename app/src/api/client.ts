@@ -28,6 +28,7 @@ let setupToken: string | null = null;
 export function useTransport(next: Transport): void {
   transport = next;
 }
+export const activeTransport = (): Transport => transport;
 
 /** Sends `Authorization: Setup <token>` on setup requests while setup is incomplete. */
 export function setSetupToken(token: string | null): void {

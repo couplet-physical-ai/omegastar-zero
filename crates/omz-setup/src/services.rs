@@ -31,7 +31,7 @@ const ZULIP_VOLUME: &str = "omz-zulip-data";
 const DAEMON_HOST: &str = "host.containers.internal";
 const PODMAN_NETWORK: &str = "10.88.0.0/16";
 
-const HEALTH_LIMIT: Duration = Duration::from_secs(900);
+const HEALTH_LIMIT: Duration = Duration::from_mins(15);
 
 /// How the outside world reaches the server: by address and port, or by domain on 443.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -550,10 +550,10 @@ pub(crate) fn merge_profile(mut profile: Value) -> Value {
     };
     for attribute in attributes.iter_mut() {
         let name = attribute.get("name").and_then(Value::as_str);
-        if matches!(name, Some("firstName" | "lastName")) {
-            if let Some(attribute) = attribute.as_object_mut() {
-                attribute.remove("required");
-            }
+        if matches!(name, Some("firstName" | "lastName"))
+            && let Some(attribute) = attribute.as_object_mut()
+        {
+            attribute.remove("required");
         }
     }
     for (name, display, editors) in PROFILE {

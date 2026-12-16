@@ -13,6 +13,7 @@ mod tests {
     use omz_core::auth::AuthFuture;
     use omz_core::module::{self, ModuleState};
     use omz_core::{Actor, AppState, Config, Db, Error};
+    use omz_server::modules;
     use serde_json::Value;
     use sqlx::postgres::{PgConnectOptions, PgPool};
     use sqlx::{AssertSqlSafe, ConnectOptions};
@@ -24,10 +25,10 @@ mod tests {
 
     fn authenticate<'a>(_state: &'a AppState, headers: &'a HeaderMap) -> AuthFuture<'a> {
         let actor = match headers.get(header::AUTHORIZATION) {
-            Some(value) if value == "Bearer omz_k_test" => Ok(Actor::ApiKey {
-                key_id: Uuid::nil(),
-                owner: OWNER,
-                scopes: vec!["admin".into()],
+            Some(value) if value == "Bearer omz_k_test" => Ok(Actor::User {
+                id: OWNER,
+                email: "ada@example.org".into(),
+                roles: vec!["admin".into()],
             }),
             Some(_) => Err(Error::Unauthorized),
             None => Ok(Actor::Anonymous),
@@ -75,7 +76,10 @@ mod tests {
         url.set_path(&name);
         let state = AppState::new(
             Config::default(),
-            vec![omz_docs::spec(), omz_mcp::spec()],
+            modules::all()
+                .into_iter()
+                .filter(|spec| ["access", "people", "docs", "mcp"].contains(&spec.id))
+                .collect(),
             authenticate,
         )
         .unwrap();
@@ -87,6 +91,13 @@ mod tests {
             .await
             .unwrap();
         let pool = state.db().unwrap().pool().clone();
+        sqlx::query(
+            "INSERT INTO omz.people (id, email, name, active) VALUES ($1, 'ada@example.org', 'Ada', true)",
+        )
+        .bind(OWNER)
+        .execute(&pool)
+        .await
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
@@ -103,18 +114,18 @@ mod tests {
             return;
         };
         let home = tempfile::tempdir().unwrap();
-        let space = r#"{"key":"team","name":"Team","visibility":"everyone"}"#;
+        let space = r#"{"key":"TEAM","name":"Team"}"#;
         omzero(
             &base_url,
             home.path(),
-            &["docs", "space-create", "--data", space],
+            &["docs", "space", "create", "--data", space],
         )
         .await;
-        let page = r#"{"title":"Plan","content":"hello"}"#;
+        let page = r#"{"space_key":"TEAM","title":"Plan","format":"markdown","content":"hello"}"#;
         let page = omzero(
             &base_url,
             home.path(),
-            &["docs", "page-create", "team", "--data", page],
+            &["docs", "page", "create", "--data", page],
         )
         .await;
         let page_id = page["id"].as_str().unwrap();
@@ -124,15 +135,11 @@ mod tests {
         let uploaded = omzero(
             &base_url,
             home.path(),
-            &["docs", "attachment-upload", page_id, "--file", &flag],
+            &["docs", "attachment", "upload", page_id, "--file", &flag],
         )
         .await;
         assert_eq!(
-            (
-                &uploaded["file_name"],
-                &uploaded["content_type"],
-                &uploaded["size"]
-            ),
+            (&uploaded["filename"], &uploaded["mime"], &uploaded["size"]),
             (
                 &Value::from("notes.txt"),
                 &Value::from("text/plain"),
@@ -140,12 +147,15 @@ mod tests {
             ),
             "{uploaded}"
         );
-        let stored: Vec<u8> =
-            sqlx::query_scalar("SELECT bytes FROM omz.docs_attachments WHERE page_id = $1::uuid")
-                .bind(page_id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let stored: Vec<u8> = sqlx::query_scalar(
+            "SELECT b.bytes FROM omz.docs_page_attachments a \
+             JOIN omz.docs_files f ON f.id = a.blob_id JOIN omz.docs_blobs b ON b.sha256 = f.sha256 \
+             WHERE a.page_id = $1::uuid",
+        )
+        .bind(page_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(stored, b"first notes");
 
         pool.close().await;

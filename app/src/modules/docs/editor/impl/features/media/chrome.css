@@ -1,0 +1,80 @@
+/* Image resize handles, caption field and embed height handle (lazy chunk). Neutral ink only. */
+
+/* Resize handles: a pill on each side of the image (ink on a panel ring reads on any photo), big hit area. */
+.os-image-handle {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 6px;
+  height: clamp(20px, 30%, 56px);
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--panel), var(--shadow-sm);
+  transform: translateY(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.os-image-handle::before { content: ""; position: absolute; inset: -10px -8px; }
+.os-image-handle.is-left { left: 8px; }
+.os-image-handle.is-right { right: 8px; }
+.os-media-readout {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 3;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--elev);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Caption field: the figcaption's exact metrics, so opening it moves nothing. */
+.os-image-caption-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0.45em 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.45;
+  text-align: center;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  outline: none;
+}
+.os-image-caption-field:focus { background: var(--hover); }
+.os-image-caption-field::placeholder { color: var(--ink-3); }
+.os-image:is([data-align="left"], [data-align="wrapLeft"]) .os-image-caption-field { text-align: left; }
+.os-image:is([data-align="right"], [data-align="wrapRight"]) .os-image-caption-field { text-align: right; }
+
+/* Embed height handle */
+.os-embed-handle {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  z-index: 3;
+  width: 44px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--panel), var(--shadow-sm);
+  transform: translateX(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.os-embed-handle::before { content: ""; position: absolute; inset: -8px -10px; }
+.os-embed-frame .os-media-readout { bottom: 20px; }

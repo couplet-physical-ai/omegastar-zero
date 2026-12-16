@@ -1,0 +1,19 @@
+/* Dev harness chrome only. */
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--fs); }
+.hx { display: flex; flex-direction: column; height: 100%; }
+.hx-bar { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); height: var(--toolbar-h); border-bottom: var(--hair) solid var(--line); background: var(--panel); flex: none; }
+.hx-bar button, .hx-bar select { font: inherit; color: var(--ink); background: var(--panel-2); border: var(--hair) solid var(--line-2); border-radius: var(--r-btn); height: var(--control-h); padding: 0 var(--s-2); }
+.hx-bar label { display: inline-flex; gap: 4px; align-items: center; color: var(--ink-2); }
+.hx-spacer { flex: 1; }
+.hx-muted { color: var(--ink-3); }
+.hx-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.hx-connected { background: var(--ok); }
+.hx-offline { background: var(--bad); }
+.hx-main { flex: 1; display: flex; min-height: 0; }
+.hx-outline { width: 220px; flex: none; overflow: auto; padding: var(--s-3) 0; border-right: var(--hair) solid var(--line); background: var(--panel); }
+.hx-outline button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 3px 8px; color: var(--ink-2); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hx-outline button:hover { background: var(--hover); color: var(--ink); }
+.hx-page { flex: 1; overflow: auto; background: var(--panel); }
+/* Space above the page goes inside the doc: scroller padding would push the sticky toolbar down a gap. */
+.hx-page .os-doc { padding-top: var(--s-8); }

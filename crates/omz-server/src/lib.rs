@@ -121,6 +121,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     let internal = omz_services::internal_addrs(state.config());
     omz_tasks::start(&state);
     omz_erp::start(&state, &setup);
+    let docs = omz_docs::start(&state);
     let app = router(state);
     for addr in internal {
         tokio::spawn(serve_internal(app.clone(), handle.clone(), addr));
@@ -133,14 +134,16 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
         stopping.clone(),
     ));
     tokio::spawn(serve_hostnames(setup, tls.clone(), stopping));
-    axum_server::bind_rustls(listen, tls)
+    let served = axum_server::bind_rustls(listen, tls)
         .handle(handle)
         .serve(public.into_make_service_with_connect_info::<SocketAddr>())
         .await
         .map_err(|source| ServeError::Listen {
             addr: listen,
             source,
-        })
+        });
+    docs.stop().await;
+    served
 }
 
 /// Serves on port 443 too while the server has a domain: browsers and the certificate authority connect there.

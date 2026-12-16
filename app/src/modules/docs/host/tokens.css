@@ -1,0 +1,80 @@
+/* The token names the ported editor styles use, defined over the app tokens (styles/tokens.css).
+   The editor follows the app theme: light by default, dark with the OS or with [data-theme="dark"].
+   The content palette (text colour, highlight, cell background) is the editor's own, one set per theme. */
+
+:root {
+  --ink: var(--text);
+  --ink-2: var(--text-2);
+  --ink-3: var(--muted);
+  --line: var(--hairline);
+  --line-2: var(--hairline-strong);
+  --panel: var(--surface);
+  --panel-2: var(--surface-2);
+  --elev: var(--raised);
+  --press: var(--active);
+  --bad: var(--error);
+  --scrim: var(--overlay);
+  --shadow-sm: var(--shadow-1);
+  --shadow-lg: var(--shadow-pop);
+  --radius: var(--r);
+  --radius-lg: var(--r-lg);
+  --r-btn: var(--r-sm);
+  --tracking-tight: var(--track-tight);
+  --tracking-caps: var(--track-kicker);
+  --selection: color-mix(in srgb, var(--accent) 28%, transparent);
+  --dur-1: var(--dur-instant);
+  --dur-2: var(--dur);
+  --toolbar-h: 40px;
+  /* Two Folio names mean something else in the app: --focus is a colour there, --accent-text the text on an accent fill. */
+  --doc-focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);
+  --doc-accent-text: var(--link);
+
+  --doc-c-gray: #6b6b70;
+  --doc-c-red: #c4302f;
+  --doc-c-orange: #b9530f;
+  --doc-c-yellow: #8a6a00;
+  --doc-c-green: #1e7f4a;
+  --doc-c-teal: #0f7b72;
+  --doc-c-blue: #1f63c6;
+  --doc-c-purple: #6d4fd1;
+  --doc-c-pink: #b8327a;
+  --doc-mark-mix: 26%;
+  --doc-cell-mix: 12%;
+  /* A collaborator's caret line at full colour; the dark page takes a lighter mix. */
+  --doc-caret-mix: 100%;
+  --doc-check-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --doc-c-gray: #a1a1a6;
+    --doc-c-red: #ff7b7b;
+    --doc-c-orange: #ff9a5c;
+    --doc-c-yellow: #f5c84c;
+    --doc-c-green: #5fd4a0;
+    --doc-c-teal: #4fd1c5;
+    --doc-c-blue: #6cb8ff;
+    --doc-c-purple: #b39bff;
+    --doc-c-pink: #ff86c0;
+    --doc-mark-mix: 30%;
+    --doc-cell-mix: 16%;
+    --doc-caret-mix: 70%;
+    --doc-check-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23151515' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  }
+}
+
+[data-theme="dark"] {
+  --doc-c-gray: #a1a1a6;
+  --doc-c-red: #ff7b7b;
+  --doc-c-orange: #ff9a5c;
+  --doc-c-yellow: #f5c84c;
+  --doc-c-green: #5fd4a0;
+  --doc-c-teal: #4fd1c5;
+  --doc-c-blue: #6cb8ff;
+  --doc-c-purple: #b39bff;
+  --doc-c-pink: #ff86c0;
+  --doc-mark-mix: 30%;
+  --doc-cell-mix: 16%;
+  --doc-caret-mix: 70%;
+  --doc-check-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23151515' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}

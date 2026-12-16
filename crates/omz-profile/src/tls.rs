@@ -7,6 +7,7 @@ use rustls::crypto::{
 };
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, SignatureScheme};
+use rustls_platform_verifier::Verifier;
 use sha2::{Digest, Sha256};
 
 use crate::{PairingCode, ProfileError, Result};
@@ -46,6 +47,24 @@ pub fn pinned_client(fingerprint: Option<&str>) -> Result<reqwest::Client> {
         builder
     };
     builder.build().map_err(ProfileError::Client)
+}
+
+/// The TLS settings of `pinned_client`, for connections reqwest does not open, such as web sockets.
+/// A fingerprint pins the leaf certificate exactly as `pinned_client` does;
+/// without one the platform verifies the certificate.
+pub fn tls_config(fingerprint: Option<&str>) -> Result<ClientConfig> {
+    if let Some(fingerprint) = fingerprint.filter(|f| !f.is_empty()) {
+        return pinned_config(fingerprint);
+    }
+    let provider = Arc::new(provider());
+    let verifier = Verifier::new(Arc::clone(&provider))?;
+    let mut config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
 }
 
 fn pinned_config(fingerprint: &str) -> Result<ClientConfig> {
@@ -254,7 +273,10 @@ mod tests {
     use rustls::ServerConfig;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    use super::{Certificate, connect, fingerprint_of, pinned_client, probe_certificate, provider};
+    use super::{
+        Certificate, connect, fingerprint_of, pinned_client, probe_certificate, provider,
+        tls_config,
+    };
     use crate::{PairingCode, ProfileError};
 
     struct Server {
@@ -320,6 +342,37 @@ mod tests {
         assert!(wrong.get(&url).send().await.is_err());
         let unpinned = pinned_client(None).unwrap();
         assert!(unpinned.get(&url).send().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn tls_config_pins_like_the_client_and_falls_back_to_the_platform() {
+        let server = server();
+        let url = format!("https://{}/healthz", server.addr);
+        let client = |fingerprint: Option<&str>| {
+            reqwest::Client::builder()
+                .tls_backend_preconfigured(tls_config(fingerprint).unwrap())
+                .build()
+                .unwrap()
+        };
+        let pinned = client(Some(&server.fingerprint));
+        assert_eq!(pinned.get(&url).send().await.unwrap().status(), 200);
+        assert!(
+            client(Some(&"00".repeat(32)))
+                .get(&url)
+                .send()
+                .await
+                .is_err()
+        );
+        assert!(client(Some("")).get(&url).send().await.is_err());
+        assert!(client(None).get(&url).send().await.is_err());
+        for fingerprint in [Some(server.fingerprint.as_str()), None] {
+            let config = tls_config(fingerprint).unwrap();
+            assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
+        }
+        assert!(matches!(
+            tls_config(Some("abcd")),
+            Err(ProfileError::Fingerprint)
+        ));
     }
 
     #[test]

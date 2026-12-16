@@ -1,5 +1,6 @@
 //! The Rust side of the app: pinned HTTPS to the paired server and access to the shared profile file.
 
+mod docs_ws;
 mod profile;
 mod server;
 mod smoke;
@@ -164,13 +165,17 @@ pub fn run() -> Result<(), tauri::Error> {
         .plugin(tauri_plugin_process::init());
     builder
         .manage(AppState::default())
+        .manage(docs_ws::Sockets::default())
         .invoke_handler(generate_handler![
             omz_profile_load,
             omz_profile_save,
             omz_probe,
             omz_request,
             omz_stream,
-            omz_stream_cancel
+            omz_stream_cancel,
+            docs_ws::docs_ws_open,
+            docs_ws::docs_ws_send,
+            docs_ws::docs_ws_close
         ])
         .run(generate_context!())
 }

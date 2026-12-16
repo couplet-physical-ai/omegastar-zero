@@ -1,10 +1,11 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "app/src-tauri", "app/src-tauri/plugins/native"]
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.100"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -75,15 +76,18 @@ clap = { version = "4.6.10", features = ["derive", "env"] }
 flate2 = "1.1.11"
 getrandom = { version = "0.3.4", features = ["std"] }
 hex = "0.4.3"
+html5ever = "0.39.0"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 futures-util = "0.3.34"
+regex = "1.13.1"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 ring = "0.17.14"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rmcp = { version = "3.10.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 rustls-acme = { version = "0.15.4", default-features = false, features = ["ring", "tls12", "webpki-roots"] }
+rustls-platform-verifier = "0.7.1"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
@@ -92,15 +96,19 @@ sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.17"
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "signal", "net", "fs", "time", "sync"] }
 toml = "1.1.2"
 mutants = "0.0.4"
 percent-encoding = "2.3.2"
+proptest = "1.12.0"
+pulldown-cmark = { version = "0.13.4", default-features = false }
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.6.11", features = ["fs", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "fmt"] }
 url = "2.5.9"
+yrs = "0.28.0"
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }
 x509-parser = "0.18.1"
@@ -113,6 +121,7 @@ omz-connections = { path = "crates/omz-connections" }
 omz-vault = { path = "crates/omz-vault" }
 omz-chat = { path = "crates/omz-chat" }
 omz-docs = { path = "crates/omz-docs" }
+omz-docmodel = { path = "crates/omz-docmodel" }
 omz-notify = { path = "crates/omz-notify" }
 omz-mentions = { path = "crates/omz-mentions" }
 omz-setup = { path = "crates/omz-setup" }
@@ -124,6 +133,12 @@ omz-tasks = { path = "crates/omz-tasks" }
 omz-runtime = { path = "crates/omz-runtime" }
 omz-meet = { path = "crates/omz-meet" }
 omz-erp = { path = "crates/omz-erp" }
+
+[patch.crates-io]
+yrs = { path = "vendor/yrs" }
+
+[profile.release.package.yrs]
+overflow-checks = true
 
 [profile.dev]
 debug = "line-tables-only"

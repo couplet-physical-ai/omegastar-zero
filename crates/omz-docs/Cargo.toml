@@ -9,19 +9,35 @@ rust-version.workspace = true
 
 [dependencies]
 utoipa.workspace = true
-axum = { workspace = true, features = ["multipart"] }
+axum = { workspace = true, features = ["multipart", "ws"] }
+base64.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 omz-core.workspace = true
+omz-docmodel.workspace = true
+omz-identity.workspace = true
 omz-mentions.workspace = true
 omz-notify.workspace = true
+omz-services.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
+yrs = { workspace = true, features = ["sync"] }
+zip.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+omz-people.workspace = true
+rand = "=0.10.5"
+tempfile.workspace = true
+tokio-tungstenite = "=0.29.0"
 tower.workspace = true
 
 [lints]

@@ -29,6 +29,12 @@ pub enum Kind {
     DocsComment,
     #[serde(rename = "docs.mention")]
     DocsMention,
+    #[serde(rename = "docs.share")]
+    DocsShare,
+    #[serde(rename = "docs.access_request")]
+    DocsAccessRequest,
+    #[serde(rename = "docs.watch")]
+    DocsWatch,
     #[serde(rename = "access.role")]
     AccessRole,
     #[serde(rename = "notify.test")]
@@ -51,6 +57,9 @@ impl Kind {
             Self::PasswordsShared => "passwords.shared",
             Self::DocsComment => "docs.comment",
             Self::DocsMention => "docs.mention",
+            Self::DocsShare => "docs.share",
+            Self::DocsAccessRequest => "docs.access_request",
+            Self::DocsWatch => "docs.watch",
             Self::AccessRole => "access.role",
             Self::Test => "notify.test",
             Self::Module => "module",
@@ -68,6 +77,9 @@ impl Kind {
             | Self::PasswordsShared
             | Self::DocsComment
             | Self::DocsMention
+            | Self::DocsShare
+            | Self::DocsAccessRequest
+            | Self::DocsWatch
             | Self::AccessRole
             | Self::Test
             | Self::Module => Category::Generic,
@@ -279,7 +291,11 @@ impl Preferences {
                 self.connections
             }
             Kind::PasswordsWaiting | Kind::PasswordsShared => self.passwords,
-            Kind::DocsComment | Kind::DocsMention => self.docs,
+            Kind::DocsComment
+            | Kind::DocsMention
+            | Kind::DocsShare
+            | Kind::DocsAccessRequest
+            | Kind::DocsWatch => self.docs,
             Kind::AccessRole => self.access,
             Kind::Module => self.modules,
             Kind::Test => true,

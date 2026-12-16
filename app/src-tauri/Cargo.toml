@@ -17,6 +17,7 @@ tauri-build = { version = "2.7.3", features = [] }
 
 [dependencies]
 base64.workspace = true
+futures-util.workspace = true
 omz-profile.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -25,6 +26,8 @@ tauri = { version = "2.12.4", features = [] }
 tauri-plugin-native = { path = "plugins/native" }
 tauri-plugin-opener = "2.7.3"
 thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
 
 # Desktop only: in-app updates from GitHub Releases, and a restart after one is installed.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -32,8 +35,11 @@ tauri-plugin-process = "2.4.0"
 tauri-plugin-updater = "2.14.1"
 
 [dev-dependencies]
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
+axum-server.workspace = true
 mutants = "0.0.4"
+rcgen.workspace = true
+rustls.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 

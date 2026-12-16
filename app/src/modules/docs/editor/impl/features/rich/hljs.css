@@ -1,0 +1,14 @@
+/* Syntax colours (live editor only, decorations; loaded with the grammar chunk): the doc palette, colour only so line
+   metrics never change. Containers first so the innermost scope wins. */
+.os-code .hljs-meta, .os-code .hljs-tag { color: var(--doc-c-pink); }
+.os-code .hljs-comment, .os-code .hljs-quote { color: var(--ink-3); font-style: italic; }
+.os-code .hljs-keyword, .os-code .hljs-selector-tag, .os-code .hljs-doctag, .os-code .hljs-meta-keyword { color: var(--doc-c-purple); }
+.os-code .hljs-string, .os-code .hljs-regexp, .os-code .hljs-addition, .os-code .hljs-char { color: var(--doc-c-green); }
+.os-code .hljs-number, .os-code .hljs-literal, .os-code .hljs-symbol, .os-code .hljs-bullet, .os-code .hljs-link { color: var(--doc-c-orange); }
+.os-code .hljs-title, .os-code .hljs-section, .os-code .hljs-name { color: var(--doc-c-blue); }
+.os-code .hljs-type, .os-code .hljs-title.class_, .os-code .hljs-class .hljs-title { color: var(--doc-c-yellow); }
+.os-code .hljs-built_in, .os-code .hljs-attr, .os-code .hljs-attribute, .os-code .hljs-property, .os-code .hljs-selector-class, .os-code .hljs-selector-id, .os-code .hljs-selector-attr, .os-code .hljs-selector-pseudo { color: var(--doc-c-teal); }
+.os-code .hljs-variable, .os-code .hljs-template-variable, .os-code .hljs-params, .os-code .hljs-subst { color: var(--ink); }
+.os-code .hljs-deletion { color: var(--doc-c-red); }
+.os-code .hljs-punctuation, .os-code .hljs-operator { color: var(--ink-2); }
+.os-code .hljs-emphasis { font-style: italic; }

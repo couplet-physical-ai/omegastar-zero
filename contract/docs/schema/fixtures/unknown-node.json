@@ -1,0 +1,270 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "heading",
+      "attrs": {
+        "blockId": "uh1aaaaaaa",
+        "level": 1,
+        "textAlign": null,
+        "indent": 0
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Unknown content"
+        }
+      ]
+    },
+    {
+      "type": "futureBlock",
+      "attrs": {
+        "blockId": "unk1aaaaaa",
+        "secret": "must-not-leak"
+      },
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "hidden inner text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "attrs": {
+        "blockId": "uul1aaaaaa"
+      },
+      "content": [
+        {
+          "type": "listItem",
+          "attrs": {
+            "blockId": "uli1aaaaaa"
+          },
+          "content": [
+            {
+              "type": "paragraph",
+              "attrs": {
+                "blockId": "up1aaaaaaa",
+                "textAlign": null,
+                "indent": 0
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "item"
+                }
+              ]
+            },
+            {
+              "type": "futureBlock",
+              "attrs": {
+                "blockId": "unk2aaaaaa",
+                "secret": "must-not-leak"
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "hidden inner text"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "attrs": {
+        "blockId": "utb1aaaaaa",
+        "numbered": false,
+        "layout": "default"
+      },
+      "content": [
+        {
+          "type": "tableRow",
+          "content": [
+            {
+              "type": "tableHeader",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "colwidth": null,
+                "background": null
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": {
+                    "blockId": "up2aaaaaaa",
+                    "textAlign": null,
+                    "indent": 0
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Head"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableHeader",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "colwidth": null,
+                "background": null
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": {
+                    "blockId": "up3aaaaaaa",
+                    "textAlign": null,
+                    "indent": 0
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Other"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "tableRow",
+          "content": [
+            {
+              "type": "tableCell",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "colwidth": null,
+                "background": null
+              },
+              "content": [
+                {
+                  "type": "paragraph",
+                  "attrs": {
+                    "blockId": "up4aaaaaaa",
+                    "textAlign": null,
+                    "indent": 0
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "cell"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableCell",
+              "attrs": {
+                "colspan": 1,
+                "rowspan": 1,
+                "colwidth": null,
+                "background": null
+              },
+              "content": [
+                {
+                  "type": "futureBlock",
+                  "attrs": {
+                    "blockId": "unk3aaaaaa",
+                    "secret": "must-not-leak"
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "hidden inner text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "attrs": {
+        "blockId": "up5aaaaaaa",
+        "textAlign": null,
+        "indent": 0
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "before "
+        },
+        {
+          "type": "futureInline",
+          "attrs": {
+            "secret": "x"
+          }
+        },
+        {
+          "type": "text",
+          "text": " after"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "attrs": {
+        "blockId": "up6aaaaaaa",
+        "textAlign": null,
+        "indent": 0
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "plain "
+        },
+        {
+          "type": "text",
+          "text": "marked",
+          "marks": [
+            {
+              "type": "futureMark"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "text",
+          "text": "bold",
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

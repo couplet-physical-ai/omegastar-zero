@@ -139,10 +139,7 @@ impl Upstream {
     /// Where `uri`, which starts with `/vault`, goes upstream.
     fn target(&self, uri: &Uri) -> Result<Uri, ProxyError> {
         let rest = uri.path().strip_prefix(PREFIX).unwrap_or_default();
-        let query = uri
-            .query()
-            .map(|query| format!("?{query}"))
-            .unwrap_or_default();
+        let query = uri.query().map_or_default(|query| format!("?{query}"));
         Ok(format!("{}{rest}{query}", self.base_path).parse()?)
     }
 }

@@ -148,6 +148,8 @@ omzero setup domain --skip
 
 With a domain, Meetings turns on at `meet.<domain>` when setup completes; `--no-meetings` leaves it off. You can skip the domain now and add it later without reinstalling: see [Domain, certificates and Google sign-in after setup](#domain-certificates-and-google-sign-in-after-setup).
 
+Live editing in Docs takes browser connections only from the server's own address: the public address setup found, or the domain. A browser that comes in another way, such as an SSH tunnel or a proxy with another name, still reads and saves pages. Its editor shows as offline.
+
 ## 6. Google sign-in (optional)
 
 Google sign-in needs a domain. Password sign-in stays available either way.
@@ -268,6 +270,16 @@ npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/dow
 It replaces `/usr/local/bin/omzero` when the release changed and restarts the service. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
 
 Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself: **Settings → About** says when a new version is out, downloads and installs it, and restarts the app. The update is signed, and the app installs only what the project's update key signed.
+
+## Back up
+
+Back up the database. Docs keeps uploaded files in it by default (the `docs.blob_store` setting is `pg`), so they
+come with it. If an admin sets it to `fs`, new uploads go to `docs-blobs` in the data directory
+(`/var/lib/omegastar-zero/docs-blobs`); add that directory to your backup set. Files uploaded before the change stay where they were.
+
+```sh
+omzero api PUT /api/v1/platform/settings/docs.blob_store --data '{"value": "fs"}'
+```
 
 ## Uninstall
 

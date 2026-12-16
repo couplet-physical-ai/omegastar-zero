@@ -168,3 +168,73 @@ export function rememberPerson(person: PersonRef): void {
     // Private windows and full storage only lose the recent list.
   }
 }
+
+/** What a grant can name. The keys are those `GET /api/v1/docs/principals` returns. */
+export type PrincipalKind = "everyone" | "person" | "department" | "team" | "group" | "role" | "agent";
+
+/** The kinds in the order a list shows them, with each group's heading. */
+export const PRINCIPAL_GROUPS: readonly { kind: PrincipalKind; title: string }[] = [
+  { kind: "everyone", title: "Everyone" },
+  { kind: "person", title: "People" },
+  { kind: "department", title: "Departments" },
+  { kind: "team", title: "Teams" },
+  { kind: "group", title: "Groups" },
+  { kind: "role", title: "Roles" },
+  { kind: "agent", title: "Agents" },
+];
+
+/** Someone or something a grant can name, as pickers show it. */
+export interface PrincipalRef {
+  /** The key a grant stores: `everyone`, `person:<id>`, `department:<id>`, `team:<id>`, `group:<id>`, `role:<name>` or `agent:<id>`. */
+  key: string;
+  kind: PrincipalKind;
+  label: string;
+  /** A person's email, or what a group holds. */
+  detail?: string | null;
+  /** An API path; `Avatar` loads it with the session. */
+  photo_url?: string | null;
+}
+
+/** Looks principals of `kinds` up for a picker. */
+export type PrincipalSource = (query: string, kinds: readonly PrincipalKind[]) => Promise<PrincipalRef[]>;
+
+const PRINCIPALS = "/api/v1/docs/principals";
+/** The kinds the principals route takes; it adds `everyone` by itself whenever the query matches it. */
+const ASKED: readonly PrincipalKind[] = ["person", "department", "team", "group", "role"];
+
+interface ServedPrincipal {
+  principal: string;
+  kind: string;
+  label: string;
+  sublabel?: string | null;
+  avatar_url?: string | null;
+  member_count?: number | null;
+}
+
+const isKind = (kind: string): kind is PrincipalKind => PRINCIPAL_GROUPS.some((group) => group.kind === kind);
+
+/** "1 person", "12 people". */
+export function peopleCount(count: number): string {
+  return count === 1 ? "1 person" : `${count} people`;
+}
+
+/** A row of the principals route as pickers show it; null for a kind this app does not know. */
+export function toPrincipalRef(row: ServedPrincipal): PrincipalRef | null {
+  if (!isKind(row.kind)) return null;
+  const count = typeof row.member_count === "number" ? peopleCount(row.member_count) : null;
+  return { key: row.principal, kind: row.kind, label: row.label, detail: row.sublabel || count, photo_url: row.avatar_url ?? null };
+}
+
+/** The principals of `kinds` matching `query`, as the principals route orders them. */
+export async function searchPrincipals(query: string, kinds: readonly PrincipalKind[]): Promise<PrincipalRef[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const asked = kinds.filter((kind) => ASKED.includes(kind));
+  const page = await api.get<{ items: ServedPrincipal[] }>(PRINCIPALS, { q, kinds: asked.join(","), limit: CANDIDATES });
+  return page.items.flatMap((row) => toPrincipalRef(row) ?? []).filter((principal) => kinds.includes(principal.kind));
+}
+
+/** A person as a principal. */
+export function personPrincipal(person: PersonRef): PrincipalRef {
+  return { key: `person:${person.id}`, kind: "person", label: person.name, detail: person.email, photo_url: person.photo_url };
+}

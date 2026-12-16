@@ -1,0 +1,3 @@
+/* A refused table edit (Refused.tsx): the menu sheet with a grey glyph and the message, no tint, no edge colour. */
+.os-pop.os-tbl-refused { display: inline-flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 16px)); padding: 5px 10px; font-size: var(--fs-sm); line-height: 1.35; }
+.os-tbl-refused svg { flex: none; color: var(--ink-3); }

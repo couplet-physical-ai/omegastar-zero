@@ -302,9 +302,7 @@ fn api_error(status: StatusCode, value: Value) -> CallToolResult {
     };
     let text = match (field("code"), field("message")) {
         (Some(code), Some(message)) => {
-            let hint = field("hint")
-                .map(|h| format!("\nHint: {h}"))
-                .unwrap_or_default();
+            let hint = field("hint").map_or_default(|h| format!("\nHint: {h}"));
             format!("{} {code}: {message}{hint}", status.as_u16())
         }
         (None, _) | (_, None) => format!("{} {value}", status.as_u16()),
