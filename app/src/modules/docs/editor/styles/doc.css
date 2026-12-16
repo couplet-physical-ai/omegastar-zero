@@ -1,27 +1,16 @@
+@import url("../../host/tokens.css");
 @import url("./tables.css");
 @import url("./inline.css");
 @import url("./blocks.css");
 @import url("./media.css");
 
 /* Docs: document content. Shared by DocStatic and the live editor, so both paint the same boxes.
-   Tokens only (styles/app.css); the doc colour palette below is the content palette for text colour,
-   highlight and cell background, defined once for dark and light. */
+   Tokens only (host/tokens.css), including the content palette for text colour, highlight and cell background. */
 
-/* The content palette also serves editor popovers (portaled to body): status tones, colour pickers. */
+/* Editor popovers (portaled to body) use the content palette too: status tones, colour pickers. */
 .os-doc, .os-pop {
-  --doc-c-gray: #a1a1a6;
-  --doc-c-red: #ff7b7b;
-  --doc-c-orange: #ff9a5c;
-  --doc-c-yellow: #f5c84c;
-  --doc-c-green: #5fd4a0;
-  --doc-c-teal: #4fd1c5;
-  --doc-c-blue: #6cb8ff;
-  --doc-c-purple: #b39bff;
   /* Text on the strong find tint (a light yellow in both themes): always dark. */
   --doc-on-mark: #151515;
-  --doc-c-pink: #ff86c0;
-  --doc-mark-mix: 30%;
-  --doc-cell-mix: 16%;
 }
 .os-doc {
   --doc-fs: var(--fs-lg);
@@ -41,19 +30,6 @@
   font-family: var(--font);
   font-size: var(--doc-fs);
   line-height: var(--doc-lh);
-}
-:root[data-theme="light"] :is(.os-doc, .os-pop) {
-  --doc-c-gray: #6b6b70;
-  --doc-c-red: #c4302f;
-  --doc-c-orange: #b9530f;
-  --doc-c-yellow: #8a6a00;
-  --doc-c-green: #1e7f4a;
-  --doc-c-teal: #0f7b72;
-  --doc-c-blue: #1f63c6;
-  --doc-c-purple: #6d4fd1;
-  --doc-c-pink: #b8327a;
-  --doc-mark-mix: 26%;
-  --doc-cell-mix: 12%;
 }
 .os-doc--wide { --doc-measure: 1080px; }
 .os-doc--full { --doc-measure: 100%; max-width: none; }
@@ -176,10 +152,7 @@
 .os-doc-body li[data-type="taskItem"] > label input:checked {
   box-shadow: none;
   background-color: var(--ok);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
-}
-:root[data-theme="dark"] .os-doc-body li[data-type="taskItem"] > label input:checked {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23151515' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-image: var(--doc-check-image);
 }
 .os-doc-body li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
 .os-doc-body li[data-type="taskItem"][data-checked="true"] > div { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }

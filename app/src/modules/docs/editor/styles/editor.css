@@ -1,3 +1,5 @@
+@import url("../../host/tokens.css");
+
 /* Live-editor chrome: carets, selection, placeholder, table resize handles, drop cursor. Tokens only. */
 
 .os-doc .ProseMirror { caret-color: var(--ink); }
@@ -43,11 +45,10 @@
   transition: opacity 120ms ease-out;
 }
 .os-caret[data-active] .os-caret-label, .os-caret[data-hover] .os-caret-label, .os-caret:hover .os-caret-label { opacity: 1; }
-/* The darkest palette colours are under 3:1 on the dark page: the line takes a lighter mix (the label keeps its ink). */
-:root[data-theme="dark"] .os-caret { border-left-color: color-mix(in srgb, var(--caret) 70%, #fff); }
+/* The darkest palette colours are under 3:1 on the dark page: the line takes a lighter mix there (the label keeps its ink). */
+.os-caret { border-left-color: color-mix(in srgb, var(--caret) var(--doc-caret-mix), #fff); }
 /* Their focus left the editor: the caret stays where it was, fainter and without its label (hover still names them). */
-.os-caret[data-dim] { border-left-color: color-mix(in srgb, var(--caret) 45%, transparent); }
-:root[data-theme="dark"] .os-caret[data-dim] { border-left-color: color-mix(in srgb, color-mix(in srgb, var(--caret) 70%, #fff) 45%, transparent); }
+.os-caret[data-dim] { border-left-color: color-mix(in srgb, color-mix(in srgb, var(--caret) var(--doc-caret-mix), #fff) 45%, transparent); }
 .os-caret[data-dim][data-active]:not(:hover, [data-hover]) .os-caret-label { opacity: 0; }
 /* Someone's comment composer is open on this range: their colour at low alpha, the label always shown at its start. */
 .os-commenting-at { position: relative; display: inline; }
