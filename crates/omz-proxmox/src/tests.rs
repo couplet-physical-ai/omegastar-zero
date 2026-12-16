@@ -54,7 +54,7 @@ fn row(name: &str, cluster: Option<&str>) -> HostRow {
     HostRow {
         id: Uuid::from_u128(7),
         name: name.to_owned(),
-        url: "https://172.21.20.101:8006/".to_owned(),
+        url: "https://10.0.0.11:8006/".to_owned(),
         cluster: cluster.map(str::to_owned),
         token_id: "omz@pve!omz".to_owned(),
         token_secret: Vec::new(),
@@ -655,7 +655,7 @@ async fn check_saved(state: &AppState, pve: &FakePve) -> String {
             .await
             .unwrap();
     assert!(!sealed.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()));
-    assert_eq!(endpoints.0[0]["url"], "https://172.21.20.102:8006/");
+    assert_eq!(endpoints.0[0]["url"], "https://10.0.0.12:8006/");
     listed[0]["id"].as_str().unwrap().to_owned()
 }
 

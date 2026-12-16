@@ -429,14 +429,14 @@ mod tests {
 
     #[test]
     fn an_enrolling_node_is_tried_where_it_says_then_where_it_called_from() {
-        let peer: IpAddr = "172.21.20.101".parse().unwrap();
+        let peer: IpAddr = "10.0.0.11".parse().unwrap();
         let urls = enroll_urls(Some("https://10.0.0.5:8006"), Some(peer)).unwrap();
         let shown: Vec<&str> = urls.iter().map(url::Url::as_str).collect();
         assert_eq!(
             shown,
-            ["https://10.0.0.5:8006/", "https://172.21.20.101:8006/"]
+            ["https://10.0.0.5:8006/", "https://10.0.0.11:8006/"]
         );
-        let same = enroll_urls(Some("172.21.20.101"), Some(peer)).unwrap();
+        let same = enroll_urls(Some("10.0.0.11"), Some(peer)).unwrap();
         assert_eq!(same.len(), 1);
         assert_eq!(enroll_urls(None, None).unwrap().len(), 0);
         let v6: IpAddr = "fd00::11".parse().unwrap();
