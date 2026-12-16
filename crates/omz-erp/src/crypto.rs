@@ -1,5 +1,7 @@
 //! AES-256-GCM for the ERP secrets kept in the database, the HMAC check of ERP webhooks and random tokens.
 
+use std::fmt::Display;
+
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -40,15 +42,20 @@ async fn server_key(state: &AppState) -> Result<[u8; 32]> {
 fn decode_key(encoded: &str) -> Result<[u8; 32]> {
     STANDARD
         .decode(encoded)
-        .map_err(|_bad| failure("the encryption key is not base64"))?
+        .map_err(|error| failed_with("the encryption key is not base64", error))?
         .try_into()
-        .map_err(|_bad| failure("the encryption key is not 32 bytes"))
+        .map_err(|bytes: Vec<u8>| {
+            failure(&format!(
+                "the encryption key is {} bytes, not 32",
+                bytes.len()
+            ))
+        })
 }
 
 fn cipher(key: &[u8; 32]) -> Result<LessSafeKey> {
     UnboundKey::new(&AES_256_GCM, key)
         .map(LessSafeKey::new)
-        .map_err(|_bad| failure("cannot load the encryption key"))
+        .map_err(|rejected| failed_with("cannot load the encryption key", rejected))
 }
 
 pub(crate) fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
@@ -60,7 +67,7 @@ pub(crate) fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
             Aad::empty(),
             &mut sealed,
         )
-        .map_err(|_bad| failure("encryption failed"))?;
+        .map_err(|unspecified| failed_with("encryption failed", unspecified))?;
     let mut out = nonce.to_vec();
     out.append(&mut sealed);
     Ok(out)
@@ -72,7 +79,7 @@ pub(crate) fn open(key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>> {
         .ok_or_else(|| failure("the encrypted value is too short"))?;
     let nonce: [u8; NONCE_LEN] = nonce
         .try_into()
-        .map_err(|_bad| failure("the nonce is malformed"))?;
+        .map_err(|error| failed_with("the nonce is malformed", error))?;
     let mut buffer = sealed.to_vec();
     let plain = cipher(key)?
         .open_in_place(
@@ -80,7 +87,7 @@ pub(crate) fn open(key: &[u8; 32], encrypted: &[u8]) -> Result<Vec<u8>> {
             Aad::empty(),
             &mut buffer,
         )
-        .map_err(|_bad| failure("decryption failed"))?;
+        .map_err(|unspecified| failed_with("decryption failed", unspecified))?;
     Ok(plain.to_vec())
 }
 
@@ -88,7 +95,7 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0_u8; N];
     SystemRandom::new()
         .fill(&mut bytes)
-        .map_err(|_bad| failure("the system random generator failed"))?;
+        .map_err(|unspecified| failed_with("the system random generator failed", unspecified))?;
     Ok(bytes)
 }
 
@@ -104,6 +111,11 @@ pub(crate) fn signed(secret: &str, body: &[u8], signature: &str) -> bool {
     };
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
     hmac::verify(&key, body, &tag).is_ok()
+}
+
+/// [`failure`] with its cause after the message.
+pub(crate) fn failed_with(message: &str, cause: impl Display) -> Error {
+    failure(&format!("{message}: {cause}"))
 }
 
 fn failure(message: &str) -> Error {

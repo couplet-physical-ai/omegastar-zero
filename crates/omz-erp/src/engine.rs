@@ -96,7 +96,11 @@ pub(crate) fn busy() -> Error {
 }
 
 fn claim() -> Result<MutexGuard<'static, ()>> {
-    BUSY.try_lock().map_err(|_held| busy())
+    match BUSY.try_lock() {
+        Ok(guard) => Ok(guard),
+        // The lock error says only that the lock is held, which `busy` says too.
+        Err(_held) => Err(busy()),
+    }
 }
 
 /// What `erp.admin_install` takes.

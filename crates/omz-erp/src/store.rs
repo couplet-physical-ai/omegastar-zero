@@ -116,7 +116,9 @@ pub(crate) async fn seal(state: &AppState, secrets: &Secrets) -> Result<String> 
 
 pub(crate) async fn secrets(state: &AppState, engine: &Engine) -> Result<Secrets> {
     let encoded = engine.secrets.as_deref().ok_or_else(not_installed)?;
-    let sealed = STANDARD.decode(encoded).map_err(|_bad| not_installed())?;
+    let sealed = STANDARD
+        .decode(encoded)
+        .map_err(|error| crypto::failed_with("the saved secrets are not base64", error))?;
     let plain = crypto::decrypt(state, &sealed).await?;
     Ok(serde_json::from_slice(&plain)?)
 }
@@ -126,6 +128,6 @@ pub(crate) fn not_installed() -> Error {
         status: StatusCode::CONFLICT,
         code: "erp_not_installed",
         message: "the ERP is not installed".to_owned(),
-        hint: "An admin installs it with erp.install (omzero erp install).",
+        hint: "An admin installs it with erp.admin_install (omzero erp admin install).",
     }
 }

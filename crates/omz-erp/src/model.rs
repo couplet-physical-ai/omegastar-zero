@@ -112,9 +112,11 @@ impl Paging {
 }
 
 /// What an ERP operation fails with: a server error, or a validation error that names fields.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum ErpError {
-    Core(Error),
+    #[error(transparent)]
+    Core(#[from] Error),
+    #[error("{message}")]
     Invalid {
         code: &'static str,
         message: String,
@@ -123,12 +125,6 @@ pub(crate) enum ErpError {
 }
 
 pub(crate) type ErpResult<T> = Result<T, ErpError>;
-
-impl From<Error> for ErpError {
-    fn from(error: Error) -> Self {
-        Self::Core(error)
-    }
-}
 
 impl From<sqlx::Error> for ErpError {
     fn from(error: sqlx::Error) -> Self {
