@@ -28,10 +28,9 @@
   align-items: center;
   gap: 2px;
   margin: calc(-1 * var(--s-5)) calc(-1 * var(--content-px)) var(--s-5);
+  flex-wrap: wrap;
   padding: 8px var(--content-px);
-  overflow-x: auto;
   border-bottom: var(--hair) solid var(--hairline-soft);
-  scrollbar-width: none;
 }
 
 .people-module:not(:has(.ui-page-header)) .people-subnav {
@@ -209,6 +208,30 @@
 
 .people-filter .ui-select:focus {
   box-shadow: none;
+}
+
+/* the manager filter: the shared picker, flattened into the pill */
+.people-filter--person .ui-people {
+  flex-wrap: nowrap;
+  min-height: 30px;
+  padding: 0 4px 0 6px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.people-filter--person .ui-people:focus-within {
+  box-shadow: none;
+}
+
+.people-filter--person .ui-people__input {
+  flex: 0 1 104px;
+  width: 104px;
+  min-width: 64px;
+}
+
+.people-filter--person .ui-person-chip {
+  max-width: 160px;
 }
 
 .people-view-toggle {
@@ -1190,9 +1213,14 @@
     flex: 1 1 calc(50% - var(--s-2));
   }
 
-  .people-filter .ui-select {
+  .people-filter .ui-select,
+  .people-filter--person .ui-people {
     flex: 1;
     max-width: none;
+  }
+
+  .people-filter--person .ui-people__input {
+    flex: 1 1 104px;
   }
 
   .people-card-grid {

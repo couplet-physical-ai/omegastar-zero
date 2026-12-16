@@ -2,8 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import * as appMentions from "../../../app/src/ui/mentions";
 import * as sdk from "../src/index";
-import type { HostV1, HttpMethod } from "../src/types";
+import type { HostV1, HttpMethod, PeoplePickerProps } from "../src/types";
 
 type Call = [string, HttpMethod, string, unknown];
 
@@ -94,6 +95,68 @@ describe("config API client", () => {
       ["core", "GET", "/people?limit=5", undefined],
       ["toast", "POST", "Saved", undefined],
     ]);
+  });
+});
+
+const Picker = () => null;
+const Input = () => null;
+const Text = () => null;
+
+describe("mentions", () => {
+  const id = "0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4";
+  const samples = [
+    `Ask @[Ada Lovelace](person:${id}) about @[Plan [v2\\]](doc:p1).`,
+    `[@Ada](person:${id}) and @[Ada](person:${id}) twice`,
+    "@[Bad](Person:x) @[](person:1) @[A\nB](person:2) [Ada](person:3) no mentions",
+    `@[Back\\slash](person:${id})`,
+  ];
+
+  test("read and write the way the app does", () => {
+    for (const text of samples) {
+      expect(sdk.parseMentions(text)).toEqual(appMentions.parseMentions(text));
+      expect(sdk.mentionsToPlainText(text)).toBe(appMentions.mentionsToPlainText(text));
+      expect(sdk.extractMentions(text)).toEqual(appMentions.extractMentions(text));
+      expect(sdk.extractMentions(text, "doc")).toEqual(appMentions.extractMentions(text, "doc"));
+    }
+    const mention = { kind: "person", id, label: " Ada\n [the] \\ one " };
+    expect(sdk.mentionMarkup(mention)).toBe(appMentions.mentionMarkup(mention));
+  });
+
+  test("markup round trips", () => {
+    const markup = sdk.mentionMarkup({ kind: "person", id, label: "Ada [ops]" });
+    expect(markup).toBe(`@[Ada [ops\\]](person:${id})`);
+    expect(sdk.parseMentions(`Hi ${markup}!`)).toEqual({
+      text: "Hi @Ada [ops]!",
+      mentions: [{ kind: "person", id, label: "Ada [ops]", start: 3, end: 13 }],
+    });
+    expect(sdk.extractMentions(`${markup} ${markup} @[Plan](doc:p1)`, "person")).toEqual([{ kind: "person", id, label: "Ada [ops]" }]);
+  });
+
+  test("search and notify go through the host as the signed-in person", async () => {
+    const calls: Call[] = [];
+    sdk.installHost(fakeHost(calls));
+    await sdk.searchMentions("ada l");
+    await sdk.searchMentions("", { kinds: ["doc", "person"], limit: 5, cursor: "c1" });
+    await sdk.notifyMentions({ text: `@[Ada](person:${id})`, url: "/x/1", title: "Plan" });
+    expect(calls).toEqual([
+      ["core", "GET", "/mentions/search?q=ada+l", undefined],
+      ["core", "GET", "/mentions/search?q=&kinds=doc%2Cperson&limit=5&cursor=c1", undefined],
+      ["core", "POST", "/mentions/notify", { text: `@[Ada](person:${id})`, url: "/x/1", title: "Plan" }],
+    ]);
+  });
+
+  test("components render the app's own, and say so when the app is too old", () => {
+    const props: PeoplePickerProps = { value: [], onChange: () => undefined, label: "Owner" };
+    sdk.installHost(fakeHost([]));
+    expect(() => sdk.PeoplePicker(props)).toThrow("this app has no PeoplePicker; it needs SDK 1.1 or later");
+    expect(() => sdk.MentionInput({ value: "", onChange: () => undefined })).toThrow("no MentionInput");
+    expect(() => sdk.MentionText({ text: "" })).toThrow("no MentionText");
+    sdk.installHost({ ...fakeHost([]), PeoplePicker: Picker, MentionInput: Input, MentionText: Text });
+    const picker = sdk.PeoplePicker(props);
+    expect(picker.type).toBe(Picker);
+    expect(picker.props).toEqual(props);
+    expect(sdk.MentionInput({ value: "a", onChange: () => undefined }).type).toBe(Input);
+    expect(sdk.MentionText({ text: "a" }).props).toEqual({ text: "a" });
   });
 });
 

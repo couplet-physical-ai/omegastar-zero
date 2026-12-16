@@ -179,6 +179,15 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `notify.send` | POST | `/api/v1/notify/send` | Send a notification to people's inboxes and phones (notify:send, which service modules hold) |
 | `notify.test` | POST | `/api/v1/notify/test` | Send a test notification to your inbox and phones and report each phone's result |
 
+## Mentions
+
+| Operation | Method | Path | Summary |
+|-----------|--------|------|---------|
+| `mentions.notify` | POST | `/api/v1/mentions/notify` | Tell the people a text mentions, as the caller, with a link to where the text is |
+| `mentions.search` | GET | `/api/v1/mentions/search` | Find people and pages to mention, best match first, as the caller may see them |
+
+The mention markup, `@[Name](person:<id>)`, and who is notified are in [contract/mentions.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/mentions.md).
+
 ## Service modules
 
 | Operation | Method | Path | Summary |

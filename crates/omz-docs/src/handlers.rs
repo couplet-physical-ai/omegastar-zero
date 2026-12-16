@@ -320,7 +320,7 @@ async fn page_create(
     )
     .await?;
     tx.commit().await?;
-    notices::page_saved(&state, person, &page, "").await;
+    notices::page_saved(&state, person, &page, None).await;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -415,7 +415,7 @@ async fn page_update(
     )
     .await?;
     tx.commit().await?;
-    notices::page_saved(&state, person, &updated, &latest.plain_text).await;
+    notices::page_saved(&state, person, &updated, Some(&latest.content)).await;
     Ok(Json(updated).into_response())
 }
 

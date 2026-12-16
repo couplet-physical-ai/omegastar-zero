@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
-import { Button, Field, Input, Select, Textarea } from "../../ui";
+import { Button, Field, Input, PeoplePicker, PersonSearch, Textarea } from "../../ui";
+import type { PersonRef } from "../../ui/peopleSearch";
 import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
 import { Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
@@ -28,13 +29,12 @@ export function GroupsPage({ kind }: { kind: Kind }) {
   const [members, setMembers] = useState<Person[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<GroupForm>(EMPTY_FORM);
-  const [memberToAdd, setMemberToAdd] = useState("");
   const [loading, setLoading] = useState(true);
   const [membersLoading, setMembersLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selected = groups.find((group) => group.id === selectedId) ?? null;
-  const availablePeople = useMemo(() => people.filter((person) => !members.some((member) => member.id === person.id)), [people, members]);
+  const memberIds = useMemo(() => new Set(members.map((member) => member.id)), [members]);
   const title = kind === "teams" ? "Teams" : "Departments";
 
   useEffect(() => {
@@ -126,14 +126,13 @@ export function GroupsPage({ kind }: { kind: Kind }) {
     }
   };
 
-  const addMember = async () => {
-    if (!selected || !memberToAdd) return;
+  const addMember = async (person: PersonRef) => {
+    if (!selected || memberIds.has(person.id)) return;
     setError(null);
     try {
-      await peopleApi.addMember(kind, selected.id, memberToAdd);
-      const person = people.find((item) => item.id === memberToAdd);
-      if (person) setMembers((current) => [...current, person]);
-      setMemberToAdd("");
+      await peopleApi.addMember(kind, selected.id, person.id);
+      const known = people.find((item) => item.id === person.id) ?? { id: person.id, name: person.name, email: person.email, title: person.title ?? null };
+      setMembers((current) => [...current, known]);
     } catch (reason) {
       setError(messageFor(reason, "This person could not be added."));
     }
@@ -181,7 +180,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
             <form className="people-group-form" onSubmit={(event) => void saveGroup(event)}>
               <Field label={kind === "teams" ? "Team name" : "Department name"}><Input name="name" required readOnly={Boolean(selected) || !canWrite} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></Field>
               <Field label="Description"><Textarea name="description" rows={2} readOnly={!canWrite} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></Field>
-              <Field label="Lead"><Select name="lead_id" disabled={!canWrite} value={draft.lead_id} onChange={(value) => setField("lead_id", value)} options={[{ value: "", label: "No lead" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+              <Field label="Lead">{(id) => <PeoplePicker id={id} label="Lead" multiple={false} disabled={!canWrite} emptyLabel="No lead" value={draft.lead_id ? [draft.lead_id] : []} onChange={(next) => setField("lead_id", next[0] ?? "")} />}</Field>
               {canWrite || (selected && canAdmin) ? (
                 <div className="people-form-actions people-group-actions">
                   {canWrite ? <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</Button> : null}
@@ -195,8 +194,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
               <div className="people-section-title"><h2 id="members-title">Members</h2><span className="people-count">{members.length}</span></div>
               {canWrite ? (
                 <div className="people-add-member">
-                  <Field label="Add a person"><Select value={memberToAdd} onChange={setMemberToAdd} options={[{ value: "", label: "Choose a person" }, ...availablePeople.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
-                  <Button className="people-button people-button--secondary" type="button" onClick={() => void addMember()} disabled={!memberToAdd}>Add member</Button>
+                  <Field label="Add a person">{(id) => <PersonSearch id={id} label="Add a person" placeholder="Search by name or email" exclude={memberIds} onPick={(person) => void addMember(person)} />}</Field>
                 </div>
               ) : null}
               {membersLoading ? <Loading label="Loading members…" /> : null}
