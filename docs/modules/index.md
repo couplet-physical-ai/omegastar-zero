@@ -15,6 +15,7 @@ A module is one part of the system: a set of server operations under its own pat
 | [Notifications](notifications.md) | `notify` | `/api/v1/notify` | Yes |
 | [ERP](erp.md) | `erp` | `/api/v1/erp` | Yes, installed by an admin |
 | [Builder](builder.md) | `platform` | `/api/v1/platform`, `/api/v1/x/<slug>` | Yes |
+| [Sidebar](sidebar.md) | `ui` | `/api/v1/ui/sidebar` | Yes, always on |
 | MCP | `mcp` | `/mcp` | Yes |
 
 ## Turning modules on and off

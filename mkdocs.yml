@@ -65,6 +65,7 @@ nav:
       - Tasks: modules/tasks.md
       - ERP: modules/erp.md
       - Builder: modules/builder.md
+      - Sidebar: modules/sidebar.md
   - Mobile:
       - iPhone app: mobile/ios.md
   - Agents:

@@ -29,6 +29,7 @@ omzero --help
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
 | `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL, an image or the id of an add-on from `omzero services catalog`. |
 | `omzero server domain\|certificate\|google\|hostnames\|runtime …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server, and runs its bundled services. See [Server administration](#server-administration) and [The bundled services](#the-bundled-services). |
+| `omzero ui sidebar get\|default\|personal …` | Your computer | Reads and arranges the sidebar: the server default and your own. See [Sidebar](#sidebar). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
 | `omzero install` | The VM, as root | Installs or upgrades the server, and K3s when the VM has none; see [K3s](../k3s.md). |
@@ -228,6 +229,26 @@ omzero meet invite <id> --data '{"emails": ["ada@example.com"]}'
 ```
 
 `join` prints your own link into the call, good for one hour; open it, do not share it. Admins turn meetings on and off with `omzero meet status`, `omzero meet enable [--data '{"turn": true}']` and `omzero meet disable`. Setting a domain with `omzero server domain set` turns meetings on as well, unless `--no-meetings` is given.
+
+## Sidebar
+
+`omzero ui sidebar …` reads and arranges the sidebar ([Sidebar](../modules/sidebar.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids.
+
+| Command | Operation | What it does |
+|---------|-----------|--------------|
+| `omzero ui sidebar get` | `ui.sidebar_get` | The layout that applies to you and its `source`: `personal`, `default` or `built_in`. |
+| `omzero ui sidebar default get` | `ui.sidebar_default_get` | The server default; unsaved, Tasks, Chat and Docs pinned. |
+| `omzero ui sidebar default put --data <layout>` | `ui.sidebar_default_put` | Sets the server default. Admins only. |
+| `omzero ui sidebar personal get` | `ui.sidebar_personal_get` | Your own layout; `saved` is `false` while you follow the default. |
+| `omzero ui sidebar personal put --data <layout>` | `ui.sidebar_personal_put` | Sets your own layout, which always beats the default. |
+| `omzero ui sidebar personal delete` | `ui.sidebar_personal_delete` | Drops your layout; you follow the default again. |
+
+```sh
+omzero ui sidebar get
+omzero ui sidebar personal put --data '{"pinned": ["chat", "erp"], "more": ["tasks"]}'
+omzero ui sidebar default put --data '{"pinned": ["tasks", "chat", "docs", "erp"]}'
+omzero ui sidebar personal delete
+```
 
 ## Worked example: Procurement
 
