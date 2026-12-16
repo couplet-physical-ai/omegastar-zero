@@ -55,13 +55,6 @@ export const spaceSettingsRules: FormRules<SpaceSettingsValues> = {
   icon: { maxLength: MAX_ICON },
 };
 
-/** Where a space's refusals land: `POST /spaces` and `PATCH /spaces/{key}`. */
-export const spaceServerCodes = {
-  docs_space_key_taken: "key",
-  docs_space_key_invalid: "key",
-  docs_name_required: "name",
-} as const;
-
 export const pageTitle: FieldRule = { label: "Title", maxLength: MAX_TITLE };
 
 export interface TemplateValues {
