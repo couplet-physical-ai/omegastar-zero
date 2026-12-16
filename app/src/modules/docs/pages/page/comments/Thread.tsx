@@ -3,6 +3,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { AlertCircle, Check, MoreHorizontal, RotateCcw, SmilePlus } from "lucide-react";
+import { formKey } from "../../../../../ui";
 import { IconButton, MenuButton, when, type MenuItemDef } from "../../../host/human";
 import { Ago, personLabel, WriterMark, writerLabel } from "../../../shell/ui";
 import { CommentBody, resolvedName } from "./CommentBody";
@@ -41,6 +42,7 @@ export const Thread = memo(function Thread({ t, active }: { t: Row; active: bool
       {(t.replies ?? []).map((r) => <Item key={r.id} c={r} root={t} />)}
       {ctx.canComment && !t.resolved && !t.pending && (
         <Composer
+          draftKey={formKey("docs", "comment", ctx.pageId, "reply", t.thread_id)}
           collapsed
           className="cm-reply"
           label={`Reply to ${writerLabel(t.author, t.author ? null : t.agent)}`}
@@ -110,7 +112,7 @@ const Item = memo(function Item({ c, root }: { c: Row; root: Row }) {
         )}
         {picking && <ReactionPicker onPick={(e) => (setPicking(false), react(e))} onClose={() => setPicking(false)} />}
       </div>
-      {editing ? <EditBox c={c} onSave={save} onCancel={() => setEditing(false)} /> : c.deleted ? <p className="cm-deleted">This comment was deleted</p> : <CommentBody body={c.body} text={c.body_text} id={`cmb-${c.id}`} />}
+      {editing ? <EditBox c={c} pageId={ctx.pageId} onSave={save} onCancel={() => setEditing(false)} /> : c.deleted ? <p className="cm-deleted">This comment was deleted</p> : <CommentBody body={c.body} text={c.body_text} id={`cmb-${c.id}`} />}
       {!c.deleted && c.reactions.length > 0 && <Reactions list={c.reactions} canReact={ctx.canComment && !c.pending} onToggle={react} />}
       {confirming && <ConfirmDelete onYes={() => (setConfirming(false), run(deleteComment(ctx.pageId, c.id)))} onNo={() => setConfirming(false)} />}
       {err && (
@@ -142,10 +144,11 @@ function ResolveButton({ t, onRun }: { t: Row; onRun(p: Promise<unknown>): void 
   return <IconButton icon={on ? Check : RotateCcw} label={on ? "Resolve" : "Reopen"} size={14} onClick={() => onRun(setResolved(ctx.pageId, t, on, ctx.me))} />;
 }
 
-function EditBox({ c, onSave, onCancel }: { c: Row; onSave(d: ComposerDraft): Promise<void>; onCancel(): void }) {
+function EditBox({ c, pageId, onSave, onCancel }: { c: Row; pageId: string; onSave(d: ComposerDraft): Promise<void>; onCancel(): void }) {
   const [draft] = useState(() => bodyToDraft(c.body, c.body_text, resolvedName));
   return (
     <Composer
+      draftKey={formKey("docs", "comment", pageId, "edit", c.id)}
       autoFocus
       clearOnSend={false}
       label="Edit comment"

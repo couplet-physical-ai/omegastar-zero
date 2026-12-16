@@ -18,6 +18,7 @@ import { DocStatic } from "../../../editor/static";
 import { NOT_LINKED } from "../../../editor/mentionText";
 import { installCommentRoutes, seedComment } from "./fakeComments";
 import { resetCommentsUi, setOrphans } from "./store";
+import { fieldError, storedDrafts } from "../../../../../ui/form/testing";
 
 const MARY_ID = "0190a000-0000-7000-8000-0000000000c3";
 const GRACE: PersonRef = { id: "0190a000-0000-7000-8000-0000000000b2", email: "grace@example.com", name: "Grace Hopper", avatar_url: null };
@@ -64,6 +65,7 @@ const thread = (id: string) => document.querySelector<HTMLElement>(`[data-thread
 const validate = (body: unknown) => pmSchema().nodeFromJSON(body as Record<string, unknown>).check();
 
 beforeEach(() => {
+  sessionStorage.clear();
   resetCommentsUi();
   seen = { active: [], threads: [], count: -1 };
   Element.prototype.scrollIntoView = vi.fn();
@@ -438,11 +440,50 @@ describe("CommentsPanel", () => {
     type(el, "Can we skip step 4?");
     send(el);
     expect(screen.getByText("Can we skip step 4?")).toBeTruthy();
-    expect((await screen.findByRole("alert")).textContent).toBe("Ask a space admin for comment access.");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Ask a space admin for comment access."));
     expect(screen.queryByText("Sending…")).toBeNull();
     expect(screen.getByText("No comments yet")).toBeTruthy();
     expect(el.value).toBe("Can we skip step 4?");
     expect(s.comments).toHaveLength(0);
+  });
+
+  it("a refusal that names the body shows under the box; the text stays, survives a reload, and goes once posted", async () => {
+    const view = render(<Harness />);
+    await screen.findByText("No comments yet");
+    s.failNext = {
+      match: /^POST \/pages\/.*\/comments$/,
+      error: new ConnectError({ status: 422, code: "docs_invalid_content", message: "a comment body is at most 64 KiB", hint: "Put anything longer on a page and link it.", fields: { body: "A comment holds at most 64 KiB of text" } }),
+    };
+    let el = box("Comment on this page");
+    type(el, "Pressure readings for every valve");
+    send(el);
+    await waitFor(() => expect(fieldError(el)).toBe("A comment holds at most 64 KiB of text."));
+    expect(el.getAttribute("aria-invalid")).toBe("true");
+    expect(el.value).toBe("Pressure readings for every valve");
+    expect(storedDrafts()).toContain("Pressure readings for every valve");
+    expect(s.comments).toHaveLength(0);
+
+    view.unmount();
+    render(<Harness />);
+    await screen.findByText("No comments yet");
+    el = box("Comment on this page");
+    expect(el.value).toBe("Pressure readings for every valve");
+    send(el);
+    await waitFor(() => expect(s.comments).toHaveLength(1));
+    expect(s.comments[0]!.body_text).toBe("Pressure readings for every valve");
+    await waitFor(() => expect(storedDrafts()).toBe(""));
+    expect(el.value).toBe("");
+  });
+
+  it("checks a comment's size on the page before it is sent", async () => {
+    render(<Harness />);
+    await screen.findByText("No comments yet");
+    const el = box("Comment on this page");
+    type(el, "x".repeat(70 * 1024));
+    send(el);
+    await waitFor(() => expect(fieldError(el)).toBe("A comment can be at most 64 KB. Put anything longer on a page and link it."));
+    expect(el.value).toHaveLength(70 * 1024);
+    expect(s.calls.filter((c) => /^POST \/pages\/[^/]+\/comments$/.test(c))).toHaveLength(0);
   });
 
   it("edits and deletes your own comment", async () => {
