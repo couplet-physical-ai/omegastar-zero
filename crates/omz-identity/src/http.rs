@@ -355,7 +355,7 @@ fn held(actor: &Actor) -> Vec<String> {
     match actor {
         Actor::User { roles, .. } => roles.clone(),
         Actor::ApiKey { scopes, .. } => scopes.clone(),
-        Actor::Anonymous | Actor::Setup => Vec::new(),
+        Actor::Anonymous | Actor::Setup | Actor::LocalRoot => Vec::new(),
     }
 }
 

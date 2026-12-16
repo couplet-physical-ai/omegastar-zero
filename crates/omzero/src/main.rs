@@ -5,6 +5,7 @@ mod bridge;
 mod client;
 mod dynamic;
 mod install;
+mod local;
 mod modules_cmd;
 mod pair;
 mod render;
@@ -37,6 +38,9 @@ struct Cli {
     /// Print raw JSON answers instead of tables
     #[arg(long, global = true)]
     json: bool,
+    /// Call the server on this machine as local root (automatic when run as root there)
+    #[arg(long, global = true)]
+    local: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -133,7 +137,11 @@ async fn main() -> ExitCode {
         .with_writer(io::stderr)
         .with_ansi(io::stderr().is_terminal())
         .init();
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    if cli.local {
+        local::force();
+    }
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if let Some(api) = error.downcast_ref::<ApiError>() {

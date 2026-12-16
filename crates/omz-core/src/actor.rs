@@ -31,6 +31,8 @@ pub enum Actor {
     },
     /// The holder of the setup token, before setup completes.
     Setup,
+    /// Root on the server machine, with the local admin token over loopback; holds every permission.
+    LocalRoot,
 }
 
 impl Actor {
@@ -41,6 +43,7 @@ impl Actor {
             Self::User { .. } => "user",
             Self::ApiKey { .. } => "api_key",
             Self::Setup => "setup",
+            Self::LocalRoot => "local_root",
         }
     }
 
@@ -49,7 +52,7 @@ impl Actor {
         match self {
             Self::User { id, .. } => Some(*id),
             Self::ApiKey { owner, .. } => Some(*owner),
-            Self::Anonymous | Self::Setup => None,
+            Self::Anonymous | Self::Setup | Self::LocalRoot => None,
         }
     }
 
@@ -60,6 +63,7 @@ impl Actor {
             Self::User { roles, .. } => roles,
             Self::ApiKey { scopes, .. } => scopes,
             Self::Anonymous | Self::Setup => return false,
+            Self::LocalRoot => return true,
         };
         granted.iter().any(|g| g == ADMIN || g == permission)
     }
@@ -142,6 +146,8 @@ mod tests {
             (key(&["admin"]), "docs:write", true),
             (Actor::Anonymous, "people:read", false),
             (Actor::Setup, "people:read", false),
+            (Actor::LocalRoot, "people:read", true),
+            (Actor::LocalRoot, "admin", true),
         ];
         for (actor, permission, expected) in cases {
             assert_eq!(actor.can(permission), expected, "{actor:?} {permission}");
@@ -171,6 +177,7 @@ mod tests {
         assert_eq!(key(&[]).person(), Some(Uuid::max()));
         assert_eq!(Actor::Setup.person(), None);
         assert_eq!(Actor::Anonymous.person(), None);
+        assert_eq!(Actor::LocalRoot.person(), None);
     }
 
     #[test]
@@ -180,8 +187,12 @@ mod tests {
             user(&[]).kind(),
             key(&[]).kind(),
             Actor::Setup.kind(),
+            Actor::LocalRoot.kind(),
         ];
-        assert_eq!(kinds, ["anonymous", "user", "api_key", "setup"]);
+        assert_eq!(
+            kinds,
+            ["anonymous", "user", "api_key", "setup", "local_root"]
+        );
     }
 
     async fn whoami(actor: Option<Actor>) -> String {

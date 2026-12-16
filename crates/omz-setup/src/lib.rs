@@ -7,6 +7,7 @@ mod driver;
 mod error;
 mod files;
 pub mod host;
+pub mod local_admin;
 mod machine;
 pub mod pairing;
 mod peers;

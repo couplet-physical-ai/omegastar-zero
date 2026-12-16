@@ -41,7 +41,7 @@ fn authorize(setup: &Setup, actor: &Actor) -> Result<(), Error> {
         });
     }
     match actor {
-        Actor::Setup => Ok(()),
+        Actor::Setup | Actor::LocalRoot => Ok(()),
         Actor::Anonymous => Err(Error::Unauthorized),
         Actor::User { .. } | Actor::ApiKey { .. } => Err(Error::Forbidden {
             permission: "setup".to_owned(),

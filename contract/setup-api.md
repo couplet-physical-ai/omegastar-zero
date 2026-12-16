@@ -17,6 +17,7 @@ Every request may carry one of:
 | Cookie `omz_session` | The app, after signing in. |
 | `Authorization: Bearer omz_…` | API keys, for the CLI, agents and scripts. |
 | `Authorization: Setup <token>` | Setup endpoints, until setup completes. |
+| `Authorization: Local <token>` | Root on the server machine, over the loopback only; see [server-api.md](server-api.md#local-root-access). |
 
 A request without credentials is anonymous. Credentials that do not check out get `401 unauthorized`.
 
