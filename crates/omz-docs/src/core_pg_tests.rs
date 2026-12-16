@@ -1263,4 +1263,94 @@ mod tests {
         );
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn moves_place_pages_between_siblings_and_pin_access_that_would_widen() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(
+            ADA,
+            "SEC",
+            Some(json!([{"principal": person(ADA), "level": "admin"}])),
+        )
+        .await;
+        let a = app.page(ADA, "ENG", "A", None).await;
+        let b = app.page(ADA, "ENG", "B", None).await;
+        let c = app.page(ADA, "ENG", "C", None).await;
+        let mv = |p: Uuid| format!("/api/v1/docs/pages/{p}/move");
+        app.ok(ADA, Method::POST, &mv(c), Some(json!({"before_id": a})))
+            .await;
+        app.ok(ADA, Method::POST, &mv(a), Some(json!({"after_id": c})))
+            .await;
+        let tree = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(top_titles(&tree), ["Overview", "C", "A", "B"]);
+        app.ok(ADA, Method::POST, &mv(b), Some(json!({"before_id": c})))
+            .await;
+        let tree = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(top_titles(&tree), ["Overview", "B", "C", "A"]);
+        let other = app.page(ADA, "SEC", "Other", None).await;
+        let (status, body) = app
+            .call(ADA, Method::POST, &mv(a), Some(json!({"after_id": other})))
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_not_a_sibling")
+        );
+        let (status, body) = app
+            .call(ADA, Method::POST, &mv(a), Some(json!({"parent_id": other})))
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "docs_parent_elsewhere")
+        );
+        let (status, _) = app
+            .call(CAROL, Method::POST, &mv(a), Some(json!({"before_id": b})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let secret = app.page(ADA, "SEC", "Secret", None).await;
+        let pinned = app
+            .ok(
+                ADA,
+                Method::POST,
+                &mv(secret),
+                Some(json!({"space_key": "ENG"})),
+            )
+            .await;
+        assert_eq!(pinned["access_pinned"], json!(true));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{secret}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let open = app.page(ADA, "SEC", "Open", None).await;
+        let opened = app
+            .ok(
+                ADA,
+                Method::POST,
+                &mv(open),
+                Some(json!({"space_key": "ENG", "inherit": true})),
+            )
+            .await;
+        assert_eq!(opened["access_pinned"], json!(false));
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{open}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        app.db.close().await;
+    }
 }
