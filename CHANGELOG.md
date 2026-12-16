@@ -13,6 +13,7 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 - More than one email per person. One is primary: notifications, the ERP, Sign and the bundled services use it, and it is the account's username. Every email signs in with the same password and finds the person in search.
 - An email belongs to one person, primary or not; anything else is `409 email_taken`. Admins and the person themself add and remove emails and choose the primary one on the profile (and under Edit my profile). Existing people keep their email as the primary one.
 - New operations `people.emails`, `people.email_add`, `people.email_remove` and `people.email_primary`, as `omzero people emails` and `omzero people email add|remove|primary`, and MCP tools. People answers carry `secondary_emails`, `joined_at` and `invite`. Migration 4001 adds `omz.people_emails`, `omz.people_invites` and `omz.people.joined_at`.
+- Add person works without choosing a department: a blank department is no department, where it used to fail with "group name must be 1 to 100 characters".
 - Keycloak keeps the other emails in the admin-only user attribute `secondary_emails`; sign-in falls back to the account that holds the typed email there. Passkey and Google sign-in still match the primary email. See [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
 
 ## v0.2.1

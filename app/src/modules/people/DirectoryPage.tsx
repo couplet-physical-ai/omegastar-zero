@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, Icon, IconButton, Menu, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
+import { Button, Icon, IconButton, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
 import { AccessStatus, InviteLinkDialog, accessLabel, invitable } from "./access-ui";
@@ -193,10 +193,7 @@ export function DirectoryPage() {
                       header: <span className="sr-only">Actions</span>,
                       render: (person: Person) =>
                         invitable(person) ? (
-                          <Menu
-                            renderTrigger={(props) => <IconButton icon="more" size="sm" label={`Actions for ${person.name}`} {...props} />}
-                            items={[{ label: "Copy invite link", icon: "link", onSelect: () => setInviting(person) }]}
-                          />
+                          <IconButton icon="link" size="sm" label={`Copy invite link for ${person.name}`} onClick={() => setInviting(person)} />
                         ) : null,
                     }]
                   : []),
