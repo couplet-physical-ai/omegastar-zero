@@ -111,6 +111,7 @@ export type SecretFieldProps = uiForm.SecretFieldProps;
 export type PickerFieldProps = uiForm.PickerFieldProps;
 export type FileFieldProps = uiForm.FileFieldProps;
 export type FormFieldProps = uiForm.FormFieldProps;
+export type FieldGroupProps = uiForm.FieldGroupProps;
 export type FormActionsProps = uiForm.FormActionsProps;
 export type SubmitButtonProps = uiForm.SubmitButtonProps;
 export type FormDialogProps<V extends FormValues = FormValues> = uiForm.FormDialogProps<V>;
@@ -121,6 +122,7 @@ export interface FormKit {
   useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
   Form: ComponentType<FormProps<FormValues>>;
   FormField: ComponentType<FormFieldProps>;
+  FieldGroup: ComponentType<FieldGroupProps>;
   TextField: ComponentType<TextFieldProps>;
   TextAreaField: ComponentType<TextAreaFieldProps>;
   SelectField: ComponentType<SelectFieldProps>;
@@ -310,6 +312,7 @@ export const formKit: FormKit = {
   useCreateEntry: uiForm.useCreateEntry,
   Form: uiForm.Form as ComponentType<FormProps<FormValues>>,
   FormField: uiForm.FormField,
+  FieldGroup: uiForm.FieldGroup,
   TextField: uiForm.TextField,
   TextAreaField: uiForm.TextAreaField,
   SelectField: uiForm.SelectField,
@@ -487,6 +490,7 @@ export function FormDialog<V extends FormValues>(props: FormDialogProps<V>): Rea
   return createElement(forms().FormDialog, props as unknown as FormDialogProps<FormValues>);
 }
 export const FormField = (props: FormFieldProps): ReactElement => createElement(forms().FormField, props);
+export const FieldGroup = (props: FieldGroupProps): ReactElement => createElement(forms().FieldGroup, props);
 export const TextField = (props: TextFieldProps): ReactElement => createElement(forms().TextField, props);
 export const TextAreaField = (props: TextAreaFieldProps): ReactElement => createElement(forms().TextAreaField, props);
 export const SelectField = (props: SelectFieldProps): ReactElement => createElement(forms().SelectField, props);

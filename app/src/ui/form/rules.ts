@@ -14,8 +14,13 @@ export type Format = "email" | "url" | "slug" | "hostname" | "uuid" | "date" | "
 export interface FieldRule<V extends FormValues = FormValues> {
   /** What messages call the field; defaults to the field's label, or its name in words. */
   label?: string;
-  /** A value is needed: text that is not blank, a list that is not empty, a checkbox that is checked. */
-  required?: boolean;
+  /**
+   * A value is needed: text that is not blank, a list that is not empty, a checkbox that is checked. A function makes
+   * it depend on the other values, as a password needed only when "Type it myself" is on.
+   */
+  required?: boolean | ((values: V) => boolean);
+  /** The message when a required value is missing, instead of "<label> is required." */
+  requiredMessage?: string;
   /** Text length in characters (code points), as the server counts them. */
   minLength?: number;
   maxLength?: number;
@@ -84,12 +89,17 @@ const FORMATS: Record<Format, { test: (text: string) => boolean; message: (label
   integer: { test: (text) => /^-?\d+$/.test(text), message: () => "Enter a whole number." },
 };
 
+/** Whether `rule` needs a value, given every value of the form. */
+export const isRequired = <V extends FormValues>(rule: FieldRule<V> | undefined, values: V): boolean =>
+  typeof rule?.required === "function" ? rule.required(values) : rule?.required === true;
+
 /** The message for one field's value, or null when it passes. */
 export function checkField<V extends FormValues>(name: string, value: unknown, rule: FieldRule<V> | undefined, values: V, label?: string): string | null {
   if (!rule) return null;
   const called = rule.label ?? label ?? humanize(name);
   if (isEmpty(value)) {
-    if (!rule.required) return null;
+    if (!isRequired(rule, values)) return null;
+    if (rule.requiredMessage) return rule.requiredMessage;
     return typeof value === "boolean" ? `Check ${called.toLowerCase()} to go on.` : `${called} is required.`;
   }
   if (typeof value === "string") {

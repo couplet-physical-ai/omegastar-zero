@@ -4,7 +4,7 @@ import { type ChangeEvent, type FormEvent, type RefObject, useCallback, useEffec
 
 import { clearDraft, readDraft, restoreDraft, writeDraft } from "./draft";
 import { type FormFailure, formFailure } from "./errors";
-import { checkField, type FieldErrors, type FieldRule, type FormRules, type FormValues, isEmpty, validate } from "./rules";
+import { checkField, type FieldErrors, type FieldRule, type FormRules, type FormValues, isEmpty, isRequired, validate } from "./rules";
 
 export type FieldName<V> = keyof V & string;
 
@@ -121,6 +121,8 @@ interface State<V> {
   files: Record<string, string>;
   /** The values changed by hand since the form started, so the draft is worth keeping. */
   edited: boolean;
+  /** Fields whose error came from the server: it stays until that field changes. */
+  fromServer: string[];
   /** Bumped to move the focus to the first field with an error. */
   focus: number;
 }
@@ -146,6 +148,7 @@ function start<V extends FormValues>(key: string | null, initial: V): State<V> {
     restored: draft !== null && (!same(values, initial) || Object.keys(files).length > 0),
     files,
     edited: false,
+    fromServer: [],
     focus: 0,
   };
 }
@@ -159,11 +162,19 @@ const without = (errors: FieldErrors, name: string): FieldErrors => {
 const ruleOf = <V extends FormValues>(rules: FormRules<V> | undefined, name: string): FieldRule<V> | undefined =>
   (rules as Record<string, FieldRule<V> | undefined> | undefined)?.[name];
 
-/** A field that shows an error is checked again as it changes, so the message goes once the value is right. */
-function recheck<V extends FormValues>(errors: FieldErrors, name: string, values: V, rule: FieldRule<V> | undefined, label: string | undefined): FieldErrors {
-  if (!(name in errors)) return errors;
-  const message = checkField(name, values[name], rule, values, label);
-  return message ? { ...errors, [name]: message } : without(errors, name);
+/**
+ * Fields that show an error are checked again whenever a value changes, so a message goes once the value is right,
+ * also when the fix is in another field. A changed field's server error goes; other server errors stay.
+ */
+function recheck<V extends FormValues>(was: State<V>, changed: readonly string[], values: V, rules: FormRules<V> | undefined, labels: Readonly<Record<string, string>>): FieldErrors {
+  let next = was.errors;
+  for (const name of Object.keys(was.errors)) {
+    if (!changed.includes(name) && was.fromServer.includes(name)) continue;
+    const message = checkField(name, values[name], ruleOf(rules, name), values, labels[name]);
+    if (!message) next = without(next, name);
+    else if (message !== next[name]) next = { ...next, [name]: message };
+  }
+  return next;
 }
 
 /** The names of the form's password inputs: never stored, whatever else the form says. */
@@ -209,9 +220,9 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     const { options: now, registry: known } = latest.current;
     setState((was) => {
       const values = { ...was.values, ...partial };
-      let errors = was.errors;
-      for (const name of Object.keys(partial)) errors = recheck(errors, name, values, ruleOf(now.rules, name), known.labels[name]);
-      return { ...was, values, errors, edited: true };
+      const changed = Object.keys(partial);
+      const fromServer = was.fromServer.filter((name) => !changed.includes(name));
+      return { ...was, values, errors: recheck(was, changed, values, now.rules, known.labels), fromServer, edited: true };
     });
   }, []);
 
@@ -247,7 +258,7 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     const names = new Set([...Object.keys(was.values), ...known.order]);
     const failure = formFailure(error, names, { fields: now.serverFields, codes: now.serverCodes });
     const focus = Object.keys(failure.fields).length > 0;
-    setState((before) => ({ ...before, errors: failure.fields, message: failure.message, focus: focus ? before.focus + 1 : before.focus }));
+    setState((before) => ({ ...before, errors: failure.fields, fromServer: Object.keys(failure.fields), message: failure.message, focus: focus ? before.focus + 1 : before.focus }));
     return failure;
   };
 
@@ -255,7 +266,7 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     const { options: now, state: was, registry: known } = latest.current;
     const errors = validate(was.values, now.rules, known.labels);
     const ok = Object.keys(errors).length === 0;
-    setState((before) => ({ ...before, errors, message: null, focus: ok ? before.focus : before.focus + 1 }));
+    setState((before) => ({ ...before, errors, fromServer: [], message: null, focus: ok ? before.focus : before.focus + 1 }));
     return ok;
   };
 
@@ -316,7 +327,7 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
       onChange: (value) => set(name, value),
       onBlur: () => blur(name),
       error: state.errors[name],
-      required: own?.required === true,
+      required: isRequired(own, state.values),
       maxLength: own?.maxLength,
       describedBy: describedBy(fieldId, name, extra?.hint),
     };
@@ -362,7 +373,11 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     submit,
     fail,
     setError: (name, message) =>
-      setState((was) => ({ ...was, errors: message ? { ...was.errors, [name]: message } : without(was.errors, name) })),
+      setState((was) => ({
+        ...was,
+        errors: message ? { ...was.errors, [name]: message } : without(was.errors, name),
+        fromServer: message ? [...was.fromServer, name] : was.fromServer.filter((other) => other !== name),
+      })),
     discard: () => back(),
     reset: (values) => back(values),
     order: registry.order,

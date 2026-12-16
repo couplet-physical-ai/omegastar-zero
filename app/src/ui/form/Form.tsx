@@ -102,34 +102,36 @@ export function FormStatus({ form, summary = "auto" }: { form: AnyForm; summary?
           </Button>
         </p>
       ) : null}
-      <div ref={box} className="ui-form__alerts" role="alert">
-        {message ? (
-          <p className="ui-form__message">
-            <Icon name="alert" size={14} />
-            <span>{message}</span>
-          </p>
-        ) : null}
-        {showSummary ? (
-          <div className="ui-form__summary">
-            <p className="ui-form__summary-title">{listed.length === 1 ? "One field needs a change" : `${listed.length} fields need a change`}</p>
-            <ul>
-              {listed.map((name) => (
-                <li key={name}>
-                  <a
-                    href={`#${form.id}-${name}`}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      document.getElementById(`${form.id}-${name}`)?.focus();
-                    }}
-                  >
-                    {form.labels[name] ?? humanize(name)}: {form.errors[name]}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
+      {message || showSummary ? (
+        <div ref={box} className="ui-form__alerts" role="alert">
+          {message ? (
+            <p className="ui-form__message">
+              <Icon name="alert" size={14} />
+              <span>{message}</span>
+            </p>
+          ) : null}
+          {showSummary ? (
+            <div className="ui-form__summary">
+              <p className="ui-form__summary-title">{listed.length === 1 ? "One field needs a change" : `${listed.length} fields need a change`}</p>
+              <ul>
+                {listed.map((name) => (
+                  <li key={name}>
+                    <a
+                      href={`#${form.id}-${name}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        document.getElementById(`${form.id}-${name}`)?.focus();
+                      }}
+                    >
+                      {form.labels[name] ?? humanize(name)}: {form.errors[name]}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -179,7 +181,8 @@ export function FieldMark({ required }: { required: boolean }) {
   );
 }
 
-function FieldHelp({ field, hint }: { field: FieldBinding; hint?: ReactNode }) {
+/** A field's hint and its error, with the ids its control names in `aria-describedby`. */
+export function FieldHelp({ field, hint }: { field: FieldBinding; hint?: ReactNode }) {
   return (
     <>
       {hint !== undefined && hint !== null ? (
@@ -220,6 +223,8 @@ interface CommonProps {
 export interface TextFieldProps extends CommonProps {
   type?: "text" | "email" | "url" | "tel" | "number" | "search" | "date" | "datetime-local" | "time";
   autoComplete?: string;
+  autoCapitalize?: string;
+  spellCheck?: boolean;
   inputMode?: "text" | "email" | "url" | "tel" | "numeric" | "decimal" | "search";
   mono?: boolean;
   min?: number | string;
@@ -229,7 +234,7 @@ export interface TextFieldProps extends CommonProps {
 }
 
 /** A one-line text field. Its value is a string; numbers stay text until the form sends them. */
-export function TextField({ type = "text", autoComplete, inputMode, mono, min, max, step, readOnly, placeholder, disabled, autoFocus, ...field }: TextFieldProps) {
+export function TextField({ type = "text", autoComplete, autoCapitalize, spellCheck, inputMode, mono, min, max, step, readOnly, placeholder, disabled, autoFocus, ...field }: TextFieldProps) {
   return (
     <FormField {...field}>
       {(bound) => (
@@ -242,6 +247,8 @@ export function TextField({ type = "text", autoComplete, inputMode, mono, min, m
           onBlur={bound.onBlur}
           maxLength={bound.maxLength}
           autoComplete={autoComplete}
+          autoCapitalize={autoCapitalize}
+          spellCheck={spellCheck}
           inputMode={inputMode}
           mono={mono}
           min={min}
@@ -298,11 +305,15 @@ export function SecretField({ autoComplete = "new-password", inputMode, placehol
 export interface TextAreaFieldProps extends CommonProps {
   rows?: number;
   mono?: boolean;
+  readOnly?: boolean;
+  spellCheck?: boolean;
+  /** A multi-line secret, such as a private key: never written to the draft. */
+  secret?: boolean;
 }
 
-export function TextAreaField({ rows = 3, mono, placeholder, disabled, autoFocus, ...field }: TextAreaFieldProps) {
+export function TextAreaField({ rows = 3, mono, readOnly, spellCheck, secret, placeholder, disabled, autoFocus, ...field }: TextAreaFieldProps) {
   return (
-    <FormField {...field}>
+    <FormField {...field} secret={secret}>
       {(bound) => (
         <Textarea
           id={bound.id}
@@ -313,6 +324,8 @@ export function TextAreaField({ rows = 3, mono, placeholder, disabled, autoFocus
           onChange={(event) => bound.onChange(event.target.value)}
           onBlur={bound.onBlur}
           maxLength={bound.maxLength}
+          readOnly={readOnly}
+          spellCheck={secret ? false : spellCheck}
           placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}
@@ -320,6 +333,37 @@ export function TextAreaField({ rows = 3, mono, placeholder, disabled, autoFocus
         />
       )}
     </FormField>
+  );
+}
+
+export interface FieldGroupProps {
+  name: string;
+  /** The group's legend, plain text where it can be. */
+  label: ReactNode;
+  hint?: ReactNode;
+  className?: string;
+  form?: FormApi<never> | AnyForm;
+  /**
+   * The controls: a checkbox list, radios, a matrix. Put `field.id` and the aria props on the first control, so the
+   * focus lands there when the group has an error.
+   */
+  children: (field: FieldBinding) => ReactNode;
+}
+
+/** A field made of several controls, in a fieldset whose legend says Required or Optional. */
+export function FieldGroup({ name, label, hint, className, form: explicit, children }: FieldGroupProps) {
+  const form = useFormContext(explicit);
+  useRegister(form, name, { label: typeof label === "string" ? label : undefined });
+  const field = form.field(name, { hint: hint !== undefined && hint !== null });
+  return (
+    <fieldset className={cx("ui-field", "ui-field--group", className)} aria-describedby={field.describedBy}>
+      <legend className="ui-field__label">
+        {label}
+        <FieldMark required={field.required} />
+      </legend>
+      {children(field)}
+      <FieldHelp field={field} hint={hint} />
+    </fieldset>
   );
 }
 
@@ -507,6 +551,8 @@ export function FormActions({ submit, onCancel, cancelLabel = "Cancel", children
 }
 
 export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
+  /** The submit button removes or deletes something: drawn as a danger button. */
+  danger?: boolean;
   form: FormApi<V>;
   title: ReactNode;
   /** The submit button's words. */
@@ -521,7 +567,7 @@ export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
 }
 
 /** A form in a dialog, with Cancel and submit in the footer. Closing it any other way keeps the draft. */
-export function FormDialog<V extends FormValues>({ form, title, submit, onClose, open = true, wide, cancelLabel = "Cancel", actions, children, className, summary }: FormDialogProps<V>) {
+export function FormDialog<V extends FormValues>({ form, title, submit, onClose, open = true, wide, cancelLabel = "Cancel", actions, danger, children, className, summary }: FormDialogProps<V>) {
   const footer = (
     <>
       {actions}
@@ -534,7 +580,9 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
       >
         {cancelLabel}
       </Button>
-      <SubmitButton form={form as unknown as AnyForm}>{submit}</SubmitButton>
+      <SubmitButton form={form as unknown as AnyForm} variant={danger ? "danger" : "primary"}>
+        {submit}
+      </SubmitButton>
     </>
   );
   return (

@@ -169,7 +169,7 @@ describe("forms", () => {
     expect(() => sdk.TextField({ name: "title", label: "Title" })).toThrow("this app has no shared forms; it needs SDK 1.2 or later");
     expect(() => sdk.useForm({ formKey: "x", initial: {}, onSubmit: () => undefined })).toThrow("needs SDK 1.2");
     const kit = Object.fromEntries(
-      ["Form", "FormField", "TextField", "TextAreaField", "SelectField", "CheckboxField", "DateField", "SecretField", "PickerField", "FileField", "FormActions", "SubmitButton", "FormDialog"].map((name) => [name, Kit]),
+      ["Form", "FormField", "FieldGroup", "TextField", "TextAreaField", "SelectField", "CheckboxField", "DateField", "SecretField", "PickerField", "FileField", "FormActions", "SubmitButton", "FormDialog"].map((name) => [name, Kit]),
     );
     const useForm = () => ({ id: "f1" });
     sdk.installHost({ ...fakeHost([]), forms: { ...kit, useForm, useCreateEntry: () => ({ allowed: false, label: "", start() {}, open: false, dialog: null }) } as never });

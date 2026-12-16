@@ -10,6 +10,7 @@ import type {
   CheckboxFieldProps,
   CreateEntry,
   Creator,
+  FieldGroupProps,
   FileFieldProps,
   FormActionsProps,
   FormApi,
@@ -170,6 +171,8 @@ export function FormDialog<V extends FormValues>(props: FormDialogProps<V>): Rea
 }
 /** A labelled field around any control: `children` gets the field's id, value, change handler and aria wiring. */
 export const FormField = (props: FormFieldProps): ReactElement => createElement(forms().FormField, props);
+/** Several controls as one field, such as a checkbox list, under a legend. */
+export const FieldGroup = (props: FieldGroupProps): ReactElement => createElement(forms().FieldGroup, props);
 export const TextField = (props: TextFieldProps): ReactElement => createElement(forms().TextField, props);
 export const TextAreaField = (props: TextAreaFieldProps): ReactElement => createElement(forms().TextAreaField, props);
 /** A choice from a list; with `create`, the list ends with "Add new …". */

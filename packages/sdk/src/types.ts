@@ -282,7 +282,9 @@ export type Format = "email" | "url" | "slug" | "hostname" | "uuid" | "date" | "
 /** What a value must be before the form sends it; mirror the server's own checks. */
 export interface FieldRule<V extends FormValues = FormValues> {
   label?: string;
-  required?: boolean;
+  /** A value is needed; a function makes it depend on the other values. */
+  required?: boolean | ((values: V) => boolean);
+  requiredMessage?: string;
   minLength?: number;
   maxLength?: number;
   min?: number;
@@ -428,6 +430,8 @@ export interface TextFieldProps extends CheckboxFieldProps {
   type?: "text" | "email" | "url" | "tel" | "number" | "search" | "date" | "datetime-local" | "time";
   placeholder?: string;
   autoComplete?: string;
+  autoCapitalize?: string;
+  spellCheck?: boolean;
   mono?: boolean;
   min?: number | string;
   max?: number | string;
@@ -437,6 +441,14 @@ export interface TextFieldProps extends CheckboxFieldProps {
 export interface TextAreaFieldProps extends CheckboxFieldProps {
   rows?: number;
   placeholder?: string;
+  readOnly?: boolean;
+  /** A multi-line secret, such as a private key: never stored. */
+  secret?: boolean;
+}
+
+/** Several controls as one field (a checkbox list, radios) in a fieldset with a legend. */
+export interface FieldGroupProps extends CheckboxFieldProps {
+  children: (field: FieldBinding) => ReactNode;
 }
 
 export interface SelectFieldProps extends CheckboxFieldProps {
@@ -491,6 +503,7 @@ export interface FormDialogProps<V extends FormValues = FormValues> {
   wide?: boolean;
   cancelLabel?: string;
   actions?: ReactNode;
+  danger?: boolean;
   children?: ReactNode;
   className?: string;
 }
@@ -501,6 +514,7 @@ export interface FormKit {
   useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
   Form: ComponentType<FormProps<FormValues>>;
   FormField: ComponentType<FormFieldProps>;
+  FieldGroup: ComponentType<FieldGroupProps>;
   TextField: ComponentType<TextFieldProps>;
   TextAreaField: ComponentType<TextAreaFieldProps>;
   SelectField: ComponentType<SelectFieldProps>;

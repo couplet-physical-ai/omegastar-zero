@@ -8,7 +8,7 @@ import { ApiError } from "../../api/client";
 import { type SelectOption } from "../controls";
 import { type CreateFormProps, type Creator, PermissionsProvider } from "./create";
 import type { PersonRef } from "../peopleSearch";
-import { CheckboxField, Form, FormActions, FormDialog, PickerField, SecretField, SelectField, TextAreaField, TextField } from "./Form";
+import { CheckboxField, FieldGroup, Form, FormActions, FormDialog, PickerField, SecretField, SelectField, TextAreaField, TextField } from "./Form";
 import { type FormApi, useForm } from "./useForm";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -304,6 +304,68 @@ describe("checks on the form page", () => {
     await submit(host.querySelector("form"));
     const result = await axe.run(host, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(result.violations.map((violation) => violation.id)).toEqual([]);
+  });
+});
+
+interface Reset extends Record<string, unknown> {
+  mine: boolean;
+  password: string;
+  scopes: string[];
+}
+
+function ResetForm({ send }: { send: (values: Reset) => Promise<unknown> }) {
+  const form = useForm<Reset>({
+    formKey: null,
+    initial: { mine: false, password: "", scopes: [] },
+    rules: { password: { required: (values) => values.mine, label: "Password" }, scopes: { required: true, requiredMessage: "Pick at least one scope." } },
+    onSubmit: send,
+  });
+  return (
+    <Form form={form}>
+      <CheckboxField name="mine" label="Type it myself" />
+      <SecretField name="password" label="Password" />
+      <FieldGroup name="scopes" label="Scopes">
+        {(group) => (
+          <label>
+            <input
+              type="checkbox"
+              id={group.id}
+              aria-describedby={group.describedBy}
+              aria-invalid={group.error ? true : undefined}
+              checked={(group.value as string[]).includes("read")}
+              onChange={(event) => group.onChange(event.target.checked ? ["read"] : [])}
+            />
+            Read
+          </label>
+        )}
+      </FieldGroup>
+      <FormActions submit="Reset" />
+    </Form>
+  );
+}
+
+describe("rules that depend on other values", () => {
+  it("needs a field only when another asks for it, and the mark follows", async () => {
+    const send = vi.fn(() => Promise.reject(new ApiError(400, "invalid_password", "too weak", "", { password: "Too weak" })));
+    await render(<ResetForm send={send} />);
+    const passwordLabel = () => host.querySelector(`label[for="${field("password").id}"]`)?.textContent;
+    expect(passwordLabel()).toBe("PasswordOptional");
+    expect(host.querySelector("legend")?.textContent).toBe("ScopesRequired");
+    await click(field("mine"));
+    expect(passwordLabel()).toBe("PasswordRequired");
+    await submit(host.querySelector("form"));
+    expect(send).not.toHaveBeenCalled();
+    expect(errorOf(field("password"))).toBe("Password is required.");
+    expect(host.querySelector(".ui-field--group .ui-field__error")?.textContent).toBe("Pick at least one scope.");
+    await click(field("mine"));
+    expect(errorOf(field("password"))).toBeNull();
+    await click(host.querySelector('.ui-field--group input'));
+    await click(field("mine"));
+    await type(field("password"), "abc");
+    await submit(host.querySelector("form"));
+    expect(errorOf(field("password"))).toBe("Too weak.");
+    await click(host.querySelector('.ui-field--group input'));
+    expect(errorOf(field("password"))).toBe("Too weak.");
   });
 });
 

@@ -2,13 +2,16 @@ export { clearDraft, DRAFT_MAX_CHARS, draftOf, formKey, isSecretName, readDraft,
 export type { Draft } from "./draft";
 export { formFailure, sentence } from "./errors";
 export type { FormFailure, ServerErrorMap } from "./errors";
-export { checkField, humanize, isEmail, isEmpty, validate } from "./rules";
+export { checkField, humanize, isEmail, isEmpty, isRequired, validate } from "./rules";
 export type { FieldErrors, FieldRule, Format, FormRules, FormValues } from "./rules";
 export { useForm } from "./useForm";
 export type { FieldBinding, FieldInfo, FieldName, FieldOptions, FormApi, InputProps, UseFormOptions } from "./useForm";
 export {
   CheckboxField,
   DateField,
+  FieldGroup,
+  FieldHelp,
+  FieldMark,
   FileField,
   Form,
   FormActions,
@@ -25,6 +28,7 @@ export {
 } from "./Form";
 export type {
   CheckboxFieldProps,
+  FieldGroupProps,
   FileFieldProps,
   FormActionsProps,
   FormDialogProps,
