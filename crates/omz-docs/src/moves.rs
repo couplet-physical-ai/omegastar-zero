@@ -1,5 +1,6 @@
-//! Structure changes: sibling slots (among pages you can view) and moves of a page with its subtree. A move that
-//! would widen who can read a page pins its former grants on it (`access_pinned`) unless an admin asks to inherit.
+//! Structure changes: sibling slots among the pages you can view, and moves of a page with its subtree.
+//! A move that would widen who can read a page pins its former grants on it (`access_pinned`),
+//! unless an admin asks to inherit.
 
 pub mod lock;
 pub mod position;
@@ -147,7 +148,8 @@ async fn sibling_count(tx: &mut Tx, at: &Placement, moving: Option<Uuid>) -> Res
     .await?)
 }
 
-/// Fresh short keys for every live sibling under `at` (but `moving`), in their order now; returns how many changed.
+/// Fresh short keys for every live sibling under `at` except `moving`, in their order now.
+/// Returns how many changed.
 pub async fn renumber(tx: &mut Tx, at: &Placement, moving: Option<Uuid>) -> Result<u64> {
     let mut rows: Vec<(String, Uuid)> = sqlx::query_as(
         "SELECT position, id FROM omz.docs_pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2 \

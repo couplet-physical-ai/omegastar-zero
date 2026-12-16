@@ -76,8 +76,9 @@ pub fn too_deep() -> Error {
     }
 }
 
-/// A transaction holding the tree lock of page `id`'s space (and `other`), with the caller's access to the page
-/// (trashed or not) read under it. Hidden and unknown pages are the same 404.
+/// A transaction holding the tree locks of page `id`'s space and of `other`.
+/// The caller's access to the page, trashed or not, is read under them.
+/// Hidden and unknown pages are the same 404.
 pub async fn begin_page(
     state: &AppState,
     caller: &Caller,
@@ -102,7 +103,8 @@ pub async fn begin_page(
     Err(tree_busy())
 }
 
-/// A transaction holding the tree lock of space `key` (and `other`), with the caller's access read under it.
+/// A transaction holding the tree locks of space `key` and of `other`.
+/// The caller's access is read under them.
 pub async fn begin_space(
     state: &AppState,
     caller: &Caller,

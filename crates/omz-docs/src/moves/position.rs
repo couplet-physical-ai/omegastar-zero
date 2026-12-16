@@ -1,5 +1,6 @@
-//! Sibling order keys (fractional indexing over base 62): `between(a, b)` is a key that sorts strictly between
-//! `a` and `b` byte-wise, so placing a page rewrites no sibling.
+//! Sibling order keys, fractional indexing over base 62.
+//! `between(a, b)` is a key that sorts strictly between `a` and `b` byte-wise,
+//! so placing a page rewrites no sibling.
 
 use omz_core::{Error, Result};
 
@@ -232,7 +233,7 @@ fn borrow_sub(digs: &mut [u8]) -> bool {
     true
 }
 
-/// `n` increasing keys after `a` (and before `b` when given), for bulk inserts such as copies.
+/// `n` increasing keys after `a`, and before `b` when given, for bulk inserts such as copies.
 pub fn many_after(a: Option<&str>, b: Option<&str>, n: usize) -> Result<Vec<String>> {
     let mut out: Vec<String> = Vec::with_capacity(n);
     for _ in 0..n {

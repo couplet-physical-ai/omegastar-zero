@@ -12,8 +12,8 @@ use crate::moves::lock::busy;
 use crate::principals::person_key;
 use crate::spaces::{self, NewSpace, Space};
 
-/// The caller's personal space (true = made now, the caller its only admin). Idempotent: a racing maker's space is
-/// answered, one left deleted comes back.
+/// The caller's personal space; true when made now, with the caller as its only admin.
+/// Idempotent: a racing maker's space is answered, and one left deleted comes back.
 pub async fn ensure(state: &AppState, c: &Caller) -> Result<(bool, Space)> {
     let person = c.person_id();
     if let Some(id) = own(state, c, person).await? {

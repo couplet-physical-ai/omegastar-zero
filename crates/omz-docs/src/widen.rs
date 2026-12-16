@@ -59,7 +59,7 @@ pub async fn page_readers(conn: &mut PgConnection, id: Uuid) -> Result<Option<Re
     .await?)
 }
 
-/// The readers of space `id` (and of its space templates).
+/// The readers of space `id`, who also read its space templates.
 pub async fn space_readers(conn: &mut PgConnection, id: Uuid) -> Result<Option<Readers>> {
     Ok(
         sqlx::query_as("SELECT acl_id, acl_id AS space_acl FROM omz.docs_spaces WHERE id = $1")

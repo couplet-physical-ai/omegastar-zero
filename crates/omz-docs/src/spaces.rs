@@ -1,5 +1,6 @@
-//! Docs spaces: list (spaces you can see at space level or through a page), create (with its access list and an
-//! Overview home page), get, settings, archive, soft delete and restore.
+//! Docs spaces: list, create, get, settings, archive, soft delete and restore.
+//! The list holds spaces you can see at space level or through a page.
+//! A new space gets its access list and an Overview home page.
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};

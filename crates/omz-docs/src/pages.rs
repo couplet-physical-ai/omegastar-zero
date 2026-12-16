@@ -1,5 +1,6 @@
-//! Pages: create (Markdown, HTML or JSON, or from a template), read in every format with its metadata, and the
-//! metadata patch. Content saves after creation go through `docs.page_content_put` and `docs.page_ops`.
+//! Pages: create from Markdown, HTML, JSON or a template; read in every format with its metadata;
+//! and the metadata patch.
+//! Content saves after creation go through `docs.page_content_put` and `docs.page_ops`.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;

@@ -351,7 +351,7 @@ pub fn root_title(given: Option<&str>, source: &str) -> String {
     }
 }
 
-/// `doc` with its `attachmentId`s moved to the copy's attachments.
+/// `doc` pointing its `attachmentId`s at the copy's attachments.
 fn remapped(doc: Doc, remap: &HashMap<String, String>) -> Doc {
     if remap.is_empty() {
         return doc;

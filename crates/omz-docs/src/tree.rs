@@ -1,5 +1,6 @@
-//! `docs.page_list`: the visible page tree of a space (the sidebar's call). A hidden page's child hangs under its
-//! nearest visible ancestor (`detached`); `tree_rev` and the `ETag` hash only what this caller sees.
+//! `docs.page_list`: the visible page tree of a space, which the sidebar reads.
+//! A hidden page's child hangs under its nearest visible ancestor, marked `detached`.
+//! `tree_rev` and the `ETag` hash only what this caller sees.
 
 use std::collections::HashMap;
 

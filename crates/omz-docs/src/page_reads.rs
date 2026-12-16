@@ -1,5 +1,6 @@
-//! Page lists every surface shares: summaries by id (access decided in SQL, hidden parents nulled), children in
-//! sibling order, visible ancestors (hidden ones skipped) and the visible descendants tree.
+//! Page lists every surface shares.
+//! Summaries by id decide access in SQL and null hidden parents.
+//! Children come in sibling order, ancestors skip hidden ones, and descendants form the visible tree.
 
 use std::collections::HashMap;
 
