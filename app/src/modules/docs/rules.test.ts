@@ -21,9 +21,13 @@ const rust = (path: string) => readFileSync(new URL(`../../../../crates/${path}`
 describe("Docs rules follow the server", () => {
   it("spaces: name, description, icon and the key", () => {
     const spaces = rust("omz-docs/src/spaces.rs");
-    expect(spaces).toContain(`longer(name.map(str::trim), ${MAX_SPACE_NAME}) || longer(description, ${MAX_SPACE_DESCRIPTION}) || longer(icon, ${MAX_ICON})`);
-    expect(spaces).toContain("code: \"docs_space_key_taken\"");
-    expect(spaces).toContain("code: \"docs_space_key_invalid\"");
+    // `check_text` names each field that is too long in error.fields.
+    expect(spaces).toContain(`("name", name.map(str::trim), ${MAX_SPACE_NAME}),`);
+    expect(spaces).toContain(`("description", description, ${MAX_SPACE_DESCRIPTION}),`);
+    expect(spaces).toContain(`("icon", icon, ${MAX_ICON}),`);
+    // A taken or malformed key lands on the key field.
+    expect(spaces).toMatch(/Error::field\(\s*"docs_space_key_taken",\s*"key"/);
+    expect(spaces).toMatch(/Error::field\(\s*"docs_space_key_invalid",\s*"key"/);
     expect(rust("omz-docmodel/src/keys.rs")).toContain(`pub const MAX_TEAM_KEY: usize = ${MAX_TEAM_KEY};`);
     expect(KEY_RE.source).toBe(`^[A-Z][A-Z0-9]{1,${MAX_TEAM_KEY - 1}}$`);
   });
