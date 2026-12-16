@@ -40,13 +40,17 @@ pub fn spec() -> ModuleSpec {
 fn routes(state: AppState) -> axum::Router {
     handlers::routes(state.clone())
         .merge(principals::routes(state.clone()))
-        .merge(m3::search::routes(state))
+        .merge(m3::search::routes(state.clone()))
+        .merge(m3::labels::routes(state.clone()))
+        .merge(m3::backlinks::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
     let mut doc = handlers::ApiDoc::openapi();
     doc.merge(principals::Operations::openapi());
     doc.merge(m3::search::Operations::openapi());
+    doc.merge(m3::labels::Operations::openapi());
+    doc.merge(m3::backlinks::Operations::openapi());
     doc
 }
 
