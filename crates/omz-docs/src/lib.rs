@@ -14,6 +14,8 @@ pub mod convert;
 pub mod copy;
 #[cfg(test)]
 mod core_pg_tests;
+#[cfg(test)]
+mod coverage_tests;
 pub mod db;
 pub mod derive;
 pub mod derive_state;
