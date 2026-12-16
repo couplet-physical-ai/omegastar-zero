@@ -117,8 +117,9 @@ pub async fn set_public_url(state: &AppState, url: &str) -> Result<()> {
 
 /// Applies the current public URL and domain to Keycloak.
 /// That is the client's redirect URIs and web origins, the realm's frontend URL,
-/// Google sign-in's state, and the passkey policy with the domain as relying party id. Without a domain passkeys are off. Does nothing before [`bootstrap`];
-/// can run any number of times.
+/// Google sign-in's state, and the passkey policy with the domain as relying party id.
+/// Without a domain passkeys are off.
+/// Does nothing before [`bootstrap`], and can run any number of times.
 pub async fn reconfigure(state: &AppState) -> Result<()> {
     let pool = state.db()?.pool();
     if settings::get::<String>(pool, SECRET_SETTING)

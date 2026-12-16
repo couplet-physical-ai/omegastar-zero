@@ -16,11 +16,12 @@ use omz_core::{AppState, Config, Error, settings};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::bootstrap::GOOGLE_SETTING;
 use crate::kc::{
     Enabled, Keycloak, NewUser, PasswordKind, REALM_SETTING, SECRET_SETTING, UserPatch,
 };
 use crate::testing::{TempDb, app, call, people, state_with};
-use crate::{GoogleSso, bootstrap, configure_google, set_public_url};
+use crate::{GoogleSso, bootstrap, configure_google, reconfigure, set_public_url};
 
 fn realm() -> String {
     if env::var_os("OMZ_TEST_KEYCLOAK_REALM_PER_PROCESS").is_some() {
@@ -646,6 +647,7 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         (&json!(true), &json!(true))
     );
     proxy(app).await;
+    google_follows_keycloak(state, app, false).await;
     configure_google(state, None).await.unwrap();
     configure_google(state, None).await.unwrap();
     assert!(matches!(
@@ -654,6 +656,16 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
     ));
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
     assert_eq!(providers["google"], json!(false));
+    google_follows_keycloak(state, app, true).await;
+}
+
+/// `reconfigure` takes Google sign-in's state from Keycloak, whatever the server last stored.
+async fn google_follows_keycloak(state: &AppState, app: &Router, stored: bool) {
+    let pool = state.db().unwrap().pool();
+    settings::set(pool, GOOGLE_SETTING, &stored).await.unwrap();
+    reconfigure(state).await.unwrap();
+    let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
+    assert_eq!(providers["google"], json!(!stored));
 }
 
 async fn proxy(app: &Router) {
