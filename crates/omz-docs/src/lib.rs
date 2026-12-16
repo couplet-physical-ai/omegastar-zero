@@ -6,6 +6,7 @@ pub mod caller;
 pub mod catchup;
 pub mod config;
 pub mod content;
+pub mod content_routes;
 pub mod convert;
 pub mod copy;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub mod pages;
 pub mod personal;
 pub mod principals;
 pub mod recent;
+pub mod revs;
 pub mod room;
 pub mod share;
 pub mod spaces;
@@ -77,6 +79,7 @@ fn routes(state: AppState) -> axum::Router {
         .merge(trash::routes(state.clone()))
         .merge(templates::routes(state.clone()))
         .merge(live::routes(state.clone()))
+        .merge(content_routes::routes(state.clone()))
         .merge(m3::routes(state.clone()))
         .merge(m3::search::routes(state.clone()))
         .merge(m3::labels::routes(state.clone()))
@@ -89,6 +92,10 @@ fn routes(state: AppState) -> axum::Router {
         .merge(unfurl::routes(state))
 }
 
+#[expect(
+    clippy::large_stack_arrays,
+    reason = "built once per OpenAPI document, then merged"
+)]
 fn openapi() -> OpenApiDoc {
     let mut doc = principals::Operations::openapi();
     for part in [
@@ -103,6 +110,7 @@ fn openapi() -> OpenApiDoc {
         copy::Operations::openapi(),
         trash::Operations::openapi(),
         templates::Operations::openapi(),
+        content_routes::Operations::openapi(),
         m3::Operations::openapi(),
         m3::search::Operations::openapi(),
         m3::labels::Operations::openapi(),
@@ -121,7 +129,13 @@ fn openapi() -> OpenApiDoc {
 }
 
 /// Operations that overwrite or delete, flagged `x-omz-destructive` for MCP hints.
-const DESTRUCTIVE: [&str; 2] = ["docs.space_delete", "docs.trash_purge"];
+const DESTRUCTIVE: &[&str] = &[
+    "docs.space_delete",
+    "docs.trash_purge",
+    "docs.page_content_put",
+    "docs.page_ops",
+    "docs.revision_restore",
+];
 
 fn mark_destructive(doc: &mut OpenApiDoc) {
     for item in doc.paths.paths.values_mut() {
@@ -180,7 +194,7 @@ mod tests {
         }
     }
 
-    const OPS: [&str; 33] = [
+    const OPS: &[&str] = &[
         "docs.me_get",
         "docs.spaces_list",
         "docs.space_create",
@@ -214,6 +228,10 @@ mod tests {
         "docs.template_delete",
         "docs.template_use",
         "docs.principals_list",
+        "docs.page_content_put",
+        "docs.page_ops",
+        "docs.page_state",
+        "docs.revision_restore",
     ];
 
     #[test]
@@ -228,7 +246,7 @@ mod tests {
                 }
             }
         }
-        for id in OPS {
+        for &id in OPS {
             let op = found.get(id).unwrap_or_else(|| panic!("{id} missing"));
             assert_eq!(op.tags.as_deref(), Some(&["docs".to_owned()][..]), "{id}");
             let description = op.description.as_deref().unwrap_or_default();
@@ -237,11 +255,15 @@ mod tests {
                 .extensions
                 .as_ref()
                 .is_some_and(|e| e.contains_key("x-omz-destructive"));
-            assert_eq!(
-                destructive,
-                id == "docs.space_delete" || id == "docs.trash_purge",
-                "{id}"
+            let overwrites = matches!(
+                id,
+                "docs.space_delete"
+                    | "docs.trash_purge"
+                    | "docs.page_content_put"
+                    | "docs.page_ops"
+                    | "docs.revision_restore"
             );
+            assert_eq!(destructive, overwrites, "{id}");
         }
         let params = |id: &str| -> Vec<String> {
             found

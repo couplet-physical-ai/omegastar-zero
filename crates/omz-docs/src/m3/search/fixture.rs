@@ -216,7 +216,12 @@ pub(crate) struct Space {
 }
 
 fn modules() -> Vec<ModuleSpec> {
-    vec![omz_identity::spec(), omz_people::spec(), crate::spec()]
+    vec![
+        omz_identity::spec(),
+        omz_people::spec(),
+        omz_notify::spec(),
+        crate::spec(),
+    ]
 }
 
 fn membership(_: &AppState, _person: Uuid) -> MembershipFuture<'_> {
