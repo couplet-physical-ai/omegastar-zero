@@ -98,13 +98,12 @@ pub(crate) fn place(pages: &[Shape]) -> Result<(Vec<Uuid>, HashMap<Uuid, Placed>
         group.sort_by_key(|p| (p.position, p.id));
         let keys = position::many_after(None, None, group.len())?;
         for (p, key) in group.iter().zip(keys) {
-            let root = p.trashed.then(|| trash_root(p.id, &by_id, &parent));
             placed.insert(
                 p.id,
                 Placed {
                     parent_id: parent(p),
                     position: key,
-                    trash_root: root,
+                    trash_root: None,
                 },
             );
         }
@@ -142,27 +141,21 @@ pub(crate) fn place(pages: &[Shape]) -> Result<(Vec<Uuid>, HashMap<Uuid, Placed>
         order.push(cut.id);
         queue.push_back((cut.space_id, Some(cut.id)));
     }
-    Ok((order, placed))
-}
-
-fn trash_root(
-    id: Uuid,
-    by_id: &HashMap<Uuid, &Shape>,
-    parent: &impl Fn(&Shape) -> Option<Uuid>,
-) -> Uuid {
-    let mut root = id;
-    let mut steps = 0;
-    while let Some(up) = by_id
-        .get(&root)
-        .and_then(|p| parent(p))
-        .and_then(|up| by_id.get(&up))
-        && up.trashed
-        && steps < by_id.len()
-    {
-        root = up.id;
-        steps += 1;
+    for id in &order {
+        if !by_id.get(id).is_some_and(|p| p.trashed) {
+            continue;
+        }
+        let up = placed.get(id).and_then(|p| p.parent_id);
+        let root = up
+            .filter(|up| by_id.get(up).is_some_and(|p| p.trashed))
+            .and_then(|up| placed.get(&up))
+            .and_then(|p| p.trash_root)
+            .unwrap_or(*id);
+        if let Some(at) = placed.get_mut(id) {
+            at.trash_root = Some(root);
+        }
     }
-    root
+    Ok((order, placed))
 }
 
 /// `text` cut to at most `max` characters, `None` when nothing is left after trimming.
@@ -327,6 +320,7 @@ mod tests {
         assert_eq!(order, [id(1), id(2)]);
         assert_eq!(placed[&id(1)].parent_id, None);
         assert_eq!(placed[&id(2)].parent_id, Some(id(1)));
-        assert!(placed[&id(1)].trash_root.is_some());
+        assert_eq!(placed[&id(1)].trash_root, Some(id(1)));
+        assert_eq!(placed[&id(2)].trash_root, Some(id(1)));
     }
 }
