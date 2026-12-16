@@ -1,11 +1,15 @@
 //! No entry point recurses on input depth: 10 000-deep Yjs pages, JSON, markdown, HTML and Confluence input all run
 //! on a 1 MiB stack (a recursion per input level overflows it at once) and come back read, cut, kept or refused.
+#[cfg(test)]
 #[path = "depth/bounds.rs"]
 mod bounds;
+#[cfg(test)]
 #[path = "depth/formats.rs"]
 mod formats;
+#[cfg(test)]
 #[path = "depth/free.rs"]
 mod free;
+#[cfg(test)]
 #[path = "depth/yjs.rs"]
 mod yjs;
 
@@ -18,11 +22,14 @@ use yrs::{
 };
 
 /// The stack every entry point runs on: 1 MiB (tokio's worker threads have 2 MiB).
+#[cfg(test)]
 pub const STACK: usize = 1 << 20;
 /// Levels of the hostile inputs.
+#[cfg(test)]
 pub const DEEP: usize = 10_000;
 
 /// Runs `f` on a thread with a `STACK`-sized stack; a stack overflow aborts the test process.
+#[cfg(test)]
 pub fn small<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let h = std::thread::Builder::new()
         .stack_size(STACK)
@@ -32,6 +39,7 @@ pub fn small<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
 }
 
 /// Node levels of a tree (doc = 1, text counts), without recursion.
+#[cfg(test)]
 pub fn depth(n: &Node) -> usize {
     let mut stack = vec![(n, 1)];
     let mut max = 0;
@@ -42,12 +50,14 @@ pub fn depth(n: &Node) -> usize {
     max
 }
 
+#[cfg(test)]
 pub fn assert_bounded(label: &str, doc: &Doc) {
     let d = depth(doc.root());
     assert!(d <= MAX_DEPTH, "{label}: a document {d} levels deep");
 }
 
 /// Yjs levels under the fragment (its children = 1, a text run counts), without recursion.
+#[cfg(test)]
 pub fn yjs_levels<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef) -> usize {
     let mut stack: Vec<(XmlOut, usize)> = frag.children(txn).map(|c| (c, 1)).collect();
     let mut max = 0;
@@ -62,6 +72,7 @@ pub fn yjs_levels<T: ReadTxn>(txn: &T, frag: &XmlFragmentRef) -> usize {
 
 /// A page: a "top" paragraph, then `levels` nested elements cycling through `tags` (each with a block id), the
 /// deepest holding a paragraph with "deep text". Built iteratively.
+#[cfg(test)]
 pub fn chain(levels: usize, tags: &[&str]) -> (YDoc, XmlFragmentRef, XmlElementRef) {
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
@@ -76,6 +87,7 @@ pub fn chain(levels: usize, tags: &[&str]) -> (YDoc, XmlFragmentRef, XmlElementR
     (y, f, el)
 }
 
+#[cfg(test)]
 pub fn push<F: XmlFragment>(
     t: &mut yrs::TransactionMut,
     parent: &F,
@@ -87,6 +99,7 @@ pub fn push<F: XmlFragment>(
     el
 }
 
+#[cfg(test)]
 pub fn para<F: XmlFragment>(
     t: &mut yrs::TransactionMut,
     parent: &F,
@@ -100,6 +113,7 @@ pub fn para<F: XmlFragment>(
 }
 
 /// `n` arrays nested in each other around a null (built iteratively; yrs drops it recursively).
+#[cfg(test)]
 pub fn nested_any(n: usize) -> Any {
     let mut a = Any::Null;
     for _ in 0..n {

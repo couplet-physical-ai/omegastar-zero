@@ -1,5 +1,6 @@
 //! `to_markdown` is inert: rendered with raw HTML and GFM options on, it holds only the tags and links the document
 //! makes, for hostile text in every position; and it still reads back to the same document.
+#[cfg(test)]
 mod markdown_inert {
     pub(crate) mod docs;
     pub(crate) mod oracle;
@@ -12,6 +13,7 @@ use proptest::prelude::*;
 use serde_json::Value;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
+#[cfg(test)]
 fn cases(default: u32) -> u32 {
     std::env::var("DOCMODEL_CASES")
         .ok()
@@ -19,16 +21,19 @@ fn cases(default: u32) -> u32 {
         .unwrap_or(default)
 }
 
+#[cfg(test)]
 fn doc(json: Value) -> Doc {
     validate(json).unwrap_or_else(|e| panic!("test doc must validate: {e}"))
 }
 
 /// A hostile page title for `:page[…]` labels (titles are never stored, so only inertness is checked).
+#[cfg(test)]
 fn hostile_title(_: &str) -> Option<String> {
     Some("<img src=x onerror=alert(1)> www.evil.example [x](javascript:alert(1))".into())
 }
 
 /// The output for every option set the server uses is inert.
+#[cfg(test)]
 fn all_inert(d: &Doc) -> Result<(), String> {
     let allowed = oracle::allowed(d);
     let title: &dyn Fn(&str) -> Option<String> = &hostile_title;
@@ -52,6 +57,7 @@ fn all_inert(d: &Doc) -> Result<(), String> {
 }
 
 /// Pipe-table cell paragraphs get fresh ids (documented): ids of every cell paragraph are left out.
+#[cfg(test)]
 fn cell_ids_out(v: &mut Value, in_cell: bool) {
     let Value::Object(m) = v else { return };
     let cell = matches!(
@@ -71,6 +77,7 @@ fn cell_ids_out(v: &mut Value, in_cell: bool) {
     }
 }
 
+#[cfg(test)]
 fn all_ids_out(v: &mut Value) {
     match v {
         Value::Object(m) => {
@@ -83,6 +90,7 @@ fn all_ids_out(v: &mut Value) {
 }
 
 /// A mention's address is never written (documented): it reads back null.
+#[cfg(test)]
 fn emails_out(v: &mut Value) {
     let Value::Object(m) = v else { return };
     let mention = m.get("type").and_then(Value::as_str) == Some("mention");
@@ -97,6 +105,7 @@ fn emails_out(v: &mut Value) {
 }
 
 /// The document as markdown should read it back: `d` without mention addresses.
+#[cfg(test)]
 fn want_of(d: &Doc) -> Value {
     let mut want = d.to_json();
     emails_out(&mut want);
@@ -105,6 +114,7 @@ fn want_of(d: &Doc) -> Value {
 
 /// `from_markdown(to_markdown(d)) == d`: with block ids exactly (cell paragraphs aside) and the markdown a fixed
 /// point, without block ids up to ids.
+#[cfg(test)]
 fn round_trips(d: &Doc) -> Result<(), String> {
     let ids = MarkdownOpts {
         block_ids: true,
@@ -138,106 +148,112 @@ fn round_trips(d: &Doc) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn check(d: &Doc) {
     all_inert(d).unwrap_or_else(|e| panic!("{e}"));
     round_trips(d).unwrap_or_else(|e| panic!("{e}"));
 }
 
-const PAYLOADS: &[&str] = &[
-    "<script>alert(1)</script>",
-    "<img src=x onerror=alert(1)>",
-    "<img src=x onerror=alert(1)//>",
-    "<svg/onload=alert(1)>",
-    "<a href=\"javascript:alert(1)\">x</a>",
-    "javascript:alert(1)",
-    "<javascript:alert(1)>",
-    "<https://evil.example>",
-    "[x](javascript:alert(1))",
-    "![p](javascript:alert(1))",
-    "](javascript:alert(1))",
-    "www.evil.example",
-    "WWW.EVIL.EXAMPLE",
-    "https://evil.example/p",
-    "ftp://evil.example",
-    "&lt;script&gt;",
-    "&#60;b&#62;",
-    "&amp;",
-    "<!--",
-    "-->",
-    "--!>",
-    "<!-- b:abcdefgh -->",
-    "<!-- os-unknown -->",
-    "<?php x ?>",
-    "<![CDATA[x]]>",
-    "<!DOCTYPE html>",
-    "<u>",
-    "</u>",
-    "<br>",
-    "<mark data-color=\"red\">",
-    "`",
-    "``",
-    "$",
-    "$$",
-    "\\",
-    "\\<b>",
-    "<",
-    ">",
-    "&",
-    "[",
-    "]",
-    "]:",
-    ":",
-    "::",
-    ":::",
-    ":mention[x]{email=a}",
-    "{",
-    "}",
-    "\"",
-    "'",
-    "*",
-    "_",
-    "~~",
-    "|",
-    "# ",
-    "- ",
-    "1. ",
-    "> ",
-    "\u{a0}",
-    "é",
-    "🚀",
-    " ",
-    "\t",
-];
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn hostile() -> impl Strategy<Value = String> {
-    let piece = prop_oneof![
-        4 => prop::sample::select(PAYLOADS).prop_map(String::from),
-        1 => "[ -~]{1,6}",
-        1 => "[a-z]{1,4}",
+    const PAYLOADS: &[&str] = &[
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "<img src=x onerror=alert(1)//>",
+        "<svg/onload=alert(1)>",
+        "<a href=\"javascript:alert(1)\">x</a>",
+        "javascript:alert(1)",
+        "<javascript:alert(1)>",
+        "<https://evil.example>",
+        "[x](javascript:alert(1))",
+        "![p](javascript:alert(1))",
+        "](javascript:alert(1))",
+        "www.evil.example",
+        "WWW.EVIL.EXAMPLE",
+        "https://evil.example/p",
+        "ftp://evil.example",
+        "&lt;script&gt;",
+        "&#60;b&#62;",
+        "&amp;",
+        "<!--",
+        "-->",
+        "--!>",
+        "<!-- b:abcdefgh -->",
+        "<!-- os-unknown -->",
+        "<?php x ?>",
+        "<![CDATA[x]]>",
+        "<!DOCTYPE html>",
+        "<u>",
+        "</u>",
+        "<br>",
+        "<mark data-color=\"red\">",
+        "`",
+        "``",
+        "$",
+        "$$",
+        "\\",
+        "\\<b>",
+        "<",
+        ">",
+        "&",
+        "[",
+        "]",
+        "]:",
+        ":",
+        "::",
+        ":::",
+        ":mention[x]{email=a}",
+        "{",
+        "}",
+        "\"",
+        "'",
+        "*",
+        "_",
+        "~~",
+        "|",
+        "# ",
+        "- ",
+        "1. ",
+        "> ",
+        "\u{a0}",
+        "é",
+        "🚀",
+        " ",
+        "\t",
     ];
-    prop::collection::vec(piece, 1..4).prop_map(|v| v.concat())
-}
 
-/// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_inert.txt`.
-fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-    let file = proptest::test_runner::FileFailurePersistence::Direct(
-        "proptest-regressions/markdown_inert.txt",
-    );
-    Some(Box::new(file))
-}
+    fn hostile() -> impl Strategy<Value = String> {
+        let piece = prop_oneof![
+            4 => prop::sample::select(PAYLOADS).prop_map(String::from),
+            1 => "[ -~]{1,6}",
+            1 => "[a-z]{1,4}",
+        ];
+        prop::collection::vec(piece, 1..4).prop_map(|v| v.concat())
+    }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: cases(256),
-        failure_persistence: persisted(),
-        ..ProptestConfig::default()
-    })]
+    /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_inert.txt`.
+    fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
+        let file = proptest::test_runner::FileFailurePersistence::Direct(
+            "proptest-regressions/markdown_inert.txt",
+        );
+        Some(Box::new(file))
+    }
 
-    /// Hostile strings in every position: the rendered markdown is inert and reads back as the document.
-    #[test]
-    fn hostile_text_is_inert_everywhere(strings in prop::collection::vec(hostile(), 24)) {
-        let d = validate(docs::doc(strings)).map_err(|e| TestCaseError::fail(format!("invalid test doc: {e}")))?;
-        all_inert(&d).map_err(TestCaseError::fail)?;
-        round_trips(&d).map_err(TestCaseError::fail)?;
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: cases(256),
+            failure_persistence: persisted(),
+            ..ProptestConfig::default()
+        })]
+
+        /// Hostile strings in every position: the rendered markdown is inert and reads back as the document.
+        #[test]
+        fn hostile_text_is_inert_everywhere(strings in prop::collection::vec(hostile(), 24)) {
+            let d = validate(docs::doc(strings)).map_err(|e| TestCaseError::fail(format!("invalid test doc: {e}")))?;
+            all_inert(&d).map_err(TestCaseError::fail)?;
+            round_trips(&d).map_err(TestCaseError::fail)?;
+        }
     }
 }

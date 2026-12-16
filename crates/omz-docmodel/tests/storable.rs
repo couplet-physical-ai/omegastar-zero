@@ -1,7 +1,9 @@
 //! Everything the crate returns for storage fits PostgreSQL. Verified on native PostgreSQL 18.6 (UTF8): `text`
 //! refuses only U+0000 and `jsonb` only the `\u0000` escape (plus lone surrogates, which a Rust `String` cannot hold).
+#[cfg(test)]
 #[path = "storable/gen.rs"]
 mod generate;
+#[cfg(test)]
 #[path = "storable/nul.rs"]
 mod nul;
 
@@ -9,11 +11,13 @@ use omz_docmodel::{Doc, Refs, outline, refs, to_markdown, to_text, validate};
 use serde_json::Value;
 
 /// True when `s` (any string the crate hands back) can be stored as PostgreSQL `text`.
+#[cfg(test)]
 pub fn storable(s: &str) -> bool {
     !s.contains('\u{0}')
 }
 
 /// Serialized JSON PostgreSQL `jsonb` takes, and that reads back as the same value.
+#[cfg(test)]
 pub fn storable_json(v: &Value) -> Result<(), String> {
     let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
     if !storable(&text) || text.contains("\\u0000") {
@@ -26,6 +30,7 @@ pub fn storable_json(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn refs_storable(r: &Refs) -> bool {
     let lists = [
         &r.links,
@@ -39,6 +44,7 @@ fn refs_storable(r: &Refs) -> bool {
 }
 
 /// Every derived string of `doc`: JSON (and its round trip through `validate`), text, outline, refs, markdown.
+#[cfg(test)]
 pub fn doc_storable(doc: &Doc) -> Result<(), String> {
     storable_json(&doc.to_json())?;
     if validate(doc.to_json()).as_ref() != Ok(doc) {
