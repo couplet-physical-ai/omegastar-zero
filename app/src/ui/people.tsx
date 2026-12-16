@@ -125,7 +125,7 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
   const { people, loading, failed, recent } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current?.scrollIntoView({ block: "nearest" });
+    box.current?.scrollIntoView?.({ block: "nearest" });
   });
   const q = query.trim();
   let status: string | null = null;
@@ -490,7 +490,7 @@ export function PrincipalMenu({ id, query, results, active, onActive, onPick, no
   const { items, loading, failed } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current?.scrollIntoView({ block: "nearest" });
+    box.current?.scrollIntoView?.({ block: "nearest" });
   });
   const q = query.trim();
   let status: string | null = null;
@@ -601,7 +601,7 @@ function PrincipalPicker({ value, onChange, label, multiple = true, id, placehol
   });
   const { expanded } = parts;
   const { query, setOpen, setQuery } = box;
-  // In a dialog that closes on Escape: the first Escape closes the list or clears the field, here, before the dialog hears it.
+  // In a dialog that closes on Escape: the first Escape closes the list and clears the field, here, before the dialog hears it.
   useEffect(() => {
     const element = inputRef.current;
     if (!element) return undefined;
@@ -609,8 +609,8 @@ function PrincipalPicker({ value, onChange, label, multiple = true, id, placehol
       if (event.key !== "Escape" || (!expanded && !query)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (expanded) setOpen(false);
-      else setQuery("");
+      setOpen(false);
+      setQuery("");
     };
     element.addEventListener("keydown", onEscape);
     return () => element.removeEventListener("keydown", onEscape);

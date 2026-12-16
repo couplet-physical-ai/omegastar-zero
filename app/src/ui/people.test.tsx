@@ -258,7 +258,7 @@ describe("PeoplePicker with principal kinds", () => {
     expect(options(host)).toEqual(["PlatformHas access", "admin"]);
   });
 
-  it("the first Escape closes the list before a dialog around it hears the key", async () => {
+  it("the first Escape closes the list and clears the field before a dialog around it hears the key", async () => {
     let heard = 0;
     const host = await render(<Principals kinds={ALL_KINDS} />);
     host.addEventListener("keydown", (event) => event.key === "Escape" && (heard += 1));
@@ -266,8 +266,6 @@ describe("PeoplePicker with principal kinds", () => {
     await type(input, "plat");
     await press(input, "Escape");
     expect(input.getAttribute("aria-expanded")).toBe("false");
-    expect(heard).toBe(0);
-    await press(input, "Escape");
     expect(input.value).toBe("");
     expect(heard).toBe(0);
     await press(input, "Escape");
