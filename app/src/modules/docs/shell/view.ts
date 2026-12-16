@@ -14,6 +14,7 @@ export function useDocsView(props: PageProps, o: { title: string; trail?: DocsCr
   }, [o.title, setTitle]);
   const trail = JSON.stringify(o.trail ?? []);
   useEffect(() => {
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
     setDocsTrail(tab.id, o.trail ?? []);
   }, [tab.id, trail]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setDocsTrail(tab.id, null), [tab.id]);

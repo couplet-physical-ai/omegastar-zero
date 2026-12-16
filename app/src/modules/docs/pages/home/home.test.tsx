@@ -88,6 +88,7 @@ describe("Docs home", () => {
     s.addSpace("QA", "Quality");
     render(<DocsHomePage {...viewProps("docs.home")} />);
     const filter = await screen.findByRole("searchbox", { name: "Filter spaces" });
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const shown = () => within(section("Spaces")).getAllByRole("listitem").map((li) => li.querySelector(".dv-space-name > span")!.textContent);
     await waitFor(() => expect(shown()[0]).toBe("Your personal space"));
     fireEvent.change(filter, { target: { value: "qual" } });

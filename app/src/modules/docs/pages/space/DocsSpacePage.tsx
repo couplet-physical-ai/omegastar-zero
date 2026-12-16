@@ -162,6 +162,7 @@ function HomeContent({ space, open }: { space: DocSpace; open: Open }) {
   const q = useDocsQuery<Page>(id ? homeKey(id) : null, undefined, { maxAgeMs: 10_000 });
   const page = q.data;
   const openPage = useCallback((pid: string, anchor?: string) => open(docsRef.page("_", pid, anchor)), [open]);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
   const services = useMemo(() => (id ? makeServices(id, space.key, { openPage, openLink: linkOpener(open) }, page?.images) : undefined), [id, space.key, openPage, page?.images]);
   if (!id) return <DocsEmpty title="This space has no home page yet">Its pages are listed beside this.</DocsEmpty>;
   // The page view paints at once from what is here, then refetches (so the visit counts).

@@ -154,6 +154,7 @@ function useWidens(page: MoveCopyDialogProps["page"], mode: MoveCopyMode, space:
   const [found, setFound] = useState<Widening | null>(null);
   const [refused, setRefused] = useState<Widening | null>(null);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     setFound(null);
     setRefused(null);
     if (mode === "move" && space === page.space_key && parent === page.parent_id) return;
@@ -173,6 +174,7 @@ function dryRun(r: { widens?: boolean; can_widen?: boolean; more?: number }): Wi
 /** Who decides the readers at a place: its nearest restricted page ("“Payroll”"), else the space. */
 function whereOf(spaceName: string, parent: string | null, ix: TreeIndex | null): string {
   const node = parent && ix ? ix.byId.get(parent) : undefined;
+  // oxlint-disable-next-line unicorn/no-array-reverse -- reverses an array this code owns, as in the Folio source
   const lock = node && ix ? [...ancestorsOf(ix, node.id), node].reverse().find((n) => n.restricted) : undefined;
   return lock ? `“${lock.title || "Untitled"}”` : spaceName;
 }

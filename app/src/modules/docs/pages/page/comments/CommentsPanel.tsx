@@ -31,6 +31,7 @@ function useFollowActive(pageId: string, active: string | null, items: Row[], sh
   const done = useRef<string | null>(null);
   useEffect(() => {
     if (!active) {
+      // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
       done.current = self.current = null;
       return;
     }
@@ -45,6 +46,7 @@ function useFollowActive(pageId: string, active: string | null, items: Row[], sh
     el.scrollIntoView?.({ block: "nearest" });
     el.focus({ preventScroll: true });
     done.current = active;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [pageId, active, items, showResolved, refs, self]);
 }
 
@@ -60,6 +62,7 @@ export function CommentsPanel(p: CommentsPanelProps) {
   const [refs] = useState(() => new Map<string, HTMLElement>());
   const self = useRef<string | null>(null);
   const onActive = useRef(p.onActiveThread);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   onActive.current = p.onActiveThread;
   const activate = useCallback((id: string | null) => {
     self.current = id;

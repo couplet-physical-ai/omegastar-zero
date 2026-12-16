@@ -24,6 +24,7 @@ export interface OutlineProps {
 export function Outline({ page, api, outline, scroller }: OutlineProps) {
   const lit = useLitHeading(outline, scroller);
   const apiRef = useRef(api);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   apiRef.current = api;
   const go = useCallback((id: string) => {
     if (apiRef.current?.scrollToBlock(id, { heading: true })) return;
@@ -61,6 +62,7 @@ const OutlineRow = memo(function OutlineRow({ item, depth, lit, onGo, onCopy }: 
 export function useLitHeading(outline: OutlineItem[], scroller: () => HTMLElement | null): string | null {
   const [lit, setLit] = useState<string | null>(null);
   const items = useRef(outline);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   items.current = outline;
   useEffect(() => {
     const el = scroller();
@@ -79,6 +81,7 @@ export function useLitHeading(outline: OutlineItem[], scroller: () => HTMLElemen
       el.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [scroller, outline]);
   return lit;
 }

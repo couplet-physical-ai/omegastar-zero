@@ -92,7 +92,9 @@ describe("page services: files and images", () => {
 });
 
 describe("page services: what links and includes say of a page, and when they look again", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const sv = () => makeServices("0190a000-0000-7000-8000-0000000000aa", "ENG", openers);
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const deny = (status: number) => {
     const send = s.request.bind(s);
     s.request = (async (m: Parameters<typeof send>[0], path: string, body?: unknown) => {

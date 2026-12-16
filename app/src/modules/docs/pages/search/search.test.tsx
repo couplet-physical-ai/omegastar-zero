@@ -165,6 +165,7 @@ describe("Docs search", () => {
     receiver.meta.author = BOB;
     s.latency = 30;
     mount({ q: "receiver", author: BOB.id, by: "Alice <img src=x onerror=alert(1)>" });
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const field = () => (screen.getByRole("combobox", { name: "Author" }) as HTMLInputElement).value;
     // Before the results: the link's words, as text (never markup).
     expect(field()).toBe("Alice <img src=x onerror=alert(1)>");

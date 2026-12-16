@@ -38,7 +38,6 @@ function page() {
   return { d, p1, p2, p3 };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const rel = (t: Y.AbstractType<any>, i: number) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(t, i));
 // Real DOMRects (sides are getters, as in a browser), so code that copies a rect's fields the wrong way fails here.
 const box = (left: number, top: number, width: number, height = 18) => new DOMRect(left, top, width, height);
@@ -93,6 +92,7 @@ describe("viewer carets: positions", () => {
   it("a place maps onto the static DOM: text by characters, a mention chip as one, past the end at the end", () => {
     const { d } = page();
     render(<LiveStatic Static={DocStatic} ydoc={d} synced visible initial={null} base={{ width: "narrow" }} />);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const at = (blockId: string, offset: number) => {
       const p = domPoint(document, { blockId, offset })!;
       return [p[0].nodeType === Node.TEXT_NODE ? p[0].textContent : (p[0] as Element).tagName, p[1]];
@@ -117,6 +117,7 @@ describe("viewer carets: drawn for a reader", () => {
     peer(aw, { user: { id: "r", name: "Reader", color: "#9c36b5" } });
     render(<LiveStatic Static={DocStatic} ydoc={d} synced visible initial={null} base={{ width: "narrow" }} awareness={aw} />);
     await frame();
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const carets = () => [...document.querySelectorAll<HTMLElement>(".dx-carets .dx-vcaret")];
     const names = () => carets().map((c) => c.textContent);
     expect(names()).toEqual(["Ada Lovelace", "Scribe (agent)"]);
@@ -155,6 +156,7 @@ describe("viewer carets: drawn for a reader", () => {
     const ada = peer(aw, { user: { id: "a", name: "Ada", color: "#2b8a3e" }, cursor: { anchor: rel(t, 1), head: rel(t, 4) } });
     render(<LiveStatic Static={DocStatic} ydoc={d} synced visible initial={null} base={{ width: "narrow" }} awareness={aw} />);
     await frame();
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const caret = () => document.querySelector<HTMLElement>(".dx-carets .dx-vcaret");
     const placed = () => `${caret()?.style.left} ${caret()?.style.top}`;
     expect(caret()?.hasAttribute("data-dim")).toBe(false);
@@ -226,7 +228,9 @@ describe("viewer carets: drawn for a reader", () => {
     let scrollTop = 0;
     const scrolls: number[] = [];
     const root = document.documentElement;
+    // oxlint-disable-next-line eslint/no-setter-return -- a test stub's setter, as in the Folio source
     Object.defineProperty(root, "scrollTop", { configurable: true, get: () => scrollTop, set: (v: number) => void scrolls.push((scrollTop = v)) });
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const blockTop = (n: Node) => {
       const b = (n instanceof Element ? n : n.parentElement)!.closest("[data-block-id]")!;
       return 30 * [...b.parentElement!.children].indexOf(b);

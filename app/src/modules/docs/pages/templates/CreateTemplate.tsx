@@ -23,6 +23,7 @@ export interface TemplateSource {
 function useWidens(from: TemplateSource | undefined, scope: string): boolean | null {
   const [widens, setWidens] = useState<boolean | null>(null);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     setWidens(null);
     if (!from) return;
     let on = true;
@@ -40,6 +41,7 @@ export function CreateTemplate({ scopes, initialScope, categories, onClose, onCr
   const [scope, setScope] = useState(scopes.some((s) => s.value === initialScope) ? initialScope : (scopes[0]?.value ?? ""));
   const asked = useWidens(from, scope);
   const [refusedWide, setRefusedWide] = useState(false);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
   useEffect(() => setRefusedWide(false), [scope]);
   const widens = asked === true || refusedWide;
   const blocked = widens && !from?.admin;

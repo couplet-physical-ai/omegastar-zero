@@ -74,14 +74,18 @@ function AddLabel({ have, onAdd, onInvalid }: { have: string[]; onAdd(name: stri
   const sugg = useDocsQuery<LabelsSoFar>(focused ? `${paths.labels(q)}#gathered` : null, () => gatherLabels(q, MAX_SUGGESTIONS + have.length));
   // The last answer stays up while the next query loads, so the list updates in place instead of blinking.
   const last = useRef<LabelsSoFar | undefined>(undefined);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   if (sugg.data) last.current = sugg.data;
   // "Show more" for this q only: a cursor never outlives the text it was asked for.
   const [extra, setExtra] = useState<{ q: string; got: LabelsSoFar } | null>(null);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   const got = extra?.q === q ? extra.got : (sugg.data ?? last.current);
   const options = (focused ? got?.items ?? [] : []).filter((l) => !have.includes(l.name)).slice(0, extra?.q === q ? 40 : MAX_SUGGESTIONS);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   const more = focused && !!got?.cursor;
   const rows = options.length + (more ? 1 : 0);
   const open = focused && rows > 0;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
   useEffect(() => setActive(-1), [q]);
   const showMore = () => {
     if (!got?.cursor) return;

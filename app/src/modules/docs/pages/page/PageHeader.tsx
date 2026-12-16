@@ -71,6 +71,7 @@ function useToolbarSlot(onSlot: PageHeaderProps["toolbarSlotRef"]) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [filled, setFilled] = useState(false);
   const report = useRef(onSlot);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   report.current = onSlot;
   const ref = useCallback((x: HTMLDivElement | null) => {
     setEl(x);
@@ -237,6 +238,7 @@ function TitleField({ page }: { page: Page }) {
   useEffect(() => {
     if (!focused.current) setDraft(page.title);
   }, [page.title]);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useEffect(() => fit(ref.current), [draft]);
   useRefit(ref, canEdit);
   if (!canEdit) return <h1 className="dx-title">{page.title || "Untitled"}</h1>;

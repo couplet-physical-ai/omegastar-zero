@@ -67,6 +67,7 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
   s.on("GET", /^\/recent$/, (_m, _b, q) => {
     const space = q.get("space");
     const rows = q.get("edited") === "true"
+      // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
       ? metas().filter((m) => st.edited.has(m.id)).sort((a, b) => b.edited_at.localeCompare(a.edited_at)).map((m) => ({ m, at: m.edited_at }))
       : s.visits.map((v) => ({ m: s.pages.get(v.id)?.meta, at: v.at })).filter((x): x is { m: FakeMeta; at: string } => !!x.m);
     const items = rows.filter(({ m }) => live(m) && (!space || m.space_key === space)).map(({ m, at }) => ({ ...s.summary(m), visited_at: at }));
@@ -129,7 +130,9 @@ export function installViewRoutes(s: FakeDocsServer, init: Partial<ViewState> = 
 }
 
 function installSearch(s: FakeDocsServer, st: ViewState, metas: () => FakeMeta[], live: (m: FakeMeta) => boolean) {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const after = (m: FakeMeta, ts: string | null) => !ts || m.edited_at >= ts;
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const inLabel = (m: FakeMeta, l: string | null) => !l || m.labels.includes(l);
   s.on("GET", /^\/search$/, (_m, _b, q) => {
     const w = (q.get("q") ?? "").trim();

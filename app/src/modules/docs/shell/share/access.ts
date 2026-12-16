@@ -35,6 +35,7 @@ function markRestricted(page: { id: string; space_key: string }, restricted: boo
 
 /** Access writes to one list go one after another, each with the version the previous one left (no self-stale). */
 const chains = new Map<string, Promise<unknown>>();
+// oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
 function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
   const next = (chains.get(key) ?? Promise.resolve()).catch(() => {}).then(run);
   chains.set(key, next);

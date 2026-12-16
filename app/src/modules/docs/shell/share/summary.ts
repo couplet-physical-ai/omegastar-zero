@@ -19,6 +19,7 @@ export const GONE_WORDS = "No longer in the directory · gives no access";
 
 /** Lists read the same every time: everyone, then groups, then people, by name. A level change never moves a row. */
 export function sortGrants(grants: readonly Grant[]): Grant[] {
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   return [...grants].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || principalLabel(a).localeCompare(principalLabel(b)));
 }
 
@@ -51,9 +52,11 @@ const MAX_NAMES = 3;
 
 /** "Ada (admin), Grace and Software (edit)": highest level first, at most three names, then "and N more". */
 export function whoPhrase(grants: Grant[]): string {
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   const sorted = [...grants].sort((a, b) => rank(b.level) - rank(a.level) || principalLabel(a).localeCompare(principalLabel(b)));
   const shown = sorted.slice(0, MAX_NAMES);
   const groups: string[] = [];
+  // oxlint-disable-next-line unicorn/no-array-reverse -- reverses an array this code owns, as in the Folio source
   for (const level of [...LEVELS].reverse()) {
     const names = shown.filter((g) => g.level === level).map(principalLabel);
     if (names.length) groups.push(`${andList(names)} (${LEVEL_SHORT[level]})`);

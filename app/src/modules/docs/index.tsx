@@ -71,12 +71,13 @@ function Docs() {
   const ref = useHere(path);
   // A /docs/d/{id} short link becomes the page's own address.
   useEffect(() => {
-    if (/^\/docs\/d\//.test(path) && ref.kind === "docs.page") go(docsPathOf(ref), true);
+    if (path.startsWith('/docs/d/') && ref.kind === "docs.page") go(docsPathOf(ref), true);
   }, [path, ref]);
   const tab = useMemo(() => ({ id: "docs", page: ref }), [ref]);
   const shellSession: Session = useMemo(() => ({ activeSpace: "docs", tab }), [tab]);
-  const [sideOpen, setSideOpen] = useState(false);
-  useEffect(() => setSideOpen(false), [path]);
+  // The phone's column is open for the address it was opened on; moving on closes it.
+  const [sideFor, setSideFor] = useState<string | null>(null);
+  const sideOpen = sideFor === path;
   const setParams = useCallback(
     (p: Record<string, string>) => {
       const next = { ...ref, params: { ...ref.params, ...p } };
@@ -97,7 +98,7 @@ function Docs() {
         <DocsSidebarBody session={shellSession} actions={actions} />
       </nav>
       <div className="docs-app__main">
-        <button type="button" className="docs-app__sidetoggle btn ghost" aria-expanded={sideOpen} onClick={() => setSideOpen((o) => !o)}>
+        <button type="button" className="docs-app__sidetoggle btn ghost" aria-expanded={sideOpen} onClick={() => setSideFor(sideOpen ? null : path)}>
           <PanelLeft size={16} aria-hidden />
           <span>Spaces and pages</span>
         </button>

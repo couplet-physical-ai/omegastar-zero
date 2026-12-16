@@ -128,6 +128,7 @@ describe("docs.page with the real editor, locked by unknown content", () => {
     act(() => void dispatchEvent(new Event("omega:theme")));
     await settle();
     stillLocked();
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const toggle = () => fireEvent.click(screen.getAllByRole("button", { name: /^Comments/ })[0]!);
     toggle();
     await settle();

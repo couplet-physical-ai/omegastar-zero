@@ -58,6 +58,7 @@ const row = (title: string) => {
 const focused = () => document.activeElement?.textContent;
 const key = (k: string, o: object = {}) => fireEvent.keyDown(document.activeElement!, { key: k, ...o });
 const addButton = (title: string) => row(title).parentElement!.querySelector<HTMLButtonElement>(".pt-add")!;
+// oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
 const topLevel = () => [...s.pages.values()].map((p) => p.meta).filter((m) => !m.parent_id && !m.deleted_at).sort((a, b) => (a.position < b.position ? -1 : 1)).map((m) => m.title);
 
 function eng(level: Level = "admin") {
@@ -100,6 +101,7 @@ function expectMountsFast(runs: Timed<void>[], what: string) {
 }
 
 /** The server's answer to a non-admin's move or restore: the page kept its old access (wraps the fake's routes). */
+// oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
 function pinForNonAdmins(s: FakeDocsServer) {
   const send = s.request.bind(s);
   s.request = (async (method: Parameters<typeof send>[0], path: string, body?: unknown) => {
@@ -116,6 +118,7 @@ function widths(label: Element, scroll: number, client: number) {
   Object.defineProperty(label, "clientWidth", { configurable: true, value: client });
 }
 
+// oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 /** A pointer drag from row `from` to `y` px down the tree (jsdom: the tree's top is 0). */
@@ -537,7 +540,8 @@ describe("PageTree", () => {
 function titleOfLast(t: SpaceTree): string {
   const kids = new Map<string | null, TreeNode[]>();
   for (const n of t.nodes) kids.set(n.parent_id, [...(kids.get(n.parent_id) ?? []), n]);
-  const last = (list: TreeNode[]) => [...list].sort((a, b) => (a.position < b.position ? -1 : 1)).at(-1)!;
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
+  const last = (list: TreeNode[]) => list.toSorted((a, b) => (a.position < b.position ? -1 : 1)).at(-1)!;
   let at = last(kids.get(null)!);
   for (let list = kids.get(at.id); list?.length; list = kids.get(at.id)) at = last(list);
   return at.title;

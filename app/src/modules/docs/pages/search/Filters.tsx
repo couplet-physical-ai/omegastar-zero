@@ -59,6 +59,7 @@ function authorLabel(p: SearchParams, picked: ReadonlyMap<string, string>, hits:
 }
 
 export function Filters({ p, set, spaces, query }: { p: SearchParams; set(patch: Partial<Record<keyof SearchParams, string>>): void; spaces: DocSpace[]; query: SearchQuery | null }) {
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   const picked = useRef(new Map<string, string>()).current;
   // The same first page the results show (one cached request): its hits name their authors.
   const hits = useDocsQuery<SearchResults>(query && p.author ? paths.search(query) : null, undefined, { maxAgeMs: 60_000 });

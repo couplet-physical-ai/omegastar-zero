@@ -105,8 +105,10 @@ export type PageServices = DocServices & { subscribeFiles(fn: () => void): () =>
 
 /** `images` from GET /pages/{id}: external image srcs already signed for this page. */
 export function makeServices(pageId: string, spaceKey: string, o: PageOpeners, images: Record<string, string> = {}): PageServices {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const api = () => docs();
   seedSigned(images);
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const own = (x: string | null | undefined) => (x ? (imageSrc(x) ?? undefined) : undefined);
   return {
     async upload(file, onProgress) {

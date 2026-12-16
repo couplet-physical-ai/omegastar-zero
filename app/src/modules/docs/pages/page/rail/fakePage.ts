@@ -54,6 +54,7 @@ function markdown(title: string, doc: unknown): string {
 }
 
 function html(title: string, doc: unknown): string {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const body = blocksOf(doc).map((b) => (b.type === "heading" ? `<h${b.attrs?.level ?? 1}>${esc(textOf(b))}</h${b.attrs?.level ?? 1}>` : `<p>${esc(textOf(b))}</p>`));
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title></head><body><h1>${esc(title)}</h1>${body.join("")}</body></html>`;
@@ -115,6 +116,7 @@ function versionRoutes(s: FakeDocsServer, fx: PageFixtures, editable: Editable) 
     if (!v) throw notFound();
     return v;
   };
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const meta = ({ format: _f, content: _c, ...v }: T.VersionFull): T.Version => v;
   s.on("GET", re(`/pages/${ID}/versions`), (m, _b, q) => {
     s.stored(m[1]!);
@@ -216,6 +218,7 @@ function copyRoutes(s: FakeDocsServer) {
     const made = s.addPage(space, title, parent, { icon: src.meta.icon, width: src.meta.width, labels: b.include_labels === false ? [] : [...src.meta.labels] });
     s.stored(made.id).content = structuredClone(src.content);
     if (b.include_children) {
+      // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
       const kids = [...s.pages.values()].filter((p) => p.meta.parent_id === from && !p.meta.deleted_at).sort((x, y) => (x.meta.position < y.meta.position ? -1 : 1));
       for (const k of kids) copyTree(k.meta.id, space, made.id, k.meta.title, b);
     }

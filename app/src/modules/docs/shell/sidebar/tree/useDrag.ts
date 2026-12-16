@@ -51,6 +51,7 @@ const isPlain = (e: ReactPointerEvent) => e.button === 0 && e.pointerType !== "t
 
 export function useDrag(o: DragOptions) {
   const live = useRef(o);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   live.current = o;
   const g = useRef<Gesture | null>(null);
   const ghost = useRef<HTMLDivElement | null>(null);
@@ -59,6 +60,7 @@ export function useDrag(o: DragOptions) {
 
   /** The drop under the pointer now (null over the tree's top edge, into its own pages, or where it already is). */
   const target = useCallback((s: Gesture): Drop | null => {
+    // oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
     const o = live.current;
     const el = o.body();
     const geo = o.geometry();
@@ -106,7 +108,9 @@ export function useDrag(o: DragOptions) {
     sc.scrollTop = was + s.speed;
     if (sc.scrollTop === was) return void (s.raf = 0);
     retarget();
+    // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
     s.raf = requestAnimationFrame(tick);
+  // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [retarget]);
 
   const edgeScroll = useCallback((s: Gesture) => {
@@ -121,6 +125,7 @@ export function useDrag(o: DragOptions) {
   const end = useRef<(drop: boolean) => void>(() => {});
   const handlers = useRef<Handlers | null>(null);
 
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   end.current = (dropIt: boolean) => {
     const s = g.current;
     g.current = null;

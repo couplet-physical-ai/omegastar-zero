@@ -46,7 +46,9 @@ function fakeApi(): DocEditorApi {
 function Harness({ api = null, selection = null, active: start = null }: { api?: DocEditorApi | null; selection?: SelectionInfo | null; active?: string | null }) {
   const [active, setActive] = useState<string | null>(start);
   const page = s.page(pageId);
+  // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
   seen.threads = useInlineThreads(pageId);
+  // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
   seen.count = useCommentCount(pageId);
   const onActive = (id: string | null) => {
     seen.active.push(id);
@@ -187,6 +189,7 @@ describe("CommentsPanel", () => {
       const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Ask " }, { type: "mention", attrs: { id, email: null, label } }] }] };
       return seedComment(s, pageId, { text: "Ask", body, body_text: `Ask @${label}` });
     };
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const chip = async (t: { id: string }, cls: string) => {
       await waitFor(() => expect(thread(t.id)?.querySelector(`.${cls}`)).toBeTruthy());
       return thread(t.id)!.querySelector<HTMLElement>(`.${cls}`)!;

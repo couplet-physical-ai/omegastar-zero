@@ -64,12 +64,14 @@ export function MenuButton({ label, button, items, buttonClass = "btn", menuLabe
   }, [setOpen]);
   useOutsideClose(open, wrap, list, shut);
   const all = () => [...(list.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [])];
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const go = (el: HTMLElement | undefined) => el?.focus({ preventScroll: true });
   useEffect(() => {
     if (!open) return;
     const els = all();
     const picked = els.find((b) => b.getAttribute("aria-checked") === "true");
     go(start.current === "last" ? els[els.length - 1] : start.current === "selected" ? picked ?? els[0] : els[0]);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [open]);
   const onButtonKey = (e: KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -98,6 +100,7 @@ export function MenuButton({ label, button, items, buttonClass = "btn", menuLabe
     } else if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const k = e.key.toLowerCase();
       const next = [...els.slice(at + 1), ...els.slice(0, at + 1)].find((el) => (el.textContent ?? "").trim().toLowerCase().startsWith(k));
+      // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
       if (next) (e.preventDefault(), go(next));
     }
   };

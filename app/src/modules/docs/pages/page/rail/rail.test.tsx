@@ -64,6 +64,7 @@ afterEach(() => {
 });
 
 describe("remembering the panel", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   function Remembering({ id }: { id: string }) {
     const page = usePage(id).data;
     const [rail, setRail] = useRailState("person-1");
@@ -248,6 +249,7 @@ describe("History", () => {
   });
 
   it("stored vs applied (§6, §15): an ops answer that applied nothing but is stored is stored; applied ops not stored yet are not", () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const ops = (a: OpsAnswer) => writeStored(a);
     expect(ops({ applied: 0, stored: true, content_rev: 4 })).toBe(true);
     expect(ops({ applied: 3, stored: false, content_rev: null })).toBe(false);
@@ -335,7 +337,9 @@ describe("History", () => {
 });
 
 describe("Info", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const boom = () => new ConnectError({ status: 500, code: "server_error", message: "boom", hint: "Try again in a minute." });
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const chips = () => within(screen.getByRole("list", { name: "Labels" })).queryAllByRole("listitem").map((li) => li.textContent);
 
   it("a page last edited by an agent writing for no person (candidate A): 'by Scribe', never 'Someone'", async () => {
@@ -470,6 +474,7 @@ describe("Info", () => {
 
   it("a server without the history, attachments or backlinks routes (404) shows no section for them, not an error", async () => {
     const p = s.addPage("ENG", "Runbook");
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const missing = (route: string) => () => {
       throw new ConnectError({ status: 404, code: "not_found", message: `no route for /api/v1/docs${route}` });
     };

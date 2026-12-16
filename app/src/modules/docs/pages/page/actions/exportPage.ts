@@ -12,6 +12,7 @@ const PRINT_GRACE_MS = 60_000;
 
 /** The title as a file name: no path or reserved characters, at most 120 characters. */
 export function exportFileName(title: string, ext: string): string {
+  // oxlint-disable-next-line eslint/no-control-regex -- matches control characters on purpose (file names)
   const base = (title || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
   return `${base || "Untitled"}.${ext}`;
 }
@@ -53,6 +54,7 @@ export async function printPdf(pageId: string): Promise<{ cut: boolean }> {
   frame.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0";
   await new Promise<void>((ok, fail) => {
     const t = setTimeout(() => (frame.remove(), fail(new Error("The PDF didn't render"))), RENDER_MS);
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- one handler owned by this element, as in the Folio source
     frame.onload = () => (clearTimeout(t), ok());
     frame.srcdoc = html;
     document.body.append(frame);

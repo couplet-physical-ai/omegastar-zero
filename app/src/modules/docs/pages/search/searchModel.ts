@@ -108,6 +108,7 @@ export function forgetSearches(person: string | null = docsOwner()) {
 /** `text` cut at the highlight ranges ([start, end) in characters, as the server counts them). */
 export function runs(text: string, ranges: readonly (readonly [number, number])[]): { text: string; hit: boolean }[] {
   const chars = Array.from(text);
+  // oxlint-disable-next-line unicorn/no-new-array -- a sized array, as in the Folio source
   const on = new Array<boolean>(chars.length).fill(false);
   for (const [a, b] of ranges) for (let i = Math.max(0, a); i < Math.min(b, chars.length); i++) on[i] = true;
   const out: { text: string; hit: boolean }[] = [];

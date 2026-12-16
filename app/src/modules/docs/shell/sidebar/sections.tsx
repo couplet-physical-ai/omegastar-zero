@@ -21,6 +21,7 @@ export const RECENT_ROWS = 8;
 export type SpaceNames = ReadonlyMap<string, string>;
 
 /** Still rows on a cold first load; a quiet line when a list can't load and nothing is saved; else nothing. */
+// oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
 function listState(q: QueryState<unknown>, empty: boolean, words: string, rows = 2): ReactNode {
   if (q.loading) return <Skeleton rows={rows} className="docs-skel" />;
   if (q.error && q.data === undefined) {

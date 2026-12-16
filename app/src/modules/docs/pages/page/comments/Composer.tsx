@@ -43,6 +43,7 @@ function usePeople(q: string | null): Principal[] {
   const [hits, setHits] = useState<Principal[]>([]);
   useEffect(() => {
     if (q === null) {
+      // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
       setHits([]);
       return;
     }
@@ -67,6 +68,7 @@ function useMentionList(text: string, caret: number) {
   const [dismissed, setDismissed] = useState<number | null>(null);
   const none = mq === null;
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     if (none) setDismissed(null);
   }, [none]);
   const asking = mq && mq.start !== dismissed ? mq : null;
@@ -111,6 +113,7 @@ export function Composer(p: ComposerProps) {
     if (at === null || !area.current) return;
     placeCaret.current = null;
     area.current.setSelectionRange(at, at);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [text, open]);
 
   const pick = (who: Principal) => {

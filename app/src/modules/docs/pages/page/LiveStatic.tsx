@@ -39,14 +39,17 @@ export function LiveStatic({ Static, ydoc, synced, visible, initial, base, comme
   const root = useRef<HTMLDivElement>(null);
   const doc = useLiveJson(ydoc, synced, visible, initial, root);
   const current = useRef(doc);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   current.current = doc;
   const flashes = useMemo(() => new Set<ReturnType<typeof setTimeout>>(), []);
   const carets = useRef<CaretCtl | null>(null);
+  // oxlint-disable-next-line react/memo-dependencies, react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source; dependencies chosen on purpose, as in the Folio source
   const api = useMemo(() => staticApi(() => current.current as Json, () => root.current, flashes, carets), []); // eslint-disable-line react-hooks/exhaustive-deps
   // A flash still pending when the view goes is cleared with it (no timer outlives the page).
   useEffect(() => () => flashes.forEach((t) => clearTimeout(t)), [flashes]);
   const outline = useMemo(() => outlineOf(doc as Json), [doc]);
   const said = useRef({ onReady, onOutline, onHighlightClick, onAnchorsResolved });
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   said.current = { onReady, onOutline, onHighlightClick, onAnchorsResolved };
   const highlights = useHighlights(ydoc, doc, comments);
   const clickHl = useMemo(() => (id: string) => said.current.onHighlightClick?.(id), []);
@@ -63,6 +66,7 @@ export function LiveStatic({ Static, ydoc, synced, visible, initial, base, comme
     const block = !mark && t ? blockOfAnchor(ydoc, t.anchor.start) : null;
     if (mark) mark.scrollIntoView({ block: "center", behavior: "auto" });
     if (mark || (block && api.scrollToBlock(block, { flash: true }))) shown.current = activeThread;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [activeThread, comments, highlights, ydoc, api]);
   return (
     <div ref={root} style={{ display: "contents" }}>
@@ -79,12 +83,14 @@ function useLiveJson(ydoc: Y.Doc, synced: boolean, visible: boolean, initial: un
     const frag = ydoc.getXmlFragment("default");
     return synced && frag.length ? blocks.current.doc(frag) : initial;
   };
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   const [doc, setDoc] = useState<unknown>(read);
   const anchor = useRef<Anchor | null>(null);
   const hidden = useRef(false);
   useLayoutEffect(() => {
     if (anchor.current) restoreAnchor(anchor.current);
     anchor.current = null;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [doc]);
   useEffect(() => {
     if (!visible) return void (hidden.current = true);
@@ -92,6 +98,7 @@ function useLiveJson(ydoc: Y.Doc, synced: boolean, visible: boolean, initial: un
     // Edits while hidden went unobserved: start from fresh JSON.
     if (hidden.current) blocks.current = new BlockCache();
     hidden.current = false;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
     setDoc(read());
     let frame = 0;
     const changed = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
@@ -116,7 +123,9 @@ function useThreadIds(comments: InlineThread[] | undefined): readonly string[] {
   const prev = useRef<readonly string[]>([]);
   return useMemo(() => {
     const next = (comments ?? []).map((c) => c.id);
+    // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
     const same = next.length === prev.current.length && next.every((id, i) => id === prev.current[i]);
+    // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
     return same ? prev.current : (prev.current = next);
   }, [comments]);
 }
@@ -126,7 +135,9 @@ function useHighlights(ydoc: Y.Doc, doc: unknown, threads: InlineThread[] | unde
   const prev = useRef<DocHighlight[] | undefined>(undefined);
   return useMemo(() => {
     const next = threads?.length ? inlineHighlights(ydoc.getXmlFragment("default"), threads) : undefined;
+    // oxlint-disable-next-line react/memo-dependencies, react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source; dependencies chosen on purpose, as in the Folio source
     return (prev.current = sameHighlights(prev.current, next));
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- dependencies chosen on purpose, as in the Folio source
   }, [ydoc, doc, threads]);
 }
 

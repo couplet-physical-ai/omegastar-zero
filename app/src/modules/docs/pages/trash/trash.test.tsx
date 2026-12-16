@@ -48,6 +48,7 @@ function mount(params?: Record<string, string>) {
 }
 
 /** The server's answer to a non-admin's move or restore: the page kept its old access (wraps the fake's routes). */
+// oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
 function pinForNonAdmins(s: FakeDocsServer) {
   const send = s.request.bind(s);
   s.request = (async (method: Parameters<typeof send>[0], path: string, body?: unknown) => {

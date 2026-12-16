@@ -72,6 +72,7 @@ function writeLeavingOut(was: Grant[], next: Grant[], write: (g: Grant[]) => Pro
 function useListEditor(grants: Grant[] | undefined, write: (next: Grant[]) => Promise<unknown>) {
   const [problem, setProblem] = useState<Refusal | null>(null);
   const live = useRef({ grants, write });
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   live.current = { grants, write };
   const run = useCallback((p: Promise<unknown>) => {
     setProblem(null);

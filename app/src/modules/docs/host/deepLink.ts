@@ -29,6 +29,7 @@ const view = (kind: string, params: Record<string, string | null | undefined> = 
 /** The app path of a Docs view. */
 export function docsPathOf(ref: PageRef): string {
   const p = ref.params ?? {};
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const q = (o: Record<string, string | undefined>) => {
     const s = new URLSearchParams(clean(o)).toString();
     return s ? `?${s}` : "";

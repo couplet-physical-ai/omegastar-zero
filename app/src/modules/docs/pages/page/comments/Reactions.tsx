@@ -42,6 +42,7 @@ export function ReactionPicker({ onPick, onClose }: { onPick(emoji: string): voi
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(document.activeElement);
   const close = useRef(onClose);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   close.current = onClose;
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("button")?.focus();

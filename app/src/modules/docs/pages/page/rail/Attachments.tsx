@@ -23,7 +23,9 @@ export function readBytes(file: Blob): Promise<Uint8Array> {
   if (typeof file.arrayBuffer === "function") return file.arrayBuffer().then((b) => new Uint8Array(b));
   return new Promise((ok, fail) => {
     const r = new FileReader();
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- one handler owned by this element, as in the Folio source
     r.onload = () => ok(new Uint8Array(r.result as ArrayBuffer));
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- one handler owned by this element, as in the Folio source
     r.onerror = () => fail(r.error);
     r.readAsArrayBuffer(file);
   });

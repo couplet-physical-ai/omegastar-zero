@@ -24,6 +24,7 @@ export function IconPicker({ value, onPick, onRemove, onClose }: IconPickerProps
   const start = Math.max(0, EMOJI.findIndex(([e]) => e === value));
   const box = useRef<HTMLDivElement | null>(null);
   const close = useRef(onClose);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   close.current = onClose;
   useEffect(() => {
     box.current?.querySelectorAll<HTMLButtonElement>(".dx-emoji-btn")[start]?.focus();
@@ -31,6 +32,7 @@ export function IconPicker({ value, onPick, onRemove, onClose }: IconPickerProps
     const down = (e: PointerEvent) => !box.current?.parentElement?.contains(e.target as Node) && close.current();
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const key = (e: KeyboardEvent) => {
     if (e.key === "Escape") {

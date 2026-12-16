@@ -67,6 +67,7 @@ export function present(aw: Awareness, selfId: string, order: Map<string, number
     if (!had || heard(client) >= heard(had.client)) out.set(p.key, p);
   }
   for (const k of out.keys()) if (!order.has(k)) order.set(k, order.size);
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   return [...out.values()].sort((a, b) => order.get(a.key)! - order.get(b.key)!);
 }
 
@@ -74,6 +75,7 @@ export function present(aw: Awareness, selfId: string, order: Map<string, number
 export function usePresence(aw: Awareness | null, selfId: string): Present[] {
   const [list, setList] = useState<Present[]>([]);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     if (!aw) return setList([]);
     let last = "";
     const order = new Map<string, number>();

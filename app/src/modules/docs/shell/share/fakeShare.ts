@@ -51,6 +51,7 @@ const LOCKOUT = () => fail(409, "docs_acl_lockout", "This change would remove yo
 const PRIVATE = () => fail(409, "docs_personal_space_private", "Personal spaces are yours alone", "Share it from a team space.");
 
 export function installShareRoutes(s: FakeDocsServer): ShareFake {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const me = (k: string) => `person:${k}`;
   const f: ShareFake = {
     mine: ["everyone", me(s.me.email), "department:software", "team:platform", "role:role: software engineer"],
@@ -142,6 +143,7 @@ export function installShareRoutes(s: FakeDocsServer): ShareFake {
   const record = (call: string, { if_match, ...body }: Record<string, unknown>) => f.writes.push({ call, body: structuredClone(body), ...(if_match ? { ifMatch: String(if_match) } : {}) });
   const grantsOf = (b: Record<string, unknown>): GrantIn[] => {
     const gs = Array.isArray(b.grants) ? (b.grants as GrantIn[]) : [];
+    // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
     const bad = gs.map((g) => g.principal).filter((k) => f.refuses.has(k)).sort();
     if (bad.length) throw new ConnectError({ status: 422, code: "docs_unknown_principals", message: "Unknown principals", hint: "Pick them again from GET /principals.", body: { error: { code: "docs_unknown_principals", principals: bad } } });
     if (gs.some((g) => typeof g.principal !== "string" || !g.principal || !LEVELS.includes(g.level))) throw fail(400, "bad_request", "A grant needs a principal and a level", "Use a key from GET /principals.");
@@ -151,6 +153,7 @@ export function installShareRoutes(s: FakeDocsServer): ShareFake {
   const onlyOwner = (space: string, gs: GrantIn[]) => {
     if (space.startsWith("~") && gs.some((g) => !g.principal.startsWith("person:") || !f.mine.includes(g.principal))) throw PRIVATE();
   };
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const mustAdmin = (lvl: Level | null) => {
     if (!lvl) throw notFound();
     if (lvl !== "admin") throw fail(403, "docs_level_required", "Changing access needs admin", "Ask an admin of this page.");
@@ -216,6 +219,7 @@ export function installShareRoutes(s: FakeDocsServer): ShareFake {
   s.on("GET", /^\/access-requests$/, (_m, _b, q) => {
     const all = q.get("status") === "all";
     const items = f.requests.filter((r) => (!r.page || pageLevel(r.page.id) === "admin") && (all || r.status === "pending"));
+    // oxlint-disable-next-line unicorn/no-array-reverse -- reverses an array this code owns, as in the Folio source
     return { items: items.map((r) => ({ ...r, grant_scope: scopeOf(r) })).reverse(), next_cursor: null };
   });
   s.on("POST", new RegExp(`^/access-requests/${id}/(grant|deny)$`), (m, b) => {

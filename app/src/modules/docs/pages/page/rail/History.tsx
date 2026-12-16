@@ -21,6 +21,7 @@ export function History({ page, services }: { page: Page; services?: Partial<Doc
   const [picked, setPicked] = useState<Version | null>(null);
   const storing = useStoring(page.id);
   const rows = useRef<HTMLUListElement | null>(null);
+  // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
   useEffect(() => setOlder({ items: [], cursor: q.data?.next_cursor ?? null, busy: false, failed: false }), [q.data]);
   const loadOlder = async () => {
     if (!older.cursor || older.busy) return;

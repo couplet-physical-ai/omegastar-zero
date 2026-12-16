@@ -60,6 +60,7 @@ export function Menu({ x, y, items, onClose, label }: { x: number; y: number; it
     const back = opener.current;
     return () => {
       const a = document.activeElement;
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- dependencies chosen on purpose, as in the Folio source
       if (back instanceof HTMLElement && back.isConnected && (!a || a === document.body || root.current?.contains(a))) back.focus({ preventScroll: true });
     };
   }, []);
@@ -83,7 +84,9 @@ function MenuList({
     // A submenu that would run off the right edge opens to the left of its parent instead.
     const nx = altX !== undefined && x + r.width > innerWidth - 8 ? altX - r.width - 2 : Math.min(x, innerWidth - r.width - 8);
     setPos({ x: Math.max(8, nx), y: Math.max(8, Math.min(y, innerHeight - r.height - 8)) });
+    // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
     if (autoFocus) first()?.focus({ preventScroll: true });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [x, y, autoFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const buttons = () => [...(ref.current?.querySelectorAll<HTMLButtonElement>(":scope > .menu-item:not(:disabled)") ?? [])];
   const first = () => buttons()[0];

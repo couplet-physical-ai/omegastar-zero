@@ -97,6 +97,7 @@ export function SpacePicker({ spaces, current, mine, onPick, onCreate }: SpacePi
   const optId = (i: number) => `${base}-o${i}`;
   useEffect(() => {
     document.getElementById(optId(at))?.scrollIntoView?.({ block: "nearest" });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (it: Item | undefined) => {

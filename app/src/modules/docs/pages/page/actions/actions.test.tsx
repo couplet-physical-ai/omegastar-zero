@@ -123,6 +123,7 @@ describe("More actions", () => {
     await screen.findByRole("button", { name: "More actions" });
     more();
     for (const name of [/^Copy…/, /^Save as template…/]) {
+      // oxlint-disable-next-line eslint/no-shadow -- the inner name is the same thing, as in the Folio source
       const it = await screen.findByRole("menuitem", { name });
       expect((it as HTMLButtonElement).disabled).toBe(true);
       expect(it.textContent).toContain("Page too large");
@@ -355,6 +356,7 @@ describe("the meta row's room word", () => {
 });
 
 describe("Move and copy", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   async function setup() {
     s.addSpace("ENG", "Engineering", "edit");
     s.addSpace("OPS", "Operations", "edit");

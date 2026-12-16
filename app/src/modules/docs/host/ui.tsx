@@ -69,6 +69,7 @@ const isShown = (el: HTMLElement) => (el as { checkVisibility?: () => boolean })
  * calls `onEscape`, and on unmount focus returns to what had it before. */
 export function useFocusTrap(root: RefObject<HTMLElement | null>, onEscape: () => void): void {
   const esc = useRef(onEscape);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   esc.current = onEscape;
   useEffect(() => {
     const el = root.current;

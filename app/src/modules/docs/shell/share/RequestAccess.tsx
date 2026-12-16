@@ -55,6 +55,7 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
       );
   };
   const submitKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), send());
   };
   return (

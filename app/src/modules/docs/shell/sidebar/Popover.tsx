@@ -42,6 +42,7 @@ function place(anchor: HTMLElement, placement: PopoverProps["placement"], want: 
 /** Close on Escape (handled here, so the narrow-window drawer behind stays open), outside clicks and Tab away. */
 function useDismiss(ref: RefObject<HTMLDivElement | null>, anchor: HTMLElement, onClose: () => void) {
   const close = useRef(onClose);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   close.current = onClose;
   useEffect(() => {
     const el = ref.current;

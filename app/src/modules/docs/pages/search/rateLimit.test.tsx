@@ -50,7 +50,7 @@ beforeEach(() => {
   const send = s.request.bind(s);
   s.request = (async (m: Parameters<typeof send>[0], path: string, body?: unknown) => {
     calls.push(path);
-    const limited = /^\/search\?/.test(path) || /\/backlinks$/.test(path);
+    const limited = path.startsWith('/search?') || path.endsWith('/backlinks');
     const refuse = () => {
       refused.push(path);
       throw new ConnectError({ status: 429, code: "docs_rate_limited", message: "Too many requests", hint: "", body: { error: { code: "docs_rate_limited", retry_after_s: 1 } } });
@@ -147,7 +147,9 @@ describe("rate limits (429 docs_rate_limited) never reach the person", () => {
 });
 
 describe("the one silent retry's wait (API.md §1 error.retry_after_s)", () => {
+  // oxlint-disable-next-line eslint/no-shadow, unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source; the inner name is the same thing, as in the Folio source
   const refusal = (status: number, code: string, s?: number) => new ConnectError({ status, code, message: "", hint: "", body: s === undefined ? { error: { code } } : { error: { code, retry_after_s: s } } });
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const waitFor1 = async (e: ConnectError) => {
     const waits: number[] = [];
     let n = 0;
@@ -167,6 +169,7 @@ describe("the one silent retry's wait (API.md §1 error.retry_after_s)", () => {
   });
 
   it("a content write's 503 db_busy (nothing applied, API.md §15 18:3xZ) goes again once; /state's room_store_slow too, after its 5 s", async () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const api = (answers: ConnectError[]) => {
       const sent: string[] = [];
       const t = { request: async (m: string, p: string) => (sent.push(`${m} ${p}`), answers.length ? Promise.reject(answers.shift()) : { ok: true }) };

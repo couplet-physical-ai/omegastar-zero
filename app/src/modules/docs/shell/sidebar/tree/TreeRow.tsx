@@ -127,7 +127,9 @@ function RenameRow(p: TreeRowProps) {
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.nativeEvent.isComposing) return;
+          // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
           if (e.key === "Enter") (e.preventDefault(), finish(value));
+          // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
           else if (e.key === "Escape") (e.preventDefault(), finish(null));
         }}
         onBlur={() => finish(value, false)}

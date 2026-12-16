@@ -90,6 +90,7 @@ function PageView(props: PageProps & { pageId: string }) {
   const ds = tab.page.params?.ds ?? "_";
   // The short link and moves: the address follows the page's real space (replaceState, no history entry).
   useEffect(() => {
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
     if (page && page.space_key !== ds) setParams({ ds: page.space_key });
   }, [page?.space_key, ds]); // eslint-disable-line react-hooks/exhaustive-deps
   const goneTrail = listed && gone ? [{ label: gone.spaceName, to: docsRef.space(gone.space) }, { label: listed.title || "Untitled", icon: listed.icon }] : null;
@@ -191,6 +192,7 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
   const [live, setLive] = useState<{ doc: LiveDoc | null; state: LiveState | null }>({ doc: null, state: null });
   const user: DocUser = useMemo(
     () => ({ id: me?.id ?? "anonymous", name: me?.name || me?.email || "Someone", email: me?.email ?? "", color: userColor(me?.id ?? ""), ...(me?.avatar_url ? { avatar: me.avatar_url } : {}) }),
+    // oxlint-disable-next-line react/preserve-manual-memoization -- the memo is kept as the Folio source wrote it
     [me?.id, me?.name, me?.email, me?.avatar_url],
   );
   const openPage = useCallback(
@@ -206,12 +208,15 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
     () =>
       makeServices(page.id, page.space_key, {
         openPage,
+        // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
         openLink: linkOpener(open, { space: page.space_key, pageId: page.id, again: (p) => again.current(p) }),
         requestAccess: (id) => void docs().requestAccess(id, { level: "view" }).catch(() => {}),
       }, page.images),
+    // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
     [page.id, page.space_key, page.images, openPage, open],
   );
   const chrome = usePageChrome(page, me?.id ?? null, tab.page.params?.t ?? null);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   again.current = (p) => {
     if (p.t) chrome.showThread(p.t);
     if (p.a && ANCHOR.test(p.a)) api.current?.scrollToBlock(p.a.slice(2), { heading: p.a[0] === "h", flash: true });
@@ -232,16 +237,20 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
     api.current = x;
     setReady(x);
     setOutline(x.getOutline());
+  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- dependencies chosen on purpose, as in the Folio source
   }, []);
   // The editor's selection menu (and ⌥⌘M, which the editor owns) start an inline thread; only for commenters.
   const onCommentSelection = useMemo(
+    // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
     () => (atLeast(page.my_level, "comment") ? (sel: CommentSelection) => { const id = startInlineDraft(page.id, sel.anchor); if (id) chrome.showThread(id); } : undefined),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- dependencies chosen on purpose, as in the Folio source
     [page.my_level, page.id, chrome.showThread],
   );
   // Cold start on a link: land on its heading or block once the editor can find it.
   useEffect(() => {
     if (!anchor || !ANCHOR.test(anchor) || scrolled.current === anchor || !api.current) return;
     if (api.current.scrollToBlock(anchor.slice(2), { heading: anchor[0] === "h", flash: true })) scrolled.current = anchor;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [anchor, outline, live.state?.synced]);
 
   // 4403/4404: the page leaves the screen; only the person's unsaved text is kept (taken before the doc goes).
@@ -250,6 +259,7 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
   useEffect(() => {
     if ((goneCode !== 4403 && goneCode !== 4404) || !live.doc) return;
     onGone({ pageId: page.id, code: goneCode, asked: !!live.state?.goneAsked, unsent: unsentOf(live.doc) ?? kept, space: page.space_key, spaceName: page.space.name });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [goneCode, kept]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useTabApi(tab.id, "docs.read", () => ({
@@ -337,6 +347,7 @@ function usePageChrome(page: Page, person: string | null, linkThread: string | n
   );
   // A notification or link naming a thread opens it, also when the page is already open.
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     if (linkThread) showThread(linkThread);
   }, [linkThread, showThread]);
   const share = useCallback(() => setSharing(true), []);
@@ -355,6 +366,7 @@ const sameOutline = (a: OutlineItem[], b: OutlineItem[]) =>
  *  text, the person leaving); Esc anywhere else on the page stops it too. A new page starts unfollowed. */
 function useFollowing(pageId: string, api: DocEditorApi | null): [number | null, (c: number | null) => void] {
   const [following, setFollowing] = useState<number | null>(null);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
   useEffect(() => setFollowing(null), [pageId]);
   useEffect(() => {
     if (following === null) return;

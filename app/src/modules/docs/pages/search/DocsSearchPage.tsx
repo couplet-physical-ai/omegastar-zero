@@ -27,6 +27,7 @@ export default function DocsSearchPage(props: PageProps) {
   const set = useCallback((patch: Partial<Record<keyof SearchParams, string>>) => setParams(patch as Record<string, string>), [setParams]);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
   const query = useMemo(() => toQuery(p), [p.q, p.ds, p.label, p.author, p.after, p.in]); // eslint-disable-line react-hooks/exhaustive-deps
   const toResults = () => list.current?.querySelector<HTMLElement>("a")?.focus();
   return (
@@ -60,6 +61,7 @@ function QueryField({ q, set, field, onDown }: { q: string; set(p: { q: string }
       if (text.trim() !== q) set({ q: text.trim() });
     }, DEBOUNCE);
     return () => clearTimeout(t);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {

@@ -126,6 +126,7 @@ describe("LiveStatic", () => {
     Element.prototype.scrollIntoView = vi.fn();
     const props = { Static: DocStatic, ydoc: d, synced: true, visible: true, initial: null, base: { width: "narrow" as const }, comments: threads, onHighlightClick: clicked };
     const { rerender } = render(<LiveStatic {...props} />);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const mark = () => document.querySelector('.os-comment[data-thread="th1"]');
     expect(mark()?.textContent).toBe("boiler valve");
     act(() => t.insert(0, "Please "));

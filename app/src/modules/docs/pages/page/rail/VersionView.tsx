@@ -51,6 +51,7 @@ export function VersionView({ page, version, services, onClose, onRestored }: Ve
   const full = useDocsQuery<VersionFull>(paths.version(page.id, version.number), undefined, IMMUTABLE);
   useLayoutEffect(() => setHost(anchor.current?.closest(".dx-page")?.querySelector<HTMLElement>(".dx-page-main") ?? null), []);
   useScrollAside(host);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useEffect(() => heading.current?.focus({ preventScroll: true }), [host, version.number]);
   const key = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;

@@ -123,6 +123,7 @@ describe("Docs templates", () => {
   });
 
   it("groups by category with General last", () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const t = (name: string, category: string) => ({ id: name, space: null, slug: null, name, description: "", icon: null, category, created_by: null, updated_at: "" });
     expect(byCategory([t("b", "General"), t("z", "Ops"), t("a", "Ops"), t("c", "")]).map(([c, ts]) => [c, ts.map((x) => x.name)])).toEqual([["Ops", ["a", "z"]], ["General", ["b", "c"]]]);
   });

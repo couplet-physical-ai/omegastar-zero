@@ -53,6 +53,7 @@ function useEditorModules(wantEditor: boolean, onFailed?: () => void): { editor:
   const [editor, setEditor] = useState<EditorModule | null>(editorMod);
   const [still, setStill] = useState<StaticModule | null>(staticMod ?? editorMod);
   const failed = useRef(onFailed);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   failed.current = onFailed;
   useEffect(() => {
     let on = true;
@@ -61,6 +62,7 @@ function useEditorModules(wantEditor: boolean, onFailed?: () => void): { editor:
     // The entry, then the Tiptap chunk behind it (DocEditor loads it too; this one only hears a failure).
     if (wantEditor) void loadEditor().then((x) => (on && setEditor((editorMod = x)), x.preloadDocEditor?.()), fail).catch(fail);
     return () => void (on = false);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [wantEditor]); // eslint-disable-line react-hooks/exhaustive-deps
   return { editor, still };
 }
@@ -121,8 +123,10 @@ function useLiveDoc(layer: LiveLayer | null, page: Page, user: DocUser, visible:
       onLevelChanged: () => rereadLevel(page.id),
       probe: () => refusalOf(page.id),
       noLocal: user.id === ANONYMOUS,
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
       epoch: page.doc_epoch ?? null,
     });
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     setLive(l);
     setState(l.provider.current);
     const off = l.onChange((s) => (s.gone === REPLACED ? setGeneration((g) => g + 1) : setState({ ...s })));
@@ -159,13 +163,16 @@ export function DocBody(props: BodyProps) {
   const known = user.id !== ANONYMOUS;
   const { live, state, synced, readOnly } = useLiveDoc(layer, page, user, visible, !!editor && !viewer && known && !readOnlyNotice);
   const report = useRef(onLive);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   report.current = onLive;
   useEffect(() => report.current?.(live, state), [live, state]);
+  // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
   const initial = useMemo(() => page.content, [page.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const person = useDocsPerson();
   useOpenTimings(page.id, readOnly);
   useDocLinkClicks(visible, services.openLink);
   const ready = useRef<BodyProps["onReady"]>(undefined);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   ready.current = (api) => {
     mark(`docs:live:${page.id}`);
     if (!readOnly && !readOnlyNotice) mark(`docs:editable:${page.id}`);

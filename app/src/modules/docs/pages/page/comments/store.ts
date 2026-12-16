@@ -32,6 +32,7 @@ export const pageUi = (pageId: string): PageCommentsUi => state.get(pageId) ?? E
 
 export function setPageUi(pageId: string, patch: Partial<PageCommentsUi>) {
   state.set(pageId, { ...pageUi(pageId), ...patch });
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a copy taken on purpose, as in the Folio source
   for (const fn of [...subs]) fn();
 }
 
@@ -84,5 +85,6 @@ export const cancelInlineDraft = (pageId: string) => setPageUi(pageId, { draft: 
 /** Tests: forget every page's state. */
 export function resetCommentsUi() {
   state.clear();
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a copy taken on purpose, as in the Folio source
   for (const fn of [...subs]) fn();
 }

@@ -103,6 +103,7 @@ export function keys(combo: string | null | undefined, mac = isMac()): string {
   const map = mac ? KEY_MAC : KEY_PC;
   const out = parts.map((k) => map[k] ?? (k.length === 1 ? k.toUpperCase() : k.charAt(0).toUpperCase() + k.slice(1)));
   if (!mac) return out.join("+");
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   const mods = out.filter((k) => MAC_ORDER.includes(k)).sort((a, b) => MAC_ORDER.indexOf(a) - MAC_ORDER.indexOf(b));
   return mods.join("") + out.filter((k) => !MAC_ORDER.includes(k)).join("");
 }

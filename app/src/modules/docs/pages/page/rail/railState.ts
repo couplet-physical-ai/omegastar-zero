@@ -57,6 +57,7 @@ export function useRailState(person: string | null | undefined): [RailTab | null
       setTab(t);
       remember(p, t);
     };
+    // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
     return Object.assign(fn, { forPage: (t: RailTab | null) => ((touched.current = true), setTab(t)) });
   }, [p]);
   return [tab, set];

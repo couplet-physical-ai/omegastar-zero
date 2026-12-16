@@ -131,6 +131,7 @@ describe("links Docs generates", () => {
     document.body.innerHTML = `<div class="os-doc-body"><a href="/auth/logout">x</a><a href="/app/docs/ENG/${PG}">y</a></div><a href="/auth/logout" id="chrome">z</a>`;
     document.addEventListener("click", on);
     document.addEventListener("auxclick", on);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const click = (el: Element, init: MouseEventInit = {}) => el.dispatchEvent(new MouseEvent(init.button === 1 ? "auxclick" : "click", { bubbles: true, cancelable: true, button: 0, ...init }));
     const [bad, ours] = [...document.querySelectorAll(".os-doc-body a")];
     expect(click(bad!)).toBe(false);

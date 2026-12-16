@@ -99,11 +99,13 @@ describe("the space switcher", () => {
 });
 
 describe("which space, in which order", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const space = (key: string, name: string, extra: Partial<DocSpace> = {}) => ({ key, name, kind: key.startsWith("~") ? "personal" : "team", starred: false, ...extra }) as DocSpace;
   const list: ListOut<DocSpace> = {
     items: [space("OPS", "Field operations"), space("OLD", "Archive", { kind: "archive" }), space("PUMP", "Pumps", { starred: true }), space("~grace", "Grace Hopper"), space("~ada", "Ada Lovelace"), space("ENG", "engineering")],
     next_cursor: null,
   };
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const me = (personal: string | null, dflt: string | null = personal): Me => ({ personal_space: personal ? { id: "x", key: personal, name: "Ada", icon: null } : null, default_space_key: dflt }) as Me;
 
   it("sortSpaces: yours, starred, then team and archive spaces by name; never another person's", () => {

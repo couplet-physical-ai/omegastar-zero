@@ -69,6 +69,7 @@ describe("landing in your personal space", () => {
 });
 
 describe("lists", () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const sp = (key: string) => ({ key, kind: key.startsWith("~") ? "personal" : "team" }) as DocSpace;
 
   it("show team spaces and yours, never another person's personal space", () => {
@@ -79,6 +80,7 @@ describe("lists", () => {
     expect(isYours(sp("ENG"), undefined)).toBe(false);
   });
 
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   function Probe() {
     const spaces = useSpaces();
     const mine = useYourSpace(useMe().data, spaces.data);

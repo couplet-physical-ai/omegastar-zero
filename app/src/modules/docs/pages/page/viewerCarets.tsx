@@ -188,6 +188,7 @@ function nextIdle(moved: Map<number, number>): number | null {
 
 /** The peers whose cursor moved in an awareness change (a join with a cursor counts: they just arrived). */
 function movedIn(aw: Awareness, said: Map<number, string>, moved: Map<number, number>, ch: { added: number[]; updated: number[]; removed: number[] }) {
+  // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
   for (const c of ch.removed) moved.delete(c), said.delete(c);
   for (const c of [...ch.added, ...ch.updated]) {
     const k = cursorKey(aw.getStates().get(c));
@@ -265,6 +266,7 @@ export function ViewerCarets({ root, ydoc, awareness, doc, visible, ctl, onFollo
   const layer = useRef<HTMLDivElement>(null);
   const redraw = useRef<() => void>(() => {});
   const said = useRef(onFollowChange);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   said.current = onFollowChange;
   useEffect(() => {
     const el = layer.current;
@@ -289,6 +291,7 @@ export function ViewerCarets({ root, ydoc, awareness, doc, visible, ctl, onFollo
     const page = root.current?.querySelector(".os-doc");
     if (page) sized?.observe(page);
     redraw.current = soon;
+    // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
     if (ctl) ctl.current = { jumpTo: follow.jump, follow: follow.set };
     draw();
     return () => {
@@ -301,6 +304,7 @@ export function ViewerCarets({ root, ydoc, awareness, doc, visible, ctl, onFollo
       redraw.current = () => {};
     };
   }, [root, ydoc, awareness, visible, ctl]);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useLayoutEffect(() => redraw.current(), [doc]);
   return <div ref={layer} className="dx-carets" aria-hidden="true" />;
 }

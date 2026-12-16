@@ -33,6 +33,7 @@ const probe = vi.hoisted(() => {
     const d = process.cpuUsage(t0);
     p.hookCpu += d.user + d.system;
   };
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- a library field with no public accessor
   (globalThis as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     supportsFiber: true,
     isDisabled: false,
@@ -99,6 +100,7 @@ function churn(records: MutationRecord[]) {
   return out;
 }
 
+// oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
 const rank = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.ceil(q * xs.length) - 1];
 const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 const STABLE: Partial<DocServices> = {};

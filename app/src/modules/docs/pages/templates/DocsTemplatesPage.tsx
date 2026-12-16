@@ -24,6 +24,7 @@ export function byCategory(items: Template[]): [string, Template[]][] {
     const c = t.category.trim() || "General";
     groups.set(c, [...(groups.get(c) ?? []), t]);
   }
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   return [...groups].map(([c, ts]): [string, Template[]] => [c, ts.sort((a, b) => a.name.localeCompare(b.name))]).sort(([a], [b]) => Number(a === "General") - Number(b === "General"));
 }
 
@@ -123,7 +124,7 @@ function Preview({ template, listKey, canManage, onUse, onClose }: { template: T
     try {
       await docs().deleteTemplate(template.id);
     } catch (e) {
-      throw new Error(asConnectError(e).message || "It wasn't deleted. Try again.");
+      throw new Error(asConnectError(e).message || "It wasn't deleted. Try again.", { cause: e });
     }
     cache.set<ListOut<Template>>(listKey, (l) => (l ? { ...l, items: l.items.filter((x) => x.id !== template.id) } : l));
     cache.invalidate(/^\/templates/);

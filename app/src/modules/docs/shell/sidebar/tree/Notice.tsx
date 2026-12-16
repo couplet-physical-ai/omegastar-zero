@@ -42,6 +42,7 @@ export function NoticeRow({ notice, depth, top, onClose, onHeight }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const yes = useRef<HTMLButtonElement>(null);
   const textId = useId();
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useLayoutEffect(() => onHeight(ref.current?.offsetHeight ?? 0), [notice, onHeight]);
   useEffect(() => {
     if (notice.kind === "ask") return void yes.current?.focus({ preventScroll: true });

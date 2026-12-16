@@ -61,6 +61,7 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   const res = useResults(q);
   const open = !chosen && q.trim().length > 0;
   const items = res.items;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
   useEffect(() => setActive(0), [res.term]);
 
   const choose = useCallback(
@@ -101,6 +102,7 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
     };
     el.addEventListener("keydown", key);
     return () => el.removeEventListener("keydown", key);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [chosen]);
 
   const onKey = (e: KeyEvent<HTMLInputElement>) => {

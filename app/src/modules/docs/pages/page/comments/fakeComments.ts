@@ -43,6 +43,7 @@ function find(s: FakeDocsServer, id: string): T.Comment {
 const byIdDesc = (a: T.Comment, b: T.Comment) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
 function withReplies(s: FakeDocsServer, root: T.Comment): T.Comment {
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   const replies = s.comments.filter((x) => x.thread_id === root.id && x.id !== root.id).sort((a, b) => -byIdDesc(a, b));
   return { ...root, replies: replies.slice(0, 100), reply_count: replies.length };
 }
@@ -57,6 +58,7 @@ function list(s: FakeDocsServer, pageId: string, q: URLSearchParams): T.ListOut<
     .filter((c) => c.page_id === pageId && !c.parent_id && (!kind || c.kind === kind))
     .filter((c) => resolved === "all" || (resolved === "true") === !!c.resolved)
     .filter((c) => !cursor || c.id < cursor)
+    // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
     .sort(byIdDesc);
   const page = roots.slice(0, limit);
   return { items: page.map((c) => withReplies(s, c)), next_cursor: roots.length > limit ? page.at(-1)!.id : null };

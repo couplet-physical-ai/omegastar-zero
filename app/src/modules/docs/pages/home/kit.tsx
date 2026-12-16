@@ -85,6 +85,7 @@ export function useSpaceIndex() {
   const q = useSpaces();
   const mine = useYourSpace(useMe().data, q.data);
   return useMemo(() => {
+    // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
     const list = listable(q.data?.items ?? [], mine).sort(bySpaceOrder);
     return { list, byKey: new Map(list.map((s) => [s.key, s])), mine, loading: q.loading, error: q.error, refresh: q.refresh };
   }, [q.data, mine, q.loading, q.error, q.refresh]);
@@ -99,6 +100,7 @@ export function SpaceSelect({ value, onChange, spaces, any, label = "Space", id,
 }) {
   const yours = spaces.find((s) => isYours(s, undefined));
   const team = spaces.filter((s) => s.kind !== "personal");
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const opt = (s: DocSpace) => <option key={s.key} value={s.key}>{s.name}</option>;
   return (
     <select id={id} className={cx("field", className)} aria-label={id ? undefined : label} value={value} required={required} onChange={(e) => onChange(e.target.value)}>
@@ -158,6 +160,7 @@ export function Typeahead({ label, placeholder, search, value, onPick, id, class
     let on = true;
     search(typed.trim()).then((h) => on && (setHits(h.slice(0, 8)), setSel(0)), () => on && setHits([]));
     return () => void (on = false);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Escape with the list open closes the list only: stop it before a dialog's own Escape listener sees it.
   useEffect(() => {

@@ -1,7 +1,6 @@
 // Shell services the Docs views call: clipboard, toasts, the trail, outside links and moving between views.
 
 import type { PageRef, Session } from "./omega";
-import { docsPathOf } from "./deepLink";
 
 /** Copies `text`; false when the browser refused. */
 export async function writeClipboard(text: string): Promise<boolean> {

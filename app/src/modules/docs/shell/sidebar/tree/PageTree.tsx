@@ -67,6 +67,7 @@ function drawn(first: number, last: number, count: number, pins: (number | undef
   const end = Math.min(last, count);
   for (let i = first; i < end; i++) out.push(i);
   const extra = pins.filter((i): i is number => i !== undefined && (i < first || i >= end));
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   return extra.length ? [...new Set([...out, ...extra])].sort((a, b) => a - b) : out;
 }
 
@@ -87,6 +88,7 @@ function useRovingFocus(body: { current: HTMLElement | null }, idx: Map<string, 
     want.current = false;
     reveal(i);
     body.current?.querySelector<HTMLElement>(`[data-id="${focusId}"]`)?.focus({ preventScroll: true });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [asked, idx, focusId, reveal, body]);
   return { focusId, setFocusId, focusRow };
 }
@@ -119,8 +121,10 @@ function Tree(p: TreeProps) {
 
   const maxDepth = useMe().data?.limits?.max_depth ?? null;
   const now = useRef<TreeNow>({ index, rows, maxDepth });
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   now.current = { index, rows, maxDepth };
   const opener = useRef(p.onOpen);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   opener.current = p.onOpen;
   const open = useCallback((id: string) => opener.current(docsRef.page(spaceKey, id)), [spaceKey]);
   const ui = useMemo<TreeUi>(() => ({ setEditing, setNotice, focusRow, expand: exp.expand, open, share: setSharing }), [focusRow, exp.expand, open]);
@@ -142,10 +146,12 @@ function Tree(p: TreeProps) {
   useCurrentPage(currentPageId, index, idx, exp.expand, v.reveal, setFocusId, body);
   useEffect(() => (canEdit ? onNewPage(spaceKey, writes.create) : undefined), [canEdit, spaceKey, writes]);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     if (editing && !index.byId.has(editing.id)) setEditing(null);
   }, [editing, index]);
 
   const live = useRef({ writes, dnd, exp, click: onRowClick });
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   live.current = { writes, dnd, exp, click: onRowClick };
   const ctx = useMemo<RowCtx>(
     () => ({
@@ -157,6 +163,7 @@ function Tree(p: TreeProps) {
       hover: (id, on) => (on ? warmSoon(id) : cancelWarm(id)),
       commit: (id, title, fresh, refocus) => void live.current.writes.commit(id, title, fresh, refocus),
     }),
+    // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
@@ -219,6 +226,7 @@ function Tree(p: TreeProps) {
   };
 
   const shown = useRef(notice);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   shown.current = notice;
   const closeNotice = useCallback(() => {
     const n = shown.current;

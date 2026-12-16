@@ -147,6 +147,7 @@ interface MenuDeps {
 /** "More actions": what this level allows, in the order people look for it. */
 export function menuItems(page: Page, d: MenuDeps): MenuEntry[] {
   const edit = atLeast(page.my_level, "edit");
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const only = (on: boolean, ...xs: MenuEntry[]): MenuEntry[] => (on ? xs : []);
   const width: MenuItem = {
     label: "Page width",
@@ -189,6 +190,7 @@ export function pagesUnder(space: string, id: string): number | null {
   if (!tree) return null;
   const ix = indexTree(tree.nodes);
   let n = 0;
+  // oxlint-disable-next-line eslint/no-unused-expressions -- an expression kept for its side effect, as in the Folio source
   for (const stack = [id]; stack.length; ) for (const k of childrenOf(ix, stack.pop()!)) (n++, stack.push(k.id));
   return n;
 }

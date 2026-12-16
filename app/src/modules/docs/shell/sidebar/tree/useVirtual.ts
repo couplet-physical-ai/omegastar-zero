@@ -45,6 +45,7 @@ export interface Geometry {
 export function useVirtual(o: VirtualOptions) {
   const sc = useRef<HTMLElement | null>(null);
   const live = useRef(o);
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   live.current = o;
   const [own, setOwn] = useState(false);
   const [win, setWin] = useState({ first: 0, last: 0, rowH: FALLBACK_ROW });
@@ -72,9 +73,12 @@ export function useVirtual(o: VirtualOptions) {
   useLayoutEffect(() => {
     const found = o.scroller ?? o.root.current?.parentElement?.closest<HTMLElement>(".side-scroll") ?? null;
     sc.current = found ?? o.root.current;
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     setOwn(!found);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   }, [o.scroller, o.root, some]);
 
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useEffect(() => watch(sc.current, live.current.probe.current, compute), [own, o.scroller, compute, some]);
   useLayoutEffect(compute, [compute, o.count, o.gap?.at, o.gap?.h, own]);
 

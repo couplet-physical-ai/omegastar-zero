@@ -35,6 +35,7 @@ export function isLit(here: Here, ref: PageRef): boolean {
  * spaces; by name within. Another person's personal space is never listed (an older server's list had them). */
 export function sortSpaces(list: DocSpace[], mine?: string | null): DocSpace[] {
   const rank = (s: DocSpace) => (isYours(s, mine) ? 0 : s.starred ? 1 : 2);
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts an array this code owns, as in the Folio source
   return listable(list, mine).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
@@ -56,6 +57,7 @@ export type Open = (ref: PageRef) => void;
 /** One stable open function for every row (rows are memoised): it reads the latest session through a ref. */
 export function useOpen(session: Session, actions: Actions): Open {
   const live = useRef({ session, actions });
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   live.current = { session, actions };
   const open = useRef<Open | null>(null);
   open.current ??= (ref) => {
@@ -63,6 +65,7 @@ export function useOpen(session: Session, actions: Actions): Open {
     if (ds) rememberDocsSpace(ds);
     void goDocs(live.current.session, live.current.actions.call, ref);
   };
+  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   return open.current;
 }
 

@@ -21,6 +21,7 @@ import type { Level } from "../../data/types";
 const ANCHOR = { start: { item: { client: 1, clock: 2 } }, end: { item: { client: 1, clock: 9 } }, quote: "boiler valve" };
 const seen: { props: DocEditorProps | null; toolbar: boolean; renders: boolean[]; still: DocStaticProps | null } = { props: null, toolbar: false, renders: [], still: null };
 function FakeEditor(p: DocEditorProps) {
+  // oxlint-disable-next-line react/immutability -- mutates a value held for the component's lifetime on purpose, as in the Folio source
   seen.props = p;
   seen.renders.push(!!p.readOnly);
   const pick = p.onCommentSelection;
@@ -114,6 +115,7 @@ describe("docs.page", () => {
   it("the editor waits for the person (GET /docs/me): its per-person state never binds to an unknown one", async () => {
     cache.clear();
     let answer!: () => void;
+    // oxlint-disable-next-line eslint/no-unused-vars -- kept for the test's reading, as in the Folio source
     const later = new Promise<void>((r) => (answer = r));
     const send = s.request.bind(s);
     s.request = (async (m: Parameters<typeof send>[0], path: string, body?: unknown) => (path === "/me" && (await later), send(m, path, body))) as typeof s.request;
@@ -253,6 +255,7 @@ describe("docs.page", () => {
   });
 
   it("the toolbar's room: none below edit; at edit held from the first paint, whatever the editor's timing", async () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const slot = () => document.querySelector<HTMLElement>(".dx-toolbar-slot");
     await atLevel("view");
     expect(slot()).toBeNull();
@@ -262,6 +265,7 @@ describe("docs.page", () => {
     expect(seen.props!.toolbarSlot ?? null).toBeNull();
     cleanup();
     // The editor's code arrives late: the room is there before it and stays through ready and the toolbar.
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     let release = () => {};
     warm.loadEditor.mockImplementationOnce(() => new Promise((r) => (release = () => r(editorModule()))));
     s.pages.get(pageId)!.meta.my_level = "edit";
@@ -414,6 +418,7 @@ describe("docs.page", () => {
   });
 
   describe("others on the page (multiplayer)", () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const people = (n: number, aw: Awareness) =>
       Array.from({ length: n }, (_, i) => {
         const peer = new Awareness(new Y.Doc());
@@ -422,17 +427,20 @@ describe("docs.page", () => {
         applyAwarenessUpdate(aw, encodeAwarenessUpdate(peer, [peer.clientID]), "test");
         return peer;
       });
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const roomAwareness = () => {
       const held = acquireLiveDoc(pageId, { connect: s.socket, readOnly: false, owner: s.me.id });
       const aw = held.provider.awareness;
       held.release();
       return aw;
     };
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const collabApi = () => {
       const fn = { jumpTo: vi.fn(() => true), follow: vi.fn(), setCommenting: vi.fn() };
       const api = new Proxy(fn, { get: (t, k) => (k === "then" ? undefined : k in t ? t[k as keyof typeof t] : k === "getOutline" ? () => [] : () => null) });
       return { fn, api: api as unknown as DocEditorApi };
     };
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
     const header = () => screen.getByRole("group", { name: /^Here now:/ });
 
     it("ten others: eight faces with their caret colour and editing/viewing, then +2; a click jumps, a double-click follows", async () => {
@@ -486,6 +494,7 @@ describe("docs.page", () => {
       raw.setLocalState({ user: { id: "0190a000-0000-7000-8000-0000000002c2", name: "Raw client", email: "r@example.com", color: COLORS[0] } });
       applyAwarenessUpdate(aw, encodeAwarenessUpdate(raw, [raw.clientID]), "test");
       await waitFor(() => expect(header().querySelectorAll(".dx-here-face")).toHaveLength(2));
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
       const dot = (name: string) => header().querySelector<HTMLElement>(`.dx-here-face[title^="${name}"] .dx-here-dot`)!.style.background;
       // Index 0 is claimed; the unclaimed one takes the lowest free (1), not the colour it published.
       expect([dot("Claimed"), dot("Raw client")]).toEqual([rgb(COLORS[0]!), rgb(COLORS[1]!)]);
