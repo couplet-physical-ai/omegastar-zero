@@ -15,6 +15,7 @@ use tokio::time;
 use crate::caller::PrincipalCache;
 use crate::health;
 use crate::m3::attachments::orphan;
+use crate::m3::search::embed;
 use crate::principals::DirectoryCache;
 
 /// How long [`Docs::stop`] waits for background tasks before abandoning them.
@@ -90,6 +91,7 @@ pub struct Docs {
 pub fn start(state: &AppState) -> Docs {
     health::counters(state);
     orphan::run(state);
+    embed::run(state);
     Docs { hub: hub(state) }
 }
 

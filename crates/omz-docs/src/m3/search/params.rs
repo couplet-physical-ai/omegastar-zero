@@ -33,6 +33,8 @@ pub struct SearchQuery {
     #[serde(rename = "in", default)]
     #[param(inline)]
     pub scope: In,
+    /// Also rank matches by similar meaning (default true; needs pgvector and an embeddings endpoint)
+    pub semantic: Option<bool>,
     /// 1 to 200, default 50
     pub limit: Option<u32>,
     /// `next_cursor` of the previous page
@@ -60,6 +62,7 @@ struct Scalars {
     updated_after: Option<DateTime<Utc>>,
     #[serde(rename = "in", default)]
     scope: In,
+    semantic: Option<bool>,
     limit: Option<u32>,
     cursor: Option<String>,
 }
@@ -94,6 +97,7 @@ pub(super) fn parse(raw: Option<&str>) -> Result<SearchQuery> {
         author: scalars.author,
         updated_after: scalars.updated_after,
         scope: scalars.scope,
+        semantic: scalars.semantic,
         limit: scalars.limit,
         cursor: scalars.cursor,
     })
@@ -112,6 +116,8 @@ pub(super) struct Plan {
     pub(super) labels: Vec<String>,
     pub(super) author: Option<Author>,
     pub(super) after: Option<DateTime<Utc>>,
+    /// Re-rank by meaning: asked for (the default) and the words may match anywhere
+    pub(super) semantic: bool,
     pub(super) list: ListQuery,
     /// Rows strictly below this `(score, id)`
     pub(super) before: (f64, Uuid),
@@ -179,6 +185,7 @@ pub(super) fn plan(query: &SearchQuery) -> Result<Plan> {
             .transpose()?
             .flatten(),
         after: query.updated_after,
+        semantic: query.semantic.unwrap_or(true) && query.scope == In::All,
         list,
         before,
         q,
