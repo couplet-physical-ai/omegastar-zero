@@ -4,8 +4,10 @@
 //! Its API and UI go through the server's proxy with a signed `X-Omz-Actor` token,
 //! and its operations join `/api/openapi.json`.
 
+mod backup;
 mod crypto;
 mod database;
+pub mod engines;
 mod events;
 mod http;
 mod install;
@@ -23,7 +25,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
 use axum::Router;
-use axum::routing::{any, get, put};
+use axum::routing::{any, get, post, put};
 use omz_core::{AppState, ModuleSpec, ModuleState, Result};
 use serde::Serialize;
 use sqlx::migrate::Migrator;
@@ -31,12 +33,14 @@ use tracing::debug;
 use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 
+pub use backup::Backup;
 pub use database::Access;
 pub use http::{ServiceList, ServiceView};
 pub use install::{INTERNAL_ADDR, INTERNAL_URL, InstallBody, JWKS_PATH, Purge, internal_addrs};
 pub use manifest::{MANIFEST_FILE, Manifest};
 pub use proxy::{ACTOR_HEADER, api as proxy};
 pub use store::{Source, Status};
+pub use store::{ensure_secret, put_secret, secret};
 pub use token::{Claims, ISSUER, LIFETIME};
 
 /// The module id of the service host, also the prefix of its permissions.
@@ -62,6 +66,8 @@ pub struct AgentCall;
         http::remove,
         http::secret_set,
         http::logs,
+        backup::backup,
+        backup::restore,
     ),
     tags((name = "services", description = "Service modules: install, update, switch and remove modules that run next to the server"))
 )]
@@ -89,6 +95,8 @@ fn routes(state: AppState) -> Router {
                 .delete(http::remove),
         )
         .route("/api/v1/services/{id}/logs", get(http::logs))
+        .route("/api/v1/services/{id}/backups", post(backup::backup))
+        .route("/api/v1/services/{id}/restore", post(backup::restore))
         .route(
             "/api/v1/services/{id}/secrets/{name}",
             put(http::secret_set),

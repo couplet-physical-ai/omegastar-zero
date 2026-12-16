@@ -39,6 +39,18 @@ Admins' agents manage the bundled Keycloak, Vaultwarden and Zulip with the same 
 
 The MCP endpoint runs in stateless mode and answers with JSON. Anonymous requests get `401`. The `mcp` module can be turned off under **Settings → Modules**.
 
+## Tasks
+
+With the Tasks module on, each Tasks operation is a tool: `tasks_projects`, `tasks_project_create`, `tasks_list`, `tasks_create`, `tasks_get`, `tasks_update`, `tasks_comments`, `tasks_comment`, `tasks_activity`, `tasks_mine`, `tasks_search` and the rest of `contract/tasks.md`. A task is named by its id or its ref, such as `OPS-12`, in `task`; a request body goes in `body`:
+
+```json
+{"name": "tasks_get", "arguments": {"task": "OPS-12"}}
+{"name": "tasks_update", "arguments": {"task": "OPS-12", "body": {"status": "done", "assignee_id": "0193a8c4-…"}}}
+{"name": "tasks_comment", "arguments": {"task": "OPS-12", "body": {"body": "@[Ada Lovelace](person:0193a8c4-…) done"}}}
+```
+
+Each call reaches the engine as the caller, so the task's history names the person behind the agent. Mentions in descriptions and comments notify on their own. `tasks_admin_status` and `tasks_admin_sync` need `tasks:admin`. [Tasks](../modules/tasks.md) says what the module does.
+
 ## Server administration tools
 
 An admin's agent can move a server to a domain, upload a certificate and turn on Google sign-in with these tools (`contract/server-api.md`):

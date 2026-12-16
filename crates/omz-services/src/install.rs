@@ -529,13 +529,7 @@ async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Res
     let pool = state.db()?.pool();
     let status = match wanted {
         ModuleState::Enabled => {
-            if let Some(Kind::K3s { .. }) = Kind::of(&row.manifest, state.config().runtime.kind) {
-                let token = module_token(state, row).await?;
-                let vars = environment(state, row, &token).await?;
-                runtime::deploy(state, &row.manifest, row.port(), &vars, Fetch::IfMissing).await?;
-            } else {
-                runtime::start(state, &row.manifest).await?;
-            }
+            start_process(state, row).await?;
             let health = &row.manifest.runtime.health;
             let addr = runtime::address(state, &row.manifest, row.port()).await?;
             match wait_healthy(state, addr, health, HEALTH_LIMIT).await {
@@ -549,6 +543,18 @@ async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Res
         }
     };
     store::set_status(pool, &row.id, status, &row.detail).await
+}
+
+/// Starts a module's process again. On K3s that applies it with fresh variables, since stopping scaled it to zero.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn start_process(state: &AppState, row: &Row) -> Result<()> {
+    if let Some(Kind::K3s { .. }) = Kind::of(&row.manifest, state.config().runtime.kind) {
+        let token = module_token(state, row).await?;
+        let vars = environment(state, row, &token).await?;
+        runtime::deploy(state, &row.manifest, row.port(), &vars, Fetch::IfMissing).await
+    } else {
+        runtime::start(state, &row.manifest).await
+    }
 }
 
 /// Removes a module: its process, UI, permissions and account; with [`Purge::Data`] also its schema,

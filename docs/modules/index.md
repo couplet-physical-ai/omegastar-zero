@@ -11,6 +11,7 @@ A module is one part of the system: a set of server operations under its own pat
 | [Chat](chat.md) | `chat` | `/api/v1/chat-*`, `/api/v1/chat/*` | Yes |
 | [Meetings](meet.md) | `meet` | `/api/v1/meet`, `/meet/<room>` | Yes, once the server has a domain |
 | [Docs](docs.md) | `docs` | `/api/v1/docs` | No |
+| [Tasks](tasks.md) | `tasks` | `/api/v1/tasks` | No |
 | [Notifications](notifications.md) | `notify` | `/api/v1/notify` | Yes |
 | [Builder](builder.md) | `platform` | `/api/v1/platform`, `/api/v1/x/<slug>` | Yes |
 | MCP | `mcp` | `/mcp` | Yes |

@@ -179,6 +179,22 @@ error: unknown command `people`. Commands:
 
 The CLI caches the API description per server in `~/.cache/omegastar-zero/` for an hour, and fetches it again when a command is not found, so new config APIs and newly enabled modules show up on their own. `--refresh` forces a fresh copy.
 
+## Tasks
+
+`omzero tasks` holds the Tasks commands, and a task is named by its id or its ref:
+
+```sh
+omzero tasks projects
+omzero tasks create <project id> --data '{"title": "Pour the slab", "due_date": "2026-12-20"}'
+omzero tasks get OPS-12
+omzero tasks update OPS-12 --data '{"status": "in-progress"}'
+omzero tasks comment OPS-12 --data '{"body": "@[Ada Lovelace](person:0193a8c4-…) can you look?"}'
+omzero tasks mine --json
+omzero tasks admin-status
+```
+
+Lists are pages: `--limit` takes up to 200 and `--cursor <next_cursor>` gets the next page. A project's task list holds at most 100 tasks to a page. A project key another project uses answers `409 project_key_taken`, and a label name the workspace has answers `409 label_exists`. `admin-status` and `admin-sync` need `tasks:admin`. [Tasks](../modules/tasks.md) says what the module does.
+
 ## The bundled services
 
 The server runs Keycloak, Vaultwarden and Zulip itself, on podman or on K3s. These commands work the same on both:

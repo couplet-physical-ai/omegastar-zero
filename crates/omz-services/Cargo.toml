@@ -20,6 +20,7 @@ omz-core.workspace = true
 omz-identity.workspace = true
 omz-platform.workspace = true
 omz-runtime.workspace = true
+percent-encoding.workspace = true
 rand_core.workspace = true
 reqwest.workspace = true
 ring.workspace = true

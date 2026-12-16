@@ -12,6 +12,7 @@ pub fn all() -> Vec<ModuleSpec> {
         omz_chat::spec(),
         omz_docs::spec(),
         omz_meet::spec(),
+        omz_tasks::spec(),
         omz_notify::spec(),
         omz_mentions::spec(),
         omz_mcp::spec(),

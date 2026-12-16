@@ -58,6 +58,7 @@ nav:
       - Meetings: modules/meet.md
       - Docs: modules/docs.md
       - Notifications: modules/notifications.md
+      - Tasks: modules/tasks.md
       - Builder: modules/builder.md
   - Mobile:
       - iPhone app: mobile/ios.md

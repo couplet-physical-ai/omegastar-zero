@@ -3604,6 +3604,7 @@ dependencies = [
  "omz-platform",
  "omz-services",
  "omz-setup",
+ "omz-tasks",
  "omz-vault",
  "reqwest",
  "serde",
@@ -3637,6 +3638,7 @@ dependencies = [
  "omz-identity",
  "omz-platform",
  "omz-runtime",
+ "percent-encoding",
  "rand_core 0.6.4",
  "reqwest",
  "ring",
@@ -3697,6 +3699,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "omz-tasks"
+version = "0.1.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "futures-util",
+ "hex",
+ "mutants",
+ "omz-core",
+ "omz-identity",
+ "omz-mentions",
+ "omz-notify",
+ "omz-runtime",
+ "omz-services",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "omz-vault"
 version = "0.1.1"
 dependencies = [
@@ -3729,9 +3760,15 @@ dependencies = [
  "omz-docs",
  "omz-mcp",
  "omz-meet",
+ "omz-mentions",
+ "omz-notify",
+ "omz-people",
  "omz-profile",
+ "omz-runtime",
  "omz-server",
+ "omz-services",
  "omz-setup",
+ "omz-tasks",
  "rcgen 0.14.12",
  "reqwest",
  "rustls",

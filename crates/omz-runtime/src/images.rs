@@ -13,6 +13,8 @@ pub const JITSI_JICOFO: &str = "ghcr.io/jitsi/jicofo:stable-11509-2";
 pub const JITSI_JVB: &str = "ghcr.io/jitsi/jvb:stable-11509-2";
 pub const JITSI_WEB: &str = "ghcr.io/jitsi/web:stable-11509-2";
 pub const COTURN: &str = "docker.io/coturn/coturn:4.7.0";
+/// The Tasks module's engine, started when the module is turned on.
+pub const KANEO: &str = "ghcr.io/usekaneo/kaneo:2.53.0";
 
 /// Every bundled image, smallest first so most downloads finish early.
 pub const BUNDLED: [&str; 6] = [MEMCACHED, REDIS, VAULTWARDEN, RABBITMQ, KEYCLOAK, ZULIP];

@@ -120,6 +120,7 @@ omz-mcp = { path = "crates/omz-mcp" }
 omz-profile = { path = "crates/omz-profile" }
 omz-server = { path = "crates/omz-server" }
 omz-services = { path = "crates/omz-services" }
+omz-tasks = { path = "crates/omz-tasks" }
 omz-runtime = { path = "crates/omz-runtime" }
 omz-meet = { path = "crates/omz-meet" }
 

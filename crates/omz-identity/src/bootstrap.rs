@@ -22,7 +22,7 @@ pub(crate) const PASSKEY_SETTING: &str = "access.passkey_rp_id";
 pub(crate) const CUSTOM_ATTRIBUTE: &str = "omz_custom";
 pub(crate) const BUILTIN_ROLES: [&str; 3] = ["admin", "member", "guest"];
 pub(crate) const CALLBACK_PATH: &str = "/api/auth/callback";
-const MEMBER_ROLES: [&str; 12] = [
+const MEMBER_ROLES: [&str; 14] = [
     "people:read",
     "chat:read",
     "chat:write",
@@ -35,6 +35,8 @@ const MEMBER_ROLES: [&str; 12] = [
     "notify:write",
     "meet:read",
     "meet:write",
+    "tasks:read",
+    "tasks:write",
 ];
 const GUEST_ROLES: [&str; 5] = [
     "people:read",

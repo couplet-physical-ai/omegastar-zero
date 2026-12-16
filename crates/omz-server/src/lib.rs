@@ -119,6 +119,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
     omz_services::start(&state);
     let internal = omz_services::internal_addrs(state.config());
+    omz_tasks::start(&state);
     let app = router(state);
     for addr in internal {
         tokio::spawn(serve_internal(app.clone(), handle.clone(), addr));
