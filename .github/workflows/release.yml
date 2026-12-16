@@ -214,8 +214,7 @@ jobs:
     needs: [linux, macos, web, tui, installer]
     if: >-
       always() && needs.linux.result == 'success' && needs.web.result == 'success' &&
-      needs.tui.result == 'success' && needs.installer.result == 'success' &&
-      (needs.macos.result == 'success' || (github.event_name != 'push' && needs.macos.result == 'skipped'))
+      needs.tui.result == 'success' && needs.installer.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -230,7 +229,8 @@ jobs:
           mkdir -p release web-stage
           tar -xzf artifacts/web/omegastar-zero-web.tar.gz -C web-stage
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
-            if [ ! -d "artifacts/bin-$target" ] && [ "$GITHUB_EVENT_NAME" != push ]; then
+            if [ ! -d "artifacts/bin-$target" ]; then
+              case "$target" in *linux*) echo "missing $target build"; exit 1 ;; esac
               echo "skipping $target: not built in this run"
               continue
             fi
@@ -252,7 +252,7 @@ jobs:
             esac
             tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
           done
-          if [ -d artifacts/dmg ] || [ "$GITHUB_EVENT_NAME" = push ]; then cp artifacts/dmg/*.dmg release/; fi
+          if [ -d artifacts/dmg ]; then cp artifacts/dmg/*.dmg release/; else echo "no macOS build in this run: no dmg"; fi
           if [ -f artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig ]; then
             version="${REF_VERSION#v}"
             cp artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig release/
