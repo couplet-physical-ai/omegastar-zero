@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import axe from "axe-core";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -212,12 +213,21 @@ describe("MentionInput", () => {
     const host = await render(<Mentions />);
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     await type(area, "Thanks @gra");
-    expect(area.getAttribute("aria-expanded")).toBe("true");
+    expect(area.getAttribute("aria-activedescendant")).toBe(host.querySelector("[role=option]")?.id);
     expect(options(host)).toEqual(["Grace Hoppergrace@example.org"]);
     await press(area, "Enter");
     expect(host.querySelector("output")?.textContent).toBe("Thanks @[Grace Hopper](person:p-grace) ");
     expect(area.value).toBe("Thanks @Grace Hopper ");
     expect(host.querySelector(".ui-mention-input__backdrop mark")?.textContent).toBe("@Grace Hopper");
+  });
+
+  it("passes axe with the list open: a textarea keeps its own role", async () => {
+    const host = await render(<Mentions />);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await type(area, "Thanks @gra");
+    expect(area.hasAttribute("role")).toBe(false);
+    const result = await axe.run(host, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map((violation) => violation.id)).toEqual([]);
   });
 
   it("shows stored mentions as names and deletes a mention whole with Backspace", async () => {
@@ -236,7 +246,8 @@ describe("MentionInput", () => {
     expect(host.querySelector("output")?.textContent).toBe("@Adx hi");
     await type(area, "@Adx hi @ad");
     await press(area, "Escape");
-    expect(area.getAttribute("aria-expanded")).toBe("false");
+    expect(area.getAttribute("aria-activedescendant")).toBeNull();
+    expect(host.querySelector("[role=listbox]")).toBeNull();
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     await act(async () => {
       area.dispatchEvent(enter);

@@ -42,10 +42,11 @@
   flex: none;
 }
 
+/* On the current row's tint in light mode, --muted is 4.2:1 and --text-2 is 7.2:1 */
 .sidebar__more-here {
   min-width: 0;
   margin-left: auto;
-  color: var(--muted);
+  color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
 }
@@ -62,10 +63,6 @@
 }
 
 @media (max-width: 900px) {
-  .sidebar__more-here {
-    display: none;
-  }
-
   .sidebar__more .sidebar__link {
     justify-content: center;
     padding: 0;

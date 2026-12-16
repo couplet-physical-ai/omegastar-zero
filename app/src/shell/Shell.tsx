@@ -123,7 +123,8 @@ function UserMenu({ onTheme }: { onTheme: () => void }) {
     <Menu
       items={items}
       renderTrigger={(props) => (
-        <button type="button" className="topbar__user" aria-label={`Account: ${me.name}`} {...props}>
+        <button type="button" className="topbar__user" {...props}>
+          <span className="ui-visually-hidden">Account: </span>
           <Avatar name={me.name || me.email} src={me.photo_url} size={24} />
         </button>
       )}
@@ -189,10 +190,15 @@ function MoreMenu({ more, spaces, current }: { more: ModuleEntry[]; spaces: Plat
         items={items}
         placement="down-start"
         renderTrigger={(props) => (
-          <button type="button" className={cx("sidebar__link", here !== undefined && "is-current")} aria-label={here ? `More, now on ${here}` : "More"} {...props}>
+          <button type="button" className={cx("sidebar__link", here !== undefined && "is-current")} {...props}>
             <Icon name="menu" />
             <span>More</span>
-            {here ? <span className="sidebar__more-here">{here}</span> : null}
+            {here ? (
+              <span className="sidebar__more-here">
+                <span className="ui-visually-hidden">, now on </span>
+                {here}
+              </span>
+            ) : null}
           </button>
         )}
       />
@@ -330,20 +336,23 @@ export function Shell() {
     <div className="shell">
       <aside className="sidebar">
         <div className="sidebar__head">
-          <Link to="/" className="sidebar__brand" aria-label="Omegastar Zero, home">
+          <Link to="/" className="sidebar__brand">
             <Logo size={24} />
             <span className="sidebar__brand-text">
               <span className="sidebar__brand-name">Omegastar Zero</span>
               <span className="sidebar__brand-host">{serverHost()}</span>
+              <span className="ui-visually-hidden">, home</span>
             </span>
           </Link>
           {phone ? null : <NotificationBell />}
           {phone ? null : <UserMenu onTheme={toggleTheme} />}
         </div>
-        <button type="button" className="sidebar__search" onClick={openPalette} aria-label="Search or jump to">
+        <button type="button" className="sidebar__search" onClick={openPalette} aria-keyshortcuts={mac ? "Meta+K" : "Control+K"}>
           <Icon name="search" />
-          <span>Search</span>
-          <span className="sidebar__keys">
+          <span>
+            Search<span className="ui-visually-hidden"> or jump to</span>
+          </span>
+          <span className="sidebar__keys" aria-hidden="true">
             <Kbd>{mac ? "⌘" : "Ctrl"}</Kbd>
             <Kbd>K</Kbd>
           </span>

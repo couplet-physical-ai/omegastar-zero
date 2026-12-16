@@ -522,9 +522,7 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
         ref={area}
         className={cx("ui-textarea", className)}
         value={current.text}
-        role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open && count ? optionId(listId, active) : undefined}
         onChange={(event) => {
