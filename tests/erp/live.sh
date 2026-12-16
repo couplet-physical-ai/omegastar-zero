@@ -104,7 +104,8 @@ install() {
   expect "the ERP is installed" '.phase == "installed" and .health == "ready"' "$status"
   jq -c '{phase, health, company: .company.name, image, desk_url}' <<<"$status"
   if [[ "$KIND" == k3s ]]; then
-    kubectl get deployment/omz-erp service/omz-erp pvc -o wide
+    kubectl get deployment/omz-erp service/omz-erp -o wide
+    kubectl get pvc -o wide
     kubectl get deployment/omz-erp -o jsonpath='replicas={.spec.replicas} strategy={.spec.strategy.type}{"\n"}'
     if [[ -n "$HOOK_URL" ]]; then
       step "erp.admin_reconfigure: webhooks to $HOOK_URL"
