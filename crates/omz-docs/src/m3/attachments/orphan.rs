@@ -1,6 +1,5 @@
-//! The orphan sweep: file rows nothing names any more (their pages were purged), then bytes no file row names, in
-//! both blob stores. Uploads hold a shared lock the sweep takes exclusively, so bytes an upload is about to name are
-//! never deleted under it.
+//! The orphan sweep deletes file rows nothing names any more, then bytes no file row names, in both blob stores.
+//! Uploads hold a shared lock that the sweep takes exclusively, so it never deletes bytes an upload is about to name.
 
 use std::path::Path;
 use std::time::Duration;
@@ -17,7 +16,7 @@ use crate::hub::{Stopping, hub};
 
 /// Advisory-lock key of the sweep: uploads hold it shared, the sweep exclusively.
 const SWEEP_LOCK: i64 = 0x0D0C_5EE9;
-/// Rows and files younger than this are left alone.
+/// Rows and files younger than this are kept.
 pub const GRACE: Duration = Duration::from_hours(1);
 /// How often the server sweeps.
 pub const EVERY: Duration = Duration::from_hours(6);

@@ -34,7 +34,7 @@ pub const COUNT_CAP: i64 = 100;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct LabelCount {
     pub name: String,
-    /// Pages carrying the label that you can view, at most 100
+    /// Pages with the label that you can view, at most 100
     pub count: i64,
     /// More than 100 such pages (show "100+")
     pub count_capped: bool,
@@ -261,7 +261,7 @@ pub async fn labels(
     })
 }
 
-/// Visible pages carrying `name`, newest page first.
+/// Visible pages labelled `name`, newest page first.
 pub async fn label_pages(
     state: &AppState,
     caller: &Caller,

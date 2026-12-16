@@ -212,8 +212,10 @@ pub struct Seen {
     pub space: bool,
 }
 
-/// Each reader's view of the page and the space a frame names, keyed by reader index (absent: sees neither), and
-/// that space (`space`, else the page's current one), in one round trip. Inactive people see nothing.
+/// Each reader's view of the page and the space a frame names, keyed by reader index.
+/// A reader who sees neither is absent.
+/// Also answers that space: `space`, else the page's current one.
+/// One round trip; inactive people see nothing.
 pub async fn levels(
     conn: &mut PgConnection,
     readers: &[Reader],

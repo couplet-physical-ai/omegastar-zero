@@ -1,5 +1,5 @@
-//! What an upload is: its served type (sniffed images win over any declared type; types a browser could render or
-//! run are refused), its natural pixel size and a safe display filename.
+//! What an upload is: its served type, its natural pixel size and a safe display filename.
+//! Sniffed images win over any declared type, and types a browser could render or run are refused.
 
 use omz_docmodel::sniff::{self, ImageKind};
 

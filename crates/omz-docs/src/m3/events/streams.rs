@@ -1,5 +1,6 @@
-//! The live streams of one server and the dispatcher that feeds them: one visibility query per event over every
-//! stream's reader, then each frame into the queues of the streams that may hear it.
+//! The live streams of one server and the dispatcher that feeds them.
+//! Each event costs one visibility query over every stream's reader.
+//! Its frame then goes into the queue of each stream that may hear it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

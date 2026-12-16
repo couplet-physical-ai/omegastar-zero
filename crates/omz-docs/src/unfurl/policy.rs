@@ -23,8 +23,8 @@ impl SafeUrl {
     }
 }
 
-/// The URL when the policy accepts it (surrounding whitespace ignored, scheme and host case-folded). Hosts at or
-/// under a `blocked` name are refused.
+/// The URL when the policy accepts it, surrounding whitespace ignored, scheme and host case-folded.
+/// Hosts at or under a `blocked` name are refused.
 pub fn check(raw: &str, blocked: &[&str]) -> Option<SafeUrl> {
     let lowered = lower_head(raw.trim());
     let blocked: Vec<&[u8]> = blocked.iter().map(|name| name.as_bytes()).collect();

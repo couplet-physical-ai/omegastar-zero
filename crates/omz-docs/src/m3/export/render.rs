@@ -1,5 +1,5 @@
-//! One page as an export file: markdown with a `# title` line, or docmodel's standalone HTML page (plus print rules
-//! for `print`). A page cut at the read budget ends with a visible marker, never passing as whole.
+//! One page as an export file: markdown with a `# title` line, or docmodel's standalone HTML page.
+//! The `print` kind adds print rules. A page cut at the read budget ends with a visible marker, never passing as whole.
 
 use std::sync::Arc;
 

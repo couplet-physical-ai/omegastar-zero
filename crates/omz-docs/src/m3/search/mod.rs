@@ -1,7 +1,8 @@
-//! Full search and quick find. Full search ranks words (simple and english), and only when no visible page matches
-//! them, title trigrams for typos (`pg_trgm`), or a plain title match where `pg_trgm` is missing. Access is part of every
-//! statement: a hidden page never matches. Ranked on `(score DESC, id DESC)`; scores are rounded in SQL so the keyset
-//! cursor is exact.
+//! Full search and quick find. Full search ranks words, simple and english.
+//! Only when no visible page matches them does it try title trigrams for typos (`pg_trgm`),
+//! or a plain title match where `pg_trgm` is missing.
+//! Access is part of every statement: a hidden page never matches.
+//! Ranked on `(score DESC, id DESC)`; scores are rounded in SQL so the keyset cursor is exact.
 
 use std::collections::HashMap;
 

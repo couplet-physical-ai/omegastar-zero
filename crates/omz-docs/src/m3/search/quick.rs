@@ -1,5 +1,6 @@
-//! Quick find: titles only (prefix, contains, and with `pg_trgm` typos) over the pages the caller can view, for the
-//! command palette and the page link picker. A hidden parent gives no title.
+//! Quick find for the command palette and the page link picker.
+//! It matches titles only, by prefix, by substring, and with `pg_trgm` by typo, over the pages the caller can view.
+//! A hidden parent gives no title.
 
 use axum::Json;
 use axum::extract::{Query, State};

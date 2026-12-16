@@ -34,20 +34,33 @@ pub enum Policy {
 }
 
 /// Why a fetch was refused or failed (short codes; never the URL).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FetchError {
+    #[error("the URL policy refused the link")]
     Url,
+    #[error("the host did not resolve")]
     Dns,
+    #[error("the host lookup timed out")]
     DnsTimeout,
+    #[error("the host resolves to a non-public address")]
     PrivateAddress,
+    #[error("the connection failed")]
     Connect,
+    #[error("the fetch timed out")]
     Timeout,
+    #[error("the response broke the protocol")]
     Protocol,
+    #[error("the page answered status {0}")]
     Status(u16),
+    #[error("a redirect named no location")]
     RedirectWithoutLocation,
+    #[error("the URL policy refused a redirect")]
     RedirectRefused,
+    #[error("more than 3 redirects")]
     TooManyRedirects,
+    #[error("the page is not HTML")]
     ContentType,
+    #[error("the page is compressed")]
     Encoding,
 }
 
@@ -64,7 +77,7 @@ enum Hop {
     Redirect(String),
 }
 
-/// GET the page at `url` under `policy` before `deadline`, following at most 3 redirects, each checked anew.
+/// The page at `url`, fetched under `policy` before `deadline`. At most 3 redirects, each checked anew.
 pub async fn page(
     policy: Policy,
     url: &str,

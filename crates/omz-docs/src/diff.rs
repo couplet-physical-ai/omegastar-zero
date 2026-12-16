@@ -83,8 +83,8 @@ fn text_of(block: Option<&Node>) -> String {
 
 type Run<'a> = (&'static str, &'a str);
 
-/// The runs turning `a` into `b` (`=` kept, `-` removed, `+` added); runs of one kind are merged, and the runs of
-/// each side join back into its text.
+/// The runs turning `a` into `b`: `=` kept, `-` removed, `+` added.
+/// Runs of one kind are merged, and the runs of each side join back into its text.
 pub fn words(a: &str, b: &str) -> Vec<(String, String)> {
     let (x, y) = (tokens(a), tokens(b));
     if x.len() > MAX_TOKENS || y.len() > MAX_TOKENS {

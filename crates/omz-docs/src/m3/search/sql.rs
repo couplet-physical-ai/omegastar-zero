@@ -1,9 +1,10 @@
-//! The search statements, in one read-only snapshot under a statement timeout: the caller's access keys, the
-//! visible candidates (words, else title typos), then the ranked page with highlights.
+//! The search statements, in one read-only snapshot under a statement timeout.
+//! They read the caller's access keys, then the visible candidates (words, else title typos),
+//! then the ranked page with highlights.
 //!
-//! Candidates come from one probe per group of access keys into an index whose value holds each page's words (or
-//! title trigrams) plus its access lexemes (migration 8011), so hidden pages are never read. Without `pg_trgm` the typo
-//! stage is a plain title match over the pages the same keys reach.
+//! Candidates come from one probe per group of access keys into an index (migration 8011).
+//! Its value holds each page's words or title trigrams, plus its access lexemes, so hidden pages are never read.
+//! Without `pg_trgm` the typo stage is a plain title match over the pages the same keys reach.
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};

@@ -333,8 +333,8 @@ enum Outcome {
     Unchanged,
 }
 
-/// Attaches `upload` to `page` (edit); `true` when the attachment is new. Access is decided under the page row, and
-/// two uploads of the same bytes to one page take turns.
+/// Attaches `upload` to `page` (edit); `true` when the attachment is new.
+/// Access is decided under the page row, and two uploads of the same bytes to one page take turns.
 pub async fn insert(
     state: &AppState,
     caller: &Caller,
