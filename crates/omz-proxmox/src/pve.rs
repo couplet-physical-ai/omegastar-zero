@@ -3,12 +3,13 @@
 
 use std::error::Error as StdError;
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use flate2::read::GzDecoder;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use reqwest::header::AUTHORIZATION;
+use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -145,10 +146,22 @@ impl Pve {
             .await
             .map_err(|source| transport(&self.base, source))?;
         let status = answer.status();
-        let body = answer
+        let gzipped = answer
+            .headers()
+            .get(CONTENT_ENCODING)
+            .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"gzip"));
+        let raw = answer
             .bytes()
             .await
             .map_err(|source| transport(&self.base, source))?;
+        let body = if gzipped {
+            gunzip(&raw).map_err(|source| ProxmoxError::Gzip {
+                path: path.join("/"),
+                source,
+            })?
+        } else {
+            raw.to_vec()
+        };
         if !status.is_success() {
             return Err(refused(status.as_u16(), &body));
         }
@@ -159,6 +172,13 @@ impl Pve {
                 source,
             })
     }
+}
+
+/// Proxmox gzips some answers, such as the journal, whether or not the client asked.
+fn gunzip(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut out)?;
+    Ok(out)
 }
 
 /// A cluster's API: the enrolled node first, then the other nodes when it does not answer.
