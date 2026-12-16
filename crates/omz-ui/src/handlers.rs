@@ -16,7 +16,7 @@ use crate::store::{self, DEFAULT_OWNER, Stored};
 #[derive(OpenApi)]
 #[openapi(
     paths(sidebar_get, default_get, default_put, personal_get, personal_put, personal_delete),
-    components(schemas(Layout, Source, Effective, Saved)),
+    components(schemas(Layout, Source, Effective, SavedSidebar)),
     tags((name = "ui", description = "The sidebar: the server default and your own layout"))
 )]
 pub(crate) struct ApiDoc;
@@ -47,7 +47,7 @@ pub(crate) struct Effective {
 
 /// A saved layout, or what applies while none is saved.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
-pub(crate) struct Saved {
+pub(crate) struct SavedSidebar {
     /// Whether this layout was saved; `false` gives the built-in default, or an empty personal layout.
     pub(crate) saved: bool,
     pub(crate) pinned: Vec<String>,
@@ -55,7 +55,7 @@ pub(crate) struct Saved {
     pub(crate) updated_at: Option<DateTime<Utc>>,
 }
 
-impl Saved {
+impl SavedSidebar {
     fn new(stored: Option<Stored>, unsaved: Layout) -> Self {
         match stored {
             Some(Stored { layout, updated_at }) => Self {
@@ -119,26 +119,26 @@ pub(crate) async fn sidebar_get(
 
 #[utoipa::path(get, path = "/api/v1/ui/sidebar/default", operation_id = "ui.sidebar_default_get", tag = "ui",
     summary = "Show the server's default sidebar layout",
-    responses((status = 200, description = "The default; unsaved, it is Tasks, Chat and Docs pinned", body = Saved)))]
+    responses((status = 200, description = "The default; unsaved, it is Tasks, Chat and Docs pinned", body = SavedSidebar)))]
 pub(crate) async fn default_get(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Saved>> {
+) -> Result<Json<SavedSidebar>> {
     signed_in(&actor)?;
     let stored = store::load(state.db()?.pool(), DEFAULT_OWNER).await?;
-    Ok(Json(Saved::new(stored, Layout::built_in())))
+    Ok(Json(SavedSidebar::new(stored, Layout::built_in())))
 }
 
 #[utoipa::path(put, path = "/api/v1/ui/sidebar/default", operation_id = "ui.sidebar_default_put", tag = "ui",
     summary = "Set the server's default sidebar layout; admins only",
     description = "Applies to everyone without a layout of their own, and to the modules a personal layout leaves out.",
     request_body = Layout,
-    responses((status = 200, description = "The saved default", body = Saved)))]
+    responses((status = 200, description = "The saved default", body = SavedSidebar)))]
 pub(crate) async fn default_put(
     State(state): State<AppState>,
     actor: Actor,
     Json(layout): Json<Layout>,
-) -> Result<Json<Saved>> {
+) -> Result<Json<SavedSidebar>> {
     actor.require(ADMIN)?;
     layout.validate()?;
     let mut tx = state.db()?.pool().begin().await?;
@@ -152,7 +152,7 @@ pub(crate) async fn default_put(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(Saved::new(
+    Ok(Json(SavedSidebar::new(
         Some(Stored { layout, updated_at }),
         Layout::default(),
     )))
@@ -160,29 +160,29 @@ pub(crate) async fn default_put(
 
 #[utoipa::path(get, path = "/api/v1/ui/sidebar/personal", operation_id = "ui.sidebar_personal_get", tag = "ui",
     summary = "Show your own sidebar layout",
-    responses((status = 200, description = "Your layout; `saved` is false while you follow the default", body = Saved)))]
+    responses((status = 200, description = "Your layout; `saved` is false while you follow the default", body = SavedSidebar)))]
 pub(crate) async fn personal_get(
     State(state): State<AppState>,
     actor: Actor,
-) -> Result<Json<Saved>> {
+) -> Result<Json<SavedSidebar>> {
     let id = person(&actor)?;
     let stored = store::load(state.db()?.pool(), id).await?;
-    Ok(Json(Saved::new(stored, Layout::default())))
+    Ok(Json(SavedSidebar::new(stored, Layout::default())))
 }
 
 #[utoipa::path(put, path = "/api/v1/ui/sidebar/personal", operation_id = "ui.sidebar_personal_put", tag = "ui",
     summary = "Set your own sidebar layout; it always beats the server default",
     request_body = Layout,
-    responses((status = 200, description = "Your saved layout", body = Saved)))]
+    responses((status = 200, description = "Your saved layout", body = SavedSidebar)))]
 pub(crate) async fn personal_put(
     State(state): State<AppState>,
     actor: Actor,
     Json(layout): Json<Layout>,
-) -> Result<Json<Saved>> {
+) -> Result<Json<SavedSidebar>> {
     let id = person(&actor)?;
     layout.validate()?;
     let updated_at = store::save(state.db()?.pool(), id, &layout).await?;
-    Ok(Json(Saved::new(
+    Ok(Json(SavedSidebar::new(
         Some(Stored { layout, updated_at }),
         Layout::default(),
     )))

@@ -57,7 +57,7 @@ export async function reloadSidebar(): Promise<void> {
   }
 }
 
-/** Sets the layout without the server, for tests. */
+/** Tests have no server, so they put the layout here. */
 export const setSidebarLayout = (layout: EffectiveSidebar | null): void => publish(layout);
 
 const moreKey = (person: string) => `omz.sidebar.more.${person}`;

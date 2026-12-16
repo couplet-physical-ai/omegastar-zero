@@ -6,8 +6,8 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ### Sidebar
 
-- **More** opens the rest of the sidebar in place, below the pinned pages, instead of a menu; pressing it again closes it. Each person's choice is remembered on the device. On a phone, More opens the full list above the tab bar, which shows the first four pinned pages.
-- Admins set the default sidebar under **Settings → Default sidebar**: which modules are pinned and which wait under More, and their order, by dragging or with the keyboard, with a live preview. Until then Tasks, Chat and Docs stay pinned.
+- Pressing More opens the rest of the sidebar in place, below the pinned pages, instead of a menu. Pressing it again closes it, and each person's choice is kept on the device. On a phone the tab bar shows the first four pinned pages, and More opens the full list above it.
+- Admins set the default sidebar under **Settings → Default sidebar**. They choose which modules are pinned and which wait under More, and in what order, by dragging or from the keyboard. A preview shows the result as they go. Until an admin saves one, Tasks, Chat and Docs stay pinned.
 - Everyone can arrange their own under **Settings → Sidebar**. A personal layout always beats the default, and a module it does not name goes where the default puts it. **Reset to default** drops it.
 - New `ui` module with the operations `ui.sidebar_get`, `ui.sidebar_default_get`, `ui.sidebar_default_put`, `ui.sidebar_personal_get`, `ui.sidebar_personal_put` and `ui.sidebar_personal_delete`, as `omzero ui sidebar …` commands and `ui_sidebar_*` MCP tools. Layouts are stored in `omz.ui_sidebars` (migration 16000). See [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md).
 - The sidebar shows only the pages a person may open, whatever a layout lists.

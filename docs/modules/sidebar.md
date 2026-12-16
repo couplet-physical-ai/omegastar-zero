@@ -1,6 +1,6 @@
 # Sidebar
 
-The sidebar shows a few pinned pages at the top and everything else under **More**. Pressing **More** opens the rest of the list in place, below the pinned pages, and pressing it again closes it. The app remembers on each device, per person, whether More was open. The desktop app works the same way. On a phone the tab bar shows the first four pinned pages, and **More** opens the full list above the tab bar; it closes when you pick a page.
+The sidebar shows a few pinned pages at the top and everything else under **More**. Pressing **More** opens the rest of the list in place, below the pinned pages, and pressing it again closes it. The app remembers on each device, per person, whether More was open. The desktop app has this More too. On a phone the tab bar shows the first four pinned pages, and **More** opens the full list above the tab bar; it closes when you pick a page.
 
 Until someone changes it, Tasks, Chat and Docs are pinned and every other module waits under More.
 
@@ -18,4 +18,4 @@ Whatever a layout says, the sidebar shows only the pages the person may open: a 
 
 ## For agents
 
-The same settings are operations of the `ui` module: `ui.sidebar_get` gives the layout that applies to the caller and its `source` (`personal`, `default` or `built_in`), `ui.sidebar_default_get` and `ui.sidebar_default_put` read and set the default (setting needs `admin`), and `ui.sidebar_personal_get`, `ui.sidebar_personal_put` and `ui.sidebar_personal_delete` the caller's own. A layout is `{"pinned": [ids…], "more": [ids…]}`, with module ids as in `omzero api GET /api/modules`. See [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md), the [CLI](../agents/cli.md#sidebar) and [MCP](../agents/mcp.md#sidebar).
+These settings are operations of the `ui` module. `ui.sidebar_get` gives the layout that applies to the caller and its `source`: `personal`, `default` or `built_in`. `ui.sidebar_default_get` and `ui.sidebar_default_put` read and set the default; setting it needs `admin`. `ui.sidebar_personal_get`, `ui.sidebar_personal_put` and `ui.sidebar_personal_delete` work on the caller's own. A layout is `{"pinned": [ids…], "more": [ids…]}`, with module ids as in `omzero api GET /api/modules`. See [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md), the [CLI](../agents/cli.md#sidebar) and [MCP](../agents/mcp.md#sidebar).

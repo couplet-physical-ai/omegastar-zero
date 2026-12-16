@@ -1,6 +1,6 @@
-//! The app's layout settings. For now the sidebar: which modules sit at the top and which wait under
-//! More, in what order. The server keeps one default that admins set and one override per person;
-//! a person's own layout always wins, and a module it leaves out takes its place from the default.
+//! The sidebar's layout: which modules sit at the top and which wait under More, in what order.
+//! The server keeps one default that admins set, and one layout per person.
+//! A person's own layout always wins; a module it leaves out takes its place from the default.
 
 mod handlers;
 pub mod layout;
