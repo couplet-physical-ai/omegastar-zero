@@ -200,6 +200,29 @@ export function FieldHelp({ field, hint }: { field: FieldBinding; hint?: ReactNo
   );
 }
 
+/** A field's error alone, for a control drawn by hand: the message its `aria-describedby` names. */
+export function FieldError({ field }: { field: FieldBinding }) {
+  return <FieldHelp field={field} />;
+}
+
+/** The label of a hand-drawn control: its text and the Required or Optional mark its rule gives it. */
+export function FieldLabel({ field, children, className }: { field: FieldBinding; children: ReactNode; className?: string }) {
+  return (
+    <label className={cx("ui-field__label", className)} htmlFor={field.id}>
+      {children}
+      <FieldMark required={field.required} />
+    </label>
+  );
+}
+
+/** The attributes a hand-drawn control takes from its field: required, invalid and the ids of its hint and error. */
+export const fieldAria = (field: FieldBinding) => ({
+  required: field.required,
+  "aria-invalid": field.error ? (true as const) : undefined,
+  "aria-describedby": field.describedBy,
+  "aria-required": field.required ? (true as const) : undefined,
+});
+
 const aria = (field: FieldBinding) => ({
   required: field.required,
   "aria-invalid": field.error ? (true as const) : undefined,

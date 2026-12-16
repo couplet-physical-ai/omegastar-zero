@@ -9,6 +9,7 @@ import { type SelectOption } from "../controls";
 import { type CreateFormProps, type Creator, PermissionsProvider } from "./create";
 import type { PersonRef } from "../peopleSearch";
 import { CheckboxField, FieldGroup, Form, FormActions, FormDialog, PickerField, SecretField, SelectField, TextAreaField, TextField } from "./Form";
+import { unmarkedFields } from "./testing";
 import { type FormApi, useForm } from "./useForm";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -278,6 +279,18 @@ describe("checks on the form page", () => {
     expect(field("name").getAttribute("aria-required")).toBe("true");
     expect(field("title").required).toBe(false);
     expect(field("admin").closest("label")?.textContent).toBe("AdminOptional");
+    expect(unmarkedFields(host)).toEqual([]);
+  });
+
+  it("finds a hand-drawn field whose label has no mark", async () => {
+    await render(
+      <form>
+        <label htmlFor="bare">Bare</label>
+        <input id="bare" name="bare" />
+        <input name="composer" aria-label="Message" />
+      </form>,
+    );
+    expect(unmarkedFields(host)).toEqual(["bare"]);
   });
 
   it("shows each problem on its field, lists them at the top and focuses the first, without sending", async () => {

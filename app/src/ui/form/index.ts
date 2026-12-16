@@ -9,8 +9,11 @@ export type { FieldBinding, FieldInfo, FieldName, FieldOptions, FormApi, InputPr
 export {
   CheckboxField,
   DateField,
+  fieldAria,
+  FieldError,
   FieldGroup,
   FieldHelp,
+  FieldLabel,
   FieldMark,
   FileField,
   Form,

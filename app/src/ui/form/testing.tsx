@@ -134,3 +134,28 @@ export const invalid = (code: string, message: string, fields?: Record<string, s
   status: 400,
   body: { error: { code, message, hint: "Fix the fields named in error.fields and send the request again.", ...(fields ? { fields } : {}) } },
 });
+
+const CONTROLS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]), select, textarea";
+const marked = (element: Element | null | undefined): boolean => Boolean(element?.querySelector(".ui-field__mark"));
+
+/**
+ * The controls of the forms under `root` (open dialogs included) whose visible label does not say Required or
+ * Optional: a field's own label, the legend of the fieldset around a radio or checkbox list, or the element named by
+ * `aria-labelledby`. A box with no visible label at all (a composer with only a placeholder) is not listed; check it
+ * has `aria-required` instead.
+ */
+export function unmarkedFields(root: ParentNode = document.body): string[] {
+  const found: string[] = [];
+  for (const form of root.querySelectorAll("form")) {
+    for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(CONTROLS)) {
+      if (control.closest(".ui-field__mark, [hidden], [aria-hidden=true]")) continue;
+      const labels = [...(control.labels ?? [])];
+      const named = (control.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id));
+      const legend = control.closest("fieldset")?.querySelector(":scope > legend");
+      if (labels.some(marked) || named.some(marked) || marked(legend)) continue;
+      if (labels.length === 0 && named.length === 0 && !legend) continue;
+      found.push(control.name || control.id || control.outerHTML.slice(0, 80));
+    }
+  }
+  return found;
+}
