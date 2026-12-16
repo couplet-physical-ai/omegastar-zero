@@ -78,6 +78,7 @@ Server code builds on `omz-core`:
 | 12000 to 12999 | `omz-tasks` |
 | 13000 to 13999 | `omz-erp` |
 | 14000 to 14999 | `omz-meet` |
+| 15000 to 15999 | `omz-proxmox` |
 | 15000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
 
 ## Add a module

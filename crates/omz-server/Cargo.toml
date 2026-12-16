@@ -22,6 +22,7 @@ omz-mentions.workspace = true
 omz-notify.workspace = true
 omz-people.workspace = true
 omz-platform.workspace = true
+omz-proxmox.workspace = true
 omz-services.workspace = true
 omz-setup.workspace = true
 omz-tasks.workspace = true
