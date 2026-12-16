@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::bootstrap::PASSKEY_SETTING;
 use crate::kc::{Keycloak, REALM_SETTING};
 use crate::testing::{TempDb, app, call, state};
-use crate::{bootstrap, create_session, reconfigure, set_public_url};
+use crate::{GoogleSso, bootstrap, configure_google, create_session, reconfigure, set_public_url};
 
 const PUBLIC: &str = "https://work.example.com";
 const PASSWORD: &str = "correct horse battery staple";
@@ -87,6 +87,7 @@ async fn passkeys_passwords_and_recovery_against_keycloak() {
     not_ready(&kc, &app, &admin).await;
     browser_flows(&app, &session).await;
     audited(&state).await;
+    linked_and_left_alone(&state, &kc, &app, &admin).await;
 
     drop_realm(&state).await;
     db.drop().await;
@@ -558,6 +559,42 @@ async fn not_ready(kc: &Keycloak, app: &Router, admin: &str) {
     )
     .await;
     assert_eq!((status, &body["passkeys"]), (StatusCode::OK, &json!([])));
+}
+
+/// A Google link shows up as a way in; removing a password leaves other pending steps alone.
+async fn linked_and_left_alone(state: &AppState, kc: &Keycloak, app: &Router, admin: &str) {
+    let dave = import_user(kc, "dave@example.com", Some(PASSWORD), &["Key"]).await;
+    configure_google(
+        state,
+        Some(GoogleSso {
+            client_id: "dave.example".to_owned(),
+            client_secret: Secret::new("dummy-secret"),
+        }),
+    )
+    .await
+    .unwrap();
+    let link = kc
+        .url(&["users", &dave.to_string(), "federated-identity", "google"])
+        .unwrap();
+    let identity =
+        json!({"identityProvider": "google", "userId": "g-dave", "userName": "dave@example.com"});
+    kc.send(kc.request(Method::POST, link).json(&identity), "user")
+        .await
+        .unwrap();
+    let path = format!("/api/v1/access/users/{dave}/security");
+    let (_, _, body) = call(app, Method::GET, &path, &[("authorization", admin)], None).await;
+    assert_eq!(body["linked"], json!(["google"]));
+
+    kc.edit_user(dave, |rep| {
+        rep.insert(
+            "requiredActions".to_owned(),
+            json!(["UPDATE_PASSWORD", "VERIFY_EMAIL"]),
+        );
+    })
+    .await
+    .unwrap();
+    kc.remove_password(dave).await.unwrap();
+    assert_eq!(kc.required_actions(dave).await.unwrap(), ["VERIFY_EMAIL"]);
 }
 
 /// Keycloak's own page for a URL the server sends the browser to.

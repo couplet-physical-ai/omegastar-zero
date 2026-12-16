@@ -397,6 +397,10 @@ mod tests {
                 .all(|c| c == '-' || (c.is_ascii_alphanumeric() && !"01lIoO".contains(c)))
         );
         assert_ne!(first, generate_password().unwrap());
+        let mut distinct: Vec<char> = first.chars().filter(|c| *c != '-').collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert!(distinct.len() > 5, "{first} draws from the whole alphabet");
     }
 
     #[test]

@@ -113,6 +113,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     group_roles(&app, &admin, (ada, &cookie), &group.1).await;
     delete_group(&app, &admin, &group.1).await;
     google(&state, &kc, &app).await;
+    google_state_comes_from_keycloak(&state, &app).await;
     audited(&state).await;
 
     drop_realm(&state).await;
@@ -647,7 +648,6 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         (&json!(true), &json!(true))
     );
     proxy(app).await;
-    google_follows_keycloak(state, app, false).await;
     configure_google(state, None).await.unwrap();
     configure_google(state, None).await.unwrap();
     assert!(matches!(
@@ -656,16 +656,28 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
     ));
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
     assert_eq!(providers["google"], json!(false));
-    google_follows_keycloak(state, app, true).await;
 }
 
 /// `reconfigure` takes Google sign-in's state from Keycloak, whatever the server last stored.
-async fn google_follows_keycloak(state: &AppState, app: &Router, stored: bool) {
+async fn google_state_comes_from_keycloak(state: &AppState, app: &Router) {
+    let google = GoogleSso {
+        client_id: "third.example".to_owned(),
+        client_secret: Secret::new("dummy-secret"),
+    };
+    configure_google(state, Some(google)).await.unwrap();
+    stored_google_is_overwritten(state, app).await;
+    configure_google(state, None).await.unwrap();
+    stored_google_is_overwritten(state, app).await;
+}
+
+async fn stored_google_is_overwritten(state: &AppState, app: &Router) {
+    let (_, _, before) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
+    let wrong = before["google"] != json!(true);
     let pool = state.db().unwrap().pool();
-    settings::set(pool, GOOGLE_SETTING, &stored).await.unwrap();
+    settings::set(pool, GOOGLE_SETTING, &wrong).await.unwrap();
     reconfigure(state).await.unwrap();
-    let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(providers["google"], json!(!stored));
+    let (_, _, after) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
+    assert_eq!(after["google"], before["google"]);
 }
 
 async fn proxy(app: &Router) {
