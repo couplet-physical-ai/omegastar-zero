@@ -8,8 +8,8 @@ const PATH_CODES: ReadonlySet<string> = new Set(["invalid_input", "invalid_spec"
 
 /**
  * `error` with `fields` read from its message. `fieldOf` names the form field a path belongs to; a path that maps to
- * none keeps its own name, so the form tells it at the top instead of dropping it. A reason about a deeper path than
- * its field (`fields.status.default` on `fields`) keeps the path in front.
+ * none keeps its own name, so the form tells it at the top instead of dropping it. A reason about a nested path
+ * (`fields.status.default` on `fields`) keeps the path in front.
  */
 export function pathFields(error: unknown, fieldOf: (path: string) => string | null | undefined): unknown {
   if (!(error instanceof ApiError) || !PATH_CODES.has(error.code) || Object.keys(error.fields).length > 0) return error;
@@ -20,7 +20,7 @@ export function pathFields(error: unknown, fieldOf: (path: string) => string | n
     const path = part.slice(0, at);
     const reason = part.slice(at + 2);
     const field = fieldOf(path) ?? path;
-    const said = field === path ? reason : `${path}: ${reason}`;
+    const said = /[.[]/.test(path) ? `${path}: ${reason}` : reason;
     fields[field] = fields[field] ? `${fields[field]}; ${said}` : said;
   }
   return new ApiError(error.status, error.code, error.message, "", fields);

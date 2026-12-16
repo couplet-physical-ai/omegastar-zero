@@ -5,9 +5,10 @@ import { navigate } from "../../platform/PlatformRoutes";
 import { listApis } from "../../platform/api";
 import type { ApiDetail, ApiStatus } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
-import { Button, Dialog, EmptyState, Field, Input, Spinner, StatusDot, Table, Toolbar, type Tone } from "../../ui";
+import { Button, EmptyState, FormDialog, FormField, formKey, Input, Spinner, StatusDot, Table, TextField, Toolbar, type Tone, useForm } from "../../ui";
 import { routePath } from "./route";
-import { SLUG, slugify } from "./specEdit";
+import { apiSlug, apiTitle } from "./rules";
+import { slugify } from "./specEdit";
 
 const STATUS_TONE: Record<ApiStatus, Tone> = { live: "ok", archived: "neutral" };
 
@@ -20,37 +21,52 @@ const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].f
 /** The new-API draft lives in session storage until its first save. */
 export const DRAFT_KEY = "omz.builder.new-api";
 
-function NewApiDialog({ open, onClose, taken }: { open: boolean; onClose: () => void; taken: string[] }) {
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const shown = slug || slugify(title);
-  const problem = !title.trim() ? null : !SLUG.test(shown) ? "Use 1-30 lowercase letters, digits or dashes, starting with a letter." : taken.includes(shown) ? "That slug is taken." : null;
-  const create = () => {
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title: title.trim(), slug: shown }));
-    onClose();
-    navigate(routePath({ tab: "apis", api: shown }));
+interface NewApiValues {
+  title: string;
+  slug: string;
+}
+
+function NewApiDialog({ onClose, taken }: { onClose: () => void; taken: string[] }) {
+  const form = useForm({
+    formKey: formKey("builder", "new-api"),
+    initial: { title: "", slug: "" },
+    rules: { title: apiTitle, slug: apiSlug(taken) },
+    onSubmit: (values: NewApiValues) => {
+      const slug = values.slug.trim();
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title: values.title.trim(), slug }));
+      return slug;
+    },
+    onSuccess: (slug) => {
+      onClose();
+      navigate(routePath({ tab: "apis", api: slug }));
+    },
+  });
+  const { title, slug } = form.values;
+  // The slug follows the title until it is typed by hand.
+  const retitle = (next: string) => {
+    const follows = slug === "" || slug === slugify(title);
+    form.patch(follows ? { title: next, slug: next.trim() ? slugify(next) : "" } : { title: next });
   };
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="New API"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!title.trim() || problem !== null} onClick={create}>
-            Create
-          </Button>
-        </>
-      }
-    >
-      <div className="bd-stack">
-        <Field label="Title">{(id) => <Input id={id} autoFocus value={title} placeholder="Purchase requests" onChange={(e) => setTitle(e.target.value)} />}</Field>
-        <Field label="Slug" hint={`Records live at /api/v1/x/${shown || "<slug>"}`} error={problem}>
-          {(id) => <Input id={id} mono value={shown} onChange={(e) => setSlug(e.target.value)} />}
-        </Field>
-      </div>
-    </Dialog>
+    <FormDialog form={form} title="New API" submit="Create" onClose={onClose} className="bd-stack">
+      <FormField name="title" label="Title">
+        {(f) => (
+          <Input
+            id={f.id}
+            name={f.name}
+            autoFocus
+            value={title}
+            placeholder="Purchase requests"
+            maxLength={f.maxLength}
+            onChange={(e) => retitle(e.target.value)}
+            onBlur={f.onBlur}
+            aria-invalid={f.error ? true : undefined}
+            aria-describedby={f.describedBy}
+          />
+        )}
+      </FormField>
+      <TextField name="slug" label="Slug" mono hint={`Records live at /api/v1/x/${slug.trim() || "<slug>"}`} />
+    </FormDialog>
   );
 }
 
@@ -99,7 +115,7 @@ export function ApisTab() {
           ]}
         />
       )}
-      <NewApiDialog key={String(creating)} open={creating} onClose={() => setCreating(false)} taken={rows.map((r) => r.slug)} />
+      {creating ? <NewApiDialog onClose={() => setCreating(false)} taken={rows.map((r) => r.slug)} /> : null}
     </div>
   );
 }

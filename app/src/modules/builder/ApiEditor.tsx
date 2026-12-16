@@ -4,12 +4,33 @@ import { ApiError } from "../../api/client";
 import { navigate } from "../../platform/PlatformRoutes";
 import { archiveApi, createApi, getApi, listApis, updateApi, validateApi } from "../../platform/api";
 import { openapiFor, typesFor } from "../../platform/typegen";
-import { FIELD_TYPES, type ApiDetail, type ApiSpec, type FieldKind, type FieldSchema, type SpecIssue, type TableChange } from "../../platform/types";
+import { pathFields } from "../../platform/formErrors";
+import { FIELD_TYPES, type ApiDetail, type ApiSpec, type FieldKind, type FieldSchema, type Rules, type SpecIssue, type TableChange } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import { forgetSpecs } from "../../platform/views/sections";
-import { Button, Checkbox, Dialog, EmptyState, Field, IconButton, Input, Select, Spinner, Tabs, Textarea, useToast } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  FormStatus,
+  type FormRules,
+  formKey,
+  Icon,
+  IconButton,
+  Input,
+  Select,
+  SelectField,
+  Spinner,
+  Tabs,
+  TextAreaField,
+  TextField,
+  useForm,
+  useToast,
+} from "../../ui";
 import { DRAFT_KEY, StatusWord } from "./ApisTab";
 import { routePath } from "./route";
+import { apiFields, apiTitle } from "./rules";
 import {
   addField,
   canSearch,
@@ -300,41 +321,79 @@ function useServerCheck(slug: string, spec: ApiSpec, drop: string[], enabled: bo
   return result?.key === key ? result : null;
 }
 
+interface SpecValues {
+  title: string;
+  description: string;
+  titleField: string;
+  fields: Record<string, FieldSchema>;
+  search: string[];
+  rules: Rules;
+}
+
+const toValues = (spec: ApiSpec): SpecValues => ({
+  title: spec.title,
+  description: spec.description ?? "",
+  titleField: spec.title_field ?? "",
+  fields: spec.fields,
+  search: spec.search ?? [],
+  rules: spec.rules ?? {},
+});
+
+function toSpec(values: SpecValues): ApiSpec {
+  const spec: ApiSpec = { title: values.title, description: values.description, fields: values.fields, search: values.search, rules: values.rules };
+  if (values.titleField) spec.title_field = values.titleField;
+  return spec;
+}
+
+const SPEC_RULES: FormRules<SpecValues> = { title: apiTitle, fields: apiFields };
+
+/** Where a spec path the server names lands: the title fields, or the field list, which holds search and rules too. */
+function specField(path: string): string | null {
+  if (path === "title" || path === "description") return path;
+  if (path === "title_field") return "titleField";
+  return /^(fields|search|rules)\b/.test(path) ? "fields" : null;
+}
+
 function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec }) {
   const toast = useToast();
   const saved0 = "spec" in initial ? initial : null;
   const [detail, setDetail] = useState<ApiDetail | null>(saved0);
-  const [spec, setSpec] = useState<ApiSpec>(saved0 ? stripFrom(saved0.spec) : (initial as ApiSpec));
-  const [dirty, setDirty] = useState(saved0 === null);
-  const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const loadApis = useCallback(() => listApis(), []);
   const apis = (useAsync("apis", loadApis).data ?? []).map((a) => a.slug);
   const stored = useMemo(() => new Set(detail ? Object.keys(detail.spec.fields) : []), [detail]);
+  const form = useForm({
+    formKey: formKey("builder", "api", slug),
+    initial: toValues(saved0 ? stripFrom(saved0.spec) : (initial as ApiSpec)),
+    rules: SPEC_RULES,
+    onSubmit: async (values: SpecValues) => {
+      const next = toSpec(values);
+      try {
+        return detail ? await updateApi(slug, next, detail.revision, dropsFor(next, stored)) : await createApi(slug, next);
+      } catch (error) {
+        throw pathFields(error, specField);
+      }
+    },
+    onSuccess: (out) => {
+      setDetail(out.api);
+      form.reset(toValues(stripFrom(out.api.spec)));
+      forgetSpecs();
+      sessionStorage.removeItem(DRAFT_KEY);
+      toast({ message: `Saved ${out.api.spec.title}`, hint: `Revision ${out.api.revision}`, tone: "ok" });
+    },
+  });
+  const spec = useMemo(() => toSpec(form.values), [form.values]);
+  const dirty = detail === null || form.dirty;
   const drop = useMemo(() => dropsFor(spec, stored), [spec, stored]);
   const local = localIssues(slug, spec);
   const check = useServerCheck(slug, spec, drop, dirty && local.length === 0);
   const issues = [...local, ...(check?.issues ?? []).map((i) => `${i.path}: ${i.reason}`)];
-  const edit = (next: ApiSpec) => {
-    setSpec(next);
-    setDirty(true);
-  };
-  const save = async () => {
-    setConfirm(false);
-    setBusy(true);
-    try {
-      const out = detail ? await updateApi(slug, spec, detail.revision, drop) : await createApi(slug, spec);
-      setDetail(out.api);
-      setSpec(stripFrom(out.api.spec));
-      setDirty(false);
-      forgetSpecs();
-      sessionStorage.removeItem(DRAFT_KEY);
-      toast({ message: `Saved ${out.api.spec.title}`, hint: `Revision ${out.api.revision}`, tone: "ok" });
-    } catch (e) {
-      toast({ message: "Could not save", hint: errorText(e), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
+  const fieldList = form.field("fields");
+  const edit = (next: ApiSpec) => form.patch(toValues(next));
+  const save = () => {
+    if (!form.check()) return;
+    if (drop.length > 0) setConfirm(true);
+    else void form.submit();
   };
   const archive = async () => {
     try {
@@ -349,7 +408,15 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
   const titleOptions = Object.keys(spec.fields);
   return (
     <div className="bd-editor">
-      <div className="bd-editor__main">
+      <form
+        {...form.formProps}
+        className="bd-editor__main"
+        aria-label={`API ${slug}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
         <div className="bd-editor__head">
           <Button variant="ghost" size="sm" icon="arrowLeft" onClick={() => navigate(routePath({ tab: "apis" }))}>
             APIs
@@ -368,47 +435,48 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
               Archive
             </Button>
           ) : null}
-          <Button variant="primary" busy={busy} disabled={(!dirty && detail?.status !== "archived") || local.length > 0} onClick={() => (drop.length > 0 ? setConfirm(true) : void save())}>
+          <Button variant="primary" busy={form.submitting} disabled={!dirty && detail?.status !== "archived"} onClick={save}>
             {detail?.status === "archived" && !dirty ? "Restore" : "Save"}
           </Button>
         </div>
+        <FormStatus form={form} />
         <section className="bd-section bd-section--first">
           <div className="bd-row">
-            <Field label="Title">{(id) => <Input id={id} value={spec.title} onChange={(e) => edit({ ...spec, title: e.target.value })} />}</Field>
-            <Field label="Title field" hint="Shown as a record's name in lists and pickers.">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={spec.title_field ?? ""}
-                  onChange={(v) => {
-                    const next = { ...spec };
-                    if (v) next.title_field = v;
-                    else delete next.title_field;
-                    edit(next);
-                  }}
-                  options={[{ value: "", label: "None" }, ...titleOptions.map((f) => ({ value: f, label: f }))]}
-                />
-              )}
-            </Field>
+            <TextField form={form} name="title" label="Title" />
+            <SelectField
+              form={form}
+              name="titleField"
+              label="Title field"
+              hint="Shown as a record's name in lists and pickers."
+              options={[{ value: "", label: "None" }, ...titleOptions.map((f) => ({ value: f, label: f }))]}
+            />
           </div>
-          <Field label="Description">{(id) => <Textarea id={id} rows={2} value={spec.description ?? ""} onChange={(e) => edit({ ...spec, description: e.target.value })} />}</Field>
+          <TextAreaField form={form} name="description" label="Description" rows={2} />
         </section>
         <section className="bd-section">
           <div className="bd-section__head">
             <h2>Fields</h2>
           </div>
-          <FieldsEditor spec={spec} onChange={edit} apis={apis.filter((a) => a !== slug).concat(slug)} stored={stored} />
+          <div id={fieldList.id} tabIndex={-1} aria-label="Fields" aria-invalid={fieldList.error ? true : undefined} aria-describedby={fieldList.describedBy}>
+            <FieldsEditor spec={spec} onChange={edit} apis={apis.filter((a) => a !== slug).concat(slug)} stored={stored} />
+          </div>
+          {fieldList.error ? (
+            <span className="ui-field__error" id={`${fieldList.id}-error`}>
+              <Icon name="alert" size={13} />
+              {fieldList.error}
+            </span>
+          ) : null}
         </section>
         <section className="bd-section">
           <div className="bd-section__head">
             <h2>Rules</h2>
           </div>
           <div className="bd-rules">
-            <Checkbox label="Append only (no updates or deletes)" checked={spec.rules?.append_only === true} onChange={(on) => edit({ ...spec, rules: { ...spec.rules, append_only: on } })} />
-            <Checkbox label="No deletes" checked={spec.rules?.no_delete === true} onChange={(on) => edit({ ...spec, rules: { ...spec.rules, no_delete: on } })} />
+            <Checkbox label="Append only (no updates or deletes)" checked={spec.rules?.append_only === true} onChange={(on) => form.set("rules", { ...spec.rules, append_only: on })} />
+            <Checkbox label="No deletes" checked={spec.rules?.no_delete === true} onChange={(on) => form.set("rules", { ...spec.rules, no_delete: on })} />
           </div>
         </section>
-      </div>
+      </form>
       <Preview slug={slug} spec={spec} issues={issues} changes={check?.changes ?? null} />
       {confirm ? (
         <Dialog
@@ -418,7 +486,14 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
           footer={
             <>
               <Button onClick={() => setConfirm(false)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void save()}>
+              <Button
+                variant="danger"
+                busy={form.submitting}
+                onClick={() => {
+                  setConfirm(false);
+                  void form.submit();
+                }}
+              >
                 Delete and save
               </Button>
             </>
@@ -444,7 +519,20 @@ export function ApiEditor({ slug }: { slug: string }) {
   );
   const detail = useAsync(`api:${slug}`, load);
   if (detail.error) {
-    return <EmptyState title={`Could not load ${slug}`} body={errorText(detail.error)} action={<Button onClick={() => navigate(routePath({ tab: "apis" }))}>Back to APIs</Button>} />;
+    return (
+      <EmptyState
+        title={`Could not load ${slug}`}
+        body={errorText(detail.error)}
+        action={
+          <>
+            <Button onClick={detail.refresh}>Try again</Button>
+            <Button variant="ghost" onClick={() => navigate(routePath({ tab: "apis" }))}>
+              Back to APIs
+            </Button>
+          </>
+        }
+      />
+    );
   }
   if (detail.loading) return <Spinner />;
   const initial = detail.data ?? readDraft(slug);
