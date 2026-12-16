@@ -1,5 +1,6 @@
-//! Mentions: the `@[Label](kind:id)` markup every module stores, a search across the people and
-//! objects one can mention, and a notify operation for text that mentions people.
+//! Mentions: the `@[Label](kind:id)` markup every module stores,
+//! a search across the people and objects one can mention,
+//! and a notify operation for text that mentions people.
 //!
 //! Modules that store text call [`markup::people`] (or [`markup::linked_people`] for rich text)
 //! and [`active_people`] to find whom to tell. Agents and plugins use the HTTP operations

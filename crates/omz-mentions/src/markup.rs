@@ -1,5 +1,6 @@
-//! The mention markup of `contract/mentions.md`: `@[Label](kind:id)`, or `[@Label](kind:id)` as a
-//! rich text's Markdown export writes it. In a label `\` escapes the next character.
+//! The mention markup of `contract/mentions.md`: `@[Label](kind:id)`,
+//! or `[@Label](kind:id)` as a rich text's Markdown export writes it.
+//! In a label `\` escapes the next character.
 
 use serde_json::Value;
 use uuid::Uuid;
@@ -231,6 +232,8 @@ mod tests {
                 vec![m("p", "1", "A", 0, 9), m("p", "2", "B", 9, 18)],
             ),
             ("[x] @[A](p:1)", vec![m("p", "1", "A", 4, 13)]),
+            ("@[x [@y](p:1)", vec![m("p", "1", "x [@y", 0, 13)]),
+            ("[Ada](p:1) [x [@y](p:2)", vec![m("p", "2", "y", 14, 23)]),
         ];
         for (text, expected) in cases {
             assert_eq!(found(text), expected, "{text}");

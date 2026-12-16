@@ -3304,7 +3304,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "omz-core",
- "omz-docs",
  "omz-notify",
  "serde",
  "serde_json",

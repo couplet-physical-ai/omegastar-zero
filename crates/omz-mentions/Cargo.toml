@@ -18,7 +18,6 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-omz-docs.workspace = true
 tokio.workspace = true
 tower.workspace = true
 
