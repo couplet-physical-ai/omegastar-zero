@@ -252,13 +252,64 @@ impl Backend for Runtime {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     use omz_core::Config;
     use omz_core::config::{Access, RuntimeKind};
 
     use super::{Backend, ImageState, K3s, K3sSettings, Podman, Runtime, ServiceSpec};
-    use crate::spec::{Container, Port};
+    use crate::spec::{Container, Port, Target};
+
+    /// A stand-in for `podman` or `k3s` that records each call's arguments in `calls` and prints `the logs`.
+    fn recorder(dir: &Path) -> PathBuf {
+        let program = dir.join("runtime");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> {}\necho the logs\n",
+            dir.join("calls").display()
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    fn calls(dir: &Path) -> String {
+        fs::read_to_string(dir.join("calls")).unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn each_call_reaches_the_runtime_it_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = recorder(dir.path());
+        let podman = Runtime::podman_at(&program, dir.path());
+        let target = Target {
+            service: "omz-app",
+            container: "app",
+        };
+        podman.stop(&spec()).await.unwrap();
+        assert!(calls(dir.path()).contains("stop"), "{}", calls(dir.path()));
+        podman.remove(&spec()).await.unwrap();
+        assert!(calls(dir.path()).contains("rm"), "{}", calls(dir.path()));
+        assert_eq!(podman.logs(target, 5).await.trim(), "the logs");
+        let missing = Runtime::podman_at(Path::new("/nonexistent/podman"), dir.path());
+        assert!(missing.revive(&[spec()]).await.is_err());
+        let k3s = Runtime::K3s(K3s::new(K3sSettings {
+            program,
+            config: PathBuf::from("/etc/rancher/k3s/k3s.yaml"),
+            namespace: "team".to_owned(),
+            access: Access::ClusterIp,
+            node_address: "127.0.0.1".parse().unwrap(),
+            storage_class: None,
+        }));
+        k3s.stop(&spec()).await.unwrap();
+        assert!(
+            calls(dir.path()).contains("kubectl scale --kubeconfig /etc/rancher/k3s/k3s.yaml"),
+            "{}",
+            calls(dir.path())
+        );
+        assert_eq!(k3s.logs(target, 5).await.trim(), "the logs");
+    }
 
     #[test]
     fn the_config_picks_the_runtime() {

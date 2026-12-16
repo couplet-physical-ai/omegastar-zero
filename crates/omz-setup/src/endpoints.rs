@@ -244,6 +244,31 @@ mod tests {
     }
 
     #[test]
+    fn one_missing_url_is_enough_to_look_them_up() {
+        let filled = || {
+            let mut config = Config::default();
+            config.keycloak.url = Some("http://10.43.0.6:8180/kc".to_owned());
+            config.vault.url = Some("http://10.43.0.7:8280/vault".to_owned());
+            config.zulip.url = Some("http://10.43.0.8:80".to_owned());
+            config.runtime.keycloak_health_url =
+                Some("http://10.43.0.6:9180/kc/health/ready".to_owned());
+            config
+        };
+        assert!(!lacks_urls(&filled()));
+        let clears: [fn(&mut Config); 4] = [
+            |config| config.keycloak.url = None,
+            |config| config.vault.url = None,
+            |config| config.zulip.url = None,
+            |config| config.runtime.keycloak_health_url = None,
+        ];
+        for clear in clears {
+            let mut config = filled();
+            clear(&mut config);
+            assert!(lacks_urls(&config));
+        }
+    }
+
+    #[test]
     fn found_values_land_in_the_config_and_the_file() {
         let mut config = Config::default();
         config.runtime.kind = RuntimeKind::K3s;

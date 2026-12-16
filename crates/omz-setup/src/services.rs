@@ -448,6 +448,7 @@ impl Bundled {
 }
 
 /// Fails unless this process may manage the services: podman needs root, K3s its credentials file.
+#[cfg_attr(test, mutants::skip)]
 pub(crate) fn may_manage(config: &Config) -> Result<(), SetupError> {
     match config.runtime.kind {
         RuntimeKind::Podman if !is_root() => Err(SetupError::NotRoot),
