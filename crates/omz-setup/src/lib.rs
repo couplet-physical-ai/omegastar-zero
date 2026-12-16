@@ -5,7 +5,7 @@ pub mod client;
 mod database;
 pub mod domain;
 mod driver;
-mod endpoints;
+pub mod endpoints;
 mod error;
 mod files;
 pub mod host;

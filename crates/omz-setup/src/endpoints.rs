@@ -1,19 +1,21 @@
 //! Where the daemon reaches the bundled services on K3s. The first start creates their Services, reads back the
 //! cluster IPs or node ports and saves the URLs to `server.toml`, so later starts read them without the cluster.
 //! URLs already in the file are kept: clear one to look it up again.
+//! A service that needs a host of its own goes into the service host registry with the address its runtime gives it.
 
 use std::net::IpAddr;
 use std::path::Path;
 
-use omz_core::Config;
 use omz_core::config::RuntimeKind;
-use omz_runtime::{Backend, Endpoint, Runtime};
+use omz_core::{AppState, Config};
+use omz_runtime::{Backend, Endpoint, Runtime, ServiceSpec};
 use toml::{Table, Value};
 use tracing::info;
 
 use crate::SetupError;
 use crate::files::{read_text, write_private};
 use crate::host::{self, PublicIp};
+use crate::hostnames::{self, Hostname};
 use crate::services::{Bundled, shapes};
 
 /// A `server.toml` entry: section, key and value.
@@ -137,6 +139,39 @@ fn save(path: &Path, entries: &[Entry]) -> Result<(), SetupError> {
     write_private(path, table.to_string().as_bytes())
 }
 
+/// Serves port `port` of `spec` at `<prefix>.<domain>`, or a dedicated port without a domain, through the service
+/// host registry as `service`. The upstream is where the runtime runs the port: the loopback on podman, the Service's
+/// cluster IP or node port on K3s.
+#[cfg_attr(test, mutants::skip)]
+pub async fn serve_on_host(
+    state: &AppState,
+    service: &str,
+    prefix: &str,
+    spec: &ServiceSpec,
+    port: &str,
+) -> Result<hostnames::Entry, SetupError> {
+    let endpoints = Runtime::from_config(state.config()).endpoints(spec).await?;
+    let upstream = upstream(&endpoints, port).ok_or_else(|| SetupError::Invalid {
+        code: "unknown_port",
+        message: format!("{} has no port named {port}", spec.name),
+    })?;
+    let hostname = Hostname {
+        service: service.to_owned(),
+        prefix: prefix.to_owned(),
+        upstream,
+        port: None,
+    };
+    hostnames::register(state, hostname).await
+}
+
+/// The registry's `host:port` for the endpoint named `port`.
+fn upstream(endpoints: &[Endpoint], port: &str) -> Option<String> {
+    endpoints
+        .iter()
+        .find(|endpoint| endpoint.name == port)
+        .map(|endpoint| endpoint.addr.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -145,7 +180,7 @@ mod tests {
     use omz_core::config::RuntimeKind;
     use omz_runtime::Endpoint;
 
-    use super::{apply, daemon_address, lacks_urls, missing, save};
+    use super::{apply, daemon_address, lacks_urls, missing, save, upstream};
     use crate::services::Bundled;
 
     fn endpoint(name: &str, addr: &str) -> Endpoint {
@@ -153,6 +188,23 @@ mod tests {
             name: name.to_owned(),
             addr: addr.parse().unwrap(),
         }
+    }
+
+    #[test]
+    fn a_host_proxies_to_the_named_port_where_the_runtime_runs_it() {
+        let endpoints = [
+            endpoint("http", "10.43.0.8:8180"),
+            endpoint("management", "10.43.0.8:9180"),
+        ];
+        assert_eq!(
+            upstream(&endpoints, "management").as_deref(),
+            Some("10.43.0.8:9180")
+        );
+        assert_eq!(
+            upstream(&endpoints, "http").as_deref(),
+            Some("10.43.0.8:8180")
+        );
+        assert_eq!(upstream(&endpoints, "admin"), None);
     }
 
     #[test]
