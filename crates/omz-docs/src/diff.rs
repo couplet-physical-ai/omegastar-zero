@@ -258,7 +258,11 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            [("changed", "block-a"), ("added", "block-c"), ("removed", "block-b")]
+            [
+                ("changed", "block-a"),
+                ("added", "block-c"),
+                ("removed", "block-b")
+            ]
         );
         let changed = found.first().unwrap();
         assert_eq!(

@@ -1,8 +1,5 @@
-use axum::body::Body;
-use axum::extract::multipart::MultipartError;
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
@@ -14,11 +11,10 @@ use uuid::Uuid;
 
 use crate::markdown;
 use crate::model::{
-    AccessLevel, Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite,
-    ContentInput, Format, GroupWrite, Items, MemberWrite, MovePage, Page, PageQuery, PageView,
-    PageWrite, PersonRefSchema, RecentPage, Revision, Space, SpaceAccess, SpaceAccessWrite,
-    SpaceDetailsWrite, SpaceGroup, SpaceMember, SpaceWrite, Template, TemplatePatch, TemplateUse,
-    TemplateWrite, Visibility,
+    AccessLevel, Comment, CommentResolve, CommentWrite, ContentInput, Format, GroupWrite, Items,
+    MemberWrite, MovePage, Page, PageQuery, PageView, PageWrite, PersonRefSchema, RecentPage,
+    Revision, Space, SpaceAccess, SpaceAccessWrite, SpaceDetailsWrite, SpaceGroup, SpaceMember,
+    SpaceWrite, Template, TemplatePatch, TemplateUse, TemplateWrite, Visibility,
 };
 use crate::notices;
 use crate::store::{self, PageStatus};
@@ -61,11 +57,6 @@ pub(crate) fn routes(state: AppState) -> Router {
             "/api/v1/docs/pages/{id}/favorite",
             put(favorite_add).delete(favorite_remove),
         )
-        .route(
-            "/api/v1/docs/pages/{id}/attachments",
-            post(attachment_upload),
-        )
-        .route("/api/v1/docs/attachments/{id}", get(attachment_get))
         .route("/api/v1/docs/me/recent", get(recent))
         .route("/api/v1/docs/me/favorites", get(favorites))
         .route("/api/v1/docs/trash", get(trash_list))
@@ -87,14 +78,14 @@ pub(crate) fn routes(state: AppState) -> Router {
     paths(
         spaces, space_create, space_update, space_access, page_list, page_create, page_get, page_update, page_trash,
         page_move, revisions, revision_restore, comments, comment_create, comment_resolve,
-        favorite_add, favorite_remove, attachment_upload, attachment_get, recent, favorites,
+        favorite_add, favorite_remove, recent, favorites,
         trash_list, trash_restore, trash_purge, template_list, template_create, template_use,
         space_access_get, template_patch, template_delete
     ),
     components(schemas(
         Space, SpaceWrite, SpaceAccessWrite, SpaceDetailsWrite, Page, PageWrite, PageView, ContentInput, Format, MovePage,
         Revision, Comment, CommentWrite, CommentResolve, PersonRefSchema, RecentPage, Template,
-        TemplateWrite, TemplateUse, Attachment, AttachmentUploadForm, AccessLevel, MemberWrite, GroupWrite,
+        TemplateWrite, TemplateUse, AccessLevel, MemberWrite, GroupWrite,
         SpaceAccess, SpaceMember, SpaceGroup, TemplatePatch
     )),
     tags((name = "docs", description = "Spaces, pages, revisions, comments, and search"))
@@ -938,75 +929,6 @@ async fn template_space(pool: &PgPool, id: Uuid, actor: &Actor) -> Result<Uuid> 
     }
 }
 
-#[utoipa::path(post, path = "/api/v1/docs/pages/{id}/attachments", operation_id = "docs.attachment_upload", tag = "docs", summary = "Upload a page attachment up to 20 MiB", params(("id" = Uuid, Path)), request_body(content = AttachmentUploadForm, content_type = "multipart/form-data"), responses((status = 201, body = Attachment)))]
-async fn attachment_upload(
-    State(state): State<AppState>,
-    actor: Actor,
-    Path(id): Path<Uuid>,
-    mut multipart: Multipart,
-) -> Result<(StatusCode, Json<Attachment>)> {
-    store::require_write(&actor)?;
-    let person = store::person_id(&actor)?;
-    let space_id = store::page_space(state.db()?.pool(), id, &actor, PageStatus::Current).await?;
-    store::require_space_write(state.db()?.pool(), space_id, &actor).await?;
-    let (uploaded_name, content_type, body) = read_attachment(&mut multipart).await?;
-    validate_attachment_size(body.len())?;
-    let file_name = safe_file_name(&uploaded_name)?;
-    let attachment_id = Uuid::now_v7();
-    let size = i32::try_from(body.len()).map_err(|source| Error::BadRequest {
-        code: "invalid_attachment",
-        message: format!("attachment size is invalid: {source}"),
-    })?;
-    let mut tx = state.db()?.pool().begin().await?;
-    let attachment = sqlx::query_as::<_, Attachment>(
-        "INSERT INTO omz.docs_v1_attachments (id, page_id, file_name, content_type, bytes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6) \
-         RETURNING id, page_id, file_name, content_type, octet_length(bytes) AS size, uploaded_by, created_at",
-    ).bind(attachment_id).bind(id).bind(&file_name).bind(&content_type).bind(&body).bind(person)
-        .fetch_one(&mut *tx).await?;
-    audit_tx(
-        &mut tx,
-        &actor,
-        "docs.attachment_upload",
-        &format!("attachment:{attachment_id}"),
-        &json!({"page_id":id,"size":size,"content_type":content_type}),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(attachment)))
-}
-
-#[utoipa::path(get, path = "/api/v1/docs/attachments/{id}", operation_id = "docs.attachment_get", tag = "docs", summary = "Download an attachment with its content type", params(("id" = Uuid, Path)), responses((status = 200, description = "Attachment bytes")))]
-async fn attachment_get(
-    State(state): State<AppState>,
-    actor: Actor,
-    Path(id): Path<Uuid>,
-) -> Result<Response> {
-    store::require_read(&actor)?;
-    let row = sqlx::query_as::<_, (Uuid, String, String, Vec<u8>)>(
-        "SELECT a.page_id, a.file_name, a.content_type, a.bytes FROM omz.docs_v1_attachments a WHERE a.id = $1",
-    ).bind(id).fetch_optional(state.db()?.pool()).await?.ok_or(Error::NotFound { what: "attachment" })?;
-    store::page_space(state.db()?.pool(), row.0, &actor, PageStatus::Current).await?;
-    let mut response = Response::new(Body::from(row.3));
-    *response.status_mut() = StatusCode::OK;
-    response.headers_mut().insert(
-        CONTENT_TYPE,
-        HeaderValue::from_str(&row.2).map_err(|source| Error::BadRequest {
-            code: "invalid_content_type",
-            message: source.to_string(),
-        })?,
-    );
-    response.headers_mut().insert(
-        CONTENT_DISPOSITION,
-        HeaderValue::from_str(&format!("attachment; filename=\"{}\"", row.1)).map_err(
-            |source| Error::BadRequest {
-                code: "invalid_file_name",
-                message: source.to_string(),
-            },
-        )?,
-    );
-    Ok(response)
-}
-
 #[derive(Clone, Copy)]
 enum FavoriteChange {
     Add,
@@ -1211,97 +1133,4 @@ fn validate_comment(input: &CommentWrite) -> Result<()> {
         });
     }
     Ok(())
-}
-
-async fn read_attachment(multipart: &mut Multipart) -> Result<(String, String, Vec<u8>)> {
-    let mut selected = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|source| invalid_multipart_source(&source))?
-    {
-        if field.name() != Some("file") {
-            continue;
-        }
-        if selected.is_some() {
-            return Err(invalid_multipart());
-        }
-        let filename = field.file_name().ok_or_else(invalid_multipart)?.to_owned();
-        let content_type = field
-            .content_type()
-            .unwrap_or("application/octet-stream")
-            .to_owned();
-        let body = field
-            .bytes()
-            .await
-            .map_err(|source| invalid_multipart_source(&source))?
-            .to_vec();
-        selected = Some((filename, content_type, body));
-    }
-    selected.ok_or_else(invalid_multipart)
-}
-
-fn invalid_multipart() -> Error {
-    Error::BadRequest {
-        code: "invalid_multipart",
-        message: "expected one multipart file field named file".to_owned(),
-    }
-}
-
-fn invalid_multipart_source(source: &MultipartError) -> Error {
-    Error::BadRequest {
-        code: "invalid_multipart",
-        message: format!("multipart upload could not be read: {source}"),
-    }
-}
-
-fn safe_file_name(file_name: &str) -> Result<String> {
-    let clean = file_name.trim();
-    let safe = !clean.is_empty()
-        && clean.len() <= 200
-        && clean
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | ' '));
-    if safe {
-        Ok(clean.to_owned())
-    } else {
-        Err(Error::BadRequest {
-            code: "invalid_file_name",
-            message:
-                "file name may contain only letters, digits, spaces, dots, hyphens, and underscores"
-                    .to_owned(),
-        })
-    }
-}
-
-fn validate_attachment_size(size: usize) -> Result<()> {
-    if size > store::MAX_ATTACHMENT_BYTES {
-        return Err(Error::Domain {
-            status: StatusCode::PAYLOAD_TOO_LARGE,
-            code: "attachment_too_large",
-            message: "attachment exceeds the 20 MiB limit".to_owned(),
-            hint: "Upload a smaller file.",
-        });
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_attachment_size;
-    use axum::http::StatusCode;
-    use omz_core::Error;
-
-    #[test]
-    fn attachment_size_rejects_oversize_inputs() {
-        assert!(validate_attachment_size(20_971_520).is_ok());
-        assert!(matches!(
-            validate_attachment_size(20_971_521),
-            Err(Error::Domain {
-                status: StatusCode::PAYLOAD_TOO_LARGE,
-                code: "attachment_too_large",
-                ..
-            })
-        ));
-    }
 }

@@ -122,32 +122,6 @@ mod tests {
         send(router, actor, method, uri, body).await.status()
     }
 
-    async fn send_multipart(router: &axum::Router, actor: &omz_core::Actor, uri: &str) -> Response {
-        send_multipart_named(router, actor, uri, "readme.txt").await
-    }
-
-    async fn send_multipart_named(
-        router: &axum::Router,
-        actor: &omz_core::Actor,
-        uri: &str,
-        file_name: &str,
-    ) -> Response {
-        let multipart = format!(
-            "--omzdocs-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: text/plain\r\n\r\ndocs attachment\r\n--omzdocs-boundary--\r\n"
-        );
-        let mut request = Request::builder()
-            .method("POST")
-            .uri(uri)
-            .header(
-                CONTENT_TYPE,
-                HeaderValue::from_static("multipart/form-data; boundary=omzdocs-boundary"),
-            )
-            .body(Body::from(multipart))
-            .unwrap();
-        request.extensions_mut().insert(actor.clone());
-        router.clone().oneshot(request).await.unwrap()
-    }
-
     async fn body(response: Response) -> Value {
         let bytes = to_bytes(response.into_body(), 2 * 1024 * 1024)
             .await
@@ -529,28 +503,6 @@ mod tests {
         assert_eq!(created["plain_text"], "hello world");
     }
 
-    async fn verify_attachment(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
-        let path = format!("/api/v1/docs/pages/{page_id}/attachments");
-        let uploaded = send_multipart(router, owner, &path).await;
-        assert_eq!(uploaded.status(), StatusCode::CREATED);
-        let attachment_id = id(&body(uploaded).await);
-        let download = send(
-            router,
-            owner,
-            "GET",
-            &format!("/api/v1/docs/attachments/{attachment_id}"),
-            Value::Null,
-        )
-        .await;
-        assert_eq!(download.headers().get(CONTENT_TYPE).unwrap(), "text/plain");
-        assert_eq!(
-            to_bytes(download.into_body(), 1024).await.unwrap().as_ref(),
-            b"docs attachment"
-        );
-        let invalid_name = send_multipart_named(router, owner, &path, "../private.txt").await;
-        assert_eq!(invalid_name.status(), StatusCode::BAD_REQUEST);
-    }
-
     async fn verify_trash_restore(router: &axum::Router, owner: &omz_core::Actor, page_id: Uuid) {
         let trashed = send(
             router,
@@ -654,7 +606,6 @@ mod tests {
                 }
             }
         }
-        assert!(paths["/api/v1/docs/pages/{id}/attachments"]["post"]["requestBody"]["content"]["multipart/form-data"].is_object());
     }
 
     #[tokio::test]
@@ -814,7 +765,6 @@ mod tests {
         verify_comment(&router, &owner, page_id).await;
         verify_favorite(&router, &owner, page_id).await;
         verify_template(&router, &owner, page_id).await;
-        verify_attachment(&router, &owner, page_id).await;
         verify_trash_restore(&router, &owner, page_id).await;
         verify_trash_purge(&router, &owner, page_id).await;
         let audit_count = sqlx::query_scalar::<_, i64>(
@@ -1322,8 +1272,6 @@ mod tests {
             ],
         )
         .await;
-        let upload = send_multipart(router, reader, &format!("{page}/attachments")).await;
-        assert_eq!(upload.status(), forbidden);
         page_id
     }
 

@@ -45,7 +45,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(m3::search::routes(state.clone()))
         .merge(m3::labels::routes(state.clone()))
         .merge(m3::backlinks::routes(state.clone()))
-        .merge(versions::routes(state))
+        .merge(versions::routes(state.clone()))
+        .merge(m3::attachments::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -55,6 +56,7 @@ fn openapi() -> OpenApiDoc {
     doc.merge(m3::labels::Operations::openapi());
     doc.merge(m3::backlinks::Operations::openapi());
     doc.merge(versions::Operations::openapi());
+    doc.merge(m3::attachments::Operations::openapi());
     doc
 }
 

@@ -6,6 +6,7 @@ use std::str::FromStr;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use axum::response::Response;
 use omz_core::actor::{Membership, MembershipFuture};
 use omz_core::auth::setup_authenticator;
 use omz_core::{Actor, AppState, Config, Db, ModuleSpec};
@@ -179,14 +180,15 @@ impl TestDb {
         (crate::spec().routes)(self.state.clone())
     }
 
-    /// `request` as `actor`: the status and the JSON body (null when empty or not JSON).
-    pub(crate) async fn call(
-        &self,
-        actor: Actor,
-        mut request: Request<Body>,
-    ) -> (StatusCode, Value) {
+    /// `request` as `actor`, the whole response.
+    pub(crate) async fn respond(&self, actor: Actor, mut request: Request<Body>) -> Response {
         request.extensions_mut().insert(actor);
-        let response = self.router().oneshot(request).await.unwrap();
+        self.router().oneshot(request).await.unwrap()
+    }
+
+    /// `request` as `actor`: the status and the JSON body (null when empty or not JSON).
+    pub(crate) async fn call(&self, actor: Actor, request: Request<Body>) -> (StatusCode, Value) {
+        let response = self.respond(actor, request).await;
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (

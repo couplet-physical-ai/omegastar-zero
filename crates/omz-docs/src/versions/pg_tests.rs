@@ -39,7 +39,14 @@ async fn setup(db: &TestDb) -> (Space, Uuid) {
     let page = db.page(&eng, "Plan", "").await;
     for n in 1..=3 {
         let text = format!("draft {n}");
-        version(db, page, n, &format!("Plan {n}"), &doc(&[para("block-a", &text)])).await;
+        version(
+            db,
+            page,
+            n,
+            &format!("Plan {n}"),
+            &doc(&[para("block-a", &text)]),
+        )
+        .await;
     }
     (eng, page)
 }
