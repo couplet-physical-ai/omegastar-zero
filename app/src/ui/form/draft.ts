@@ -76,6 +76,7 @@ export function draftOf(values: Record<string, unknown>, secret: ReadonlySet<str
     else if (Array.isArray(value) && value.some(isFile)) f[name] = value.filter(isFile).map(fileName).join(", ");
     else v[name] = value;
   }
+  if (Object.keys(v).length === 0 && Object.keys(f).length === 0) return null;
   const stored: Stored = Object.keys(f).length ? { v, f } : { v };
   let text = JSON.stringify(stored);
   if (text.length <= DRAFT_MAX_CHARS) return stored;

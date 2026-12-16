@@ -40,6 +40,11 @@ describe("drafts", () => {
     expect(isSecretName(name)).toBe(secret);
   });
 
+  it("keeps no draft for a form whose fields are all secret", () => {
+    writeDraft("auth/new-password", { password: "a", repeat: "b" }, new Set(["repeat"]));
+    expect(sessionStorage.getItem("omz.draft.auth/new-password")).toBeNull();
+  });
+
   it("keeps only a chosen file's name", () => {
     const file = new File(["x".repeat(10)], "report.pdf");
     writeDraft("docs/import", { title: "Q3", file });
@@ -114,9 +119,13 @@ describe("server failures", () => {
     expect(failure.message).toBe("Check the fields. Currency: unknown.");
   });
 
-  it("maps a code to its field when the answer names none", () => {
+  it("maps a code to its field when the answer names none, with a hint written for people", () => {
     const failure = formFailure({ code: "already_exists", message: "a record with this key already exists" }, known, { codes: { already_exists: "name" } });
     expect(failure).toEqual({ fields: { name: "A record with this key already exists." }, message: null });
+    const hinted = formFailure({ code: "database_no_create", message: "the user may not create databases", hint: "Grant CREATEDB" }, known, { codes: { database_no_create: "name" } });
+    expect(hinted.fields.name).toBe("The user may not create databases. Grant CREATEDB.");
+    const generic = formFailure({ code: "invalid_name", message: "bad", hint: "Check the request against the API reference." }, known, { codes: { invalid_name: "name" } });
+    expect(generic.fields.name).toBe("Bad.");
   });
 
   it("says the entries are kept when the server cannot be reached", () => {

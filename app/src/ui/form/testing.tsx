@@ -68,10 +68,11 @@ export async function click(element: Element | null): Promise<void> {
   await act(async () => (element as HTMLElement).click());
 }
 
-/** Submits `form` (or the form around an element) and lets the request settle. */
+/** Submits `form`, the form around an element, or the form a footer button names with `form=`, and lets the request settle. */
 export async function submit(form: Element | null): Promise<void> {
-  const target = form instanceof HTMLFormElement ? form : form?.closest("form");
-  if (!target) throw new Error("no form to submit");
+  const owner = form?.getAttribute("form");
+  const target = form instanceof HTMLFormElement ? form : owner ? document.getElementById(owner) : form?.closest("form");
+  if (!(target instanceof HTMLFormElement)) throw new Error("no form to submit");
   await act(async () => target.requestSubmit());
   await settle();
 }

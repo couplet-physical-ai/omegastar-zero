@@ -58,7 +58,11 @@ export function formFailure(error: unknown, known: ReadonlySet<string>, map: Ser
     }
   }
   const byCode = code ? map.codes?.[code] : undefined;
-  if (byCode && known.has(byCode) && !fields[byCode]) fields[byCode] = sentence(text(raw.message) || "This value was not accepted");
+  if (byCode && known.has(byCode) && !fields[byCode]) {
+    const hint = text(raw.hint);
+    const words = [sentence(text(raw.message) || "This value was not accepted"), hint && !DEVELOPER_HINTS.has(hint) ? sentence(hint) : ""];
+    fields[byCode] = words.filter(Boolean).join(" ");
+  }
   if (Object.keys(fields).length > 0 && leftover.length === 0) return { fields, message: null };
   return { fields, message: failureMessage(raw, code, leftover) };
 }
