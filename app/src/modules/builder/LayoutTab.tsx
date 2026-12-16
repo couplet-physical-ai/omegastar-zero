@@ -8,7 +8,6 @@ import { emptyAudience, type Audience, type Layout, type LayoutNode, type Layout
 import { useAsync } from "../../platform/useAsync";
 import {
   Button,
-  Checkbox,
   EmptyState,
   FormDialog,
   FormStatus,
@@ -27,6 +26,7 @@ import { AudienceField, AudiencePicker } from "./AudiencePicker";
 import { appendOp, describeOp } from "./ops";
 import { NewPageDialog, PageEditor } from "./PageEditor";
 import { overlaySlugProblem } from "./rules";
+import { SettingCheck, SettingGroup } from "./settings";
 import { slugify } from "./specEdit";
 
 const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(" — ") : String(e));
@@ -395,12 +395,11 @@ function Editor({ base, saved, reload }: { base: Layout; saved: Overlay[]; reloa
               <h2>Changes in this layer</h2>
             </div>
             {current.slug !== ORG ? (
-              <div className="bd-stack">
-                <span className="bd-label">Applies to</span>
+              <SettingGroup label="Applies to">
                 <AudiencePicker value={current.audience} onChange={(audience) => update(current.slug, (o) => ({ ...o, audience }))} />
-              </div>
+              </SettingGroup>
             ) : null}
-            <Checkbox
+            <SettingCheck
               label="Lock hides (people cannot show what this layer hides)"
               checked={current.locked}
               onChange={(locked) => update(current.slug, (o) => ({ ...o, locked }))}
