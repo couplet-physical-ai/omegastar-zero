@@ -2,16 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { EditProfilePage } from "./EditProfilePage";
 
 const ME: Me = { id: "p1", email: "lin@example.org", name: "Lin Wu", roles: ["member"], permissions: ["people:read"], photo_url: null };
 
 const PERSON = { id: "p1", name: "Lin Wu", email: "lin@example.org", title: "Engineer", timezone: "Europe/Lisbon", phone: "", bio: "" };
 
-function page() {
+function page(me: Me = ME) {
   return (
-    <SessionProvider me={ME} onSignOut={() => Promise.resolve()}>
+    <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
       <EditProfilePage />
     </SessionProvider>
   );
@@ -24,6 +24,7 @@ function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof 
     if (path === "/api/modules") return { status: 200, body: { items: [] } };
     if (path === "/api/me") return { status: 200, body: { id: "p1" } };
     if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: PERSON };
+    if (method === "GET" && path === "/api/v1/people/departments") return { status: 200, body: { items: [{ id: "d1", name: "Research" }] } };
     if (method === "PATCH" && path === "/api/v1/people/p1") return patch(body as Record<string, unknown>);
     return undefined;
   });
@@ -45,6 +46,7 @@ describe("Edit my profile", () => {
     });
     const host = await render(page());
     expect(field(host, "name").value).toBe("Lin Wu");
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "phone"), "+351 555 0100");
     await type(field(host, "pronouns"), "they/them");
     await submit(field(host, "phone"));
@@ -61,6 +63,16 @@ describe("Edit my profile", () => {
     expect(sent[1]).not.toHaveProperty("department_id");
     expect(host.textContent).toContain("Profile saved.");
     expect(storedDrafts()).toBe("");
+  });
+
+  it("shows a refused department on the department, for someone with People write", async () => {
+    profileApi(() => invalid("unknown_department", "no such department", { department_id: "no such department" }));
+    const host = await render(page({ ...ME, permissions: ["people:read", "people:write"] }));
+    expect(unmarkedFields(host)).toEqual([]);
+    await type(field(host, "location"), "Lisbon");
+    await submit(field(host, "location"));
+    expect(fieldError(field(host, "departmentId"))).toBe("No such department.");
+    expect(host.querySelector(".ui-form__message")).toBeNull();
   });
 
   it("maps an error code that names no field to its field", async () => {
