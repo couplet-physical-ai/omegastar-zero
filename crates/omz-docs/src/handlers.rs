@@ -6,7 +6,6 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use omz_core::page::{decode_cursor, encode_cursor};
 use omz_core::{Actor, AppState, Error, Result, audit};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -17,9 +16,9 @@ use crate::markdown;
 use crate::model::{
     AccessLevel, Attachment, AttachmentUploadForm, Comment, CommentResolve, CommentWrite,
     ContentInput, Format, GroupWrite, Items, MemberWrite, MovePage, Page, PageQuery, PageView,
-    PageWrite, PersonRefSchema, RecentPage, Revision, SearchHit, SearchPage, SearchQuery, Space,
-    SpaceAccess, SpaceAccessWrite, SpaceDetailsWrite, SpaceGroup, SpaceMember, SpaceWrite,
-    Template, TemplatePatch, TemplateUse, TemplateWrite, Visibility,
+    PageWrite, PersonRefSchema, RecentPage, Revision, Space, SpaceAccess, SpaceAccessWrite,
+    SpaceDetailsWrite, SpaceGroup, SpaceMember, SpaceWrite, Template, TemplatePatch, TemplateUse,
+    TemplateWrite, Visibility,
 };
 use crate::notices;
 use crate::store::{self, PageStatus};
@@ -67,7 +66,6 @@ pub(crate) fn routes(state: AppState) -> Router {
             post(attachment_upload),
         )
         .route("/api/v1/docs/attachments/{id}", get(attachment_get))
-        .route("/api/v1/docs/search", get(search))
         .route("/api/v1/docs/me/recent", get(recent))
         .route("/api/v1/docs/me/favorites", get(favorites))
         .route("/api/v1/docs/trash", get(trash_list))
@@ -89,13 +87,13 @@ pub(crate) fn routes(state: AppState) -> Router {
     paths(
         spaces, space_create, space_update, space_access, page_list, page_create, page_get, page_update, page_trash,
         page_move, revisions, revision_restore, comments, comment_create, comment_resolve,
-        favorite_add, favorite_remove, attachment_upload, attachment_get, search, recent, favorites,
+        favorite_add, favorite_remove, attachment_upload, attachment_get, recent, favorites,
         trash_list, trash_restore, trash_purge, template_list, template_create, template_use,
         space_access_get, template_patch, template_delete
     ),
     components(schemas(
         Space, SpaceWrite, SpaceAccessWrite, SpaceDetailsWrite, Page, PageWrite, PageView, ContentInput, Format, MovePage,
-        Revision, Comment, CommentWrite, CommentResolve, SearchHit, SearchPage, PersonRefSchema, RecentPage, Template,
+        Revision, Comment, CommentWrite, CommentResolve, PersonRefSchema, RecentPage, Template,
         TemplateWrite, TemplateUse, Attachment, AttachmentUploadForm, AccessLevel, MemberWrite, GroupWrite,
         SpaceAccess, SpaceMember, SpaceGroup, TemplatePatch
     )),
@@ -683,55 +681,6 @@ async fn favorites(State(state): State<AppState>, actor: Actor) -> Result<Json<I
     ).bind(person).bind(store::role_keys(&actor)).bind(actor.can("admin") || actor.can("docs:admin"))
         .fetch_all(state.db()?.pool()).await?;
     Ok(Json(Items::all(rows)))
-}
-
-#[utoipa::path(get, path = "/api/v1/docs/search", operation_id = "docs.search", tag = "docs", summary = "Search visible pages by title and plain text, best match first", params(SearchQuery), responses((status = 200, body = SearchPage)))]
-async fn search(
-    State(state): State<AppState>,
-    actor: Actor,
-    Query(query): Query<SearchQuery>,
-) -> Result<Json<SearchPage>> {
-    store::require_read(&actor)?;
-    let q = query.q.trim();
-    if q.is_empty() {
-        return Err(Error::BadRequest {
-            code: "empty_query",
-            message: "search query cannot be empty".to_owned(),
-        });
-    }
-    let limit = query.limit.unwrap_or(20).clamp(1, 100);
-    let offset = query
-        .cursor
-        .as_deref()
-        .map(decode_cursor::<i64>)
-        .transpose()?
-        .unwrap_or(0)
-        .max(0);
-    let mut rows = sqlx::query_as::<_, SearchHit>(
-        "SELECT p.id, s.key AS space_key, p.parent_id, p.title, \
-         ts_headline('simple', p.plain_text, websearch_to_tsquery('simple', $1), 'MaxWords=24, MinWords=8') AS excerpt, \
-         ts_rank(p.search_vector, websearch_to_tsquery('simple', $1)) AS rank, p.version, p.updated_at \
-         FROM omz.docs_v1_pages p JOIN omz.docs_v1_spaces s ON s.id = p.space_id \
-         WHERE p.deleted_at IS NULL AND p.search_vector @@ websearch_to_tsquery('simple', $1) \
-         AND ($2::text IS NULL OR s.key = $2) AND \
-         (s.visibility = 'everyone' OR s.created_by = $3 OR $5 OR \
-          EXISTS (SELECT 1 FROM omz.docs_v1_space_members m WHERE m.space_id = s.id AND m.person_id = $3) OR \
-          EXISTS (SELECT 1 FROM omz.docs_v1_space_groups g WHERE g.space_id = s.id AND g.group_key = ANY($4))) \
-         ORDER BY rank DESC, p.updated_at DESC, p.id LIMIT $6 OFFSET $7",
-    ).bind(q).bind(query.space.as_deref()).bind(actor.person()).bind(store::role_keys(&actor))
-        .bind(actor.can("admin") || actor.can("docs:admin")).bind(limit + 1).bind(offset)
-        .fetch_all(state.db()?.pool()).await?;
-    let page_size = usize::try_from(limit).unwrap_or(usize::MAX);
-    let next_cursor = if rows.len() > page_size {
-        rows.truncate(page_size);
-        Some(encode_cursor(&(offset + limit))?)
-    } else {
-        None
-    };
-    Ok(Json(SearchPage {
-        items: rows,
-        next_cursor,
-    }))
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/trash", operation_id = "docs.trash_list", tag = "docs", summary = "List trashed pages in visible spaces", responses((status = 200, body = Items<Page>)))]

@@ -161,13 +161,6 @@ mod tests {
         list["items"].take()
     }
 
-    async fn search_count(router: &axum::Router, actor: &omz_core::Actor, query: &str) -> usize {
-        body(send(router, actor, "GET", query, Value::Null).await).await["items"]
-            .as_array()
-            .unwrap()
-            .len()
-    }
-
     async fn create_space(
         router: &axum::Router,
         actor: &omz_core::Actor,
@@ -643,18 +636,7 @@ mod tests {
 
         let document = serde_json::to_value(handlers::ApiDoc::openapi()).unwrap();
         let paths = document.get("paths").unwrap().as_object().unwrap();
-        assert!(paths.contains_key("/api/v1/docs/search"));
-        assert_eq!(
-            paths["/api/v1/docs/search"]["get"]["operationId"],
-            "docs.search"
-        );
-        assert_eq!(
-            paths["/api/v1/docs/search"]["get"]["responses"]["200"]["content"]["application/json"]
-                ["schema"]["$ref"],
-            "#/components/schemas/SearchPage"
-        );
         let schemas = &document["components"]["schemas"];
-        assert!(schemas["SearchPage"]["properties"]["next_cursor"].is_object());
         assert!(schemas["PersonRef"]["properties"]["name"].is_object());
         assert_eq!(
             paths["/api/v1/docs/pages/{id}"]["get"]["operationId"],
@@ -1098,22 +1080,16 @@ mod tests {
             .await,
             StatusCode::NOT_FOUND
         );
-        let search_uri = "/api/v1/docs/search?q=Secret";
-        assert_eq!(search_count(&router, &outsider, search_uri).await, 0);
         let member = actor(member_id, &["docs:read"]);
-        assert_eq!(search_count(&router, &member, search_uri).await, 1);
         assert_eq!(
             request_status(&router, &member, "GET", &page_uri, Value::Null).await,
             StatusCode::OK
         );
         let group = actor(Uuid::now_v7(), &["docs:read", "writers"]);
-        assert_eq!(search_count(&router, &group, search_uri).await, 1);
         assert_eq!(
             request_status(&router, &group, "GET", &page_uri, Value::Null).await,
             StatusCode::OK
         );
-        let admin = actor(Uuid::now_v7(), &["docs:admin"]);
-        assert_eq!(search_count(&router, &admin, search_uri).await, 1);
         drop(router);
         test_db.close().await;
     }
@@ -1194,49 +1170,6 @@ mod tests {
         test_db.close().await;
     }
 
-    fn titles(page: &Value) -> Vec<String> {
-        page["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|hit| hit["title"].as_str().unwrap().to_owned())
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn search_pages_through_results_with_a_cursor() {
-        let Some((test_db, router)) = docs_db().await else {
-            return;
-        };
-        let owner = actor(Uuid::now_v7(), &["docs:read", "docs:write"]);
-        seed_page(
-            &router,
-            &owner,
-            "wiki",
-            &["Rota one", "Rota two", "Rota three"],
-        )
-        .await;
-        let first = get(&router, &owner, "/api/v1/docs/search?q=rota&limit=2").await;
-        assert_eq!(titles(&first).len(), 2);
-        let cursor = first["next_cursor"].as_str().unwrap();
-        let next = format!("/api/v1/docs/search?q=rota&limit=2&cursor={cursor}");
-        let second = get(&router, &owner, &next).await;
-        assert_eq!(titles(&second).len(), 1);
-        assert_eq!(second["next_cursor"], Value::Null);
-        let mut seen = [titles(&first), titles(&second)].concat();
-        seen.sort();
-        assert_eq!(seen, ["Rota one", "Rota three", "Rota two"]);
-        let all = get(&router, &owner, "/api/v1/docs/search?q=rota").await;
-        assert_eq!(titles(&all).len(), 3);
-        assert_eq!(all["next_cursor"], Value::Null);
-        let bad = "/api/v1/docs/search?q=rota&cursor=***";
-        assert_eq!(
-            request_status(&router, &owner, "GET", bad, Value::Null).await,
-            StatusCode::BAD_REQUEST
-        );
-        drop(router);
-        test_db.close().await;
-    }
     async fn status_of(
         router: &axum::Router,
         who: &omz_core::Actor,
