@@ -3240,6 +3240,7 @@ dependencies = [
  "axum",
  "chrono",
  "omz-core",
+ "omz-mentions",
  "omz-notify",
  "serde",
  "serde_json",
@@ -3293,6 +3294,23 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "omz-mentions"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "omz-core",
+ "omz-docs",
+ "omz-notify",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
  "utoipa",
  "uuid",
 ]
@@ -3400,6 +3418,7 @@ dependencies = [
  "omz-docs",
  "omz-identity",
  "omz-mcp",
+ "omz-mentions",
  "omz-notify",
  "omz-people",
  "omz-platform",

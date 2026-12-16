@@ -2,12 +2,14 @@
 //! and mentions as `@name` (the part of the email before the `@`) or `@name@domain`.
 
 use omz_core::AppState;
+use omz_mentions::markup::{self, linked_people, without_linked_people};
 use omz_notify::{Kind, Notification, name_of, send};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tracing::warn;
 use uuid::Uuid;
 
+use crate::markdown::plain_text;
 use crate::model::{Comment, Page};
 
 /// The lowercase names mentioned in `text`; an `@` inside a word, as in an email address, is no mention.
@@ -31,19 +33,20 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
     found
 }
 
-/// People named by `names` who may read space `space`.
-async fn readers_named(pool: &PgPool, space: Uuid, names: &[String]) -> Vec<Uuid> {
-    if names.is_empty() {
+/// People named by `names` or mentioned by id in `ids` who may read space `space`.
+async fn readers_named(pool: &PgPool, space: Uuid, names: &[String], ids: &[Uuid]) -> Vec<Uuid> {
+    if names.is_empty() && ids.is_empty() {
         return Vec::new();
     }
     let found = sqlx::query_scalar(
         "SELECT p.id FROM omz.people p, omz.docs_spaces s WHERE s.id = $2 \
-         AND (lower(p.email) = ANY($1) OR lower(split_part(p.email, '@', 1)) = ANY($1)) \
+         AND (lower(p.email) = ANY($1) OR lower(split_part(p.email, '@', 1)) = ANY($1) OR p.id = ANY($3)) \
          AND (s.visibility = 'everyone' OR s.created_by = p.id OR EXISTS \
          (SELECT 1 FROM omz.docs_space_members m WHERE m.space_id = s.id AND m.person_id = p.id))",
     )
     .bind(names)
     .bind(space)
+    .bind(ids)
     .fetch_all(pool)
     .await;
     found.unwrap_or_else(|error| {
@@ -71,15 +74,26 @@ async fn tell(state: &AppState, people: &[Uuid], by: Uuid, notification: &Notifi
     }
 }
 
-/// Tells people newly mentioned in `page` by `by`, who saved it over a version reading `before`.
-pub(crate) async fn page_saved(state: &AppState, by: Uuid, page: &Page, before: &str) {
+/// The `@name`s in `document` outside its person links, and the people it links.
+fn page_mentions(document: &Value) -> (Vec<String>, Vec<Uuid>) {
+    let names = mentions(&plain_text(&without_linked_people(document)));
+    (names, linked_people(document))
+}
+
+/// Tells people newly mentioned in `page` by `by`, who saved it over the content `before`.
+pub(crate) async fn page_saved(state: &AppState, by: Uuid, page: &Page, before: Option<&Value>) {
     let Ok(db) = state.db() else { return };
-    let earlier = mentions(before);
-    let new: Vec<String> = mentions(&page.plain_text)
+    let (earlier_names, earlier_ids) = before.map(page_mentions).unwrap_or_default();
+    let (names, ids) = page_mentions(&page.content);
+    let new_names: Vec<String> = names
         .into_iter()
-        .filter(|name| !earlier.contains(name))
+        .filter(|name| !earlier_names.contains(name))
         .collect();
-    let people = readers_named(db.pool(), page.space_id, &new).await;
+    let new_ids: Vec<Uuid> = ids
+        .into_iter()
+        .filter(|id| !earlier_ids.contains(id))
+        .collect();
+    let people = readers_named(db.pool(), page.space_id, &new_names, &new_ids).await;
     if people.is_empty() {
         return;
     }
@@ -109,9 +123,11 @@ pub(crate) async fn commented(state: &AppState, comment: &Comment) {
     };
     let by = comment.author_id;
     let who = name_of(state, by).await;
-    let mentioned = readers_named(pool, space, &mentions(&comment.body)).await;
+    let names = mentions(&markup::without_mentions(&comment.body));
+    let mentioned = readers_named(pool, space, &names, &markup::people(&comment.body)).await;
     let heading = format!("{who} mentioned you in a comment on {title}");
-    let notice = mention(by, heading, &comment.body, comment.page_id);
+    let body = markup::plain(&comment.body);
+    let notice = mention(by, heading, &body, comment.page_id);
     tell(state, &mentioned, by, &notice).await;
     let commenters: Vec<Uuid> =
         sqlx::query_scalar("SELECT DISTINCT author_id FROM omz.docs_comments WHERE page_id = $1")
@@ -132,7 +148,7 @@ pub(crate) async fn commented(state: &AppState, comment: &Comment) {
             ..Notification::new(
                 Kind::DocsComment,
                 format!("{who} commented on {title}"),
-                comment.body.clone(),
+                body.clone(),
                 page_url(comment.page_id),
             )
         };
@@ -358,6 +374,47 @@ mod tests {
         assert_eq!(fx.inbox().await.len(), 2);
         let source = (Some(ada_id), json!({"page_id": page["id"]}));
         assert_eq!(fx.sources().await, [source.clone(), source]);
+        fx.drop().await;
+    }
+
+    #[tokio::test]
+    async fn mentions_by_id_reach_that_person_and_not_whoever_the_label_names() {
+        let Some(fx) = fixture().await else { return };
+        let (_, ada) = fx.person("Ada").await;
+        let (mara, _) = fx.person("Mara").await;
+        let (carl, _) = fx.person("Carl").await;
+        let page = fx
+            .team_page(&ada, &format!("Hi [@carl](person:{mara})"))
+            .await;
+        let id = page["id"].as_str().unwrap();
+        let url = format!("/docs/pages/{id}");
+        let told = |person| {
+            row(
+                person,
+                "docs.mention",
+                "Ada mentioned you in Plan",
+                "Plan",
+                &url,
+            )
+        };
+        assert_eq!(fx.inbox().await, [told(mara)]);
+        let content = format!("Hi [@carl](person:{mara}), [@Carl](person:{carl})");
+        let update = json!({"title": "Plan", "content": content, "version": 1});
+        fx.call(&ada, "PUT", &format!("/api/v1/docs/pages/{id}"), update)
+            .await;
+        assert_eq!(fx.inbox().await, [told(mara), told(carl)]);
+        let body = format!("@[Mara](person:{mara}) and [@carl](person:{mara}), see this");
+        let comments = format!("/api/v1/docs/pages/{id}/comments");
+        fx.call(&ada, "POST", &comments, json!({ "body": body }))
+            .await;
+        let in_comment = row(
+            mara,
+            "docs.mention",
+            "Ada mentioned you in a comment on Plan",
+            "@Mara and @carl, see this",
+            &url,
+        );
+        assert_eq!(fx.inbox().await, [told(mara), told(carl), in_comment]);
         fx.drop().await;
     }
 
