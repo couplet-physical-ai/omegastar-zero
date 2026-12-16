@@ -236,7 +236,7 @@ async fn save_addresses(
 
 #[utoipa::path(post, path = "/api/v1/erp/admin/reconfigure", operation_id = "erp.admin_reconfigure", tag = "erp",
     summary = "Apply the address, sign-in, role map and webhooks to the ERP again",
-    description = "Saves url and hook_url first when given. On K3s, hook_url is needed for webhooks: the ERP's pods cannot reach the daemon's internal listener.",
+    description = "Saves url and hook_url first when given. Without hook_url, webhooks go to the daemon's internal listener, which on K3s is at the daemon's address.",
     request_body(content = Option<Addresses>, description = "Addresses to save first; none to keep them"),
     responses((status = 200, description = "The ERP's state", body = Status), (status = 422, description = "An address is not http or https")))]
 async fn admin_reconfigure(

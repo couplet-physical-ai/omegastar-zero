@@ -38,12 +38,15 @@ pub(crate) async fn url(state: &AppState) -> Result<String> {
     }
     let root = match state.config().runtime.kind {
         RuntimeKind::Podman => omz_services::internal_url(state.config()),
-        RuntimeKind::K3s => public_url(state).await?,
+        RuntimeKind::K3s => match omz_services::pod_url(state.config()) {
+            Some(url) => url,
+            None => public_url(state).await?,
+        },
     };
     Ok(format!("{root}{PATH}"))
 }
 
-/// The server's public URL, which a K3s pod reaches the server at.
+/// The server's public URL, which a K3s pod reaches the server at when the daemon's address is not known.
 async fn public_url(state: &AppState) -> Result<String> {
     let stored: Option<String> = settings::get(state.db()?.pool(), PUBLIC_URL_SETTING).await?;
     let url = stored

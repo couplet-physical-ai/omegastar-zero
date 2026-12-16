@@ -36,6 +36,16 @@ pub fn internal_url(config: &Config) -> String {
     format!("http://127.0.0.1:{}", config.services.internal_port)
 }
 
+/// Where a K3s pod reaches the server: the daemon's address at `[services] internal_port`, which
+/// [`internal_addrs`] serves on. None while the address is not known or is the loopback.
+pub fn pod_url(config: &Config) -> Option<String> {
+    let daemon = config.runtime.daemon_address.filter(|ip| !ip.is_loopback())?;
+    Some(format!(
+        "http://{}",
+        SocketAddr::new(daemon, config.services.internal_port)
+    ))
+}
+
 /// Every address the server serves modules on: the loopback, and on K3s also the daemon's address,
 /// where the pods reach it. Both on `[services] internal_port`.
 pub fn internal_addrs(config: &Config) -> Vec<SocketAddr> {
@@ -670,9 +680,25 @@ mod tests {
     use omz_core::config::RuntimeKind;
 
     use super::{
-        Kind, internal_addrs, internal_url, network, person_name, plugin_id, service_email,
+        Kind, internal_addrs, internal_url, network, person_name, plugin_id, pod_url, service_email,
         token_scopes,
     };
+
+    #[test]
+    fn pods_reach_the_server_at_the_daemon_s_address_and_internal_port() {
+        let mut config = Config::default();
+        assert_eq!(pod_url(&config), None);
+        config.runtime.daemon_address = Some("127.0.0.1".parse().unwrap());
+        assert_eq!(pod_url(&config), None);
+        config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
+        assert_eq!(pod_url(&config).as_deref(), Some("http://192.0.2.5:7480"));
+        config.services.internal_port = 7580;
+        config.runtime.daemon_address = Some("2001:db8::5".parse().unwrap());
+        assert_eq!(
+            pod_url(&config).as_deref(),
+            Some("http://[2001:db8::5]:7580")
+        );
+    }
 
     #[test]
     fn modules_on_k3s_reach_the_server_at_the_daemon_s_address() {

@@ -14,8 +14,8 @@
 #   tests/erp/live.sh down       # erp.admin_remove and the ERP's volumes.
 #
 # Uses the same variables as tests/runtime/live.sh (OMZ_LIVE_NAME, OMZ_LIVE_PORT, OMZ_LIVE_NAMESPACE, XDG_STATE_HOME, ...).
-# OMZ_ERP_LIVE_KIND=k3s checks the server that `tests/runtime/live.sh up k3s` made. There the ERP sends no
-# webhooks without `hook_url`, so `p2p` skips the notice unless OMZ_ERP_LIVE_HOOK_URL is set.
+# OMZ_ERP_LIVE_KIND=k3s checks the server that `tests/runtime/live.sh up k3s` made. OMZ_ERP_LIVE_HOOK_URL sets
+# `hook_url`; without it the ERP sends webhooks to the daemon's internal listener.
 set -euo pipefail
 
 COMMAND=${1:?usage: live.sh install|people|crud|p2p|backup|down}
@@ -215,11 +215,7 @@ p2p() {
   fi
   pass "Carol is refused over MCP too"
 
-  if [[ "$KIND" == podman || -n "$HOOK_URL" ]]; then
-    notice "$po2"
-  else
-    step "No webhook notice: the ERP on K3s sends none without OMZ_ERP_LIVE_HOOK_URL"
-  fi
+  notice "$po2"
   jq -n --argjson po "$po" --argjson bill "$bill" --argjson payment "$payment" --argjson po2 "$po2" \
     '{po: $po.id, bill: $bill.id, payment: $payment.id, approved_po: $po2.id}' >"$STATE/p2p.json"
   cat "$STATE/p2p.json"

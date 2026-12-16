@@ -37,9 +37,9 @@ Installation runs in the background: it pulls the image, starts the processes, c
 | `omzero erp admin keys list` / `revoke <person>` | Who has an ERP key, and revoking one. |
 | `omzero erp admin users sync` | Turn off the ERP users of people who left or were deactivated. |
 
-### Webhooks on K3s
+### Webhooks
 
-On podman, the ERP sends its webhooks to the daemon's internal listener on the loopback. The ERP's pods on K3s cannot reach that listener, so there `hook_url` is required; without it, no webhooks and no ERP notices. Point it at the daemon's `/api/v1/erp/hooks`, at an address the pods reach and with a certificate they trust:
+The ERP sends its webhooks to the daemon's internal listener. On podman that is the loopback. On K3s it is the daemon's address (`[runtime] daemon_address`, which setup finds) at `[services] internal_port`, where the server also listens for the pods. `hook_url` overrides the default, for an ERP that reaches the server another way. Point it at the daemon's `/api/v1/erp/hooks`, with a certificate the ERP trusts:
 
 ```sh
 omzero erp admin reconfigure --data '{"hook_url": "https://omz.example.com/api/v1/erp/hooks"}'

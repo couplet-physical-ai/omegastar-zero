@@ -38,7 +38,7 @@ pub use backup::Backup;
 pub use catalog::{ADDONS, Addon, CatalogEntry};
 pub use database::Access;
 pub use http::{Catalog, ServiceList, ServiceView};
-pub use install::{InstallBody, JWKS_PATH, Purge, internal_addrs, internal_url};
+pub use install::{InstallBody, JWKS_PATH, Purge, internal_addrs, internal_url, pod_url};
 pub use manifest::{MANIFEST_FILE, Manifest};
 pub use proxy::{ACTOR_HEADER, api as proxy};
 pub use store::{Source, Status};

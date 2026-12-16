@@ -234,6 +234,6 @@ These run the ERP service itself and need `erp:admin`.
 
 `Status` is `{phase, enabled, health, step, error, company, desk_url, image, installed_at, people}`; `phase` is `absent`, `installing`, `installed` or `failed`, and `health` is `missing`, `stopped`, `starting` or `ready`.
 
-`erp.admin_reconfigure` saves `url` (the address people open the ERP at) and `hook_url` (where the ERP sends its webhooks) before it applies the settings to the ERP. A field left out stays, an empty string goes back to the default, and anything but an http or https address gets `422 erp_invalid`. On podman the ERP reaches the daemon's internal listener by default. On K3s there is no default: the ERP's pods cannot reach that listener, so without `hook_url` the ERP sends no webhooks and nobody gets ERP notices.
+`erp.admin_reconfigure` saves `url` (the address people open the ERP at) and `hook_url` (where the ERP sends its webhooks) before it applies the settings to the ERP. A field left out stays, an empty string goes back to the default, and anything but an http or https address gets `422 erp_invalid`. By default the ERP sends them to the daemon's internal listener: on podman at the loopback, on K3s at `[runtime] daemon_address` and `[services] internal_port`. On K3s with no daemon address and no `hook_url`, the ERP sends no webhooks and nobody gets ERP notices.
 
 Backups are not `erp.*` operations. `services.backup` with id `erp` archives the books (the MariaDB dump) and their files. `services.restore` puts an archive back, migrates it and issues everyone's ERP key again.

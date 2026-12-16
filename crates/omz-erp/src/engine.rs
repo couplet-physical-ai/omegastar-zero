@@ -254,15 +254,19 @@ impl SiteConfig<'_> {
     }
 }
 
-/// Where the ERP sends webhooks: the `erp.hook_url` setting,
-/// else the daemon's internal listener, which the ERP reaches on podman's host network.
-/// Without either (K3s), no webhooks.
+/// Where the ERP sends webhooks: the `erp.hook_url` setting, else the daemon's internal listener, on
+/// podman's host network at the loopback and on K3s at the daemon's address. On K3s without that
+/// address, no webhooks.
 async fn hook_url(state: &AppState, place: &Place) -> Result<Option<String>> {
     if let Some(url) = settings::get::<String>(state.db()?.pool(), store::HOOK_URL_SETTING).await? {
         return Ok(Some(url));
     }
-    let internal = omz_services::internal_url(state.config());
-    Ok((!place.is_k3s()).then(|| format!("{internal}/api/v1/erp/hooks")))
+    let root = if place.is_k3s() {
+        omz_services::pod_url(state.config())
+    } else {
+        Some(omz_services::internal_url(state.config()))
+    };
+    Ok(root.map(|root| format!("{root}/api/v1/erp/hooks")))
 }
 
 /// Applies the host name, sign-in, role map and webhooks to the site. With [`ServiceKey::Issue`], as a step
