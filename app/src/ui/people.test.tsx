@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useTransport } from "../api/client";
 import { webTransport } from "../api/transport";
 import { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, menuKey } from "./people";
-import type { PersonRef } from "./peopleSearch";
+import { type PersonRef, type PrincipalRef, searchPrincipals } from "./peopleSearch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -181,6 +181,119 @@ describe("PeoplePicker", () => {
     expect(options(host)).toEqual(["Grace Hoppergrace@example.org"]);
     await press(input, "Escape");
     expect(input.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+const P = (key: string, kind: PrincipalRef["kind"], label: string, detail?: string): PrincipalRef => ({ key, kind, label, detail: detail ?? null });
+const PRINCIPALS: PrincipalRef[] = [
+  P("team:t-1", "team", "Platform"),
+  P("person:p-ada", "person", "Ada Lovelace", "ada@example.org"),
+  P("role:admin", "role", "admin"),
+  P("department:d-1", "department", "Engineering", "12 people"),
+  P("everyone", "everyone", "Everyone", "40 people"),
+  P("group:g-1", "group", "On call"),
+  P("agent:a-1", "agent", "Release bot"),
+];
+const askedKinds: string[] = [];
+const principalSource = (query: string, kinds: readonly PrincipalRef["kind"][]) => {
+  askedKinds.push(kinds.join(","));
+  return Promise.resolve(PRINCIPALS.filter((principal) => query === "*" || principal.label.toLowerCase().includes(query.toLowerCase())));
+};
+
+function Principals({ kinds, start = [] }: { kinds: PrincipalRef["kind"][]; start?: string[] }) {
+  const [value, setValue] = useState<string[]>(start);
+  return (
+    <>
+      <PeoplePicker label="Who" value={value} onChange={setValue} kinds={kinds} principalSource={principalSource} note={(principal) => (principal.key === "team:t-1" ? "Has access" : null)} />
+      <output>{value.join(",")}</output>
+    </>
+  );
+}
+
+const ALL_KINDS: PrincipalRef["kind"][] = ["everyone", "person", "department", "team", "group", "role", "agent"];
+
+describe("PeoplePicker with principal kinds", () => {
+  it("groups the matches by kind, each group labelled, the options in the order the keys walk them", async () => {
+    const host = await render(<Principals kinds={ALL_KINDS} />);
+    const input = host.querySelector("input") as HTMLInputElement;
+    await type(input, "*");
+    expect(askedKinds.at(-1)).toBe(ALL_KINDS.join(","));
+    const listbox = host.querySelector('[role="listbox"]') as HTMLElement;
+    expect(input.getAttribute("aria-controls")).toBe(listbox.id);
+    const groups = [...listbox.querySelectorAll('[role="group"]')].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
+    expect(groups).toEqual(["Everyone", "People", "Departments", "Teams", "Groups", "Roles", "Agents"]);
+    for (const child of listbox.children) expect(child.getAttribute("role")).toBe("group");
+    for (const group of listbox.querySelectorAll('[role="group"]')) {
+      for (const child of group.children) expect(child.getAttribute("role") === "option" || child.getAttribute("aria-hidden") === "true").toBe(true);
+    }
+    const ids = [...listbox.querySelectorAll('[role="option"]')].map((option) => option.id);
+    expect(ids).toEqual(ids.map((_, index) => `${listbox.id}-${index}`));
+    expect(options(host)[3]).toBe("PlatformHas access");
+  });
+
+  it("picks a team, a department and Everyone with the keyboard, keyed as the server keys them", async () => {
+    const host = await render(<Principals kinds={ALL_KINDS} />);
+    const input = host.querySelector("input") as HTMLInputElement;
+    await type(input, "plat");
+    expect(options(host)).toEqual(["PlatformHas access"]);
+    await press(input, "Enter");
+    await type(input, "eng");
+    await press(input, "Enter");
+    await type(input, "every");
+    await press(input, "Enter");
+    expect(host.querySelector("output")?.textContent).toBe("team:t-1,department:d-1,everyone");
+    expect([...host.querySelectorAll(".ui-person-chip__name")].map((chip) => chip.textContent)).toEqual(["Platform", "Engineering", "Everyone"]);
+    await type(input, "*");
+    expect(options(host).some((text) => text?.startsWith("Platform"))).toBe(false);
+    await press(input, "ArrowDown");
+    expect(input.getAttribute("aria-activedescendant")).toMatch(/-1$/);
+    await press(input, "Escape");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("offers only the kinds asked for", async () => {
+    const host = await render(<Principals kinds={["team", "role"]} />);
+    const input = host.querySelector("input") as HTMLInputElement;
+    await type(input, "*");
+    expect(options(host)).toEqual(["PlatformHas access", "admin"]);
+  });
+
+  it("the first Escape closes the list before a dialog around it hears the key", async () => {
+    let heard = 0;
+    const host = await render(<Principals kinds={ALL_KINDS} />);
+    host.addEventListener("keydown", (event) => event.key === "Escape" && (heard += 1));
+    const input = host.querySelector("input") as HTMLInputElement;
+    await type(input, "plat");
+    await press(input, "Escape");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(heard).toBe(0);
+    await press(input, "Escape");
+    expect(input.value).toBe("");
+    expect(heard).toBe(0);
+    await press(input, "Escape");
+    expect(heard).toBe(1);
+  });
+
+  it("the default source asks the principals route for the kinds it takes", async () => {
+    const asked: string[] = [];
+    useTransport({
+      ...webTransport,
+      request: (_method, path) => {
+        asked.push(path);
+        const items = [
+          { principal: "everyone", kind: "everyone", id: null, label: "Everyone", sublabel: null, avatar_url: null, member_count: 40 },
+          { principal: "team:t-1", kind: "team", id: "t-1", label: "Platform", sublabel: null, avatar_url: null, member_count: null },
+          { principal: "person:p-ada", kind: "person", id: "p-ada", label: "Ada Lovelace", sublabel: "ada@example.org", avatar_url: null, member_count: null },
+          { principal: "robot:1", kind: "robot", id: null, label: "Unknown", sublabel: null, avatar_url: null, member_count: null },
+        ];
+        return Promise.resolve({ status: 200, contentType: "application/json", body: new TextEncoder().encode(JSON.stringify({ items, next_cursor: null })) });
+      },
+    });
+    expect(await searchPrincipals("pl", ["everyone", "team", "agent"])).toEqual([
+      { key: "everyone", kind: "everyone", label: "Everyone", detail: "40 people", photo_url: null },
+      { key: "team:t-1", kind: "team", label: "Platform", detail: null, photo_url: null },
+    ]);
+    expect(asked).toEqual(["/api/v1/docs/principals?q=pl&kinds=team&limit=25"]);
   });
 });
 

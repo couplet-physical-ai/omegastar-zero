@@ -254,3 +254,25 @@ a[href^="person:"] {
     font-size: 16px;
   }
 }
+
+/* principals: a sign for everyone, groups and roles; a group heading per kind; a note at the end of a row */
+.ui-principal-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.ui-people-menu__group + .ui-people-menu__group {
+  margin-top: var(--s-1);
+}
+.ui-people-menu__group > .ui-people-menu__head {
+  padding: var(--s-1) var(--s-2) 2px;
+}
+.ui-people-menu__note {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
