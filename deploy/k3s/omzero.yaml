@@ -1,0 +1,856 @@
+# What the server applies on K3s, in the namespace omz, rendered from the service specs.
+# The server applies these itself with `k3s kubectl apply --server-side`; see docs/k3s.md.
+# Values in angle brackets stand for the secrets setup makes, which the server sends base64-encoded
+# under `data`; 192.0.2.10 stands for the daemon's address.
+# After changing a spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-setup manifests_in_deploy
+---
+{
+  "apiVersion": "v1",
+  "kind": "Namespace",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero"
+    },
+    "name": "omz"
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-keycloak-env"
+    },
+    "name": "omz-keycloak-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "keycloak.KC_BOOTSTRAP_ADMIN_PASSWORD": "<keycloak-admin-password>",
+    "keycloak.KC_DB_PASSWORD": "<database-password>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-keycloak"
+    },
+    "name": "omz-keycloak",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 8180,
+        "protocol": "TCP",
+        "targetPort": 8180
+      },
+      {
+        "name": "management",
+        "port": 9180,
+        "protocol": "TCP",
+        "targetPort": 9180
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-keycloak"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "d64298a0728e57b78795fab1fc371e4684e836cc122274ec0188c13ce0a2a619"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-keycloak"
+    },
+    "name": "omz-keycloak",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-keycloak"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "d64298a0728e57b78795fab1fc371e4684e836cc122274ec0188c13ce0a2a619"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-keycloak"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "start"
+            ],
+            "env": [
+              {
+                "name": "KC_DB",
+                "value": "postgres"
+              },
+              {
+                "name": "KC_DB_URL",
+                "value": "jdbc:postgresql://db.example.com:5432/omz"
+              },
+              {
+                "name": "KC_DB_USERNAME",
+                "value": "omz"
+              },
+              {
+                "name": "KC_DB_SCHEMA",
+                "value": "keycloak"
+              },
+              {
+                "name": "KC_HTTP_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "KC_HTTP_HOST",
+                "value": "0.0.0.0"
+              },
+              {
+                "name": "KC_HTTP_PORT",
+                "value": "8180"
+              },
+              {
+                "name": "KC_HTTP_RELATIVE_PATH",
+                "value": "/kc"
+              },
+              {
+                "name": "KC_HTTP_MANAGEMENT_PORT",
+                "value": "9180"
+              },
+              {
+                "name": "KC_HEALTH_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "KC_METRICS_ENABLED",
+                "value": "false"
+              },
+              {
+                "name": "KC_PROXY_HEADERS",
+                "value": "xforwarded"
+              },
+              {
+                "name": "KC_HOSTNAME_STRICT",
+                "value": "false"
+              },
+              {
+                "name": "KC_CACHE",
+                "value": "local"
+              },
+              {
+                "name": "KC_BOOTSTRAP_ADMIN_USERNAME",
+                "value": "admin"
+              },
+              {
+                "name": "JAVA_OPTS_KC_HEAP",
+                "value": "-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=20"
+              },
+              {
+                "name": "KC_DB_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "keycloak.KC_DB_PASSWORD",
+                    "name": "omz-keycloak-env"
+                  }
+                }
+              },
+              {
+                "name": "KC_BOOTSTRAP_ADMIN_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "keycloak.KC_BOOTSTRAP_ADMIN_PASSWORD",
+                    "name": "omz-keycloak-env"
+                  }
+                }
+              }
+            ],
+            "image": "quay.io/keycloak/keycloak:26.8.2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "keycloak",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/kc/health/ready",
+                "port": 9180
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "2048Mi"
+              },
+              "requests": {
+                "memory": "512Mi"
+              }
+            }
+          }
+        ],
+        "enableServiceLinks": false
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-vaultwarden-env"
+    },
+    "name": "omz-vaultwarden-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "vaultwarden.ADMIN_TOKEN": "<vaultwarden-admin-token>",
+    "vaultwarden.DATABASE_URL": "postgresql://omz:%3Cdatabase-password%3E@db.example.com:5432/omz?options=-c%20search_path%3Dvault"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "PersistentVolumeClaim",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-vault-data"
+    },
+    "name": "omz-vault-data",
+    "namespace": "omz"
+  },
+  "spec": {
+    "accessModes": [
+      "ReadWriteOnce"
+    ],
+    "resources": {
+      "requests": {
+        "storage": "5Gi"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-vaultwarden"
+    },
+    "name": "omz-vaultwarden",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 8280,
+        "protocol": "TCP",
+        "targetPort": 8280
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-vaultwarden"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "ba5a9f88a28b0c02c73f52bf4d51cc8ed9f36f39aa165b26b77ab7531b3d817f"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-vaultwarden"
+    },
+    "name": "omz-vaultwarden",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-vaultwarden"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "ba5a9f88a28b0c02c73f52bf4d51cc8ed9f36f39aa165b26b77ab7531b3d817f"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-vaultwarden"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "DATABASE_MAX_CONNS",
+                "value": "5"
+              },
+              {
+                "name": "ROCKET_ADDRESS",
+                "value": "0.0.0.0"
+              },
+              {
+                "name": "ROCKET_PORT",
+                "value": "8280"
+              },
+              {
+                "name": "DOMAIN",
+                "value": "https://203.0.113.7:7443/vault"
+              },
+              {
+                "name": "SIGNUPS_ALLOWED",
+                "value": "false"
+              },
+              {
+                "name": "INVITATIONS_ALLOWED",
+                "value": "true"
+              },
+              {
+                "name": "WEB_VAULT_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "SHOW_PASSWORD_HINT",
+                "value": "false"
+              },
+              {
+                "name": "IP_HEADER",
+                "value": "X-Forwarded-For"
+              },
+              {
+                "name": "LOG_LEVEL",
+                "value": "info"
+              },
+              {
+                "name": "DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "vaultwarden.DATABASE_URL",
+                    "name": "omz-vaultwarden-env"
+                  }
+                }
+              },
+              {
+                "name": "ADMIN_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "vaultwarden.ADMIN_TOKEN",
+                    "name": "omz-vaultwarden-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/vaultwarden/server:1.37.5",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "vaultwarden",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/vault/alive",
+                "port": 8280
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "512Mi"
+              },
+              "requests": {
+                "memory": "128Mi"
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/data",
+                "name": "omz-vault-data"
+              }
+            ]
+          }
+        ],
+        "enableServiceLinks": false,
+        "volumes": [
+          {
+            "name": "omz-vault-data",
+            "persistentVolumeClaim": {
+              "claimName": "omz-vault-data"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-chat-env"
+    },
+    "name": "omz-chat-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "zulip-memcached.MEMCACHED_PASSWORD": "<memcached-password>",
+    "zulip-rabbitmq.RABBITMQ_DEFAULT_PASS": "<rabbitmq-password>",
+    "zulip-redis.REDIS_PASSWORD": "<redis-password>",
+    "zulip.SECRETS_memcached_password": "<memcached-password>",
+    "zulip.SECRETS_postgres_password": "<database-password>",
+    "zulip.SECRETS_rabbitmq_password": "<rabbitmq-password>",
+    "zulip.SECRETS_redis_password": "<redis-password>",
+    "zulip.SECRETS_secret_key": "<zulip-secret-key>",
+    "zulip.SECRETS_zulip_org_id": "<bouncer-org-id>",
+    "zulip.SECRETS_zulip_org_key": "<bouncer-org-key>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "PersistentVolumeClaim",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-zulip-data"
+    },
+    "name": "omz-zulip-data",
+    "namespace": "omz"
+  },
+  "spec": {
+    "accessModes": [
+      "ReadWriteOnce"
+    ],
+    "resources": {
+      "requests": {
+        "storage": "20Gi"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-chat"
+    },
+    "name": "omz-chat",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 80,
+        "protocol": "TCP",
+        "targetPort": 80
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-chat"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "94087872474b19f5c49256cddcdc24db1c902a8c1e1c1ab0fb1f2c584cc19bb8"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-chat"
+    },
+    "name": "omz-chat",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-chat"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "94087872474b19f5c49256cddcdc24db1c902a8c1e1c1ab0fb1f2c584cc19bb8"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-chat"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "sh",
+              "-euc",
+              "printf \"bind 127.0.0.1\\nrequirepass %s\\nsave \\\"\\\"\\nappendonly no\\n\" \"$REDIS_PASSWORD\" > /etc/redis.conf; exec redis-server /etc/redis.conf"
+            ],
+            "env": [
+              {
+                "name": "REDIS_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip-redis.REDIS_PASSWORD",
+                    "name": "omz-chat-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/library/redis:8.12.2-alpine",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "zulip-redis",
+            "resources": {
+              "limits": {
+                "memory": "256Mi"
+              },
+              "requests": {
+                "memory": "64Mi"
+              }
+            }
+          },
+          {
+            "args": [
+              "sh",
+              "-euc",
+              "echo \"mech_list: plain\" > \"$SASL_CONF_PATH\"; echo \"zulip@$HOSTNAME:$MEMCACHED_PASSWORD\" > \"$MEMCACHED_SASL_PWDB\"; echo \"zulip@localhost:$MEMCACHED_PASSWORD\" >> \"$MEMCACHED_SASL_PWDB\"; exec memcached -S -l 127.0.0.1 -m 128"
+            ],
+            "env": [
+              {
+                "name": "SASL_CONF_PATH",
+                "value": "/home/memcache/memcached.conf"
+              },
+              {
+                "name": "MEMCACHED_SASL_PWDB",
+                "value": "/home/memcache/memcached-sasl-db"
+              },
+              {
+                "name": "MEMCACHED_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip-memcached.MEMCACHED_PASSWORD",
+                    "name": "omz-chat-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/library/memcached:1.6.47-alpine",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "zulip-memcached",
+            "resources": {
+              "limits": {
+                "memory": "256Mi"
+              },
+              "requests": {
+                "memory": "64Mi"
+              }
+            }
+          },
+          {
+            "env": [
+              {
+                "name": "RABBITMQ_DEFAULT_USER",
+                "value": "zulip"
+              },
+              {
+                "name": "RABBITMQ_NODENAME",
+                "value": "rabbit@localhost"
+              },
+              {
+                "name": "RABBITMQ_DEFAULT_PASS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip-rabbitmq.RABBITMQ_DEFAULT_PASS",
+                    "name": "omz-chat-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/library/rabbitmq:4.1.8",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "zulip-rabbitmq",
+            "resources": {
+              "limits": {
+                "memory": "512Mi"
+              },
+              "requests": {
+                "memory": "128Mi"
+              }
+            }
+          },
+          {
+            "env": [
+              {
+                "name": "DB_HOST",
+                "value": "db.example.com"
+              },
+              {
+                "name": "DB_HOST_PORT",
+                "value": "5432"
+              },
+              {
+                "name": "DB_NAME",
+                "value": "omz"
+              },
+              {
+                "name": "DB_USER",
+                "value": "omz"
+              },
+              {
+                "name": "REMOTE_POSTGRES_SSLMODE",
+                "value": "prefer"
+              },
+              {
+                "name": "PGOPTIONS",
+                "value": "-c search_path=zulip,public"
+              },
+              {
+                "name": "ZULIP_CUSTOM_SETTINGS",
+                "value": "import os; os.environ[\"PGOPTIONS\"] = \"-c search_path=zulip,public\""
+              },
+              {
+                "name": "SETTING_RABBITMQ_HOST",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "SETTING_REDIS_HOST",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "SETTING_MEMCACHED_LOCATION",
+                "value": "127.0.0.1:11211"
+              },
+              {
+                "name": "SETTING_EXTERNAL_HOST",
+                "value": "203.0.113.7:7443"
+              },
+              {
+                "name": "SETTING_ZULIP_ADMINISTRATOR",
+                "value": "admin@example.com"
+              },
+              {
+                "name": "SETTING_FAKE_EMAIL_DOMAIN",
+                "value": "chat.omz.invalid"
+              },
+              {
+                "name": "SETTING_EMAIL_HOST",
+                "value": ""
+              },
+              {
+                "name": "ZULIP_AUTH_BACKENDS",
+                "value": "EmailAuthBackend"
+              },
+              {
+                "name": "DISABLE_HTTPS",
+                "value": "True"
+              },
+              {
+                "name": "SSL_CERTIFICATE_GENERATION",
+                "value": "self-signed"
+              },
+              {
+                "name": "LOADBALANCER_IPS",
+                "value": "127.0.0.1,10.42.0.0/16,192.0.2.10"
+              },
+              {
+                "name": "TRUST_GATEWAY_IP",
+                "value": "True"
+              },
+              {
+                "name": "QUEUE_WORKERS_MULTIPROCESS",
+                "value": "False"
+              },
+              {
+                "name": "AUTO_BACKUP_ENABLED",
+                "value": "False"
+              },
+              {
+                "name": "SETTING_ZULIP_SERVICES_URL",
+                "value": "http://host.containers.internal:7445"
+              },
+              {
+                "name": "no_proxy",
+                "value": "host.containers.internal:7445"
+              },
+              {
+                "name": "NO_PROXY",
+                "value": "host.containers.internal:7445"
+              },
+              {
+                "name": "SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS",
+                "value": "True"
+              },
+              {
+                "name": "SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS",
+                "value": "False"
+              },
+              {
+                "name": "SECRETS_postgres_password",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_postgres_password",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_rabbitmq_password",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_rabbitmq_password",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_redis_password",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_redis_password",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_memcached_password",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_memcached_password",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_secret_key",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_secret_key",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_zulip_org_id",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_zulip_org_id",
+                    "name": "omz-chat-env"
+                  }
+                }
+              },
+              {
+                "name": "SECRETS_zulip_org_key",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "zulip.SECRETS_zulip_org_key",
+                    "name": "omz-chat-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/zulip/docker-zulip:11.6-0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "zulip",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "periodSeconds": 5,
+              "tcpSocket": {
+                "port": 80
+              },
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "4096Mi"
+              },
+              "requests": {
+                "memory": "1024Mi"
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/data",
+                "name": "omz-zulip-data"
+              }
+            ]
+          }
+        ],
+        "enableServiceLinks": false,
+        "hostAliases": [
+          {
+            "hostnames": [
+              "host.containers.internal"
+            ],
+            "ip": "192.0.2.10"
+          }
+        ],
+        "hostname": "omz-chat",
+        "volumes": [
+          {
+            "name": "omz-zulip-data",
+            "persistentVolumeClaim": {
+              "claimName": "omz-zulip-data"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

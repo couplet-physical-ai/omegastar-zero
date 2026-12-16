@@ -1,0 +1,26 @@
+[package]
+name = "omz-runtime"
+version = "0.1.1"
+description = "Omegastar Zero container runtimes: one interface to run services on podman or K3s"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+omz-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
+tracing.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -144,12 +144,25 @@ mod tests {
         );
     }
 
-    /// Answers 200 for the Keycloak and Vaultwarden probes, and `zulip` for Zulip's `/health`.
+    /// Answers 200 for the Keycloak and Vaultwarden probes,
+    /// and `zulip` for Zulip's `/health` with `Host: localhost`. Another host gets 400, as from Zulip.
     async fn services_stub(zulip: StatusCode) -> String {
         let stub = Router::new()
-            .route("/kc/realms/master", get(|| async { "{}" }))
+            .route("/kc/health/ready", get(|| async { "{}" }))
             .route("/vault/alive", get(|| async { "\"now\"" }))
-            .route("/health", get(move || async move { zulip }));
+            .route(
+                "/health",
+                get(move |headers: HeaderMap| async move {
+                    if headers
+                        .get(header::HOST)
+                        .is_some_and(|host| host == "localhost")
+                    {
+                        zulip
+                    } else {
+                        StatusCode::BAD_REQUEST
+                    }
+                }),
+            );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
@@ -173,6 +186,7 @@ mod tests {
             let base = services_stub(answer).await;
             let mut config = Config::default();
             config.keycloak.url = Some(format!("{base}/kc"));
+            config.runtime.keycloak_health_url = Some(format!("{base}/kc/health/ready"));
             config.vault.url = Some(format!("{base}/vault/"));
             config.zulip.url = Some(base);
             assert_eq!(
@@ -187,6 +201,7 @@ mod tests {
         }
         let mut down = Config::default();
         down.keycloak.url = Some("http://127.0.0.1:9/kc".into());
+        down.runtime.keycloak_health_url = Some("http://127.0.0.1:9/kc/health/ready".into());
         let body = ready_health(down).await;
         assert_eq!(body["mode"], json!("starting"));
         assert_eq!(

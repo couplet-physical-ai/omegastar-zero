@@ -1,11 +1,9 @@
 use std::fmt::Debug;
-use std::process::Stdio;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, PersonRef, Result};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use omz_runtime::{Backend, Runtime, ZULIP};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -101,7 +99,8 @@ async fn ensure_realm(
     let name = storage::realm_name(state)
         .await?
         .unwrap_or_else(|| DEFAULT_REALM_NAME.to_owned());
-    create_root_realm(email, &name, password, "podman").await?;
+    let runtime = Runtime::from_config(state.config());
+    create_root_realm(&runtime, email, &name, password).await?;
     Ok(name)
 }
 
@@ -137,37 +136,33 @@ pub async fn set_avatar(
     set_current_avatar(state, &account, bytes, content_type).await
 }
 
-async fn create_root_realm(email: &str, name: &str, password: &str, podman: &str) -> Result<()> {
+/// Creates the realm and its owner with `manage.py` in the Zulip container, on podman or K3s.
+/// The password travels on standard input into a file only the zulip user reads, never on a command line.
+async fn create_root_realm(
+    runtime: &Runtime,
+    email: &str,
+    name: &str,
+    password: &str,
+) -> Result<()> {
     let write_command = format!(
         "umask 077; cat > {PASSWORD_FILE}; chown zulip {PASSWORD_FILE}; chmod 600 {PASSWORD_FILE}"
     );
-    let write_password = podman_exec(
-        podman,
-        &["exec", "-i", "omz-zulip", "sh", "-c", &write_command],
+    zulip_exec(
+        runtime,
+        &["sh", "-c", &write_command],
         Some(password.as_bytes()),
     )
-    .await;
-    write_password?;
+    .await?;
 
     let create_command = format!(
         "cd /home/zulip/deployments/current && ./manage.py create_realm --string-id '' --password-file {PASSWORD_FILE} --automated {} {} 'Chat service'",
         shell_quote(name),
         shell_quote(email),
     );
-    let creation = podman_exec(
-        podman,
-        &["exec", "omz-zulip", "su", "zulip", "-c", &create_command],
-        None,
-    )
-    .await;
-    let cleanup = podman_exec(
-        podman,
-        &["exec", "omz-zulip", "rm", "-f", PASSWORD_FILE],
-        None,
-    )
-    .await;
+    let creation = zulip_exec(runtime, &["su", "zulip", "-c", &create_command], None).await;
+    let cleanup = zulip_exec(runtime, &["rm", "-f", PASSWORD_FILE], None).await;
     match (creation, cleanup) {
-        (Ok(()), Ok(())) => set_owner_creation_role(email, podman).await,
+        (Ok(()), Ok(())) => set_owner_creation_role(runtime, email).await,
         (Err(creation_error), Err(cleanup_error)) => {
             tracing::error!(error = ?cleanup_error, "failed to remove the temporary chat owner password");
             Err(creation_error)
@@ -177,48 +172,28 @@ async fn create_root_realm(email: &str, name: &str, password: &str, podman: &str
     Ok(())
 }
 
-async fn set_owner_creation_role(email: &str, podman: &str) -> Result<()> {
+async fn set_owner_creation_role(runtime: &Runtime, email: &str) -> Result<()> {
     let command = format!(
         "cd /home/zulip/deployments/current && ./manage.py change_user_role -r '' {} can_create_users",
         shell_quote(email),
     );
-    podman_exec(
-        podman,
-        &["exec", "omz-zulip", "su", "zulip", "-c", &command],
-        None,
-    )
-    .await
+    zulip_exec(runtime, &["su", "zulip", "-c", &command], None).await
 }
 
-async fn podman_exec(podman: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<()> {
-    let mut command = Command::new(podman);
-    command
-        .args(arguments)
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let mut child = command.spawn().map_err(command_error_from)?;
-    if let Some(input) = input {
-        let mut stdin = child.stdin.take().ok_or_else(missing_stdin_error)?;
-        stdin.write_all(input).await.map_err(command_error_from)?;
-    }
-    let output = timeout(COMMAND_TIMEOUT, child.wait_with_output())
+/// Runs `argv` in the Zulip container, failing with its output's end on a non-zero exit.
+async fn zulip_exec(runtime: &Runtime, argv: &[&str], input: Option<&[u8]>) -> Result<()> {
+    let output = timeout(COMMAND_TIMEOUT, runtime.exec(ZULIP, argv, input))
         .await
         .map_err(command_error_from)?
         .map_err(command_error_from)?;
-    if output.status.success() {
+    if output.success() {
         Ok(())
     } else {
-        Err(command_failed(
-            &output.status.to_string(),
-            &output.stdout,
-            &output.stderr,
-        ))
+        let status = output.code.map_or_else(
+            || "killed by a signal".to_owned(),
+            |code| format!("exit status: {code}"),
+        );
+        Err(command_failed(&status, &output.stdout, &output.stderr))
     }
 }
 
@@ -252,11 +227,6 @@ fn command_error_from(source: impl Debug) -> Error {
     command_error()
 }
 
-fn missing_stdin_error() -> Error {
-    tracing::error!("chat realm command did not provide standard input");
-    command_error()
-}
-
 fn command_error() -> Error {
     Error::Domain {
         status: StatusCode::BAD_GATEWAY,
@@ -283,8 +253,10 @@ mod tests {
 
     use omz_core::Error;
 
-    use super::{ChatRole, OUTPUT_TAIL, create_root_realm, podman_exec, shell_quote};
+    use omz_runtime::Runtime;
     use uuid::Uuid;
+
+    use super::{ChatRole, OUTPUT_TAIL, create_root_realm, shell_quote, zulip_exec};
 
     #[test]
     fn zulip_roles_use_the_documented_numeric_values() {
@@ -322,11 +294,12 @@ mod tests {
         permissions.set_mode(0o700);
         fs::set_permissions(&executable, permissions).unwrap();
 
+        let runtime = Runtime::podman_at(&executable, &directory);
         create_root_realm(
+            &runtime,
             "owner@example.test",
             "Mock Realm",
             "owner-password",
-            executable.to_str().unwrap(),
         )
         .await
         .unwrap();
@@ -361,9 +334,8 @@ mod tests {
         permissions.set_mode(0o700);
         fs::set_permissions(&executable, permissions).unwrap();
 
-        let error = podman_exec(executable.to_str().unwrap(), &["exec"], None)
-            .await
-            .unwrap_err();
+        let runtime = Runtime::podman_at(&executable, &directory);
+        let error = zulip_exec(&runtime, &["true"], None).await.unwrap_err();
         let Error::Domain { code, message, .. } = error else {
             panic!("a domain error: {error:?}");
         };

@@ -5,6 +5,7 @@ pub mod client;
 mod database;
 pub mod domain;
 mod driver;
+pub mod endpoints;
 mod error;
 mod files;
 pub mod host;
@@ -15,6 +16,7 @@ pub mod pairing;
 mod peers;
 mod podman;
 mod registry;
+mod runtime_api;
 mod server_api;
 pub mod serverfile;
 pub mod services;
@@ -37,6 +39,7 @@ use rustls::ServerConfig;
 use sqlx::migrate::Migrator;
 use tracing::{info, warn};
 use utoipa::OpenApi;
+use utoipa::openapi::OpenApi as OpenApiDoc;
 
 pub use driver::CHAT_EXTERNAL_HOST;
 pub use error::SetupError;
@@ -65,15 +68,21 @@ pub fn spec() -> ModuleSpec {
         migrator: Some(&MIGRATOR),
         routes: |_state| {
             SETUP.get().map_or_else(Router::new, |setup| {
-                api::router(setup.clone()).merge(server_api::router(setup.clone()))
+                api::router(setup.clone())
+                    .merge(server_api::router(setup.clone()))
+                    .merge(runtime_api::router(setup.clone()))
             })
         },
-        openapi: || {
-            let mut openapi = api::SetupApi::openapi();
-            openapi.merge(server_api::ServerApi::openapi());
-            openapi
-        },
+        openapi,
     }
+}
+
+/// The setup, `server.*` and `server.runtime.*` operations.
+fn openapi() -> OpenApiDoc {
+    let mut doc = api::SetupApi::openapi();
+    doc.merge(server_api::ServerApi::openapi());
+    doc.merge(runtime_api::RuntimeApi::openapi());
+    doc
 }
 
 /// The running setup, once [`start`] made it.
@@ -114,6 +123,7 @@ pub async fn prepare_for(
     public: PublicIp,
 ) -> Result<(Config, Prepared), SetupError> {
     install_crypto_provider();
+    endpoints::resolve(&mut config, config_path).await?;
     serverfile::complete(&mut config, config_path)?;
     let hosts = host::detect(public).await;
     let names = tls::names(&hosts);
@@ -151,7 +161,7 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
-    services::revive().await;
+    services::revive(config).await;
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
     } else {

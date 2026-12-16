@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
 use crate::client::{Auth, Client, request, usage};
+use crate::dynamic;
 use crate::render::{Output, render};
 
 const DOMAIN: &str = "/api/v1/server/domain";
@@ -43,6 +44,9 @@ pub(crate) enum ServerCommand {
         #[command(subcommand)]
         command: HostnamesCommand,
     },
+    /// Any other `server.*` API operation, such as `runtime show`, made from the server's API description
+    #[command(external_subcommand)]
+    Api(Vec<String>),
 }
 
 #[derive(Debug, Subcommand)]
@@ -185,6 +189,13 @@ fn service_path(service: &str) -> Result<String> {
     }
 }
 
+/// `omzero server <words>` as the generated command `server <words>`.
+fn api_words(words: &[String]) -> Vec<String> {
+    let mut all = vec!["server".to_owned()];
+    all.extend_from_slice(words);
+    all
+}
+
 /// The request a command sends.
 pub(crate) fn to_request(command: &ServerCommand) -> Result<ApiRequest> {
     Ok(match command {
@@ -238,6 +249,13 @@ pub(crate) fn to_request(command: &ServerCommand) -> Result<ApiRequest> {
                 request("DELETE", &service_path(service)?, None)
             }
         },
+        ServerCommand::Api(words) => {
+            return Err(usage(format!(
+                "server {} runs as a generated command",
+                words.join(" ")
+            ))
+            .into());
+        }
     })
 }
 
@@ -436,7 +454,8 @@ fn with_stdin_secret(command: ServerCommand) -> Result<ServerCommand> {
         other @ (ServerCommand::Domain { .. }
         | ServerCommand::Certificate { .. }
         | ServerCommand::Google { .. }
-        | ServerCommand::Hostnames { .. }) => Ok(other),
+        | ServerCommand::Hostnames { .. }
+        | ServerCommand::Api(_)) => Ok(other),
     }
 }
 
@@ -458,7 +477,8 @@ fn wait_for(command: &ServerCommand) -> Option<Duration> {
         ServerCommand::Domain { .. }
         | ServerCommand::Certificate { .. }
         | ServerCommand::Google { .. }
-        | ServerCommand::Hostnames { .. } => None,
+        | ServerCommand::Hostnames { .. }
+        | ServerCommand::Api(_) => None,
     }
 }
 
@@ -490,6 +510,9 @@ async fn wait(client: &Client, mut view: Value, limit: Duration) -> Result<Value
 
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(command: ServerCommand, output: Output) -> Result<()> {
+    if let ServerCommand::Api(words) = &command {
+        return dynamic::run(&api_words(words), output).await;
+    }
     let command = with_stdin_secret(command)?;
     let client = Client::from_env()?;
     let mut answer = client.send(&to_request(&command)?, Auth::Best).await?;
@@ -551,10 +574,37 @@ mod tests {
     use omz_mcp::ops::Payload;
     use serde_json::{Value, json};
 
+    use clap::Parser;
+
     use super::{
         CertificateCommand, DomainCommand, GoogleCommand, HostnamesCommand, ServerCommand,
-        check_summary, domain_summary, failure, hostname_line, settled, to_request, wait_for,
+        api_words, check_summary, domain_summary, failure, hostname_line, settled, to_request,
+        wait_for,
     };
+
+    #[derive(Debug, Parser)]
+    struct Server {
+        #[command(subcommand)]
+        command: ServerCommand,
+    }
+
+    #[test]
+    fn other_server_operations_go_to_the_generated_commands() {
+        let parsed = Server::try_parse_from(["server", "runtime", "logs", "zulip", "--lines", "5"])
+            .unwrap()
+            .command;
+        let ServerCommand::Api(words) = &parsed else {
+            panic!("not an API operation: {parsed:?}");
+        };
+        assert_eq!(
+            api_words(words),
+            ["server", "runtime", "logs", "zulip", "--lines", "5"]
+        );
+        assert!(to_request(&parsed).is_err());
+        assert_eq!(wait_for(&parsed), None);
+        let known = Server::try_parse_from(["server", "hostnames", "list"]).unwrap();
+        assert!(matches!(known.command, ServerCommand::Hostnames { .. }));
+    }
 
     fn sent(command: &ServerCommand) -> (String, String, Option<Value>) {
         let request = to_request(command).unwrap();

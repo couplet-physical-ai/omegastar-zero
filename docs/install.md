@@ -72,6 +72,8 @@ The installer asks for confirmation; pass `--yes` to skip the question. It then:
 3. writes `/etc/omegastar-zero/server.toml` with a fresh setup token and creates the data directory `/var/lib/omegastar-zero`;
 4. writes and starts the systemd unit `omegastar-zero.service`.
 
+To run the bundled services on a K3s cluster instead of podman, add `--runtime k3s`; see [K3s](k3s.md).
+
 The daemon starts in setup mode and begins pulling the service images at once. The installer stays in the foreground and prints each step as it changes, followed by a pairing code and a browser link:
 
 ```text
