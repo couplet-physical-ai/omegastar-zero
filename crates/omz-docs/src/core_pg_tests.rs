@@ -1333,6 +1333,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let open = app.page(ADA, "SEC", "Open", None).await;
+        app.page(ADA, "SEC", "Open child", Some(&json!(open))).await;
         let opened = app
             .ok(
                 ADA,
@@ -1342,6 +1343,14 @@ mod tests {
             )
             .await;
         assert_eq!(opened["access_pinned"], json!(false));
+        let eng = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert!(eng.to_string().contains("Open child"), "{eng}");
+        let sec = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/SEC/tree", None)
+            .await;
+        assert!(!sec.to_string().contains("Open child"), "{sec}");
         let (status, _) = app
             .call(
                 BOB,
