@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, Icon, SearchField, Select, Table as UiTable } from "../../ui";
+import { Button, Icon, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
 import { appendPage, type DirectoryFilters } from "./directory-state";
-import { peopleFromOrgChart } from "./org-chart";
 import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
@@ -18,7 +17,6 @@ export function DirectoryPage() {
   const canWrite = canWritePeople(me.permissions);
   const [filters, setFilters] = useState<DirectoryFilters>(EMPTY_FILTERS);
   const [people, setPeople] = useState<Person[]>([]);
-  const [managerOptions, setManagerOptions] = useState<Person[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -60,10 +58,6 @@ export function DirectoryPage() {
         setTeams(teamPage);
         setDepartments(departmentPage);
       },
-      () => undefined,
-    );
-    void peopleApi.orgChart().then(
-      (nodes) => { if (!cancelled) setManagerOptions(peopleFromOrgChart(nodes)); },
       () => undefined,
     );
     return () => {
@@ -134,7 +128,7 @@ export function DirectoryPage() {
           />
           <label className="people-filter"><span>Team</span><Select value={filters.team} onChange={(value) => updateFilter("team", value)} options={[{ value: "", label: "All teams" }, ...teams.map((team) => ({ value: team.id, label: team.name }))]} /></label>
           <label className="people-filter"><span>Department</span><Select value={filters.department} onChange={(value) => updateFilter("department", value)} options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({ value: department.id, label: department.name }))]} /></label>
-          <label className="people-filter"><span>Manager</span><Select value={filters.manager} onChange={(value) => updateFilter("manager", value)} options={[{ value: "", label: "All managers" }, ...managerOptions.map((person) => ({ value: person.id, label: person.name }))]} /></label>
+          <div className="people-filter people-filter--person"><span aria-hidden="true">Manager</span><PeoplePicker label="Manager" multiple={false} placeholder="All managers" value={filters.manager ? [filters.manager] : []} onChange={(next) => updateFilter("manager", next[0] ?? "")} /></div>
           <div className="people-view-toggle" role="group" aria-label="Directory layout">
             <Button variant="ghost" size="sm" aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={15} /><span className="sr-only">Grid view</span></Button>
             <Button variant="ghost" size="sm" aria-pressed={view === "list"} onClick={() => setView("list")}><Icon name="list" size={15} /><span className="sr-only">List view</span></Button>

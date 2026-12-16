@@ -29,7 +29,7 @@ describe("connections people lookup", () => {
   it("resolves an id to a name and photo once, however often it is shown", async () => {
     const asked = serve(() => json(200, { id: "p-1", name: "Ada Example", email: "ada@example.com", title: "x" }));
     const [first, second] = await Promise.all([lookupPerson("p-1"), lookupPerson("p-1")]);
-    expect(first).toEqual({ id: "p-1", name: "Ada Example", email: "ada@example.com", photo_url: "/api/v1/people/p-1/photo" });
+    expect(first).toEqual({ id: "p-1", name: "Ada Example", email: "ada@example.com", photo_url: "/api/v1/people/p-1/photo", title: "x" });
     expect(second).toEqual(first);
     expect(asked).toEqual(["/api/v1/people/p-1"]);
   });
@@ -39,12 +39,12 @@ describe("connections people lookup", () => {
     expect(await lookupPerson("gone")).toBeNull();
   });
 
-  it("searches active people by name or email", async () => {
+  it("searches active people by name or email, asking for more than it shows so ranking can choose", async () => {
     const asked = serve(() => json(200, { items: [{ id: "p-2", name: "Mara", email: "mara@example.com" }], next_cursor: null }));
     expect(await searchPeople("mar")).toEqual([
-      { id: "p-2", name: "Mara", email: "mara@example.com", photo_url: photoPath("p-2") },
+      { id: "p-2", name: "Mara", email: "mara@example.com", photo_url: photoPath("p-2"), title: null },
     ]);
-    expect(asked).toEqual(["/api/v1/people?q=mar&active=true&limit=8"]);
+    expect(asked).toEqual(["/api/v1/people?q=mar&active=true&limit=25"]);
   });
 
   it("offers groups people belong to, not the folders above them", () => {
