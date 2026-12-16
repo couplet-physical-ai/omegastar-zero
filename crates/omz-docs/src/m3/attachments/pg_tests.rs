@@ -303,13 +303,12 @@ async fn editors_upload_and_delete_and_deleted_bytes_come_back() {
         .call(user(ANA, &RW), form(page, "b.txt", "text/plain", b"x"))
         .await;
     assert_eq!((status, back["id"].clone()), (StatusCode::OK, json!(id)));
-    let actions: Vec<String> = sqlx::query_scalar(
-        "SELECT action FROM omz.audit_log WHERE target = $1 ORDER BY id",
-    )
-    .bind(format!("attachment:{id}"))
-    .fetch_all(&db.pool())
-    .await
-    .unwrap();
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM omz.audit_log WHERE target = $1 ORDER BY id")
+            .bind(format!("attachment:{id}"))
+            .fetch_all(&db.pool())
+            .await
+            .unwrap();
     assert_eq!(
         actions,
         [

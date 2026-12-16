@@ -10,7 +10,7 @@ pub use query::ContentQuery;
 
 use axum::extract::multipart::MultipartError;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
@@ -214,6 +214,11 @@ async fn attachment_delete(
     remove(&state, &caller, id)
         .await
         .map(|()| StatusCode::NO_CONTENT)
+}
+
+/// `attachment; filename="<ascii>"; filename*=UTF-8''<pct>`.
+pub fn disposition(filename: &str) -> HeaderValue {
+    serve::disposition(filename, serve::Shown::Attachment)
 }
 
 /// Unknown, deleted and hidden-page attachments all answer this.

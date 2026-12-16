@@ -3360,6 +3360,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "yrs",
+ "zip",
 ]
 
 [[package]]
