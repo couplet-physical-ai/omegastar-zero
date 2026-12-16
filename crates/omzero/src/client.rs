@@ -2,10 +2,13 @@ use std::fmt;
 
 use anyhow::{Context, Result};
 use omz_mcp::ops::{ApiRequest, Payload, multipart};
-use omz_profile::{Overrides, Profile, Profiles, Resolved, pinned_client};
+use omz_profile::{Overrides, Profile, Profiles, Resolved, Secret, pinned_client};
+use omz_setup::local_admin::SCHEME;
 use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
+
+use crate::local;
 
 /// A failed API call, shown as code, message and hint; exits 1.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +57,8 @@ pub(crate) struct Client {
     pub(crate) base: String,
     http: reqwest::Client,
     profile: Profile,
+    /// The local admin token, which replaces every other credential.
+    local: Option<Secret>,
 }
 
 impl Client {
@@ -63,12 +68,37 @@ impl Client {
             base: profile.url.trim_end_matches('/').to_owned(),
             http,
             profile,
+            local: None,
         })
     }
 
-    /// The client of the profile in use, after `OMZ_*` overrides.
+    /// A client that sends the local admin `token` to the server `profile` points at.
+    pub(crate) fn local(profile: Profile, token: Secret) -> Result<Self> {
+        Ok(Self {
+            local: Some(token),
+            ..Self::new(profile)?
+        })
+    }
+
+    /// Local root access when wanted (see [`crate::local::wanted`]), else the profile in use after `OMZ_*` overrides.
     pub(crate) fn from_env() -> Result<Self> {
+        if local::wanted() {
+            return local::client();
+        }
         Self::new(resolve()?.profile)
+    }
+
+    /// The pinned certificate fingerprint, if any.
+    #[cfg(test)]
+    pub(crate) fn pinned(&self) -> Option<&str> {
+        self.profile.fingerprint.as_deref()
+    }
+
+    /// The `Authorization` header of local root access, if this client uses it.
+    pub(crate) fn local_header(&self) -> Option<String> {
+        self.local
+            .as_ref()
+            .map(|token| format!("{SCHEME}{}", token.expose()))
     }
 
     /// Sends `request` and returns the JSON answer; `null` for an empty one.
@@ -80,7 +110,10 @@ impl Client {
             .http
             .request(method, &url)
             .header(ACCEPT, "application/json");
-        if let Some(value) = authorization(&self.profile, auth) {
+        if let Some(value) = self
+            .local_header()
+            .or_else(|| authorization(&self.profile, auth))
+        {
             builder = builder.header(AUTHORIZATION, value);
         }
         match &request.body {

@@ -485,4 +485,50 @@ mod tests {
             )
         );
     }
+    #[tokio::test]
+    async fn the_local_admin_token_from_the_loopback_is_local_root() {
+        let dir = tempfile::tempdir().unwrap();
+        omz_setup::local_admin::rotate(dir.path()).unwrap();
+        let token = omz_setup::local_admin::read(dir.path()).unwrap();
+        let config = Config {
+            data_dir: dir.path().to_owned(),
+            ..Config::default()
+        };
+        let state = AppState::new(config, specs(), setup_authenticator).unwrap();
+        let whoami = |peer: Option<&str>, auth: String| {
+            let mut request = Request::get("/api/v1/test/whoami")
+                .header(header::AUTHORIZATION, auth)
+                .body(Body::empty())
+                .unwrap();
+            if let Some(peer) = peer {
+                let addr: std::net::SocketAddr = peer.parse().unwrap();
+                request
+                    .extensions_mut()
+                    .insert(axum::extract::ConnectInfo(addr));
+            }
+            let app = router(state.clone());
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        let local = format!("Local {token}");
+        assert_eq!(
+            whoami(Some("127.0.0.1:40000"), local.clone()).await,
+            (StatusCode::OK, "local_root".to_owned())
+        );
+        assert_eq!(
+            whoami(Some("203.0.113.7:40000"), local.clone()).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(whoami(None, local).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            whoami(Some("127.0.0.1:40000"), "Local nope".to_owned())
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }

@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -20,7 +20,7 @@ use axum::routing::{any, get, patch};
 use axum_server::Handle;
 use axum_server::tls_rustls::RustlsConfig;
 use omz_core::{AppState, Config, Db, Error};
-use omz_setup::SetupError;
+use omz_setup::{SetupError, local_admin};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tower_http::services::{ServeDir, ServeFile};
@@ -99,6 +99,7 @@ pub fn router(state: AppState) -> Router {
 pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError> {
     let listen = config.listen;
     let (config, prepared) = omz_setup::prepare(config, config_path).await?;
+    local_admin::rotate(&config.data_dir)?;
     let tls = RustlsConfig::from_config(prepared.server_config()?);
     let fingerprint = prepared.fingerprint().to_owned();
     let handle = drain_on_signal().map_err(ServeError::Signals)?;
@@ -180,8 +181,18 @@ fn web_app(dir: &Path) -> ServeDir<ServeFile> {
     ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))
 }
 
+/// Resolves the caller: the local admin token from the loopback first, then the state's authenticator.
 async fn authenticate(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
-    match (state.authenticator())(&state, request.headers()).await {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0);
+    let local = local_admin::actor(&state.config().data_dir, request.headers(), peer);
+    let resolved = match local {
+        Some(local) => local,
+        None => (state.authenticator())(&state, request.headers()).await,
+    };
+    match resolved {
         Ok(actor) => {
             request.extensions_mut().insert(actor);
             next.run(request).await

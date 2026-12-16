@@ -215,7 +215,7 @@ pub async fn me(state: &AppState, actor: &Actor) -> Result<Me> {
     let (id, roles) = match actor {
         Actor::User { id, roles, .. } => (*id, roles),
         Actor::ApiKey { owner, scopes, .. } => (*owner, scopes),
-        Actor::Anonymous | Actor::Setup => return Err(Error::Unauthorized),
+        Actor::Anonymous | Actor::Setup | Actor::LocalRoot => return Err(Error::Unauthorized),
     };
     let info = user_info(state, id).await?;
     Ok(Me {

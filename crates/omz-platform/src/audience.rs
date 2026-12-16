@@ -54,7 +54,7 @@ impl Viewer {
         let (email, roles) = match actor {
             Actor::User { email, roles, .. } => (Some(email.clone()), roles.clone()),
             Actor::ApiKey { scopes, .. } => (None, scopes.clone()),
-            Actor::Anonymous | Actor::Setup => return None,
+            Actor::Anonymous | Actor::Setup | Actor::LocalRoot => return None,
         };
         let person = actor.person()?;
         let needed = audiences.into_iter().any(|a| {

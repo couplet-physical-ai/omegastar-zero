@@ -69,12 +69,14 @@ fn user_email(actor: &Actor, permission: &str) -> Result<String> {
     actor.require(permission)?;
     match actor {
         Actor::User { email, .. } => Ok(email.clone()),
-        Actor::Anonymous | Actor::ApiKey { .. } | Actor::Setup => Err(Error::Domain {
-            status: StatusCode::BAD_REQUEST,
-            code: "user_session_required",
-            message: "a vault belongs to a signed-in person".to_owned(),
-            hint: "Call this with a session, not an API key.",
-        }),
+        Actor::Anonymous | Actor::ApiKey { .. } | Actor::Setup | Actor::LocalRoot => {
+            Err(Error::Domain {
+                status: StatusCode::BAD_REQUEST,
+                code: "user_session_required",
+                message: "a vault belongs to a signed-in person".to_owned(),
+                hint: "Call this with a session, not an API key.",
+            })
+        }
     }
 }
 
