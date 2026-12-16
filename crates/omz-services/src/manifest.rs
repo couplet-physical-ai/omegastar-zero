@@ -154,8 +154,8 @@ pub enum DatabaseDriver {
     /// so an unchecked connection gets `sslmode=no-verify`.
     #[default]
     NodePostgres,
-    /// libpq and the drivers that read `sslmode` as it does, such as Bun's SQL, sqlx, pgx, psycopg, JDBC and
-    /// Prisma: an unchecked connection gets `sslmode=require`.
+    /// libpq and the drivers that read `sslmode` as it does: an unchecked connection gets `sslmode=require`.
+    /// Bun's SQL, sqlx, pgx, psycopg, JDBC and Prisma are among them.
     Libpq,
 }
 

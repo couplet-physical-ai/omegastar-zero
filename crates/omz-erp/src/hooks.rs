@@ -1,5 +1,5 @@
-//! Webhooks from the ERP: signed with the engine's hook secret, recorded once, and turned into notifications for
-//! the people whose documents someone else submitted or paid.
+//! Webhooks from the ERP: signed with the engine's hook secret, recorded once,
+//! and turned into notifications for the people whose documents someone else submitted or paid.
 
 use axum::body::Bytes;
 use axum::extract::State;

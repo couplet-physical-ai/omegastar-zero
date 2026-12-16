@@ -1,5 +1,6 @@
-//! Sign-in to the ERP's own pages through Omegastar Zero: a confidential Keycloak client whose tokens carry the
-//! person's permissions in the `omz_roles` claim, which the bridge maps onto `ERPNext` roles at every sign-in.
+//! Sign-in to the ERP's own pages through Omegastar Zero:
+//! a confidential Keycloak client whose tokens carry the person's permissions in the `omz_roles` claim,
+//! which the bridge maps onto `ERPNext` roles at every sign-in.
 
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, Result, settings};

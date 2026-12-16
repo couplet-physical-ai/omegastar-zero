@@ -61,7 +61,14 @@ With a domain, [Meetings](modules/meet.md) add the Deployment, Service and Secre
 
 ## ERP
 
-The [ERP](modules/erp.md), once installed, adds the Deployment, Service and Secret `omz-erp` and four volume claims: `omz-erp-db` and `omz-erp-sites` (20 GiB each), `omz-erp-redis` and `omz-erp-logs` (1 GiB each). MariaDB, Redis and the ERPNext processes are containers of its one pod. The Deployment has one replica and strategy `Recreate`, so only one MariaDB ever writes its volume.
+Once installed, the [ERP](modules/erp.md) adds the Deployment, Service and Secret `omz-erp`. MariaDB, Redis and the ERPNext processes are containers of its one pod. The Deployment has one replica and strategy `Recreate`, so only one MariaDB ever writes its volume.
+
+| Volume claim | Size | Holds |
+| --- | --- | --- |
+| `omz-erp-db` | 20 GiB | MariaDB |
+| `omz-erp-sites` | 20 GiB | The site's settings and files |
+| `omz-erp-redis` | 1 GiB | The job queue |
+| `omz-erp-logs` | 1 GiB | Logs |
 
 ## How the daemon reaches the services
 

@@ -198,8 +198,8 @@ pub(crate) fn submitted(kind: Kind, doc: &Value) -> ErpResult<()> {
     }))
 }
 
-/// The caller needs `permission`; any ERP permission lets them read, and approving counts as writing for
-/// approvals, whose actions the ERP's own roles then decide.
+/// The caller needs `permission`; any ERP permission lets them read,
+/// and approving counts as writing for approvals, whose actions the ERP's own roles then decide.
 pub(crate) fn require(actor: &Actor, permission: &str) -> ErpResult<()> {
     let also: &[&str] = match permission {
         READ => &[WRITE, APPROVE, ADMIN],

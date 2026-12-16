@@ -1,7 +1,8 @@
 //! The ERP as one service of the server's runtime: MariaDB, two Redis and the five `ERPNext` processes in one pod,
-//! talking over the pod's loopback. Podman runs the pod on the host network bound to the loopback; K3s runs it as
-//! a Deployment with volume claims. One-off steps (create the site, configure it, back it up, restore it) run in
-//! the backend container, detached, and are followed until they end.
+//! talking over the pod's loopback. Podman runs the pod on the host network bound to the loopback;
+//! K3s runs it as a Deployment with one replica, strategy `Recreate` and volume claims.
+//! One-off steps run in the backend container, detached, and are followed until they end:
+//! creating the site, configuring it, backing it up and restoring it.
 
 use std::time::Duration;
 
@@ -163,8 +164,8 @@ impl Place {
         }
     }
 
-    /// Runs the step `omz-erp <args>` detached in the backend container and follows it until it ends or
-    /// `limit` passes. The step id names its log and exit status files.
+    /// Runs the step `omz-erp <args>` detached in the backend container,
+    /// and follows it until it ends or `limit` passes. The step id names its log and exit status files.
     /// A status check that fails, such as a `podman exec` that hangs on a loaded machine, is tried again
     /// until `limit`: the step itself keeps running.
     #[cfg_attr(test, mutants::skip)]

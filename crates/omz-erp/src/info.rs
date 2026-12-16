@@ -1,5 +1,5 @@
-//! What the ERP is and what the caller may do in it, search across the books, and a document's comments and
-//! files.
+//! What the ERP is and what the caller may do in it, search across the books,
+//! and a document's comments and files.
 
 use std::collections::BTreeMap;
 

@@ -1,5 +1,6 @@
-//! Approvals: drafts waiting for someone to approve or reject them. With an approval workflow the actions are
-//! its transitions; without one, a draft the caller may submit can be approved (submitted) or rejected.
+//! Approvals: drafts waiting for someone to approve or reject them.
+//! With an approval workflow the actions are its transitions; without one,
+//! a draft the caller may submit can be approved (submitted) or rejected.
 
 use std::slice;
 

@@ -254,8 +254,9 @@ impl SiteConfig<'_> {
     }
 }
 
-/// Where the ERP sends webhooks: the `erp.hook_url` setting, else the daemon's internal listener, which the
-/// ERP reaches on podman's host network. Without either (K3s), no webhooks.
+/// Where the ERP sends webhooks: the `erp.hook_url` setting,
+/// else the daemon's internal listener, which the ERP reaches on podman's host network.
+/// Without either (K3s), no webhooks.
 async fn hook_url(state: &AppState, place: &Place) -> Result<Option<String>> {
     if let Some(url) = settings::get::<String>(state.db()?.pool(), store::HOOK_URL_SETTING).await? {
         return Ok(Some(url));
@@ -540,8 +541,8 @@ pub(crate) async fn reconfigure(state: &AppState) -> Result<()> {
     configure(state, &Place::new(state.config()), ServiceKey::Keep).await
 }
 
-/// At start: the ERP's permissions join the catalog, an installed ERP runs (on a new image, migrated), and
-/// its address follows the server's domain.
+/// At start: the ERP's permissions join the catalog, an installed ERP runs (on a new image, migrated),
+/// and its address follows the server's domain.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn boot(state: AppState) {
     register_access(&state).await;
