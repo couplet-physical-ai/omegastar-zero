@@ -1,0 +1,3 @@
+/* The line under a table past the floor, or in place of a collapsed one: the include notice's grey words and text
+   buttons (blocks.css), kept in view while the table scrolls sideways. */
+.os-tbl-more { position: sticky; left: 0; flex-wrap: wrap; padding-top: 0.5em; }

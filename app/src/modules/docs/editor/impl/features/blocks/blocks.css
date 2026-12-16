@@ -1,0 +1,144 @@
+/* Feature "blocks": gutter handle, block menu, find bar + match decorations, shortcut sheet. Tokens only; state is
+   a glyph or the text colour of a word, never a coloured border; nothing moves unless the reader acts. */
+
+/* Gutter handle: absolutely positioned in .os-doc, so content never shifts. */
+.os-blk-handle {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+.os-blk-hbtn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.os-blk-hbtn:hover { background: var(--hover); color: var(--ink); }
+.os-blk-hbtn:focus-visible { box-shadow: var(--focus); }
+/* WebKit drags a draggable element only with user-drag: element, which `all: unset` above takes away. */
+.os-blk-grip { cursor: grab; -webkit-user-drag: element; }
+.os-blk-grip:active { cursor: grabbing; }
+.os-blk-grip[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+
+/* The block the menu or a drag acts on. */
+.os-doc .os-blk-target.is-menu { background: var(--press); border-radius: var(--r-xs); }
+.os-doc .os-blk-target.is-dragging { opacity: 0.4; }
+
+/* Focus returns to the page after a menu: the app-wide :focus-visible ring must not frame the whole page. */
+.os-doc .ProseMirror:focus-visible { box-shadow: none; }
+
+/* Block menu */
+.os-pop.os-blk-menu .os-menu { min-width: 232px; }
+.os-blk-sub { display: inline-flex; align-items: center; gap: 2px; }
+
+/* "Link copied" confirmation: a glyph and a word, no box colour. */
+.os-pop.os-blk-toast { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; white-space: nowrap; }
+.os-blk-ok { color: var(--ok); }
+.os-blk-bad { color: var(--bad); }
+
+/* Find bar */
+.os-pop.os-find { max-width: calc(100vw - 16px); padding: 6px; overflow: visible; }
+.os-find-bar { display: flex; flex-direction: column; gap: 6px; }
+.os-find-row { display: flex; align-items: center; gap: 2px; }
+.os-find-row .os-tb-sep { margin: 6px 3px; }
+.os-find-field { position: relative; margin-right: 2px; }
+.os-find-field .os-field { width: 248px; padding-right: 84px; }
+.os-find-count {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.os-find-replace { padding-left: 30px; gap: 4px; }
+.os-find-replace .os-field { width: 248px; margin-right: 2px; }
+.os-find-text { color: var(--ink); padding: 0 8px; }
+.os-find-open { transform: rotate(90deg); }
+
+/* Match decorations: every hit, then the current one stronger (backgrounds only). */
+.os-doc .os-find-hit { background: color-mix(in srgb, var(--warn) 32%, transparent); border-radius: 2px; }
+.os-doc .os-find-hit.os-find-cur { background: color-mix(in srgb, var(--warn) 62%, transparent); color: var(--doc-on-mark); box-shadow: 0 0 0 1px var(--ink-3); }
+
+/* Shortcut sheet */
+.os-blk-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: grid;
+  place-items: center;
+  padding: var(--s-6);
+  background: var(--scrim);
+}
+.os-blk-sheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(780px, 100%);
+  max-height: min(680px, calc(100vh - 48px));
+  overflow: hidden;
+  background: var(--elev);
+  color: var(--ink);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font);
+  font-size: var(--fs);
+  line-height: var(--lh);
+}
+.os-blk-sheet-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-2) var(--s-5); }
+.os-blk-sheet-head h2 { flex: 1; margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.os-blk-sheet-search { position: relative; padding: 0 var(--s-5) var(--s-3); border-bottom: var(--hair) solid var(--line); }
+.os-blk-sheet-search .os-field { padding-left: 30px; }
+.os-blk-search-icon { position: absolute; left: calc(var(--s-5) + 8px); top: 7px; color: var(--ink-3); pointer-events: none; }
+.os-blk-sheet-body { overflow: auto; padding: var(--s-2) var(--s-5) var(--s-5); columns: 2 300px; column-gap: var(--s-8); outline: none; }
+.os-blk-group { break-inside: avoid; padding-top: var(--s-4); }
+.os-blk-group h3 { margin: 0 0 var(--s-1); color: var(--ink-3); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.os-blk-group ul { margin: 0; padding: 0; list-style: none; }
+.os-blk-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 30px; }
+.os-blk-row + .os-blk-row { border-top: var(--hair) solid var(--line); }
+.os-blk-row-label { display: flex; flex-direction: column; min-width: 0; }
+.os-blk-note { color: var(--ink-3); font-size: var(--fs-xs); }
+.os-blk-keys { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.os-blk-keyset { display: inline-flex; align-items: center; gap: 3px; }
+.os-blk-or { color: var(--ink-3); font-size: var(--fs-xs); margin-right: 3px; }
+.os-kbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2), inset 0 -1px 0 var(--line-2);
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+}
+.os-blk-empty { margin: var(--s-4) 0 0; color: var(--ink-3); }
+.os-blk-sheet-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-5);
+  border-top: var(--hair) solid var(--line);
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.os-blk-sheet-foot .os-kbd { height: 18px; min-width: 18px; margin-left: 4px; }

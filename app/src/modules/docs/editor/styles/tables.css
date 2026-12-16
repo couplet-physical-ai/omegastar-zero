@@ -1,0 +1,60 @@
+/* Docs content styles: tables (owner: tables worker). Imported by doc.css (static and live share them); tokens only. */
+
+/* Tables */
+.os-doc-body .tableWrapper { overflow-x: auto; position: relative; }
+.os-doc-body table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 0; }
+.os-doc-body td, .os-doc-body th { position: relative; vertical-align: top; box-sizing: border-box; min-width: 1em; padding: 0.45em 0.65em; border: var(--hair) solid var(--line-2); text-align: left; overflow-wrap: break-word; word-break: normal; }
+
+/* Unsized columns (the table carries an inline min-width) never go below --doc-col-min each: a wide table scrolls in
+   its wrapper instead of squeezing words. Columns a person sized keep their widths. */
+.os-doc-body { --doc-col-min: 16ch; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(2)) { min-width: calc(2 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(3)) { min-width: calc(3 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(4)) { min-width: calc(4 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(5)) { min-width: calc(5 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(6)) { min-width: calc(6 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(7)) { min-width: calc(7 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(8)) { min-width: calc(8 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(9)) { min-width: calc(9 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(10)) { min-width: calc(10 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(11)) { min-width: calc(11 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(12)) { min-width: calc(12 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(13)) { min-width: calc(13 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(14)) { min-width: calc(14 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(15)) { min-width: calc(15 * var(--doc-col-min)) !important; }
+.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(16)) { min-width: calc(16 * var(--doc-col-min)) !important; }
+.os-doc-body th { font-weight: var(--fw-semibold); background: var(--panel-2); }
+.os-doc-body td > * + *, .os-doc-body th > * + * { margin-top: 0.5em; }
+
+/* Cell background: a subtle tint of the doc palette (data colouring, --mark-c from doc.css), never a border. */
+.os-doc-body :is(td, th)[data-background] { background: color-mix(in srgb, var(--mark-c) var(--doc-cell-mix), transparent); }
+.os-doc-body th[data-background] { background: color-mix(in srgb, var(--mark-c) calc(var(--doc-cell-mix) + 4%), var(--panel-2)); }
+
+/* Numbered rows: numbers sit in the left gutter, so the table edge stays on the text column. Header rows
+   (only header cells) are not counted; nested tables number themselves only when they ask to. */
+.os-doc-body .tableWrapper[data-numbered="true"] { padding-left: 2.4em; margin-left: -2.4em; }
+.os-doc-body .tableWrapper[data-numbered="true"] > table > tbody { counter-reset: os-row; }
+.os-doc-body .tableWrapper[data-numbered="true"] > table > tbody > tr:has(> td) { counter-increment: os-row; }
+.os-doc-body .tableWrapper[data-numbered="true"] > table > tbody > tr:has(> td) > :first-child::before {
+  content: counter(os-row);
+  position: absolute;
+  right: calc(100% + 0.9em);
+  top: 0.45em;
+  font-size: 0.85em;
+  line-height: calc(var(--doc-lh) / 0.85 * 1em);
+  color: var(--ink-3);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Layout (top-level only): the left edge stays on the text column; wide grows 30% right, full to the host's right
+   edge (needs the os-doc-host size container; without it both reach into the right gutter). */
+.os-doc-body > .tableWrapper[data-layout] { width: calc(100% + var(--doc-gutter) - var(--s-2)); }
+.os-doc-body > .tableWrapper[data-numbered="true"][data-layout] { width: calc(100% + 2.4em + var(--doc-gutter) - var(--s-2)); }
+@container os-doc-host (min-width: 1px) {
+  .os-doc-body > .tableWrapper[data-layout="wide"] { --tbl-w: min(calc(100% * 1.3), calc((100cqw + 100%) / 2 - var(--s-6))); width: var(--tbl-w); }
+  .os-doc-body > .tableWrapper[data-layout="full"] { --tbl-w: calc((100cqw + 100%) / 2 - var(--s-6)); width: var(--tbl-w); }
+  .os-doc-body > .tableWrapper[data-numbered="true"][data-layout] { width: calc(var(--tbl-w) + 2.4em); }
+}
+.os-doc--embedded .os-doc-body > .tableWrapper[data-layout] { width: auto; }
+

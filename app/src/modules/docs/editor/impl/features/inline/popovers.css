@@ -1,0 +1,118 @@
+/* Inline popovers (lazy, with popovers.tsx): person card, date picker, status and math editors, record and emoji
+   pickers. Tokens only; state = neutral fills, dots and word colour (no coloured borders). */
+
+/* Shared popover body */
+.os-pop.os-in-pop { padding: 8px; }
+.os-in-hint { color: var(--ink-3); font-size: var(--fs-xs); }
+.os-in-textbtn {
+  all: unset;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.os-in-textbtn:hover { background: var(--hover); }
+.os-in-textbtn:focus-visible { box-shadow: var(--focus); }
+.os-in-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+
+/* Person card */
+.os-in-card { width: 280px; }
+.os-in-person { display: flex; align-items: center; gap: 10px; padding: 4px 4px 8px; }
+.os-in-person-text { min-width: 0; }
+.os-in-person-name { color: var(--ink); font-size: var(--fs-md); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-in-person-mail { color: var(--ink-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-in-actions { display: flex; gap: 4px; padding-top: 6px; border-top: var(--hair) solid var(--line); }
+.os-in-actions .os-ib { text-decoration: none; }
+
+/* Date picker */
+.os-in-cal { width: 240px; }
+.os-in-cal-head { display: flex; align-items: center; gap: 2px; padding: 0 0 6px 6px; }
+.os-in-cal-title { flex: 1; color: var(--ink); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.os-in-cal-grid { border-collapse: separate; border-spacing: 2px 2px; margin: 0 -2px; }
+.os-in-cal-grid th { width: 30px; height: 22px; padding: 0; color: var(--ink-3); font-size: var(--fs-xs); font-weight: var(--fw-medium); text-align: center; }
+.os-in-cal-grid td { padding: 0; }
+.os-in-day {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.os-in-day:hover { background: var(--hover); }
+.os-in-day.is-out { color: var(--ink-3); }
+.os-in-day.is-today { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.os-in-day.is-today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }
+.os-in-day.is-selected { background: var(--press); font-weight: var(--fw-semibold); }
+.os-in-day:focus-visible { box-shadow: var(--focus); }
+.os-in-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: var(--hair) solid var(--line); }
+
+/* Status editor: tones as dot + word in the tone's colour */
+.os-in-status { width: 272px; }
+.os-in-tones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin-top: 8px; }
+.os-in-tone {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.os-in-tone:hover { background: var(--hover); }
+.os-in-tone[aria-checked="true"] { background: var(--press); }
+.os-in-tone:focus-visible { box-shadow: var(--focus); }
+.os-in-tone-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.os-in-tone[data-tone="neutral"] { color: var(--ink-2); }
+.os-in-tone[data-tone="info"] { color: var(--info); }
+.os-in-tone[data-tone="success"] { color: var(--ok); }
+.os-in-tone[data-tone="warning"] { color: var(--warn); }
+.os-in-tone[data-tone="error"] { color: var(--bad); }
+.os-in-tone[data-tone="discovery"] { color: var(--doc-c-purple, var(--ink-2)); }
+
+/* Math editor */
+.os-in-math { width: 340px; }
+.os-in-tex { height: auto; min-height: 52px; padding: 6px 8px; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; resize: vertical; }
+.os-in-preview { display: flex; align-items: center; min-height: 40px; margin-top: 8px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink); font-size: var(--fs-lg); overflow-x: auto; }
+
+/* Record picker */
+.os-in-picker { width: 340px; }
+.os-in-picker .os-menu { margin-top: 6px; min-width: 0; }
+
+/* Emoji picker */
+.os-in-emojipop { width: 340px; }
+.os-in-emoji-scroll { height: 252px; margin: 6px -4px 0; padding: 0 4px; overflow-y: auto; overscroll-behavior: contain; }
+.os-in-emoji-sec { content-visibility: auto; contain-intrinsic-size: auto 200px; }
+.os-in-emoji-grid { display: grid; grid-template-columns: repeat(9, 1fr); }
+.os-in-emoji-cell {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  border-radius: var(--r-sm);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.os-in-emoji-cell.is-active { background: var(--press); }
+.os-in-emoji-foot { display: flex; align-items: center; gap: 8px; height: 36px; margin-top: 4px; padding: 0 4px; border-top: var(--hair) solid var(--line); }
+.os-in-emo-big { font-size: 22px; line-height: 1; }
+.os-in-emoji-name { color: var(--ink); font-family: var(--mono); font-size: var(--fs-xs); }
+.os-in-emoji-label { min-width: 0; color: var(--ink-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

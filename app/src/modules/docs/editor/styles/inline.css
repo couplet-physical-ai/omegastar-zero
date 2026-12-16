@@ -1,0 +1,45 @@
+/* Docs content styles: inline nodes (owner: inline worker). Imported by doc.css (static and live share them); tokens only. */
+
+/* Inline chips: mention, page/entity link, date, status, emoji, math. A neutral fill marks the atom; status adds a
+   dot + word in its tone colour (never a coloured fill or border). */
+.os-mention, .os-date, .os-status, .os-pagelink a, .os-entitylink a {
+  display: inline;
+  padding: 0.05em 0.35em;
+  border-radius: var(--r-xs);
+  background: var(--hover);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.os-doc-body .os-mention { color: var(--ink); font-weight: var(--fw-medium); }
+/* No person id: a plain grey name (5.1:1 light, 5.35:1 dark on --panel), no chip; its title is read out after the
+   name (generated text: not in the page's text, find or copy). */
+.os-doc-body .os-mention-none { color: var(--ink-3); font-weight: var(--fw-regular); background: none; }
+.os-mention-none::after { content: ". " attr(title); position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.os-doc-body .os-pagelink a, .os-doc-body .os-entitylink a { color: var(--ink); text-decoration: none; }
+.os-doc-body .os-pagelink a:hover, .os-doc-body .os-entitylink a:hover { background: var(--press); }
+.os-pagelink-icon { display: inline-flex; vertical-align: -0.1em; margin-right: 0.3em; color: var(--ink-3); }
+.os-pagelink.is-locked a { color: var(--ink-3); }
+.os-date time { font-variant-numeric: tabular-nums; }
+.os-status { font-size: 0.78em; font-weight: var(--fw-semibold); letter-spacing: var(--tracking-caps); text-transform: uppercase; vertical-align: 0.08em; white-space: nowrap; }
+.os-status-dot { display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%; margin-right: 0.4em; vertical-align: 0.05em; background: currentColor; }
+.os-status { --tone: var(--ink-2); color: var(--tone); }
+.os-status[data-tone="info"] { --tone: var(--info); }
+.os-status[data-tone="success"] { --tone: var(--ok); }
+.os-status[data-tone="warning"] { --tone: var(--warn); }
+.os-status[data-tone="error"] { --tone: var(--bad); }
+.os-status[data-tone="discovery"] { --tone: var(--doc-c-purple); }
+/* Small caps text on the lozenge: the tone pulled toward ink so every tone clears 4.5:1 in both themes. */
+.os-status-text { color: color-mix(in srgb, var(--tone) 82%, var(--ink)); }
+.os-status.is-empty .os-status-text { color: var(--ink-3); }
+.os-emoji { font-size: 1.1em; line-height: 1; border-radius: var(--r-xs); }
+.os-math { border-radius: var(--r-xs); }
+.os-math-src { font-family: var(--mono); font-size: 0.86em; color: var(--ink-2); white-space: pre-wrap; }
+.os-math.is-empty .os-math-src { padding: 0.05em 0.35em; border-radius: var(--r-xs); background: var(--hover); color: var(--ink-3); }
+.os-placeholder { color: var(--ink-3); font-size: 0.92em; }
+
+.os-doc-body .os-mention { cursor: pointer; }
+
+/* Inline comment anchors (editor decorations, DocStatic highlights): a quiet text tint, the open thread stronger. */
+.os-doc .os-comment { background: color-mix(in srgb, var(--warn) 16%, transparent); border-radius: 2px; cursor: pointer; }
+.os-doc .os-comment.is-active { background: color-mix(in srgb, var(--warn) 34%, transparent); }
+.os-doc .os-comment.is-resolved { background: color-mix(in srgb, var(--ink-3) 14%, transparent); }

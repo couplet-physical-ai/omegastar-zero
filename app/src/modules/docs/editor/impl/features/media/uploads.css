@@ -1,0 +1,65 @@
+/* Upload placeholders (local decorations, lazy chunk): the image box with its preview dimmed, or a file card. */
+
+.os-upload { user-select: none; line-height: 1.4; }
+.os-upload--image { display: flex; justify-content: center; }
+.os-upload-box { position: relative; max-width: 100%; min-height: 72px; overflow: hidden; border-radius: var(--r-sm); background: var(--panel-2); }
+.os-upload-box:not([style*="aspect-ratio"]) { width: min(100%, 480px); aspect-ratio: 16 / 9; }
+.os-upload-preview { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0.42; }
+.os-upload-status {
+  position: absolute;
+  left: 10px;
+  bottom: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  background: var(--elev);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.os-upload-err { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--bad); }
+.os-upload-err svg { flex: none; }
+.os-upload-err-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-upload-btn { all: unset; padding: 2px 6px; border-radius: var(--r-xs); color: var(--ink); font-weight: var(--fw-medium); cursor: pointer; }
+.os-upload-btn:hover { background: var(--hover); }
+.os-upload-btn:focus-visible { box-shadow: var(--focus); }
+.os-upload-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.os-upload-fill { display: block; width: 100%; height: 100%; background: var(--ink-2); transform: scaleX(var(--p, 0)); transform-origin: left center; transition: transform var(--dur-2) linear; }
+.os-upload-card { position: relative; display: flex; align-items: center; gap: 0.7em; max-width: 26em; padding: 0.55em 0.7em; overflow: hidden; border-radius: var(--radius); background: var(--panel-2); box-shadow: inset 0 0 0 var(--hair) var(--line); line-height: 1.35; }
+.os-upload-icon { display: inline-flex; color: var(--ink-3); }
+.os-upload-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.os-upload-name { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-upload-meta { display: flex; min-width: 0; color: var(--ink-3); font-size: 0.8em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.os-upload-card .os-upload-btn { flex: none; font-family: var(--font); font-size: var(--fs-sm); }
+.os-node.is-uploading { position: relative; }
+.os-node.is-uploading .os-image-frame img { opacity: 0.42; }
+.os-node.is-uploading::after {
+  content: attr(data-upload-label);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  background: var(--elev);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.os-node.is-uploading.is-failed::after { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) {
+  .os-upload-fill { transition: none; }
+}
+
+/* Placeholders keep the boxed-block rhythm of the node they become. */
+.os-doc-body > .os-upload:not(:first-child) { margin-top: var(--doc-gap-box); }
+:where(.os-doc-body > .os-upload + *) { margin-top: var(--doc-gap-box); }

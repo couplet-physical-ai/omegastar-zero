@@ -1,0 +1,88 @@
+/* Table editing chrome (live editor only): floating bar, size picker, swatches, row/column grips, drop line.
+   Tokens only; neutral hairlines; state is shown by fill and ink, never by a coloured border. */
+
+/* Floating table bar: one row of icon buttons on the menu sheet. */
+.os-pop.os-tbl-bar { max-width: none; overflow: visible; padding: 3px; border-radius: var(--r-sm); box-shadow: var(--shadow-sm); }
+/* A text selection in a cell shows the selection bubble; the table bar steps aside until it collapses. */
+body:has(.os-fmt-bubblepop) .os-pop.os-tbl-bar { display: none; }
+.os-tbl-tb { min-height: 0; gap: 1px; flex-wrap: nowrap; }
+.os-tbl-tb .os-tb-sep { margin: 6px 3px; }
+.os-tbl-tb .os-ib { height: 28px; min-width: 28px; padding: 0 5px; }
+.os-tbl-menubtn { gap: 1px; }
+.os-tbl-menubtn > svg:last-child { color: var(--ink-3); margin-right: -2px; }
+.os-tbl-tb .os-ib.os-tbl-danger:hover { color: var(--bad); }
+.os-tbl-tb .os-ib[aria-pressed="true"] { color: var(--ink); }
+.os-tbl-bg-icon { position: relative; display: inline-flex; }
+.os-tbl-bg-icon[style]::after { content: ""; position: absolute; right: -3px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--tbl-dot); box-shadow: 0 0 0 1.5px var(--elev); }
+
+/* Tooltip for the bar (label + shortcut). */
+.os-tbl-tip { position: fixed; left: -9999px; top: -9999px; visibility: hidden; z-index: 990; }
+
+/* Size picker: the chosen cells take the same tint as a cell selection. */
+.os-pop.os-tbl-picker { padding: 10px 10px 8px; }
+.os-tbl-picker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 1px 8px; color: var(--ink-2); font-size: var(--fs-xs); }
+.os-tbl-picker-size { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.os-tbl-picker-grid { display: grid; gap: 3px; padding: 2px; margin: -2px; border-radius: var(--r-xs); }
+.os-tbl-picker-grid:focus { outline: none; }
+.os-tbl-picker-grid:focus-visible { box-shadow: var(--focus); }
+.os-tbl-picker-row { display: flex; gap: 3px; }
+.os-tbl-picker-cell { width: 17px; height: 17px; border-radius: 3px; background: var(--hover); box-shadow: inset 0 0 0 var(--hair) var(--line-2); cursor: pointer; }
+.os-tbl-picker-cell[data-on] { background: var(--selection); box-shadow: none; }
+.os-tbl-picker-opt { display: flex; align-items: center; gap: 6px; padding: 8px 1px 0; color: var(--ink-2); font-size: var(--fs-xs); cursor: pointer; user-select: none; }
+.os-tbl-picker-opt input { margin: 0; accent-color: var(--accent); }
+
+/* Cell background swatches: the real cell tint, a dot of the colour, a check when chosen. */
+.os-tbl-swatches { padding: 4px 6px 6px; }
+.os-tbl-swatch { --cell-c: var(--ink-3); }
+.os-tbl-swatch[data-token="gray"] { --cell-c: var(--doc-c-gray); }
+.os-tbl-swatch[data-token="red"] { --cell-c: var(--doc-c-red); }
+.os-tbl-swatch[data-token="orange"] { --cell-c: var(--doc-c-orange); }
+.os-tbl-swatch[data-token="yellow"] { --cell-c: var(--doc-c-yellow); }
+.os-tbl-swatch[data-token="green"] { --cell-c: var(--doc-c-green); }
+.os-tbl-swatch[data-token="teal"] { --cell-c: var(--doc-c-teal); }
+.os-tbl-swatch[data-token="blue"] { --cell-c: var(--doc-c-blue); }
+.os-tbl-swatch[data-token="purple"] { --cell-c: var(--doc-c-purple); }
+.os-tbl-swatch[data-token="pink"] { --cell-c: var(--doc-c-pink); }
+.os-tbl-swatch-fill {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-xs);
+  color: var(--cell-c);
+  background: color-mix(in srgb, var(--cell-c) calc(var(--doc-cell-mix) * 1.6), var(--elev));
+  box-shadow: inset 0 0 0 var(--hair) var(--line-2);
+}
+.os-tbl-swatch[aria-checked="false"] .os-tbl-swatch-fill::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cell-c); }
+.os-tbl-swatch[data-token="none"] .os-tbl-swatch-fill { background: linear-gradient(135deg, transparent calc(50% - 0.6px), var(--ink-3) calc(50% - 0.6px), var(--ink-3) calc(50% + 0.6px), transparent calc(50% + 0.6px)); color: var(--ink); }
+.os-tbl-swatch[data-token="none"][aria-checked="false"] .os-tbl-swatch-fill::after { content: none; }
+.os-tbl-swatch[data-token="none"][aria-checked="true"] .os-tbl-swatch-fill { background: var(--elev); }
+
+/* Row and column grips: small sheets centred on the table edge, only for the hovered row/column. */
+.os-tbl-grip {
+  all: unset;
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 960;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  background: var(--elev);
+  color: var(--ink-3);
+  box-shadow: 0 0 0 var(--hair) var(--line-2), var(--shadow-sm);
+  cursor: grab;
+  touch-action: none;
+}
+.os-tbl-grip--col { width: 24px; height: 14px; }
+.os-tbl-grip--row { width: 14px; height: 24px; }
+.os-tbl-grip:hover, .os-tbl-grip[aria-expanded="true"] { background: var(--panel-2); color: var(--ink); }
+.os-tbl-grip:active { cursor: grabbing; }
+
+/* Where a dragged row/column will land (the same mark as the editor's drop cursor). */
+.os-tbl-drop { position: fixed; z-index: 959; background: var(--ink-2); pointer-events: none; }
+.os-tbl-drop--row { height: 2px; }
+.os-tbl-drop--col { width: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .os-tbl-grip, .os-tbl-picker-cell { transition: none; }
+}

@@ -1,0 +1,28 @@
+/* Media toolbar, alt/size forms, URL prompt and paste menu (lazy chunk). Tokens only, no coloured borders. */
+
+/* Floating node toolbar */
+.os-pop.os-media-bar { max-width: calc(100vw - 16px); padding: 3px; overflow: visible; }
+.os-media-bar .os-tb { min-height: 30px; flex-wrap: nowrap; }
+.os-media-bar .os-tb-sep { margin: 6px 3px; }
+.os-ib.os-media-danger:hover { color: var(--bad); }
+.os-media-btn-text { font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0.01em; }
+.os-media-form { display: flex; align-items: center; gap: 6px; padding: 1px 2px 1px 6px; }
+.os-media-form-label { color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; }
+.os-media-form .os-field { height: 28px; }
+.os-media-form .btn { height: 28px; }
+.os-media-alt { width: min(300px, 60vw); }
+.os-media-num { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.os-media-unit { margin-left: -2px; color: var(--ink-3); font-size: var(--fs-sm); }
+
+/* URL prompt and paste menu */
+.os-pop.os-media-prompt { width: 380px; padding: 12px; }
+.os-media-prompt form { display: flex; flex-direction: column; gap: 8px; }
+.os-media-prompt-title { color: var(--ink); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.os-media-prompt-msg { display: flex; align-items: flex-start; gap: 6px; min-height: calc(2 * 1.45em); color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.45; }
+.os-media-prompt-msg.is-error { color: var(--bad); }
+.os-media-prompt-msg svg { flex: none; margin-top: 1px; }
+.os-media-prompt-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.os-media-pastemenu .os-menu { min-width: 260px; }
+
+/* File drop target: a still line between blocks, drawn over the page (moves only with the pointer). */
+.os-media-dropline { position: fixed; z-index: 960; height: 2px; border-radius: 1px; background: var(--doc-drop-line, var(--ink-2)); pointer-events: none; }

@@ -1,0 +1,89 @@
+/* Live-editor chrome: carets, selection, placeholder, table resize handles, drop cursor. Tokens only. */
+
+.os-doc .ProseMirror { caret-color: var(--ink); }
+.os-doc[data-readonly="true"] .ProseMirror { caret-color: transparent; }
+
+/* Placeholder on a lone empty paragraph only (never over an empty list item). */
+.os-doc .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+/* Remote carets: still, coloured by the person. The name shows above the caret while that person acts
+   (`data-active`, from presence) or on hover, so idle labels never cover the line above. */
+.os-caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid var(--caret);
+  word-break: normal;
+  pointer-events: none;
+}
+.os-caret::after { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 6px; pointer-events: auto; }
+.os-caret-label {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 1px 5px;
+  border-radius: var(--r-xs) var(--r-xs) var(--r-xs) 0;
+  background: var(--caret);
+  color: var(--caret-ink, var(--ink));
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  letter-spacing: 0;
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.os-caret[data-active] .os-caret-label, .os-caret[data-hover] .os-caret-label, .os-caret:hover .os-caret-label { opacity: 1; }
+/* The darkest palette colours are under 3:1 on the dark page: the line takes a lighter mix (the label keeps its ink). */
+:root[data-theme="dark"] .os-caret { border-left-color: color-mix(in srgb, var(--caret) 70%, #fff); }
+/* Their focus left the editor: the caret stays where it was, fainter and without its label (hover still names them). */
+.os-caret[data-dim] { border-left-color: color-mix(in srgb, var(--caret) 45%, transparent); }
+:root[data-theme="dark"] .os-caret[data-dim] { border-left-color: color-mix(in srgb, color-mix(in srgb, var(--caret) 70%, #fff) 45%, transparent); }
+.os-caret[data-dim][data-active]:not(:hover, [data-hover]) .os-caret-label { opacity: 0; }
+/* Someone's comment composer is open on this range: their colour at low alpha, the label always shown at its start. */
+.os-commenting-at { position: relative; display: inline; }
+.os-commenting-at .os-commenting-label { bottom: 100%; left: 0; opacity: 1; transition: none; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .os-caret-label { transition: none; } }
+
+/* Selected blocks and atoms: one neutral grey hairline ring (never accent colour). Drag/drop lines are neutral. */
+.os-doc { --doc-select-ring: 0 0 0 2px var(--panel), 0 0 0 3px var(--ink-3); --doc-drop-line: var(--ink-2); }
+.os-doc .ProseMirror-selectednode:not(.os-node) { outline: none; box-shadow: var(--doc-select-ring); border-radius: var(--r-xs); }
+.os-doc hr.ProseMirror-selectednode { box-shadow: 0 0 0 1px var(--ink-3); }
+.os-doc div.os-node.ProseMirror-selectednode > :not(.os-image, .os-file, .os-embed, .os-linkcard, .os-panel, .os-expand, .os-code, .os-toc, .os-children, .os-include, .os-mathblock, .os-diagram) { box-shadow: var(--doc-select-ring); border-radius: var(--r-xs); }
+/* Keyboard focus returning to the page must not frame the whole document with the app's focus ring. */
+.os-doc .os-doc-body:focus-visible { box-shadow: none; outline: none; }
+.os-doc .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--doc-text-select); pointer-events: none; z-index: 1; }
+
+/* Table column resizing (prosemirror-tables). */
+.os-doc .column-resize-handle { position: absolute; right: -1px; top: 0; bottom: -2px; width: 3px; background: color-mix(in srgb, var(--ink) 38%, transparent); pointer-events: none; z-index: 2; }
+.os-doc :is(td, th):last-child > .column-resize-handle { right: 0; }
+.os-doc .resize-cursor { cursor: col-resize; }
+
+.os-dropcursor { background: var(--ink-2) !important; }
+
+/* Code-like nodes being edited show their source under the rendered output. */
+.os-mathblock.is-editing .os-mathblock-out, .os-diagram.is-editing .os-diagram-out { opacity: 0.85; }
+
+/* ProseMirror's own live-only states: gap cursor, hidden native selection. */
+.os-doc .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; margin: 0 !important; }
+.os-doc .ProseMirror-gapcursor::after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--ink); }
+.os-doc .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+.os-doc .ProseMirror-hideselection *::selection { background: transparent; }
+.os-doc .ProseMirror-hideselection { caret-color: transparent; }
+
+/* Atoms that open something on click, and node selection on chips and media (static never has these states). */
+.os-doc-body[contenteditable="true"] :is(.os-date, .os-status, .os-math) { cursor: pointer; }
+.os-doc-body[contenteditable="true"] :is(.os-date, .os-status, .os-mention):hover { background: var(--press); }
+:is(.os-mention, .os-date, .os-status, .os-emoji, .os-math).is-selected, :is(.os-pagelink, .os-entitylink).is-selected a,
+.os-image.is-selected .os-image-frame, .os-file.is-selected, .os-embed.is-selected .os-embed-frame, .os-doc-body .os-linkcard.is-selected > a {
+  box-shadow: var(--doc-select-ring);
+}

@@ -1,0 +1,80 @@
+/* Rich feature chrome (live editor only): popovers, floating bars, column handles. Tokens only; the kind colours
+   come from the doc palette the overlay copies onto each popover. */
+
+.os-pop.os-rich-pop { width: 260px; }
+.os-rich-pop .os-menu { min-width: 0; }
+.os-rich-kind[data-kind="info"] { color: var(--info); }
+.os-rich-kind[data-kind="note"] { color: var(--doc-c-purple, var(--info)); }
+.os-rich-kind[data-kind="tip"], .os-rich-kind[data-kind="success"] { color: var(--ok); }
+.os-rich-kind[data-kind="warning"] { color: var(--warn); }
+.os-rich-kind[data-kind="error"] { color: var(--bad); }
+.os-rich-kind { display: inline-flex; align-items: center; font-weight: var(--fw-medium); }
+
+.os-rich-section { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 6px; }
+.os-rich-caption { color: var(--ink-3); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.os-rich-emoji { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
+.os-rich-emoji .os-swatch { width: auto; height: 30px; font-size: 16px; line-height: 1; }
+.os-swatch[aria-pressed="true"] { background: var(--press); }
+.os-rich-row { display: flex; gap: 6px; align-items: center; }
+.os-rich-row .os-field { flex: 1; min-width: 0; }
+.os-rich-hint { color: var(--bad); font-size: var(--fs-xs); }
+
+.os-rich-action { all: unset; box-sizing: border-box; display: flex; width: 100%; }
+.os-rich-action:hover { background: var(--hover); }
+.os-rich-action:focus-visible { box-shadow: inset 0 0 0 1px var(--ink-3); }
+
+.os-pop.os-rich-code, .os-pop.os-rich-include { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.os-pop.os-rich-code { width: 280px; }
+.os-pop.os-rich-include { width: 340px; max-width: min(340px, calc(100vw - 16px)); }
+.os-rich-field { display: flex; flex-direction: column; gap: 4px; }
+.os-rich-langs, .os-rich-list { overflow: auto; min-height: 0; max-height: 300px; margin: 0 -2px; }
+.os-rich-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.os-rich-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+
+/* Floating bars */
+.os-pop.os-rich-bar { padding: 2px 4px; max-width: calc(100vw - 16px); overflow: visible; }
+.os-rich-bar .os-tb { min-height: 32px; }
+.os-rich-bar .os-tb-sep { margin: 6px 4px; }
+.os-rich-ratio { font-family: var(--mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.os-rich-seg { display: inline-flex; align-items: center; gap: 2px; }
+.os-rich-seg .os-rich-caption { margin: 0 4px 0 2px; }
+.os-rich-segbtn { min-width: 28px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.os-rich-segbtn[aria-checked="true"] { background: var(--press); color: var(--ink); }
+
+/* Column resize handles: a neutral hairline in the gap, darker on hover, the focus colour while dragging. */
+.os-col-handles { position: fixed; inset: 0 auto auto 0; width: 0; height: 0; z-index: 960; }
+.os-col-handle { position: fixed; width: 13px; transform: translateX(-50%); cursor: col-resize; touch-action: none; display: flex; justify-content: center; outline: none; }
+.os-col-handle-line { width: var(--hair); height: 100%; background: var(--line-2); }
+.os-col-handle:hover .os-col-handle-line { width: 2px; background: var(--ink-3); }
+.os-col-handle.is-dragging .os-col-handle-line, .os-col-handle:focus-visible .os-col-handle-line { width: 2px; background: var(--doc-drop-line, var(--ink-2)); }
+.os-col-handle:focus-visible { border-radius: var(--r-xs); box-shadow: var(--focus); }
+
+/* Editing affordances on the shared block views (live editor only; never on the read-only page inside an include). */
+.ProseMirror[contenteditable="true"] .os-panel-head:not(.os-include-body *) > * { cursor: pointer; }
+.ProseMirror[contenteditable="true"] .os-panel-head:not(.os-include-body *):hover .os-panel-label { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 0.2em; }
+.ProseMirror[contenteditable="true"] .os-expand-title:not(.os-include-body *) { cursor: text; }
+.ProseMirror[contenteditable="true"] .os-decision-glyph:not(.os-include-body *) { cursor: pointer; }
+.ProseMirror[contenteditable="true"] .os-decision-glyph:not(.os-include-body *):hover { background: var(--hover); }
+.ProseMirror[contenteditable="true"] .os-code-title:not(.os-include-body *) { cursor: pointer; padding: 0 0.3em; margin: 0 -0.3em; }
+.ProseMirror[contenteditable="true"] .os-code-title:not(.os-include-body *):hover { color: var(--ink); background: var(--hover); }
+.ProseMirror[contenteditable="true"] .os-code-title:not(.os-include-body *)::after {
+  content: "";
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 0.25em;
+  vertical-align: -0.12em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.ProseMirror[contenteditable="true"] .os-mathblock-out:not(.os-include-body *), .ProseMirror[contenteditable="true"] .os-diagram-out:not(.os-include-body *) { cursor: text; border-radius: var(--r-xs); }
+.ProseMirror[contenteditable="true"] .os-mathblock:not(.is-editing) .os-mathblock-out:not(.os-include-body *):hover,
+.ProseMirror[contenteditable="true"] .os-diagram:not(.is-editing) .os-diagram-out:not(.os-include-body *):hover { background: var(--hover); }
+.ProseMirror[contenteditable="true"] .os-include-head:not(.os-include-body *) { cursor: pointer; }
+
+/* Selected rich atoms and blocks (node selection): the shared neutral hairline ring, never an accent colour. */
+.os-doc .os-node.ProseMirror-selectednode > :is(.os-panel, .os-expand, .os-code, .os-toc, .os-children, .os-include, .os-mathblock, .os-diagram) {
+  box-shadow: var(--doc-select-ring);
+  border-radius: var(--r-xs);
+}

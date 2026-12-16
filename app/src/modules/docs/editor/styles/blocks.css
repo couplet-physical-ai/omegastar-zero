@@ -1,0 +1,127 @@
+/* Docs content styles: rich blocks (owner: rich worker). Imported by doc.css (static and live share them);
+   tokens only. Editing affordances live in impl/features/rich/rich.css and never change a block's box size. */
+
+/* Panels: neutral (glyph + coloured kind word, whitespace), never a tinted box or a coloured border. */
+.os-panel { display: grid; grid-template-columns: 1.4em 1fr; column-gap: 0.55em; row-gap: 0.15em; padding: 0.15em 0; }
+.os-panel-head { display: contents; }
+.os-panel-glyph { grid-row: 1 / span 2; display: inline-flex; align-items: flex-start; justify-content: center; padding-top: 0.22em; line-height: 1; user-select: none; }
+.os-panel-label { justify-self: start; font-size: 0.78em; font-weight: var(--fw-semibold); letter-spacing: var(--tracking-caps); text-transform: uppercase; line-height: 1.6; user-select: none; }
+.os-panel-body { grid-column: 2; min-width: 0; }
+.os-panel-body > div > * + * { margin-top: var(--doc-gap); }
+.os-panel[data-kind="info"] { --panel-c: var(--info); }
+.os-panel[data-kind="note"] { --panel-c: var(--doc-c-purple); }
+.os-panel[data-kind="tip"] { --panel-c: var(--ok); }
+.os-panel[data-kind="success"] { --panel-c: var(--ok); }
+.os-panel[data-kind="warning"] { --panel-c: var(--warn); }
+.os-panel[data-kind="error"] { --panel-c: var(--bad); }
+.os-panel-glyph, .os-panel-label { color: var(--panel-c, var(--info)); }
+
+/* Expand */
+.os-expand-head { display: flex; align-items: center; gap: 0.35em; min-height: calc(var(--doc-lh) * 1em); }
+.os-expand-toggle { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 1.4em; height: 1.4em; border-radius: var(--r-xs); color: var(--ink-2); cursor: pointer; }
+.os-expand-toggle:hover { background: var(--hover); color: var(--ink); }
+.os-expand-toggle:focus-visible { box-shadow: var(--focus); }
+.os-expand-toggle svg { transition: transform var(--dur-1) var(--ease); }
+.os-expand.is-open .os-expand-toggle svg { transform: rotate(90deg); }
+.os-expand-title { flex: 1; min-width: 0; font: inherit; font-weight: var(--fw-medium); color: var(--ink); background: none; border: none; padding: 0; outline: none; cursor: pointer; }
+.os-expand-title::placeholder { color: var(--ink-3); }
+.os-expand-title:focus-visible { border-radius: var(--r-xs); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--line-2); }
+.os-expand-body { padding: 0.2em 0 0 1.75em; }
+.os-expand-body > div > * + * { margin-top: var(--doc-gap); }
+
+/* Decisions: a check when decided, a dashed ring when not (the glyph toggles while editing). */
+.os-decision { display: flex; gap: 0.55em; align-items: flex-start; }
+.os-decision-glyph { flex: none; display: inline-flex; align-items: center; height: calc(var(--doc-lh) * 1em); color: var(--ok); user-select: none; border-radius: var(--r-xs); }
+.os-decision[data-state="undecided"] .os-decision-glyph { color: var(--ink-3); }
+.os-decision[data-state="undecided"] .os-decision-body { color: var(--ink-2); }
+.os-decision-body { flex: 1; min-width: 0; }
+
+/* Code */
+.os-code { position: relative; border-radius: var(--radius); background: var(--panel-2); box-shadow: inset 0 0 0 var(--hair) var(--line); }
+.os-code-head { display: flex; align-items: center; gap: var(--s-2); padding: 0.35em 0.5em 0 0.9em; min-height: 2em; font-size: 0.8em; color: var(--ink-3); user-select: none; }
+.os-code-title { min-width: 0; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--r-xs); }
+.os-code-lang { flex: none; color: var(--ink-3); }
+.os-code-lang::before { content: "·"; margin-right: var(--s-2); }
+.os-code-actions { display: inline-flex; gap: 2px; margin-left: auto; }
+.os-code-actions button { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: var(--r-xs); color: var(--ink-3); cursor: pointer; }
+.os-code-actions button:hover { background: var(--hover); color: var(--ink); }
+.os-code-actions button[aria-pressed="true"] { color: var(--ink); background: var(--press); }
+.os-code-actions button:focus-visible { box-shadow: var(--focus); }
+.os-code-body { position: relative; }
+.os-doc-body .os-code pre { margin: 0; padding: 0.35em 0.9em 0.8em; overflow-x: auto; white-space: pre; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; tab-size: 2; }
+.os-doc-body .os-code.is-wrap pre { white-space: pre-wrap; }
+.os-doc-body .os-code pre code { background: none; box-shadow: none; padding: 0; font-size: 1em; border-radius: 0; }
+
+/* Line numbers: a span per line (CSS counter); with wrap on, each span mirrors its line so wrapped lines keep their
+   number on the first row. The gutter masks code scrolled under it; specificity beats doc.css's white-space reset. */
+.os-code { --ln-left: calc(0.9em + var(--os-ln, 2) * 1ch + 1.1em); }
+.os-doc-body .os-code.has-lines pre { padding-left: var(--ln-left); }
+.os-doc .os-doc-body .os-code .os-code-lines {
+  position: absolute;
+  inset: 0;
+  padding: 0.35em 0.9em 0.8em var(--ln-left);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  counter-reset: os-line;
+  color: transparent;
+  font-family: var(--mono);
+  font-size: 0.86em;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+}
+.os-doc .os-doc-body .os-code.is-wrap .os-code-lines { white-space: pre-wrap; }
+.os-code-lines > span { display: block; position: relative; counter-increment: os-line; }
+.os-code-lines > span::before {
+  content: counter(os-line);
+  position: absolute;
+  top: 0;
+  right: 100%;
+  box-sizing: border-box;
+  width: var(--ln-left);
+  padding-right: 1.1em;
+  text-align: right;
+  color: var(--ink-3);
+  background: var(--panel-2);
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* Math and diagram blocks */
+.os-mathblock-out, .os-diagram-out { display: flex; justify-content: center; padding: 0.4em 0; overflow-x: auto; min-height: 2em; }
+/* What KaTeX and mermaid render (output, errors, stale renders) is styles/render.css, loaded with their chunks. */
+.os-diagram-src { margin: 0; align-self: stretch; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; }
+/* Collapsed (caret elsewhere) but still in the flow, so the browser keeps a caret placed inside it until it opens.
+   Static paint never opens it: the open box's rules (caret inside) load with the editor's live-only sheet. */
+.os-doc-body .os-source.is-collapsed { height: 0; margin: 0; padding: 0; overflow: hidden; opacity: 0; box-shadow: none; pointer-events: none; }
+
+/* TOC, child pages, include */
+.os-doc-body .os-toc ol, .os-doc-body .os-children ul { list-style: none; margin: 0; padding: 0; }
+.os-doc-body .os-toc li, .os-doc-body .os-children li { padding-left: 0; }
+.os-doc-body .os-toc li + li, .os-doc-body .os-children li + li { margin-top: 0.2em; }
+.os-doc-body .os-children ul ul { padding-left: 1.2em; margin-top: 0.2em; }
+.os-doc-body .os-toc a, .os-doc-body .os-children a { color: var(--ink-2); text-decoration: none; }
+.os-doc-body .os-toc a:hover, .os-doc-body .os-children a:hover { color: var(--ink); text-decoration: underline; }
+.os-include { padding: 0.2em 0; }
+.os-include-head { display: flex; align-items: center; gap: 0.4em; font-size: 0.78em; color: var(--ink-3); user-select: none; padding-bottom: 0.3em; border-bottom: var(--hair) solid var(--line); margin-bottom: 0.5em; }
+.os-doc-body .os-include-head a { color: var(--ink-2); text-decoration: none; font-weight: var(--fw-medium); }
+.os-doc-body .os-include-head a:hover { color: var(--ink); text-decoration: underline; }
+.os-include-part::before { content: "·"; margin-right: 0.4em; }
+.os-include-notice { display: flex; align-items: center; gap: 0.45em; color: var(--ink-3); font-size: 0.92em; }
+.os-include-link { all: unset; color: var(--ink-2); text-decoration: underline; cursor: pointer; border-radius: var(--r-xs); }
+.os-include-link:hover { color: var(--ink); }
+.os-include-link:focus-visible { box-shadow: var(--focus); }
+
+/* Columns: proportional widths (inline flex from column.width); they stack when the layout is under 640px wide. */
+.os-doc-body .os-columns { display: flex; flex-wrap: wrap; gap: var(--s-6); align-items: flex-start; container-type: inline-size; }
+.os-doc-body .os-column { flex: 1 1 0%; min-width: 0; }
+.os-doc-body .os-column > * + * { margin-top: var(--doc-gap); }
+@container (max-width: 639.98px) {
+  .os-doc-body .os-column { flex-basis: 100% !important; }
+}
+
+/* Node-view wrappers paint nothing themselves. */
+.os-doc-body .os-node { display: block; }
+.os-doc-body span.os-node { display: inline; }
+.os-doc-body li.os-node { display: block; }

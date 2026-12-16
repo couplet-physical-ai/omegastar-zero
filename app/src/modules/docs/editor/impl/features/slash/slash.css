@@ -1,0 +1,5 @@
+/* Slash menu chrome. A fixed width so filtering never resizes the menu under the pointer. */
+.os-pop.os-suggest.os-slash-pop { width: 320px; }
+
+/* Markdown / trigger shortcut on the right of a row ("##", "[]", "@"). */
+.os-slash-md { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-3); white-space: pre; }

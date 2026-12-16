@@ -1,0 +1,21 @@
+/* Inline feature chrome loaded with the editor: suggestion-menu rows (avatars, emoji, page icons). The popovers'
+   styles load with them (popovers.css). Tokens only; state = neutral fills, dots and word colour. */
+
+.os-in-avatar {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--press);
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0;
+  line-height: 1;
+  user-select: none;
+}
+.os-in-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.os-in-emo { font-size: 18px; line-height: 1; }
+.os-in-pageicon { font-size: 15px; line-height: 1; }

@@ -1,0 +1,48 @@
+/* Version compare (DocDiff). Status = a gutter glyph + the status text colour; no tints, borders or rails. */
+.os-diff-summary { display: flex; flex-wrap: wrap; gap: var(--s-4); max-width: var(--doc-measure); margin: 0 auto var(--s-4); padding: 0 var(--doc-gutter); color: var(--ink-2); font-size: var(--fs-sm); }
+.os-diff-count.is-added > span { color: var(--ok); }
+.os-diff-count.is-removed > span { color: var(--bad); }
+.os-diff-count.is-changed > span { color: var(--info); }
+.os-diff-count.is-moved > span { color: var(--ink-2); }
+
+.os-diff .os-doc-body [data-diff] { position: relative; }
+.os-diff .os-doc-body [data-diff]::before {
+  position: absolute;
+  top: 0;
+  left: -28px;
+  width: 16px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  font-weight: var(--fw-semibold);
+  line-height: inherit;
+  font-style: normal;
+  text-decoration: none;
+  pointer-events: none;
+}
+.os-diff .os-doc-body li[data-diff]::before { left: calc(-1.75em - 22px); }
+.os-diff .os-doc-body [data-diff="added"]::before { content: "+"; color: var(--ok); }
+.os-diff .os-doc-body [data-diff="removed"]::before { content: "\2212"; color: var(--bad); }
+.os-diff .os-doc-body [data-diff="changed"]::before { content: "~"; color: var(--info); }
+.os-diff .os-doc-body [data-diff="moved"]::before { content: "\2195"; color: var(--ink-2); }
+.os-diff .os-doc-body [data-diff="removed"] { color: var(--ink-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.os-diff .os-doc-body [data-diff="removed"] :is(img, iframe, svg) { opacity: 0.45; }
+
+.os-diff ins.os-diff-ins { color: var(--ok); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+.os-diff del.os-diff-del { color: var(--bad); text-decoration: line-through; }
+
+.os-diff .os-diff-gap {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-1) 0;
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.os-diff .os-diff-gap::before, .os-diff .os-diff-gap::after { content: ""; flex: 1; height: var(--hair); background: var(--line); }
+.os-diff .os-diff-gap:hover { color: var(--ink-2); }
+.os-diff .os-diff-gap:focus-visible { box-shadow: var(--focus); border-radius: var(--r-xs); }

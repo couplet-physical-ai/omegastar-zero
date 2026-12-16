@@ -1,0 +1,115 @@
+/* Editor chrome shared by every feature: popover layer, menus, toolbar buttons, tooltips. Tokens only.
+   Visual language follows the app's menus (ui/human MenuButton): --elev sheet, hairline, --shadow-lg. */
+
+.os-pop {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: var(--pop-max-h, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--elev);
+  color: var(--ink);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.os-pop:focus { outline: none; }
+
+/* Menus and suggestion lists */
+.os-menu { display: flex; flex-direction: column; min-width: 220px; }
+.os-menu-group { padding: 8px 10px 4px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.os-menu-group:first-child { padding-top: 4px; }
+.os-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.os-menu-item.is-active { background: var(--press); }
+.os-menu-item:focus { outline: none; }
+.os-menu-item:focus-visible { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.os-menu-item[aria-disabled="true"] { color: var(--ink-3); cursor: default; }
+.os-menu-item.is-danger { color: var(--bad); }
+.os-menu-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; color: var(--ink-2); }
+.os-menu-item.is-danger .os-menu-icon { color: inherit; }
+.os-menu-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.os-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-menu-detail { color: var(--ink-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-menu-hint { flex: none; color: var(--ink-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* On the active row's tint, secondary text moves toward ink to keep 4.5:1. */
+.os-menu-item.is-active :is(.os-menu-detail, .os-menu-hint) { color: color-mix(in srgb, var(--ink-2) 80%, var(--ink)); }
+/* Read by screen readers, not painted. */
+.os-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.os-menu-empty { padding: 8px 10px; color: var(--ink-3); }
+.os-menu-sep { height: var(--hair); margin: 4px 2px; background: var(--line); }
+.os-suggest-foot { padding: 6px 10px 4px; margin-top: 4px; border-top: var(--hair) solid var(--line); color: var(--ink-3); font-size: var(--fs-xs); }
+
+/* Toolbar and icon buttons (fixed toolbar, bubble menu, node controls) */
+.os-tb { display: flex; align-items: center; gap: 2px; min-height: var(--toolbar-h); }
+.os-tb-sep { width: var(--hair); align-self: stretch; margin: 8px 4px; background: var(--line); }
+.os-ib {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.os-ib:hover { background: var(--hover); color: var(--ink); }
+.os-ib[aria-pressed="true"], .os-ib[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+.os-ib:focus-visible { box-shadow: var(--focus); }
+.os-ib:disabled, .os-ib[aria-disabled="true"] { color: var(--ink-3); opacity: 0.6; cursor: default; background: none; }
+
+/* Tooltip: label + shortcut, shown on hover/focus after a short delay (no motion beyond a fade). */
+.os-tip {
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  background: var(--ink);
+  color: var(--panel);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+.os-tip kbd { font: inherit; opacity: 0.7; margin-left: 6px; }
+
+/* Text inputs inside popovers (link form, search, captions). */
+.os-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 8px;
+  border: var(--hair) solid var(--line-2);
+  border-radius: var(--r-btn);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.os-field:focus { outline: none; box-shadow: var(--focus); border-color: transparent; }
+.os-field::placeholder { color: var(--ink-3); }
+
+/* Swatches (text colour, highlight, cell background): a neutral ring, never a coloured border on content. */
+.os-swatches { display: grid; grid-template-columns: repeat(5, 28px); gap: 4px; padding: 4px; }
+.os-swatch { all: unset; box-sizing: border-box; width: 28px; height: 28px; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.os-swatch:hover { background: var(--hover); }
+.os-swatch[aria-checked="true"] { background: var(--press); }
+.os-swatch:focus-visible { box-shadow: var(--focus); }
