@@ -62,10 +62,10 @@ type Protos = Record<string, Fn>;
 
 /** Replaces `proto[name]` with `fn(original)`; the returned function puts the original back exactly. */
 function swap(proto: Protos, name: string, fn: (orig: Fn) => Fn): () => void {
-  const own = Object.hasOwn(proto, name);
+  const isOwn = Object.hasOwn(proto, name);
   const orig = proto[name];
   proto[name] = fn(orig!);
-  return () => void (own ? (proto[name] = orig!) : Reflect.deleteProperty(proto, name));
+  return () => void (isOwn ? (proto[name] = orig!) : Reflect.deleteProperty(proto, name));
 }
 
 const setAttr = (orig: Fn): Fn =>
@@ -111,7 +111,9 @@ export function keepRawOnSync(): void {
   if (installed) return;
   installed = true;
   const proto = ProsemirrorBinding.prototype as unknown as { _prosemirrorChanged(doc: unknown): void };
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- the y-prosemirror method this wraps is private
   const changed = proto._prosemirrorChanged;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- the y-prosemirror method this wraps is private
   proto._prosemirrorChanged = function (this: unknown, doc: unknown) {
     if (bypass) changed.call(this, doc);
     else filtered(() => changed.call(this, doc));

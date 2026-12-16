@@ -23,18 +23,19 @@ const user = { id: "u", name: "U", email: "u@example.com", color: "#ff6363" };
 const para = (blockId: string, text: string) => ({ type: "paragraph", attrs: { blockId }, content: [{ type: "text", text }] });
 const start = { type: "doc", content: [para("p0aaaaaaaa", "top line"), para("p1aaaaaaaa", "first block"), para("p2aaaaaaaa", "second block")] };
 
+const mk = (ydoc: Y.Doc) =>
+  render(<DocEditorImpl ydoc={ydoc} awareness={new Awareness(ydoc)} pageId="p" readOnly={false} visible synced user={user} width="narrow" services={{ openLink: () => {} } as unknown as DocServices} toolbarEl={null} onMounted={() => {}} />);
+const editorOf = (r: ReturnType<typeof render>) => (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
+
 async function pair() {
   const a = new Y.Doc();
   prosemirrorJSONToYXmlFragment(pmSchema(), start, a.getXmlFragment("default"));
   const b = new Y.Doc();
   Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
-  const mk = (ydoc: Y.Doc) =>
-    render(<DocEditorImpl ydoc={ydoc} awareness={new Awareness(ydoc)} pageId="p" readOnly={false} visible synced user={user} width="narrow" services={{ openLink: () => {} } as unknown as DocServices} toolbarEl={null} onMounted={() => {}} />);
   const ra = mk(a);
   const rb = mk(b);
   await flush();
-  const ed = (r: ReturnType<typeof render>) => (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
-  const [A, B] = [ed(ra), ed(rb)];
+  const [A, B] = [editorOf(ra), editorOf(rb)];
   const restores = { n: 0 };
   B.on("transaction", ({ appendedTransactions }: { appendedTransactions: Transaction[] }) => void (restores.n += appendedTransactions.filter((t) => t.getMeta(caretKeepKey)).length));
   const sync = () => {

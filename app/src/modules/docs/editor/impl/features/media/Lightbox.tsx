@@ -58,6 +58,7 @@ export function viewerFor(editor: Editor, services: Partial<DocServices>, pos: n
 function usePdf(src: string | null): { url: string | null; failed: boolean } {
   const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false });
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (!src) return setState({ url: null, failed: true });
     let url: string | null = null;
     let gone = false;
@@ -80,6 +81,7 @@ function usePdf(src: string | null): { url: string | null; failed: boolean } {
 
 function Pdf({ item }: { item: ViewItem }) {
   const { url, failed } = usePdf(item.src);
+  // oxlint-disable-next-line react/iframe-missing-sandbox -- Chrome's PDF viewer does not load in a sandboxed frame
   if (url) return <iframe className="os-lightbox-pdf" src={url} title={item.name} />;
   return <Empty item={item} text={failed ? "This PDF can't be previewed." : "Loading preview…"} />;
 }

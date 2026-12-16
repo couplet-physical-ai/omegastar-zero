@@ -28,8 +28,9 @@ it("a listener on window or document, until removed", () => {
   expect(liveLifetimes()).toEqual([]);
 });
 
+const fn = () => {};
+
 it("a bare global addEventListener/removeEventListener (no `this`, as shell code calls it) works and is not tracked", () => {
-  const fn = () => {};
   const add = window.addEventListener;
   const remove = window.removeEventListener;
   expect(() => {

@@ -48,9 +48,10 @@ describe("search", () => {
   });
 });
 
-describe("find and replace in the editor", () => {
-  const decos = (e: Editor) => findKey.getState(e.state)!.decos.find();
+const decos = (e: Editor) => findKey.getState(e.state)!.decos.find();
+const expand = (id: string, text: string) => ({ type: "expand", attrs: { blockId: id, title: "Details" }, content: [p(text)] });
 
+describe("find and replace in the editor", () => {
   it("decorates every match, marks the current one, steps and wraps", async () => {
     ({ editor } = await makeEditor(doc(p("one two one"), p("one"))));
     editor.commands.osFindSet(opts("one"));
@@ -118,7 +119,6 @@ describe("find and replace in the editor", () => {
   });
 
   it("opens the collapsed expands around the current match, and every expand replace all edits", async () => {
-    const expand = (id: string, text: string) => ({ type: "expand", attrs: { blockId: id, title: "Details" }, content: [p(text)] });
     ({ editor } = await makeEditor(doc(p("intro"), expand("exfindaaaa", "a hidden needle"), expand("exfindbbbb", "another needle"))));
     expandState.set("exfindaaaa", false);
     expandState.set("exfindbbbb", false);

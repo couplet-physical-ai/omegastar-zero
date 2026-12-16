@@ -51,6 +51,7 @@ export function RecoverNotice({ editor, store, items }: { editor: Editor; store:
   const root = useRef<HTMLDivElement>(null);
   const [anchor] = useState(() => anchorOf(editor));
   useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- the notice store is a mutable handle, not React state
     store.focus = () => {
       const button = root.current?.querySelector<HTMLElement>("button");
       button?.focus();

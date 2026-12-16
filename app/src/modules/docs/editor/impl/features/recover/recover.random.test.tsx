@@ -159,13 +159,13 @@ function audit(eds: Editor[], typed: Typed, label: string): { doubt: number; bot
   const page = pageOf(eds[0]!);
   const noticed = counts(eds.flatMap((e) => notices(e)).join(""));
   const doubted = new Set(eds.flatMap((e) => doubts(e)).join(""));
-  const bad = typed.filter(({ ch, id }) => {
+  const bad = typed.filter(({ ch, id: blockId }) => {
     const at = page.get(ch) ?? [];
     const n = noticed.get(ch) ?? 0;
     const both = at.length === 1 && n === 1 && !doubted.has(ch);
-    return at.length > 1 || n > 1 || at.length + n < 1 || both || (at.length === 1 && at[0] !== id);
+    return at.length > 1 || n > 1 || at.length + n < 1 || both || (at.length === 1 && at[0] !== blockId);
   });
-  expect(bad.map(({ ch, id }) => `${ch}@${id}: ${JSON.stringify(page.get(ch) ?? null)} notice ${noticed.get(ch) ?? 0}`), label).toEqual([]);
+  expect(bad.map(({ ch, id: blockId }) => `${ch}@${blockId}: ${JSON.stringify(page.get(ch) ?? null)} notice ${noticed.get(ch) ?? 0}`), label).toEqual([]);
   for (const e of eds.slice(1)) expect(json(e), label).toBe(json(eds[0]!));
   return { doubt: typed.filter(({ ch }) => doubted.has(ch)).length, both: typed.filter(({ ch }) => page.has(ch) && noticed.has(ch)).length };
 }
@@ -219,7 +219,7 @@ describe("seeded rounds: B's typing survives A's structural change exactly once"
 });
 
 type Group = ReturnType<typeof group>;
-const at = (ed: Editor, id: string, rnd: () => number) => caretIn(ed, id, Math.floor(rnd() * (block(ed, id)!.node.content.size + 1)));
+const at = (ed: Editor, blockId: string, rnd: () => number) => caretIn(ed, blockId, Math.floor(rnd() * (block(ed, blockId)!.node.content.size + 1)));
 
 /** Client `who` types short runs (at times at a new offset in `target`), at times sending them to one peer. */
 function runs(g: Group, who: number, rnd: () => number, target: string | null, out: Typed, n: number): void {

@@ -37,10 +37,12 @@ export default function Katex({ tex, display, reserveKey, remember, editing }: {
   const ref = useRef<HTMLSpanElement>(null);
   const good = useRef<string | null>(null);
   const out = useMemo(() => render(tex, display), [tex, display]);
+  // oxlint-disable-next-line react/refs -- keeps the last good render to show during an error
   if (out.ok) good.current = out.html;
   useLayoutEffect(() => {
     if (reserveKey && remember && out.ok && ref.current) remember(reserveKey, ref.current.getBoundingClientRect().height);
   }, [reserveKey, remember, out]);
+  // oxlint-disable-next-line react/refs -- keeps the last good render to show during an error
   if (!out.ok) return <MathError tex={tex} error={out.error} display={display} last={editing ? good.current : null} />;
   // KaTeX output with trust:false contains no scripts, links or user HTML.
   return <span ref={ref} className="os-katex" dangerouslySetInnerHTML={{ __html: out.html }} />;

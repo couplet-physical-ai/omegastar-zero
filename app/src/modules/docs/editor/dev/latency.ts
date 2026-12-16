@@ -9,7 +9,7 @@ const samples: Sample[] = [];
 
 function pct(xs: number[], p: number): number {
   if (!xs.length) return 0;
-  const s = [...xs].sort((a, b) => a - b);
+  const s = [...xs].toSorted((a, b) => a - b);
   return Math.round(s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]! * 10) / 10;
 }
 
@@ -43,6 +43,7 @@ export function installLatencyProbe(): void {
       const t0 = performance.now();
       let work = 0;
       const ch = new MessageChannel();
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- setting onmessage also starts the port
       ch.port1.onmessage = () => {
         work = performance.now() - t0;
       };
@@ -52,6 +53,7 @@ export function installLatencyProbe(): void {
     true,
   );
   const w = window as unknown as Record<string, unknown>;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- a dev-only global for the latency probe
   w.__osLatency = {
     dispatchBench,
     reset: () => void (samples.length = 0),

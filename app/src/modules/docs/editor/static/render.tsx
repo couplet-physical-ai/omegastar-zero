@@ -59,14 +59,14 @@ export function specToReact(spec: DOMOutputSpec, hole: ReactNode, key?: string |
   const hasAttrs = maybeAttrs !== null && typeof maybeAttrs === "object" && !Array.isArray(maybeAttrs);
   const props = hasAttrs ? domProps(maybeAttrs as Record<string, unknown>) : {};
   const kids = hasAttrs ? rest : [maybeAttrs, ...rest].filter((x) => x !== undefined);
-  const children: ReactNode[] = [];
+  const parts: ReactNode[] = [];
   kids.forEach((k, i) => {
-    if (k === 0) children.push(hole);
-    else children.push(specToReact(k as DOMOutputSpec, hole, i));
+    if (k === 0) parts.push(hole);
+    else parts.push(specToReact(k as DOMOutputSpec, hole, i));
   });
   const name = String(tag);
   if (VOID.has(name)) return createElement(name, { ...props, key });
-  return createElement(name, { ...props, key }, ...children);
+  return createElement(name, { ...props, key }, ...parts);
 }
 
 function sameMark(a: JMark, b: JMark): boolean {
@@ -137,7 +137,7 @@ export type HlIndex = Map<string, HlRange[]>;
 /** Highlights covering [a, b): one class string (ProseMirror merges overlapping inline decorations onto one
  * element) and the shortest thread, which a click opens (as the editor's threadAt). */
 function cover(ranges: HlRange[] | undefined, a: number, b: number): { className: string; "data-thread": string } | null {
-  const over = ranges?.filter((r) => r.from <= a && r.to >= b).sort((x, y) => x.to - x.from - (y.to - y.from));
+  const over = ranges?.filter((r) => r.from <= a && r.to >= b).toSorted((x, y) => x.to - x.from - (y.to - y.from));
   return over?.length ? { className: over.map((r) => r.cls).join(" "), "data-thread": over[0]!.thread } : null;
 }
 
@@ -146,7 +146,7 @@ function hlText(text: string, at: number, ranges: HlRange[] | undefined, next: (
   const end = at + text.length;
   const edges = ranges?.flatMap((r) => [r.from, r.to]).filter((p) => p > at && p < end);
   if (!ranges?.some((r) => r.from < end && r.to > at)) return [text];
-  const cuts = [...new Set([at, end, ...edges!])].sort((a, b) => a - b);
+  const cuts = [...new Set([at, end, ...edges!])].toSorted((a, b) => a - b);
   return cuts.slice(1).map((b, i) => {
     const part = text.slice(cuts[i]! - at, b - at);
     const c = cover(ranges, cuts[i]!, b);

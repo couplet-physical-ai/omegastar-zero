@@ -53,6 +53,7 @@ function MoreMenu({ p, hidden }: { p: GroupProps; hidden: Set<GroupId> }) {
   const [colors, setColors] = useState(false);
   const open = p.menu === "more";
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (!open) setColors(false);
   }, [open]);
   return (
@@ -101,6 +102,7 @@ export function Toolbar({ editor, slot }: { editor: Editor; slot: HTMLElement })
   const { hidden, measuring } = useOverflow(row, isMobileApp ? 48 : 0);
   const roving = useRoving(row);
   useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.focusToolbar = () => roving.focusAt(roving.current.current);
     return () => void (storage.focusToolbar = null);
   }, [storage, roving]);
@@ -127,6 +129,7 @@ export function Toolbar({ editor, slot }: { editor: Editor; slot: HTMLElement })
     <div ref={ref} className="os-tb os-fmt-tb" role="toolbar" aria-label="Formatting" aria-orientation="horizontal" aria-keyshortcuts="Alt+F10" onKeyDown={onKey}
       onFocus={(e) => {
         const i = roving.indexOf(e.target);
+        // oxlint-disable-next-line react/immutability -- a ref, written in a handler
         if (i >= 0) roving.current.current = i;
       }}>
       {shown.map((g, i) => {

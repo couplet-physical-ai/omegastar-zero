@@ -29,10 +29,13 @@ beforeEach(() => {
   };
   let top = 0;
   Object.defineProperty(document, "scrollingElement", { configurable: true, get: () => document.documentElement });
-  Object.defineProperty(document.documentElement, "scrollTop", { configurable: true, get: () => top, set: (v: number) => void pageScroll.push((top = v)) });
+  Object.defineProperty(document.documentElement, "scrollTop", { configurable: true, get: () => top, set: (v: number) => {
+      top = v;
+      pageScroll.push(v);
+    } });
 });
 afterEach(() => {
-  cleanup.reverse().forEach((f) => f());
+  cleanup.toReversed().forEach((f) => f());
   cleanup = [];
   scrolled.length = 0;
   pageScroll.length = 0;
@@ -53,6 +56,11 @@ async function open(name: string, ydoc: Y.Doc, extra: Record<string, unknown> = 
   return { ydoc, awareness, editor, root: r.container, api: api!, unmount };
 }
 
+const relay = (from: Awareness, to: Awareness) =>
+  from.on("update", ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
+    if (origin !== "relay") applyAwarenessUpdate(to, encodeAwarenessUpdate(from, [...added!, ...updated!, ...removed!]), "relay");
+  });
+
 /** Two people on one page: B's doc starts as A's, and each awareness reaches the other. */
 async function pair(extraB: Record<string, unknown> = {}) {
   const docA = new Y.Doc();
@@ -61,10 +69,6 @@ async function pair(extraB: Record<string, unknown> = {}) {
   Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
   const a = await open("Ada", docA);
   const b = await open("Bo", docB, extraB);
-  const relay = (from: Awareness, to: Awareness) =>
-    from.on("update", ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
-      if (origin !== "relay") applyAwarenessUpdate(to, encodeAwarenessUpdate(from, [...added!, ...updated!, ...removed!]), "relay");
-    });
   relay(a.awareness, b.awareness);
   relay(b.awareness, a.awareness);
   applyAwarenessUpdate(b.awareness, encodeAwarenessUpdate(a.awareness, [a.awareness.clientID]), "relay");
@@ -80,6 +84,8 @@ function bg(color: string): string {
   return `background-color: ${probe.style.backgroundColor};`;
 }
 const select = (o: Opened, from: number, to: number) => act(() => void o.editor.chain().focus().setTextSelection({ from, to }).run());
+
+const colorOf = (o: Opened) => (o.awareness.getLocalState()!.user as { color: string }).color;
 
 describe("multiplayer", () => {
   it("each of the two holds its own room colour; a peer's selection is in their colour and hovering it shows their name", async () => {
@@ -245,7 +251,6 @@ describe("multiplayer", () => {
     select(a, 5, 8);
     act(() => a.api.setCommenting(true));
     await flush();
-    const colorOf = (o: Opened) => (o.awareness.getLocalState()!.user as { color: string }).color;
     expect(colorOf(a)).not.toBe(colorOf(b));
     const caret = b.root.querySelector(`.os-caret[data-client="${a.awareness.clientID}"]`) as HTMLElement;
     expect([caret.querySelector(".os-caret-label")!.textContent, b.root.querySelector(".os-commenting-label")!.textContent]).toEqual(["Scribe (agent)", "Scribe (agent) is commenting"]);

@@ -48,9 +48,10 @@ const NUMERIC: Partial<Record<AttrSpec["type"], (v: unknown) => boolean>> = {
 };
 const inRange = (a: AttrSpec, v: unknown) => ([] as unknown[]).concat(v).every((n) => typeof n === "number" && n >= (a.min ?? -Infinity) && n <= (a.max ?? Infinity));
 
+const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+
 /** The shared repair rule: keep a valid value, clamp a finite number of the right kind, else the default. */
 function ruleOf(a: AttrSpec, value: unknown, clean: unknown): Case["rule"] {
-  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   if (attrError(a, value) === null) return same(clean, value) ? "keep" : same(clean, a.default) ? "default" : ("keep?" as never);
   if (NUMERIC[a.type]?.(value) && clean !== null) return inRange(a, clean) ? "clamp" : ("clamp?" as never);
   if (a.lowercase && typeof value === "string" && clean === value.toLowerCase()) return "lowercase";
@@ -63,6 +64,10 @@ const norm = (a: AttrSpec) => {
   return JSON.parse(JSON.stringify({ ...rest, ...(nullable ? { nullable } : {}), ...(relative ? { relative } : {}) }));
 };
 
+const check = (list: Typed[], decoded: Map<string, AttrSpec[]>) => {
+  for (const t of list) expect((decoded.get(t.name) ?? []).map(norm), t.name).toEqual(t.attrs.map(norm));
+};
+
 describe("attr-specs.json", () => {
   it("is schema.json's attrs (UPDATE_ATTR_SPECS=1 rewrites it)", () => {
     if (process.env.UPDATE_ATTR_SPECS) writeFileSync(resolve(process.cwd(), "src/modules/docs/schema/attr-specs.json"), render(build()));
@@ -70,19 +75,18 @@ describe("attr-specs.json", () => {
   });
 
   it("decodes to exactly each type's schema.json specs", () => {
-    const check = (list: Typed[], decoded: Map<string, AttrSpec[]>) => {
-      for (const t of list) expect((decoded.get(t.name) ?? []).map(norm), t.name).toEqual(t.attrs.map(norm));
-    };
     check(schemaJson.nodes, decodeTypes(table.nodes));
     check(schemaJson.marks, decodeTypes(table.marks));
   });
 });
 
+const cell = (type: string, attrs: object) => ({ type, attrs, content: [{ type: "paragraph" }] });
+
+const tableRow = (...cells: object[]) => ({ type: "tableRow", content: cells });
+
 describe("nodeAttrs / markAttrs", () => {
   it("keeps prosemirror-tables' colwidth meaning: 0 is a spanned column without a width, not a 1 px one", () => {
-    const cell = (type: string, attrs: object) => ({ type, attrs, content: [{ type: "paragraph" }] });
-    const row = (...cells: object[]) => ({ type: "tableRow", content: cells });
-    const t = { type: "table", content: [row(cell("tableHeader", { colspan: 2 })), row(cell("tableCell", {}), cell("tableCell", { colwidth: [120] }))] };
+    const t = { type: "table", content: [tableRow(cell("tableHeader", { colspan: 2 })), tableRow(cell("tableCell", {}), cell("tableCell", { colwidth: [120] }))] };
     const doc = getSchema(buildExtensions()).nodeFromJSON({ type: "doc", content: [t] });
     const fixed = fixTables(EditorState.create({ doc }))!.doc;
     const header = fixed.firstChild!.firstChild!.firstChild!.attrs;

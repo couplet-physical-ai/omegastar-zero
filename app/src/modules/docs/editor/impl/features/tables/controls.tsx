@@ -94,10 +94,12 @@ export function MenuBtn({ label, icon, editor, items, render, disabled }: MenuBt
       </button>
       <Popover
         open={open}
+        /* oxlint-disable-next-line react/refs -- the anchor element is mounted before this opens */
         anchor={btn.current}
         placement="bottom-start"
         fitHeight
         id={popId}
+        /* oxlint-disable-next-line react/refs -- the anchor element is mounted before this opens */
         inside={[btn.current]}
         onClose={(why) => {
           close();

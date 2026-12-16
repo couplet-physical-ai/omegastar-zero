@@ -63,9 +63,9 @@ afterEach(() => {
   editor = null;
 });
 
-describe("column transforms", () => {
-  const layout = (): JSONContent => ({ type: "doc", content: [{ type: "columns", content: [col(p("A")), col(p("B")), col(p("C"))] }] });
+const layout = (): JSONContent => ({ type: "doc", content: [{ type: "columns", content: [col(p("A")), col(p("B")), col(p("C"))] }] });
 
+describe("column transforms", () => {
   it("3 → 2 moves the last column's blocks into the one before; 2 → 3 adds an empty column", () => {
     const ed = make(layout());
     ed.view.dispatch(setCount(ed.state.tr, 0, ed.state.doc.firstChild!, 2));
@@ -146,8 +146,10 @@ describe("languages and emoji", () => {
   });
 });
 
+const code = (text: string, language = "rust"): JSONContent => ({ type: "codeBlock", attrs: { language }, content: [{ type: "text", text }] });
+const hl = (ed: Editor) => codeHighlightKey.getState(ed.state)!;
+
 describe("code highlighting decorations", () => {
-  const code = (text: string, language = "rust"): JSONContent => ({ type: "codeBlock", attrs: { language }, content: [{ type: "text", text }] });
   const highlighted: string[] = [];
   const ready = new Set<string>(["rust"]);
   const stub: Highlighter = {
@@ -156,7 +158,6 @@ describe("code highlighting decorations", () => {
     ensure: async (l) => (ready.add(l), true),
     spans: (_l, text) => (highlighted.push(text), [{ from: 0, to: Math.min(2, text.length), cls: "hljs-keyword" }]),
   };
-  const hl = (ed: Editor) => codeHighlightKey.getState(ed.state)!;
 
   it("waits for the kick, then highlights every block once", () => {
     highlighted.length = 0;

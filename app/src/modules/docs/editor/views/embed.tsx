@@ -17,6 +17,7 @@ const cls = (...xs: (string | false | undefined | null)[]) => xs.filter(Boolean)
  * or Enter, once; an URL the allow-list refuses shows a notice instead. */
 function usePlay(frame: RefObject<HTMLDivElement | null>, url: string | null, st: Loaded, setSt: Dispatch<SetStateAction<Loaded>>) {
   const play = useRef(() => {});
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   play.current = () => {
     if (st.state !== "poster" || !url) return;
     setSt({ state: "loading" });
@@ -129,6 +130,7 @@ function EmbedFull({ attrs, selected, update }: ViewProps<NodeAttrsMap["embed"]>
     if (url) services.openLink?.(url);
   };
   const body = () => {
+    // oxlint-disable-next-line react/iframe-missing-sandbox -- EMBED_FRAME carries the sandbox
     if (st.state === "frame") return <iframe title={st.target.label} src={embedSrc(st.target)} loading="lazy" {...EMBED_FRAME} />;
     if (row) return <EmbedRow info={info!} title={title} url={url!} onPlay={play} open={open} />;
     // Without provider info or a valid URL the poster is the "not supported" notice.

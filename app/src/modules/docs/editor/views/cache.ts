@@ -93,7 +93,7 @@ export function refresh(key: string): void {
 /** Back online: retry what a view still shows. Listened to only while some view shows a lookup. */
 let watching = false;
 const onOnline = () => {
-  for (const [key, e] of [...entries]) if (e === ERROR && views.get(key)) run(key);
+  for (const [key, e] of Array.from(entries)) if (e === ERROR && views.get(key)) run(key);
 };
 function watchOnline(): void {
   if (watching || typeof window === "undefined") return;
@@ -114,19 +114,19 @@ export function peek<T>(key: string): Entry<T> | undefined {
 }
 
 export function invalidate(prefix: string): void {
-  for (const key of [...entries.keys()]) if (key.startsWith(prefix)) {
+  for (const key of Array.from(entries.keys())) if (key.startsWith(prefix)) {
     forget(key);
     notify(key);
   }
 }
 
 function subscribe(key: string, fn: () => void): () => void {
-  let set = listeners.get(key);
-  if (!set) listeners.set(key, (set = new Set()));
-  set.add(fn);
+  let subs = listeners.get(key);
+  if (!subs) listeners.set(key, (subs = new Set()));
+  subs.add(fn);
   return () => {
-    set.delete(fn);
-    if (!set.size) listeners.delete(key);
+    subs.delete(fn);
+    if (!subs.size) listeners.delete(key);
   };
 }
 

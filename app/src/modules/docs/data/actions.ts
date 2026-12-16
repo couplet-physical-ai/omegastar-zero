@@ -145,7 +145,10 @@ function withoutSubtree(nodes: T.TreeNode[], id: string): T.TreeNode[] {
   const gone = new Set([id]);
   for (let grew = true; grew; ) {
     grew = false;
-    for (const n of nodes) if (n.parent_id && gone.has(n.parent_id) && !gone.has(n.id)) (gone.add(n.id), (grew = true));
+    for (const n of nodes) if (n.parent_id && gone.has(n.parent_id) && !gone.has(n.id)) {
+      gone.add(n.id);
+      grew = true;
+    }
   }
   return nodes.filter((n) => !gone.has(n.id));
 }

@@ -44,6 +44,7 @@ function useFormRange(editor: Editor, form: FormState | null, setForm: (f: (c: F
     };
     editor.on("transaction", onTr);
     return () => void editor.off("transaction", onTr);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- left out on purpose: a change there needs no re-run
   }, [editor, form !== null, setForm]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -128,6 +129,7 @@ export function LinkMenu({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
   const [form, setForm] = useState<FormState | null>(null);
   const [suppress, setSuppress] = useState<number | null>(null);
   const formRef = useRef(form);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   formRef.current = form;
   const blocked = useCallback(() => formRef.current !== null || storage.bubbleOpen, [storage]);
   const { hover, setHover, dismissed, keepOpen, leave } = useHover(editor, blocked);
@@ -155,6 +157,7 @@ export function LinkMenu({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
   );
 
   useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.openLink = () => openEditor();
     const onTr = ({ transaction }: { transaction: Transaction }) => void (transaction.getMeta(LINK_REFUSED) && openEditor(null, true));
     editor.on("transaction", onTr);
@@ -164,6 +167,7 @@ export function LinkMenu({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
     };
   }, [editor, storage, openEditor]);
   useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.linkFormOpen = form !== null;
   }, [storage, form]);
 
@@ -174,6 +178,7 @@ export function LinkMenu({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
     const size = editor.state.doc.content.size;
     const from = Math.min(cur.from, size);
     const to = Math.min(cur.to, size);
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.quiet = { from, to };
     editor.chain().focus().setTextSelection({ from, to }).run();
   };
@@ -204,12 +209,14 @@ export function LinkMenu({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
   const anchor = useMemo<Anchor | null>(() => {
     if (form) return rangeAnchor(editor, form.from, form.to);
     if (hover) return hover.anchor;
+    // oxlint-disable-next-line react/memo-dependencies -- deps chosen on purpose
     return caretCard ? rangeAnchor(editor, caretCard.from, caretCard.to) : null;
   }, [editor, form?.from, form?.to, hover?.anchor, caretCard?.from, caretCard?.to, entriesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onClose = (reason: "escape" | "outside") => {
     if (form) return closeForm(reason === "escape");
     if (reason === "escape") {
+      // oxlint-disable-next-line react/immutability -- a ref, written in a handler
       dismissed.current = hover?.anchor ?? null;
       if (caretCard) setSuppress(caretCard.to);
     }

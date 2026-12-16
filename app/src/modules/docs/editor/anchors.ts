@@ -154,7 +154,9 @@ function textOf(m: Memo, el: Y.XmlElement): string {
 
 /** False when the type or anything above it was deleted (Turn into, Move and Delete re-create blocks). */
 export function alive(t: YType, root: Y.XmlFragment): boolean {
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let x: YType | null = t; x !== root; x = (x._item?.parent ?? null) as YType | null) {
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
     if (!x?._item || x._item.deleted) return false;
   }
   return true;

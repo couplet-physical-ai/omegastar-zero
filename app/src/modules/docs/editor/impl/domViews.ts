@@ -67,7 +67,8 @@ export class TaskItemView implements NodeView {
 function firstRow(node: PMNode): CellWidth[] {
   const cells: CellWidth[] = [];
   const row = node.firstChild;
-  for (let i = 0; row && i < Math.min(row.childCount, MAX_COLUMNS); i += 1) {
+  if (!row) return cells;
+  for (let i = 0; i < Math.min(row.childCount, MAX_COLUMNS); i += 1) {
     const c = row.child(i);
     const a = nodeAttrs(c.type.name, c.attrs);
     cells.push({ colspan: (a.colspan as number) ?? 1, colwidth: (a.colwidth as number[] | null) ?? null });

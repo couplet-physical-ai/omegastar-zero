@@ -65,14 +65,15 @@ describe("colwidth 0 is no width in every writer", () => {
   });
 });
 
+const widest = (n: number) => Array(n).fill(10000);
+const px = (style: string, prop: string) => Number(new RegExp(`(^|;)${prop}:(\\d+)px`).exec(style)?.[2] ?? NaN);
+
 describe("painted table width is bounded", () => {
-  const widest = (n: number) => Array(n).fill(10000);
   const LARGEST = doc(
     table("w1aaaaaaaa", row(cell("tableHeader", { colspan: MAX_COLUMNS, colwidth: widest(MAX_COLUMNS) }))),
     table("w2aaaaaaaa", row(...Array.from({ length: MAX_COLUMNS }, () => cell("tableCell", { colwidth: [10000] }, "")))),
     table("w3aaaaaaaa", row(cell("tableCell", { colwidth: [10000] }), cell("tableCell", {}), cell("tableCell", { colwidth: [10000] }))),
   );
-  const px = (style: string, prop: string) => Number(new RegExp(`(^|;)${prop}:(\\d+)px`).exec(style)?.[2] ?? NaN);
 
   it("1000 columns x 10000 px (one merged cell, and 1000 cells) paint at most MAX_TABLE_WIDTH, in DocStatic and live", async () => {
     const t0 = performance.now();

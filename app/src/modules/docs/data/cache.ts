@@ -54,7 +54,7 @@ export class DocsCache {
 
   private notify(key: string) {
     this.version++;
-    for (const fn of [...(this.subs.get(key) ?? [])]) fn();
+    for (const fn of Array.from(this.subs.get(key) ?? [])) fn();
   }
 
   private put(key: string, e: Entry) {
@@ -118,7 +118,7 @@ export class DocsCache {
 
   /** Mark matching keys stale; the ones someone is watching refetch now. */
   invalidate(...ms: KeyMatch[]) {
-    for (const key of [...this.entries.keys()]) {
+    for (const key of Array.from(this.entries.keys())) {
       if (!ms.some((m) => matches(m, key))) continue;
       const e = this.entries.get(key)!;
       this.entries.set(key, { ...e, stale: true, again: !!e.inflight });

@@ -13,6 +13,7 @@ const MAX_UNITS = 64;
 
 function textItems(t: Y.XmlText, off: number, out: TextIndex): number {
   let at = off;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = t._start; it; it = it.right) {
     if (it.deleted || !it.countable) continue;
     out.push({ off: at, item: it });
@@ -24,6 +25,7 @@ function textItems(t: Y.XmlText, off: number, out: TextIndex): number {
 export function textIndex(el: Y.XmlElement, size: (t: Y.AbstractType<unknown>) => number): TextIndex {
   const out: TextIndex = [];
   let off = 0;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = el._start; it; it = it.right) {
     if (it.deleted || !(it.content instanceof Y.ContentType)) continue;
     const child = it.content.type as Y.AbstractType<unknown>;

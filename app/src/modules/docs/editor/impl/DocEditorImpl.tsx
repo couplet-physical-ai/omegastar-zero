@@ -69,6 +69,7 @@ function useOutline(editor: ReturnType<typeof useEditor>, props: ImplProps) {
 /** Reports the pending-upload count whenever it changes (the host may warn before the page is left). */
 function useUploadsPending(editor: ReturnType<typeof useEditor>, onPending: ImplProps["onUploadsPending"]) {
   const ref = useRef(onPending);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   ref.current = onPending;
   useEffect(() => {
     if (!editor) return;
@@ -139,6 +140,7 @@ export default function DocEditorImpl(props: ImplProps) {
   recentFor(user.id);
   const [schemaError, setSchemaError] = useState<Error | null>(null);
   const errorRef = useRef(props.onSchemaMismatch);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   errorRef.current = props.onSchemaMismatch;
   const lockFor = (e: Error) => {
     lockedRef.current = true;
@@ -147,16 +149,21 @@ export default function DocEditorImpl(props: ImplProps) {
   };
   const locked = isLocked(readOnly, schemaError);
   const lockedRef = useRef(locked);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   lockedRef.current = locked;
   const ui = useRef({ openFind: () => {}, openShortcuts: () => {}, openLink: () => false });
   const commentClick = useRef(props.onCommentClick);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   commentClick.current = props.onCommentClick;
   const commentSel = useRef(props.onCommentSelection);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   commentSel.current = props.onCommentSelection;
   const resolved = useRef(props.onAnchorsResolved);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   resolved.current = props.onAnchorsResolved;
   const editorRef = useRef<Editor | null>(null);
   const live = useRef({ services, pageId, user });
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   live.current = { services, pageId, user };
   const ctx = useMemo<FeatureCtx>(
     () => ({
@@ -172,22 +179,27 @@ export default function DocEditorImpl(props: ImplProps) {
       readOnly: () => lockedRef.current,
       canComment: () => !!commentSel.current,
       comment: () => sendComment(editorRef.current, commentSel.current, awareness),
+      // oxlint-disable-next-line react/refs -- the ui handle is made once
       ui: ui.current,
     }),
+    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- made once
     [],
   );
   const extensions = useMemo(
     () =>
+      // oxlint-disable-next-line react/refs -- read inside a callback, not during render
       buildExtensions({
         ydoc,
         field,
         awareness,
         user,
         placeholder,
+        // oxlint-disable-next-line react/refs -- read inside a callback, not during render
         extra: [lockExtension(() => lockedRef.current), CommentAnchors.configure({ onClick: (id) => commentClick.current?.(id), onResolved: (r) => resolved.current?.(r) }), ...FEATURES.flatMap((f) => f.extensions?.(ctx) ?? [])],
         onInvalidContent: (e) => lockFor(e),
       }),
     // The user is applied with updateUser below; rebuilding on it would recreate the editor.
+    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- left out on purpose: a change there needs no re-run
     [ydoc, field, awareness, placeholder],
   );
   const editor = useEditor(
@@ -204,7 +216,9 @@ export default function DocEditorImpl(props: ImplProps) {
     [extensions],
   );
 
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   editorRef.current = editor;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- left out on purpose: a change there needs no re-run
   useEffect(() => (editor ? listenCommentKey(editor.view, () => sendComment(editor, commentSel.current, awareness)) : undefined), [editor, awareness]);
   useEffect(() => (editor && !editor.isDestroyed && locked ? holdUndo(editor.state) : undefined), [editor, locked]);
   useEffect(() => {
@@ -228,8 +242,10 @@ export default function DocEditorImpl(props: ImplProps) {
   }, [editor, comments, activeThread]);
 
   const readyRef = useRef(props.onReady);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   readyRef.current = props.onReady;
   const followRef = useRef(props.onFollowChange);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   followRef.current = props.onFollowChange;
   useEffect(() => {
     if (!editor) return;
@@ -237,9 +253,11 @@ export default function DocEditorImpl(props: ImplProps) {
     const room = { jumpTo: (c: number) => jumpTo(editor.view, c), follow: (c: number | null) => follow.set(c), setCommenting: (on: boolean) => setCommenting(editor, awareness, on) };
     readyRef.current?.(makeApi(editor, { openFind: () => ui.current.openFind(), openShortcuts: () => ui.current.openShortcuts(), ...room }));
     return () => follow.destroy();
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- left out on purpose: a change there needs no re-run
   }, [editor, awareness]);
 
   const mountedRef = useRef(props.onMounted);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   mountedRef.current = props.onMounted;
   useLayoutEffect(() => {
     let a = 0;
@@ -251,6 +269,7 @@ export default function DocEditorImpl(props: ImplProps) {
       cancelAnimationFrame(a);
       cancelAnimationFrame(b);
     };
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed on purpose to re-run when they change
   }, [editor]);
 
   const kit: ViewKit = useMemo(
@@ -265,6 +284,7 @@ export default function DocEditorImpl(props: ImplProps) {
       </div>
       {editor && visible ? (
         <>
+          {/* oxlint-disable-next-line react/refs -- ctx holds refs that features read in callbacks */}
           {FEATURES.map((f) => (f.Overlay ? <f.Overlay key={f.name} editor={editor} ctx={ctx} visible={visible} toolbarSlot={locked ? null : props.toolbarEl} /> : null))}
           <SuggestOverlay />
         </>

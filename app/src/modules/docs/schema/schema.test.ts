@@ -13,11 +13,16 @@ function walk(n: { type: string; content?: unknown[]; marks?: { type: string }[]
   for (const c of (n.content ?? []) as (typeof n)[]) walk(c, seen, marks);
 }
 
+const link = (href: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "link", attrs: { href } }] }] }],
+});
+
 describe("schema.json", () => {
   it("builds a ProseMirror schema whose names match the TS types", () => {
     const s = pmSchema();
-    expect(Object.keys(s.nodes).sort()).toEqual([...NODE_NAMES].sort());
-    expect(Object.keys(s.marks).sort()).toEqual([...MARK_NAMES].sort());
+    expect(Object.keys(s.nodes).toSorted()).toEqual([...NODE_NAMES].toSorted());
+    expect(Object.keys(s.marks).toSorted()).toEqual([...MARK_NAMES].toSorted());
     expect(schemaJson.nodes[0]!.name).toBe("doc");
     expect(schemaJson.nodes[1]!.name).toBe("paragraph");
   });
@@ -44,17 +49,13 @@ describe("schema.json", () => {
     const seen = new Set<string>();
     const marks = new Set<string>();
     walk(every, seen, marks);
-    expect([...seen].sort()).toEqual([...NODE_NAMES].sort());
-    expect([...marks].sort()).toEqual([...MARK_NAMES].sort());
+    expect([...seen].toSorted()).toEqual([...NODE_NAMES].toSorted());
+    expect([...marks].toSorted()).toEqual([...MARK_NAMES].toSorted());
   });
 
   it("refuses bad attrs and bad structure", () => {
     const s = pmSchema();
     const bad = (json: unknown) => () => Node.fromJSON(s, json).check();
-    const link = (href: string) => ({
-      type: "doc",
-      content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "link", attrs: { href } }] }] }],
-    });
     expect(bad(link("javascript:alert(1)"))).toThrow();
     expect(bad(link("java\nscript:alert(1)"))).toThrow();
     expect(bad(link("https://ok.example/"))).not.toThrow();
@@ -112,8 +113,8 @@ describe("link schemes", () => {
   it("url.ts LINK_SCHEMES is schema.json's link.href.schemes", async () => {
     const { LINK_SCHEMES } = await import("./url");
     const json = (await import("../../../../../contract/docs/schema/schema.json")).default as { marks: { name: string; attrs: { name: string; schemes?: string[]; relative?: boolean }[] }[] };
-    const link = json.marks.find((m) => m.name === "link")!;
-    const href = link.attrs.find((a) => a.name === "href")!;
+    const linkMark = json.marks.find((m) => m.name === "link")!;
+    const href = linkMark.attrs.find((a) => a.name === "href")!;
     expect(LINK_SCHEMES).toEqual(href.schemes);
     expect(href.relative).toBe(true);
   });

@@ -52,6 +52,8 @@ afterEach(() => {
   while (room.length) leave(room[room.length - 1]!);
 });
 
+const peer = (id: string) => ({ client: 2, id, claim: { index: 0, at: 5 } });
+
 describe("room colours", () => {
   it("ten people joining one by one hold the ten colours in palette order", () => {
     people(10).forEach((id, i) => join(id, 1000 + i));
@@ -68,7 +70,7 @@ describe("room colours", () => {
   });
 
   it("a newcomer never takes a colour from someone already in the room, whatever the hashes", () => {
-    for (const [first, second] of [people(2), people(2).reverse()]) {
+    for (const [first, second] of [people(2), people(2).toReversed()]) {
       const a = join(first!, 1000);
       join(second!, 999_999);
       expect(colours()).toEqual([ROOM_COLORS[0], ROOM_COLORS[1]]);
@@ -79,10 +81,9 @@ describe("room colours", () => {
 
   it("two claims of one colour at the same moment: the lower hash keeps it, the other moves", () => {
     const [x, y] = people(2);
-    const peer = (id: string) => ({ client: 2, id, claim: { index: 0, at: 5 } });
     const keepX = choose(x!, { index: 0, at: 5 }, [peer(y!)], 9);
     const keepY = choose(y!, { index: 0, at: 5 }, [peer(x!)], 9);
-    expect([keepX.index, keepY.index].sort()).toEqual([0, 1]);
+    expect([keepX.index, keepY.index].toSorted()).toEqual([0, 1]);
   });
 
   it("a person's tabs share one colour", () => {

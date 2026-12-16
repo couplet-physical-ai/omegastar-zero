@@ -63,5 +63,5 @@ export function fragmentProblem(frag: Y.XmlFragment, cache: ProblemCache = new W
     add(all.marks, t.marks);
   }
   if (!all.nodes.size && !all.marks.size && fits(frag)) return null;
-  return { nodes: [...all.nodes.keys()].sort(), marks: [...all.marks.keys()].sort(), count: sum(all.nodes) + sum(all.marks) };
+  return { nodes: [...all.nodes.keys()].toSorted(), marks: [...all.marks.keys()].toSorted(), count: sum(all.nodes) + sum(all.marks) };
 }

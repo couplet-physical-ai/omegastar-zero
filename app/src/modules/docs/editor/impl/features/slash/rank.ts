@@ -41,7 +41,7 @@ export function rank<T extends Rankable>(query: string, items: readonly T[], rec
   return items
     .map((item, i) => ({ item, i, s: scoreItem(query, item), r: age(item.id) }))
     .filter((x) => x.s >= MIN_SCORE)
-    .sort((a, b) => b.s - a.s || a.r - b.r || a.i - b.i)
+    .toSorted((a, b) => b.s - a.s || a.r - b.r || a.i - b.i)
     .map((x) => x.item);
 }
 

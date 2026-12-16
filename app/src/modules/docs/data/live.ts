@@ -169,7 +169,7 @@ export class LiveProvider {
     const next = { ...this.state, ...p };
     if (Object.keys(p).every((k) => next[k as keyof LiveState] === this.state[k as keyof LiveState])) return;
     this.state = next;
-    for (const f of [...this.fns]) f(next);
+    for (const f of Array.from(this.fns)) f(next);
   }
 
   /** The person's level allows writing or not (a 4409 hold ends only when the provider re-read the level). */
@@ -179,7 +179,7 @@ export class LiveProvider {
     const before = this.state;
     this.lock();
     // A level change is news even when read-only already held (a 4409 hold): listeners act on the level.
-    if (changed && this.state === before) for (const f of [...this.fns]) f(this.state);
+    if (changed && this.state === before) for (const f of Array.from(this.fns)) f(this.state);
   }
 
   /** Read-only because of the level (not a passing hold or a closed room). */
@@ -428,7 +428,10 @@ export class LiveProvider {
     if (theirs && this.counting === "unknown") this.counting = "no";
     const kind = this.state.readOnly ? this.readOnlySync(d, e) : sync.readSyncMessage(d, e, this.doc, this);
     // Our step 2 (the answer to its step 1) is an update message: numbered like any.
-    if (encoding.length(e) > 1 && this.socket) (this.socket.send(encoding.toUint8Array(e)), kind === sync.messageYjsSyncStep1 && this.sentMsgs++);
+    if (encoding.length(e) > 1 && this.socket) {
+      this.socket.send(encoding.toUint8Array(e));
+      if (kind === sync.messageYjsSyncStep1) this.sentMsgs++;
+    }
     if (theirs && !this.state.readOnly) this.answered(theirs);
     // Live once both halves ran: we have the room's state, and it has ours (our reply to its step 1).
     if (kind === sync.messageYjsSyncStep1) this.handshake.answered = true;
@@ -446,7 +449,10 @@ export class LiveProvider {
     this.set({ status: "live", synced: true, unsent: false, attempt: 0, resyncing: false, busy: false });
     if (this.state.readOnly) return;
     this.resend();
-    if (this.unconfirmed && this.counting === "yes") ((this.lastDone = this.confirmed), this.armBound());
+    if (this.unconfirmed && this.counting === "yes") {
+      this.lastDone = this.confirmed;
+      this.armBound();
+    }
     this.checkSaved();
   }
 

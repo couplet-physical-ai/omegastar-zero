@@ -29,6 +29,7 @@ function build(frag: Y.XmlFragment, cache: WeakMap<object, NodeJSON>): DocJSON {
 export function useLiveDoc(frag: Y.XmlFragment, on: boolean, onChange: (changed: object[]) => void): DocJSON | null {
   const [doc, setDoc] = useState<DocJSON | null>(null);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (!on) return setDoc(null);
     const cache = new WeakMap<object, NodeJSON>();
     setDoc(build(frag, cache));
@@ -42,7 +43,10 @@ export function useLiveDoc(frag: Y.XmlFragment, on: boolean, onChange: (changed:
     const observe = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
       for (const e of events) {
         const top = topOf(frag, e.target) as object | null;
-        if (top) (cache.delete(top), dirty.add(top));
+        if (top) {
+          cache.delete(top);
+          dirty.add(top);
+        }
       }
       window.clearTimeout(timer);
       timer = window.setTimeout(settle, SETTLE_MS);

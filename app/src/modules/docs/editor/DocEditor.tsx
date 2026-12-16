@@ -39,6 +39,7 @@ function useSchemaLock(props: DocEditorProps, field: string, onLock: () => void)
   const [info, setInfo] = useState<SchemaMismatchInfo | null>(null);
   const [gen, setGen] = useState(0);
   const host = useRef(props);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   host.current = props;
   const current = useRef<SchemaMismatchInfo | null>(null);
   const frag = props.ydoc.getXmlFragment(field);
@@ -89,6 +90,7 @@ function useStaticDoc(props: DocEditorProps, field: string, show: boolean, schem
     if (!show) return null;
     const frag = props.ydoc.getXmlFragment(field);
     return props.synced && frag.length ? yFragmentToJSON(frag) : props.initial;
+  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- listed on purpose to re-run when they change
   }, [show, schema.info, props.ydoc, props.synced, props.initial, field]);
   return (schema.info && schema.doc) || staticDoc;
 }
@@ -96,7 +98,9 @@ function useStaticDoc(props: DocEditorProps, field: string, show: boolean, schem
 /** One change-only report to the host across the live editor and the schema-locked static page. */
 function useAnchorsResolved(props: DocEditorProps) {
   const host = useRef(props.onAnchorsResolved);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   host.current = props.onAnchorsResolved;
+  // oxlint-disable-next-line react/memo-dependencies, react/refs -- made once; read inside a callback, not during render
   return useMemo(() => changesOnly((r) => host.current?.(r)), []);
 }
 
@@ -105,6 +109,7 @@ function useLockedComments(props: DocEditorProps, field: string, schema: ReturnT
   const threads = useMemo(() => props.comments?.map((t) => t.id), [props.comments]);
   const highlights = useMemo(
     () => (schema.info && mod ? mod.inlineHighlights(props.ydoc.getXmlFragment(field), props.comments ?? []) : undefined),
+    // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- listed on purpose to re-run when they change
     [schema.info, schema.doc, props.ydoc, props.comments, field],
   );
   return schema.info ? { highlights, threads, activeThread: props.activeThread, onHighlightClick: props.onCommentClick, onAnchorsResolved: report } : {};

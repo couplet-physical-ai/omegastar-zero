@@ -9,7 +9,7 @@ export function splitPlaced(ids: readonly string[], placed: (id: string) => bool
   return out;
 }
 
-const keyOf = (r: AnchorsResolved) => JSON.stringify([[...r.placed].sort(), [...r.orphaned].sort()]);
+const keyOf = (r: AnchorsResolved) => JSON.stringify([[...r.placed].toSorted(), [...r.orphaned].toSorted()]);
 
 /** Passes a result on only when its sets differ from the last one passed. */
 export function changesOnly(fire: (r: AnchorsResolved) => void): (r: AnchorsResolved) => void {

@@ -120,9 +120,10 @@ describe("when / opens the slash menu", () => {
   });
 });
 
+const any = () => true;
+const none = () => false;
+
 describe("query rules", () => {
-  const any = () => true;
-  const none = () => false;
   it("treats '/ ' as a literal slash and keeps spaces only while something matches", () => {
     expect(queryAllows("", none)).toBe(true);
     expect(queryAllows("xyz", none)).toBe(true);

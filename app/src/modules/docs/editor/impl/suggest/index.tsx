@@ -155,6 +155,7 @@ export function suggestExtension(cfg: SuggestConfig) {
               const s = state;
               if (!s || s.name !== cfg.name) return false;
               const handler = MENU_KEYS.get(event.key);
+              // oxlint-disable-next-line unicorn/consistent-function-scoping -- false positive: it reads editor and key from this scope
               const close = () => {
                 exitSuggestion(editor.view, key);
                 set(null);
@@ -186,6 +187,7 @@ export function SuggestOverlay() {
     return () => clearTimeout(t);
   }, []);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (s) setWanted(true);
   }, [s]);
   return wanted ? (

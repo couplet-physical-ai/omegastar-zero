@@ -59,7 +59,7 @@ async function measure(name, e, onHost) {
   const tag = onHost ? "info" : ok ? "ok  " : "FAIL";
   console.log(`${tag} ${name.padEnd(6)} ${what}: eager ${(eager / 1024).toFixed(2)} KB gz (${onHost ? "information only" : `budget ${budget / 1024} KB, headroom target ${e.target / 1024} KB`}), lazy ${(lazy / 1024).toFixed(1)} KB gz`);
   for (const b of [...new Set(bad)].slice(0, 20)) console.log(`     forbidden in eager graph: ${b}`);
-  if (WHY) for (const [k, v] of [...why].sort((a, b) => b[1] - a[1]).slice(0, Number(process.env.WHY_N ?? 30))) console.log(`     ${(v / 1024).toFixed(1).padStart(6)} KB  ${k}`);
+  if (WHY) for (const [k, v] of [...why].toSorted((a, b) => b[1] - a[1]).slice(0, Number(process.env.WHY_N ?? 30))) console.log(`     ${(v / 1024).toFixed(1).padStart(6)} KB  ${k}`);
   return ok;
 }
 

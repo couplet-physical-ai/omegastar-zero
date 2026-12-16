@@ -12,6 +12,8 @@ import { setDocsOwner, setDocsWho } from "../host/docsHost";
 import { FakeDocsServer } from "./fake";
 import { acquireLiveDoc, releaseAllLiveDocs } from "./liveDoc";
 
+const noop = () => {};
+
 const opened = vi.hoisted(() => [] as string[]);
 vi.mock("y-indexeddb", () => ({
   IndexeddbPersistence: class {
@@ -85,12 +87,12 @@ describe("a web sign-out", () => {
     expect(unsentWords("alice")).toMatch(/^2 pages in Docs have changes that aren't saved yet\. Cancel to stay signed in/);
 
     const r = await forgetPerson("alice");
-    expect(idb.deleted.sort()).toEqual(["omega-docs:alice:A", "omega-docs:alice:D"]);
+    expect(idb.deleted.toSorted()).toEqual(["omega-docs:alice:A", "omega-docs:alice:D"]);
     expect(r).toEqual({ removed: ["A", "D"], kept: ["B", "C", "E"], later: [] });
-    expect(listedCopies("alice").sort()).toEqual(["B", "C", "E"]);
+    expect(listedCopies("alice").toSorted()).toEqual(["B", "C", "E"]);
     expect(readSaved("alice", "A")).toBe(false);
     expect(readSaved("alice", "B")).toBe(true);
-    const left = Object.keys(localStorage).filter((k) => k.startsWith("omz.docs.") || k.startsWith("os-docs:")).sort();
+    const left = Object.keys(localStorage).filter((k) => k.startsWith("omz.docs.") || k.startsWith("os-docs:")).toSorted();
     expect(left).toEqual(["omz.docs.last.v2.alice2", "omz.docs.recover.v1:alice:B", "omz.docs.searches.v2.bob"]);
   });
 
@@ -131,7 +133,7 @@ describe("a web sign-out", () => {
     localStorage.setItem("omz.docs.last.v2.alice", "{}");
     const idb = fakeIdb(["omega-docs:alice:A"]);
     let signedIn: boolean | null = true;
-    let fire = () => {};
+    let fire = noop;
     setDocsWho({ person: () => (signedIn ? "alice" : null), signedIn: () => signedIn, watch: (fn) => ((fire = fn), () => {}) });
     watchDocsOwner();
     signedIn = false;

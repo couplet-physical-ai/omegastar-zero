@@ -42,6 +42,33 @@ async function mount() {
 
 const BAD: unknown[] = [null, "x", 5, {}, { item: null }, { item: { client: "a", clock: 1 } }, { type: "t" }, { tname: 7 }, { item: { client: 1, clock: -1 } }, { assoc: "x", tname: "default" }];
 
+const host = () => {
+  const ydoc = new Y.Doc();
+  prosemirrorJSONToYXmlFragment(pmSchema(), start, ydoc.getXmlFragment("default"));
+  return { ydoc, awareness: new Awareness(ydoc) };
+};
+async function editorOn(ydoc: Y.Doc, awareness: Awareness) {
+  const services = { openLink: () => {} } as unknown as DocServices;
+  const props = { ydoc, awareness, pageId: "p", readOnly: false, visible: true, synced: true, user, width: "narrow" as const, services, toolbarEl: null, onMounted: () => {} };
+  const r = render(<DocEditorImpl {...props} />);
+  cleanup.push(() => r.unmount());
+  await flush();
+  const editor = (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
+  return { root: r.container, destroy: async () => (act(() => editor.destroy()), await flush()) };
+}
+/** A peer moves its caret; whether `root` labels it active right after. */
+async function labelled(ydoc: Y.Doc, awareness: Awareness, root: HTMLElement, i: number) {
+  const peer = new Awareness(new Y.Doc());
+  const text = (ydoc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+  const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, i));
+  peer.setLocalState({ user: { id: "navy", name: "Navy", color: "#5f3dc4", colorAt: 1 }, cursor: { anchor: at, head: at } });
+  act(() => applyAwarenessUpdate(awareness, encodeAwarenessUpdate(peer, [peer.clientID]), "relay"));
+  await flush();
+  return root.querySelector(".os-caret")?.hasAttribute("data-active") ?? null;
+}
+const watching = () => liveLifetimes().filter((l) => /presence\.ts:\d+ Yjs\/awareness listener "change"/.test(l));
+const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
 describe("remote presence is untrusted", () => {
   it("malformed peer cursors never break the editor; a valid one shows; a vanished peer leaves no caret", async () => {
     const { ydoc, awareness, editor, root } = await mount();
@@ -106,32 +133,6 @@ describe("remote presence is untrusted", () => {
   });
 
   describe("several editors on one host awareness (a remount, two views of a page)", () => {
-    const host = () => {
-      const ydoc = new Y.Doc();
-      prosemirrorJSONToYXmlFragment(pmSchema(), start, ydoc.getXmlFragment("default"));
-      return { ydoc, awareness: new Awareness(ydoc) };
-    };
-    async function editorOn(ydoc: Y.Doc, awareness: Awareness) {
-      const services = { openLink: () => {} } as unknown as DocServices;
-      const props = { ydoc, awareness, pageId: "p", readOnly: false, visible: true, synced: true, user, width: "narrow" as const, services, toolbarEl: null, onMounted: () => {} };
-      const r = render(<DocEditorImpl {...props} />);
-      cleanup.push(() => r.unmount());
-      await flush();
-      const editor = (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
-      return { root: r.container, destroy: async () => (act(() => editor.destroy()), await flush()) };
-    }
-    /** A peer moves its caret; whether `root` labels it active right after. */
-    async function labelled(ydoc: Y.Doc, awareness: Awareness, root: HTMLElement, i: number) {
-      const peer = new Awareness(new Y.Doc());
-      const text = (ydoc.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
-      const at = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, i));
-      peer.setLocalState({ user: { id: "navy", name: "Navy", color: "#5f3dc4", colorAt: 1 }, cursor: { anchor: at, head: at } });
-      act(() => applyAwarenessUpdate(awareness, encodeAwarenessUpdate(peer, [peer.clientID]), "relay"));
-      await flush();
-      return root.querySelector(".os-caret")?.hasAttribute("data-active") ?? null;
-    }
-    const watching = () => liveLifetimes().filter((l) => /presence\.ts:\d+ Yjs\/awareness listener "change"/.test(l));
-
     it("the new one built before the old is destroyed: labels go on; the label timer still ends", { timeout: 15000 }, async () => {
       const { ydoc, awareness } = host();
       const old = await editorOn(ydoc, awareness);
@@ -169,7 +170,6 @@ describe("remote presence is untrusted", () => {
   });
 
   it("label text is white or black, whichever keeps 4.5:1 on the person's colour", () => {
-    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     for (let n = 0; n < 0x1000000; n += 99991) {
       const hex = `#${n.toString(16).padStart(6, "0")}`;
       expect(ratio(luminance(hex), luminance(inkOn(hex))), hex).toBeGreaterThanOrEqual(4.5);

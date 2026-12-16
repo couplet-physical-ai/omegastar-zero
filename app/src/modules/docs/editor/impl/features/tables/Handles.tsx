@@ -106,6 +106,7 @@ function useHover(editor: Editor, pinned: boolean) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const timer = useRef(0);
   const pin = useRef(pinned);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   pin.current = pinned;
   const hold = useCallback(() => window.clearTimeout(timer.current), []);
   const release = useCallback(() => {

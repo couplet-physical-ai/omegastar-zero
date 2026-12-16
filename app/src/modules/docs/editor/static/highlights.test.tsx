@@ -31,6 +31,9 @@ const doc = {
 };
 const texts = (root: Element) => [...root.querySelectorAll(".os-comment")].map((e) => e.textContent).join("|");
 
+const imported = (quote: string, blockId?: string): InlineAnchor => ({ start: null, end: null, quote, ...(blockId ? { blockId } : {}) });
+const frame = () => act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+
 describe("DocStatic highlights", () => {
   it("splits text across marks, merges overlaps onto one element (as ProseMirror does), clicks report the shortest", () => {
     const clicked: string[] = [];
@@ -108,7 +111,6 @@ describe("DocStatic highlights", () => {
     const content = [p("p1aaaaaaaa", [t("alpha brave words here")]), p("p2aaaaaaaa", [t("words again, here")]), { type: "paragraph", content: [t(long)] }];
     prosemirrorJSONToYXmlFragment(pmSchema(), { type: "doc", content }, ydoc.getXmlFragment("default"));
     const frag = ydoc.getXmlFragment("default");
-    const imported = (quote: string, blockId?: string): InlineAnchor => ({ start: null, end: null, quote, ...(blockId ? { blockId } : {}) });
     const quote = clipQuote(long);
     expect([quote.length, new TextEncoder().encode(quote).length <= 6144, clipQuote("a" + "😀".repeat(1500)).length]).toEqual([2000, true, 1999]);
     const threads: InlineThread[] = [
@@ -136,7 +138,6 @@ describe("DocStatic highlights", () => {
 
   it("DocStatic reports placed and orphaned threads once, then only when a set changes; resolved threads count too", async () => {
     const calls: unknown[] = [];
-    const frame = () => act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
     const hl = [{ blockId: "p3aaaaaaaa", from: 0, to: 4, threadId: "r", resolved: true }];
     const props = { doc, width: "narrow" as const, threads: ["r", "x"], onAnchorsResolved: (r: unknown) => void calls.push(r) };
     const r = render(<DocStatic {...props} highlights={hl} />);

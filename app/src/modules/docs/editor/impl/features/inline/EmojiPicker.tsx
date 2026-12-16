@@ -112,6 +112,7 @@ export function EmojiPicker({ onPick }: { onPick(e: Emoji): void }) {
             <div className="os-menu-group">{s.label}</div>
             <div className="os-in-emoji-grid">
               {s.items.map((e) => {
+                // oxlint-disable-next-line react/immutability -- numbers the options within this render
                 const i = index++;
                 return (
                   <button

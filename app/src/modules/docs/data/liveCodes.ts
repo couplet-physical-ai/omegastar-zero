@@ -39,9 +39,10 @@ export const refusedWords = (reason: string) =>
   `${Object.hasOwn(REFUSED_WORDS, reason) ? REFUSED_WORDS[reason] : REFUSED_WORDS.room_update_unsupported} ${reason === "docs_page_full" ? FULL_TAIL : "Copy them, then reload the page."}`;
 const FULL_TAIL = "Copy them, reload the page, then remove something to make room or put them on another page.";
 
+const mb = (n: number) => Math.round(n / 1_048_576);
+
 /** The room's warning past 75 % of the page limit (type 103): how full, in the person's words. */
 export function fullWords(bytes: number, limit: number): string {
-  const mb = (n: number) => Math.round(n / 1_048_576);
   const pct = Math.min(100, Math.floor((bytes / limit) * 100));
   return `This page is ${pct}% full (${mb(bytes)} of ${mb(limit)} MB). Put big tables and images on their own pages to keep it editable.`;
 }

@@ -53,7 +53,7 @@ describe("parseEmbed", () => {
   it("knows every schema provider, with a label", () => {
     const schemaProviders = nodeSpec("embed")!.attrs.find((a) => a.name === "provider")!;
     const values = (schemaProviders as { values?: string[] }).values ?? [];
-    expect(EMBED_PROVIDERS.map((p) => p.id).sort()).toEqual([...values].sort());
+    expect(EMBED_PROVIDERS.map((p) => p.id).toSorted()).toEqual([...values].toSorted());
     expect(embedProvider("figma")?.label).toBe("Figma");
     expect(embedProvider("nope")).toBeUndefined();
   });

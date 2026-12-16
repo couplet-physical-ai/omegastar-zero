@@ -77,7 +77,7 @@ export function TablePicker({ editor, req }: { editor: Editor; req: PickerReques
       >
         {Array.from({ length: ROWS }, (_, r) => (
           <div key={r} role="row" className="os-tbl-picker-row">
-            {Array.from({ length: COLS }, (_, c) => (
+            {Array.from({ length: COLS }, (_col, c) => (
               <div
                 key={c}
                 id={cellId(r + 1, c + 1)}

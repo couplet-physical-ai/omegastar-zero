@@ -64,7 +64,7 @@ function insertedRanges(transform: Transform): { from: number; to: number }[] {
     const to = map.map(step.from + step.slice.size, -1);
     if (from < to) out.push({ from, to });
   });
-  return out.sort((a, b) => b.to - a.to);
+  return out.toSorted((a, b) => b.to - a.to);
 }
 
 /** The text of the changed textblock up to the change, when the change ends in whitespace (or splits blocks). */

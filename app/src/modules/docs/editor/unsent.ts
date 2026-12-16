@@ -43,7 +43,9 @@ const unsentItem = (j: Judge, it: ItemLike) =>
   it.deleted ? known(j, it.id) && !!j.ds && !Y.isDeleted(j.ds, it.id) : !known(j, it.id);
 
 function touched(j: Judge, t: TypeLike): boolean {
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (const it of t._map.values()) if (unsentItem(j, it)) return true;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = t._start; it; it = it.right) {
     if (unsentItem(j, it)) return true;
     if (!it.deleted && it.content.type && touched(j, it.content.type)) return true;
@@ -66,6 +68,7 @@ export function unsentChanges(doc: Y.Doc, server: Uint8Array | ServerState, fiel
   const frag = doc.getXmlFragment(field) as unknown as TypeLike;
   const texts: string[] = [];
   let blocks = 0;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = frag._start; it; it = it.right) {
     const type = it.content.type;
     if (!unsentItem(j, it) && (it.deleted || !type || !touched(j, type))) continue;

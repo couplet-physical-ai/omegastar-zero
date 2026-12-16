@@ -9,6 +9,8 @@ import { linkifySegments } from "./linkify";
 import { pendingEntries } from "./smart";
 import { isBareLinkText, linkLabel, normalizeHref, pageRefOf } from "./url";
 
+const noop = () => {};
+
 const PAGE = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
 let cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -81,7 +83,7 @@ const plain = (e: ReturnType<typeof makeEditor>["editor"]) => e.state.doc.textCo
 
 describe("smart links", () => {
   it("label → title is one undo step of its own; undo/redo never start a lookup", async () => {
-    let answer: (v: unknown) => void = () => {};
+    let answer: (v: unknown) => void = noop;
     const unfurl = vi.fn(() => new Promise((r) => (answer = r)));
     const { editor } = collab(unfurl);
     editor.view.pasteText("https://github.com/acme/rocket");

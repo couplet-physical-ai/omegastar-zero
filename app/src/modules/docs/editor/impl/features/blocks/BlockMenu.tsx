@@ -145,9 +145,11 @@ export function BlockMenu({ editor, target, anchor, readOnly, onClose, onCopyLin
   const [subEl, setSubEl] = useState<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const turnEl = () => listRef.current?.querySelector<HTMLElement>('[data-index="0"]') ?? null;
+  // oxlint-disable-next-line react/memo-dependencies -- made once
   const turnRect = useCallback(() => turnEl()?.getBoundingClientRect() ?? null, []);
   const subRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef({ main: active, sub: subActive });
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   activeRef.current = { main: active, sub: subActive };
   useFocusWhenShown(listRef, useCallback(() => activeRef.current.main, []), true);
   useFocusWhenShown(subRef, useCallback(() => activeRef.current.sub, []), sub);

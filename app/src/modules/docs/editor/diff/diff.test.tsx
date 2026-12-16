@@ -21,6 +21,8 @@ describe("myers", () => {
   });
 });
 
+const list = (...items: string[]) => ({ type: "bulletList", attrs: { blockId: "list0001" }, content: items.map((t, i) => ({ type: "listItem", attrs: { blockId: `li00000${i}` }, content: [p(null, t)] })) });
+
 describe("diffDocs", () => {
   it("pairs blocks by blockId: changed (word diff), added, removed, moved", () => {
     const before = doc(p("aaaaaa1", "one two three"), p("bbbbbb2", "keep"), p("cccccc3", "gone"), p("dddddd4", "mover"));
@@ -38,7 +40,6 @@ describe("diffDocs", () => {
   });
 
   it("recurses into lists and pairs id-less edits in place", () => {
-    const list = (...items: string[]) => ({ type: "bulletList", attrs: { blockId: "list0001" }, content: items.map((t, i) => ({ type: "listItem", attrs: { blockId: `li00000${i}` }, content: [p(null, t)] })) });
     const { doc: d, summary } = diffDocs(doc(list("a", "b")), doc(list("a", "b!")));
     expect(d.content![0]!.diff).toBeUndefined();
     expect(summary.changed).toBe(1);

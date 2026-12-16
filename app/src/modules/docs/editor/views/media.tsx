@@ -267,6 +267,7 @@ const loadedEmbed = () => embedFull;
 /** Static paint and the live editor's node view alike: the shell until the internals load, then the full view. */
 export function EmbedView(props: P<"embed">) {
   const Full = useSyncExternalStore(waitForEmbed, loadedEmbed, loadedEmbed);
+  // oxlint-disable-next-line react/static-components -- a lazily loaded component, loaded once
   return Full ? <Full {...props} /> : <EmbedShell {...props} />;
 }
 

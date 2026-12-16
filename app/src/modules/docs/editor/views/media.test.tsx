@@ -111,18 +111,19 @@ describe("server rendering", () => {
   });
 });
 
+function mount(view: React.ReactNode) {
+  const openLink = vi.fn();
+  const services = { unfurl: async () => null, openLink } as unknown as DocServices;
+  const r = render(<ViewKitContext.Provider value={staticKit({ services })}>{view}</ViewKitContext.Provider>);
+  const links = Array.from(r.container.querySelectorAll("a"));
+  links.forEach((a) => fireEvent.click(a));
+  return { openLink, hrefs: links.map((a) => a.getAttribute("href")).filter(Boolean), r };
+}
+
 describe("unsafe stored URLs", () => {
   // The embed's links come with its lazy chunk: without it these checks would pass on a shell with no links at all.
   beforeAll(() => loadEmbedView(), 30000);
   const BAD = ["javascript:alert(document.domain)", "file:///etc/passwd"];
-  function mount(view: React.ReactNode) {
-    const openLink = vi.fn();
-    const services = { unfurl: async () => null, openLink } as unknown as DocServices;
-    const r = render(<ViewKitContext.Provider value={staticKit({ services })}>{view}</ViewKitContext.Provider>);
-    const links = Array.from(r.container.querySelectorAll("a"));
-    links.forEach((a) => fireEvent.click(a));
-    return { openLink, hrefs: links.map((a) => a.getAttribute("href")).filter(Boolean), r };
-  }
 
   it("get no href and never reach openLink from an embed (row and player) or a link card", () => {
     for (const url of BAD) {

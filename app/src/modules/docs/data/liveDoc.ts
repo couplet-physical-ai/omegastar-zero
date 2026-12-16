@@ -142,10 +142,16 @@ function keepRecord(h: Held, owner: string, pageId: string) {
   const p = h.provider;
   if (!p.unconfirmed) {
     dropKept(owner, pageId);
-    if (!h.marked && (p.current.status === "live" || p.current.saving === "saved")) ((h.marked = true), markSaved(owner, pageId));
+    if (!h.marked && (p.current.status === "live" || p.current.saving === "saved")) {
+      h.marked = true;
+      markSaved(owner, pageId);
+    }
     return;
   }
-  if (h.marked) ((h.marked = false), dropSaved(owner, pageId));
+  if (h.marked) {
+    h.marked = false;
+    dropSaved(owner, pageId);
+  }
   const sv = p.knownVector() ?? (h.record ? fromB64(h.record.sv) : Y.encodeStateVector(new Y.Doc()));
   writeKept(owner, pageId, { sv: toB64(sv) });
 }
@@ -252,13 +258,20 @@ export function acquireLiveDoc(pageId: string, o: AcquireOptions): LiveDoc {
   watchLeaving();
   let h = held.get(pageId);
   // Started for another person (signed out and in, or not known yet): it leaves the map and ends on its own timer.
-  if (h && h.owner !== o.owner) ((held.delete(pageId), !h.users && !h.timer && stop(pageId, h)), (h = undefined));
+  if (h && h.owner !== o.owner) {
+    held.delete(pageId);
+    if (!h.users && !h.timer) stop(pageId, h);
+    h = undefined;
+  }
   if (!h) held.set(pageId, (h = start(pageId, o)));
   if (h.timer) clearTimeout(h.timer);
   h.timer = null;
   h.unhold?.();
   h.users++;
-  if (h.gaveUp) ((h.gaveUp = false), h.provider.connect());
+  if (h.gaveUp) {
+    h.gaveUp = false;
+    h.provider.connect();
+  }
   if (h.provider.levelReadOnly !== o.readOnly) h.provider.setReadOnly(o.readOnly);
   const me = h;
   let released = false;
@@ -319,7 +332,7 @@ onDocsPersonReplaced(() => releaseAllLiveDocs());
 export function releaseAllLiveDocs() {
   offers.clear();
   roomEpochs.clear();
-  for (const [id, h] of [...held]) {
+  for (const [id, h] of Array.from(held)) {
     if (h.timer) clearTimeout(h.timer);
     stop(id, h);
   }

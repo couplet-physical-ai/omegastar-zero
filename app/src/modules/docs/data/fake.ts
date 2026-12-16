@@ -14,9 +14,9 @@ import { atLeast } from "./types";
 import { SCHEMA_VERSION } from "../schema/spec";
 
 const now = () => new Date().toISOString();
-let n = 0;
+let idSeq = 0;
 /** Test ids: valid UUIDv7-shaped, increasing. */
-export const fakeId = () => `0190a000-0000-7000-8000-${(++n).toString(16).padStart(12, "0")}`;
+export const fakeId = () => `0190a000-0000-7000-8000-${(++idSeq).toString(16).padStart(12, "0")}`;
 
 export const GRACE_ID = "0190a000-0000-7000-8000-0000000000a2";
 const ME: T.PersonRef = { id: "0190a000-0000-7000-8000-0000000000a1", email: "ada@example.com", name: "Ada Lovelace", avatar_url: null };
@@ -215,7 +215,7 @@ export class FakeDocsServer implements DocsTransport {
   addPage(space: string, title: string, parent: string | null = null, extra: Partial<FakeMeta> = {}): FakeMeta {
     const s = this.spaces.get(space);
     if (!s) throw new Error(`no space ${space}`);
-    const sibs = [...this.pages.values()].filter((p) => p.meta.space_key === space && p.meta.parent_id === parent && !p.meta.deleted_at).map((p) => p.meta.position).sort();
+    const sibs = [...this.pages.values()].filter((p) => p.meta.space_key === space && p.meta.parent_id === parent && !p.meta.deleted_at).map((p) => p.meta.position).toSorted();
     const meta: FakeMeta = {
       id: fakeId(), space_key: space, parent_id: parent, position: positionBetween(sibs.at(-1) ?? null, null), title, icon: null, width: "narrow", restricted: false,
       my_level: s.my_level ?? "view", deleted_at: null, edited_at: now(), created_at: now(), verified: null, watching: false, labels: [], ...extra,
@@ -311,7 +311,7 @@ export class FakeDocsServer implements DocsTransport {
 
   /** Close every event stream as a network drop would. */
   dropStreams() {
-    for (const h of [...this.streams]) {
+    for (const h of Array.from(this.streams)) {
       this.streams.delete(h);
       h.closed(1006, "dropped");
     }
@@ -329,28 +329,23 @@ export class FakeDocsServer implements DocsTransport {
     // Like the server (CONTRACT §6): presence only under the socket's own person id; it goes when the socket does.
     const announced = new Set<number>();
     room.sockets.add(h);
-    const out = (build: (e: encoding.Encoder) => void) => {
-      const e = encoding.createEncoder();
-      build(e);
-      return encoding.toUint8Array(e);
-    };
     queueMicrotask(() => {
       if (!open) return;
       h.open();
       // ?ack=1 sockets: the document's epoch first (type 101, 16 raw bytes), before anything else.
-      if (this.acks && page.epoch) h.message(out((e) => (encoding.writeVarUint(e, 101), encoding.writeUint8Array(e, uuidBytes(page.epoch!)))));
+      if (this.acks && page.epoch) h.message(frame((e) => (encoding.writeVarUint(e, 101), encoding.writeUint8Array(e, uuidBytes(page.epoch!)))));
       if (this.acks) h.message(countFrame(0));
       const full = this.full.get(pageId);
       if (this.acks && full) h.message(fullFrame(full));
-      h.message(out((e) => (encoding.writeVarUint(e, 0), sync.writeSyncStep1(e, page.doc))));
+      h.message(frame((e) => (encoding.writeVarUint(e, 0), sync.writeSyncStep1(e, page.doc))));
       if (this.acks) h.message(ackFrame(room.stored));
       const states = [...room.awareness.getStates().keys()];
-      if (states.length) h.message(out((e) => (encoding.writeVarUint(e, 1), encoding.writeVarUint8Array(e, encodeAwarenessUpdate(room.awareness, states)))));
+      if (states.length) h.message(frame((e) => (encoding.writeVarUint(e, 1), encoding.writeVarUint8Array(e, encodeAwarenessUpdate(room.awareness, states)))));
     });
     return {
-      send: (frame) => {
+      send: (bytes) => {
         if (!open) return;
-        const d = decoding.createDecoder(frame);
+        const d = decoding.createDecoder(bytes);
         const type = decoding.readVarUint(d);
         if (type === 0) {
           const reply = encoding.createEncoder();
@@ -375,7 +370,7 @@ export class FakeDocsServer implements DocsTransport {
           // A clock the room already has (or passed) is ignored, and not passed on.
           if (!ids.some(([c, clock]) => (room.awareness.meta.get(c)?.clock ?? -1) < clock)) return;
           applyAwarenessUpdate(room.awareness, u, h);
-          for (const o of room.sockets) if (o !== h) o.message(out((e) => (encoding.writeVarUint(e, 1), encoding.writeVarUint8Array(e, u))));
+          for (const o of room.sockets) if (o !== h) o.message(frame((e) => (encoding.writeVarUint(e, 1), encoding.writeVarUint8Array(e, u))));
         }
       },
       close: () => {
@@ -390,7 +385,7 @@ export class FakeDocsServer implements DocsTransport {
   /** A new document under the same page id (what an epoch guards against): new Y.Doc, new epoch, open rooms shut. */
   replaceDocument(pageId: string, text: string, epoch: string) {
     const p = this.pages.get(pageId)!;
-    for (const h of [...(this.rooms.get(pageId)?.sockets ?? [])]) h.closed(1012, "restart");
+    for (const h of Array.from(this.rooms.get(pageId)?.sockets ?? [])) h.closed(1012, "restart");
     this.rooms.delete(pageId);
     p.doc = new Y.Doc();
     const para = new Y.XmlElement("paragraph");
@@ -474,7 +469,7 @@ export class FakeDocsServer implements DocsTransport {
 
   kick(pageId: string, code: number, reason = "kicked") {
     const room = this.rooms.get(pageId);
-    for (const h of [...(room?.sockets ?? [])]) {
+    for (const h of Array.from(room?.sockets ?? [])) {
       room!.sockets.delete(h);
       h.closed(code, reason);
     }
@@ -487,7 +482,10 @@ export class FakeDocsServer implements DocsTransport {
     const room = this.rooms.get(pageId);
     const page = this.pages.get(pageId);
     if (!room || !page) return;
-    for (const h of [...room.sockets]) (room.sockets.delete(h), h.closed(1012, "restart"));
+    for (const h of Array.from(room.sockets)) {
+      room.sockets.delete(h);
+      h.closed(1012, "restart");
+    }
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(room.stored));
     page.doc = doc;
@@ -584,10 +582,10 @@ export class FakeDocsServer implements DocsTransport {
 
   /** Moving from under `from` to under `to` (one space) may show a page to more people: it leaves what restricts it. */
   private widensWithin(from: string | null, to: string | null): boolean {
-    const now = this.guard(from);
-    if (!now) return false;
+    const fromGuard = this.guard(from);
+    if (!fromGuard) return false;
     const then = this.guard(to);
-    return !then || !this.subtree(now).includes(then);
+    return !then || !this.subtree(fromGuard).includes(then);
   }
 
   /** /me's `limits` (every fake /me route spreads it in). */
@@ -615,7 +613,7 @@ export class FakeDocsServer implements DocsTransport {
   }
 
   private place(m: FakeMeta, parent: string | null, b: Record<string, unknown>) {
-    const sibs = [...this.pages.values()].map((p) => p.meta).filter((x) => x.space_key === m.space_key && x.parent_id === parent && x.id !== m.id && !x.deleted_at).sort((x, y) => (x.position < y.position ? -1 : 1));
+    const sibs = [...this.pages.values()].map((p) => p.meta).filter((x) => x.space_key === m.space_key && x.parent_id === parent && x.id !== m.id && !x.deleted_at).toSorted((x, y) => (x.position < y.position ? -1 : 1));
     let i = sibs.length - 1;
     if (typeof b.after_id === "string") i = sibs.findIndex((s) => s.id === b.after_id);
     else if (typeof b.before_id === "string") i = sibs.findIndex((s) => s.id === b.before_id) - 1;
@@ -657,7 +655,7 @@ export class FakeDocsServer implements DocsTransport {
       this.live(m[1]!);
       const depth = Math.min(5, Math.max(1, Number(q.get("depth") ?? 1)));
       const kids = (pid: string, d: number): T.Descendant[] =>
-        [...this.pages.values()].filter((x) => x.meta.parent_id === pid && !x.meta.deleted_at).sort((a, b) => (a.meta.position < b.meta.position ? -1 : 1)).map((x) => ({ id: x.meta.id, title: x.meta.title, icon: x.meta.icon, ...(d > 1 ? { children: kids(x.meta.id, d - 1) } : {}) }));
+        [...this.pages.values()].filter((x) => x.meta.parent_id === pid && !x.meta.deleted_at).toSorted((a, b) => (a.meta.position < b.meta.position ? -1 : 1)).map((x) => ({ id: x.meta.id, title: x.meta.title, icon: x.meta.icon, ...(d > 1 ? { children: kids(x.meta.id, d - 1) } : {}) }));
       return { items: kids(m[1]!, depth), truncated: false };
     });
     r("GET", /^\/me$/, () => ({
@@ -763,7 +761,7 @@ export class FakeDocsServer implements DocsTransport {
       this.list([...this.pages.values()].map((p) => p.meta).filter((x) => x.deleted_at && (!x.parent_id || !this.pages.get(x.parent_id)?.meta.deleted_at) && (!q.get("space") || x.space_key === q.get("space"))).map((x) => ({ ...this.summary(x), deleted_at: x.deleted_at!, deleted_by: this.me, descendants: this.subtree(x.id).length - 1 }))),
     );
     r("GET", new RegExp(`^/pages/${id}/ancestors$`), (m) => ({ items: this.page(m[1]!).ancestors }));
-    r("GET", new RegExp(`^/pages/${id}/children$`), (m) => this.list([...this.pages.values()].map((p) => p.meta).filter((x) => x.parent_id === m[1] && !x.deleted_at).sort((x, y) => (x.position < y.position ? -1 : 1)).map((x) => this.summary(x))));
+    r("GET", new RegExp(`^/pages/${id}/children$`), (m) => this.list([...this.pages.values()].map((p) => p.meta).filter((x) => x.parent_id === m[1] && !x.deleted_at).toSorted((x, y) => (x.position < y.position ? -1 : 1)).map((x) => this.summary(x))));
     r("PUT", new RegExp(`^/pages/${id}/star$`), (m) => (this.live(m[1]!), this.stars.add(m[1]!), { starred: true }));
     r("DELETE", new RegExp(`^/pages/${id}/star$`), (m) => (this.stars.delete(m[1]!), { starred: false }));
     r("PUT", new RegExp(`^/pages/${id}/watch$`), (m) => ({ watching: (this.live(m[1]!).meta.watching = true) }));
@@ -814,8 +812,8 @@ export class FakeDocsServer implements DocsTransport {
       return this.list(hits.map((x) => ({ page: { ...this.summary(x), space_name: this.space(x.space_key).name }, score: 1, title_highlights: [], snippet: { text: x.title, highlights: [] }, matched: "title", author: authorOf(x) })));
     });
     r("GET", /^__root__\/api\/v1\/people\/([^/]+)$/, (m) => {
-      const id = decodeURIComponent(m[1]!);
-      const p = id === this.me.id ? { id, email: this.me.email, name: this.me.name, active: true } : this.people.get(id);
+      const personId = decodeURIComponent(m[1]!);
+      const p = personId === this.me.id ? { id: personId, email: this.me.email, name: this.me.name, active: true } : this.people.get(personId);
       if (!p) throw notFound();
       return p;
     });

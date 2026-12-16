@@ -25,7 +25,7 @@ function db(): Promise<IDBDatabase | null> {
         s.createIndex("at", "at");
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.addEventListener("error", () => resolve(null));
       req.onblocked = () => resolve(null);
     } catch {
       resolve(null);
@@ -43,7 +43,7 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
     try {
       const req = d.transaction(STORE, "readonly").objectStore(STORE).get(k(key));
       req.onsuccess = () => resolve((req.result as { v: T } | undefined)?.v);
-      req.onerror = () => resolve(undefined);
+      req.addEventListener("error", () => resolve(undefined));
     } catch {
       resolve(undefined);
     }
@@ -115,7 +115,7 @@ export async function kvDropPerson(id: string): Promise<void> {
     try {
       const tx = d.transaction(STORE, "readwrite");
       tx.objectStore(STORE).delete(IDBKeyRange.bound(`${id}|`, `${id}|\uffff`));
-      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+      for (const type of ["complete", "error", "abort"]) tx.addEventListener(type, () => resolve());
     } catch {
       resolve();
     }

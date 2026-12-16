@@ -107,7 +107,7 @@ const textOf = (segs: readonly Seg[], kind: Seg["kind"]): string => segs.filter(
 
 /** The parts of `segs` no piece covers (typed after the block was last read: there is no place for them). */
 function outside(segs: readonly Seg[], pieces: readonly Piece[]): Seg[] {
-  const ps = [...pieces].sort((a, b) => a.clock - b.clock);
+  const ps = [...pieces].toSorted((a, b) => a.clock - b.clock);
   const out: Seg[] = [];
   for (const g of segs) {
     let c = g.start;
@@ -241,6 +241,7 @@ export class Recovery {
   /** Re-reads the block's text and where the tracked characters sit in it (they are all in their own block). */
   private refresh(t: Track): void {
     const home = classify(this.binding.doc, t.spans, t.blockId).find((g) => g.kind === "own")?.item?.parent;
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
     const el = home instanceof Y.XmlText ? home._item?.parent : null;
     const node = el instanceof Y.XmlElement ? this.binding.mapping.get(el) : null;
     if (!(el instanceof Y.XmlElement) || !(node instanceof PMNode) || node === t.node) return;
@@ -372,7 +373,7 @@ export class Recovery {
   private apply(plan: Plan): void {
     const w = new Writer(this.view, !this.env.readOnly(), (tr) => tr.setMeta(recoverKey, true).setMeta("addToHistory", false));
     for (const l of plan.lost) this.env.store.add(w.dels(l.dels) ? l.all : l.dead, l.where, l.doubt);
-    for (const i of [...plan.ins].sort((x, y) => Number(x.caret) - Number(y.caret))) {
+    for (const i of [...plan.ins].toSorted((x, y) => Number(x.caret) - Number(y.caret))) {
       const moved = w.dels(i.dels);
       if (moved < i.dels.length || !w.edit(i.pos, i.pos, i.text, i.caret)) this.env.store.add(moved ? i.text : i.dead, i.where);
     }

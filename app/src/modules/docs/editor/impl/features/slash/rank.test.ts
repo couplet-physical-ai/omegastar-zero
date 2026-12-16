@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOG } from "./catalog";
 import { rank, recentItems, recentStore, RECENT_KEY, scoreItem } from "./rank";
 
-const ids = (q: string, recent: string[] = []) => rank(q, CATALOG, recent).map((it) => it.id);
+const ids = (q: string, recent: string[] = []) => rank(q, CATALOG, recent).map((item) => item.id);
 const first = (q: string, recent: string[] = []) => ids(q, recent)[0];
 
 describe("slash ranking", () => {
@@ -67,17 +67,17 @@ describe("slash ranking", () => {
   });
 
   it("lists recent picks in pick order, skipping ones not offered here", () => {
-    const offered = CATALOG.filter((it) => it.id !== "table");
-    expect(recentItems(offered, ["quote", "table", "heading1"]).map((it) => it.id)).toEqual(["quote", "heading1"]);
+    const offered = CATALOG.filter((item) => item.id !== "table");
+    expect(recentItems(offered, ["quote", "table", "heading1"]).map((item) => item.id)).toEqual(["quote", "heading1"]);
   });
 });
 
-describe("recent store", () => {
-  const memory = () => {
-    const data = new Map<string, string>();
-    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), data } as unknown as Storage & { data: Map<string, string> };
-  };
+const memory = () => {
+  const data = new Map<string, string>();
+  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), data } as unknown as Storage & { data: Map<string, string> };
+};
 
+describe("recent store", () => {
   it("keeps the last six distinct picks, most recent first", () => {
     const s = memory();
     const r = recentStore(s);

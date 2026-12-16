@@ -105,9 +105,9 @@ describe("colours, alignment and clear formatting", () => {
   });
 });
 
-describe("selection bubble visibility", () => {
-  const env = (storage: BubbleEnv["storage"], o: Partial<BubbleEnv> = {}): BubbleEnv => ({ storage, canComment: false, pointerDown: false, ownFocus: true, ...o });
+const env = (storage: BubbleEnv["storage"], o: Partial<BubbleEnv> = {}): BubbleEnv => ({ storage, canComment: false, pointerDown: false, ownFocus: true, ...o });
 
+describe("selection bubble visibility", () => {
   it("shows for a settled text selection only", () => {
     const { editor, storage } = setup({ content });
     editor.commands.setTextSelection({ from: 1, to: 6 });

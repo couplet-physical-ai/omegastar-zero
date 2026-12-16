@@ -201,6 +201,7 @@ export function MediaToolbar(props: BarProps) {
   const { editor, pos, node } = props;
   const [mode, setMode] = useState<Mode>("buttons");
   const type = node.type.name;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- listed on purpose to re-run when they change; resets local state when its input changes
   useEffect(() => setMode("buttons"), [pos, type]);
   const el = anchorOf(editor, pos);
   if (!el || !nodeAt(editor, pos, type)) return null;

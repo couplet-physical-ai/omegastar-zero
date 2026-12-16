@@ -123,6 +123,7 @@ function useDiagram(source: string, theme: Theme, editing: boolean) {
   useEffect(() => {
     const done = cache.get(key);
     if (done) {
+      // oxlint-disable-next-line react/set-state-in-effect -- shows a cached render at once
       if ("svg" in done) setSvg(done.svg);
       setError("error" in done ? done.error : null);
       return;

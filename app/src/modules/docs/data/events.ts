@@ -139,7 +139,7 @@ export class DocsEvents {
     }
     const keys = staleKeys(e, (id) => this.keyOf(id));
     if (keys.length) this.cache.invalidate(...keys);
-    for (const f of [...this.listeners]) f(e);
+    for (const f of Array.from(this.listeners)) f(e);
   }
 
   private connect() {

@@ -66,9 +66,9 @@ describe.each(opens)("a hostile table, %s", (_how, open) => {
   });
 });
 
-describe("a table past the floor", () => {
-  const over = () => table("overfloor1", rows(101, () => [cell(1000)]));
+const over = () => table("overfloor1", rows(101, () => [cell(1000)]));
 
+describe("a table past the floor", () => {
   it("takes no selection inside: a text selection placed in it becomes the table, selected whole", { timeout: 60_000 }, async () => {
     const m = await mount(page(over()));
     const at = m.editor.state.doc.firstChild!.nodeSize;

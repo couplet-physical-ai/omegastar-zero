@@ -70,6 +70,8 @@ async function mouseSelect(view: EditorView, from: number, to: number) {
   pointer("pointerup", window);
 }
 
+const anchor = () => new DOMRect(0, 0, 10, 10);
+
 describe("selection bubble after a mouse selection", { timeout: 30000 }, () => {
   beforeAll(async () => void (await Promise.all([import("../overlay"), import("../../blocks/Handle")])), 30000);
 
@@ -89,7 +91,6 @@ describe("selection bubble after a mouse selection", { timeout: 30000 }, () => {
     const { r, view } = await mount();
     await mouseSelect(view, 7, 12);
     expect(await until(() => !!document.querySelector(".os-fmt-bubblepop"))).toBe(true);
-    const anchor = () => new DOMRect(0, 0, 10, 10);
     const host = document.createElement("div");
     document.body.appendChild(host);
     const bars = render(<Popover open anchor={anchor} bar className="os-tbl-bar">bar</Popover>, { container: host });

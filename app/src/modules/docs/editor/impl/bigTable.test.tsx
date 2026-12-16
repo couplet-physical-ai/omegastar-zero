@@ -85,7 +85,7 @@ async function copyAll(root: HTMLElement): Promise<string> {
   copied = [];
   const note = root.querySelector(".os-tbl-more")!;
   fireEvent.click(note.querySelector("button")!);
-  for (let i = 0; i < 400 && !/^Copied/.test(note.querySelector(".os-tbl-status")!.textContent ?? ""); i += 1) await tick();
+  for (let i = 0; i < 400 && !(note.querySelector(".os-tbl-status")!.textContent ?? "").startsWith("Copied"); i += 1) await tick();
   expect(note.querySelector(".os-tbl-status")!.textContent).toBe(`Copied ${CELLS.toLocaleString("en-US")} cells`);
   expect(copied).toHaveLength(1);
   return copied[0]!;

@@ -63,6 +63,10 @@ const fresh = (from: Y.Doc) => {
   return b;
 };
 
+const key = () => new KeyboardEvent("keydown", { key: "µ", code: "KeyM", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+const heading = (ed: Editor) => void ed.commands.osTurnInto("heading", { level: 2 });
+const imported = (quote: string, blockId?: string): InlineAnchor => ({ start: null, end: null, quote, ...(blockId ? { blockId } : {}) });
+
 describe("inline comment anchors", () => {
   it("decorates the anchored text, follows remote edits, reports clicks", async () => {
     const ydoc = new Y.Doc();
@@ -90,8 +94,8 @@ describe("inline comment anchors", () => {
 
     const peer = new Y.Doc();
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(ydoc));
-    const para = peer.getXmlFragment("default").get(0) as Y.XmlElement;
-    (para.get(0) as Y.XmlText).insert(0, "oh ");
+    const firstPara = peer.getXmlFragment("default").get(0) as Y.XmlElement;
+    (firstPara.get(0) as Y.XmlText).insert(0, "oh ");
     await act(async () => Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(ydoc))));
     await flush();
     expect(view.state.doc.textContent).toBe("oh hello brave new world");
@@ -123,7 +127,6 @@ describe("inline comment anchors", () => {
     range.setEnd(text, 11);
     document.getSelection()!.removeAllRanges();
     document.getSelection()!.addRange(range);
-    const key = () => new KeyboardEvent("keydown", { key: "µ", code: "KeyM", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
     const e = key();
     window.dispatchEvent(e);
     expect(e.defaultPrevented).toBe(true);
@@ -145,7 +148,6 @@ describe("inline comment anchors", () => {
     const two = { type: "doc", content: [para("p1aaaaaaaa", "alpha words here"), para("p2aaaaaaaa", "bravo other text")] };
     const twin = { type: "doc", content: [para("p1aaaaaaaa", "alpha words here"), para("p2aaaaaaaa", "alpha words there")] };
     const twice = { type: "doc", content: [para("p1aaaaaaaa", "alpha words and words"), para("p2aaaaaaaa", "bravo")] };
-    const heading = (ed: Editor) => void ed.commands.osTurnInto("heading", { level: 2 });
     const words = ["p1aaaaaaaa:words", "p1aaaaaaaa 6-11"];
     const cases: { name: string; doc?: object; sel?: [number, number]; op: (ed: Editor, y: Y.Doc) => void; want?: string[] }[] = [
       { name: "heading", op: heading },
@@ -166,7 +168,7 @@ describe("inline comment anchors", () => {
       const A = await mount(a);
       A.select(...(c.sel ?? [7, 12]));
       const anchor = A.api().addInlineCommentAnchor()!;
-      expect([Object.keys(anchor).sort(), Object.values(anchor).includes(null), anchor.blockId]).toEqual([["blockId", "end", "offset", "quote", "start"], false, "p1aaaaaaaa"]);
+      expect([Object.keys(anchor).toSorted(), Object.values(anchor).includes(null), anchor.blockId]).toEqual([["blockId", "end", "offset", "quote", "start"], false, "p1aaaaaaaa"]);
       const thread = { id: "t", anchor, resolved: false };
       await A.setComments([thread]);
       A.select(3, 3);
@@ -186,7 +188,6 @@ describe("inline comment anchors", () => {
     const ydoc = new Y.Doc();
     prosemirrorJSONToYXmlFragment(pmSchema(), { type: "doc", content: [para("p1aaaaaaaa", "alpha words here"), para("p2aaaaaaaa", "bravo other text")] }, ydoc.getXmlFragment("default"));
     const calls: AnchorsResolved[] = [];
-    const imported = (quote: string, blockId?: string): InlineAnchor => ({ start: null, end: null, quote, ...(blockId ? { blockId } : {}) });
     const threads: InlineThread[] = [
       { id: "t1", anchor: imported("words", "p1aaaaaaaa"), resolved: false },
       { id: "t2", anchor: imported("nowhere"), resolved: false },
@@ -228,8 +229,7 @@ describe("inline comment anchors", () => {
     const clipped = E.api().addInlineCommentAnchor()!;
     // No blockId there: the keys are omitted (never null), and the clipped quote matches the positions as a prefix.
     expect([clipped.quote.length, clipped.quote === long.slice(0, 2000), JSON.stringify(clipped).length <= 8192]).toEqual([2000, true, true]);
-    expect(Object.keys(clipped).sort()).toEqual(["end", "quote", "start"]);
-    const imported = (quote: string, blockId?: string): InlineAnchor => ({ start: null, end: null, quote, ...(blockId ? { blockId } : {}) });
+    expect(Object.keys(clipped).toSorted()).toEqual(["end", "quote", "start"]);
     const threads: InlineThread[] = [
       { id: "imp", anchor: imported("words", "p2aaaaaaaa"), resolved: false },
       { id: "only", anchor: imported("brave"), resolved: false },

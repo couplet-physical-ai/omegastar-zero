@@ -30,11 +30,13 @@ function contentWidth(el: HTMLElement): number {
 export function useOverflow(row: RefObject<HTMLElement | null>, reserveWidth = 0): { hidden: Set<GroupId>; measuring: boolean } {
   const [widths, setWidths] = useState<Partial<Record<GroupId, number>> | null>(null);
   const [avail, setAvail] = useState(Number.POSITIVE_INFINITY);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- measures after every render on purpose
   useLayoutEffect(() => {
     const el = row.current;
     if (widths || !el) return;
     const w: Partial<Record<GroupId, number>> = {};
     el.querySelectorAll<HTMLElement>("[data-group]").forEach((g) => (w[g.dataset.group as GroupId] = g.getBoundingClientRect().width));
+    // oxlint-disable-next-line react/set-state-in-effect -- stores widths measured after layout
     setWidths(w);
   });
   useLayoutEffect(() => {

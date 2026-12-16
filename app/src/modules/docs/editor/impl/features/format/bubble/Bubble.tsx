@@ -66,6 +66,7 @@ function useBubbleTriggers(editor: Editor, ctx: FeatureCtx, root: RefObject<HTML
     editor.on("blur", onBlur);
     dom.addEventListener("pointerdown", onDown);
     window.addEventListener("pointerup", onUp, true);
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.hideBubble = () => setShown(null);
     return () => {
       window.clearTimeout(timer);
@@ -77,6 +78,7 @@ function useBubbleTriggers(editor: Editor, ctx: FeatureCtx, root: RefObject<HTML
     };
   }, [editor, ctx, storage, root]);
   useEffect(() => {
+    // oxlint-disable-next-line react/immutability -- tiptap storage is the editor's mutable object, not React state
     storage.bubbleOpen = shown !== null;
   }, [storage, shown]);
   return [shown, setShown] as const;
@@ -161,6 +163,7 @@ export function Bubble({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
   const [shown, setShown] = useBubbleTriggers(editor, ctx, root);
   const anchor = useMemo<Anchor | null>(() => (shown ? () => (editor.isDestroyed ? null : posToDOMRect(editor.view, editor.state.selection.from, editor.state.selection.to)) : null), [editor, shown]);
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (!shown) setPicker(false);
   }, [shown]);
   if (!shown) return null;

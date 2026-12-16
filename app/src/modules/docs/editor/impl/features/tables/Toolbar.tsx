@@ -146,6 +146,7 @@ function useBarFocus(editor: Editor, root: HTMLDivElement | null, focusBar: numb
     if (r.until <= Date.now()) return;
     const first = () => root?.querySelector<HTMLElement>("button.os-ib:not([aria-disabled])");
     return focusWhenReady(first, () => focusIsFree(editor.view.dom, root), r.until, () => void (r.until = 0));
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed on purpose to re-run when they change
   }, [editor, root, focusBar]);
 }
 
@@ -159,6 +160,7 @@ export function TableToolbar({ editor, snap, show }: ToolbarProps) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const wrapper = editor.view.nodeDOM(snap.pos) as HTMLElement | null;
   const pos = useRef(snap.pos);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   pos.current = snap.pos;
   const anchor = useMemo<VirtualElement | null>(() => {
     if (!wrapper) return null;
@@ -173,6 +175,7 @@ export function TableToolbar({ editor, snap, show }: ToolbarProps) {
   };
   const L = LAYOUTS.find((l) => l.key === snap.layout) ?? LAYOUTS[0]!;
   return (
+    // oxlint-disable-next-line react/refs -- the anchor element is mounted before this opens
     <Popover open={show && !!anchor} anchor={anchor} placement="top-start" gap={GAP} className="os-tbl-bar" bar>
       <div ref={setRoot} className="os-tb os-tbl-tb" role="toolbar" aria-label={`Table tools (${keyLabel("Mod-Alt-o")})`} onKeyDown={(e) => onBarKey(e, editor)}>
         <Btn label="Header row" icon={<PanelTop size={ICON} />} pressed={snap.headerRow} onRun={run((c) => c.toggleHeaderRow())} />

@@ -128,12 +128,13 @@ function visibleRows(table: HTMLTableElement, rules: ClassRules): HTMLTableCellE
   return rows;
 }
 
+const squash = (s: string | null) => (s ?? "").replace(/[\s\u00a0]/g, "");
+
 /** The only table in the clipboard HTML (ignoring styles and whitespace), or null for mixed content. */
 export function loneTable(doc: Document): HTMLTableElement | null {
   const tables = [...doc.querySelectorAll("table")].filter((t) => !t.parentElement?.closest("table"));
   if (tables.length !== 1) return null;
   for (const s of doc.body.querySelectorAll("style, script, template")) s.remove();
-  const squash = (s: string | null) => (s ?? "").replace(/[\s\u00a0]/g, "");
   return squash(doc.body.textContent) === squash(tables[0]!.textContent) ? tables[0]! : null;
 }
 

@@ -39,9 +39,10 @@ describe.each(CASES)("$name.canonical.html", ({ name, services }) => {
 
 // Embeds paint a box-only shell until their lazy chunk is in; these compare the full view.
 beforeAll(() => loadEmbedView(), 30000);
+const json = (name: string) => JSON.parse(readFileSync(resolve(DIR, `${name}.json`), "utf8"));
+
 describe("what the small fixtures pin", () => {
   it("image-sized.json is schema-valid (unknown-node.json is not, on purpose)", () => {
-    const json = (name: string) => JSON.parse(readFileSync(resolve(DIR, `${name}.json`), "utf8"));
     expect(() => pmSchema().nodeFromJSON(json("image-sized")).check()).not.toThrow();
     expect(() => pmSchema().nodeFromJSON(json("unknown-node"))).toThrow();
   });

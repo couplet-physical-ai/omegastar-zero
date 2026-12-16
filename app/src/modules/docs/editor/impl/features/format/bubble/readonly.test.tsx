@@ -48,7 +48,10 @@ async function mount(readOnly: boolean, comment: boolean) {
   // The bubble's feature chunk loads lazily (seconds on a loaded box); reselect until it is listening.
   let tick = 0;
   await until(() => {
-    if (tick++ % 60 === 0) (select(1, 1), select(7, 12));
+    if (tick++ % 60 === 0) {
+      select(1, 1);
+      select(7, 12);
+    }
     return !!document.querySelector(".os-fmt-bubble button");
   }, comment ? 12000 : 600);
   const bar = document.querySelector<HTMLElement>(".os-fmt-bubble");

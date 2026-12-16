@@ -172,18 +172,19 @@ function replaceRange(tr: Transaction, m: Match, text: string): void {
 
 export const findState = (editor: Editor): FindState | undefined => findKey.getState(editor.state);
 
+const actionCommand =
+  (a: Action) =>
+  ({ tr }: { tr: Transaction }) => {
+    tr.setMeta(findKey, a);
+    return true;
+  };
+
 export const FindReplace = Extension.create({
   name: "osFind",
   addCommands() {
-    const act =
-      (a: Action) =>
-      ({ tr }: { tr: Transaction }) => {
-        tr.setMeta(findKey, a);
-        return true;
-      };
     return {
-      osFindSet: (opts) => act({ type: "set", opts }),
-      osFindClose: () => act({ type: "close" }),
+      osFindSet: (opts) => actionCommand({ type: "set", opts }),
+      osFindClose: () => actionCommand({ type: "close" }),
       osFindStep:
         (dir) =>
         ({ state, tr }) => {

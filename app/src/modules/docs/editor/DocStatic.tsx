@@ -47,8 +47,11 @@ function useOutline(json: JNode): OutlineItem[] {
   const last = useRef<OutlineItem[]>([]);
   return useMemo(() => {
     const next = staticOutline(json);
+    // oxlint-disable-next-line react/refs -- keeps the previous outline while it is equal
     if (!sameOutline(last.current, next)) last.current = next;
+    // oxlint-disable-next-line react/refs -- keeps the previous outline while it is equal
     return last.current;
+  // oxlint-disable-next-line react/memo-dependencies -- left out on purpose: a change there needs no re-run
   }, [json]);
 }
 
@@ -74,6 +77,7 @@ type Reporter = ReturnType<Awaited<typeof reporting>["anchorReporter"]>;
 /** onAnchorsResolved for `threads`: placed = found by inlineHighlights (an entry in `highlights`, drawn or not). */
 function useAnchorReport({ threads, highlights, onAnchorsResolved }: DocStaticProps) {
   const fire = useRef(onAnchorsResolved);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   fire.current = onAnchorsResolved;
   const report = useRef<Reporter | null>(null);
   useEffect(() => () => report.current?.stop(), []);
@@ -100,6 +104,7 @@ export const DocStatic = memo(function DocStatic(props: DocStaticProps) {
   const outline = useOutline(json);
   const kit = useMemo(() => staticKit({ services: services ?? {}, pageId, outline: () => outline }), [services, pageId, outline]);
   const opts = useMemo<RenderOpts>(
+    // oxlint-disable-next-line react/no-unstable-nested-components -- a render callback for included pages, not a component
     () => ({ includeDoc: (d, b) => <DocStatic doc={pick(asDoc(d), b)} width="full" services={services} className="os-doc--embedded" /> }),
     [services],
   );

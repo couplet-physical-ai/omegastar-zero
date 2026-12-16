@@ -29,9 +29,10 @@ interface Last {
 
 const noteFor = (last: Last, query: string) => (last.query === query ? last.note : null);
 
+const matches = (q: string) => loaded?.anyMatch(q) ?? true;
+
 export function slashExtensions(ctx: Pick<FeatureCtx, "readOnly">, recent: RecentStore = recentStore()): Extensions {
   const track = newTrack();
-  const matches = (q: string) => loaded?.anyMatch(q) ?? true;
   let last: Last = { query: "", note: null, rows: 0 };
   const items = async (query: string, editor: Editor) => {
     const r = (await loadSlashMenu()).slashResults(query, editor, recent);

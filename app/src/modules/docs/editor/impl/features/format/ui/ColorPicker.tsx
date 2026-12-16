@@ -49,6 +49,7 @@ function SwatchGroup({ kind, value, onPick, autoFocus }: GroupProps) {
   const [focus, setFocus] = useState(checked);
   useEffect(() => {
     if (autoFocus) return focusWhenShown(() => ref.current?.querySelectorAll<HTMLElement>("[role=radio]")[checked]);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- left out on purpose: a change there needs no re-run
   }, [autoFocus]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKey = (e: KeyboardEvent) => {
     const d = MOVES[e.key];

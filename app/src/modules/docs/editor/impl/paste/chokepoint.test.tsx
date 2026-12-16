@@ -43,12 +43,12 @@ const callers = (re: RegExp) =>
 
 describe("one door", () => {
   it("only the gates insert or parse outside content", () => {
-    expect([...new Set(callers(/\.(insertContent|insertContentAt|setContent)\(/))].sort()).toEqual([
+    expect([...new Set(callers(/\.(insertContent|insertContentAt|setContent)\(/))].toSorted()).toEqual([
       "impl/features/slash/run.ts", // puts back the "/query" the person typed when a command fails
       "impl/features/tables/Picker.tsx", // the key the person pressed in the size picker
       "impl/paste/insert.ts",
     ]);
-    expect([...new Set(callers(/\bseal\(/))].sort()).toEqual(["impl/paste/insert.ts", "impl/paste/kit.ts"]);
+    expect([...new Set(callers(/\bseal\(/))].toSorted()).toEqual(["impl/paste/insert.ts", "impl/paste/kit.ts"]);
     expect([...new Set(callers(/transformPastedHTML|clipboardTextParser|transformPasted\b/))]).toEqual(["impl/paste/index.ts"]);
     expect([...new Set(callers(/DOMParser\.fromSchema\(/))]).toEqual(["impl/features/tables/clipboard.ts"]);
   });
@@ -170,17 +170,18 @@ describe("insertClean takes only sealed values", () => {
   });
 });
 
+const only = () => {
+  const kinds = new Set<string>();
+  editor.state.doc.descendants((n) => void (kinds.add(n.type.name), n.marks.forEach((m) => kinds.add(m.type.name))));
+  return [...kinds].toSorted();
+};
+const cell = (text?: string) => ({ type: "tableCell", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] });
+
 /** The two exempt callers only ever put back what the person typed, as a text node: never parsed markup. */
 describe("the exempt internal callers insert plain text only", () => {
   const MARKUP = `<img src="https://evil.example/x.png" onerror="alert(1)"><a href="javascript:x">y</a>`;
-  const only = () => {
-    const kinds = new Set<string>();
-    editor.state.doc.descendants((n) => void (kinds.add(n.type.name), n.marks.forEach((m) => kinds.add(m.type.name))));
-    return [...kinds].sort();
-  };
 
   it("slash: a command that fails puts the typed /query back as text", async () => {
-    const cell = (text?: string) => ({ type: "tableCell", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] });
     editor.commands.setContent({ type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: [cell(`/${MARKUP}`), cell()] }] }] });
     let from = 0;
     editor.state.doc.descendants((n, pos) => void (n.isText && !from && (from = pos)));

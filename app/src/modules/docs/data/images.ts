@@ -79,7 +79,7 @@ async function flush() {
     return;
   }
   version++;
-  for (const f of [...subs]) f();
+  for (const f of Array.from(subs)) f();
 }
 
 /** Called once per signed batch (the editor re-reads fileUrl then). */

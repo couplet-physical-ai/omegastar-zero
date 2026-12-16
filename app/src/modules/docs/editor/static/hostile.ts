@@ -27,9 +27,10 @@ export function injectionDoc(): N {
   };
 }
 
+const inline = (type: string, attrs: Record<string, unknown>): N => ({ type: "paragraph", content: [{ type: "text", text: "a" }, { type, attrs }] });
+
 /** Wrong-typed attrs that used to crash the whole page (React children, String(), Number()). */
 export function wrongTypesDoc(): N {
-  const inline = (type: string, attrs: Record<string, unknown>): N => ({ type: "paragraph", content: [{ type: "text", text: "a" }, { type, attrs }] });
   return {
     type: "doc",
     content: [
@@ -55,7 +56,6 @@ export const LOOKUP_KEYS = ["__proto__", "constructor", "toString", "hasOwnPrope
 
 /** Every attr used as a lookup key (or an enum a table or selector reads) set to `v`, in every node and mark. */
 export function lookupDoc(v: string): N {
-  const inline = (type: string, attrs: Record<string, unknown>): N => ({ type: "paragraph", content: [{ type: "text", text: "a" }, { type, attrs }] });
   return {
     type: "doc",
     content: [

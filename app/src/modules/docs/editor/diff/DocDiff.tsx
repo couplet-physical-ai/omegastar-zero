@@ -88,6 +88,7 @@ export const DocDiff = memo(function DocDiff({ before, after, width, services, p
   const kit = useMemo(() => staticKit({ services: services ?? {}, pageId, outline: () => outline }), [services, pageId, outline]);
   const rows = useMemo(() => foldRows(doc.content ?? [], open, changesOnly), [doc, open, changesOnly]);
   const body = useMemo(() => {
+    // oxlint-disable-next-line react/no-unstable-nested-components -- a render callback for included pages, not a component
     const ctx: RenderCtx = { key: 0, opts: { marks: MARKS, includeDoc: (d) => <DocStatic doc={d} width="full" services={services} className="os-doc--embedded" /> } };
     return rows.map((r, i): ReactNode =>
       r.kind === "block" ? (

@@ -42,10 +42,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 /** render.tsx's `note`, as DOM. */
-function noteDom(text: string | null, button: HTMLButtonElement): HTMLDivElement {
+function noteDom(text: string | null, control: HTMLButtonElement): HTMLDivElement {
   const box = el("div", "os-include-notice os-tbl-more");
   if (text) box.append(el("span", undefined, text));
-  box.append(button);
+  box.append(control);
   if (!text) return box;
   const status = el("span", "os-tbl-status");
   status.setAttribute("role", "status");
@@ -65,6 +65,7 @@ function button(text: string, onClick: () => void): HTMLButtonElement {
 
 export function overNote(node: () => PMNode): HTMLDivElement {
   const b = button(COPY_CSV_TEXT, () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- false positive: it reads b and node from this scope
     const run = (m: Csv) => m.copyTable(b.parentElement!, pmGrid(node(), m));
     if (csv) run(csv);
     else void loadCsv().then(run);

@@ -190,6 +190,8 @@ function backspace(e: Editor): boolean {
   return unwrapEmptyExpand(state, view.dispatch) || exitDecision(state, view.dispatch, "backspace") || joinDecisionBackward(state, view.dispatch);
 }
 
+const separate = () => false;
+
 export function richKeys(readOnly: () => boolean) {
   const editing = (fn: (editor: Editor) => boolean) => ({ editor }: { editor: Editor }) => !readOnly() && editor.isEditable && fn(editor);
   return Extension.create({
@@ -210,7 +212,6 @@ export function richKeys(readOnly: () => boolean) {
     },
     addInputRules() {
       const { nodes } = this.editor.schema;
-      const separate = () => false;
       return [
         wrappingInputRule({ find: PANEL_RULE, type: nodes.panel!, getAttributes: (m) => ({ kind: (m[1] ?? "info").toLowerCase() }), joinPredicate: separate }),
         wrappingInputRule({ find: EXPAND_RULE, type: nodes.expand!, joinPredicate: separate }),

@@ -67,11 +67,12 @@ export function dropTarget(view: EditorView, x: number, y: number, type: NodeTyp
   return fits(doc, cand, type) ? cand : boundary(doc, b.pos + 1, type, after);
 }
 
+const attachmentOf = (n: PMNode | null | undefined) => (n?.attrs.attachmentId as string | undefined) ?? "";
+
 /** Group placement: from the anchor, step back over later siblings and forward over earlier ones already placed. */
 export function groupPlace(doc: PMNode, pos: number, earlier: Set<string>, later: Set<string>): number {
   let p = pos;
-  const id = (n: PMNode | null | undefined) => (n?.attrs.attachmentId as string | undefined) ?? "";
-  while (later.size && later.has(id(doc.resolve(p).nodeBefore))) p -= doc.resolve(p).nodeBefore!.nodeSize;
-  while (earlier.size && earlier.has(id(doc.resolve(p).nodeAfter))) p += doc.resolve(p).nodeAfter!.nodeSize;
+  while (later.size && later.has(attachmentOf(doc.resolve(p).nodeBefore))) p -= doc.resolve(p).nodeBefore!.nodeSize;
+  while (earlier.size && earlier.has(attachmentOf(doc.resolve(p).nodeAfter))) p += doc.resolve(p).nodeAfter!.nodeSize;
   return p;
 }

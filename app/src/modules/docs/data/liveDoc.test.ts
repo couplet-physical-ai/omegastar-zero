@@ -23,6 +23,7 @@ vi.mock("y-indexeddb", async () => {
     constructor(readonly name: string, doc?: Y.Doc) {
       idb.opened.push(name);
       for (const u of idb.disk.get(name) ?? []) Yjs.applyUpdate(doc!, u, this);
+      // oxlint-disable-next-line eslint/no-underscore-dangle -- y-indexeddb's own handler name
       doc?.on("update", this._storeUpdate);
     }
     _storeUpdate = (u: Uint8Array, origin: unknown) => {
@@ -150,14 +151,16 @@ describe("the page's disk copy", () => {
   });
 });
 
+const write = (d: Y.Doc, t: string) => {
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText(t)]);
+  d.getXmlFragment("default").push([p]);
+};
+const body = (d: Y.Doc) => d.getXmlFragment("default").toString();
+
 describe("leaving a page the server hasn't confirmed", () => {
   let s: FakeDocsServer;
   let pageId: string;
-  const write = (d: Y.Doc, t: string) => {
-    const p = new Y.XmlElement("paragraph");
-    p.insert(0, [new Y.XmlText(t)]);
-    d.getXmlFragment("default").push([p]);
-  };
   const open = () => acquireLiveDoc(pageId, { connect: s.socket, readOnly: false, owner: "me" });
   beforeEach(() => {
     vi.stubGlobal("indexedDB", {});
@@ -200,7 +203,6 @@ describe("leaving a page the server hasn't confirmed", () => {
   });
 
   it("a deletion the store never confirmed: its record is kept and a tab close asks; the next open sends it, Saving until its count, then Saved", async () => {
-    const body = (d: Y.Doc) => d.getXmlFragment("default").toString();
     const l = open();
     await flush();
     write(l.doc, "stays");
@@ -298,16 +300,12 @@ describe("leaving a page the server hasn't confirmed", () => {
   });
 });
 
+const text = (d: Y.Doc) => d.getXmlFragment("default").toString();
+
 describe("a disk copy with edits the server never confirmed (CONTRACT §6)", () => {
   let s: FakeDocsServer;
   let pageId: string;
   let contentFrames = 0;
-  const write = (d: Y.Doc, t: string) => {
-    const p = new Y.XmlElement("paragraph");
-    p.insert(0, [new Y.XmlText(t)]);
-    d.getXmlFragment("default").push([p]);
-  };
-  const text = (d: Y.Doc) => d.getXmlFragment("default").toString();
   /** Counts the document content this client sends (sync step 2s and updates that carry anything). */
   const connect: SocketFactory = (id, h) => {
     const sock = s.socket(id, h);

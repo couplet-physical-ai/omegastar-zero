@@ -97,7 +97,7 @@ export function unwatchActivity(aw: Awareness): void {
 
 /** The same awareness, read through a filter (events go straight to it; a `user` write is merged, never replaced). */
 export function saneAwareness(aw: Awareness, field = "default"): Awareness {
-  const setField = (field: string, value: unknown) => aw.setLocalStateField(field, field === "user" ? mergedUser(aw, value) : value);
+  const setField = (key: string, value: unknown) => aw.setLocalStateField(key, key === "user" ? mergedUser(aw, value) : value);
   return new Proxy(aw, {
     get(target, prop) {
       if (prop === "getStates") return () => saneStates(target, field);

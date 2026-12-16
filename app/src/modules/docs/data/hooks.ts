@@ -30,6 +30,7 @@ export interface QueryOptions {
 export function useDocsQuery<D>(key: string | null, load?: () => Promise<D>, o: QueryOptions = {}): QueryState<D> {
   const on = o.enabled !== false && !!key;
   const loader = useRef(load);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   loader.current = load;
   const run = useCallback(() => {
     if (!key) return Promise.resolve(undefined);
@@ -44,6 +45,7 @@ export function useDocsQuery<D>(key: string | null, load?: () => Promise<D>, o: 
     if (!on || !key) return;
     // The disk copy and the network race: on a first visit opening IndexedDB alone took ~1.7 s (QA, WebKit).
     if (o.persist && !cache.entry(key)?.data && syncOwner()) void cache.hydrate<D>(key);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- deps chosen on purpose
     if (cache.due(key, o.maxAgeMs ?? DEFAULT_MAX_AGE)) void run();
   }, [on, key, entry?.stale, run, person]); // eslint-disable-line react-hooks/exhaustive-deps
   return {
@@ -63,6 +65,7 @@ export function useDocsEvents(): void {
 /** Listen to server events while mounted. */
 export function useDocsEvent(fn: (e: T.DocsEvent) => void) {
   const live = useRef(fn);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   live.current = fn;
   useEffect(() => events.on((e) => live.current(e)), []);
 }

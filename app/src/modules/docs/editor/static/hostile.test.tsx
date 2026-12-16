@@ -49,6 +49,8 @@ function nest(depth: number, text = "deep") {
   return { type: "doc", content: [n] };
 }
 
+const table = (spans: unknown[]) => ({ type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: spans.map((colspan) => ({ type: "tableCell", attrs: { colspan }, content: [{ type: "paragraph" }] })) }] }] });
+
 describe("DocStatic with hostile attrs", () => {
   it("paints no injected style: alignment only from the enum, widths only as numbers", async () => {
     const r = render(<Boundary><DocStatic doc={injectionDoc()} width="narrow" services={services} /></Boundary>);
@@ -93,7 +95,6 @@ describe("DocStatic with hostile attrs", () => {
   });
 
   it("bounds a table's columns whatever colspan says", () => {
-    const table = (spans: unknown[]) => ({ type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: spans.map((colspan) => ({ type: "tableCell", attrs: { colspan }, content: [{ type: "paragraph" }] })) }] }] });
     const r = render(<Boundary><DocStatic doc={table([200000])} width="narrow" /></Boundary>);
     expect(r.container.querySelectorAll("col")).toHaveLength(MAX_COLUMNS);
     expect(r.container.querySelector("td")?.getAttribute("colspan")).toBe("1000");

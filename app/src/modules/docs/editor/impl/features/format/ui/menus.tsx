@@ -57,6 +57,7 @@ export function MenuButton(p: MenuButtonProps) {
         {p.face}
         {p.chevron === false ? null : <ChevronDown className="os-fmt-chev" size={12} strokeWidth={2} aria-hidden="true" />}
       </button>
+      {/* oxlint-disable-next-line react/refs -- the anchor element is mounted before this opens */}
       <Popover open={p.open} anchor={btn.current} placement={p.placement ?? "bottom-start"} onClose={close} inside={[btn.current]} className={`os-fmt-layer${p.popClass ? ` ${p.popClass}` : ""}`} fitHeight>
         {p.children}
       </Popover>
@@ -73,6 +74,7 @@ export function PickMenu({ items, label, initial = 0 }: { items: PickItem[]; lab
   const first = items[initial] && !items[initial].disabled ? initial : step(items, -1, 1);
   const [active, setActive] = useState(first);
   const box = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs once, on mount
   useEffect(() => focusWhenShown(() => box.current?.querySelector<HTMLElement>(`[data-index="${first}"]`)), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box}>

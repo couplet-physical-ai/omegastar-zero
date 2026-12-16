@@ -23,9 +23,10 @@ const doc = (n: string) => ({
   ],
 });
 
+const fail = () => Promise.reject(new Error("offline"));
+
 function flaky() {
   const net = { online: false, calls: 0 };
-  const fail = () => Promise.reject(new Error("offline"));
   const call = <T,>(v: T) => (net.calls++, net.online ? Promise.resolve(v) : fail());
   const services = {
     resolvePage: () => call({ title: "Budget", space: "Fin" }),
@@ -99,6 +100,8 @@ describe("include revalidation", () => {
   });
 });
 
+const link = (id: string) => ({ type: "pageLink", attrs: { pageId: id, targetBlockId: null } });
+
 describe("page events and missing pages", () => {
   it("an open page link, include and child pages update in place when the host says the page changed", async () => {
     const page = "0198a8f2-0000-7000-8000-f00000000001";
@@ -136,7 +139,6 @@ describe("page events and missing pages", () => {
     const gone = "0198a8f2-0000-7000-8000-f00000000003";
     const down = "0198a8f2-0000-7000-8000-f00000000004";
     const services = { resolvePage: async (id: string) => (id === gone ? null : Promise.reject(new Error("x"))), openPage: () => {} } as unknown as DocServices;
-    const link = (id: string) => ({ type: "pageLink", attrs: { pageId: id, targetBlockId: null } });
     const d = { type: "doc", content: [{ type: "paragraph", content: [link(gone), { type: "text", text: " " }, link(down)] }] };
     const r = render(<DocStatic doc={d} width="narrow" services={services} pageId="0198a8f2-0000-7000-8000-f00000000005" />);
     await waitFor(() => expect(r.container.textContent).toMatch(/Page not found.*Couldn't load page/s));

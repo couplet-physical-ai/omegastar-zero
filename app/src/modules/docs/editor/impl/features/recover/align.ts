@@ -81,7 +81,8 @@ function placesOf(base: string, pieces: readonly Piece[], w: string): Int32Array
   if (!m) return null;
   const out = new Int32Array(base.length).fill(-1);
   m.forEach((j, i) => {
-    for (let u = 0; j >= 0 && u < (a.cp[i]! > 0xffff ? 2 : 1); u += 1) out[o.from[a.at[i]! + u]!] = b.at[j]! + u;
+    if (j < 0) return;
+    for (let u = 0; u < (a.cp[i]! > 0xffff ? 2 : 1); u += 1) out[o.from[a.at[i]! + u]!] = b.at[j]! + u;
   });
   return out;
 }

@@ -27,7 +27,7 @@ const cases: [string, () => J[], () => void][] = [
   [
     "of 11 tables of 99,900 slots only the first 10 are mapped (1,000,000 budget)",
     () => Array.from({ length: 11 }, (_, i) => table(id(i), rows(1, () => Array.from({ length: 100 }, () => cell(999))))),
-    () => expect([...spy.built].filter((b) => b.startsWith("small")).sort()).toEqual(Array.from({ length: 10 }, (_, i) => id(i))),
+    () => expect([...spy.built].filter((b) => b.startsWith("small")).toSorted()).toEqual(Array.from({ length: 10 }, (_, i) => id(i))),
   ],
 ];
 

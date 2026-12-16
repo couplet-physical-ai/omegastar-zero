@@ -143,7 +143,7 @@ export const TableTools = Extension.create({
         ({ state, tr, dispatch }) => {
           const t = tableHere(state);
           if (!t) return false;
-          if (dispatch) setColumnWidths(tr, t, new Array(t.map.width).fill(null));
+          if (dispatch) setColumnWidths(tr, t, Array.from({ length: t.map.width }, () => null));
           return true;
         },
       osTableResizeColumn:

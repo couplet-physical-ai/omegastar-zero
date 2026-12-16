@@ -96,7 +96,7 @@ describe("`all: unset` never drops a behaviour the element needs (WebKit)", () =
       return why ? [`${sel}: ${why}`] : [];
     });
     expect(bad).toEqual([]);
-    expect(Object.keys(UNSET).sort()).toEqual([...unset].sort());
+    expect(Object.keys(UNSET).toSorted()).toEqual([...unset].toSorted());
   });
 
   it("every draggable element keeps -webkit-user-drag: element, and the list matches the source", () => {

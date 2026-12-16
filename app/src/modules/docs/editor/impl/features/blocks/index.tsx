@@ -47,6 +47,7 @@ function readOnlyKey(e: KeyboardEvent, open: { find(): void; sheet(): void; menu
 /** Read-only pages have no focusable editor: Mod-F, Mod-/ and Alt-Enter work while the reader's selection is in the page. */
 function useReadOnlyKeys(editor: Editor, open: { find(): void; sheet(): void; menu(): boolean }) {
   const ref = useRef(open);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   ref.current = open;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -98,6 +99,7 @@ function BlocksOverlay({ editor, ctx }: OverlayProps) {
   const [find, setFind] = useState({ open: false, seed: 0, initial: "" });
   const [sheet, setSheet] = useState(false);
   const [used, setUsed] = useState({ find: false, sheet: false });
+  // oxlint-disable-next-line react/set-state-in-effect -- the host exists only once the editor has mounted
   useEffect(() => setHost(hostOf(editor)), [editor]);
   const handle = useHandle(host);
   const openMenu = handle.openMenu;
@@ -115,6 +117,7 @@ function BlocksOverlay({ editor, ctx }: OverlayProps) {
     const b = bus(editor);
     Object.assign(b, { openFind, openShortcuts: openSheet, openBlockMenu: openMenu });
     const ui: FeatureCtx["ui"] = ctx.ui;
+    // oxlint-disable-next-line react/immutability -- ui is a mutable handle shared with the features
     ui.openFind = openFind;
     ui.openShortcuts = openSheet;
     return () => {

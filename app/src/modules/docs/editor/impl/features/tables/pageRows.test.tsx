@@ -46,10 +46,10 @@ describe("300 tables of 100 one-cell rows (30,000 rows, 30,000 cells)", () => {
   });
 });
 
-describe("rows painted, not rows held", () => {
-  /** A table past the floor (1,000 rows x colspan 1000) paints 100 rows, so 199 tables of 100 rows still fit. */
-  const tables = () => [table("overfloor1", rows(1000, () => [cell(1000)])), ...narrow(199)];
+/** A table past the floor (1,000 rows x colspan 1000) paints 100 rows, so 199 tables of 100 rows still fit. */
+const tables = () => [table("overfloor1", rows(1000, () => [cell(1000)])), ...narrow(199)];
 
+describe("rows painted, not rows held", () => {
   it("DocStatic: a table painted in part counts the rows it paints", { timeout: 120_000 }, () => {
     const s = staticPage(tables());
     expect([painted(s.root), collapsed(s.root)]).toEqual([MAX_PAGE_ROWS, 0]);
@@ -63,9 +63,9 @@ describe("rows painted, not rows held", () => {
   });
 });
 
-describe("one table of 20,000 one-cell rows", () => {
-  const one = () => [table("tworows001", rows(MAX_PAGE_ROWS, () => [cell(1)]))];
+const one = () => [table("tworows001", rows(MAX_PAGE_ROWS, () => [cell(1)]))];
 
+describe("one table of 20,000 one-cell rows", () => {
   it("DocStatic paints it whole", { timeout: 120_000 }, () => {
     const s = staticPage(one());
     expect([painted(s.root), collapsed(s.root)]).toEqual([MAX_PAGE_ROWS, 0]);
@@ -80,11 +80,12 @@ describe("one table of 20,000 one-cell rows", () => {
   });
 });
 
+const byHand = () => [...narrow(200), table("overfloor1", rows(101, () => [cell(1000)]))];
+
 describe("a table shown by hand past the budget", () => {
-  const tables = () => [...narrow(200), table("overfloor1", rows(101, () => [cell(1000)]))];
 
   it.each(opens)("live, %s: it paints within the floor (100 rows, read-only, the sentence)", { timeout: 300_000 }, async (_how, open) => {
-    const m = await open(tables());
+    const m = await open(byHand());
     expect(collapsed(wrapperOf(m, "overfloor1"))).toBe(1);
     act(() => fireEvent.click(wrapperOf(m, "overfloor1").querySelector("button")!));
     await tick();

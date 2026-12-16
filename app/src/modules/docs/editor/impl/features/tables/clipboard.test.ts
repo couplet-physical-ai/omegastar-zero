@@ -155,9 +155,10 @@ describe("TSV / CSV text → table", () => {
   });
 });
 
+const token = (c: string) => nearestToken(parseCssColor(c));
+
 describe("pasted colours → tokens", () => {
   it("maps common spreadsheet fills to the nearest token", () => {
-    const token = (c: string) => nearestToken(parseCssColor(c));
     expect(["#FFFF00", "#ED7D31", "#C6EFCE", "#4472C4", "#7030A0", "#FFC7CE", "#00FFFF", "#D9D9D9", "#FF00FF"].map(token)).toEqual([
       "yellow", "orange", "green", "blue", "purple", "red", "teal", "gray", "pink",
     ]);

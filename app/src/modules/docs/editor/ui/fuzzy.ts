@@ -33,6 +33,6 @@ export function fuzzyFilter<T>(query: string, items: T[], texts: (item: T) => st
   return items
     .map((item, i) => ({ item, i, s: bestScore(query, texts(item)) }))
     .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .toSorted((a, b) => b.s - a.s || a.i - b.i)
     .map((x) => x.item);
 }

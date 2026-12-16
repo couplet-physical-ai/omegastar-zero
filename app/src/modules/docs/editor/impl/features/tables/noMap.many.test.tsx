@@ -25,7 +25,7 @@ afterAll(() => void vi.restoreAllMocks());
 const id = (i: number) => `many${String(i).padStart(6, "0")}`;
 /** 3,000 tables of one row of 100 cells at colspan 999 (the maps they'd need: 3,000 x 99,900 slots, over 2.4 GB). */
 const many = () => Array.from({ length: 3000 }, (_, i) => table(id(i), rows(1, () => Array.from({ length: 100 }, () => cell(999)))));
-const mapped = () => [...built].filter((b) => b.startsWith("many")).sort();
+const mapped = () => [...built].filter((b) => b.startsWith("many")).toSorted();
 const firstTen = Array.from({ length: 10 }, (_, i) => id(i));
 
 describe.each(opens)("3,000 tables of 99,900 slots, %s", (_how, open) => {

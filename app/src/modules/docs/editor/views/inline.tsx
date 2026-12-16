@@ -118,6 +118,7 @@ export function EntityLinkView({ attrs, selected }: P<"entityLink">) {
   return (
     <Wrapper as="span" className={cls("os-entitylink", selected && "is-selected")} data-kind={attrs.kind ?? undefined}>
       <a href={ok ? `#e-${attrs.kind}-${attrs.id}` : undefined} onClick={open} draggable={false}>
+        {/* oxlint-disable-next-line react/static-components -- picks an existing icon component, defines none */}
         <span className="os-pagelink-icon" aria-hidden="true"><Glyph size={12} /></span>
         <span className="os-pagelink-title">{title}</span>
       </a>

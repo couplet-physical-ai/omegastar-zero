@@ -2,6 +2,7 @@
 const SAME_ORIGIN = /^(?:\/(?![/\\])|#)/;
 
 /** Never anywhere in a URL: C0/C1 controls, DEL, every whitespace, backslash (listed, so docmodel's Rust matches). */
+// oxlint-disable-next-line eslint/no-control-regex -- control characters are what it rejects
 const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\\]/;
 
 /** Schemes whose authority a browser finds after any number of slashes ("https:u@h" is user "u" at host "h"). */

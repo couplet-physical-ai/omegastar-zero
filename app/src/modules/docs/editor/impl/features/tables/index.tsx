@@ -60,6 +60,7 @@ function TablesOverlay({ editor, ctx, visible }: OverlayProps) {
   return (
     <>
       <Refused editor={editor} />
+      {/* oxlint-disable-next-line react/static-components -- a lazily loaded component, loaded once */}
       {want && Chrome ? <Chrome editor={editor} /> : null}
     </>
   );

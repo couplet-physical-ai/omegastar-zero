@@ -28,7 +28,7 @@ function canonicalStyle(css: string): string {
       return [d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).trim().replace(/\s+/g, " ")] as const;
     })
     .filter(([k]) => k && !DROP_STYLES.has(k))
-    .sort(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}: ${v}`)
     .join("; ");
 }
@@ -36,7 +36,7 @@ function canonicalStyle(css: string): string {
 function canonicalAttr(name: string, value: string): string | null {
   if (DROP_ATTRS.has(name)) return null;
   if (name === "class") {
-    const cls = value.split(/\s+/).filter((c) => c && !DROP_CLASSES.has(c)).sort();
+    const cls = value.split(/\s+/).filter((c) => c && !DROP_CLASSES.has(c)).toSorted();
     return cls.length ? cls.join(" ") : null;
   }
   if (name === "style") return canonicalStyle(value) || null;
@@ -51,7 +51,7 @@ function serialize(node: Node): string {
   const attrs = [...el.attributes]
     .map((a) => [a.name.toLowerCase(), canonicalAttr(a.name.toLowerCase(), a.value)] as const)
     .filter((a): a is readonly [string, string] => a[1] !== null)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => ` ${k}="${escAttr(v)}"`)
     .join("");
   if (VOID.has(tag)) return `<${tag}${attrs}>`;

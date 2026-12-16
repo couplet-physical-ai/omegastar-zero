@@ -60,6 +60,7 @@ describe("link mark (own autolink, explicit-scheme rule)", () => {
 // typed, pasted, autolinked and set programmatically.
 const LINK_CASES = (cases as { value: string; relative: boolean; schemes: string[]; allowed: boolean }[]).filter((c) => c.relative && c.schemes.includes("mailto"));
 const HOSTILE = LINK_CASES.filter((c) => !c.allowed).map((c) => c.value);
+// oxlint-disable-next-line eslint/no-control-regex -- control characters are what it looks for
 const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/;
 
 // One editor per test, reset per case: building the full extension set for each of ~50 cases timed out under load.

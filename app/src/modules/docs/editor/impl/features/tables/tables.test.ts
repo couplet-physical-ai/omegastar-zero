@@ -219,14 +219,15 @@ describe("paste", () => {
   });
 });
 
+const caretIn = (e: Editor, text: string) => {
+  let at = -1;
+  e.state.doc.descendants((n, pos) => {
+    if (at < 0 && n.isText && n.text === text) at = pos + 1;
+  });
+  e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, at)));
+};
+
 describe("Mod-Alt-o routing", () => {
-  const caretIn = (e: Editor, text: string) => {
-    let at = -1;
-    e.state.doc.descendants((n, pos) => {
-      if (at < 0 && n.isText && n.text === text) at = pos + 1;
-    });
-    e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, at)));
-  };
   it("goes to the table when it is the innermost options block", () => {
     const panelInCell = { type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [{ type: "panel", attrs: { kind: "info" }, content: [p("deep")] }] }, cell("plain")] }] };
     const e = make(doc({ type: "panel", attrs: { kind: "note" }, content: [table([["a", "b"], ["c", "d"]])] }, panelInCell, p("out")));

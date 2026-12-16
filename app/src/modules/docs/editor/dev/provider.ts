@@ -54,7 +54,7 @@ export class DevProvider {
     this.ws = ws;
     this.status = "connecting";
     this.emit();
-    ws.onopen = () => {
+    ws.addEventListener("open", () => {
       this.opens.push({ at: Date.now() });
       this.retry = 0;
       this.status = "connected";
@@ -69,16 +69,16 @@ export class DevProvider {
         });
       }
       this.emit();
-    };
-    ws.onmessage = (ev) => this.onMessage(new Uint8Array(ev.data as ArrayBuffer));
-    ws.onclose = (ev) => {
+    });
+    ws.addEventListener("message", (ev) => this.onMessage(new Uint8Array(ev.data as ArrayBuffer)));
+    ws.addEventListener("close", (ev) => {
       this.closes.push({ code: ev.code, reason: ev.reason, at: Date.now() });
       this.status = "offline";
       this.emit();
       const others = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
       awarenessProtocol.removeAwarenessStates(this.awareness, others, this);
       if (!this.stopped) setTimeout(() => this.connect(), Math.min(10_000, 500 * 2 ** this.retry++));
-    };
+    });
   }
 
   private onMessage(data: Uint8Array) {

@@ -133,7 +133,7 @@ function convertRun(tr: Transaction, state: EditorState, run: LinkRun): (SmartEn
 function convertRuns(state: EditorState, runs: LinkRun[]): Transaction | null {
   const tr = state.tr;
   const added: (SmartEntry & { step: number })[] = [];
-  for (const run of [...runs].sort((a, b) => b.from - a.from)) {
+  for (const run of [...runs].toSorted((a, b) => b.from - a.from)) {
     const entry = convertRun(tr, state, run);
     if (entry) added.push(entry);
   }
@@ -234,7 +234,8 @@ function lookupView(view: EditorView, titles: TitleSource) {
     view.dispatch(view.state.tr.setMeta(smartKey, { settle: [id], own: true } satisfies SmartMeta).setMeta("addToHistory", false));
   };
   const pump = () => {
-    while (!destroyed && inflight < MAX_IN_FLIGHT && queue.length > 0) {
+    if (destroyed) return;
+    while (inflight < MAX_IN_FLIGHT && queue.length > 0) {
       const entry = queue.shift();
       if (!entry || !current(entry.id)) continue;
       inflight += 1;

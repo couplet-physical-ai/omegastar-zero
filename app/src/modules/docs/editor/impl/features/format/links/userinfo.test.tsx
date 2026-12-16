@@ -60,25 +60,26 @@ it("cleaned HTML keeps a refused link's text and no hrefless <a> (the content ch
   expect(out).toBe(`<p>a ${CRED} b c <a href="https://ok.example.com">d</a></p>`);
 });
 
-describe("the link form refuses credentials without echoing them", () => {
-  function form(over: Omit<Partial<LinkFormProps>, "value"> & { value?: Partial<LinkFormProps["value"]> } = {}) {
-    const p = {
-      services: { searchPages: vi.fn(async () => []) } as unknown as DocServices,
-      onApply: vi.fn(),
-      onCancel: vi.fn(),
-      onRemove: vi.fn(),
-      fetchTitle: vi.fn(async () => null),
-      ...over,
-      value: { text: "", href: "", existing: false, bare: false, ...over.value },
-    };
-    const r = render(<LinkForm {...p} />);
-    cleanup.push(() => r.unmount());
-    const [url, text] = Array.from(r.container.querySelectorAll("input"));
-    const set = (el: HTMLInputElement, v: string) => fireEvent.change(el, { target: { value: v } });
-    const add = () => fireEvent.click(r.getByText("Add link"));
-    return { r, p, url, text, set, add };
-  }
+const set = (el: HTMLInputElement, v: string) => fireEvent.change(el, { target: { value: v } });
 
+function form(over: Omit<Partial<LinkFormProps>, "value"> & { value?: Partial<LinkFormProps["value"]> } = {}) {
+  const p = {
+    services: { searchPages: vi.fn(async () => []) } as unknown as DocServices,
+    onApply: vi.fn(),
+    onCancel: vi.fn(),
+    onRemove: vi.fn(),
+    fetchTitle: vi.fn(async () => null),
+    ...over,
+    value: { text: "", href: "", existing: false, bare: false, ...over.value },
+  };
+  const r = render(<LinkForm {...p} />);
+  cleanup.push(() => r.unmount());
+  const [url, text] = Array.from(r.container.querySelectorAll("input"));
+  const add = () => fireEvent.click(r.getByText("Add link"));
+  return { r, p, url, text, set, add };
+}
+
+describe("the link form refuses credentials without echoing them", () => {
   it.each([CRED, `alice:${SECRET}@host.example.com/x`, `alice:${SECRET}@intranet`])("typed in Link: %s", async (typed) => {
     const f = form({ value: { text: "Quarterly report" } });
     f.set(f.url!, typed);
@@ -121,33 +122,33 @@ describe("the link form refuses credentials without echoing them", () => {
   });
 });
 
-describe("pasting and typing in the editor", () => {
-  async function mount(content: Record<string, unknown>[]) {
-    const ydoc = new Y.Doc();
-    prosemirrorJSONToYXmlFragment(pmSchema(), { type: "doc", content }, ydoc.getXmlFragment("default"));
-    const services = { openLink() {}, searchPages: async () => [], unfurl: async () => null } as unknown as DocServices;
-    const user = { id: "u", name: "U", email: "u@example.com", color: "#ff6363" };
-    const r = render(<DocEditorImpl ydoc={ydoc} awareness={new Awareness(ydoc)} pageId="p" readOnly={false} visible synced user={user} width="narrow" services={services} toolbarEl={null} onMounted={() => {}} />);
-    cleanup.push(() => r.unmount());
-    await until(() => !!r.container.querySelector<HTMLElement & { editor?: Editor }>(".ProseMirror")?.editor);
-    const editor = (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
-    await wait(50);
-    return { r, editor, ydoc };
-  }
-  const para = (id: string, text: string, marks?: unknown[]) => ({ type: "paragraph", attrs: { blockId: id }, content: [{ type: "text", text, ...(marks ? { marks } : {}) }] });
-  async function paste(editor: Editor, data: Record<string, string>) {
-    const e = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(e, "clipboardData", { value: { types: Object.keys(data), getData: (t: string) => data[t] ?? "", files: [], items: [] } });
-    await act(async () => void editor.view.dom.dispatchEvent(e));
-    await wait(120);
-  }
-  const links = (editor: Editor) => {
-    const out: string[] = [];
-    editor.state.doc.descendants((n) => void n.marks.forEach((m) => m.type.name === "link" && out.push(String(m.attrs.href))));
-    return out;
-  };
-  const formOpen = () => !!document.querySelector(".os-fmt-formpop");
+async function mount(content: Record<string, unknown>[]) {
+  const ydoc = new Y.Doc();
+  prosemirrorJSONToYXmlFragment(pmSchema(), { type: "doc", content }, ydoc.getXmlFragment("default"));
+  const services = { openLink() {}, searchPages: async () => [], unfurl: async () => null } as unknown as DocServices;
+  const user = { id: "u", name: "U", email: "u@example.com", color: "#ff6363" };
+  const r = render(<DocEditorImpl ydoc={ydoc} awareness={new Awareness(ydoc)} pageId="p" readOnly={false} visible synced user={user} width="narrow" services={services} toolbarEl={null} onMounted={() => {}} />);
+  cleanup.push(() => r.unmount());
+  await until(() => !!r.container.querySelector<HTMLElement & { editor?: Editor }>(".ProseMirror")?.editor);
+  const editor = (r.container.querySelector(".ProseMirror") as unknown as { editor: Editor }).editor;
+  await wait(50);
+  return { r, editor, ydoc };
+}
+const para = (id: string, text: string, marks?: unknown[]) => ({ type: "paragraph", attrs: { blockId: id }, content: [{ type: "text", text, ...(marks ? { marks } : {}) }] });
+async function paste(editor: Editor, data: Record<string, string>) {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { types: Object.keys(data), getData: (t: string) => data[t] ?? "", files: [], items: [] } });
+  await act(async () => void editor.view.dom.dispatchEvent(e));
+  await wait(120);
+}
+const links = (editor: Editor) => {
+  const out: string[] = [];
+  editor.state.doc.descendants((n) => void n.marks.forEach((m) => m.type.name === "link" && out.push(String(m.attrs.href))));
+  return out;
+};
+const formOpen = () => !!document.querySelector(".os-fmt-formpop");
 
+describe("pasting and typing in the editor", () => {
   it.each([CRED, `postgres://alice:${SECRET}@db.internal:5432/app`])("with no selection a paste is text, verbatim and unlinked: %s", async (url) => {
     const { editor } = await mount([para("p1aaaaaaaa", "see ")]);
     editor.commands.setTextSelection(5);

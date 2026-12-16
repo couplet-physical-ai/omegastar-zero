@@ -38,6 +38,7 @@ function usePageSearch(services: DocServices, query: string) {
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2 || looksLikeUrl(q) || hasUserinfo(q) || typeof services.searchPages !== "function") {
+      // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
       setHits([]);
       return;
     }
@@ -180,7 +181,9 @@ export function LinkForm(p: LinkFormProps) {
   useEffect(() => {
     const first = p.value.existing && p.value.text.trim() === "" && p.value.href ? textRef : urlRef;
     return focusWhenShown(() => first.current, true);
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs once, on mount
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- listed on purpose to re-run when they change; resets local state when its input changes
   useEffect(() => setActive(0), [hits]);
 
   const pick = (hit: PageHit) => p.onApply({ kind: "page", text: textRef.current?.value ?? "", page: hit });

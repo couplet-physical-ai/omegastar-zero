@@ -25,6 +25,8 @@ import type { SocketFactory, SocketHandlers } from "./transport";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 
+const noop = () => {};
+
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("positions", () => {
@@ -138,6 +140,10 @@ describe("cache", () => {
   });
 });
 
+const tree = () => cache.peek<SpaceTree>(paths.tree("ENG"))!;
+
+const childCountOf = (id: string) => tree().nodes.find((n) => n.id === id)?.child_count;
+
 describe("optimistic writes against the server", () => {
   let s: FakeDocsServer;
   beforeEach(async () => {
@@ -147,7 +153,6 @@ describe("optimistic writes against the server", () => {
     await cache.fetch(paths.tree("ENG"), () => docs().tree("ENG"));
   });
   afterEach(() => setDocsTransport(null));
-  const tree = () => cache.peek<SpaceTree>(paths.tree("ENG"))!;
 
   it("a new page is in the tree before the server answers, with the id the server keeps", async () => {
     s.latency = 5;
@@ -189,6 +194,7 @@ describe("optimistic writes against the server", () => {
     const off = cache.subscribe(paths.page(a.id), () => {});
     const gets = () => s.calls.filter((c) => c.startsWith(`GET /pages/${a.id}`)).length;
     const patches = () => s.calls.filter((c) => c.startsWith(`PATCH /pages/${a.id}`)).length;
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- false positive: it reads s from this scope
     const refusals = (n: number) => {
       const send = s.request.bind(s);
       s.request = (async (m: Parameters<typeof send>[0], path: string, body?: unknown) => {
@@ -307,14 +313,13 @@ describe("optimistic writes against the server", () => {
     const b = await createPage({ space: "ENG", parent: null, title: "B" });
     const c = await createPage({ space: "ENG", parent: a.id, title: "C" });
     await cache.fetch(paths.tree("ENG"), () => docs().tree("ENG"));
-    const count = (id: string) => tree().nodes.find((n) => n.id === id)?.child_count;
-    expect([count(a.id), count(b.id)]).toEqual([1, 0]);
+    expect([childCountOf(a.id), childCountOf(b.id)]).toEqual([1, 0]);
     s.latency = 5;
     const moving = movePage({ id: c.id, from: "ENG", parent: b.id, after: null });
-    expect([count(a.id), count(b.id)]).toEqual([0, 1]);
+    expect([childCountOf(a.id), childCountOf(b.id)]).toEqual([0, 1]);
     await moving;
     void trashPage("ENG", c.id);
-    expect(count(b.id)).toBe(0);
+    expect(childCountOf(b.id)).toBe(0);
   });
 
   it("starring updates the starred list at once", async () => {
@@ -368,6 +373,23 @@ describe("events", () => {
   });
 });
 
+const text = (d: Y.Doc) => d.getXmlFragment("default").toString();
+const write = (d: Y.Doc, t: string) => {
+  const p = new Y.XmlElement("paragraph");
+  p.insert(0, [new Y.XmlText(t)]);
+  d.getXmlFragment("default").push([p]);
+};
+const counting = (factory: SocketFactory) => {
+  const calls = { n: 0 };
+  const connect: SocketFactory = (id, h) => (calls.n++, factory(id, h));
+  return { calls, connect };
+};
+const never: SocketFactory = (_id, h) => (queueMicrotask(() => h.closed(1006, "")), { send() {}, close() {} });
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await flush();
+};
+const hide = () => document.dispatchEvent(new Event("visibilitychange"));
+
 describe("live provider", () => {
   let s: FakeDocsServer;
   let pageId: string;
@@ -377,12 +399,6 @@ describe("live provider", () => {
     pageId = s.addPage("ENG", "Doc").id;
   });
 
-  const text = (d: Y.Doc) => d.getXmlFragment("default").toString();
-  const write = (d: Y.Doc, t: string) => {
-    const p = new Y.XmlElement("paragraph");
-    p.insert(0, [new Y.XmlText(t)]);
-    d.getXmlFragment("default").push([p]);
-  };
 
   it("two editors converge through the room", async () => {
     const a = new LiveProvider(pageId, new Y.Doc(), { connect: s.socket });
@@ -531,11 +547,6 @@ describe("live provider", () => {
     p.destroy();
   });
 
-  const counting = (factory: SocketFactory) => {
-    const calls = { n: 0 };
-    const connect: SocketFactory = (id, h) => (calls.n++, factory(id, h));
-    return { calls, connect };
-  };
   const noWait = { wait: () => 0 as unknown as ReturnType<typeof setTimeout>, clear: () => {}, random: () => 0 };
 
   it("4403: read-only at once and zero further socket attempts (drops, nudges, visibility, retry)", async () => {
@@ -556,7 +567,6 @@ describe("live provider", () => {
   });
 
   it("a refused upgrade (closed before opening, no code) asks REST once and never loops; the network backs off", async () => {
-    const never: SocketFactory = (_id, h) => (queueMicrotask(() => h.closed(1006, "")), { send() {}, close() {} });
     const refused = counting(never);
     const probe = vi.fn(async () => 4404);
     const p = new LiveProvider(pageId, new Y.Doc(), { connect: refused.connect, probe, ...noWait });
@@ -582,7 +592,7 @@ describe("live provider", () => {
   });
 
   it("4409: read-only before anything is awaited, then the level is re-read and the room rejoined at it", async () => {
-    let answer: (ro: boolean) => void = () => {};
+    let answer: (ro: boolean) => void = noop;
     const onLevelChanged = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
     const p = new LiveProvider(pageId, new Y.Doc(), { connect: s.socket, onLevelChanged });
     p.connect();
@@ -692,9 +702,6 @@ describe("live provider", () => {
         now = end;
       },
     };
-  };
-  const settle = async () => {
-    for (let i = 0; i < 4; i++) await flush();
   };
 
   it("Saved only when the server's count says the message is stored; idle sends nothing; a server dropping writes: behind, one resync, lost", async () => {
@@ -856,7 +863,6 @@ describe("live provider", () => {
     await settle();
     const vis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    const hide = () => document.dispatchEvent(new Event("visibilitychange"));
     try {
       write(held.doc, "confirmed");
       await settle();

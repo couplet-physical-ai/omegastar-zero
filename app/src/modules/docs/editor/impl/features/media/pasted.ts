@@ -56,7 +56,7 @@ export function takeHeld(trs: readonly Transaction[], old: EditorState, state: E
   if (!found.length) return null;
   const { items, extra } = pair(found, heldFiles());
   const tr = state.tr;
-  for (const f of [...found].reverse()) tr.delete(f.pos, f.pos + f.size);
+  for (const f of [...found].toReversed()) tr.delete(f.pos, f.pos + f.size);
   const queued: Queued[] = items.map((it, i) => ({ ...it, pos: tr.mapping.map(found[i]!.pos, -1) }));
   if (extra.length) queued.push({ pos: tr.selection.to, files: extra });
   return tr.setMeta(mediaKey, { type: "queue", items: queued });

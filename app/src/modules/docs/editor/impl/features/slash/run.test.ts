@@ -9,7 +9,7 @@ import { pickItem } from "./run";
 import { fakeCommands, makeEditor, memoryRecent, press, settle, slashState, typeText } from "./testkit";
 import type { OsCommand } from "../commands";
 
-const item = (id: string) => CATALOG.find((it) => it.id === id)!;
+const item = (id: string) => CATALOG.find((entry) => entry.id === id)!;
 
 /** A stand-in editor that records the chain and command calls the slash menu makes. */
 function fakeEditor(cmds: Partial<Record<OsCommand, boolean>>, text = "/pa") {
@@ -67,7 +67,7 @@ afterEach(() => {
 
 const para = (text?: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
 const doc = (...content: unknown[]) => ({ type: "doc", content }) as never;
-const names = (ed: Editor) => offeredItems(ed).map((it) => it.id);
+const names = (ed: Editor) => offeredItems(ed).map((entry) => entry.id);
 
 describe("what the menu offers (real editor)", () => {
   it("hides items until their command is registered, then lights them up", () => {

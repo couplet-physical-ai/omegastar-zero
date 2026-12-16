@@ -51,6 +51,7 @@ export function IconButton({ label, icon, onClick, keys, pressed, expanded, dang
     timer.current = null;
     setTip(false);
   };
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the cleanup runs on unmount only
   useEffect(() => hide, []);
   return (
     <>
@@ -77,6 +78,7 @@ export function IconButton({ label, icon, onClick, keys, pressed, expanded, dang
         {icon}
         {text ? <span className="os-media-btn-text">{text}</span> : null}
       </button>
+      {/* oxlint-disable-next-line react/refs -- the anchor element is mounted before this opens */}
       {tip && ref.current ? <Tip anchor={ref.current} label={label} keys={keys} /> : null}
     </>
   );

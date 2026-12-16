@@ -47,7 +47,7 @@ function nodeText(n: J, textblocks: ReadonlySet<string>): string {
 function cellText(cell: J | undefined, textblocks: ReadonlySet<string>): string {
   let text = "";
   let first = true;
-  const stack: J[] = kids(cell).slice().reverse();
+  const stack: J[] = kids(cell).slice().toReversed();
   while (stack.length) {
     const n = stack.pop();
     if (!n || typeof n !== "object") continue;

@@ -32,6 +32,8 @@ const csvOf = (g: Grid) => {
   return j.parts.join("");
 };
 
+const row = (attrs: Record<string, unknown>) => ({ type: "tableRow", content: [cell({}, p({ type: "mention", attrs }))] });
+
 describe("jsonGrid", () => {
   it("keeps merged cells in their columns and reads cells as the editor does (a leading @ is guarded too)", () => {
     const table = {
@@ -53,7 +55,6 @@ describe("jsonGrid", () => {
   });
 
   it("a mention exports its label, never an address older content holds (none: \"@someone\")", () => {
-    const row = (attrs: Record<string, unknown>) => ({ type: "tableRow", content: [cell({}, p({ type: "mention", attrs }))] });
     const table = { type: "table", content: [row({ label: null, email: "grace@example.com" }), row({ label: "", email: "grace@example.com" }), row({ label: "Grace" })] };
     expect(csvOf(jsonGrid(table, TEXTBLOCKS))).toBe("'@someone\r\n'@someone\r\n'@Grace\r\n");
   });

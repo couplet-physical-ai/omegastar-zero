@@ -17,7 +17,7 @@ import type { DocServices } from "../types";
 vi.mock("katex", () => ({ default: { renderToString: () => "<span>x</span>" } }));
 
 const isName = (x: unknown): x is { name: string } => !!x && typeof (x as { name?: unknown }).name === "string";
-const keys = () => Object.keys(localStorage).sort();
+const keys = () => Object.keys(localStorage).toSorted();
 const TEX = "x^2";
 const doc = { type: "doc", content: [{ type: "mathBlock", attrs: { blockId: "mathblk01" }, content: [{ type: "text", text: TEX }] }] };
 const reservedIn = (el: HTMLElement) => (el.querySelector(".os-mathblock-out") as HTMLElement).style.minHeight;

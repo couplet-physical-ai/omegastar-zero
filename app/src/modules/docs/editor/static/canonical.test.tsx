@@ -83,8 +83,9 @@ describe("canonical static HTML", () => {
   });
 });
 
+const emoji = (char: string | null) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "emoji", attrs: { char, name: null } }] }] });
+
 describe("emoji without a character", () => {
-  const emoji = (char: string | null) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "emoji", attrs: { char, name: null } }] }] });
   it("shows ▫ marked is-empty; a real ▫ emoji is not marked", () => {
     const empty = renderToStaticMarkup(<DocStatic doc={emoji(null)} width="narrow" />);
     const real = renderToStaticMarkup(<DocStatic doc={emoji("▫")} width="narrow" />);

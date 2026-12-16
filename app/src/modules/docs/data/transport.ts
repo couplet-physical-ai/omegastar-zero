@@ -76,12 +76,12 @@ export function browserSocket(base: string, Ctor: WsCtor = WebSocket): SocketFac
       queueMicrotask(() => end(1006, e instanceof Error ? e.message : String(e)));
       return { send() {}, close() {} };
     }
-    ws.onopen = () => !done && h.open();
-    ws.onmessage = (ev) => !done && ev.data instanceof ArrayBuffer && h.message(new Uint8Array(ev.data));
-    ws.onclose = (ev) => end(ev.code || 1006, ev.reason || "the connection dropped");
-    ws.onerror = () => {
-      // onclose follows with the code.
-    };
+    ws.addEventListener("open", () => !done && h.open());
+    ws.addEventListener("message", (ev) => !done && ev.data instanceof ArrayBuffer && h.message(new Uint8Array(ev.data)));
+    ws.addEventListener("close", (ev) => end(ev.code || 1006, ev.reason || "the connection dropped"));
+    ws.addEventListener("error", () => {
+      // A close event follows with the code.
+    });
     return {
       send: (f) => ws.readyState === 1 && ws.send(f as Uint8Array<ArrayBuffer>),
       close: () => {
@@ -160,11 +160,14 @@ export function tauriSocket(invoke: Invoke = tauriInvoke, channel: () => Promise
     const on = (ev: WsEvent) => {
       if (ended || closed || ev.socket !== socket) return;
       if (ev.kind === "open") h.open();
-      else if (ev.kind === "message") ev.b64 && h.message(fromB64(ev.b64));
+      else if (ev.kind === "message") {
+        if (ev.b64) h.message(fromB64(ev.b64));
+      }
       else end(ev.code ?? 1006, ev.reason ?? "");
     };
     const opened = channel().then((Channel) => {
       const ch = new Channel<WsEvent>();
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- a Tauri Channel has no addEventListener
       ch.onmessage = on;
       return invoke("docs_ws_open", { socket, page: pageId, channel: ch });
     });
@@ -223,7 +226,10 @@ export function transportStream(base: string, stream = () => activeTransport().s
     let opened = false;
     const parse = eventParser((type, data, id) => {
       if (done) return;
-      if (!opened) ((opened = true), h.open());
+      if (!opened) {
+        opened = true;
+        h.open();
+      }
       h.event(type, data, id);
     });
     const headers: Record<string, string> = lastId ? { "Last-Event-ID": lastId } : {};
@@ -233,7 +239,10 @@ export function transportStream(base: string, stream = () => activeTransport().s
       (text) => {
         if (done) return;
         // The first bytes (a comment or `ready`) mean the stream is up.
-        if (!opened) ((opened = true), h.open());
+        if (!opened) {
+          opened = true;
+          h.open();
+        }
         parse(text);
       },
       (error) => {

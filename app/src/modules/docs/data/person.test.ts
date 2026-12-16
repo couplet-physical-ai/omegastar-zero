@@ -12,6 +12,8 @@ import { act, renderHook } from "@testing-library/react";
 import { useMe } from "./hooks";
 import { paths } from "./client";
 
+const noop = () => {};
+
 vi.mock("y-indexeddb", () => ({
   IndexeddbPersistence: class {
     whenSynced = Promise.resolve();
@@ -88,7 +90,7 @@ describe("another person, or a sign-out", () => {
 
   it("Docs watches the shell's answer: signed in then out drops what it held; not known yet changes nothing", () => {
     let signedIn: boolean | null = null;
-    let fire = () => {};
+    let fire = noop;
     resetDocsOwner();
     setDocsWho({ person: () => who, signedIn: () => signedIn, watch: (fn) => ((fire = fn), () => (fire = () => {})) });
     localStorage.setItem("omz.docs.last.v1", JSON.stringify({ kind: "docs.page", params: { ds: "OPS" } }));

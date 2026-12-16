@@ -19,6 +19,9 @@ const parse = (html: string): Node => {
 const types = (doc: Node) => doc.content.content.map((n) => n.type.name);
 const clip = (data: Record<string, string>) => ({ types: Object.keys(data), getData: (t: string) => data[t] ?? "" });
 
+const href = (h: string) => /href="([^"]*)"/.exec(cleanPastedHtml(`<p><a href="${h}">x</a></p>`))?.[1] ?? null;
+const img = (src: string) => cleanPastedHtml(`<p><img src="${src}"></p>`).includes("data-src");
+
 describe("pasted HTML is cleaned to the schema", () => {
   it("Google Docs: drops the font-weight:normal wrapper, style runs become marks", () => {
     const doc = parse('<b style="font-weight:normal" id="docs-internal-guid-1"><p><span style="font-weight:700">Bold</span> <span style="font-style:italic;color:#000000">it</span></p></b>');
@@ -63,13 +66,11 @@ describe("pasted HTML is cleaned to the schema", () => {
   });
 
   it("trims a URL as docmodel's readers do (ASCII whitespace + U+00A0, surrounding only), then the one URL rule", () => {
-    const href = (h: string) => /href="([^"]*)"/.exec(cleanPastedHtml(`<p><a href="${h}">x</a></p>`))?.[1] ?? null;
     expect(href("https://example.com/x&nbsp;")).toBe("https://example.com/x");
     expect(href("&nbsp; https://example.com/x\n")).toBe("https://example.com/x");
     expect(href("https://example.com/x&#x2003;")).toBeNull();
     expect(href("https://user@example.com/x")).toBeNull();
     expect(href("https://example.com/@user?u=a@b.c")).toBe("https://example.com/@user?u=a@b.c");
-    const img = (src: string) => cleanPastedHtml(`<p><img src="${src}"></p>`).includes("data-src");
     expect([img("https://example.com/a.png&nbsp;"), img("https://user@example.com/a.png"), img("http://example.com/a.png")]).toEqual([true, false, false]);
   });
 

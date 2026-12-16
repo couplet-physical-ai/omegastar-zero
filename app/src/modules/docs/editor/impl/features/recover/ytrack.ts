@@ -61,10 +61,12 @@ export function withoutDeleted(spans: readonly Span[], ds: Y.Transaction["delete
 /** The textblock element a text item sits in. */
 export function elementOf(item: Y.Item | null): Y.XmlElement | null {
   const text = item?.parent;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   const el = text instanceof Y.XmlText ? text._item?.parent : null;
   return el instanceof Y.XmlElement ? el : null;
 }
 
+// oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
 const isAlive = (t: { _item: Y.Item | null }): boolean => !t._item?.deleted;
 
 function kindOf(item: Y.Item | null, blockId: string): Kind {
@@ -139,6 +141,7 @@ function overlap(it: Y.Item, off: number, s: Span, out: Piece[]): void {
 
 function textPieces(t: Y.XmlText, off: number, spans: readonly Span[], out: Piece[]): number {
   let at = off;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = t._start; it; it = it.right) {
     if (it.deleted || !it.countable) continue;
     for (const s of spans) overlap(it, at, s, out);
@@ -151,6 +154,7 @@ function textPieces(t: Y.XmlText, off: number, spans: readonly Span[], out: Piec
 export function piecesIn(el: Y.XmlElement, spans: readonly Span[], size: (t: Y.AbstractType<unknown>) => number): Piece[] {
   const out: Piece[] = [];
   let off = 0;
+  // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
   for (let it = el._start; it; it = it.right) {
     if (it.deleted || !(it.content instanceof Y.ContentType)) continue;
     const child = it.content.type as Y.AbstractType<unknown>;
@@ -179,6 +183,7 @@ export function seenBy(tr: Y.Transaction, known: Map<number, number>): void {
 export function touchedIds(tr: Y.Transaction): Set<string> {
   const ids = new Set<string>();
   tr.changed.forEach((_keys, type) => {
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- Yjs has no public accessor for this
     const el = type instanceof Y.XmlText ? type._item?.parent : type;
     const id = el instanceof Y.XmlElement ? el.getAttribute("blockId") : undefined;
     if (typeof id === "string") ids.add(id);

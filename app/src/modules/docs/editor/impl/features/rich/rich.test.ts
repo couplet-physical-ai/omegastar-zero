@@ -189,6 +189,8 @@ describe("rich input rules", () => {
   });
 });
 
+const item = (text: string, state = "decided"): JSONContent => ({ type: "decisionItem", attrs: { state }, content: text ? [{ type: "text", text }] : [] });
+
 describe("rich keys", () => {
   it("leaves a math source forward (adding a paragraph at the end) and backward", () => {
     const ed = make(doc(p("Before"), { type: "mathBlock", content: [{ type: "text", text: "x^2" }] }));
@@ -223,7 +225,6 @@ describe("rich keys", () => {
   });
 
   it("decisions: Enter splits, Enter on an empty one leaves, Backspace joins, Mod-Enter toggles", () => {
-    const item = (text: string, state = "decided"): JSONContent => ({ type: "decisionItem", attrs: { state }, content: text ? [{ type: "text", text }] : [] });
     const ed = make(doc({ type: "decisionList", content: [item("Use Yjs")] }));
     caret(ed, "Use ");
     expect(splitDecision(ed.state, ed.view.dispatch)).toBe(true);

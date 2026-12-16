@@ -50,11 +50,12 @@ function keyOf(target: object, type: string, fn: unknown, capture: boolean): obj
   return key;
 }
 
+const capture = (o: unknown) => (typeof o === "boolean" ? o : !!(o as { capture?: boolean } | undefined)?.capture);
+
 function wrapListeners(proto: Rec, add: string, remove: string, watched: (t: unknown) => boolean, what: string): void {
   const on = proto[add];
   const off = proto[remove];
   if (typeof on !== "function" || typeof off !== "function") return;
-  const capture = (o: unknown) => (typeof o === "boolean" ? o : !!(o as { capture?: boolean } | undefined)?.capture);
   // A bare global call (`addEventListener(...)` in a module) has no `this`: the browser means the window.
   proto[add] = function (this: object | undefined, type: string, fn: unknown, opts?: unknown) {
     const self = this ?? globalThis;
@@ -132,5 +133,5 @@ export const startedCount = () => started;
 
 /** What editor code started and has not ended, by the line that started it. Read-only: nothing can clear it. */
 export function liveLifetimes(): string[] {
-  return [...new Set(live.values())].sort();
+  return [...new Set(live.values())].toSorted();
 }

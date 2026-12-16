@@ -73,6 +73,12 @@ const textblocks = (doc: PMNode) => {
 const pick = <T,>(r: () => number, xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
 const WORDS = ["x", "hello ", " yes", "ü", "  ", "#", "tab"];
 
+const isH = (n: PMNode) => n.type.name === "paragraph" || n.type.name === "heading";
+const isCode = (n: PMNode) => n.type.name === "codeBlock";
+const isAl = (n: PMNode) => (n.type.name === "paragraph" || n.type.name === "heading") && typeof n.attrs.blockId === "string";
+
+const inside = (b: { node: PMNode; pos: number }, f: number) => b.pos + 1 + Math.floor(f * (b.node.content.size + 1));
+
 /** One random person-level edit, chosen and placed from `r` (identical on both editors). */
 function op(r: () => number): Op {
   const kind = pick(r, ["type", "type", "type", "delete", "bold", "split", "heading", "language", "align"]);
@@ -81,7 +87,6 @@ function op(r: () => number): Op {
     const tb = textblocks(ed.state.doc).filter((b) => filter(b.node));
     return tb.length ? tb[Math.floor(roll[0]! * tb.length)] : null;
   };
-  const inside = (b: { node: PMNode; pos: number }, f: number) => b.pos + 1 + Math.floor(f * (b.node.content.size + 1));
   switch (kind) {
     case "type":
       return { tr: (ed) => ((b) => b && ed.state.tr.insertText(WORDS[Math.floor(roll[2]! * WORDS.length)]!, inside(b, roll[1]!)))(at(ed))! };
@@ -92,16 +97,13 @@ function op(r: () => number): Op {
     case "split":
       return { tr: (ed) => ((b) => (b ? ed.state.tr.split(inside(b, roll[1]!)) : null))(at(ed, (n) => n.type.name === "paragraph" || n.type.name === "heading")) };
     case "heading": {
-      const isH = (n: PMNode) => n.type.name === "paragraph" || n.type.name === "heading";
       const level = 1 + Math.floor(roll[2]! * 6);
       return { tr: (ed) => ((b) => (b && typeof b.node.attrs.blockId === "string" ? ed.state.tr.setNodeMarkup(b.pos, ed.schema.nodes.heading, { ...b.node.attrs, level }) : null))(at(ed, isH)) };
     }
     case "language": {
-      const isCode = (n: PMNode) => n.type.name === "codeBlock";
       return { tr: (ed) => ((b) => (b ? ed.state.tr.setNodeAttribute(b.pos, "language", pick(() => roll[2]!, ["ts", "python", "go"])) : null))(at(ed, isCode)) };
     }
     default: {
-      const isAl = (n: PMNode) => (n.type.name === "paragraph" || n.type.name === "heading") && typeof n.attrs.blockId === "string";
       return { tr: (ed) => ((b) => (b ? ed.state.tr.setNodeAttribute(b.pos, "textAlign", pick(() => roll[2]!, ["center", "right", null])) : null))(at(ed, isAl)) };
     }
   }

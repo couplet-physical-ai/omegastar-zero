@@ -180,6 +180,7 @@ function useRegisterUi(editor: Editor, setPop: SetPop, setDismissed: (k: string 
           setDismissed(null);
           setPop(null);
           // The bar may still be loading (lazy chrome) or hidden while it is positioned: keep the request a moment.
+          // oxlint-disable-next-line unicorn/consistent-function-scoping -- false positive: it reads barRef from this scope
           const bar = () => barRef.current?.querySelector<HTMLElement>("button");
           focusWhenReady(bar, () => focusIsFree(editor.view.dom, barRef.current), Date.now() + FOCUS_WINDOW_MS);
           return true;
@@ -207,6 +208,7 @@ export function RichOverlay({ editor, ctx, visible }: OverlayProps) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [hover, clearHover] = useHoverColumns(editor, editable);
+  // oxlint-disable-next-line react/refs -- a stable callback made once
   const close = useRef(() => setPop(null)).current;
   useAsk(editor, setPop, editable);
   useRegisterUi(editor, setPop, setDismissed, barRef);

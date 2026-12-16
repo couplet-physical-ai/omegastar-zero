@@ -119,6 +119,7 @@ function CaptionEditor({ value, onDone }: CaptionEditorProps) {
     if (!el || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed on purpose to re-run when they change
   }, [v]);
   const finish = (save: boolean) => {
     if (finished.current) return;

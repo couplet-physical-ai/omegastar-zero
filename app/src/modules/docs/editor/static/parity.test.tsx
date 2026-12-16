@@ -29,7 +29,7 @@ const styleKey = (css: string) =>
     .split(";")
     .map((d) => d.trim().replace(/\s*:\s*/, ": "))
     .filter(Boolean)
-    .sort()
+    .toSorted()
     .join("; ");
 
 /** Same element tree with attributes sorted, styles canonical, and editor-only attributes removed. */
@@ -37,7 +37,7 @@ function canonical(el: Element): string {
   const attrs = [...el.attributes]
     .map((a) => [a.name, a.name === "style" ? styleKey(a.value) : a.value] as const)
     .filter(([k, v]) => !(k === "style" && !v))
-    .sort(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => ` ${k}="${v}"`)
     .join("");
   const kids = [...el.childNodes].map((c) => (c.nodeType === 3 ? c.textContent : c.nodeType === 1 ? canonical(c as Element) : "")).join("");

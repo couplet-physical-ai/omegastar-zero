@@ -66,7 +66,7 @@ function backtrack(trace: Int32Array[], off: number, n: number, m: number, dEnd:
   const at: Cursor = { x: n, y: m };
   for (let d = dEnd; d > 0; d -= 1) stepBack(ops, trace[d]!, off, d, at);
   pushEqual(ops, at, 0, 0);
-  return ops.reverse();
+  return ops.toReversed();
 }
 
 /** One edit of the path, walked backwards: the diagonal run that ends at `at`, then the insert or delete. */

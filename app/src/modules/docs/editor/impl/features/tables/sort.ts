@@ -78,7 +78,7 @@ export function sortOrder(keys: string[], dir: SortDir): number[] {
   const sign = dir === "asc" ? 1 : -1;
   return keys
     .map((k, i) => ({ k, i }))
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       if (!a.k || !b.k) return (a.k ? 0 : 1) - (b.k ? 0 : 1) || a.i - b.i;
       return sign * cmp(a.k, b.k) || a.i - b.i;
     })

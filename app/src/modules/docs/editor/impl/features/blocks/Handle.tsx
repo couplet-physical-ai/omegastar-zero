@@ -139,6 +139,7 @@ export const BlockHandle = forwardRef<HandleApi, HandleProps>(function BlockHand
   const [shown, setShown] = useState<Shown | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; rect: DOMRect } | null>(null);
   const cur = useRef<Shown | null>(null);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   cur.current = shown;
   const dragging = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -227,11 +228,13 @@ export const BlockHandle = forwardRef<HandleApi, HandleProps>(function BlockHand
     e.dataTransfer.effectAllowed = "copyMove";
     const el = view.nodeDOM(s.ref.pos);
     if (el instanceof HTMLElement) e.dataTransfer.setDragImage(el, 0, HANDLE_H / 2);
+    // oxlint-disable-next-line react/immutability -- ProseMirror reads view.dragging; its own drag code sets it the same way
     view.dragging = { slice, move: true, node: sel } as typeof view.dragging;
     dragging.current = true;
     markTarget(editor, { pos: s.ref.pos, cls: "is-dragging" });
   };
   const onDragEnd = () => {
+    // oxlint-disable-next-line react/immutability -- ProseMirror reads view.dragging; its own drag code sets it the same way
     editor.view.dragging = null;
     dragging.current = false;
     markTarget(editor, null);

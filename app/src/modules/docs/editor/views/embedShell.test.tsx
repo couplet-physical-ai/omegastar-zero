@@ -15,6 +15,8 @@ import { EMBED_URLS } from "../dev/embedsDoc";
 import type { DocServices } from "../types";
 import type { NodeAttrsMap } from "../../schema/types";
 
+const noop = () => {};
+
 type Attrs = NodeAttrsMap["embed"];
 const services = { openLink: () => {} } as unknown as DocServices;
 const YT = EMBED_URLS[0];
@@ -118,9 +120,10 @@ describe("embed box CSS", () => {
   });
 });
 
+const embed = (i: number, a: Partial<Attrs>) => ({ type: "embed", attrs: { ...attrsOf(a), blockId: `emp${i}aaaaaa` } });
+
 /** Every provider, plus the refused, empty and sized cases, as one page. */
 function page() {
-  const embed = (i: number, a: Partial<Attrs>) => ({ type: "embed", attrs: { ...attrsOf(a), blockId: `emp${i}aaaaaa` } });
   return { type: "doc", content: CASES.map(([, a], i) => embed(i, a)) };
 }
 
@@ -129,7 +132,7 @@ const boxes = (root: Element) => [...root.querySelectorAll(".os-embed")].map(box
 describe("a page with embeds", () => {
   it("paints the same boxes before the chunk arrives and after, in the same block elements", async () => {
     vi.resetModules();
-    let open = () => {};
+    let open = noop;
     const gate = new Promise<void>((r) => (open = r));
     vi.doMock("./embed", async (original) => (await gate, original()));
     const { DocStatic } = await import("../DocStatic");

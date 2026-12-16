@@ -108,6 +108,7 @@ export function AlignGroup(p: GroupProps) {
   const Icon = alignIcon(p.f.align);
   return (
     <>
+      {/* oxlint-disable-next-line react/static-components -- picks an existing icon component, defines none */}
       <MenuButton label="Alignment" open={p.menu === "align"} onOpen={opener(p, "align")} face={<Icon size={16} strokeWidth={2} aria-hidden="true" />}>
         <PickMenu items={toggleItems(p, ALIGNS)} label="Alignment" initial={Math.max(0, ALIGNS.findIndex((a) => a.active(p.f)))} />
       </MenuButton>

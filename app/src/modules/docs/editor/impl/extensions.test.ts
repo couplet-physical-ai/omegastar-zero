@@ -10,6 +10,8 @@ import every from "../../../../../../contract/docs/schema/fixtures/every-node.js
 const attrDefaults = (attrs: Record<string, { default?: unknown }> | undefined) =>
   Object.fromEntries(Object.entries(attrs ?? {}).map(([k, v]) => [k, v.default]));
 
+const ex = (s: string | undefined, self: string) => (s === undefined ? [self] : s === "_" ? ["_"] : s.split(" ").toSorted());
+
 describe("Tiptap extensions mirror schema.json exactly", () => {
   const live = getSchema(buildExtensions());
   const canon = pmSchema();
@@ -36,7 +38,6 @@ describe("Tiptap extensions mirror schema.json exactly", () => {
     for (const [name, type] of Object.entries(canon.marks)) {
       const l = live.marks[name];
       expect([name, attrDefaults(l!.spec.attrs)]).toEqual([name, attrDefaults(type.spec.attrs)]);
-      const ex = (s: string | undefined, self: string) => (s === undefined ? [self] : s === "_" ? ["_"] : s.split(" ").sort());
       expect([name, ex(l!.spec.excludes, name)]).toEqual([name, ex(type.spec.excludes, name)]);
       expect([name, l!.spec.inclusive ?? true]).toEqual([name, type.spec.inclusive ?? true]);
     }

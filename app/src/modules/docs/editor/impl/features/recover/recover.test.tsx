@@ -192,9 +192,10 @@ describe("typing displaced by a concurrent move or Turn into comes back", () => 
   });
 });
 
+const count = (s: string, part: string) => s.split(part).length - 1;
+
 describe("surrogate pairs", () => {
   const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-  const count = (s: string, part: string) => s.split(part).length - 1;
 
   it("pieces next to and holding 😀, 👨‍👩‍👧 and 𠮷 come back whole while A moves the block and types emoji sharing their high halves", async () => {
     const { a, b, ea, eb, unmount } = pair({ type: "doc", content: [p("first 😀 block", P1), p("second block", P2)] });
@@ -259,10 +260,10 @@ describe("with caretKeep (the typist's editor has focus)", () => {
   });
 });
 
-describe("a whole-page rewrite (same blockIds and text, every Y item new) is not a move: nothing comes back twice", () => {
-  const all = (eds: (() => Editor)[], id: string) => eds.map((e) => textOf(e(), id));
-  const quiet = (eds: (() => Editor)[]) => expect(eds.map((e) => notices(e()))).toEqual(eds.map(() => []));
+const all = (eds: (() => Editor)[], id: string) => eds.map((e) => textOf(e(), id));
+const quiet = (eds: (() => Editor)[]) => expect(eds.map((e) => notices(e()))).toEqual(eds.map(() => []));
 
+describe("a whole-page rewrite (same blockIds and text, every Y item new) is not a move: nothing comes back twice", () => {
   it("3 clients: B's Q synced, A rewrites, C types YZ before the Q copy", async () => {
     const { ys, eds, unmount } = group(two(), 3);
     const [ea, eb, ec] = eds;
@@ -348,12 +349,12 @@ describe("a whole-page rewrite (same blockIds and text, every Y item new) is not
     });
 });
 
-describe("what a person sees: the page plus the notice give back what they typed", () => {
-  const rephrase = (id: string, text: string) => (doc: J) => ({
-    ...doc,
-    content: (doc.content as J[]).map((n) => ((n.attrs as J | undefined)?.blockId === id ? { ...n, content: [{ type: "text", text }] } : n)),
-  });
+const rephrase = (id: string, text: string) => (doc: J) => ({
+  ...doc,
+  content: (doc.content as J[]).map((n) => ((n.attrs as J | undefined)?.blockId === id ? { ...n, content: [{ type: "text", text }] } : n)),
+});
 
+describe("what a person sees: the page plus the notice give back what they typed", () => {
   it("an agent rephrases the paragraph while B finishes a sentence: one notice, in order, naming the block, until dismissed", async () => {
     const { a, b, ea, eb, unmount } = pair({ type: "doc", content: [p("Storage is full.", P1), p("Second block", P2)] });
     await flush();

@@ -98,6 +98,7 @@ export function MenuList({ items, active, onActive, onPick, label, focusable, em
     const el = list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
     el?.scrollIntoView({ block: "nearest" });
     if (focusable) el?.focus({ preventScroll: true });
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed on purpose to re-run when they change
   }, [active, focusable, items]);
   const onKey = (e: KeyboardEvent) => {
     if (!focusable) return;

@@ -15,6 +15,8 @@ import { pmSchema } from "../../schema/pm";
 import type { DocServices, PersonHit } from "../types";
 import { NOT_ACTIVE, NOT_CONFIRMED, NOT_LINKED } from "../mentionText";
 
+const noop = () => {};
+
 const id = (n: number) => `0198a4c2-5b7e-7d3f-9a1b-2c3d4e5f6a${String(n).padStart(2, "0")}`;
 const PEOPLE: Record<string, PersonHit | "fail"> = {
   [id(1)]: { id: id(1), email: "bob@example.com", name: "Bob Stone" },
@@ -56,7 +58,7 @@ const busy = (root: Element) => [...root.querySelectorAll(".os-mention")].map((c
 
 describe("mention chips", () => {
   it("DocStatic: the resolved name, or the label marked; while pending, the label unmarked", async () => {
-    let release = () => {};
+    let release = noop;
     const gate = new Promise<void>((r) => (release = r));
     const services = { openLink: () => {}, searchPeople: async (q: string) => (await gate, searchPeople(q)) } as unknown as DocServices;
     const r = render(<DocStatic doc={doc} width="narrow" services={services} pageId="p-static" />);

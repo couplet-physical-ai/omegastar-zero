@@ -53,6 +53,7 @@ function IconButton({ label, keys, onClick, pressed, disabled, children }: { lab
 /** Esc closes the bar only while focus is inside it (window capture, so host dialogs never see it). */
 function useEscape(open: boolean, bar: RefObject<HTMLDivElement | null>, close: () => void) {
   const closeRef = useRef(close);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   closeRef.current = close;
   useEffect(() => {
     if (!open) return;
@@ -82,12 +83,15 @@ export function FindBar({ editor, host, open, seed, initial, onClose }: FindBarP
 
   useEffect(() => {
     if (!open) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     if (initial) setQuery(initial);
     return focusWhenVisible(() => input.current, (el) => (el as HTMLInputElement).select());
+  // oxlint-disable-next-line react/exhaustive-effect-dependencies -- listed on purpose to re-run when they change
   }, [open, seed, initial]);
 
   useEffect(() => {
     if (!open) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     setReplaced(null);
     const run = () => {
       editor.commands.osFindSet({ query, caseSensitive, wholeWord });

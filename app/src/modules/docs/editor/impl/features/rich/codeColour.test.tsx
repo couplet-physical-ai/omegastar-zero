@@ -94,7 +94,7 @@ describe("code colour", { timeout: 60000 }, () => {
     for (const id of ["c3aaaaaaaa", "c4aaaaaaaa", "c5aaaaaaaa"]) {
       expect(runs(codeOf(pm, id)), id).toEqual([[codeOf(staticRoot, id).textContent!, ""]]);
     }
-    expect(["constructor", "__proto__", "toString"].map(canonicalLanguage).filter((l) => !!l && hl.hasGrammar(l))).toEqual([]);
+    expect(["constructor", "__proto__", "toString"].map(canonicalLanguage).filter((lang) => !!lang && hl.hasGrammar(lang))).toEqual([]);
     expect(classesUnder(pm).filter((c) => !COLOUR_CLASSES.has(c))).toEqual([]);
     expect(colour(pm).filter((e) => [...e.attributes].some((a) => a.name !== "class"))).toEqual([]);
   });

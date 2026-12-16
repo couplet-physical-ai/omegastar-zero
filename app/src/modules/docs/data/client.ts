@@ -11,7 +11,7 @@ const enc = encodeURIComponent;
 export function qs(q: Record<string, string | number | boolean | null | undefined>): string {
   const pairs = Object.entries(q)
     .filter(([, v]) => v !== undefined && v !== null && v !== "")
-    .sort(([a], [b]) => a.localeCompare(b))
+    .toSorted(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
   return pairs.length ? `?${pairs.join("&")}` : "";
 }
@@ -142,12 +142,12 @@ function nothingDone(e: unknown, method: Method, path: string): unknown {
 
 /** `unsure(path)`: a write may have landed after all, so the app re-reads what it shows; its hint never says "safe to
  *  repeat" (the shared transport's default for any 5xx). */
-export function docsApi(t: DocsTransport, o: { unsure?(path: string): void } = {}) {
+export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void } = {}) {
   const ask = <R>(method: Method, path: string, body?: unknown) =>
     retryBusy(() => t.request<R>(method, path, body), undefined, method, path).catch((e: unknown) => {
       if (method === "GET") throw e;
       if (!mayHaveLanded(e, method, path)) throw nothingDone(e, method, path);
-      o.unsure?.(path);
+      hooks.unsure?.(path);
       const x = asConnectError(e);
       if (x.code === "docs_write_unaudited") return unaudited<R>(x, method, path, body);
       throw ownHint(x) ? x : new ConnectError({ ...x.toJSON(), hint: CHECK_FIRST, body: x.body, ms: x.ms });

@@ -17,9 +17,9 @@ const devSocket: SocketFactory = (room, h) => {
   ws.binaryType = "arraybuffer";
   let done = false;
   const end = (code: number, reason: string) => void (!done && ((done = true), h.closed(code, reason)));
-  ws.onopen = () => !done && h.open();
-  ws.onmessage = (ev) => !done && ev.data instanceof ArrayBuffer && h.message(new Uint8Array(ev.data));
-  ws.onclose = (ev) => end(ev.code || 1006, ev.reason);
+  ws.addEventListener("open", () => !done && h.open());
+  ws.addEventListener("message", (ev) => !done && ev.data instanceof ArrayBuffer && h.message(new Uint8Array(ev.data)));
+  ws.addEventListener("close", (ev) => end(ev.code || 1006, ev.reason));
   return { send: (f) => ws.readyState === 1 && ws.send(f as Uint8Array<ArrayBuffer>), close: () => (ws.close(), end(1000, "closed")) };
 };
 
@@ -69,7 +69,7 @@ async function run(n: number, holdMs: number, writes: number[]) {
   await Promise.all(checks);
   const end = await stored(room);
   p.destroy();
-  return { room, seen: seen.sort((a, b) => a.t - b.t), end, written, final: p.current.saving };
+  return { room, seen: seen.toSorted((a, b) => a.t - b.t), end, written, final: p.current.saving };
 }
 
 describe.skipIf(!BASE)("saved indicator against a failing store (docs-editor dev server)", () => {

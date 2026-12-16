@@ -9,8 +9,10 @@ import { keepRawOnSync } from "./keepRaw";
 describe("keepRaw's hook into y-tiptap", () => {
   it("the private write method it wraps exists, and wrapping keeps it a function", () => {
     const proto = ProsemirrorBinding.prototype as unknown as Record<string, unknown>;
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- the y-prosemirror method this wraps is private
     expect(typeof proto._prosemirrorChanged).toBe("function");
     keepRawOnSync();
+    // oxlint-disable-next-line eslint/no-underscore-dangle -- the y-prosemirror method this wraps is private
     expect(typeof proto._prosemirrorChanged).toBe("function");
   });
 });

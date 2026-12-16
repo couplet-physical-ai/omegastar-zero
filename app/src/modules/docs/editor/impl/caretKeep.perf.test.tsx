@@ -18,7 +18,7 @@ const BLOCKS = 5000;
 const TXS = 200;
 const user = { id: "u", name: "U", email: "u@example.com", color: "#ff6363" };
 const id = (i: number) => `b${String(i).padStart(9, "0")}`;
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+const median = (xs: number[]) => [...xs].toSorted((a, b) => a - b)[xs.length >> 1];
 type Append = (trs: readonly Transaction[], old: EditorState, state: EditorState) => Transaction | null | undefined;
 
 it(`caretKeep's own cost per remote transaction on a ${BLOCKS}-block page does not grow with the caret's place`, async () => {

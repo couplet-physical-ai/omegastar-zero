@@ -48,9 +48,9 @@ export function convertAt(editor: Editor, pos: number, type: string, next: PMNod
 const httpsOnly = (s: unknown) => (typeof s === "string" && /^https:\/\//i.test(s) ? s : null);
 
 /** The page-checked attachment URL (or the image proxy for an external https image). */
-export function fileHref(services: Partial<DocServices>, attrs: Record<string, unknown>, download = false): string | null {
+export function fileHref(services: Partial<DocServices>, attrs: Record<string, unknown>, asDownload = false): string | null {
   const ref = { attachmentId: attrs.attachmentId as string | null, blobId: attrs.blobId as string | null, src: httpsOnly(attrs.src) };
-  return services.fileUrl?.(ref, download ? { download: true } : undefined) ?? null;
+  return services.fileUrl?.(ref, asDownload ? { download: true } : undefined) ?? null;
 }
 
 export function absolute(url: string): string {

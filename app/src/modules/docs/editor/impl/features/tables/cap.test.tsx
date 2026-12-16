@@ -27,7 +27,7 @@ const cell = (t: string, id?: string) => ({ type: "tableCell", content: [{ type:
 const table = (id: string, rows: number, cols: number, ids = false) => ({
   type: "table",
   attrs: { blockId: id },
-  content: Array.from({ length: rows }, (_, r) => ({ type: "tableRow", content: Array.from({ length: cols }, (_, c) => cell(`${r}.${c}`, ids ? `cell-${r}-${c}` : undefined)) })),
+  content: Array.from({ length: rows }, (_, r) => ({ type: "tableRow", content: Array.from({ length: cols }, (_col, c) => cell(`${r}.${c}`, ids ? `cell-${r}-${c}` : undefined)) })),
 });
 const para = (id: string, t: string) => ({ type: "paragraph", attrs: { blockId: id }, content: [{ type: "text", text: t }] });
 
@@ -54,8 +54,8 @@ const tables = (doc: PMNode) => {
 };
 const said = (m: { r: { container: HTMLElement } }) => m.r.container.querySelector(".os-tbl-said")?.textContent?.trim();
 const toast = () => document.querySelector(".os-tbl-refused")?.textContent;
-const tsv = (rows: number, cols: number) => Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => `v${r}-${c}`).join("\t")).join("\n");
-const htmlTable = (rows: number, cols: number) => `<table>${Array.from({ length: rows }, (_, r) => `<tr>${Array.from({ length: cols }, (_, c) => `<td>h${r}-${c}</td>`).join("")}</tr>`).join("")}</table>`;
+const tsv = (rows: number, cols: number) => Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_col, c) => `v${r}-${c}`).join("\t")).join("\n");
+const htmlTable = (rows: number, cols: number) => `<table>${Array.from({ length: rows }, (_, r) => `<tr>${Array.from({ length: cols }, (_col, c) => `<td>h${r}-${c}</td>`).join("")}</tr>`).join("")}</table>`;
 const pasteEvent = (data: Record<string, string>) => ({ clipboardData: { getData: (t: string) => data[t] ?? "", types: Object.keys(data) }, preventDefault() {} }) as unknown as ClipboardEvent;
 
 /** Runs `fn` and checks it changed nothing: the doc, Yjs, and a message said and shown. */

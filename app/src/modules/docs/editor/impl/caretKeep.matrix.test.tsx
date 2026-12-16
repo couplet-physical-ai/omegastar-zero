@@ -129,7 +129,7 @@ function layout(base: string, e: Edit): { text: string; slots: number[] } {
   const slots: number[] = [];
   for (let g = 0; g <= base.length; g += 1) {
     slots.push(text.length);
-    text += e.ins.filter((x) => x.gap === g).sort((x, y) => x.client - y.client).map((x) => x.text).join("");
+    text += e.ins.filter((x) => x.gap === g).toSorted((x, y) => x.client - y.client).map((x) => x.text).join("");
     if (g < base.length && !dead(g)) text += base[g];
   }
   return { text, slots };
@@ -155,8 +155,8 @@ function delIn(rnd: Rnd, lo: number, hi: number): [number, number] | null {
   const f = lo + rnd(hi - lo);
   return [f, Math.min(hi, f + 1 + rnd(3))];
 }
-const insAt = (b: Base, block: number, gap: number): Op => ({ block, ins: { gap, text: b.fresh(1 + b.rnd(3)) } });
-const delOr = (b: Base, block: number, del: [number, number] | null, gap: number): Op => (del ? { block, del } : insAt(b, block, gap));
+const insAt = (b: Base, blockAt: number, gap: number): Op => ({ block: blockAt, ins: { gap, text: b.fresh(1 + b.rnd(3)) } });
+const delOr = (b: Base, blockAt: number, del: [number, number] | null, gap: number): Op => (del ? { block: blockAt, del } : insAt(b, blockAt, gap));
 
 /** A peer's change outside my range: anywhere before or after it, exactly at either edge, or in an earlier block. */
 function outside(b: Base): Op {
@@ -344,6 +344,7 @@ const SEEDS: Record<string, number> = { 2: 7, 3: 11 };
 
 for (const n of [2, 3]) {
   describe(`caretKeep matrix, ${n} clients (${ROUNDS} seeded rounds per case; peers ${n === 2 ? "10" : "10 and 30"}, me ${ME})`, () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- false positive: it reads n from this scope
     const setup = async (seed: number, count: number) => {
       const fresh = charSource();
       const r = await room([ME, 10, 30].slice(0, n), Array.from({ length: count }, () => [{ text: fresh(10) }]));
@@ -484,7 +485,7 @@ async function imeRound(ctx: Ctx, r: number, stats: { survived: number }) {
   expect(got, where).toEqual({ during: { composing: true, caret: wantCaret, dom: wantCaret, writes: 0, marks: 0 }, after: false, mine: want, same: true, others: [0, 2].map((n) => layout(texts[n]!, editOf([op], [A!], n)).text) });
 }
 
-const names = (marks: readonly { type: { name: string } }[] | null) => (marks ? marks.map((m) => m.type.name).sort() : null);
+const names = (marks: readonly { type: { name: string } }[] | null) => (marks ? marks.map((m) => m.type.name).toSorted() : null);
 function marksOf(ed: Editor, ch: string): string[] | null {
   let hit: string[] | null = null;
   ed.state.doc.descendants((n) => {
@@ -528,17 +529,18 @@ async function marksRound(ctx: Ctx, r: number, stats: { kept: number; lost: numb
   expect(got, where).toEqual({ stored: kept ? want : null, mine: kept ? want : derived, peer: kept ? want : derived, same: true });
 }
 
+const runsSetup = async (seed: number) => {
+  const fresh = charSource();
+  const r = await room([ME, 10], runsBlocks(fresh));
+  return { r, ctx: { cs: r.cs, me: r.me, peers: r.peers, rnd: rng(seed), fresh, label: `IME/marks seed ${seed}`, log: r.log } };
+};
+
 describe("caretKeep, 2 clients: IME composition and stored marks", () => {
-  const setup = async (seed: number) => {
-    const fresh = charSource();
-    const r = await room([ME, 10], runsBlocks(fresh));
-    return { r, ctx: { cs: r.cs, me: r.me, peers: r.peers, rnd: rng(seed), fresh, label: `IME/marks seed ${seed}`, log: r.log } };
-  };
 
   // jsdom runs ProseMirror's own composition code (compositionstart/end handlers, the protected composition text node,
   // the DOM observer reading what the IME wrote) on its Safari paths; no real IME, so the IME is modelled as writing at the DOM caret.
   it(`${ROUNDS} rounds: a peer's change mid-composition; the composed text lands where the composition started`, async () => {
-    const { r, ctx } = await setup(5003);
+    const { r, ctx } = await runsSetup(5003);
     const stats = { survived: 0 };
     for (let round = 0; round < ROUNDS; round += 1) await imeRound(ctx!, round, stats);
     expect([stats.survived > ROUNDS / 5, r.log.wrote]).toEqual([true, 0]);
@@ -546,7 +548,7 @@ describe("caretKeep, 2 clients: IME composition and stored marks", () => {
   }, 120_000);
 
   it(`${ROUNDS} rounds: stored marks set at the caret survive a peer's change while the caret keeps its character`, async () => {
-    const { r, ctx } = await setup(6007);
+    const { r, ctx } = await runsSetup(6007);
     const stats = { kept: 0, lost: 0 };
     for (let round = 0; round < ROUNDS; round += 1) await marksRound(ctx!, round, stats);
     expect([stats.kept > ROUNDS / 2, stats.lost > 0, r.log.wrote]).toEqual([true, true, 0]);
@@ -557,7 +559,7 @@ describe("caretKeep, 2 clients: IME composition and stored marks", () => {
   // change keeps them, as the IME's first character took them (browsers send compositionstart and that write in one task).
   for (const typed of [false, true])
     it(`stored marks: never brought back after my own selection change; while composing (${typed ? "text composed" : "nothing composed yet"}) not set`, async () => {
-      const { r, ctx } = await setup(7001);
+      const { r, ctx } = await runsSetup(7001);
       const { me } = ctx;
       const { p1, pb } = runsOf(me!.ed);
       select(me!.ed, at(me!.ed, blockId(1), p1 + pb));

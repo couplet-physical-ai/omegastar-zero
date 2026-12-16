@@ -104,6 +104,7 @@ export function ShortcutSheet({ editor, open, onClose, canComment = false }: Sho
   const input = useRef<HTMLInputElement>(null);
   const back = useRef<Element | null>(null);
   const closeRef = useRef(onClose);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   closeRef.current = onClose;
   const counts = useCounts(editor, open);
   const rows = useMemo(() => fuzzyFilter(q, sheetRows({ canComment }), (s) => [s.label, s.group, ...s.keys.map(keyLabel)]), [q, canComment]);
@@ -111,6 +112,7 @@ export function ShortcutSheet({ editor, open, onClose, canComment = false }: Sho
   useEffect(() => {
     if (!open) return;
     back.current = document.activeElement;
+    // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes
     setQ("");
     input.current?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {

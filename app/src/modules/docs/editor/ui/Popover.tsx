@@ -39,6 +39,7 @@ export function Popover({ open, anchor, placement = "bottom-start", gap = 6, onC
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number; hidden: boolean; maxH?: number } | null>(null);
   const closeRef = useRef(onClose);
+  // oxlint-disable-next-line react/refs -- keeps the latest value for callbacks
   closeRef.current = onClose;
 
   useLayoutEffect(() => {

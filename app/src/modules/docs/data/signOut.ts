@@ -94,6 +94,7 @@ function deleteCopy(name: string, waitMs: number): Promise<boolean> {
     try {
       const req = indexedDB.deleteDatabase(name);
       req.onsuccess = () => done(true);
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- same style as onsuccess; the tests stand in for this request with on* handlers only
       req.onerror = () => done(false);
     } catch {
       done(false);

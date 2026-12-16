@@ -127,7 +127,10 @@ export function pagePlan<N>(blocks: readonly N[], painted: (b: N) => Painted, sh
   for (const b of blocks) {
     const [c, r] = painted(b);
     if ((cells + c > MAX_PAGE_CELLS || rows + r > MAX_PAGE_ROWS) && !shown(b)) out.add(b);
-    else (cells += c), (rows += r);
+    else {
+      cells += c;
+      rows += r;
+    }
   }
   return out;
 }

@@ -96,7 +96,7 @@ describe("a mention's id", () => {
     act(() => void m.editor.commands.osInsertMention({ id: `person:${UUID}`, email: "cy@example.com", label: "Cy" }));
     act(() => personItem({ id: UUID.toUpperCase(), email: "di@example.com", name: "Di" }).run(m.editor, { from: 1, to: 1 }));
     act(() => void m.editor.commands.osInsertMention({ id: UUID, email: "ed@example.com", label: "Ed" }));
-    expect(mentions(m.editor).map((a) => [a.label, a.id, a.email]).sort()).toEqual([
+    expect(mentions(m.editor).map((a) => [a.label, a.id, a.email]).toSorted()).toEqual([
       ["Ana", null, null],
       ["Bo", null, null],
       ["Cy", null, null],

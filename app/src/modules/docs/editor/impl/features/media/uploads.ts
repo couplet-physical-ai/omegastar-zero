@@ -38,8 +38,8 @@ function readImageSize(file: File): Promise<{ w: number; h: number } | null> {
       resolve(v);
     };
     const timer = setTimeout(() => done(null), SIZE_WAIT_MS);
-    img.onload = () => done(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null);
-    img.onerror = () => done(null);
+    img.addEventListener("load", () => done(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null));
+    img.addEventListener("error", () => done(null));
     img.src = url;
   });
 }

@@ -30,7 +30,7 @@ const WRAPPERS: Record<string, (x: never) => unknown> = {
 function jsValue(v: unknown): unknown {
   if (!v || typeof v !== "object" || Array.isArray(v)) return v;
   const keys = Object.keys(v);
-  return keys.length === 1 && keys[0]! in WRAPPERS ? WRAPPERS[keys[0]!]!((v as Record<string, never>)[keys[0]!]!) : v;
+  return keys.length === 1 && (keys[0]!) in WRAPPERS ? WRAPPERS[keys[0]!]!((v as Record<string, never>)[keys[0]!]!) : v;
 }
 
 /** The value a peer's update leaves on a cell element, read back from a second doc. */
