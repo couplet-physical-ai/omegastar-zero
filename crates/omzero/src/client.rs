@@ -96,6 +96,11 @@ impl Client {
         }
         let overrides = Overrides::from_env();
         let resolved = Profiles::load()?.resolve(&overrides)?;
+        Self::resolved(resolved, &overrides)
+    }
+
+    /// The client for `resolved`. Only a saved profile used as saved follows the server to its domain.
+    fn resolved(resolved: Resolved, overrides: &Overrides) -> Result<Self> {
         let from_file = overrides.url.is_none() && overrides.fingerprint.is_none();
         Ok(Self {
             saved_as: from_file.then_some(resolved.name),
@@ -263,9 +268,32 @@ pub(crate) fn request(method: &str, uri: &str, body: Option<Value>) -> ApiReques
 
 #[cfg(test)]
 mod tests {
-    use omz_profile::{Profile, Profiles, Secret};
+    use omz_profile::{Overrides, Profile, Profiles, Resolved, Secret};
 
-    use super::follow;
+    use super::{Client, follow};
+
+    #[test]
+    fn only_a_saved_profile_used_as_saved_follows_the_domain() {
+        let resolved = || Resolved {
+            name: "work".into(),
+            profile: Profile {
+                url: "https://203.0.113.7:7443".into(),
+                ..Profile::default()
+            },
+        };
+        let saved = Client::resolved(resolved(), &Overrides::default()).unwrap();
+        assert_eq!(saved.saved_as.as_deref(), Some("work"));
+        let url = Overrides {
+            url: Some("https://203.0.113.8:7443".into()),
+            ..Overrides::default()
+        };
+        assert_eq!(Client::resolved(resolved(), &url).unwrap().saved_as, None);
+        let pin = Overrides {
+            fingerprint: Some("ab".repeat(32)),
+            ..Overrides::default()
+        };
+        assert_eq!(Client::resolved(resolved(), &pin).unwrap().saved_as, None);
+    }
 
     #[test]
     fn a_saved_profile_follows_the_server_to_its_domain_once() {

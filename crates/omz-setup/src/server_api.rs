@@ -194,14 +194,15 @@ async fn set_domain(
 #[utoipa::path(delete, path = "/api/v1/server/domain", operation_id = "server.domain.remove", tag = "server",
     summary = "Remove the domain: back to the address and the pinned self-signed certificate",
     description = "Idempotent. Stops serving 443, moves the services back to the address in the background \
-        and turns off services that need the domain (Meetings). Refused with 409 `google_needs_domain` while \
-        Google sign-in is on: remove it first with server.google.remove.",
+        and turns off services that need the domain (Meetings). Without a domain it answers 200, or 202 when it \
+        runs a failed move of the services again. Refused with 409 `google_needs_domain` while Google sign-in \
+        is on: remove it first with server.google.remove.",
     responses((status = 202, description = "Removal started", body = DomainView),
         (status = 200, description = "There was no domain", body = DomainView)))]
 async fn remove_domain(State(setup): State<Setup>, actor: Actor) -> Viewed {
     ready(&setup, &actor)?;
     let Some(previous) = setup.current_domain() else {
-        return viewed(&setup, StatusCode::OK).await;
+        return retry_removal(&setup, &actor).await;
     };
     if domain::google(setup.app(), None).await.enabled {
         return Err(Error::Domain {
@@ -223,6 +224,17 @@ async fn remove_domain(State(setup): State<Setup>, actor: Actor) -> Viewed {
     .await?;
     domain::reconfigure(&setup, Wanted::all_off());
     viewed(&setup, StatusCode::ACCEPTED).await
+}
+
+/// Without a domain, moves the services back to the address again when the last move failed.
+async fn retry_removal(setup: &Setup, actor: &Actor) -> Viewed {
+    if setup.apply().state().status != domain::ApplyStatus::Failed {
+        return viewed(setup, StatusCode::OK).await;
+    }
+    let data = json!({"retry": true});
+    record(setup, actor, "server.domain.remove", "", &data).await?;
+    domain::reconfigure(setup, Wanted::all_off());
+    viewed(setup, StatusCode::ACCEPTED).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -508,6 +520,14 @@ mod tests {
             .unwrap()
     }
 
+    async fn audit_data(setup: &Setup, action: &str) -> Vec<Value> {
+        sqlx::query_scalar("SELECT data FROM omz.audit_log WHERE action = $1 ORDER BY id")
+            .bind(action)
+            .fetch_all(setup.app().db().unwrap().pool())
+            .await
+            .unwrap()
+    }
+
     async fn settled(setup: &Setup) -> ApplyStatus {
         for _ in 0..200 {
             let status = setup.apply().state().status;
@@ -672,6 +692,8 @@ mod tests {
         let input = json!({"domain": "work.example.com", "skip_checks": true});
         let (status, _) = call(&fx.setup, Method::PUT, path, admin(), input).await;
         assert_eq!(status, StatusCode::ACCEPTED);
+        let sets = audit_data(&fx.setup, "server.domain.set").await;
+        assert_eq!(sets[0]["meetings"], true, "a new domain turns Meetings on");
         let pool = fx.setup.app().db().unwrap().pool().clone();
         settings::set(&pool, GOOGLE_SETTING, &true).await.unwrap();
         let (status, body) = call(&fx.setup, Method::DELETE, path, admin(), json!(null)).await;
@@ -688,10 +710,19 @@ mod tests {
         assert_eq!(fx.setup.tls().resolver().domain(), None);
         let saved = Config::load(&fx.dir.path().join("server.toml")).unwrap();
         assert_eq!(saved.domain, None);
+        assert_eq!(settled(&fx.setup).await, ApplyStatus::Failed);
         let (status, _) = call(&fx.setup, Method::DELETE, path, admin(), json!(null)).await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(settled(&fx.setup).await, ApplyStatus::Failed);
         let audit: Vec<String> = actions(&fx.setup).await.into_iter().map(|a| a.0).collect();
-        assert_eq!(audit, ["server.domain.set", "server.domain.remove"]);
+        assert_eq!(
+            audit,
+            [
+                "server.domain.set",
+                "server.domain.remove",
+                "server.domain.remove"
+            ]
+        );
     }
 
     #[tokio::test]

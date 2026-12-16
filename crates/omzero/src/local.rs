@@ -65,7 +65,13 @@ mod tests {
     use omz_setup::local_admin;
     use omz_setup::tls::{load_or_create, names};
 
-    use super::client_for;
+    use super::{client_for, force, wanted};
+
+    #[test]
+    fn local_forces_local_root_access() {
+        force();
+        assert!(wanted());
+    }
 
     #[test]
     fn the_local_client_pins_the_server_certificate_and_sends_the_token() {

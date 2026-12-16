@@ -6,7 +6,7 @@ use std::io::{self, IsTerminal, Read};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use omz_mcp::ops::ApiRequest;
 use serde_json::{Value, json};
@@ -401,6 +401,34 @@ fn settled(view: &Value) -> bool {
     text(view, "/apply/status") != "running" && text(view, "/status") != "issuing"
 }
 
+/// Why the command fails although the server answered: a domain that is not ready, or a change that ended in an error.
+fn failure(command: &ServerCommand, answer: &Value) -> Option<String> {
+    let ServerCommand::Domain { command } = command else {
+        return None;
+    };
+    let domain = text(answer, "/domain");
+    match command {
+        DomainCommand::Check { .. } => (answer.get("ready") == Some(&Value::Bool(false)))
+            .then(|| format!("{domain} is not ready for the server")),
+        DomainCommand::Set { .. } | DomainCommand::Remove { .. } => {
+            if text(answer, "/status") == "error" {
+                Some(format!(
+                    "no certificate for {domain}: {}",
+                    text(answer, "/error/message")
+                ))
+            } else if text(answer, "/apply/status") == "failed" {
+                Some(format!(
+                    "the services did not follow: {}",
+                    text(answer, "/apply/detail")
+                ))
+            } else {
+                None
+            }
+        }
+        DomainCommand::Show => None,
+    }
+}
+
 /// Reads the secret from standard input when it was not given and input is piped in.
 #[cfg_attr(test, mutants::skip)]
 fn with_stdin_secret(command: ServerCommand) -> Result<ServerCommand> {
@@ -532,6 +560,9 @@ pub(crate) async fn run(command: ServerCommand, output: Output) -> Result<()> {
     if !text.is_empty() {
         println!("{text}");
     }
+    if let Some(reason) = failure(&command, &answer) {
+        bail!(reason);
+    }
     Ok(())
 }
 
@@ -547,7 +578,8 @@ mod tests {
 
     use super::{
         CertificateCommand, DomainCommand, GoogleCommand, HostnamesCommand, ServerCommand,
-        api_words, check_summary, domain_summary, settled, to_request, wait_for,
+        api_words, check_summary, domain_summary, failure, hostname_line, settled, to_request,
+        wait_for,
     };
 
     #[derive(Debug, Parser)]
@@ -596,6 +628,65 @@ mod tests {
             no_wait: false,
             timeout: 5,
         })
+    }
+
+    #[test]
+    fn a_service_host_line_shows_its_certificate_only_when_it_has_one() {
+        let host = json!({
+            "service": "chat",
+            "url": "https://203.0.113.7:7446",
+            "upstream": "127.0.0.1:9991",
+            "port": 7446,
+            "certificate": null
+        });
+        assert_eq!(
+            hostname_line(&host),
+            "  chat         https://203.0.113.7:7446 -> 127.0.0.1:9991 (port 7446)"
+        );
+        let mut issued = host;
+        issued["certificate"] = json!({"status": "active"});
+        assert!(hostname_line(&issued).ends_with("(port 7446), certificate active"));
+    }
+
+    #[test]
+    fn a_domain_that_is_not_ready_or_a_change_that_ends_in_an_error_fails_the_command() {
+        let check = domain(DomainCommand::Check {
+            domain: "work.example.com".into(),
+            no_meetings: false,
+        });
+        let not_ready = json!({"domain": "work.example.com", "ready": false});
+        assert_eq!(
+            failure(&check, &not_ready).unwrap(),
+            "work.example.com is not ready for the server"
+        );
+        assert_eq!(failure(&check, &json!({"ready": true})), None);
+        let done = json!({"domain": "w", "status": "active", "apply": {"status": "done"}});
+        assert_eq!(failure(&set(None), &done), None);
+        let refused = json!({
+            "domain": "w",
+            "status": "error",
+            "error": {"code": "acme_failed", "message": "refused"},
+            "apply": {"status": "done"}
+        });
+        assert_eq!(
+            failure(&set(None), &refused).unwrap(),
+            "no certificate for w: refused"
+        );
+        let stuck =
+            json!({"status": "none", "apply": {"status": "failed", "detail": "Keycloak is down"}});
+        let remove = domain(DomainCommand::Remove {
+            no_wait: false,
+            timeout: 1,
+        });
+        assert_eq!(
+            failure(&remove, &stuck).unwrap(),
+            "the services did not follow: Keycloak is down"
+        );
+        assert_eq!(failure(&domain(DomainCommand::Show), &refused), None);
+        let list = ServerCommand::Hostnames {
+            command: HostnamesCommand::List,
+        };
+        assert_eq!(failure(&list, &refused), None);
     }
 
     #[test]

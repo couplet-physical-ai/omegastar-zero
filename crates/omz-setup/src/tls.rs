@@ -566,9 +566,16 @@ fn acme_config(authority: &Authority, name: &str) -> AcmeConfig<Infallible> {
         config = config.client_tls_config(Arc::clone(client));
     }
     if let Some(contact) = &authority.contact {
-        config = config.contact_push(format!("mailto:{contact}"));
+        config = config.contact_push(contact_uri(contact));
     }
     config
+}
+
+/// The ACME contact URI for `contact`, written with or without `mailto:`.
+fn contact_uri(contact: &str) -> String {
+    let address = contact.trim();
+    let address = address.strip_prefix("mailto:").unwrap_or(address);
+    format!("mailto:{address}")
 }
 
 /// Drives the ACME state of `name`, noting the last error until an event succeeds.
@@ -783,11 +790,12 @@ fn load_custom(data_dir: &Path) -> Result<Option<Custom>, SetupError> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::future::pending;
     use std::io::{self, Read, Write};
     use std::net::IpAddr;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use omz_core::Config;
@@ -799,17 +807,95 @@ mod tests {
     use rustls::server::{ClientHello, ResolvesServerCert};
     use rustls::sign::CertifiedKey;
     use rustls::{ClientConnection, ServerConfig, ServerConnection};
-    use rustls_acme::AcmeConfig;
-    use rustls_acme::caches::NoCache;
+    use rustls_acme::caches::{DirCache, NoCache};
+    use rustls_acme::{AccountCache, AcmeConfig, CertCache};
     use sha2::{Digest, Sha256};
-    use tokio::time::sleep;
+    use tokio::sync::oneshot;
+    use tokio::time::{sleep, timeout};
 
     use super::{
-        CertInfo, CertStatus, Seen, Source, fingerprint, load_custom, load_or_create, names,
-        parse_custom, remove_custom, root_client, save_custom,
+        CertInfo, CertStatus, Issuer, Seen, Source, Watched, contact_uri, fingerprint, ip_text,
+        load_custom, load_or_create, names, parse_custom, remove_custom, root_client, save_custom,
     };
     use crate::SetupError;
     use crate::client::pinned_tls_config;
+
+    #[test]
+    fn addresses_in_certificates_read_as_text() {
+        assert_eq!(ip_text(&[192, 0, 2, 1]).as_deref(), Some("192.0.2.1"));
+        let mut loopback = [0_u8; 16];
+        loopback[15] = 1;
+        assert_eq!(ip_text(&loopback).as_deref(), Some("::1"));
+        assert_eq!(ip_text(&[1, 2, 3]), None);
+    }
+
+    #[tokio::test]
+    async fn the_acme_cache_keeps_what_it_stores_and_notes_each_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let cache = Watched {
+            dir: DirCache::new(dir.path().to_owned()),
+            seen: Arc::clone(&seen),
+        };
+        let url = "https://ca.example.com/directory";
+        let domains = ["work.example.com".to_owned()];
+        assert_eq!(cache.load_cert(&domains, url).await.unwrap(), None);
+        let (cert, key) = pem_pair(&["work.example.com"], 2090);
+        let pem = format!("{key}{cert}");
+        cache
+            .store_cert(&domains, url, pem.as_bytes())
+            .await
+            .unwrap();
+        let noted = || seen.lock().unwrap().issued.take().map(|info| info.names);
+        let work = Some(vec!["work.example.com".to_owned()]);
+        assert_eq!(noted(), work);
+        let loaded = cache.load_cert(&domains, url).await.unwrap();
+        assert_eq!(loaded, Some(pem.into_bytes()));
+        assert_eq!(noted(), work);
+        let contact = ["mailto:ops@example.com".to_owned()];
+        assert_eq!(cache.load_account(&contact, url).await.unwrap(), None);
+        cache
+            .store_account(&contact, url, b"account")
+            .await
+            .unwrap();
+        let account = cache.load_account(&contact, url).await.unwrap();
+        assert_eq!(account, Some(b"account".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn dropping_an_issuer_stops_its_task() {
+        let (alive, gone) = oneshot::channel::<()>();
+        let task = tokio::spawn(async move {
+            let _alive = alive;
+            pending::<()>().await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let tls = load_or_create(&config(dir.path()), &names(&[])).unwrap();
+        let issuer = Issuer {
+            resolver: Arc::new(Issued(Arc::clone(&tls.resolver.own))),
+            seen: Arc::default(),
+            task: Some(task),
+        };
+        drop(issuer);
+        let ended = timeout(Duration::from_secs(5), gone).await.unwrap();
+        assert!(ended.is_err());
+    }
+
+    #[test]
+    fn removing_the_uploaded_certificate_reports_what_it_cannot_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("tls/custom-cert.pem")).unwrap();
+        assert!(remove_custom(dir.path()).is_err());
+    }
+
+    #[test]
+    fn the_acme_contact_is_a_mailto_uri_however_it_is_written() {
+        assert_eq!(contact_uri("ops@example.com"), "mailto:ops@example.com");
+        assert_eq!(
+            contact_uri(" mailto:ops@example.com "),
+            "mailto:ops@example.com"
+        );
+    }
 
     fn contains(der: &[u8], needle: &[u8]) -> bool {
         der.windows(needle.len()).any(|window| window == needle)

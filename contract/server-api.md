@@ -100,7 +100,7 @@ Errors: `400 invalid_domain`, `409 domain_not_ready`, `409 setup_incomplete`.
 
 ### `DELETE /api/v1/server/domain` (`server.domain.remove`)
 
-Stops serving port 443, removes the domain from `server.toml`, moves the services back to `https://<address>:<port>` and turns the domain services off, in the background. Answers `202`, or `200` when there was no domain. Connections keep the pinned certificate throughout.
+Stops serving port 443, removes the domain from `server.toml`, moves the services back to `https://<address>:<port>` and turns the domain services off, in the background. Answers `202`, or `200` when there was no domain. Without a domain, a failed move of the services runs again and the answer is `202`. Connections keep the pinned certificate throughout.
 
 Errors: `409 google_needs_domain` while Google sign-in is on: remove it first.
 

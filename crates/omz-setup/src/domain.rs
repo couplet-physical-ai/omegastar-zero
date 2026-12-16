@@ -610,10 +610,14 @@ async fn apply_services(setup: &Setup, wanted: &Wanted) -> Result<Vec<String>, S
 mod tests {
     use std::net::IpAddr;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use tokio::time::sleep;
 
     use super::{
-        Apply, ApplyStatus, BoxFuture, DomainService, Found, MEET, Port, Wanted, add_service,
-        apply_services, is_public, judge, redirect_uri, services, sslip_name,
+        Apply, ApplyStatus, BoxFuture, DomainService, Found, MEET, Port, ServiceView, Wanted,
+        add_service, apply_services, is_public, judge, redirect_uri, service_views, services,
+        sslip_name, switch_services,
     };
     use crate::SetupError;
     use crate::machine::Setup;
@@ -873,5 +877,17 @@ mod tests {
         assert!(off.off.contains(&"fake-switch".to_owned()));
         assert_eq!(apply_services(&fx.setup, &off).await.unwrap(), ["Fake off"]);
         assert_eq!(*fake.calls.lock().unwrap(), ["on work.example.com", "off"]);
+        let view = ServiceView {
+            id: "fake-switch".to_owned(),
+            label: "Fake".to_owned(),
+            enabled: false,
+        };
+        assert!(service_views(&fx.setup).await.contains(&view));
+        switch_services(&fx.setup, on);
+        while fx.setup.apply().state().status == ApplyStatus::Running {
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(fx.setup.apply().state().detail, "Fake on");
+        assert_eq!(fake.calls.lock().unwrap().len(), 3);
     }
 }

@@ -217,7 +217,7 @@ mod tests {
     use serde_json::Value;
     use tower::ServiceExt;
 
-    use super::{prepare_for, spec, start};
+    use super::{prepare_for, running, spec, start};
     use crate::host::PublicIp;
     use crate::{pairing, tls};
 
@@ -247,6 +247,7 @@ mod tests {
         let (dir, app, prepared) = prepared_app().await;
         let fingerprint = prepared.fingerprint().to_owned();
         let setup = start(&app, prepared).await.unwrap();
+        assert!(running().is_some());
         let code = pairing::load(dir.path()).unwrap();
         assert_eq!(code.v, 1);
         assert_eq!(code.h.first().map(String::as_str), Some("203.0.113.7"));

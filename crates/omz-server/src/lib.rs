@@ -325,3 +325,59 @@ async fn enabled_gate(
         .into_response()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use tokio::sync::watch;
+    use tokio::time::{sleep, timeout};
+
+    use super::{changes_to, joined, stopped, until};
+
+    const SOON: Duration = Duration::from_millis(50);
+
+    #[tokio::test]
+    async fn until_follows_the_domain_and_gives_up_when_its_sender_is_gone() {
+        let (set, mut domain) = watch::channel(None);
+        set.send_replace(Some("work.example.com".to_owned()));
+        assert!(until(&mut domain, Option::is_some).await);
+        drop(set);
+        assert!(!until(&mut domain, Option::is_none).await);
+    }
+
+    #[tokio::test]
+    async fn changes_to_gives_up_when_the_server_drains() {
+        let (_set, mut domain) = watch::channel(None::<String>);
+        let (_running, mut serving) = watch::channel(false);
+        assert!(changes_to(&mut domain, Option::is_none, &mut serving).await);
+        let (stop, mut stopping) = watch::channel(false);
+        stop.send_replace(true);
+        assert!(!changes_to(&mut domain, Option::is_some, &mut stopping).await);
+    }
+
+    #[tokio::test]
+    async fn stopped_returns_once_the_server_drains_and_never_without_a_sender() {
+        let (stop, mut stopping) = watch::channel(false);
+        assert!(timeout(SOON, stopped(&mut stopping)).await.is_err());
+        stop.send_replace(true);
+        assert!(timeout(SOON, stopped(&mut stopping)).await.is_ok());
+        let (gone, mut orphan) = watch::channel(false);
+        drop(gone);
+        assert!(timeout(SOON, stopped(&mut orphan)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn joined_waits_for_the_listener_to_end() {
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&done);
+        let server = tokio::spawn(async move {
+            sleep(SOON).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        joined(server).await;
+        assert!(done.load(Ordering::SeqCst));
+    }
+}
