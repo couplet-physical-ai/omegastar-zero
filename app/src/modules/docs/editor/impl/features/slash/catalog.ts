@@ -19,7 +19,7 @@ export interface SlashItem {
   group: SlashGroup;
   icon: LucideIcon;
   description: string;
-  /** Other names people type (Confluence and Notion names, markdown, short codes). */
+  /** Other names people type (Notion names, markdown, short codes). */
   aliases?: readonly string[];
   /** Related words that should find it. */
   keywords?: readonly string[];

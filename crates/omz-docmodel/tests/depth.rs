@@ -1,5 +1,5 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
-//! No entry point recurses on input depth: 10 000-deep Yjs pages, JSON, markdown, HTML and Confluence input all run
+//! No entry point recurses on input depth: 10 000-deep Yjs pages, JSON, markdown and HTML input all run
 //! on a 1 MiB stack (a recursion per input level overflows it at once) and come back read, cut, kept or refused.
 #[cfg(test)]
 #[path = "depth/bounds.rs"]

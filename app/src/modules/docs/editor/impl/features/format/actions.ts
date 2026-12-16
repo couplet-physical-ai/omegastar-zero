@@ -61,7 +61,7 @@ export function canIndent(editor: Editor, dir: 1 | -1): boolean {
   return dir > 0 ? can.indentBlock() : can.outdentBlock();
 }
 
-/** Clear formatting: every text style in the selection goes; links stay (Confluence keeps them too). */
+/** Clear formatting: every text style in the selection goes; links stay. */
 export function clearFormatting(editor: Editor): boolean {
   return editor
     .chain()

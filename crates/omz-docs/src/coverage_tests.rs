@@ -114,9 +114,11 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("DELETE", "/templates/{id}", "docs.template_delete"),
     ("POST", "/templates/{id}/use", "docs.template_use"),
     ("GET", "/unfurl", "docs.unfurl"),
+    ("POST", "/unfurl/batch", "docs.unfurl_batch"),
+    ("POST", "/unfurl/sign", "docs.unfurl_sign"),
+    ("GET", "/unfurl/image", "docs.unfurl_image"),
     ("GET", "/events", "docs.events"),
     ("GET", "/admin/health", "docs.health"),
-    ("GET", "/import/map", "docs.import_map"),
 ];
 
 /// Routes served on purpose without an operation id, so neither MCP nor the CLI sees them.
@@ -127,6 +129,9 @@ const NOT_TOOLS: &[(&str, &str)] = &[
     ("GET", "/attachments/{id}"),
     ("PUT", "/pages/{id}"),
 ];
+
+/// The `POST`s that only read, flagged `x-omz-read-only`.
+const READ_ONLY_POSTS: &[&str] = &["docs.unfurl_batch", "docs.unfurl_sign"];
 
 /// `POST` and `PUT` operations that overwrite or delete, so MCP clients ask before running them.
 const DESTRUCTIVE: &[&str] = &[
@@ -252,7 +257,7 @@ fn the_operations_are_exactly_the_table() {
         missing.is_empty() && extra.is_empty(),
         "missing {missing:?}, not in the table {extra:?}"
     );
-    assert_eq!(TABLE.len(), 80);
+    assert_eq!(TABLE.len(), 82);
 }
 
 #[test]
@@ -315,7 +320,11 @@ fn every_operation_has_a_cli_command_that_finds_it() {
 fn mcp_hints_follow_the_method_and_the_destructive_list() {
     let ops = operations(&document());
     for (id, op) in &ops {
-        assert!(!op.read_only, "{id}: no Docs operation is marked read-only");
+        assert_eq!(
+            op.read_only,
+            READ_ONLY_POSTS.contains(&id.as_str()),
+            "{id}: x-omz-read-only"
+        );
         assert_eq!(
             op.destructive,
             DESTRUCTIVE.contains(&id.as_str()),

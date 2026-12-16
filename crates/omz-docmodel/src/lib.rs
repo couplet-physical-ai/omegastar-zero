@@ -1,6 +1,6 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! Docs document model: the Tiptap schema mirror, validation, the Yjs (y-prosemirror) mapping,
-//! markdown/HTML/Confluence conversion, block ops and diffs, and the page access, space key, link preview
+//! markdown/HTML conversion, block ops and diffs, and the page access, space key, link preview
 //! and image sniffing rules. Pure: no IO, no async, no database.
 /// A two-variant enum named for what a flag means at the call site, instead of a `bool` parameter, and the
 /// `From<bool>` that maps `true` to the first variant.
@@ -23,7 +23,6 @@ macro_rules! flag {
 
 pub mod access;
 mod attrs;
-mod confluence;
 mod content;
 mod diff;
 mod html;
@@ -47,11 +46,6 @@ mod validate;
 mod yjs;
 
 pub use attrs::{Relative, url_allowed};
-pub use confluence::{
-    ConfluenceCtx, ImportNote, Imported, NOTE_CODES, NoteKind, PageKey, RefKind, Resolution,
-    ResolveError, SourceAnchor, SourceExcerpt, SourceRef, from_confluence, from_confluence_storage,
-    has_placeholders, resolve_refs,
-};
 pub use diff::{BlockChange, ChangeKind, diff};
 pub use html::{HtmlOpts, Width, from_html, from_html_noted, to_html};
 pub use ids::{new_block_id, seed_new_block_ids, slug};

@@ -11,7 +11,7 @@ export const CODE_LANGUAGES: readonly (readonly [id: string, label: string])[] =
 
 const IDS = new Set(LANGUAGE_IDS);
 
-/** Other names for a language (markdown fences, file extensions, Confluence macro names). */
+/** Other names for a language (markdown fences, file extensions). */
 export const LANGUAGE_ALIASES: Record<string, string> = {
   sh: "bash", zsh: "bash", console: "shell", shellsession: "shell", "c++": "cpp", cc: "cpp", hpp: "cpp", "c#": "csharp", cs: "csharp",
   clj: "clojure", docker: "dockerfile", ex: "elixir", exs: "elixir", erl: "erlang", golang: "go", gql: "graphql", hs: "haskell",

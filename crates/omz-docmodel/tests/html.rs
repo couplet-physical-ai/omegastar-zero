@@ -1,5 +1,5 @@
 //! HTML in and out: the editor-vocabulary round trip, an XSS corpus, generated documents, hostile sizes, and pastes
-//! from Google Docs, Word, Confluence and Slack. `lossy_cases_are_pinned` lists everything `from_html` loses.
+//! from Google Docs, Word and Slack. `lossy_cases_are_pinned` lists everything `from_html` loses.
 #![expect(
     clippy::fn_params_excessive_bools,
     reason = "test helpers take the case flags as plain bools"
@@ -1154,48 +1154,6 @@ mod tests {
             "table[tableRow[tableCell{colwidth=[312]}[paragraph[\"Cell\"]]]]",
         ];
         assert_eq!(sketch(&valid(&from_html(WORD))), expected.join(" | "));
-    }
-
-    const CONFLUENCE: &str = concat!(
-        "<div id=\"main-content\" class=\"wiki-content group\">\n<h1 id=\"Runbook-Overview\">Overview</h1>\n<p>See <a ",
-        "href=\"https://example.atlassian.net/wiki/x\" class=\"external-link\" rel=\"nofollow\">the wiki</a> and ask <a ",
-        "class=\"confluence-userlink user-mention\" data-username=\"jdoe\" href=\"/display/~jdoe\">John Doe</a>.</p>\n",
-        "<div class=\"confluence-information-macro confluence-information-macro-warning\"><span class=\"aui-icon ",
-        "aui-icon-small aui-iconfont-error confluence-information-macro-icon\"></span><div class=\"confluence-information-",
-        "macro-body\"><p>Do not restart during a charge cycle.</p></div></div>\n<div class=\"code panel pdl\" style=\"",
-        "border-width: 1px;\"><div class=\"codeContent panelContent pdl\">\n<pre class=\"syntaxhighlighter-pre\" ",
-        "data-syntaxhighlighter-params=\"brush: bash; gutter: false; theme: Confluence\">systemctl restart site-controller\n",
-        "journalctl -u site-controller</pre>\n</div></div>\n<div class=\"expand-container\"><div class=\"expand-control\">",
-        "<span class=\"expand-control-icon icon\">&nbsp;</span><span class=\"expand-control-text\">Show details</span></div>",
-        "<div class=\"expand-content expand-hidden\"><p>Hidden steps</p></div></div>\n<p>State: <span class=\"status-macro ",
-        "aui-lozenge aui-lozenge-subtle aui-lozenge-success\">DONE</span></p>\n<ul class=\"inline-task-list\" ",
-        "data-inline-tasks-content-id=\"42\"><li data-inline-task-id=\"1\" class=\"checked\">Ship it</li><li ",
-        "data-inline-task-id=\"2\">Announce</li></ul>\n<div class=\"table-wrap\"><table class=\"confluenceTable\"><colgroup>",
-        "<col style=\"width: 120.0px;\"/><col style=\"width: 240.0px;\"/></colgroup><tbody><tr><th class=\"confluenceTh\">",
-        "<p>Site</p></th><th class=\"confluenceTh\"><p>State</p></th></tr><tr><td class=\"confluenceTd highlight-green\" ",
-        "data-highlight-colour=\"green\"><p>Phoenix</p></td><td class=\"confluenceTd\"><p>OK</p></td></tr></tbody></table>",
-        "</div>\n<div class=\"toc-macro client-side-toc-macro\" data-headerelements=\"H1,H2,H3\"><ul><li><a href=\"#x\">",
-        "Overview</a></li></ul></div>\n<p><img class=\"emoticon emoticon-tick\" data-emoji-shortname=\":white_check_mark:\" ",
-        "data-emoji-fallback=\"✅\" src=\"/images/icons/emoticons/check.svg\" alt=\"(tick)\"> checked</p>\n</div>",
-    );
-
-    #[test]
-    fn confluence_export_view_paste() {
-        let expected = [
-            "heading[\"Overview\"]",
-            // A same-origin path is a link like in the editor's paste (`url_allowed`, relative); Confluence's own
-            // importer (`from_confluence_storage`) knows such paths point into Confluence and keeps the text only.
-            "paragraph[\"See \", \"the wiki\"+link(https://example.atlassian.net/wiki/x), \" and ask \", \"John Doe\"+link(/display/~jdoe), \".\"]",
-            "panel{kind=warning}[paragraph[\"Do not restart during a charge cycle.\"]]",
-            "codeBlock{language=bash}[\"systemctl restart site-controller\\njournalctl -u site-controller\"]",
-            "expand{title=Show details}[paragraph[\"Hidden steps\"]]",
-            "paragraph[\"State: \", status{text=DONE,tone=success}]",
-            "taskList[taskItem{checked=true}[paragraph[\"Ship it\"]], taskItem[paragraph[\"Announce\"]]]",
-            "table[tableRow[tableHeader{colwidth=[120]}[paragraph[\"Site\"]], tableHeader{colwidth=[240]}[paragraph[\"State\"]]], tableRow[tableCell{background=green,colwidth=[120]}[paragraph[\"Phoenix\"]], tableCell{colwidth=[240]}[paragraph[\"OK\"]]]]",
-            "toc",
-            "paragraph[emoji{char=✅,name=white_check_mark}, \" checked\"]",
-        ];
-        assert_eq!(sketch(&valid(&from_html(CONFLUENCE))), expected.join(" | "));
     }
 
     #[test]

@@ -46,7 +46,7 @@ Anyone who can see that a page exists but cannot open it may ask for access. The
 |------------|--------|
 | `docs:read` | Use Docs: read and comment where your grants allow. |
 | `docs:write` | Create spaces and pages, and edit where your grants allow. |
-| `docs:admin` | The health counters and the import map. |
+| `docs:admin` | The health counters. |
 
 Members get `docs:read` and `docs:write`. Server admins can restore deleted spaces and see every team space, but not anyone's personal space.
 

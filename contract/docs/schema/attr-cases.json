@@ -187,7 +187,7 @@
   {"node": "mention", "attr": "id", "value": "0198A4C2-5b7e-7D3F-9a1b-2C3D4E5F6A7B", "clean": "0198a4c2-5b7e-7d3f-9a1b-2c3d4e5f6a7b", "rule": "lowercase", "note": "mixed case"},
   {"node": "mention", "attr": "id", "value": "person:0198a4c2-5b7e-7d3f-9a1b-2c3d4e5f6a7b", "clean": null, "rule": "default", "note": "prefixed: never an id"},
   {"node": "mention", "attr": "id", "value": "ana@example.com", "clean": null, "rule": "default", "note": "an email is not an id"},
-  {"node": "mention", "attr": "id", "value": "cfref-12", "clean": null, "rule": "default", "note": "importer placeholder: goes in email (§14 rule 7)"},
+  {"node": "mention", "attr": "id", "value": "ref-12", "clean": null, "rule": "default", "note": "a short token is not an id"},
   {"node": "mention", "attr": "id", "value": "legacy-7", "clean": null, "rule": "default", "note": "not a uuid"},
   {"node": "mention", "attr": "id", "value": "0198a4c2-5b7e-7d3f-9a1b-2c3d4e5f6a7b0", "clean": null, "rule": "default", "note": "37 characters"},
   {"node": "mention", "attr": "id", "value": "{0198a4c2-5b7e-7d3f-9a1b-2c3d4e5f6a7b}", "clean": null, "rule": "default", "note": "braces"},

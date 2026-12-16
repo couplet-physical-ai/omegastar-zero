@@ -32,7 +32,7 @@ More on some of them:
   One commit changes all of them, regenerated with `UPDATE_GOLDEN=1` (see CANONICAL.md).
   `golden.test.tsx` fails when the hash does not match the fixture.
 - In `url-cases.json`, reader cases also carry `readerTrimmed`.
-  That is the value after an HTML or Confluence reader trims surrounding ASCII whitespace and U+00A0.
+  That is the value after an HTML reader trims surrounding ASCII whitespace and U+00A0.
   Markdown trims ASCII only, and stored values are never trimmed.
   `schema.test.ts` and the Rust sanitizer both run every case.
   A case the two sides disagree on is a bug.
@@ -163,7 +163,7 @@ Choices worth knowing:
   The editor maps tokens to CSS variables with a light and a dark value.
 - Panels and status render neutrally: a glyph and a coloured word, with no tinted box and no coloured border.
   `panel.kind` and `status.tone` pick the glyph and the colour of the word.
-- `decisionList` and `decisionItem` (the Confluence "Decision") sit in v1 next to task lists.
+- `decisionList` and `decisionItem` sit in v1 next to task lists.
 
 ## blockId policy
 

@@ -494,7 +494,7 @@ mod tests {
         "http://1.0.0.127.in-addr.arpa/",
         "http://site.test/",
         "http://www.example/",
-        "https://unresolved.invalid/cfref/1",
+        "https://name.invalid/1",
         "http://abcdefgh.onion/",
         "https://intra.example.org/",
         "https://wiki.intra.example.org/page",

@@ -12,13 +12,13 @@ use std::sync::OnceLock;
 pub const PERSON_ID_PATTERN: &str =
     "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
-/// A bare person uuid outside the importer's placeholder range, the only `id` a mention keeps; anything else is no id.
+/// A bare person uuid, the only `id` a mention keeps; anything else is no id.
 pub(crate) fn is_person_id(s: &str) -> bool {
     static RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
     let re = RE
         .get_or_init(|| regex::Regex::new(PERSON_ID_PATTERN).ok())
         .as_ref();
-    re.is_some_and(|re| re.is_match(s)) && !super::confluence::is_placeholder(s)
+    re.is_some_and(|re| re.is_match(s))
 }
 
 /// The mention's person id, when it has one.
@@ -26,7 +26,7 @@ pub(crate) fn person_id(n: &Node) -> Option<&str> {
     n.attr_str("id").filter(|id| is_person_id(id))
 }
 
-/// The person id `n` names when it is a mention with one (never an importer placeholder), for every server reader.
+/// The person id `n` names when it is a mention with one, for every server reader.
 pub fn mention_person_id(n: &Node) -> Option<&str> {
     (n.kind == "mention").then(|| person_id(n)).flatten()
 }
@@ -58,7 +58,7 @@ pub struct People {
 }
 
 /// The addresses `normalize_mentions` asks about: id-less mentions' emails and `mailto:` link targets, trimmed and
-/// lower case, each once, in document order (import placeholders are never addresses).
+/// lower case, each once, in document order.
 pub fn mention_addresses(doc: &Doc) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![doc.root()];
@@ -87,15 +87,6 @@ pub fn mention_addresses(doc: &Doc) -> Vec<String> {
 pub fn normalize_mentions(doc: &Doc, people: &People) -> Option<Doc> {
     let mut root = doc.root().clone();
     normalize(&mut root, people).then_some(Doc(root))
-}
-
-/// Nulls every `stripOnWrite` attr in `n` and below, nothing else (the importer's resolve pass). True when any did.
-pub(crate) fn strip_attrs(n: &mut Node) -> bool {
-    let mut changed = strip_own(n);
-    for c in &mut n.content {
-        changed |= strip_attrs(c);
-    }
-    changed
 }
 
 fn normalize(n: &mut Node, people: &People) -> bool {
@@ -130,15 +121,9 @@ fn strip_own(n: &mut Node) -> bool {
     changed
 }
 
-/// A placeholder id goes; an id-less address one person holds stamps that id; a label holding the address goes.
+/// An id-less address one person holds stamps that id; a label holding the address goes.
 fn mention(n: &mut Node, people: &People) -> bool {
     let mut changed = false;
-    if n.attr_str("id")
-        .is_some_and(super::confluence::is_placeholder)
-    {
-        n.attrs.insert("id".into(), Value::Null);
-        changed = true;
-    }
     let addr = n.attr_str("email").map(address);
     if person_id(n).is_none()
         && let Some(id) = addr.as_deref().and_then(|a| holder(people, a))
@@ -211,11 +196,10 @@ fn address(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
-/// A real address: one `@` with something on each side, never an import placeholder.
+/// A real address: one `@` with something on each side.
 fn is_address(a: &str) -> bool {
     let parts: Vec<&str> = a.split('@').collect();
     matches!(parts.as_slice(), [l, d] if !l.is_empty() && !d.is_empty())
-        && !super::confluence::is_placeholder(a)
 }
 
 /// The label shows an address (any token holding one, with or without an email beside it) or is this mention's

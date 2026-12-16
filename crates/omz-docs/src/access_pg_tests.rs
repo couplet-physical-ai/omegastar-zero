@@ -560,22 +560,12 @@ mod tests {
             Some(body),
         )
         .await;
-        sqlx::query(
-            "INSERT INTO omz.docs_import_map (source, source_kind, source_id, target_id) \
-             VALUES ('confluence', 'page', '4242', $1)",
-        )
-        .bind(open)
-        .execute(&app.pool)
-        .await
-        .unwrap();
         let q = |link: &str| format!("/api/v1/docs/resolve?url={}", urlencoding(link));
         for link in [
             format!("https://omz.example.org/docs/pages/{open}"),
             format!("/docs/d/{open}"),
             format!("/app/docs/ENG/{open}"),
             open.to_string(),
-            "https://example.atlassian.net/wiki/spaces/ENG/pages/4242/Runbook".to_owned(),
-            "https://example.atlassian.net/wiki/display/ENG/runbook".to_owned(),
         ] {
             let found = app.ok(CAROL, Method::GET, &q(&link), None).await;
             assert_eq!(found["page"]["id"], json!(open), "{link}");
@@ -586,7 +576,6 @@ mod tests {
         for link in [
             format!("/docs/pages/{hidden}"),
             format!("/docs/pages/{}", Uuid::now_v7()),
-            "https://example.atlassian.net/wiki/display/ENG/Secret".to_owned(),
             "https://example.com/elsewhere".to_owned(),
         ] {
             let none = app.ok(CAROL, Method::GET, &q(&link), None).await;

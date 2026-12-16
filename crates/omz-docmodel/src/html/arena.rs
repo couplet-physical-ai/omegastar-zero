@@ -37,11 +37,6 @@ impl<'a> El<'a> {
     pub(super) fn has_class(&self, class: &str) -> bool {
         self.classes().any(|c| c == class)
     }
-
-    /// The rest of the first class starting with `prefix`.
-    pub(super) fn class_suffix(&self, prefix: &str) -> Option<&'a str> {
-        self.classes().find_map(|c| c.strip_prefix(prefix))
-    }
 }
 
 impl Dom {

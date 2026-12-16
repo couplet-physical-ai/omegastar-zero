@@ -1,4 +1,4 @@
-//! Bullet, ordered, task and decision lists, with GitHub, Google Docs and Confluence task markup.
+//! Bullet, ordered, task and decision lists, with GitHub and Google Docs task markup.
 use super::flow::Flow;
 use super::own::data_attrs;
 use super::{Ctx, Reader};
@@ -46,14 +46,13 @@ fn list(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow, kind: Kind) 
     if !ctx.room(3) {
         return super::block(r, el, ctx, flow);
     }
-    let confluence = el.has_class("inline-task-list");
     let plain = matches!(kind, Kind::Bullet | Kind::Ordered);
-    let kind = if plain && all_tasks(r.dom, el, Dialect::from(confluence)) {
+    let kind = if plain && all_tasks(r.dom, el) {
         Kind::Task
     } else {
         kind
     };
-    let items = items(r, el, &ctx.deeper(1), kind, Dialect::from(confluence));
+    let items = items(r, el, &ctx.deeper(1), kind);
     if items.is_empty() {
         return;
     }
@@ -79,13 +78,8 @@ fn list_attrs(el: El<'_>, kind: Kind) -> Map<String, Value> {
     attrs
 }
 
-flag! {
-    /// The HTML a list comes from.
-    enum Dialect { Confluence, Plain }
-}
-
 /// `<li>` children become items; anything else between them joins the previous item.
-fn items(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, kind: Kind, confluence: Dialect) -> Vec<Node> {
+fn items(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, kind: Kind) -> Vec<Node> {
     let dom = r.dom;
     let mut out: Vec<Node> = Vec::new();
     for &c in dom.children(el.id) {
@@ -94,7 +88,7 @@ fn items(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, kind: Kind, confluence: Dial
         }
         match dom.el(c).filter(|li| li.name == "li") {
             Some(li) => {
-                let node = item(r, li, ctx, kind, confluence);
+                let node = item(r, li, ctx, kind);
                 out.push(node);
             }
             None => stray(r, c, ctx, kind, &mut out),
@@ -116,14 +110,14 @@ fn stray(r: &mut Reader<'_>, id: usize, ctx: &Ctx, kind: Kind, out: &mut Vec<Nod
     }
 }
 
-fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind, confluence: Dialect) -> Node {
+fn item(r: &mut Reader<'_>, li: El<'_>, ctx: &Ctx, kind: Kind) -> Node {
     let name = kind.names().1;
     let view = dom_view(r.dom, li).filter(|_| kind == Kind::Decision);
     let mut attrs = data_attrs(view.unwrap_or(li), name);
     if kind == Kind::Task && !attrs.contains_key("checked") {
         attrs.insert(
             "checked".into(),
-            task_state(r.dom, li, confluence).unwrap_or(false).into(),
+            task_state(r.dom, li).unwrap_or(false).into(),
         );
     }
     let content = if kind == Kind::Decision {
@@ -174,21 +168,18 @@ fn inline_only(blocks: Vec<Node>) -> Vec<Node> {
     out
 }
 
-fn all_tasks(dom: &Dom, el: El<'_>, confluence: Dialect) -> bool {
+fn all_tasks(dom: &Dom, el: El<'_>) -> bool {
     let mut lis = dom.child_els(el.id).filter(|c| c.name == "li").peekable();
-    lis.peek().is_some() && lis.all(|li| task_state(dom, li, confluence).is_some())
+    lis.peek().is_some() && lis.all(|li| task_state(dom, li).is_some())
 }
 
 /// `Some(checked)` when `li` is a task item.
-fn task_state(dom: &Dom, li: El<'_>, confluence: Dialect) -> Option<bool> {
+fn task_state(dom: &Dom, li: El<'_>) -> Option<bool> {
     if let Some(c) = li.attr("data-checked") {
         return Some(c == "true");
     }
     if li.attr("role") == Some("checkbox") {
         return Some(li.attr("aria-checked") == Some("true"));
-    }
-    if confluence == Dialect::Confluence {
-        return Some(li.has_class("checked"));
     }
     leading_checkbox(dom, li)
 }

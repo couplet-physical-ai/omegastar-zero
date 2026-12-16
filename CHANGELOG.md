@@ -95,7 +95,7 @@ To upgrade a v0.1.1 server, follow [Upgrade to v0.2.0](https://github.com/couple
 - Every operation of every module is an MCP tool and an `omzero` command. New ones come from Tasks, Meetings, the ERP, Procurement and Docs, and from the server's domain, certificate, Google, hostname and runtime settings.
 - MCP tools carry hints: read-only for `GET`, destructive for `DELETE` and for operations marked `x-omz-destructive`, idempotent for `PUT`.
 - An empty body on an operation that takes none is ignored.
-- Docs has 80 operations. A test fails when a Docs route has no operation id, summary, description or correct hint, or when an operation is missing from the MCP guide.
+- Docs has 82 operations. A test fails when a Docs route has no operation id, summary, description or correct hint, or when an operation is missing from the MCP guide.
 
 #### Docs API changes for raw HTTP callers
 

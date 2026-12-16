@@ -123,7 +123,7 @@ mod tests {
         ];
         assert_eq!(
             names, expected,
-            "schema.json nodes changed: the Rust tables (text, markdown, html, confluence) must follow"
+            "schema.json nodes changed: the Rust tables (text, markdown, html) must follow"
         );
         let marks: Vec<&str> = s.mark_names().collect();
         let expected_marks = [

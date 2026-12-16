@@ -10,7 +10,7 @@ The root keeps `DocStatic`'s `data-static="true"`.
 
 ## Rules both sides follow
 
-- URLs: one rule, `url_allowed(value, schemes, relative)` (the editor's `schema/url.ts`, cases `schema/url-cases.json`, checked by `tests/url_cases.rs`), for every url attr in validate, repair, ops, markdown, HTML and Confluence.
+- URLs: one rule, `url_allowed(value, schemes, relative)` (the editor's `schema/url.ts`, cases `schema/url-cases.json`, checked by `tests/url_cases.rs`), for every url attr in validate, repair, ops, markdown and HTML.
   Refused when any character is in U+0000–U+0020, U+007F–U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF or is `\`; nothing is trimmed or repaired.
   Then `relative` attrs (the link `href` only) take `#…` and `/…` (not `//`, not `/\`); otherwise only `scheme:` with a listed scheme (any case) and no user name or password in the authority.
   `maxLength` counts UTF-16 units.

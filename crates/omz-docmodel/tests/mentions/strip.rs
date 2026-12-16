@@ -1,6 +1,6 @@
 // nollm-ignore-file: verbatim Folio port, core 1aa006b
 //! STRIP (overseer ruling): no mention stores or shows an address. `normalize_mentions` is the one write and derive
-//! rule, renderers drop `email` from old content, and the Confluence converter never writes one.
+//! rule and renderers drop `email` from old content.
 #![expect(
     clippy::fn_params_excessive_bools,
     reason = "test helpers take the case flags as plain bools"
@@ -11,18 +11,15 @@
 )]
 use super::ANA;
 use omz_docmodel::{
-    ConfluenceCtx, Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, People, Resolution,
-    from_confluence_storage, mention_addresses, mention_person_id, name_mentions,
-    normalize_mentions, refs, render_html, render_markdown, render_text, resolve_refs, to_html,
-    to_markdown, to_text, validate, write_y,
+    Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, People, mention_addresses, normalize_mentions,
+    refs, render_html, render_markdown, render_text, to_html, to_markdown, to_text, validate,
+    write_y,
 };
-use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use serde_json::{Value, json};
 use std::sync::OnceLock;
 use yrs::{Doc as YDoc, Transact};
 
 const BEA: &str = "0190a8f2-7c1d-7a3b-9c2e-0123456789cd";
-const PLACEHOLDER: &str = "00000000-0000-8000-8000-000000000003";
 
 /// `People` from `(address, id)` pairs and the addresses any person row holds.
 pub fn people(ids: &[(&str, &str)], known: &[&str]) -> People {
@@ -279,92 +276,17 @@ fn mailto_links_to_people_become_plain_text_and_others_stay_links() {
     assert!(validate(out.to_json()).is_ok() && normalize_mentions(&out, &ps).is_none());
 }
 
-/// An importer placeholder id names no one: no ref, no name, rendered as its label; a write drops it.
-#[test]
-fn a_placeholder_id_names_no_one_and_a_write_drops_it() {
-    let d = doc(vec![m(Some(PLACEHOLDER), None, Some("Ana"))]);
-    let node = &d.blocks()[0].content[0];
-    assert_eq!(
-        (mention_person_id(node), refs(&d).mentions),
-        (None, Vec::<String>::new())
-    );
-    let names: HashMap<String, String> = [(PLACEHOLDER.to_string(), "Someone Real".to_string())]
-        .into_iter()
-        .collect();
-    assert!(
-        name_mentions(&d, &names).is_none(),
-        "no name lookup for a placeholder"
-    );
-    assert_eq!(to_text(&d), "@Ana");
-    let stored = normalize_mentions(&d, &People::default()).unwrap_or_else(|| panic!("dropped"));
-    assert_eq!(stored.blocks()[0].content[0].attr_str("id"), None);
-    assert_eq!(stored.blocks()[0].content[0].attr_str("label"), Some("Ana"));
-    let real = doc(vec![m(Some(ANA), None, None)]);
-    assert_eq!(mention_person_id(&real.blocks()[0].content[0]), Some(ANA));
-}
-
-/// The lookup list: id-less addresses and mailto targets, trimmed, lower case, once; never an id's address or a
-/// placeholder.
+/// The lookup list: id-less addresses and mailto targets, trimmed, lower case, once; never an id's address.
 #[test]
 fn mention_addresses_lists_what_a_write_looks_up_once() {
     let d = doc(vec![
         m(Some(ANA), Some("ana@x.io"), None),
         m(None, Some(" Bea@X.io "), None),
         m(None, Some("bea@x.io"), None),
-        m(None, Some("cfref-1@unresolved.invalid"), None),
         link("Cal", "mailto:CAL@x.io?cc=dan@x.io", false),
         link("nobody", "mailto:", false),
     ]);
     assert_eq!(mention_addresses(&d), ["bea@x.io", "cal@x.io"]);
-}
-
-fn set(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    pairs
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.clone()))
-        .collect()
-}
-
-/// The converter writes its placeholder into the mention's `id` (never an email); a `Set` carrying an email resolves
-/// to the id and label only, and a fallback becomes text.
-#[test]
-fn confluence_mentions_resolve_without_any_address() {
-    let body = "<p>hi <ac:link><ri:user ri:account-id=\"557058:abc\"/></ac:link> there</p>";
-    let imp = from_confluence_storage(body, &ConfluenceCtx::default());
-    assert!(
-        no_email_attr(&imp.doc) && !shows_address(&imp.doc.to_json().to_string()),
-        "{}",
-        imp.doc.to_json()
-    );
-    let r = imp.refs.first().unwrap_or_else(|| panic!("one ref"));
-    assert_eq!((r.node.as_str(), r.attr.as_str()), ("mention", "id"));
-    assert!(
-        r.placeholder.starts_with("00000000-0000-8000-8000-"),
-        "{}",
-        r.placeholder
-    );
-    let given = set(&[
-        ("id", json!(ANA)),
-        ("email", json!("ana@x.io")),
-        ("label", json!("Ana")),
-    ]);
-    let d = resolve_refs(&imp.doc, &imp.refs, |_| Resolution::Set(given.clone()))
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert!(no_email_attr(&d), "{}", d.to_json());
-    assert_eq!(
-        (refs(&d).mentions, to_text(&d)),
-        (vec![ANA.to_string()], "hi @Ana there".to_string())
-    );
-    for (how, out) in every_output(&d) {
-        assert!(!shows_address(&out), "{how}: {out}");
-    }
-    let text = resolve_refs(&imp.doc, &imp.refs, |_| {
-        Resolution::ReplaceWithText("@Ana".into())
-    });
-    assert_eq!(
-        text.map(|d| to_text(&d)).ok().as_deref(),
-        Some("hi @Ana there")
-    );
 }
 
 /// An unresolved mention with nothing left (no id, label or email) stays a mention through markdown, HTML and Yjs.

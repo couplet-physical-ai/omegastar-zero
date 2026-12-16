@@ -4,8 +4,6 @@ export interface Shortcut {
   label: string;
   keys: string[];
   group: "Text" | "Blocks" | "Lists" | "Tables" | "Insert" | "Links" | "Navigation" | "Editing";
-  /** Confluence users know it under this binding too (shown as a note when it differs). */
-  confluence?: string;
   /** Shown in the sheet: how to get it without a key, or why the familiar key is not bound. */
   note?: string;
 }
@@ -15,13 +13,13 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "italic", label: "Italic", keys: ["Mod-i"], group: "Text" },
   { id: "underline", label: "Underline", keys: ["Mod-u"], group: "Text" },
   { id: "strike", label: "Strikethrough", keys: ["Mod-Shift-s"], group: "Text" },
-  { id: "code", label: "Inline code", keys: ["Mod-Shift-m"], group: "Text", confluence: "Mod-Shift-m" },
+  { id: "code", label: "Inline code", keys: ["Mod-Shift-m"], group: "Text" },
   { id: "highlight", label: "Highlight", keys: ["Mod-Shift-h"], group: "Text" },
   { id: "clearFormat", label: "Clear formatting", keys: [], group: "Text" },
-  { id: "p", label: "Normal text", keys: ["Mod-Alt-0"], group: "Blocks", confluence: "Ctrl-0" },
-  { id: "h1", label: "Heading 1", keys: ["Mod-Alt-1"], group: "Blocks", confluence: "Ctrl-1" },
-  { id: "h2", label: "Heading 2", keys: ["Mod-Alt-2"], group: "Blocks", confluence: "Ctrl-2" },
-  { id: "h3", label: "Heading 3", keys: ["Mod-Alt-3"], group: "Blocks", confluence: "Ctrl-3" },
+  { id: "p", label: "Normal text", keys: ["Mod-Alt-0"], group: "Blocks" },
+  { id: "h1", label: "Heading 1", keys: ["Mod-Alt-1"], group: "Blocks" },
+  { id: "h2", label: "Heading 2", keys: ["Mod-Alt-2"], group: "Blocks" },
+  { id: "h3", label: "Heading 3", keys: ["Mod-Alt-3"], group: "Blocks" },
   { id: "h4", label: "Heading 4", keys: ["Mod-Alt-4"], group: "Blocks" },
   { id: "h5", label: "Heading 5", keys: ["Mod-Alt-5"], group: "Blocks" },
   { id: "h6", label: "Heading 6", keys: ["Mod-Alt-6"], group: "Blocks" },
@@ -33,8 +31,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "alignCenter", label: "Align center", keys: [], group: "Blocks", note: "No key: Google Docs' key for it is the app's Ask about this page" },
   { id: "alignRight", label: "Align right", keys: ["Mod-Shift-r"], group: "Blocks" },
   { id: "alignJustify", label: "Justify", keys: ["Mod-Shift-j"], group: "Blocks" },
-  { id: "bullets", label: "Bulleted list", keys: ["Mod-Shift-8", "Mod-Shift-b"], group: "Lists", confluence: "Mod-Shift-b" },
-  { id: "numbers", label: "Numbered list", keys: ["Mod-Shift-7"], group: "Lists", confluence: "Mod-Shift-n" },
+  { id: "bullets", label: "Bulleted list", keys: ["Mod-Shift-8", "Mod-Shift-b"], group: "Lists" },
+  { id: "numbers", label: "Numbered list", keys: ["Mod-Shift-7"], group: "Lists" },
   { id: "tasks", label: "Task list", keys: ["Mod-Shift-9"], group: "Lists" },
   { id: "indent", label: "Indent list item", keys: ["Tab"], group: "Lists" },
   { id: "outdent", label: "Outdent list item", keys: ["Shift-Tab"], group: "Lists" },
@@ -55,7 +53,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "shortcuts", label: "Keyboard shortcuts", keys: ["Mod-/"], group: "Navigation" },
   { id: "toolbar", label: "Move focus to the toolbar", keys: ["Alt-F10"], group: "Navigation" },
   { id: "blockMenu", label: "Open the block menu", keys: ["Alt-Enter"], group: "Navigation" },
-  { id: "comment", label: "Comment on the selection", keys: ["Mod-Alt-m"], group: "Editing", confluence: "Mod-Alt-m" },
+  { id: "comment", label: "Comment on the selection", keys: ["Mod-Alt-m"], group: "Editing" },
 ];
 
 export const shortcut = (id: string): Shortcut | undefined => SHORTCUTS.find((s) => s.id === id);

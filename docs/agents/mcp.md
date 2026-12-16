@@ -309,7 +309,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","a
 
 ## Docs
 
-Docs has 80 operations, and each one is a tool. The tools turn on with the Docs module and act as the caller, so a page the caller cannot open is a `404` for the agent too. Writes made through MCP are marked as agent calls in the audit log.
+Docs has 82 operations, and each one is a tool. The tools turn on with the Docs module and act as the caller, so a page the caller cannot open is a `404` for the agent too. Writes made through MCP are marked as agent calls in the audit log.
 
 ### Editing by block id
 
@@ -446,6 +446,8 @@ Routes are under `/api/v1/docs`. The CLI column is the same operation as a comma
 |  | `docs.template_delete` | `docs_template_delete` | `omzero docs template delete <id>` | DELETE `/templates/{id}` | Delete a template. |
 |  | `docs.template_use` | `docs_template_use` | `omzero docs template use <id>` | POST `/templates/{id}/use` | Make a page from a template. |
 | Links | `docs.unfurl` | `docs_unfurl` | `omzero docs unfurl` | GET `/unfurl` | Preview a link as a card. |
+|  | `docs.unfurl_batch` | `docs_unfurl_batch` | `omzero docs unfurl batch` | POST `/unfurl/batch` | Preview many links at once. |
+|  | `docs.unfurl_sign` | `docs_unfurl_sign` | `omzero docs unfurl sign` | POST `/unfurl/sign` | Sign image links for the proxy. |
+|  | `docs.unfurl_image` | `docs_unfurl_image` | `omzero docs unfurl image` | GET `/unfurl/image` | Load a signed preview image. |
 | Events | `docs.events` | `docs_events` | `omzero docs events` | GET `/events` | Stream Docs changes you can see as server-sent events. |
 | Admin | `docs.health` | `docs_health` | `omzero docs health` | GET `/admin/health` | Read the Docs health counters (docs admins). |
-|  | `docs.import_map` | `docs_import_map` | `omzero docs import map` | GET `/import/map` | Where an imported source record landed. |

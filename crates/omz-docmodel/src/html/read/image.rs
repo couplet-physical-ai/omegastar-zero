@@ -4,7 +4,7 @@
 use super::blocks::{find, find_by};
 use super::flow::{Flow, collapse};
 use super::own::{complete, data_attrs, fit};
-use super::{Ctx, Reader, foreign};
+use super::{Ctx, Reader};
 use crate::attrs;
 use crate::html::arena::{Dom, El};
 use crate::html::read::Origin;
@@ -18,11 +18,7 @@ use std::iter;
 type Attrs = Map<String, Value>;
 
 /// `<img>`: an image with an http(s) source; a refused source leaves the alt text or a placeholder (noted).
-/// Confluence emoticons become emoji.
 pub(super) fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
-    if el.has_class("emoticon") {
-        return foreign::emoticon(r, el, ctx, flow);
-    }
     let mut attrs = Map::new();
     if let Some(bad) = img_attrs(el, &mut attrs, Origin::Foreign) {
         r.refuse("image", &bad);

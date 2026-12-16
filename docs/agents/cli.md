@@ -358,7 +358,7 @@ The CLI sends the profile's API key, else its app session, else its setup token 
 
 ## Docs
 
-Every Docs operation is a command under `omzero docs`, made from its operation id: `docs.page_get` is `omzero docs page get <id>`, and `omzero docs page-get <id>` works too. Path parameters come first, in the order of the route. Query parameters are options, a JSON body goes in `--data` (text, or `@file`), and an upload takes `--file file=@path`. The commands appear once the Docs module is on. [MCP](mcp.md#docs) lists all 80 operations with their commands and tools.
+Every Docs operation is a command under `omzero docs`, made from its operation id: `docs.page_get` is `omzero docs page get <id>`, and `omzero docs page-get <id>` works too. Path parameters come first, in the order of the route. Query parameters are options, a JSON body goes in `--data` (text, or `@file`), and an upload takes `--file file=@path`. The commands appear once the Docs module is on. [MCP](mcp.md#docs) lists all 82 operations with their commands and tools.
 
 A worked sequence, run with a person's API key:
 

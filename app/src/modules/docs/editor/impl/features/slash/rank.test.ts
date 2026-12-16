@@ -27,7 +27,7 @@ describe("slash ranking", () => {
     expect(rank("panel", items, []).map((x) => x.id)).toEqual(["label", "alias", "kw"]);
   });
 
-  it("finds blocks by alias, Confluence name and markdown", () => {
+  it("finds blocks by alias and markdown", () => {
     expect(first("h2")).toBe("heading2");
     expect(first("#")).toBe("heading1");
     expect(first("##")).toBe("heading2");

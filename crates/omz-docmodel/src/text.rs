@@ -343,9 +343,9 @@ flag! {
 }
 
 impl Collector {
-    /// Adds `v` once; empty values and import placeholders are not references.
+    /// Adds `v` once; empty values are not references.
     fn push(&mut self, list: usize, v: Option<&str>) {
-        let Some(v) = v.filter(|v| !v.is_empty() && !super::confluence::is_placeholder(v)) else {
+        let Some(v) = v.filter(|v| !v.is_empty()) else {
             return;
         };
         let (Some(out), Some(seen)) = (self.lists.get_mut(list), self.seen.get_mut(list)) else {

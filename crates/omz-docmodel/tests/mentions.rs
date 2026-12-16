@@ -34,14 +34,13 @@ fn mention(id: Option<&str>, email: &str) -> Value {
     json!({"type": "mention", "attrs": {"id": id, "email": email, "label": "Name"}})
 }
 
-/// Ana by id and address, Bea and Cal by address only, an import placeholder, Ana again.
+/// Ana by id and address, Bea and Cal by address only, Ana again.
 #[cfg(test)]
 fn page() -> Doc {
     let kids = [
         mention(Some(ANA), "ana@x.io"),
         mention(None, "bea@x.io"),
         mention(None, "cal@x.io"),
-        mention(None, "cfref-3@unresolved.invalid"),
         mention(Some(ANA), "ana@x.io"),
     ];
     let p = json!({"type": "paragraph", "attrs": {"blockId": "mentionp01"}, "content": kids});
@@ -97,7 +96,7 @@ mod tests {
         assert_eq!(
             r.mention_emails,
             ["bea@x.io", "cal@x.io"],
-            "id-less, as written; placeholders are no refs"
+            "id-less, as written"
         );
         let wire = serde_json::to_value(&r).unwrap_or_default();
         assert_eq!(wire["mentionEmails"], json!(["bea@x.io", "cal@x.io"]));
@@ -116,7 +115,7 @@ mod tests {
         );
         let stamped =
             normalize_mentions(&page(), &ps).unwrap_or_else(|| panic!("Bea and Cal get ids"));
-        let want = [Some(ANA), Some(BEA), Some(CAL), None, Some(ANA)].map(|s| s.map(String::from));
+        let want = [Some(ANA), Some(BEA), Some(CAL), Some(ANA)].map(|s| s.map(String::from));
         assert_eq!(
             ids_of(&stamped),
             want,
@@ -139,7 +138,7 @@ mod tests {
         let kept = normalize_mentions(&page(), &none).unwrap_or_else(|| panic!("emails go"));
         assert_eq!(
             ids_of(&kept),
-            [Some(ANA), None, None, None, Some(ANA)].map(|s| s.map(String::from))
+            [Some(ANA), None, None, Some(ANA)].map(|s| s.map(String::from))
         );
         assert!(
             strip::no_email_attr(&kept) && refs(&kept).mention_emails.is_empty(),
