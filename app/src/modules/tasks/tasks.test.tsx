@@ -518,8 +518,9 @@ describe("server answers and live updates", () => {
     await mount("/tasks?task=OPS-3");
     const dialog = await until(panel, "panel");
     mock.elsewhere.addLabel("Permits");
-    await click(await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker button")].find((one) => one.textContent?.includes("New label")), "new label"));
-    const input = await until(() => dialog.querySelector<HTMLInputElement>('input[aria-label="New label name"]'), "label name");
+    await click(await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker button")].find((one) => one.textContent?.includes("Add new label")), "new label"));
+    const creator = await until(() => [...document.querySelectorAll("dialog[open]")].find((one) => one.textContent?.includes("New label")), "label dialog");
+    const input = creator.querySelector<HTMLInputElement>('input[name="name"]') as HTMLInputElement;
     await type(input, "Permits");
     await act(async () => input.form?.requestSubmit());
     await wait(80);

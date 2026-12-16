@@ -3,12 +3,36 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 import { ApiError } from "../../api/client";
 import { useRouter } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
-import { Avatar, Button, Chip, Dialog, EmptyState, IconButton, Input, MentionInput, MentionText, PeoplePicker, Select, Spinner, useToast } from "../../ui";
+import {
+  Avatar,
+  Button,
+  Chip,
+  Dialog,
+  EmptyState,
+  formKey,
+  FormStatus,
+  IconButton,
+  Input,
+  MentionInput,
+  MentionText,
+  PeoplePicker,
+  readDraft,
+  Select,
+  Spinner,
+  SubmitButton,
+  useCreateEntry,
+  useForm,
+  useToast,
+} from "../../ui";
+import { personCreator } from "../people/creators";
 import { useSaveTask } from "./actions";
 import { isNotSetUp, tasksApi } from "./api";
+import { labelCreator } from "./creators";
 import { usePeople, useTaskChanges, useTasks } from "./data";
+import { FieldError } from "./parts";
 import { projectPath } from "./Projects";
-import { nextLabelColor, orderStatuses, PRIORITIES, timeAgo } from "./state";
+import { commentBody, taskTitle } from "./rules";
+import { orderStatuses, PRIORITIES, timeAgo } from "./state";
 import type { Comment, Label, Priority, Status, Task, TaskPatch } from "./types";
 
 const isSubmitKey = (event: KeyboardEvent) => event.key === "Enter" && (event.metaKey || event.ctrlKey);
@@ -26,93 +50,134 @@ function Property({ label, children }: { label: string; children: (id: string) =
   );
 }
 
-function TitleField({ task, onSave, onEscape }: { task: Task; onSave: (title: string) => void; onEscape: () => void }) {
-  const [title, setTitle] = useState(task.title);
+/** Sends one change to a task and lets a failure throw, so the form that asked keeps what was typed. */
+function useSendTask(task: Task) {
+  const { publish } = useTasks();
+  return async (patch: TaskPatch) => {
+    const saved = await tasksApi.update(task.ref, patch);
+    publish({ kind: "saved", task: saved });
+    return saved;
+  };
+}
+
+function TitleField({ task, onEscape }: { task: Task; onEscape: () => void }) {
+  const send = useSendTask(task);
+  const form = useForm({
+    formKey: formKey("tasks", "title", task.id),
+    initial: { title: task.title },
+    rules: { title: taskTitle },
+    serverCodes: { invalid_title: "title" },
+    onSubmit: (values: { title: string }) => send({ title: values.title.trim() }),
+  });
   const [was, setWas] = useState(task.title);
   if (task.title !== was) {
     setWas(task.title);
-    setTitle(task.title);
+    if (!form.dirty) form.reset({ title: task.title });
   }
+  const field = form.input("title");
   const commit = () => {
-    const text = title.trim();
-    if (!text) setTitle(task.title);
-    else if (text !== task.title) onSave(text);
+    if (!form.dirty || form.submitting) return;
+    if (!form.values.title.trim()) form.discard();
+    else void form.submit();
   };
   return (
-    <textarea
-      className="tasks-panel__title"
-      aria-label="Title"
-      rows={1}
-      value={title}
-      maxLength={500}
-      onChange={(event) => setTitle(event.target.value.replace(/\n/g, " "))}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        } else if (event.key === "Escape" && title !== task.title) {
-          event.preventDefault();
-          event.stopPropagation();
-          onEscape();
-          setTitle(task.title);
-        }
-      }}
-    />
+    <form {...form.formProps} className="tasks-panel__title-form">
+      <FormStatus form={form} summary="never" />
+      <textarea
+        {...field}
+        className="tasks-panel__title"
+        aria-label="Title"
+        rows={1}
+        onChange={(event) => form.set("title", event.target.value.replace(/\n/g, " "))}
+        onBlur={() => {
+          field.onBlur();
+          commit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === "Escape" && form.dirty) {
+            event.preventDefault();
+            event.stopPropagation();
+            onEscape();
+            form.discard();
+          }
+        }}
+      />
+      <FieldError id={field.id} error={form.errors.title} />
+    </form>
   );
 }
 
-function Description({ task, onSave, onEscape }: { task: Task; onSave: (text: string) => Promise<unknown>; onEscape: () => void }) {
+function DescriptionEditor({ task, onDone, onEscape }: { task: Task; onDone: () => void; onEscape: () => void }) {
+  const send = useSendTask(task);
+  const form = useForm({
+    formKey: formKey("tasks", "description", task.id),
+    initial: { description: task.description },
+    onSubmit: (values: { description: string }) => send({ description: values.description }),
+    onSuccess: onDone,
+  });
+  const field = form.field("description");
+  return (
+    <form {...form.formProps} className="tasks-desc tasks-desc--editing">
+      <FormStatus form={form} summary="never" />
+      <MentionInput
+        id={field.id}
+        name={field.name}
+        className="tasks-desc__input"
+        aria-label="Description"
+        aria-invalid={field.error ? true : undefined}
+        aria-describedby={field.describedBy}
+        value={field.value}
+        rows={6}
+        autoFocus
+        placeholder="Add details. Type @ to mention someone."
+        onChange={field.onChange}
+        onKeyDown={(event) => {
+          if (isSubmitKey(event)) {
+            event.preventDefault();
+            void form.submit();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onEscape();
+            form.discard();
+            onDone();
+          }
+        }}
+      />
+      <FieldError id={field.id} error={field.error} />
+      <div className="tasks-desc__actions">
+        <span className="tasks-hint">Ctrl + Enter saves, Esc cancels</span>
+        <Button
+          size="sm"
+          disabled={form.submitting}
+          onClick={() => {
+            form.discard();
+            onDone();
+          }}
+        >
+          Cancel
+        </Button>
+        <SubmitButton form={form} size="sm">
+          Save
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+function Description({ task, onEscape }: { task: Task; onEscape: () => void }) {
   const { navigate } = useRouter();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(task.description);
-  const [busy, setBusy] = useState(false);
+  // An edit left unsaved opens again where it was.
+  const [editing, setEditing] = useState(() => readDraft(formKey("tasks", "description", task.id)) !== null);
   const editButton = useRef<HTMLSpanElement>(null);
   const stop = () => {
     setEditing(false);
     requestAnimationFrame(() => editButton.current?.querySelector("button")?.focus());
   };
-  const save = async () => {
-    setBusy(true);
-    await onSave(draft);
-    setBusy(false);
-    stop();
-  };
-  if (editing) {
-    return (
-      <div className="tasks-desc tasks-desc--editing">
-        <MentionInput
-          className="tasks-desc__input"
-          aria-label="Description"
-          value={draft}
-          rows={6}
-          autoFocus
-          placeholder="Add details. Type @ to mention someone."
-          onChange={setDraft}
-          onKeyDown={(event) => {
-            if (isSubmitKey(event)) {
-              event.preventDefault();
-              void save();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onEscape();
-              stop();
-            }
-          }}
-        />
-        <div className="tasks-desc__actions">
-          <span className="tasks-hint">Ctrl + Enter saves, Esc cancels</span>
-          <Button size="sm" onClick={stop}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="primary" busy={busy} onClick={() => void save()}>
-            Save
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  if (editing) return <DescriptionEditor task={task} onDone={stop} onEscape={onEscape} />;
   return (
     <div className="tasks-desc">
       {task.description.trim() ? (
@@ -121,15 +186,7 @@ function Description({ task, onSave, onEscape }: { task: Task; onSave: (text: st
         </div>
       ) : null}
       <span ref={editButton}>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={task.description.trim() ? undefined : "plus"}
-          onClick={() => {
-            setDraft(task.description);
-            setEditing(true);
-          }}
-        >
+        <Button size="sm" variant="ghost" icon={task.description.trim() ? undefined : "plus"} onClick={() => setEditing(true)}>
           {task.description.trim() ? "Edit description" : "Add description"}
         </Button>
       </span>
@@ -138,38 +195,13 @@ function Description({ task, onSave, onEscape }: { task: Task; onSave: (text: st
 }
 
 function Labels({ task, onSave }: { task: Task; onSave: (ids: string[]) => void }) {
-  const { labels, workspace, addLabel } = useTasks();
-  const toast = useToast();
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
+  const { labels } = useTasks();
   const chosen = new Set(task.labels.map((label) => label.id));
   const all = [...labels, ...task.labels.filter((label) => !labels.some((known) => known.id === label.id))];
   const toggle = (id: string) => onSave(chosen.has(id) ? [...chosen].filter((other) => other !== id) : [...chosen, id]);
-  const pick = (label: Label) => {
-    addLabel(label);
-    onSave([...chosen, label.id]);
-    setName("");
-    setAdding(false);
-  };
-  const create = async () => {
-    const text = name.trim();
-    if (!text) return;
-    const named = (list: readonly Label[]) => list.find((label) => label.name.toLowerCase() === text.toLowerCase());
-    const known = named(labels);
-    if (known) return pick(known);
-    try {
-      pick(await tasksApi.createLabel(workspace.id, text, nextLabelColor(labels)));
-    } catch (error) {
-      const taken = error instanceof ApiError && error.code === "label_exists";
-      const existing = taken ? named(await tasksApi.labels(workspace.id).catch(() => [])) : undefined;
-      if (existing) return pick(existing);
-      toast({
-        tone: "error",
-        message: taken ? `There is already a label “${text}”` : "The label was not created",
-        hint: error instanceof ApiError && !taken ? error.message : undefined,
-      });
-    }
-  };
+  const entry = useCreateEntry(labelCreator, (label: Label) => {
+    if (!chosen.has(label.id)) onSave([...chosen, label.id]);
+  });
   return (
     <div className="tasks-label-picker" role="group" aria-label="Labels">
       {all.map((label) => (
@@ -178,37 +210,12 @@ function Labels({ task, onSave }: { task: Task; onSave: (ids: string[]) => void 
           {label.name}
         </Chip>
       ))}
-      {adding ? (
-        <form
-          className="tasks-label-picker__new"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <Input
-            aria-label="New label name"
-            value={name}
-            autoFocus
-            maxLength={40}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                setAdding(false);
-              }
-            }}
-          />
-          <Button size="sm" type="submit">
-            Add
-          </Button>
-        </form>
-      ) : (
-        <Button size="sm" variant="ghost" icon="plus" onClick={() => setAdding(true)}>
-          New label
+      {entry.allowed ? (
+        <Button size="sm" variant="ghost" icon="plus" onClick={() => entry.start()}>
+          {entry.label}
         </Button>
-      )}
+      ) : null}
+      {entry.dialog}
     </div>
   );
 }
@@ -220,8 +227,6 @@ function Comments({ task }: { task: Task }) {
   const loaded = useLoad(() => tasksApi.comments(task.ref), task.ref);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [source, setSource] = useState(loaded.data);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
   const [now] = useState(() => new Date());
   if (loaded.data !== source) {
     setSource(loaded.data);
@@ -232,19 +237,16 @@ function Comments({ task }: { task: Task }) {
   });
   const list = comments ?? [];
   const people = usePeople(list.flatMap((comment) => (comment.author_id ? [comment.author_id] : [])));
-  const send = async () => {
-    if (!draft.trim() || busy) return;
-    setBusy(true);
-    try {
-      const comment = await tasksApi.comment(task.ref, draft.trim());
-      setComments((all) => [...(all ?? []), comment]);
-      setDraft("");
-    } catch (error) {
-      toast({ tone: "error", message: "The comment was not posted", hint: error instanceof ApiError ? error.message : undefined });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const form = useForm({
+    formKey: formKey("tasks", "comment", task.id),
+    initial: { body: "" },
+    rules: { body: commentBody },
+    serverCodes: { invalid_body: "body" },
+    afterSuccess: "reset",
+    onSubmit: (values: { body: string }) => tasksApi.comment(task.ref, values.body.trim()),
+    onSuccess: (comment) => setComments((all) => [...(all ?? []), comment]),
+  });
+  const body = form.field("body");
   const remove = async (comment: Comment) => {
     try {
       await tasksApi.removeComment(comment.id);
@@ -287,27 +289,33 @@ function Comments({ task }: { task: Task }) {
           })}
         </ol>
       ) : null}
-      <div className="tasks-composer">
+      <form {...form.formProps} className="tasks-composer">
+        <FormStatus form={form} summary="never" />
         <MentionInput
+          id={body.id}
+          name={body.name}
           aria-label="New comment"
-          value={draft}
+          aria-invalid={body.error ? true : undefined}
+          aria-describedby={body.describedBy}
+          value={body.value}
           rows={2}
           placeholder="Write a comment. Type @ to mention someone."
-          onChange={setDraft}
+          onChange={body.onChange}
           onKeyDown={(event) => {
             if (isSubmitKey(event)) {
               event.preventDefault();
-              void send();
+              void form.submit();
             }
           }}
         />
+        <FieldError id={body.id} error={body.error} />
         <div className="tasks-composer__actions">
           <span className="tasks-hint">Ctrl + Enter sends</span>
-          <Button size="sm" variant="primary" busy={busy} disabled={!draft.trim()} onClick={() => void send()}>
+          <SubmitButton form={form} size="sm">
             Comment
-          </Button>
+          </SubmitButton>
         </div>
-      </div>
+      </form>
     </section>
   );
 }
@@ -377,7 +385,7 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
       </div>
       <div className="tasks-panel__body">
         <h2 className="ui-visually-hidden">{task.title}</h2>
-        <TitleField task={task} onEscape={swallowEscape} onSave={(title) => void patch({ title })} />
+        <TitleField task={task} onEscape={swallowEscape} />
         <div className="tasks-props">
           <Property label="Status">
             {(id) => (
@@ -408,6 +416,7 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
                   multiple={false}
                   value={task.assignee_id ? [task.assignee_id] : []}
                   placeholder="Assign someone"
+                  create={personCreator}
                   onChange={(ids) => void patch({ assignee_id: ids.at(-1) ?? null })}
                 />
                 {task.assignee_id !== me ? (
@@ -445,7 +454,7 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
           <h3 className="tasks-section-title" id="tasks-desc-title">
             Description
           </h3>
-          <Description task={task} onEscape={swallowEscape} onSave={(description) => patch({ description })} />
+          <Description task={task} onEscape={swallowEscape} />
         </section>
         <Comments task={task} />
       </div>
