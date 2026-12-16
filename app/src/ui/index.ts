@@ -11,3 +11,18 @@ export { Card, GroupHeader, List, ListItem, PageHeader, Table, Tabs, Toolbar } f
 export type { Column, Tab } from "./layout";
 export { Dialog, Drawer, Menu, Sheet } from "./overlays";
 export type { MenuEntry } from "./overlays";
+export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, mentionPath, menuKey, usePeopleResults } from "./people";
+export type { MentionInputProps, MentionTextProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps } from "./people";
+export {
+  extractMentions,
+  findTrigger,
+  insertMention,
+  mentionMarkup,
+  mentionsToPlainText,
+  parseMentions,
+  reconcileMentions,
+  serializeMentions,
+} from "./mentions";
+export type { Mention, MentionKind, MentionTrigger, PlacedMention } from "./mentions";
+export { lookupPerson, lookupPersonByEmail, photoPath, rankPeople, recentPeople, rememberPerson, scorePerson, searchPeople } from "./peopleSearch";
+export type { PeopleSource, PersonRef } from "./peopleSearch";
