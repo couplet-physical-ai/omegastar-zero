@@ -205,11 +205,15 @@ export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: pv
 /** The message an error should show. */
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === "host_unreachable") return "The host did not answer. Check that it is up and that port 8006 is reachable from this server.";
-    if (error.code === "fingerprint_mismatch") return "The host's certificate changed since it was added. Remove it and enroll it again if that was expected.";
-    if (error.code === "token_invalid") return "Proxmox refused the API token. Check the token id and secret, or re-run the enroll command.";
-    if (error.code === "code_expired") return "The enroll command expired. Create a new one.";
-    return error.message;
+    // the server's own words name the host, the path and the missing privilege; its hint says what to do
+    const fallback: Record<string, string> = {
+      host_unreachable: "The host did not answer. Check that it is up and that port 8006 is reachable from this server.",
+      fingerprint_mismatch: "The host's certificate changed since it was added. Remove it and enroll it again if that was expected.",
+      token_invalid: "Proxmox refused the API token. Run the enroll command on the host again.",
+      code_expired: "The enroll command expired. Create a new one.",
+    };
+    const text = error.message || fallback[error.code] || error.code;
+    return error.hint ? `${text}. ${error.hint}`.replace(/\.\. /, ". ") : text;
   }
   return error instanceof Error ? error.message : String(error);
 }

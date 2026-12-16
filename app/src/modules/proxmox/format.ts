@@ -1,4 +1,4 @@
-import type { Alert, AlertKind, NodeStatus, Timeframe } from "./types";
+import type { Alert, AlertKind, Guest, NodeStatus, Timeframe } from "./types";
 import type { Tone } from "../../ui";
 
 const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -155,3 +155,13 @@ export const nodeName = (id: string): string => id.slice(id.lastIndexOf("/") + 1
 
 /** The node id for `name` in `cluster`. */
 export const nodeId = (cluster: string, name: string): string => `${cluster}/${name}`;
+
+/** The guest's node id; older answers named only the node. */
+export const guestNodeId = (guest: Pick<Guest, "id" | "node">): string =>
+  guest.node.includes("/") ? guest.node : `${guest.id.slice(0, guest.id.lastIndexOf("/"))}/${guest.node}`;
+/** `prod / pve-1`, or just `pve-3` for a standalone host. */
+export const nodeLabel = (id: string): string => {
+  const name = nodeName(id);
+  const cluster = id.slice(0, id.lastIndexOf("/"));
+  return !cluster || cluster === name ? name : `${cluster} / ${name}`;
+};

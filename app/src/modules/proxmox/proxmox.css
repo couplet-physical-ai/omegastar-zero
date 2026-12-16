@@ -1257,3 +1257,7 @@
 .pve-enroll__address .ui-field {
   flex: 0 1 320px;
 }
+
+.pve-nowrap {
+  white-space: nowrap;
+}

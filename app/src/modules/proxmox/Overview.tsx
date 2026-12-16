@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { Link } from "../../shell/router";
 import { Chip, SearchField, Select, StatusDot } from "../../ui";
 import { Meter } from "./charts";
-import { useLiveState, useSettings } from "./data";
-import { bytes, known, nodeName, pveVersion, ratio, uptime } from "./format";
+import { useGuests, useLiveState, useSettings } from "./data";
+import { bytes, guestNodeId, known, nodeName, pveVersion, ratio, uptime } from "./format";
 import { AlertsStrip, clusterText, NetCell, NodeStatus } from "./parts";
 import { nodePath } from "./routes";
 import { VirtualTable, type VColumn } from "./table";
@@ -16,21 +16,22 @@ export function useThresholds(): Thresholds {
   return useSettings().data?.thresholds ?? DEFAULT_THRESHOLDS;
 }
 
-/** Alerts whose target is this node. */
-export function alertsFor(alerts: readonly Alert[], node: Pick<PveNode, "id" | "name">): Alert[] {
+/** Alerts whose target is this node, its storage, disks and pools, or (given where guests run) its guests. */
+export function alertsFor(alerts: readonly Alert[], node: Pick<PveNode, "id" | "name">, guestNode?: ReadonlyMap<string, string>): Alert[] {
   return alerts.filter(
     (alert) =>
       alert.target === `node:${node.id}` ||
+      (alert.target.startsWith("guest:") && guestNode?.get(alert.target.slice(6)) === node.id) ||
       alert.target.startsWith(`storage:${node.id}/`) ||
       alert.target.startsWith(`disk:${node.id}:`) ||
       alert.target.startsWith(`pool:${node.id}/`),
   );
 }
 
-export function needsAttention(node: PveNode, alerts: readonly Alert[], t: Thresholds): boolean {
+export function needsAttention(node: PveNode, alerts: readonly Alert[], t: Thresholds, guestNode?: ReadonlyMap<string, string>): boolean {
   return (
     node.status !== "online" ||
-    alertsFor(alerts, node).length > 0 ||
+    alertsFor(alerts, node, guestNode).length > 0 ||
     known(node.cpu) >= t.cpu ||
     known(ratio(node.mem_used, node.mem_total)) >= t.mem ||
     known(ratio(node.rootfs_used, node.rootfs_total)) >= t.storage
@@ -90,7 +91,13 @@ function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
   );
 }
 
-export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: ReturnType<typeof useLiveState>["samples"], options: { cluster?: boolean } = {}): VColumn<PveNode>[] {
+export function nodeColumns(
+  alerts: readonly Alert[],
+  t: Thresholds,
+  samples: ReturnType<typeof useLiveState>["samples"],
+  options: { cluster?: boolean; guestNode?: ReadonlyMap<string, string> } = {},
+): VColumn<PveNode>[] {
+  const mine = (node: PveNode) => alertsFor(alerts, node, options.guestNode);
   const columns: VColumn<PveNode>[] = [
     {
       id: "name",
@@ -199,13 +206,13 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       id: "alerts",
       header: "Alerts",
       sortBy: (node) => {
-        const mine = alertsFor(alerts, node);
-        return mine.filter((alert) => alert.severity === "critical").length * 100 + mine.length;
+        const list = mine(node);
+        return list.filter((alert) => alert.severity === "critical").length * 100 + list.length;
       },
       descFirst: true,
       width: 68,
       align: "right",
-      cell: (node) => <AlertCount alerts={alertsFor(alerts, node)} />,
+      cell: (node) => <AlertCount alerts={mine(node)} />,
     },
   );
   return columns;
@@ -214,6 +221,8 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
 export function OverviewView({ overview }: { overview: Overview }) {
   const t = useThresholds();
   const { samples } = useLiveState();
+  const guests = useGuests();
+  const guestNode = useMemo(() => new Map((guests.data ?? []).map((guest) => [guest.id, guestNodeId(guest)])), [guests.data]);
   const [query, setQuery] = useState("");
   const [cluster, setCluster] = useState("");
   const [attention, setAttention] = useState(false);
@@ -224,11 +233,11 @@ export function OverviewView({ overview }: { overview: Overview }) {
       (node) =>
         (!q || node.name.toLowerCase().includes(q) || node.cluster.toLowerCase().includes(q)) &&
         (!cluster || clusterText(node) === cluster) &&
-        (!attention || needsAttention(node, overview.alerts, t)),
+        (!attention || needsAttention(node, overview.alerts, t, guestNode)),
     );
-  }, [overview, query, cluster, attention, t]);
-  const attentionCount = useMemo(() => overview.nodes.filter((node) => needsAttention(node, overview.alerts, t)).length, [overview, t]);
-  const columns = useMemo(() => nodeColumns(overview.alerts, t, samples), [overview.alerts, t, samples]);
+  }, [overview, query, cluster, attention, t, guestNode]);
+  const attentionCount = useMemo(() => overview.nodes.filter((node) => needsAttention(node, overview.alerts, t, guestNode)).length, [overview, t, guestNode]);
+  const columns = useMemo(() => nodeColumns(overview.alerts, t, samples, { guestNode }), [overview.alerts, t, samples, guestNode]);
 
   return (
     <div className="pve-stack">

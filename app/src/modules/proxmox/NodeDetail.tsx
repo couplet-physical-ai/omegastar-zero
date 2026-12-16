@@ -73,7 +73,8 @@ function NowLine({ node }: { node: NodeDetail }) {
         size="wide" labelled
         label="Swap"
         value={online && node.swap_total ? ratio(node.swap_used, node.swap_total) : null}
-        detail={`${bytes(node.swap_used)} of ${bytes(node.swap_total)}`}
+        text={node.swap_total === 0 ? "none" : undefined}
+        detail={node.swap_total === 0 ? "No swap on this node" : `${bytes(node.swap_used)} of ${bytes(node.swap_total)}`}
         className="pve-fleet__meter"
       />
       <Meter
@@ -156,7 +157,7 @@ function Disks({ disks }: { disks: readonly Disk[] }) {
                   label={`Wear of ${disk.devpath}`}
                   value={Math.max(0, 100 - disk.wearout) / 100}
                   threshold={0.8}
-                  detail={`${disk.wearout}% life left`}
+                  detail={`${disk.wearout}% left`}
                 />
               )}
             </td>
@@ -253,7 +254,7 @@ export function NodeView({ id }: { id: string }) {
     );
   }
   const detail = node.data;
-  const alerts = alertsFor(overview.data?.alerts ?? [], detail);
+  const alerts = alertsFor(overview.data?.alerts ?? [], detail, new Map(detail.guests.map((guest) => [guest.id, detail.id])));
   const facts = [
     clusterText(detail),
     detail.pve_version ? pveVersion(detail.pve_version) : null,

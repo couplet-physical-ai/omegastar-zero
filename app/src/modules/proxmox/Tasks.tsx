@@ -2,8 +2,7 @@ import { useMemo, useState } from "react";
 
 import { Chip, Drawer, SearchField, Select, Skeleton, StatusDot } from "../../ui";
 import { errorText, useOverview, useTaskLog, useTasks } from "./data";
-import { nodeName, stamp, taskWord } from "./format";
-import { nodeLabel } from "./Guests";
+import { nodeLabel, nodeName, stamp, taskWord } from "./format";
 import { LoadError, useNow } from "./parts";
 import { VirtualTable, type VColumn } from "./table";
 import type { PveTask } from "./types";
@@ -88,7 +87,7 @@ function taskColumns(node: string | null, now: number, onOpen: (task: PveTask) =
       },
       ...(node ? [] : [{ id: "node", header: "Node", sortBy: (task: PveTask) => nodeName(task.node), width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{nodeName(task.node)}</span> }]),
       { id: "user", header: "By", sortBy: (task) => task.user, width: 104, pri: 2, cell: (task) => <span className="pve-muted">{task.user}</span> },
-      { id: "start", header: "Started", sortBy: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{task.starttime === null ? "–" : stamp(task.starttime)}</span> },
+      { id: "start", header: "Started", sortBy: (task) => task.starttime, descFirst: true, width: 156, cell: (task) => <span className="pve-num pve-nowrap">{task.starttime === null ? "–" : stamp(task.starttime)}</span> },
       { id: "duration", header: "Took", sortBy: (task) => (task.starttime === null ? null : (task.endtime ?? now / 1000) - task.starttime), descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
     ];
 }

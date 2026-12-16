@@ -4,7 +4,7 @@ import { Link } from "../../shell/router";
 import { Chip, IconButton, SearchField, Select, Skeleton } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useGuests, useHistory, useOverview } from "./data";
-import { bytes, known, nodeName, pct, rate, ratio, uptime } from "./format";
+import { bytes, guestNodeId, known, nodeLabel, nodeName, pct, rate, ratio, uptime } from "./format";
 import { useThresholds } from "./Overview";
 import { LoadError, NodeStatus } from "./parts";
 import { nodePath } from "./routes";
@@ -25,9 +25,7 @@ const DISK: SeriesSpec[] = [
   { key: "disk_write", label: "Write", color: "var(--viz-3)", dash: true },
 ];
 
-export const clusterOf = (guest: Pick<Guest, "id">): string => guest.id.slice(0, guest.id.lastIndexOf("/"));
-/** The guest's node id; older answers named only the node. */
-export const guestNodeId = (guest: Guest): string => (guest.node.includes("/") ? guest.node : `${clusterOf(guest)}/${guest.node}`);
+
 const typeWord = (type: Guest["type"]) => (type === "qemu" ? "VM" : "CT");
 
 function GuestCharts({ guest }: { guest: Guest }) {
@@ -183,18 +181,11 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
 
 const TAG_LIMIT = 10;
 
-/** `prod / pve-1`, or just `pve-3` for a standalone host. */
-export const nodeLabel = (id: string): string => {
-  const name = nodeName(id);
-  const cluster = id.slice(0, id.lastIndexOf("/"));
-  return !cluster || cluster === name ? name : `${cluster} / ${name}`;
-};
-
 export function GuestsView() {
   const guests = useGuests();
   const overview = useOverview();
   const t = useThresholds();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
   const [node, setNode] = useState(() => new URLSearchParams(window.location.search).get("node") ?? "");

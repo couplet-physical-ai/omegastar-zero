@@ -5,7 +5,7 @@ import { StatusDot } from "../../ui";
 import { Sparkline } from "./charts";
 import { type Sample, useHistory, useLiveState } from "./data";
 import { ago, ALERT_LABEL, alertTone, rate, statusTone, statusWord } from "./format";
-import { nodePath, storagePath } from "./routes";
+import { nodePath, storagePath, viewPath } from "./routes";
 import type { Alert, PveNode } from "./types";
 
 /** Re-renders every `ms`, so relative times stay true. */
@@ -40,7 +40,10 @@ export function alertLink(target: string): { to: string | null; text: string } {
   const id = rest.join(":");
   if (kind === "node") return { to: nodePath(id), text: id.slice(id.lastIndexOf("/") + 1) };
   if (kind === "storage") return { to: storagePath(id), text: id.split("/").slice(-2).join(" / ") };
-  if (kind === "guest") return { to: null, text: `guest ${id.slice(id.lastIndexOf("/") + 1)}` };
+  if (kind === "guest") {
+    const vmid = id.slice(id.lastIndexOf("/") + 1);
+    return { to: `${viewPath("guests")}?q=${encodeURIComponent(vmid)}`, text: `guest ${vmid}` };
+  }
   if (kind === "disk") {
     // disk:<node id>:<devpath>
     const at = id.indexOf(":");
