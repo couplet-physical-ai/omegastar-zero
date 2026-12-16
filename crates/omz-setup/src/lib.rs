@@ -219,11 +219,18 @@ mod tests {
 
     async fn prepared_app() -> (tempfile::TempDir, AppState, super::Prepared) {
         let dir = tempfile::tempdir().unwrap();
-        let config = Config {
+        let mut config = Config {
             listen: "127.0.0.1:7555".parse().unwrap(),
             data_dir: dir.path().to_owned(),
             ..Config::default()
         };
+
+        // The service URLs are given, so preparing needs no K3s node.
+        config.keycloak.url = Some("http://192.0.2.10:30900/kc".to_owned());
+        config.vault.url = Some("http://192.0.2.10:30901".to_owned());
+        config.zulip.url = Some("http://192.0.2.10:30902".to_owned());
+        config.runtime.keycloak_health_url =
+            Some("http://192.0.2.10:30900/kc/health/ready".to_owned());
         let path = dir.path().join("server.toml");
         let public = PublicIp::Given("203.0.113.7".parse().unwrap());
         let (config, prepared) = prepare_for(config, &path, public).await.unwrap();

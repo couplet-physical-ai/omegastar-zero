@@ -21,11 +21,18 @@ mod tests {
             .unwrap()
             .local_addr()
             .unwrap();
-        let config = Config {
+        let mut config = Config {
             listen,
             data_dir: dir.path().to_owned(),
             ..Config::default()
         };
+
+        // The service URLs are given, so preparing needs no K3s node.
+        config.keycloak.url = Some("http://192.0.2.10:30900/kc".to_owned());
+        config.vault.url = Some("http://192.0.2.10:30901".to_owned());
+        config.zulip.url = Some("http://192.0.2.10:30902".to_owned());
+        config.runtime.keycloak_health_url =
+            Some("http://192.0.2.10:30900/kc/health/ready".to_owned());
         let path = dir.path().join("server.toml");
         let server = tokio::spawn(async move { serve(config, &path).await });
 
