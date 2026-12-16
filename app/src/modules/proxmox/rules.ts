@@ -29,15 +29,14 @@ export function fingerprintProblem(text: string): string | null {
 
 export interface HostValues {
   url: string;
-  // Not `tokenId`: a name with "token" in it reads as a secret and would be left out of the draft.
-  apiId: string;
+  tokenId: string;
   tokenSecret: string;
   fingerprint: string;
 }
 
 export const hostRules: FormRules<HostValues> = {
   url: { label: "Address", required: true, check: (value) => hostUrlProblem(String(value)) },
-  apiId: {
+  tokenId: {
     label: "Token id",
     required: true,
     pattern: /^\s*[^\s@!]+@[^\s@!]+![^\s@!]+\s*$/,
@@ -47,14 +46,13 @@ export const hostRules: FormRules<HostValues> = {
   fingerprint: { label: "Certificate fingerprint", check: (value) => fingerprintProblem(String(value)) },
 };
 
-/** Where the server's answers to `POST /hosts` land on the form. */
-export const hostServerFields = { token_id: "apiId", token_secret: "tokenSecret" } as const;
+/** Where the server's answers to `POST /hosts` land on the form: `error.fields` names url, token_id, token_secret and fingerprint. */
+export const hostServerFields = { token_id: "tokenId", token_secret: "tokenSecret" } as const;
+/** The host's own refusals, 502s that name no field. */
 export const hostServerCodes = {
-  invalid_url: "url",
   host_unreachable: "url",
-  invalid_fingerprint: "fingerprint",
   fingerprint_mismatch: "fingerprint",
-  token_invalid: "apiId",
+  token_invalid: "tokenId",
 } as const;
 
 export interface SettingsValues {
@@ -83,6 +81,5 @@ export const settingsServerFields = {
   "thresholds.mem": "mem",
   "thresholds.storage": "storage",
   "thresholds.sustain_s": "sustain",
-  sustain_s: "sustain",
   poll_s: "poll",
 } as const;

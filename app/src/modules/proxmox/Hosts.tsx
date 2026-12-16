@@ -7,6 +7,9 @@ import {
   Button,
   CopyButton,
   Dialog,
+  fieldAria,
+  type FieldBinding,
+  FieldLabel,
   Form,
   FormField,
   formKey,
@@ -58,7 +61,6 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
     formKey: ADDRESS_KEY,
     initial: { address: "" },
     rules: { address: { label: "Address", required: true } },
-    serverCodes: { invalid_address: "address" },
     onSubmit: (values: { address: string }) => pveApi.enrollCode(values.address.trim()),
     onSuccess: started,
   });
@@ -163,7 +165,7 @@ export function EnrollPanel({ autoStart = false, onAdded }: { autoStart?: boolea
   );
 }
 
-const HOST_START: HostValues = { url: "", apiId: "", tokenSecret: "", fingerprint: "" };
+const HOST_START: HostValues = { url: "", tokenId: "", tokenSecret: "", fingerprint: "" };
 
 /** Adding a host by its address and an API token made by hand. The token secret never goes into the draft. */
 export function ManualForm({ onAdded }: { onAdded?: (host: Host) => void }) {
@@ -180,7 +182,7 @@ export function ManualForm({ onAdded }: { onAdded?: (host: Host) => void }) {
     onSubmit: (values: HostValues) =>
       pveApi.addHost({
         url: values.url.trim(),
-        token_id: values.apiId.trim(),
+        token_id: values.tokenId.trim(),
         token_secret: values.tokenSecret,
         ...(values.fingerprint.trim() ? { fingerprint: values.fingerprint.trim() } : {}),
       }),
@@ -194,7 +196,7 @@ export function ManualForm({ onAdded }: { onAdded?: (host: Host) => void }) {
     <Form form={form} className="pve-form" aria-label="Add a host by hand">
       <TextField name="url" label="Address" hint="The host's web interface, port 8006" mono placeholder="https://pve1.lan:8006" autoComplete="off" />
       <div className="pve-form__row">
-        <TextField name="apiId" label="Token id" hint="user@realm!name" mono placeholder="omz@pve!omz" autoComplete="off" />
+        <TextField name="tokenId" label="Token id" hint="user@realm!name" mono placeholder="omz@pve!omz" autoComplete="off" />
         <SecretField name="tokenSecret" label="Token secret" autoComplete="off" />
       </div>
       <TextField
@@ -349,9 +351,7 @@ function UnitField({ name, label, hint, unit, min, max }: { name: keyof Settings
             value={String(field.value)}
             onChange={(event) => field.onChange(event.target.value)}
             onBlur={field.onBlur}
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-            aria-required={field.required || undefined}
+            {...fieldAria(field)}
           />
           <span className="pve-muted">{unit}</span>
         </span>
@@ -375,17 +375,14 @@ function ThresholdsEditor({ settings }: { settings: PveSettings }) {
     initial: toValues(settings),
     rules: settingsRules,
     serverFields: settingsServerFields,
+    // Settings saved elsewhere show here until this person changes something.
+    followInitial: true,
     onSubmit: (values: SettingsValues) => pveApi.saveSettings(toSettings(values)),
     onSuccess: (next) => {
       client.setQueryData(keys.settings, next);
       toast({ message: "Alert settings saved", tone: "ok" });
     },
   });
-  const [shown, setShown] = useState(settings);
-  if (settings !== shown) {
-    setShown(settings);
-    if (!form.dirty) form.reset(toValues(settings));
-  }
   const notify = form.field("notify");
   return (
     <Form form={form} className="pve-form" aria-label="Alert settings">
@@ -398,11 +395,10 @@ function ThresholdsEditor({ settings }: { settings: PveSettings }) {
         <UnitField name="sustain" label="For at least" hint="Short spikes stay quiet" unit="min" min={0} max={1440} />
         <UnitField name="poll" label="Check every" hint="How often each host is asked" unit="s" min={2} max={300} />
         <div className="ui-field">
-          <span className="ui-field__label" id="pve-notify-label">
-            Notify admins
-          </span>
+          {/* The shared label takes an untyped binding; a FieldBinding<boolean> does not fit it because of its onChange. */}
+          <FieldLabel field={notify as unknown as FieldBinding}>Notify admins</FieldLabel>
           <span className="pve-inline">
-            <Switch checked={notify.value} onChange={notify.onChange} label="Notify admins when an alert opens or clears" />
+            <Switch id={notify.id} checked={notify.value} onChange={notify.onChange} label="Notify admins when an alert opens or clears" />
             <span className="pve-muted">{notify.value ? "When an alert opens or clears" : "Off"}</span>
           </span>
         </div>
