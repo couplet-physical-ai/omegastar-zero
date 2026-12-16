@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Field as UiField, Input, Textarea } from "../../ui";
+import { EmailsEditor } from "./access-ui";
 import { CropPreview } from "./CropPreview";
 import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, usePeopleNavigate } from "./components";
 import { peopleApi } from "./people-api";
@@ -154,7 +155,7 @@ export function EditProfilePage() {
               <strong>{form.name.trim() || "Your name"}</strong>
               <span>{form.title.trim() || "Job title"}</span>
             </div>
-            <p className="people-muted">Email address: {person.email}</p>
+            <p className="people-muted">Primary email: {person.email}</p>
           </aside>
         </div>
         {error ? <p className="people-inline-error" role="alert">{error}</p> : null}
@@ -164,6 +165,10 @@ export function EditProfilePage() {
           <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : "Save changes"}</Button>
         </div>
       </form>
+      <section className="people-form people-emails-section" aria-labelledby="my-emails">
+        <h2 id="my-emails">Emails</h2>
+        <EmailsEditor person={person} onChanged={(items) => setPerson({ ...person, email: items.find((item) => item.primary)?.email ?? person.email, secondary_emails: items.filter((item) => !item.primary).map((item) => item.email) })} />
+      </section>
     </div>
   );
 }

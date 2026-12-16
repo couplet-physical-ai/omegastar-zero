@@ -41,7 +41,7 @@ Database tests read `OMZ_TEST_DATABASE_URL`, a connection string for a native Po
 
 ## Contracts
 
-The wire formats live in [contract/](contract): the [pairing code](contract/pairing.md), the [profile file](contract/profile.md), the [setup and health API](contract/setup-api.md), the [error shape](contract/errors.md), [mentions](contract/mentions.md) and the [sidebar layout](contract/ui.md). Change a contract in the same pull request as the code that implements it.
+The wire formats live in [contract/](contract): the [pairing code](contract/pairing.md), the [profile file](contract/profile.md), the [setup and health API](contract/setup-api.md), the [error shape](contract/errors.md), [mentions](contract/mentions.md), [invite links and emails](contract/people.md) and the [sidebar layout](contract/ui.md). Change a contract in the same pull request as the code that implements it.
 
 Server code builds on `omz-core`:
 

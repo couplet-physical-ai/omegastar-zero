@@ -67,7 +67,15 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `people.departments_list` | GET | `/api/v1/people/departments` | List departments from identity groups |
 | `people.departments_update` | PATCH | `/api/v1/people/departments/{id}` | Update department description and lead |
 | `people.direct_reports` | GET | `/api/v1/people/{id}/reports` | List a person's direct reports |
+| `people.email_add` | POST | `/api/v1/people/{id}/emails` | Add a secondary email that also signs in |
+| `people.email_primary` | POST | `/api/v1/people/{id}/emails/{email}/primary` | Make a secondary email the primary one |
+| `people.email_remove` | DELETE | `/api/v1/people/{id}/emails/{email}` | Remove a secondary email |
+| `people.emails` | GET | `/api/v1/people/{id}/emails` | List a person's emails, the primary one first |
 | `people.get` | GET | `/api/v1/people/{id}` | Get a person by identity id |
+| `people.invite` | POST | `/api/v1/people/{id}/invite` | Make a new invite link for a person who has not joined |
+| `people.invite_accept` | POST | `/api/v1/people/invites/accept` | Sign in with an invite link and choose a password (no sign-in needed) |
+| `people.invite_open` | POST | `/api/v1/people/invites/open` | Read an invite link (no sign-in needed) |
+| `people.invite_revoke` | DELETE | `/api/v1/people/{id}/invite` | Withdraw a person's waiting invite link |
 | `people.list` | GET | `/api/v1/people` | List people with search, filters, and keyset paging |
 | `people.org_chart` | GET | `/api/v1/people/org-chart` | Get the active people tree from manager links |
 | `people.photo_delete` | DELETE | `/api/v1/people/{id}/photo` | Remove a person's photo so initials show again |

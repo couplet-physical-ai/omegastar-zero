@@ -11,19 +11,48 @@ People is the directory: everyone with an account, their profile, teams, departm
 - **Org chart.** The tree of active people built from manager links. Expand or collapse a person's reports.
 - **Teams and departments.** Each one is a group in Keycloak, so it can carry roles in [Access](access.md). Each can have a description and a lead.
 - **Adding people.** Creating a person creates the sign-in account, the profile, the chat account and the vault invite in one step. When the chat or vault step fails, the person is still created and their profile shows the provisioning status.
+- **Invite links.** Add a person without a password and you get one link to send them. It opens a page that says they were invited, shows their email, and asks them to choose their own password; then they are signed in and can add a passkey. See [Inviting people](#inviting-people).
+- **More than one email.** A person can have several emails. One is primary; every one of them signs in and finds the person in search. See [Emails](#emails).
 - **Deactivating people.** Disables sign-in and the bundled service accounts, and hides the person from the directory unless you ask for inactive people.
 
 ![Org chart](../assets/screens/people-org-chart.png)
+
+## Inviting people
+
+**People → Add person** offers two ways to sign in the first time:
+
+- **Invite link** (the default). After **Add and get link** the page shows the link with a **Copy link** button. Send it however you like. Choose how long it works (1 to 30 days, 7 by default) and whether the person may use another email than the one you typed.
+- **A password I share.** The page shows a password once, for you to hand over.
+
+The link looks like `https://work.example.com/join/<token>`. On a server without a domain it uses the server's address, such as `https://203.0.113.7:7443/join/<token>`. Opening it shows "You've been invited to work.example.com" with the email. **Continue** asks for a new password, then signs the person in, offers to add a passkey when the server has a domain, and opens the app.
+
+- A link works once. Afterwards, or once it expires, the page says so and what to do next.
+- Until the person joins, the directory shows them as **Invited** (or **Invite expired**) instead of **Joined**. **Copy invite link** in their row, or on their profile, makes a new link; the old one stops working at once. **Withdraw invite link** on the profile stops it without a new one.
+- The server keeps only a hash of the link's token. The link carries a one-time password derived from the token; neither the database nor Keycloak holds it, so an old link cannot sign anyone in.
+- Making, using and withdrawing links are in the audit log, without the link.
+
+## Emails
+
+Each person has one primary email and any number of others. The primary email gets notifications and is the one the ERP, Sign and the bundled services use; it is also the account's username.
+
+- Every email signs in with the same password, on the sign-in page and in `omzero login`.
+- Search finds a person by any of their emails.
+- An email belongs to one person only: adding one that is someone's primary or secondary email fails with "already belongs to a person" (`409 email_taken`).
+- On a profile, **Emails** lists them. The person themself, or anyone with `people:write`, can add one, remove one, or **Make primary**; the old primary email stays as a secondary one. The primary email cannot be removed until another one is primary.
+- The server does not send a confirmation message to a new address.
+- Passkey and Google sign-in, which run on Keycloak's own pages, match the primary email.
+
+People who existed before v0.2.2 keep their email as the primary one.
 
 ## Permissions
 
 | Permission | Allows |
 |------------|--------|
 | `people:read` | Read the directory, profiles, photos, teams, departments and the org chart. |
-| `people:write` | Add people, edit any profile, upload photos, create and edit teams and departments, and change their members. |
+| `people:write` | Add people, make and withdraw invite links, edit any profile and its emails, upload photos, create and edit teams and departments, and change their members. |
 | `people:admin` | Deactivate people, delete teams and departments. |
 
-Everyone may edit their own profile, apart from department, manager and start date, which need `people:write`.
+Everyone may edit their own profile and emails, apart from department, manager and start date, which need `people:write`. Opening and accepting an invite link needs no sign-in.
 
 ## For agents
 
@@ -33,6 +62,14 @@ omzero people get 0193a8c4-…
 omzero people org-chart
 omzero people create --data '{"name": "Lin Example", "email": "lin@example.com", "roles": ["member"]}'
 omzero people teams-create --data '{"name": "Platform"}'
+omzero people invite lin@example.com --expires-in-days 14   # prints the link
+omzero people invite revoke lin@example.com
+omzero people emails lin@example.com
+omzero people email add lin@example.com --data '{"email": "lin@home.example"}'
+omzero people email primary lin@example.com lin@home.example
+omzero people email remove lin@home.example lin@example.com
 ```
+
+`omzero people create` without a password answers with `invite_link`. The invite page itself calls `people.invite_open` and `people.invite_accept`, which need no sign-in; the wire contract is [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
 
 The MCP tools have the same names with underscores: `people_list`, `people_get`, `people_teams_create` and so on. The full list is under [Operations](../api/operations.md#people).

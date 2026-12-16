@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, Icon, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
+import { Button, Icon, IconButton, Menu, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
+import { AccessStatus, InviteLinkDialog, invitable } from "./access-ui";
 import { appendPage, type DirectoryFilters } from "./directory-state";
-import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus } from "./components";
+import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
 
@@ -26,6 +27,7 @@ export function DirectoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState<string | null>(null);
   const sentinel = useRef<HTMLDivElement | null>(null);
+  const [inviting, setInviting] = useState<Person | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -158,7 +160,14 @@ export function DirectoryPage() {
                   <span>{person.department_id ? departmentNames.get(person.department_id) ?? "Department" : "No department"}</span>
                   <span className="people-card-team">{(person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "No team"}</span>
                 </div>
-                <PersonStatus active={person.active !== false} />
+                <div className="people-card-status">
+                  <AccessStatus person={person} />
+                  {canWrite && invitable(person) ? (
+                    <Button size="sm" variant="ghost" icon="link" onClick={() => setInviting(person)}>
+                      Invite link
+                    </Button>
+                  ) : null}
+                </div>
               </article>
             ))}
           </div>
@@ -174,7 +183,20 @@ export function DirectoryPage() {
                 { key: "department", header: "Department", render: (person) => person.department_id ? departmentNames.get(person.department_id) ?? "Department" : "—" },
                 { key: "teams", header: "Teams", render: (person) => (person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "—" },
                 { key: "location", header: "Location", render: (person) => person.location || "—" },
-                { key: "status", header: "Status", render: (person) => <PersonStatus active={person.active !== false} /> },
+                { key: "status", header: "Status", render: (person) => <AccessStatus person={person} /> },
+                ...(canWrite
+                  ? [{
+                      key: "actions",
+                      header: <span className="sr-only">Actions</span>,
+                      render: (person: Person) =>
+                        invitable(person) ? (
+                          <Menu
+                            renderTrigger={(props) => <IconButton icon="more" size="sm" label={`Actions for ${person.name}`} {...props} />}
+                            items={[{ label: "Copy invite link", icon: "link", onSelect: () => setInviting(person) }]}
+                          />
+                        ) : null,
+                    }]
+                  : []),
               ]}
             />
           </div>
@@ -188,6 +210,14 @@ export function DirectoryPage() {
           </div>
         ) : null}
       </section>
+      {inviting ? (
+        <InviteLinkDialog
+          person={inviting}
+          open
+          onClose={() => setInviting(null)}
+          onIssued={() => setFilters((current) => ({ ...current }))}
+        />
+      ) : null}
     </div>
   );
 }

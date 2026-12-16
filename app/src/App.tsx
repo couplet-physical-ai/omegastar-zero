@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { asProviders, loadProviders } from "./api/auth";
 import { api, ApiError, setSetupToken } from "./api/client";
+import { JoinPage, joinToken } from "./auth/Join";
 import { Login, type Providers } from "./auth/Login";
 import { desktop, type Health, type Profile } from "./host";
 import { InstallPage } from "./install/InstallPage";
@@ -148,9 +149,11 @@ export function App() {
 }
 
 export function Root() {
+  const path = window.location.pathname;
+  const invite = joinToken(path);
   return (
     <RouterProvider>
-      {window.location.pathname === "/install" ? <InstallPage /> : <App />}
+      {path === "/install" ? <InstallPage /> : invite ? <JoinPage token={invite} /> : <App />}
     </RouterProvider>
   );
 }

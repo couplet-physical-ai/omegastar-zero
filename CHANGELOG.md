@@ -2,6 +2,19 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.2
+
+### People
+
+- Invite links. Adding a person without a password answers with one link, `https://<server>/join/<token>`, and the Add person page shows it with a Copy link button. The link opens a page that says who invited them to which server, shows their email (editable when the admin allows it), and asks them to choose their own password; then they are signed in, offered a passkey, and land in the app. Without a domain the link uses the server's address.
+- A link works once and expires after 7 days, or 1 to 30 as the admin chooses. A used, expired or withdrawn link says so. **Copy invite link** in a person's row or profile makes a new one and stops the old one; **Withdraw invite link** stops it. The directory shows **Invited**, **Invite expired** or **Joined**.
+- The server stores only the SHA-256 of a link's token. The one-time password the link carries is derived from the token and never stored, by the server or by Keycloak, so an old link signs nobody in. Making, accepting and withdrawing links are audited without the link.
+- New operations `people.invite`, `people.invite_revoke`, `people.invite_open` and `people.invite_accept`, as `omzero people invite <person>` (prints the link), `omzero people invite revoke` and the `people_invite*` MCP tools. `<person>` is an id or any of the person's emails.
+- More than one email per person. One is primary: notifications, the ERP, Sign and the bundled services use it, and it is the account's username. Every email signs in with the same password and finds the person in search.
+- An email belongs to one person, primary or not; anything else is `409 email_taken`. Admins and the person themself add and remove emails and choose the primary one on the profile (and under Edit my profile). Existing people keep their email as the primary one.
+- New operations `people.emails`, `people.email_add`, `people.email_remove` and `people.email_primary`, as `omzero people emails` and `omzero people email add|remove|primary`, and MCP tools. People answers carry `secondary_emails`, `joined_at` and `invite`. Migration 4001 adds `omz.people_emails`, `omz.people_invites` and `omz.people.joined_at`.
+- Keycloak keeps the other emails in the admin-only user attribute `secondary_emails`; sign-in falls back to the account that holds the typed email there. Passkey and Google sign-in still match the primary email. See [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
+
 ## v0.2.1
 
 To upgrade a v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v020-to-v021): run the installer again, then turn on Proxmox and set the default sidebar if you want them.
