@@ -432,10 +432,7 @@ mod tests {
         let peer: IpAddr = "10.0.0.11".parse().unwrap();
         let urls = enroll_urls(Some("https://10.0.0.5:8006"), Some(peer)).unwrap();
         let shown: Vec<&str> = urls.iter().map(url::Url::as_str).collect();
-        assert_eq!(
-            shown,
-            ["https://10.0.0.5:8006/", "https://10.0.0.11:8006/"]
-        );
+        assert_eq!(shown, ["https://10.0.0.5:8006/", "https://10.0.0.11:8006/"]);
         let same = enroll_urls(Some("10.0.0.11"), Some(peer)).unwrap();
         assert_eq!(same.len(), 1);
         assert_eq!(enroll_urls(None, None).unwrap().len(), 0);
