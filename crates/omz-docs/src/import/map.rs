@@ -19,7 +19,7 @@ pub const KINDS: [&str; 4] = ["page", "space", "attachment", "comment"];
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct MapQuery {
-    /// The importer's source name, e.g. `confluence`.
+    /// The importer's source name, e.g. `wiki`.
     pub source: String,
     pub source_id: String,
     /// page | space | attachment | comment (absent: the first mapping in that order).

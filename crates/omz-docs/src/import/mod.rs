@@ -1,5 +1,5 @@
-//! The importer's routes under `/api/v1/docs/import`, for `docs:admin` only: an importer such as the Confluence
-//! CLI finds out where a source record landed before it writes again.
+//! The importer's routes under `/api/v1/docs/import`, for `docs:admin` only: an importer finds out where a source
+//! record landed before it writes again.
 
 pub mod map;
 #[cfg(test)]
