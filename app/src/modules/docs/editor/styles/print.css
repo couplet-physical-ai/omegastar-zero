@@ -1,0 +1,43 @@
+/* Print and "Save as PDF": content only, light palette (beats both theme rules), expands open, no chrome. */
+@media print {
+  :root .os-doc, :root[data-theme] .os-doc {
+    --ink: #111114;
+    --ink-2: #3d3d44;
+    --ink-3: #6b6b72;
+    --panel: #ffffff;
+    --panel-2: #f4f4f6;
+    --line: #dcdce1;
+    --line-2: #c8c8cf;
+    --doc-c-gray: #6b6b70;
+    --doc-c-red: #c4302f;
+    --doc-c-orange: #b9530f;
+    --doc-c-yellow: #8a6a00;
+    --doc-c-green: #1e7f4a;
+    --doc-c-teal: #0f7b72;
+    --doc-c-blue: #1f63c6;
+    --doc-c-purple: #6d4fd1;
+    --doc-c-pink: #b8327a;
+    --doc-mark-mix: 26%;
+    --doc-cell-mix: 12%;
+    --doc-gutter: 0px;
+    --doc-measure: 100%;
+    max-width: none;
+    padding: 0;
+    color: var(--ink);
+    background: #fff;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .os-toolbar-slot, .os-doc-pending, [data-os-editor-layer], .os-caret, .os-caret-label,
+  .os-code-actions, .os-diff-gap, .drag-handle, .column-resize-handle, .ProseMirror-gapcursor, .os-dropcursor { display: none !important; }
+  .os-doc .os-expand-body { display: block !important; }
+  .os-doc .os-expand-toggle { visibility: hidden; }
+  .os-doc :is(.os-comment, .os-remote-selection) { background: none !important; }
+  .os-doc-body :is(h1, h2, h3, h4, h5, h6) { break-after: avoid-page; }
+  .os-doc-body :is(pre, figure, blockquote, .os-panel, .os-linkcard, .os-file, tr, img) { break-inside: avoid-page; }
+  .os-doc-body .tableWrapper { overflow: visible; }
+  .os-doc-body table { width: 100% !important; }
+  .os-doc-body .os-code pre { white-space: pre-wrap; overflow: visible; }
+  .os-doc-body .os-embed-frame iframe { display: none; }
+  .os-doc-body p, .os-doc-body li { orphans: 3; widows: 3; }
+}

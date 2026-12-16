@@ -1,0 +1,169 @@
+@import url("../../host/tokens.css");
+@import url("./tables.css");
+@import url("./inline.css");
+@import url("./blocks.css");
+@import url("./media.css");
+
+/* Docs: document content. Shared by DocStatic and the live editor, so both paint the same boxes.
+   Tokens only (host/tokens.css), including the content palette for text colour, highlight and cell background. */
+
+/* Editor popovers (portaled to body) use the content palette too: status tones, colour pickers. */
+.os-doc, .os-pop {
+  /* Text on the strong find tint (a light yellow in both themes): always dark. */
+  --doc-on-mark: #151515;
+}
+.os-doc {
+  --doc-fs: var(--fs-lg);
+  --doc-lh: 1.65;
+  --doc-gutter: 56px;
+  --doc-gap: var(--s-4);
+  --doc-gap-tight: var(--s-2);
+  --doc-gap-box: var(--s-6);
+  --doc-measure: 760px;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--doc-measure) + 2 * var(--doc-gutter));
+  margin: 0 auto;
+  padding: 0 var(--doc-gutter) var(--s-8);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--doc-fs);
+  line-height: var(--doc-lh);
+}
+.os-doc--wide { --doc-measure: 1080px; }
+.os-doc--full { --doc-measure: 100%; max-width: none; }
+.os-doc--embedded { --doc-gutter: 0px; padding: 0; }
+/* A size container: wide/full tables and media measure the host's width (cqw) to grow right of the column. */
+.os-doc-host { position: relative; container: os-doc-host / inline-size; }
+/* The reserved toolbar row above the content when the host gives no slot of its own (painted before the editor). */
+.os-toolbar-slot { position: sticky; top: 0; z-index: 5; min-height: var(--toolbar-h); background: var(--panel); }
+
+/* The rules Tiptap would inject (injectCSS is off so static paint has them before the editor loads), keyed on
+   `.os-doc-body` so static, live and server HTML share them. Node-view chrome reads as normal text. */
+.os-doc .os-doc-body { position: relative; word-wrap: break-word; white-space: pre-wrap; white-space: break-spaces; -webkit-font-variant-ligatures: none; font-variant-ligatures: none; font-feature-settings: "liga" 0; outline: none; }
+.os-doc .os-doc-body .os-node > * { white-space: normal; }
+.os-doc .os-doc-body :is(.os-panel-body, .os-expand-body, .os-decision-body) { white-space: pre-wrap; }
+.os-doc .os-doc-body pre { white-space: pre-wrap; }
+/* Narrow cells: a space at a line end hangs instead of wrapping onto its own line (break-spaces). */
+.os-doc .os-doc-body :is(td, th) { white-space: pre-wrap; }
+.os-doc img.ProseMirror-separator { display: inline !important; border: none !important; margin: 0 !important; width: 0 !important; height: 0 !important; }
+.os-doc .ProseMirror-trailingBreak { }
+
+/* Readers select and copy text whatever the host sets (the app body is user-select: none). */
+.os-doc-body { user-select: text; -webkit-user-select: text; }
+/* Text selection: one neutral tint, the same in focused and unfocused windows (the engine default greys out). */
+.os-doc { --doc-text-select: color-mix(in srgb, var(--ink) 24%, transparent); }
+.os-doc ::selection { background: var(--doc-text-select); }
+
+/* Flow */
+.os-doc-body { min-height: 1.6em; padding-top: var(--s-2); }
+/* UA margins off (zero specificity, so every rule below wins). */
+:where(.os-doc-body) :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr, figure, pre) { margin: 0; }
+/* Block rhythm (all one specificity, so later rules win): prose 16px, boxed blocks (code, tables, panels, media,
+   quotes) 24px, headings open a section, the block after a heading sits close to it. */
+.os-doc-body > :where(* + *) { margin-top: var(--doc-gap); }
+.os-doc-body > :where(:is(.os-node, .tableWrapper, blockquote, hr, .os-columns):not(:first-child)) { margin-top: var(--doc-gap-box); }
+.os-doc-body > :where(:is(.os-node, .tableWrapper, blockquote, hr, .os-columns) + *) { margin-top: var(--doc-gap-box); }
+.os-doc-body > :where(* + h1) { margin-top: calc(var(--s-8) + var(--s-4)); }
+.os-doc-body > :where(* + h2) { margin-top: calc(var(--s-8) + var(--s-2)); }
+.os-doc-body > :where(* + h3) { margin-top: var(--s-8); }
+.os-doc-body > :where(* + :is(h4, h5, h6)) { margin-top: var(--s-6); }
+.os-doc-body > :where(:is(h1, h2, h3, h4, h5, h6) + *) { margin-top: var(--doc-gap-tight); }
+
+.os-doc-body [data-indent="1"] { margin-left: 1.5em; }
+.os-doc-body [data-indent="2"] { margin-left: 3em; }
+.os-doc-body [data-indent="3"] { margin-left: 4.5em; }
+.os-doc-body [data-indent="4"] { margin-left: 6em; }
+.os-doc-body [data-indent="5"] { margin-left: 7.5em; }
+.os-doc-body [data-indent="6"] { margin-left: 9em; }
+.os-doc-body [data-indent="7"] { margin-left: 10.5em; }
+.os-doc-body [data-indent="8"] { margin-left: 12em; }
+
+.os-doc-body h1, .os-doc-body h2, .os-doc-body h3, .os-doc-body h4, .os-doc-body h5, .os-doc-body h6 {
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--tracking-tight);
+  scroll-margin-top: var(--s-8);
+}
+.os-doc-body h1 { font-size: 1.75em; }
+.os-doc-body h2 { font-size: 1.4em; }
+.os-doc-body h3 { font-size: 1.18em; }
+.os-doc-body h4 { font-size: 1em; }
+.os-doc-body h5 { font-size: 0.9em; }
+.os-doc-body h6 { font-size: 0.82em; color: var(--ink-2); }
+.os-doc-body [data-block-id] { scroll-margin-top: var(--s-8); }
+
+.os-doc-body a, .os-doc-body a:visited { color: var(--doc-accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--doc-accent-text) 40%, transparent); text-underline-offset: 0.18em; }
+.os-doc-body a:hover { text-decoration-color: currentColor; }
+.os-doc-body strong { font-weight: var(--fw-semibold); }
+.os-doc-body code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.32em;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 var(--hair) var(--line);
+}
+.os-doc-body sub, .os-doc-body sup { font-size: 0.75em; line-height: 0; }
+/* Text colour, highlight and cell background read one per-colour variable (set below). */
+.os-doc-body [data-type="textColor"] { color: var(--mark-c); }
+.os-doc-body mark { color: inherit; border-radius: 2px; padding: 0 0.08em; background: color-mix(in srgb, var(--mark-c, var(--doc-c-yellow)) var(--doc-mark-mix), transparent); }
+.os-doc-body :is([data-color="gray"], [data-background="gray"]) { --mark-c: var(--doc-c-gray); }
+.os-doc-body :is([data-color="red"], [data-background="red"]) { --mark-c: var(--doc-c-red); }
+.os-doc-body :is([data-color="orange"], [data-background="orange"]) { --mark-c: var(--doc-c-orange); }
+.os-doc-body :is([data-color="yellow"], [data-background="yellow"]) { --mark-c: var(--doc-c-yellow); }
+.os-doc-body :is([data-color="green"], [data-background="green"]) { --mark-c: var(--doc-c-green); }
+.os-doc-body :is([data-color="teal"], [data-background="teal"]) { --mark-c: var(--doc-c-teal); }
+.os-doc-body :is([data-color="blue"], [data-background="blue"]) { --mark-c: var(--doc-c-blue); }
+.os-doc-body :is([data-color="purple"], [data-background="purple"]) { --mark-c: var(--doc-c-purple); }
+.os-doc-body :is([data-color="pink"], [data-background="pink"]) { --mark-c: var(--doc-c-pink); }
+
+/* Lists */
+
+.os-doc-body ul, .os-doc-body ol { padding-left: 1.75em; }
+.os-doc-body li { margin: 0; padding-left: 0.15em; }
+.os-doc-body li + li { margin-top: var(--s-1); }
+.os-doc-body li > * + * { margin-top: var(--s-1); }
+.os-doc-body ul { list-style: disc; }
+.os-doc-body ul ul { list-style: circle; }
+.os-doc-body ul ul ul { list-style: square; }
+.os-doc-body ol { list-style: decimal; }
+.os-doc-body ol ol { list-style: lower-alpha; }
+.os-doc-body ol ol ol { list-style: lower-roman; }
+.os-doc-body li::marker { color: var(--ink-2); }
+.os-doc-body ul[data-type="taskList"], .os-doc-body ul[data-type="decisionList"] { list-style: none; padding-left: 0.1em; }
+.os-doc-body li[data-type="taskItem"] { display: flex; gap: 0.55em; align-items: flex-start; }
+.os-doc-body li[data-type="taskItem"] > label { flex: none; display: inline-flex; align-items: center; height: calc(var(--doc-lh) * 1em); user-select: none; }
+.os-doc-body li[data-type="taskItem"] > label input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: var(--r-xs);
+  background: var(--panel) center / 12px 12px no-repeat;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  cursor: pointer;
+}
+.os-doc-body li[data-type="taskItem"] > label input:hover { box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.os-doc-body li[data-type="taskItem"] > label input:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--line-2), var(--doc-focus); }
+.os-doc-body li[data-type="taskItem"] > label input:checked {
+  box-shadow: none;
+  background-color: var(--ok);
+  background-image: var(--doc-check-image);
+}
+.os-doc-body li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
+.os-doc-body li[data-type="taskItem"][data-checked="true"] > div { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.os-doc-body ul[data-type="taskList"] ul[data-type="taskList"] { padding-left: 1.6em; }
+
+/* Quote, rule */
+.os-doc-body blockquote { padding: 0 0 0 1.1em; color: var(--ink-2); position: relative; }
+.os-doc-body blockquote::before { content: "\201C"; position: absolute; left: -0.1em; top: -0.12em; font-size: 1.6em; line-height: 1; color: var(--ink-3); }
+.os-doc-body hr { border: none; height: var(--hair); background: var(--line-2); }
+
+/* A node this version cannot show (schema newer than the client): a quiet neutral placeholder, never its content. */
+.os-doc-body .os-unknown { padding: 0.05em 0.4em; border-radius: var(--r-xs); background: var(--panel-2); color: var(--ink-3); font-size: 0.9em; }
+.os-doc-body div.os-unknown { padding: 0.55em 0.8em; border-radius: var(--r-sm); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

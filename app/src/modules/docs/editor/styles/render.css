@@ -1,0 +1,13 @@
+/* Docs: what KaTeX (views/katex.tsx) and mermaid (views/mermaid.tsx) render, loaded with their lazy chunks:
+   first paint shows the source (.os-math-src, .os-diagram-src in inline.css / blocks.css) until a chunk arrives. */
+.os-katex .katex { font-size: 1.05em; }
+.os-math-error { font-family: var(--mono); font-size: 0.86em; color: var(--bad); white-space: pre-wrap; }
+.os-diagram-render { display: flex; flex-direction: column; align-items: center; gap: 0.4em; width: 100%; min-width: 0; }
+/* A definite width: mermaid's svg is width=100% capped by its natural max-width, so it never falls back to 300px. */
+.os-mermaid { width: 100%; display: flex; justify-content: center; }
+.os-mermaid svg { max-width: 100%; height: auto; }
+.os-render-src { margin: 0; align-self: stretch; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; }
+.os-render-fail { display: flex; flex-direction: column; align-items: center; gap: 0.4em; width: 100%; }
+.os-render-error { align-self: stretch; font-size: 0.8em; color: var(--bad); text-align: left; }
+.os-render-error::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; border-radius: 50%; background: currentColor; vertical-align: 0.05em; }
+.is-stale { opacity: 0.45; }
