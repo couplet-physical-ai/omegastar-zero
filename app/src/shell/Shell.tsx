@@ -330,20 +330,23 @@ export function Shell() {
     <div className="shell">
       <aside className="sidebar">
         <div className="sidebar__head">
-          <Link to="/" className="sidebar__brand" aria-label="Omegastar Zero, home">
+          <Link to="/" className="sidebar__brand">
             <Logo size={24} />
             <span className="sidebar__brand-text">
               <span className="sidebar__brand-name">Omegastar Zero</span>
               <span className="sidebar__brand-host">{serverHost()}</span>
+              <span className="shell-sr">, home</span>
             </span>
           </Link>
           {phone ? null : <NotificationBell />}
           {phone ? null : <UserMenu onTheme={toggleTheme} />}
         </div>
-        <button type="button" className="sidebar__search" onClick={openPalette} aria-label="Search or jump to">
+        <button type="button" className="sidebar__search" onClick={openPalette}>
           <Icon name="search" />
-          <span>Search</span>
-          <span className="sidebar__keys">
+          <span>
+            Search<span className="shell-sr"> or jump to</span>
+          </span>
+          <span className="sidebar__keys" aria-hidden="true">
             <Kbd>{mac ? "⌘" : "Ctrl"}</Kbd>
             <Kbd>K</Kbd>
           </span>

@@ -190,7 +190,7 @@
   gap: var(--s-3);
   padding: 6px 10px;
   border-top: var(--hair) solid var(--hairline-soft);
-  color: var(--faint);
+  color: var(--muted);
   font-size: var(--fs-xs);
 }
 .ui-people-menu__keys > span {

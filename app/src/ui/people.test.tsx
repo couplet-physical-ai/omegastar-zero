@@ -323,7 +323,7 @@ describe("MentionInput", () => {
     const host = await render(<Mentions />);
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     await type(area, "Thanks @gra");
-    expect(area.getAttribute("aria-expanded")).toBe("true");
+    expect(area.getAttribute("aria-activedescendant")).toBeTruthy();
     expect(options(host)).toEqual(["Grace Hoppergrace@example.org"]);
     await press(area, "Enter");
     expect(host.querySelector("output")?.textContent).toBe("Thanks @[Grace Hopper](person:p-grace) ");
@@ -347,7 +347,7 @@ describe("MentionInput", () => {
     expect(host.querySelector("output")?.textContent).toBe("@Adx hi");
     await type(area, "@Adx hi @ad");
     await press(area, "Escape");
-    expect(area.getAttribute("aria-expanded")).toBe("false");
+    expect(area.getAttribute("aria-activedescendant")).toBeNull();
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     await act(async () => {
       area.dispatchEvent(enter);
