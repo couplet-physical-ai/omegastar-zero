@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import { useLoad } from "../../shell/useLoad";
@@ -19,10 +19,10 @@ import {
 } from "../../ui";
 import { BiometricSwitch } from "./BiometricControls";
 import { ItemDetail } from "./ItemDetail";
-import { GeneratorDialog, ItemEditor } from "./ItemEditor";
+import { type CreateCollection, GeneratorDialog, ItemEditor } from "./ItemEditor";
 import type { PasswordsStatus } from "./index";
 import { lockVault, touchVault } from "./session";
-import { type Item, type Organization, SHARED_ORG, type VaultData, type VaultSession, emptyItem } from "./vault";
+import { type Collection, type Item, type Organization, SHARED_ORG, type VaultData, type VaultSession, emptyItem } from "./vault";
 
 type Scope = "personal" | "shared";
 
@@ -159,17 +159,27 @@ export function VaultView({
     shared: data?.items.filter((item) => item.organizationId === sharedId && sharedId !== undefined).length ?? 0,
   };
 
+  /** Closes what is open and reloads; the forms call it once the vault took their change. */
+  const saved = (done: string) => {
+    toast({ message: done, tone: "ok" });
+    setOpen(null);
+    setEditing(null);
+    loaded.reload();
+  };
+
   const after = async (action: () => Promise<void>, done: string) => {
     try {
       await action();
-      toast({ message: done, tone: "ok" });
-      setOpen(null);
-      setEditing(null);
-      loaded.reload();
+      saved(done);
     } catch (caught) {
       toast({ message: "The vault refused the change", hint: caught instanceof Error ? caught.message : undefined, tone: "error" });
     }
   };
+
+  const createCollection = useCallback<CreateCollection>(
+    async (organizationId, name): Promise<Collection> => ({ id: await vault.createCollection(organizationId, name), organizationId, name }),
+    [vault],
+  );
 
   const newItem = () => {
     const item = emptyItem("login", scope === "shared" ? (sharedId ?? null) : null);
@@ -295,7 +305,11 @@ export function VaultView({
           setEditing(item);
         }}
         onDelete={(item) => void after(() => vault.remove(item), "Deleted")}
-        onShare={(item, target) => void after(() => vault.share(item, target.organizationId, target.collectionIds), "Moved to Shared")}
+        onShare={async (item, target) => {
+          await vault.share(item, target.organizationId, target.collectionIds);
+          saved("Moved to Shared");
+        }}
+        createCollection={manage ? createCollection : undefined}
       />
       {editing ? (
         <ItemEditor
@@ -303,7 +317,11 @@ export function VaultView({
           item={editing}
           collections={collections}
           onClose={() => setEditing(null)}
-          onSave={(item) => after(() => vault.save(item), item.id ? "Saved" : "Added")}
+          onSave={async (item) => {
+            await vault.save(item);
+            saved(item.id ? "Saved" : "Added");
+          }}
+          createCollection={manage ? createCollection : undefined}
         />
       ) : null}
       <GeneratorDialog open={generator} onClose={() => setGenerator(false)} />
