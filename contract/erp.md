@@ -62,7 +62,9 @@ Field names are the body's own, with `lines.<index>.<field>` for a line, as `lin
  "status": "ready"}
 ```
 
-`configured` is false while the service is installed but not ready; `status` is then `"installing"` or `"error"` and `detail` says why. `counts` may be absent. `can` is what the caller's ERP role allows, so the app shows only the actions that will work.
+`configured` is false while the service is installed but not ready; `status` is then `"installing"` or `"error"` and `detail` says why. `counts` may be absent. `can` is what the caller's ERP role allows, so the app shows only the actions that will work. `permissions` lists the caller's `erp:*` permissions in Omegastar Zero.
+
+Before an admin installs the books, `erp.info` answers `404` with code `erp_not_installed`. Clients treat exactly that answer as "not installed" and show how to install; any other `404` means the server has no ERP routes and is an error. A turned-off ERP answers `200` with `configured: false`, `status: "error"` and a `detail` saying so.
 
 ## Operations
 
@@ -104,12 +106,16 @@ Field names are the body's own, with `lines.<index>.<field>` for a line, as `lin
 | `erp.payments_get` | GET `/payments/{id}` | | `Payment` |
 | `erp.payments_cancel` | POST `/payments/{id}/cancel` | | `Payment` |
 | `erp.approvals_list` | GET `/approvals` | `mine` (default true), `cursor`, `limit` | `Items<Approval>` |
-| `erp.approvals_act` | POST `/approvals/{doctype}/{id}` | `{action}`, one of the approval's `actions` | `Approval` |
+| `erp.approvals_act` | POST `/approvals/{doctype}/{id}` | `{action}`, one of the approval's `actions`; needs `erp:write` or `erp:approve` | `Approval` |
 | `erp.reports_list` | GET `/reports` | | `Items<Report>` |
 | `erp.reports_run` | POST `/reports/{name}/run` | `{from?, to?, filters?}` | `ReportResult` |
 | `erp.links_list` | GET `/{doctype}/{id}/links` | | `Items<Link>` |
 | `erp.links_create` | POST `/{doctype}/{id}/links` | `{kind, target, title}` | `Link` |
 | `erp.links_delete` | DELETE `/{doctype}/{id}/links/{link}` | | 204 |
+| `erp.comments_list` | GET `/{doctype}/{id}/comments` | | `Items<Comment>` |
+| `erp.comments_create` | POST `/{doctype}/{id}/comments` | `{body}` | `Comment` |
+| `erp.files_list` | GET `/{doctype}/{id}/files` | | `Items<File>` |
+| `erp.search` | GET `/search` | `q`, `types?` (comma-separated doctypes), `limit?` (per type, 10 by default, at most 50) | `Items<Hit>` |
 
 Submit, cancel, receive, pay and approval actions post to the books and cannot be repeated safely. They carry `x-omz-destructive`. `erp.reports_run` carries `x-omz-read-only`.
 
@@ -191,3 +197,41 @@ A link ties a document to something in Omegastar Zero:
 ```
 
 `kind` is `task`, `chat` or `doc`. `target` is the object's id: a page id for a doc, a task id, or a chat narrow such as `stream/procurement/topic/Calder`. `url` is the app path that opens it, and `detail` is a short line such as `Task · @Bob` or `Chat · 4 messages`.
+
+### Comments, files and search
+
+`Comment` is `{"id": "…", "body": "…", "author": Person, "created_at": "…"}`; `body` is the comment as the books keep it and may hold simple HTML. `File` is `{"id", "name", "url", "size", "private", "created_at"}`; a private file's `url` needs a sign-in to the ERP service. `Hit` is `{"doctype", "id", "title", "status", "url", "desk_url"}`, where `url` is the app page that opens it.
+
+## Permissions
+
+| Permission | Allows |
+|------------|--------|
+| `erp:read` | every list, get, report, comment and link read, `erp.info` and `erp.search` |
+| `erp:write` | creating and changing drafts, submit, cancel, receive, pay, comments and links; also approval actions |
+| `erp:approve` | `erp.approvals_act` without `erp:write` |
+| `erp:admin` | the `erp.admin_*` operations, and `services.backup` and `services.restore` of the module `erp` |
+
+Every call runs in the books as the caller, so the books may refuse it for the caller's ERP role (`403 forbidden`) even with the permission. A person with no `erp:*` permission gets `403` from every operation.
+
+## Admin
+
+These run the ERP service itself and need `erp:admin`.
+
+| Operation | Method and path | Query or body | Answer |
+|-----------|-----------------|---------------|--------|
+| `erp.admin_status` | GET `/admin` | | `Status` |
+| `erp.admin_install` | POST `/admin/install` | `{company: {name, abbr?, currency?, country?, timezone?}}` | `202`, `Status` |
+| `erp.admin_enable` | POST `/admin/enable` | | `Status` |
+| `erp.admin_disable` | POST `/admin/disable` | | `Status` |
+| `erp.admin_remove` | DELETE `/admin` | | `Status` |
+| `erp.admin_reconfigure` | POST `/admin/reconfigure` | | `Status` |
+| `erp.admin_logs` | GET `/admin/logs` | `process?` (`backend` by default), `lines?` | `{process, text}` |
+| `erp.admin_role_map_get` | GET `/admin/role-map` | | `{roles: {permission: [role]}}` |
+| `erp.admin_role_map_set` | PUT `/admin/role-map` | `{roles: {permission: [role]}}` | the role map |
+| `erp.admin_keys_list` | GET `/admin/keys` | | `Items<Key>` |
+| `erp.admin_keys_revoke` | DELETE `/admin/keys/{person}` | | 204 |
+| `erp.admin_users_sync` | POST `/admin/users/sync` | | `{disabled: [email], kept}` |
+
+`Status` is `{phase, enabled, health, step, error, company, desk_url, image, installed_at, people}`; `phase` is `absent`, `installing`, `installed` or `failed`, and `health` is `missing`, `stopped`, `starting` or `ready`.
+
+Backups are not `erp.*` operations: `services.backup` with id `erp` archives the books (the MariaDB dump) and their files, and `services.restore` puts an archive back, migrates it and issues everyone's ERP key again.
