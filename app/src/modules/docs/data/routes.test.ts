@@ -179,6 +179,21 @@ describe("the Docs client against the daemon's routes", () => {
   });
 });
 
+describe("answers in the server's shape", () => {
+  it("the tree's rows come as items and are read as nodes", async () => {
+    const row = { id: "p1", parent_id: null, position: "a0", title: "Overview", icon: null, child_count: 0, restricted: false };
+    const space = { id: "s1", key: "ENG", name: "Engineering", icon: null, home_page_id: "p1", my_level: "admin" as const };
+    const t: DocsTransport = {
+      kind: "fake",
+      request: <T,>() => Promise.resolve({ space, tree_rev: 7, items: [row], next_cursor: null, truncated: false } as T),
+      upload: () => Promise.reject(new Error("not here")),
+      socket: () => ({ send() {}, close() {} }),
+      stream: () => () => {},
+    };
+    expect(await docsApi(t).tree("ENG")).toEqual({ space, tree_rev: 7, nodes: [row] });
+  });
+});
+
 describe("uploads: the multipart form docs.attachment_upload reads", () => {
   it("one `file` part with the name and type, the bytes as they are", async () => {
     const seen: { method: string; path: string; headers: Record<string, string>; body?: Uint8Array }[] = [];

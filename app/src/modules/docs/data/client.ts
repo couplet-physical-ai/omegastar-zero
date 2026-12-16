@@ -185,7 +185,7 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     createSpace: (b: T.NewSpace) => post<T.DocSpace>(paths.spaces(), b),
     updateSpace: (key: string, b: T.SpacePatch) => patch<T.DocSpace>(paths.space(key), b),
     deleteSpace: (key: string) => del<{ id: string; deleted_at: string }>(`${paths.space(key)}${qs({ confirm: key })}`),
-    tree: (key: string) => get<T.SpaceTree>(paths.tree(key)),
+    tree: (key: string) => get<T.WireTree>(paths.tree(key)).then(({ space, tree_rev, items }): T.SpaceTree => ({ space, tree_rev, nodes: items })),
     spaceAccess: (key: string) => get<T.SpaceAccess>(paths.spaceAccess(key)),
     setSpaceAccess: (key: string, grants: T.GrantIn[], o: { force?: boolean; if_match?: string } = {}) => put<T.SpaceAccess>(paths.spaceAccess(key), { grants, ...o }),
     starSpace: (key: string, on: boolean) => (on ? put<{ starred: boolean }>(`${paths.space(key)}/star`, {}) : del<{ starred: boolean }>(`${paths.space(key)}/star`)),

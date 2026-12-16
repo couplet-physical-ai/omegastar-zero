@@ -678,7 +678,7 @@ export class FakeDocsServer implements DocsTransport {
     r("DELETE", new RegExp(`^/spaces/${key}/star$`), (m) => ({ starred: (this.space(m[1]!).starred = false) }));
     r("GET", new RegExp(`^/spaces/${key}/tree$`), (m) => {
       const s = this.space(m[1]!);
-      return { space: { ...this.spaceRef(m[1]!), home_page_id: s.home_page_id, my_level: s.my_level }, tree_rev: 1, nodes: this.nodes(m[1]!) };
+      return { space: { ...this.spaceRef(m[1]!), home_page_id: s.home_page_id, my_level: s.my_level }, tree_rev: 1, items: this.nodes(m[1]!), next_cursor: null, truncated: false };
     });
     r("GET", new RegExp(`^/spaces/${key}/access$`), (m) => ({ grants: [{ principal: "everyone", kind: "everyone", label: "Everyone", level: "view" }], my_level: this.space(m[1]!).my_level, can_manage: this.space(m[1]!).my_level === "admin" }));
     r("POST", /^\/pages$/, (_m, b) => {

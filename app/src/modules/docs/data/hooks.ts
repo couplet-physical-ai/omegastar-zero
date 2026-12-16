@@ -82,7 +82,7 @@ export const useStarred = () => useDocsQuery<T.ListOut<T.StarredItem>>(paths.sta
 
 /** A space's whole tree plus its index (built once per answer). */
 export function useTree(spaceKey: string | null): QueryState<T.SpaceTree> & { index: TreeIndex | null } {
-  const q = useDocsQuery<T.SpaceTree>(spaceKey ? paths.tree(spaceKey) : null, undefined, { persist: true, maxAgeMs: 60_000 });
+  const q = useDocsQuery<T.SpaceTree>(spaceKey ? paths.tree(spaceKey) : null, spaceKey ? () => docs().tree(spaceKey) : undefined, { persist: true, maxAgeMs: 60_000 });
   const index = useMemo(() => (q.data ? indexTree(q.data.nodes) : null), [q.data]);
   return { ...q, index };
 }

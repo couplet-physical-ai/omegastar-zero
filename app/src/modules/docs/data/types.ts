@@ -122,6 +122,15 @@ export interface SpaceTree {
   nodes: TreeNode[];
 }
 
+/** GET /spaces/{key}/tree as the server sends it: the rows are `items`, one page with `next_cursor: null`. */
+export interface WireTree {
+  space: SpaceTree["space"];
+  tree_rev: number;
+  items: TreeNode[];
+  next_cursor: string | null;
+  truncated?: boolean;
+}
+
 export interface Heading {
   block_id: string;
   level: number;
