@@ -2,7 +2,7 @@
 
 Tasks is projects of tasks on a board or a list, with comments, labels, links, start and due dates, and mentions. It ships turned off; an admin turns it on under **Settings → Modules**.
 
-The work is done by a task engine, [Kaneo](https://github.com/usekaneo/kaneo) 2.53.0 (MIT), which the server runs as a service of its own. People never see Kaneo's screens: the app, the API, the MCP tools and the CLI all go through the server, which checks permissions and speaks to the engine as the person who asked.
+The work is done by a task engine, [Kaneo](https://github.com/usekaneo/kaneo) 2.53.0 (MIT), which the server runs as a service of its own. People never see Kaneo's screens. The app, the API, the MCP tools and the CLI all go through the server. It checks permissions and speaks to the engine as the person who asked.
 
 ![A project board](../assets/screens/tasks-board.png)
 
@@ -61,7 +61,7 @@ The MCP tools have the same names with underscores, such as `tasks_create`, `tas
 
 ## Testing it
 
-`crates/omzero/tests/tasks_live.rs` runs against a real engine, which it starts through the runtime on podman beside any engine already running. A member and a `tasks:admin` work over the CLI and `omzero mcp`. It checks that each change is recorded as the person who made it, that the member is refused the admin operations, and that a mention in a comment reaches the mentioned person through the engine's webhook. It makes two databases and removes them and the container when it ends:
+`crates/omzero/tests/tasks_live.rs` runs against a real engine, which it starts through the runtime on podman beside any engine already running. A member and a `tasks:admin` work over the CLI and `omzero mcp`. The test checks that each change is recorded as the person who made it. The member gets no admin operations. A mention in a comment must reach the mentioned person through the engine's webhook. It makes two databases and removes them and the container when it ends:
 
 ```sh
 OMZ_TEST_DATABASE_URL=postgres://… OMZ_TEST_TASKS_ENGINE=podman \

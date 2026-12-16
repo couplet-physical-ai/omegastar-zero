@@ -74,8 +74,8 @@ pub(crate) fn service(kind: RuntimeKind, inputs: &Inputs) -> ServiceSpec {
     with_secrets(shape(kind), inputs)
 }
 
-/// The engine as the runtime runs it for the server, but as service `name` on `port`, so a second
-/// engine can run beside the server's own: the live tests start theirs with it.
+/// The engine as the runtime runs it for the server, but as service `name` on `port`.
+/// A second engine can then run beside the server's own, as the live tests' does.
 pub fn side_engine(
     kind: RuntimeKind,
     name: &str,

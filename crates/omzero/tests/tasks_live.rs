@@ -1,12 +1,18 @@
-//! Tasks end to end against a real task engine (Kaneo) that the runtime starts on Podman: two people
-//! work over the CLI and over `omzero mcp`, each change is recorded as the person who made it, a member
-//! is refused the admin operations, and the engine's webhook turns an @mention into a notification.
+//! Tasks end to end against a real task engine, Kaneo, which the runtime starts on Podman.
+//! Two people work over the CLI and over `omzero mcp`.
+//! Each change must be recorded as the person who made it.
+//! The member is refused the admin operations.
+//! An @mention in a comment reaches the person it names through the engine's webhook, as a notification.
 //!
-//! Runs when `OMZ_TEST_DATABASE_URL` is set and `OMZ_TEST_TASKS_ENGINE=podman`; otherwise it skips.
-//! `OMZ_TEST_TASKS_NAME` names the engine's service (`omz-test-tasks`, so the container is
-//! `omz-test-tasks`), `OMZ_TEST_TASKS_PORT` its port (17645), `OMZ_TEST_TASKS_PODMAN` the podman
-//! executable (`podman`; a `sudo podman` wrapper for rootful Podman) and `OMZ_TEST_TASKS_DB` the prefix
-//! of the two databases it makes (`omz_t_tasks`). It removes the container and both databases at the end.
+//! It runs when `OMZ_TEST_DATABASE_URL` is set and `OMZ_TEST_TASKS_ENGINE=podman`, and skips otherwise.
+//! Settings, with their defaults:
+//!
+//! - `OMZ_TEST_TASKS_NAME`: the engine's service and container, `omz-test-tasks`.
+//! - `OMZ_TEST_TASKS_PORT`: its port, 17645.
+//! - `OMZ_TEST_TASKS_PODMAN`: the podman program, `podman`. For rootful Podman, a `sudo podman` wrapper.
+//! - `OMZ_TEST_TASKS_DB`: the prefix of the two databases it makes, `omz_t_tasks`.
+//!
+//! It removes the container and both databases at the end.
 
 #[cfg(test)]
 mod tests {
@@ -230,10 +236,11 @@ mod tests {
         with_engine(0, story).await;
     }
 
-    /// Not a check: holds a server with the web app up for a browser run (docs/modules/tasks.md).
-    /// Runs only when `OMZ_TEST_TASKS_UI_PORT` is set; serves `app/dist` there, the member signed in
-    /// with the cookie `omz_session=member` and the admin with `omz_session=admin`, until the file
-    /// `OMZ_TEST_TASKS_UI_STOP` appears (or an hour passes).
+    /// Holds the web app up for a browser run; it checks nothing.
+    /// With `OMZ_TEST_TASKS_UI_PORT` set, it serves `app/dist` on that port beside a second engine, as docs/modules/tasks.md describes.
+    /// The cookie `omz_session=member` signs in the member, and `omz_session=admin` the admin.
+    /// It stops when the file `OMZ_TEST_TASKS_UI_STOP` appears, or after an hour.
+    /// Otherwise it skips.
     #[tokio::test]
     async fn hold_the_web_app_for_a_browser_run() {
         if env::var("OMZ_TEST_TASKS_UI_PORT").is_err() {
@@ -308,8 +315,9 @@ mod tests {
         }
     }
 
-    /// The server on `listener`: Tasks, People, Notify and MCP on a new database, the engine adopted,
-    /// the two people in the directory, the web app from `web_dir` when there is one.
+    /// The server on `listener`, with Tasks, People, Notify, Mentions and MCP on a new database.
+    /// It adopts the engine and puts the two people in the directory.
+    /// It serves the web app from `web_dir` when there is one.
     async fn serve(
         story: Story,
         listener: TcpListener,
@@ -529,8 +537,9 @@ mod tests {
             "{moved}"
         );
 
-        // The admin reads and updates it over MCP: assigns it to the member and comments with a mention.
+        // The admin reads and updates it over MCP: assigns it to the member and mentions them twice.
         let mention = format!("@[Sam Member](person:{MEMBER}) can you take this?");
+        let described = format!("Check the forms with @[Sam Member](person:{MEMBER}) first.");
         let results = mcp(
             &live,
             ADMIN_KEY,
@@ -538,7 +547,9 @@ mod tests {
                 ("tasks_get", json!({"task": reference})),
                 (
                     "tasks_update",
-                    json!({"task": reference, "body": {"assignee_id": MEMBER, "title": "Pour the east slab"}}),
+                    json!({"task": reference, "body": {
+                        "assignee_id": MEMBER, "title": "Pour the east slab", "description": described,
+                    }}),
                 ),
                 (
                     "tasks_comment",
@@ -552,6 +563,7 @@ mod tests {
         let updated = structured(&results[1]);
         assert_eq!(updated["assignee_id"], json!(MEMBER), "{updated}");
         assert_eq!(updated["title"], json!("Pour the east slab"));
+        assert_eq!(updated["description"], json!(described), "{updated}");
         let comment = structured(&results[2]);
         assert_eq!(comment["author_id"], json!(ADMIN), "{comment}");
         assert_eq!(comment["body"], json!(mention), "{comment}");
@@ -588,9 +600,11 @@ mod tests {
             .unwrap();
         assert_eq!(status["healthy"], json!(true), "{status}");
 
-        // The engine's webhook told the member about the mention (and the assignment).
+        // The member heard about both mentions and, through the engine's webhook, the assignment.
         let mention = format!("Ada Admin mentioned you on {reference}");
         let assigned = format!("Ada Admin assigned you {reference}");
+        let in_description = format!("Ada Admin mentioned you in {reference}");
+        let expected = [&mention, &assigned, &in_description];
         let mut titles: Vec<String> = Vec::new();
         for _ in 0..60 {
             titles = sqlx::query_scalar(
@@ -600,13 +614,14 @@ mod tests {
             .fetch_all(&live.pool)
             .await
             .unwrap();
-            if titles.contains(&mention) {
+            if expected.iter().all(|title| titles.contains(title)) {
                 break;
             }
             sleep(Duration::from_secs(1)).await;
         }
-        assert!(titles.contains(&mention), "{titles:?}");
-        assert!(titles.contains(&assigned), "{titles:?}");
+        for title in expected {
+            assert!(titles.contains(title), "{title}: {titles:?}");
+        }
         let admin_told: i64 =
             sqlx::query_scalar("SELECT count(*) FROM omz.notify_inbox WHERE person_id = $1")
                 .bind(ADMIN)
