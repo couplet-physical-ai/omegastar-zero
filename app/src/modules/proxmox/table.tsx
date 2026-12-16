@@ -18,12 +18,12 @@ export interface VColumn<T> {
   header: string;
   cell: (row: T) => ReactNode;
   /** The value rows sort by; columns without one do not sort. */
-  sort?: (row: T) => number | string;
+  sortBy?: (row: T) => number | string;
   /** Sort the largest first on the first click, as for usage. */
   descFirst?: boolean;
   width?: number | string;
   align?: "right";
-  /** 0 always shows; 1 hides under 980px of table width, 2 under 1180px, 3 under 1320px. */
+  /** 0 always shows; 1 shows from 980px of table width, 2 from 1180px, 3 from 1320px. */
   pri?: 0 | 1 | 2 | 3;
   /** The label beside the value when a phone stacks the row; defaults to the header. */
   label?: string | null;
@@ -72,6 +72,29 @@ function observeRect(instance: Virtualizer<HTMLElement, Element>, cb: (rect: { w
   return observeElementRect(instance, (rect) => cb(rect.height > 0 ? rect : FALLBACK_VIEW));
 }
 
+const LEAD_MIN = 240;
+const PHONE = 600;
+
+const columnWidth = (column: { width?: number | string }, total: number): number =>
+  typeof column.width === "number" ? column.width : typeof column.width === "string" && column.width.endsWith("%") ? (parseFloat(column.width) / 100) * total : 0;
+
+/**
+ * The columns that fit `width`: every priority-0 column, then priority 1, 2 and 3 in turn while the
+ * columns without a width keep at least 240px. A phone card shows priority 0 only.
+ */
+export function fitColumns<C extends { pri?: number; width?: number | string }>(columns: readonly C[], width: number): C[] {
+  if (width <= PHONE) return columns.filter((column) => (column.pri ?? 0) === 0);
+  let allowed = 0;
+  for (const pri of [1, 2, 3]) {
+    const set = columns.filter((column) => (column.pri ?? 0) <= pri);
+    const flexible = set.filter((column) => column.width === undefined).length;
+    const used = set.reduce((sum, column) => sum + columnWidth(column, width) + 24, 0);
+    if (used + flexible * LEAD_MIN > width) break;
+    allowed = pri;
+  }
+  return columns.filter((column) => (column.pri ?? 0) <= allowed);
+}
+
 /** A sortable table on TanStack Table whose rows render through TanStack Virtual once there are many. */
 export function VirtualTable<T extends RowData>({
   rows,
@@ -87,20 +110,23 @@ export function VirtualTable<T extends RowData>({
 }: VirtualTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const byId = useMemo(() => new Map(columns.map((column) => [column.id, column])), [columns]);
+  const first = rows[0];
   const defs = useMemo(
     () =>
-      columns.map((column) =>
-        column.sort
+      columns.map((column) => {
+        const by = column.sortBy;
+        return by
           ? {
               id: column.id,
-              accessorFn: (row: T) => column.sort?.(row) ?? "",
-              sortFn: "alphanumeric" as const,
+              accessorFn: (row: T) => by(row),
+              sortFn: (first !== undefined && typeof by(first) === "string" ? "alphanumeric" : "basic") as "alphanumeric" | "basic",
               sortDescFirst: column.descFirst ?? false,
               enableSorting: true,
             }
-          : { id: column.id, accessorFn: () => "", enableSorting: false },
-      ),
-    [columns],
+          : { id: column.id, accessorFn: () => "", enableSorting: false };
+      }),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the sort kind follows the first row's value type, which stays put as rows change
+    [columns, first === undefined],
   );
   const data = rows as T[];
   const table = useTable({
@@ -116,12 +142,25 @@ export function VirtualTable<T extends RowData>({
   const scroller = useRef<HTMLElement | null>(null);
   const [margin, setMargin] = useState(0);
   const virtual = model.length > virtualizeAbove;
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(FALLBACK_VIEW.width);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry?.contentRect.width ?? 0;
+      if (next > 0) setWidth(Math.round(next));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const shown = useMemo(() => fitColumns(columns, width), [columns, width]);
 
   const measure = useRef(() => {
     const el = scroller.current;
-    const table = tableRef.current;
-    if (!el || !table) return;
-    const top = table.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + (table.tHead?.offsetHeight ?? 0);
+    const element = tableRef.current;
+    if (!el || !element) return;
+    const top = element.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + (element.tHead?.offsetHeight ?? 0);
     setMargin((old) => (Math.abs(old - top) > 1 ? top : old));
   });
   useLayoutEffect(() => {
@@ -132,6 +171,7 @@ export function VirtualTable<T extends RowData>({
   }, []);
   useLayoutEffect(() => measure.current());
 
+  // oxlint-disable-next-line react/incompatible-library -- the virtualizer's functions are used in this render only
   const virtualizer = useVirtualizer({
     count: virtual ? model.length : 0,
     getScrollElement: () => scroller.current,
@@ -150,13 +190,13 @@ export function VirtualTable<T extends RowData>({
   const after = virtual && items.length ? virtualizer.getTotalSize() - ((items[items.length - 1]?.end ?? 0) - margin) : 0;
 
   return (
-    <div className="pve-vt">
+    <div className="pve-vt" ref={wrap}>
       <table className="pve-table" ref={tableRef} aria-label={label} aria-rowcount={model.length + 1}>
         <thead>
           <tr aria-rowindex={1}>
             {table.getHeaderGroups()[0]?.headers.map((header) => {
               const column = byId.get(header.column.id);
-              if (!column) return null;
+              if (!column || !shown.includes(column)) return null;
               const sorted = header.column.getIsSorted();
               const sortable = header.column.getCanSort();
               return (
@@ -164,7 +204,7 @@ export function VirtualTable<T extends RowData>({
                   key={header.id}
                   scope="col"
                   style={{ width: column.width }}
-                  className={cx(`pve-pri-${column.pri ?? 0}`, column.align === "right" && "pve-right", column.className)}
+                  className={cx(column.align === "right" && "pve-right", column.className)}
                   aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                 >
                   {sortable ? (
@@ -185,7 +225,7 @@ export function VirtualTable<T extends RowData>({
         {before > 0 ? (
           <tbody aria-hidden="true" className="pve-spacer">
             <tr>
-              <td colSpan={columns.length} style={{ height: before }} />
+              <td colSpan={shown.length} style={{ height: before }} />
             </tr>
           </tbody>
         ) : null}
@@ -197,12 +237,12 @@ export function VirtualTable<T extends RowData>({
           return (
             <tbody key={row.id} data-index={item.index} ref={virtual ? virtualizer.measureElement : undefined} className={cx("pve-row", more !== null && "pve-row--open", rowClass?.(original))}>
               <tr aria-rowindex={item.index + 2}>
-                {columns.map((column) => {
+                {shown.map((column) => {
                   const labelText = column.label === undefined ? column.header : column.label;
                   return (
                     <td
                       key={column.id}
-                      className={cx(`pve-pri-${column.pri ?? 0}`, column.align === "right" && "pve-right", column.wide && "pve-cell--wide", column.className)}
+                      className={cx(column.align === "right" && "pve-right", column.wide && "pve-cell--wide", column.className)}
                       data-label={labelText || undefined}
                     >
                       {column.cell(original)}
@@ -212,7 +252,7 @@ export function VirtualTable<T extends RowData>({
               </tr>
               {more !== null ? (
                 <tr className="pve-row__more">
-                  <td colSpan={columns.length}>{more}</td>
+                  <td colSpan={shown.length}>{more}</td>
                 </tr>
               ) : null}
             </tbody>
@@ -221,7 +261,7 @@ export function VirtualTable<T extends RowData>({
         {after > 0 ? (
           <tbody aria-hidden="true" className="pve-spacer">
             <tr>
-              <td colSpan={columns.length} style={{ height: after }} />
+              <td colSpan={shown.length} style={{ height: after }} />
             </tr>
           </tbody>
         ) : null}

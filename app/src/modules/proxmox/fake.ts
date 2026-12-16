@@ -112,12 +112,37 @@ type GuestTypeSeed = "qemu" | "lxc";
 
 const DEFAULT_SETTINGS: PveSettings = { poll_s: 5, thresholds: { cpu: 0.9, mem: 0.9, storage: 0.85, sustain_s: 300 }, notify: true };
 
+const iso = (unix: number) => new Date(unix * 1000).toISOString();
+const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+const wave = (t: number, phase: number) => Math.sin(((t % 86400) / 86400) * Math.PI * 2 + phase);
+
 const STEP: Record<Timeframe, number> = { hour: 60, day: 1800, week: 10800, month: 43200, year: 604800 };
 const POINTS = 70;
 
+function taskLog(task: PveTask): string[] {
+  if (task.type === "vzdump") {
+    const lines = [
+      `INFO: starting new backup job: vzdump --storage nfs-backup --mode snapshot --compress zstd --all 1 --mailnotification failure`,
+      `INFO: Starting Backup of VM 201 (qemu)`,
+      `INFO: Backup started at ${new Date(task.starttime * 1000).toISOString().replace("T", " ").slice(0, 19)}`,
+      `INFO: status = running`,
+      `INFO: include disk 'scsi0' 'local-zfs:vm-201-disk-0' 64G`,
+      `INFO: creating vzdump archive '/mnt/pve/nfs-backup/dump/vzdump-qemu-201.vma.zst'`,
+      `INFO: transferred 64.00 GiB in 212 seconds (309.1 MiB/s)`,
+      `INFO: Finished Backup of VM 201 (00:03:35)`,
+    ];
+    if (!task.ok) {
+      lines.push(`INFO: Starting Backup of VM 214 (qemu)`, `ERROR: Backup of VM 214 failed - unable to open file '/mnt/pve/nfs-backup/dump/vzdump-qemu-214.tmp' - Stale file handle`);
+      lines.push(`INFO: Backup job finished with errors`, `TASK ERROR: job errors`);
+    } else lines.push(`INFO: Backup job finished successfully`, `TASK OK`);
+    return lines;
+  }
+  if (!task.ok) return [`starting ${task.type} ${task.id}`, "unable to acquire lock - timeout", `TASK ERROR: ${task.status}`];
+  return [`starting ${task.type} ${task.id}`.trim(), task.endtime ? "TASK OK" : "(still running)"];
+}
+
 export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): FakePve {
   const now = options.now ?? Math.floor(Date.parse("2026-12-16T15:30:00Z") / 1000);
-  const iso = (unix: number) => new Date(unix * 1000).toISOString();
   const random = rng(7);
   const calls: FakePve["calls"] = [];
   let settings: PveSettings = structuredClone(DEFAULT_SETTINGS);
@@ -182,7 +207,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
         type,
         node: seed.name,
         status: running ? "running" : "stopped",
-        cpu: running ? Math.min(1, random() ** 2 * (seed.cpu + 0.3)) : 0,
+        cpu: running ? Math.min(1, random() ** 3 * (seed.cpu + 0.25)) : 0,
         cpus,
         mem_used: running ? Math.round(memT * (0.25 + random() * 0.65)) : 0,
         mem_total: memT,
@@ -277,7 +302,6 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     const failed = (type === "vzdump" && node.name === "pve-prod-05" && i % 3 === 0) || random() < 0.03;
     const guest = guests.find((g) => g.node === node.name && random() > 0.8) ?? guests[0];
     const target = type === "aptupdate" || type === "zfsscrub" ? "" : String(guest?.vmid ?? "");
-    const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
     tasks.push({
       upid: `UPID:${node.name}:${hex(hash(`${i}`) & 0xfffff)}:${hex(hash(`p${i}`) & 0xffffff)}:${hex(start)}:${type}:${target}:root@pam:`,
       node: node.name,
@@ -352,7 +376,6 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     const end = Math.floor(now / step) * step;
     const time = Array.from({ length: POINTS }, (_, i) => end - (POINTS - 1 - i) * step);
     const seed = hash(target);
-    const wave = (t: number, phase: number) => Math.sin(((t % 86400) / 86400) * Math.PI * 2 + phase);
     const noise = (t: number, salt: number) => {
       const r = rng(seed ^ hash(`${t}:${salt}`))();
       return r - 0.5;
@@ -372,8 +395,8 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       series.mem_used = time.map((t, i) => (gap(i) ? null : node.mem_total * Math.min(0.99, (down ? 0.5 : memBase) * (0.95 + 0.05 * wave(t, 1)) + noise(t, 4) * 0.01)));
       const netIn = node.net_in_bps || 2e7;
       const netOut = node.net_out_bps || 1.5e7;
-      series.net_in = time.map((t, i) => (gap(i) ? null : Math.max(0, netIn * (0.7 + 0.4 * (wave(t, 0.5) + 1) / 2) * (1 + noise(t, 5) * 0.5))));
-      series.net_out = time.map((t, i) => (gap(i) ? null : Math.max(0, netOut * (0.7 + 0.4 * (wave(t, 0.9) + 1) / 2) * (1 + noise(t, 6) * 0.5))));
+      series.net_in = time.map((t, i) => (gap(i) ? null : Math.max(0, netIn * (0.7 + 0.4 * (wave(t, 0.5) + 1) / 2) * (1 + noise(t, 5) * 0.18))));
+      series.net_out = time.map((t, i) => (gap(i) ? null : Math.max(0, netOut * (0.7 + 0.4 * (wave(t, 0.9) + 1) / 2) * (1 + noise(t, 6) * 0.18))));
       series.disk_read = time.map((t, i) => (gap(i) ? null : Math.max(0, 6e7 * base * (1 + noise(t, 7)) + (i % 23 === 4 ? 3e8 : 0))));
       series.disk_write = time.map((t, i) => (gap(i) ? null : Math.max(0, 4e7 * base * (1 + noise(t, 8)) + (i % 29 === 9 ? 2e8 : 0))));
       return { target, timeframe, step_s: step, series };
@@ -414,27 +437,6 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
     };
   }
 
-  function taskLog(task: PveTask): string[] {
-    if (task.type === "vzdump") {
-      const lines = [
-        `INFO: starting new backup job: vzdump --storage nfs-backup --mode snapshot --compress zstd --all 1 --mailnotification failure`,
-        `INFO: Starting Backup of VM 201 (qemu)`,
-        `INFO: Backup started at ${new Date(task.starttime * 1000).toISOString().replace("T", " ").slice(0, 19)}`,
-        `INFO: status = running`,
-        `INFO: include disk 'scsi0' 'local-zfs:vm-201-disk-0' 64G`,
-        `INFO: creating vzdump archive '/mnt/pve/nfs-backup/dump/vzdump-qemu-201.vma.zst'`,
-        `INFO: transferred 64.00 GiB in 212 seconds (309.1 MiB/s)`,
-        `INFO: Finished Backup of VM 201 (00:03:35)`,
-      ];
-      if (!task.ok) {
-        lines.push(`INFO: Starting Backup of VM 214 (qemu)`, `ERROR: Backup of VM 214 failed - unable to open file '/mnt/pve/nfs-backup/dump/vzdump-qemu-214.tmp' - Stale file handle`);
-        lines.push(`INFO: Backup job finished with errors`, `TASK ERROR: job errors`);
-      } else lines.push(`INFO: Backup job finished successfully`, `TASK OK`);
-      return lines;
-    }
-    if (!task.ok) return [`starting ${task.type} ${task.id}`, "unable to acquire lock - timeout", `TASK ERROR: ${task.status}`];
-    return [`starting ${task.type} ${task.id}`.trim(), task.endtime ? "TASK OK" : "(still running)"];
-  }
 
   function journal(node: PveNode, count: number): string[] {
     const units = [
@@ -482,8 +484,8 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       const target = FLEET.find((seed) => seed.name === node.name)?.cpu ?? node.cpu;
       node.cpu = Math.max(0.02, Math.min(1, target + (r() - 0.5) * 0.08));
       node.load = node.load.map((v, i) => Math.round(((v * (4 + i)) / (5 + i) + (node.cpu * node.cpus) / (5 + i)) * 100) / 100);
-      node.net_in_bps = Math.max(1e5, Math.round(node.net_in_bps * (0.85 + r() * 0.3)));
-      node.net_out_bps = Math.max(1e5, Math.round(node.net_out_bps * (0.85 + r() * 0.3)));
+      node.net_in_bps = Math.max(1e5, Math.round(node.net_in_bps * (0.93 + r() * 0.14)));
+      node.net_out_bps = Math.max(1e5, Math.round(node.net_out_bps * (0.93 + r() * 0.14)));
       node.mem_used = Math.round(Math.min(node.mem_total * 0.99, node.mem_used * (0.995 + r() * 0.01)));
       node.uptime_s += 5;
       node.last_seen = iso(now + ticks * 5);
@@ -570,7 +572,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       if (method === "GET" && !a) return ok(hosts.map((host) => ({ ...host })));
       if (method === "POST" && !a) {
         const input = body as { url?: string; token_id?: string; token_secret?: string };
-        if (!input?.url || !/^https:\/\//.test(input.url)) return { status: 422, body: { error: { code: "invalid", message: "Enter the host's https:// address", hint: "", fields: { url: "Enter the host's https:// address" } } } };
+        if (!input?.url || !input.url.startsWith("https://")) return { status: 422, body: { error: { code: "invalid", message: "Enter the host's https:// address", hint: "", fields: { url: "Enter the host's https:// address" } } } };
         if (!input.token_id?.includes("!")) return { status: 422, body: { error: { code: "invalid", message: "A token id looks like user@realm!name", hint: "", fields: { token_id: "A token id looks like user@realm!name" } } } };
         if (!input.token_secret) return { status: 422, body: { error: { code: "invalid", message: "Paste the token secret", hint: "", fields: { token_secret: "Paste the token secret" } } } };
         if (input.url.includes("unreachable")) return fail(502, "host_unreachable", "The host did not answer on port 8006.");

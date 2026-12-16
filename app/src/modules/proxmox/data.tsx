@@ -151,7 +151,7 @@ function LiveProvider({ children }: { children: ReactNode }) {
 }
 
 export function PveProvider({ children, live = true }: { children: ReactNode; live?: boolean }) {
-  const client = useMemo(pveClient, []);
+  const client = useMemo(() => pveClient(), []);
   return <QueryClientProvider client={client}>{live ? <LiveProvider>{children}</LiveProvider> : children}</QueryClientProvider>;
 }
 

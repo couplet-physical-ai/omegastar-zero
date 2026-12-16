@@ -56,11 +56,13 @@ export function ago(when: string | number | null | undefined, now = Date.now()):
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const fullFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const monthFmt = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
 
-/** A unix-seconds stamp as a short local date and time. */
-export const stamp = (unix: number): string => fullFmt.format(new Date(unix * 1000));
+/** A unix-seconds stamp as a short local date and time: `Dec 16, 1:10 PM`. */
+export const stamp = (unix: number): string => {
+  const date = new Date(unix * 1000);
+  return `${dayFmt.format(date)}, ${timeFmt.format(date)}`;
+};
 
 /** Axis tick text for a timeframe: times for an hour or a day, dates beyond. */
 export function tick(date: Date, timeframe: Timeframe): string {

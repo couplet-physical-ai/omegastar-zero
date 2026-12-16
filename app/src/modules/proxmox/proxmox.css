@@ -172,6 +172,13 @@
   width: 220px;
 }
 
+.pve-toolbar .ui-select,
+.pve-filters .ui-select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .pve-filters__search {
   flex: 1 1 220px;
   max-width: 340px;
@@ -325,9 +332,9 @@
 /* the fleet line and a node's "now" line: meters with their numbers, then facts */
 
 .pve-fleet {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: var(--s-4) var(--s-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
   padding: var(--s-4) var(--s-5);
   border: var(--hair) solid var(--hairline);
   border-radius: var(--r-lg);
@@ -335,10 +342,15 @@
   box-shadow: var(--card-shadow);
 }
 
+.pve-fleet__meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--s-4) var(--s-8);
+}
+
 .pve-fleet__facts {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 1 / -1;
   align-items: center;
   gap: var(--s-2) var(--s-6);
   margin: 0;
@@ -417,6 +429,14 @@
 }
 
 .pve-meter--wide {
+  grid-template-columns: minmax(36px, 1fr) 3.4em;
+  grid-template-areas:
+    "bar value"
+    "detail detail";
+  row-gap: 4px;
+}
+
+.pve-meter--labelled {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "label value"
@@ -425,7 +445,7 @@
   row-gap: 6px;
 }
 
-.pve-meter--wide .pve-meter__label {
+.pve-meter--labelled .pve-meter__label {
   grid-area: label;
   color: var(--text-2);
   font-size: var(--fs-sm);
@@ -435,7 +455,7 @@
   height: 8px;
 }
 
-.pve-meter--wide .pve-meter__detail {
+.pve-meter--labelled .pve-meter__detail {
   font-size: var(--fs-sm);
 }
 
@@ -521,6 +541,8 @@
 
 .pve-sort {
   display: inline-flex;
+  vertical-align: middle;
+  line-height: 1.2;
   align-items: center;
   gap: 4px;
   max-width: 100%;
@@ -545,20 +567,8 @@
   color: var(--text);
 }
 
-@container pve-table (max-width: 1320px) {
-  .pve-table .pve-pri-3 {
-    display: none;
-  }
-}
-
-@container pve-table (max-width: 1180px) {
-  .pve-table .pve-pri-2 {
-    display: none;
-  }
-}
-
-@container pve-table (max-width: 980px) {
-  .pve-table .pve-pri-1 {
+@container pve (max-width: 1100px) {
+  .pve-table--plain .pve-pri-2 {
     display: none;
   }
 }
@@ -585,6 +595,8 @@
 }
 
 .pve-name__text {
+  flex: 0 1 auto;
+  min-width: 3em;
   overflow: hidden;
   font-weight: var(--fw-medium);
   text-overflow: ellipsis;
@@ -598,6 +610,7 @@
 
 .pve-tags {
   display: inline-flex;
+  flex: 0 1000 auto;
   flex-wrap: nowrap;
   gap: 4px;
   min-width: 0;
@@ -743,12 +756,6 @@
     padding: 0;
     border: 0;
     text-align: left;
-  }
-
-  .pve-table td.pve-pri-1,
-  .pve-table td.pve-pri-2,
-  .pve-table td.pve-pri-3 {
-    display: none;
   }
 
   .pve-table td[data-label]::before {
@@ -1216,4 +1223,10 @@
 .pve-host__actions {
   display: flex;
   gap: var(--s-2);
+}
+
+.pve-more-link {
+  align-self: flex-start;
+  color: var(--link);
+  font-size: var(--fs-sm);
 }

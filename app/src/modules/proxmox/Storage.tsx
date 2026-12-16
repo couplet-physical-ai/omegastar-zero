@@ -4,7 +4,7 @@ import { useRouter } from "../../shell/router";
 import { Select, Skeleton } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useHistory, useStorage } from "./data";
-import { bytes, ratio, TIMEFRAME_SPAN } from "./format";
+import { bytes, pct, ratio, TIMEFRAME_SPAN } from "./format";
 import { useThresholds } from "./Overview";
 import { LoadError, Section } from "./parts";
 import { storagePath } from "./routes";
@@ -38,7 +38,7 @@ export function daysToFull(history: History | undefined): number | null {
   }
   const slope = den ? num / den : 0;
   const last = points[n - 1];
-  const size = [...total].reverse().find((v): v is number => typeof v === "number");
+  const size = total.toReversed().find((v): v is number => typeof v === "number");
   if (!last || !size || slope <= 0) return null;
   const days = (size - last[1]) / slope / 86400;
   return Number.isFinite(days) && days >= 0 ? days : null;
@@ -51,7 +51,7 @@ function columns(t: number, select?: { selected: string | null; onSelect: (id: s
       header: "Storage",
       label: null,
       wide: true,
-      sort: (s) => s.name,
+      sortBy: (s) => s.name,
       cell: (s) =>
         select ? (
           <button type="button" className="pve-pick" aria-pressed={select.selected === s.id} onClick={() => select.onSelect(s.id)}>
@@ -65,12 +65,12 @@ function columns(t: number, select?: { selected: string | null; onSelect: (id: s
           </span>
         ),
     },
-    { id: "type", header: "Type", sort: (s) => s.type, width: 76, pri: 1, cell: (s) => <span className="pve-muted">{s.type}</span> },
+    { id: "type", header: "Type", sortBy: (s) => s.type, width: 76, pri: 1, cell: (s) => <span className="pve-muted">{s.type}</span> },
     { id: "content", header: "Holds", width: 150, pri: 3, cell: (s) => <span className="pve-muted">{s.content.join(", ") || "–"}</span> },
     {
       id: "used",
       header: "Used",
-      sort: (s) => ratio(s.used, s.total),
+      sortBy: (s) => ratio(s.used, s.total),
       descFirst: true,
       width: "42%",
       wide: true,
@@ -92,7 +92,7 @@ function Growth({ storage }: { storage: Storage }) {
   const history = useHistory(`storage:${storage.id}`, timeframe);
   const t = useThresholds();
   const days = daysToFull(history.data);
-  const line = useMemo(() => ({ value: storage.total * t.storage, label: "alert" }), [storage.total, t.storage]);
+  const line = useMemo(() => ({ value: storage.total * t.storage, label: `Alert at ${pct(t.storage)}` }), [storage.total, t.storage]);
   return (
     <Section id="pve-growth" title={`Growth of ${storage.name}, ${storageWhere(storage)}`} actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="Growth timeframe" />}>
       <p className="pve-muted pve-growth-note" aria-live="polite">
@@ -107,7 +107,7 @@ function Growth({ storage }: { storage: Storage }) {
       <TimeChart
         title="Used and size"
         series={GROWTH}
-        format={bytes}
+        format={bytes} binary
         timeframe={timeframe}
         history={history.data}
         loading={history.isLoading}
@@ -125,10 +125,10 @@ export function StorageView({ id }: { id: string | null }) {
   const t = useThresholds();
   const [where, setWhere] = useState("");
   const all = storage.data;
-  const sorted = useMemo(() => [...(all ?? [])].sort((a, b) => ratio(b.used, b.total) - ratio(a.used, a.total)), [all]);
+  const sorted = useMemo(() => (all ?? []).toSorted((a, b) => ratio(b.used, b.total) - ratio(a.used, a.total)), [all]);
   const rows = useMemo(() => sorted.filter((s) => !where || (where === "shared" ? s.shared : clusterOfStorage(s) === where)), [sorted, where]);
   const selected = all?.find((s) => s.id === id) ?? sorted[0] ?? null;
-  const clusters = useMemo(() => [...new Set((all ?? []).map(clusterOfStorage))].sort(), [all]);
+  const clusters = useMemo(() => [...new Set((all ?? []).map(clusterOfStorage))].toSorted(), [all]);
   const cols = useMemo(() => columns(t.storage, { selected: selected?.id ?? null, onSelect: (next) => navigate(storagePath(next), { replace: true }) }), [t.storage, selected, navigate]);
 
   if (storage.error && !all) return <LoadError text={errorText(storage.error)} onRetry={() => void storage.refetch()} />;

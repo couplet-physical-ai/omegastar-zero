@@ -44,8 +44,9 @@ function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
   const offline = overview.nodes.filter((node) => node.status !== "online").length;
   return (
     <section className="pve-fleet" aria-label="Whole fleet">
+      <div className="pve-fleet__meters">
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Fleet CPU"
         value={ratio(totals.cpu_used, totals.cpu_total)}
         threshold={t.cpu}
@@ -53,7 +54,7 @@ function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
         className="pve-fleet__meter"
       />
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Fleet memory"
         value={ratio(totals.mem_used, totals.mem_total)}
         threshold={t.mem}
@@ -61,13 +62,14 @@ function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
         className="pve-fleet__meter"
       />
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Fleet storage"
         value={ratio(totals.disk_used, totals.disk_total)}
         threshold={t.storage}
         detail={`${bytes(totals.disk_used)} of ${bytes(totals.disk_total)}`}
         className="pve-fleet__meter"
       />
+      </div>
       <p className="pve-fleet__facts">
         <span>
           <span className="pve-num">{totals.guests_running.toLocaleString()}</span> of <span className="pve-num">{totals.guests_total.toLocaleString()}</span> guests
@@ -89,7 +91,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       header: "Node",
       label: null,
       wide: true,
-      sort: (node) => node.name,
+      sortBy: (node) => node.name,
       cell: (node) => (
         <span className="pve-name">
           <NodeStatus status={node.status} label={false} />
@@ -102,13 +104,13 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     },
   ];
   if (options.cluster !== false) {
-    columns.push({ id: "cluster", header: "Cluster", sort: (node) => clusterText(node), cell: (node) => <span className="pve-muted">{clusterText(node)}</span>, width: 112, pri: 2 });
+    columns.push({ id: "cluster", header: "Cluster", sortBy: (node) => clusterText(node), cell: (node) => <span className="pve-muted">{clusterText(node)}</span>, width: 112, pri: 2 });
   }
   columns.push(
     {
       id: "cpu",
       header: "CPU",
-      sort: (node) => node.cpu,
+      sortBy: (node) => node.cpu,
       descFirst: true,
       width: 148,
       wide: true,
@@ -117,7 +119,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "mem",
       header: "Memory",
-      sort: (node) => ratio(node.mem_used, node.mem_total),
+      sortBy: (node) => ratio(node.mem_used, node.mem_total),
       descFirst: true,
       width: 148,
       wide: true,
@@ -128,7 +130,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "disk",
       header: "Root disk",
-      sort: (node) => ratio(node.rootfs_used, node.rootfs_total),
+      sortBy: (node) => ratio(node.rootfs_used, node.rootfs_total),
       descFirst: true,
       width: 148,
       wide: true,
@@ -146,7 +148,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       id: "net",
       header: "Network, last hour",
       label: "Network",
-      sort: (node) => node.net_in_bps + node.net_out_bps,
+      sortBy: (node) => node.net_in_bps + node.net_out_bps,
       descFirst: true,
       width: 196,
       pri: 1,
@@ -155,7 +157,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "guests",
       header: "Guests",
-      sort: (node) => node.guests_running,
+      sortBy: (node) => node.guests_running,
       descFirst: true,
       width: 84,
       align: "right",
@@ -170,7 +172,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "uptime",
       header: "Uptime",
-      sort: (node) => node.uptime_s,
+      sortBy: (node) => node.uptime_s,
       descFirst: true,
       width: 80,
       align: "right",
@@ -180,7 +182,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "updates",
       header: "Updates",
-      sort: (node) => node.updates_pending,
+      sortBy: (node) => node.updates_pending,
       descFirst: true,
       width: 76,
       align: "right",
@@ -190,7 +192,10 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
     {
       id: "alerts",
       header: "Alerts",
-      sort: (node) => alertsFor(alerts, node).length,
+      sortBy: (node) => {
+        const mine = alertsFor(alerts, node);
+        return mine.filter((alert) => alert.severity === "critical").length * 100 + mine.length;
+      },
       descFirst: true,
       width: 68,
       align: "right",
@@ -206,7 +211,7 @@ export function OverviewView({ overview }: { overview: Overview }) {
   const [query, setQuery] = useState("");
   const [cluster, setCluster] = useState("");
   const [attention, setAttention] = useState(false);
-  const clusters = useMemo(() => [...new Set(overview.nodes.map((node) => clusterText(node)))].sort(), [overview.nodes]);
+  const clusters = useMemo(() => [...new Set(overview.nodes.map((node) => clusterText(node)))].toSorted(), [overview.nodes]);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return overview.nodes.filter(

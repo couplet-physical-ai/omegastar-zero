@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import { Link } from "../../shell/router";
 import { Skeleton, StatusDot, Switch } from "../../ui";
 import { Meter, type SeriesSpec, TimeChart, TimeframeSwitch } from "./charts";
 import { errorText, useHistory, useJournal, useNode, useOverview } from "./data";
@@ -7,6 +8,7 @@ import { ago, bytes, pct, rate, ratio, uptime } from "./format";
 import { guestColumns } from "./Guests";
 import { alertsFor, useThresholds } from "./Overview";
 import { AlertsStrip, clusterText, LoadError, NodeStatus, Section, useNow } from "./parts";
+import { viewPath } from "./routes";
 import { StorageList } from "./Storage";
 import { TaskList } from "./Tasks";
 import { VirtualTable } from "./table";
@@ -30,7 +32,7 @@ const DISK: SeriesSpec[] = [
   { key: "disk_write", label: "Write", color: "var(--viz-3)", dash: true },
 ];
 
-const load = (value: number) => value.toFixed(value >= 10 ? 0 : value >= 1 ? 1 : 2);
+const load = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(value >= 10 ? 0 : value >= 1 ? 1 : 2));
 
 function NodeCharts({ node }: { node: NodeDetail }) {
   const [timeframe, setTimeframe] = useState<Timeframe>("hour");
@@ -38,15 +40,15 @@ function NodeCharts({ node }: { node: NodeDetail }) {
   const t = useThresholds();
   const common = { history: history.data, timeframe, loading: history.isLoading, error: history.error ? errorText(history.error) : null };
   const cores = useMemo(() => ({ value: node.cpus, label: `${node.cpus} cores` }), [node.cpus]);
-  const cpuLine = useMemo(() => ({ value: t.cpu, label: "alert" }), [t.cpu]);
+  const cpuLine = useMemo(() => ({ value: t.cpu, label: `Alert at ${pct(t.cpu)}` }), [t.cpu]);
   return (
     <Section id="pve-node-charts" title="History" actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="History timeframe" />}>
       <div className="pve-charts">
         <TimeChart title="CPU and IO wait" series={CPU} format={pct} max={1} threshold={cpuLine} {...common} />
         <TimeChart title="Load average" series={LOAD} format={load} threshold={cores} {...common} />
-        <TimeChart title="Memory" series={MEM} format={bytes} {...common} />
-        <TimeChart title="Network" series={NET} format={rate} {...common} />
-        <TimeChart title="Disk IO" series={DISK} format={rate} {...common} />
+        <TimeChart title="Memory" series={MEM} format={bytes} binary {...common} />
+        <TimeChart title="Network" series={NET} format={rate} binary {...common} />
+        <TimeChart title="Disk IO" series={DISK} format={rate} binary {...common} />
       </div>
     </Section>
   );
@@ -57,9 +59,10 @@ function NowLine({ node }: { node: NodeDetail }) {
   const online = node.status === "online";
   return (
     <section className="pve-fleet pve-fleet--node" aria-label="Now">
-      <Meter size="wide" label="CPU" value={online ? node.cpu : null} threshold={t.cpu} detail={`${node.cpus} cores`} className="pve-fleet__meter" />
+      <div className="pve-fleet__meters">
+      <Meter size="wide" labelled label="CPU" value={online ? node.cpu : null} threshold={t.cpu} detail={`${node.cpus} cores`} className="pve-fleet__meter" />
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Memory"
         value={online ? ratio(node.mem_used, node.mem_total) : null}
         threshold={t.mem}
@@ -67,20 +70,21 @@ function NowLine({ node }: { node: NodeDetail }) {
         className="pve-fleet__meter"
       />
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Swap"
         value={online && node.swap_total ? ratio(node.swap_used, node.swap_total) : null}
         detail={`${bytes(node.swap_used)} of ${bytes(node.swap_total)}`}
         className="pve-fleet__meter"
       />
       <Meter
-        size="wide"
+        size="wide" labelled
         label="Root disk"
         value={ratio(node.rootfs_used, node.rootfs_total)}
         threshold={t.storage}
         detail={`${bytes(node.rootfs_used)} of ${bytes(node.rootfs_total)}`}
         className="pve-fleet__meter"
       />
+      </div>
       <p className="pve-fleet__facts">
         <span>
           Load <span className="pve-num">{node.load.map(load).join(" / ")}</span> <span className="pve-muted">1, 5, 15 min</span>
@@ -105,6 +109,7 @@ function Health({ text }: { text?: string }) {
 function Disks({ disks }: { disks: readonly Disk[] }) {
   if (!disks.length) return <p className="pve-muted pve-none">This node reports no disks.</p>;
   return (
+    <div className="pve-vt">
     <table className="pve-table pve-table--plain" aria-label="Disks">
       <thead>
         <tr>
@@ -154,6 +159,7 @@ function Disks({ disks }: { disks: readonly Disk[] }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -161,6 +167,7 @@ function Pools({ pools }: { pools: readonly ZfsPool[] }) {
   const t = useThresholds();
   if (!pools.length) return <p className="pve-muted pve-none">No ZFS pools on this node.</p>;
   return (
+    <div className="pve-vt">
     <table className="pve-table pve-table--plain" aria-label="ZFS pools">
       <thead>
         <tr>
@@ -193,6 +200,7 @@ function Pools({ pools }: { pools: readonly ZfsPool[] }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -265,7 +273,7 @@ export function NodeView({ id }: { id: string }) {
         id="pve-node-guests"
         title={
           <>
-            Guests <span className="pve-count pve-num">{detail.guests.length}</span>
+            Guests <span className="pve-count pve-num">{detail.guests.length > GUESTS_SHOWN ? `busiest ${GUESTS_SHOWN} of ${detail.guests.length}` : detail.guests.length}</span>
           </>
         }
       >
@@ -290,18 +298,30 @@ export function NodeView({ id }: { id: string }) {
   );
 }
 
+const GUESTS_SHOWN = 12;
+
 function GuestsOf({ node }: { node: NodeDetail }) {
   const [open, setOpen] = useState<string | null>(null);
-  const columns = useMemo(() => guestColumns({ node: false, open, onToggle: (id) => setOpen((old) => (old === id ? null : id)) }), [open]);
+  const t = useThresholds();
+  const columns = useMemo(() => guestColumns({ node: false, open, onToggle: (id) => setOpen((old) => (old === id ? null : id)), thresholds: t }), [open, t]);
+  const busiest = useMemo(() => node.guests.toSorted((a, b) => b.cpu - a.cpu || b.mem_used - a.mem_used).slice(0, GUESTS_SHOWN), [node.guests]);
   if (!node.guests.length) return <p className="pve-muted pve-none">No guests on this node.</p>;
+  const more = node.guests.length - busiest.length;
   return (
+    <>
     <VirtualTable
-      rows={node.guests}
+      rows={busiest}
       columns={columns.columns}
       rowKey={(guest) => guest.id}
       label={`Guests on ${node.name}`}
       initialSort={[{ id: "cpu", desc: true }]}
       expanded={columns.expanded}
     />
+    {more > 0 ? (
+      <Link to={`${viewPath("guests")}?node=${encodeURIComponent(node.id)}`} className="pve-more-link">
+        All {node.guests.length} guests on {node.name}
+      </Link>
+    ) : null}
+    </>
   );
 }

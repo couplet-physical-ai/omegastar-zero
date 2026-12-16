@@ -45,9 +45,9 @@ function GuestCharts({ guest }: { guest: Guest }) {
       </div>
       <div className="pve-charts pve-charts--four">
         <TimeChart title="CPU" series={CPU} format={pct} max={1} {...common} />
-        <TimeChart title="Memory" series={MEM} format={bytes} {...common} />
-        <TimeChart title="Network" series={NET} format={rate} {...common} />
-        <TimeChart title="Disk IO" series={DISK} format={rate} {...common} />
+        <TimeChart title="Memory" series={MEM} format={bytes} binary {...common} />
+        <TimeChart title="Network" series={NET} format={rate} binary {...common} />
+        <TimeChart title="Disk IO" series={DISK} format={rate} binary {...common} />
       </div>
     </div>
   );
@@ -65,7 +65,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
       header: "Guest",
       label: null,
       wide: true,
-      sort: (guest) => guest.name,
+      sortBy: (guest) => guest.name,
       cell: (guest) => {
         const open = options.open === guest.id;
         return (
@@ -93,14 +93,14 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
         );
       },
     },
-    { id: "vmid", header: "ID", sort: (guest) => guest.vmid, width: 64, align: "right", pri: 1, cell: (guest) => <span className="pve-num pve-muted">{guest.vmid}</span> },
-    { id: "type", header: "Type", sort: (guest) => guest.type, width: 52, pri: 2, cell: (guest) => <span className="pve-muted">{typeWord(guest.type)}</span> },
+    { id: "vmid", header: "ID", sortBy: (guest) => guest.vmid, width: 64, align: "right", pri: 1, cell: (guest) => <span className="pve-num pve-muted">{guest.vmid}</span> },
+    { id: "type", header: "Type", sortBy: (guest) => guest.type, width: 52, pri: 2, cell: (guest) => <span className="pve-muted">{typeWord(guest.type)}</span> },
   ];
   if (options.node !== false) {
     columns.push({
       id: "node",
       header: "Node",
-      sort: (guest) => guest.node,
+      sortBy: (guest) => guest.node,
       width: 116,
       pri: 1,
       cell: (guest) => (
@@ -114,7 +114,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "cpu",
       header: "CPU",
-      sort: (guest) => guest.cpu,
+      sortBy: (guest) => guest.cpu,
       descFirst: true,
       width: 136,
       wide: true,
@@ -123,7 +123,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "mem",
       header: "Memory",
-      sort: (guest) => ratio(guest.mem_used, guest.mem_total),
+      sortBy: (guest) => ratio(guest.mem_used, guest.mem_total),
       descFirst: true,
       width: 136,
       wide: true,
@@ -134,7 +134,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "disk",
       header: "Disk",
-      sort: (guest) => ratio(guest.disk_used, guest.disk_total),
+      sortBy: (guest) => ratio(guest.disk_used, guest.disk_total),
       descFirst: true,
       width: 136,
       wide: true,
@@ -144,7 +144,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "net",
       header: "Network",
-      sort: (guest) => guest.net_in_bps + guest.net_out_bps,
+      sortBy: (guest) => guest.net_in_bps + guest.net_out_bps,
       descFirst: true,
       width: 112,
       align: "right",
@@ -166,7 +166,7 @@ export function guestColumns(options: { node?: boolean; open: string | null; onT
     {
       id: "uptime",
       header: "Uptime",
-      sort: (guest) => guest.uptime_s,
+      sortBy: (guest) => guest.uptime_s,
       descFirst: true,
       width: 76,
       align: "right",
@@ -186,7 +186,7 @@ export function GuestsView() {
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
-  const [node, setNode] = useState("");
+  const [node, setNode] = useState(() => new URLSearchParams(window.location.search).get("node") ?? "");
   const [tags, setTags] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const all = guests.data;
@@ -194,9 +194,9 @@ export function GuestsView() {
   const topTags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const guest of all ?? []) for (const tag of guest.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, TAG_LIMIT);
+    return [...counts.entries()].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, TAG_LIMIT);
   }, [all]);
-  const nodes = useMemo(() => (overview.data?.nodes ?? []).map((entry) => entry.id).sort(), [overview.data]);
+  const nodes = useMemo(() => (overview.data?.nodes ?? []).map((entry) => entry.id).toSorted(), [overview.data]);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (all ?? []).filter(

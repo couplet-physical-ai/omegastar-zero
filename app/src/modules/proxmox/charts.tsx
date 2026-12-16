@@ -60,12 +60,26 @@ export interface TimeChartProps {
   height?: number;
   loading?: boolean;
   error?: string | null;
+  /** Ticks fall on powers of 1024, for bytes. */
+  binary?: boolean;
 }
 
 const HEIGHT = 168;
 
+/** Four or five round tick values from zero up past `top`; on 1024-based steps when `binary`. */
+export function ticksFor(top: number, binary = false): number[] {
+  if (!(top > 0)) return [0, 1];
+  const base = binary ? 1024 ** Math.max(0, Math.floor(Math.log(top) / Math.log(1024))) : 1;
+  const scaled = top / base;
+  const raw = scaled / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  const count = Math.max(1, Math.ceil(scaled / step));
+  return Array.from({ length: count + 1 }, (_, i) => i * step * base);
+}
+
 /** A time series: labelled axes, a shared crosshair tooltip, a legend with the latest values, and a table view. */
-export function TimeChart({ title, history, series, format, timeframe, max, threshold, height = HEIGHT, loading, error }: TimeChartProps) {
+export function TimeChart({ title, history, series, format, timeframe, max, threshold, height = HEIGHT, loading, error, binary = false }: TimeChartProps) {
   const [asTable, setAsTable] = useState(false);
   const headingId = useId();
   const present = useMemo(() => series.filter((spec) => history?.series[spec.key] !== undefined), [series, history]);
@@ -90,7 +104,9 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
     if (threshold) marks.push(ruleY([threshold.value], { stroke: "var(--muted)", strokeWidth: 1, strokeDasharray: "2 3", strokeOpacity: 0.7 }));
     marks.push(crosshair({ x: true, y: false }));
     const labelOf = new Map(present.map((spec) => [spec.key as string, spec.label]));
-    const yDomain: [number, number] | null = max !== undefined ? [0, max] : null;
+    const top = Math.max(...present.flatMap((spec) => finite(history.series[spec.key])), threshold?.value ?? 0, 0);
+    const yTicks = max !== undefined ? [0, max * 0.25, max * 0.5, max * 0.75, max] : ticksFor(top, binary);
+    const yDomain: [number, number] = [0, yTicks[yTicks.length - 1] ?? 1];
     return defineChart({
       marks,
       scales: {
@@ -99,10 +115,9 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
           axis: { ticks: { spacing: 96, size: 0, format: (value: Date) => tick(value, timeframe) }, line: false },
         },
         y: {
-          scale: yDomain ? scaleLinear().domain(yDomain) : scaleLinear,
-          nice: yDomain ? false : 4,
+          scale: scaleLinear().domain(yDomain),
           grid: { stroke: "var(--hairline)", strokeWidth: 1 },
-          axis: { line: false, ticks: { count: 4, size: 0, format: (value: number) => format(value) } },
+          axis: { line: false, ticks: { values: yTicks, size: 0, format: (value: number) => format(value) } },
         },
       },
       focus: "group-x",
@@ -122,7 +137,7 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
       },
       clip: true,
     });
-  }, [history, present, timeframe, max, threshold, format]);
+  }, [history, present, timeframe, max, threshold, format, binary]);
 
   const latest = (key: SeriesName) => {
     const values = finite(history?.series[key]);
@@ -146,6 +161,14 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
               <span className="pve-num">{latest(spec.key)}</span>
             </li>
           ))}
+          {threshold ? (
+            <li className="pve-legend__item pve-muted">
+              <svg width="16" height="8" aria-hidden="true" className="pve-legend__swatch">
+                <line x1="1" y1="4" x2="15" y2="4" stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="2 3" />
+              </svg>
+              <span>{threshold.label}</span>
+            </li>
+          ) : null}
         </ul>
         <button type="button" className="pve-link-btn" aria-pressed={asTable} onClick={() => setAsTable((value) => !value)}>
           {asTable ? "Chart" : "Table"}
@@ -175,7 +198,7 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
 }
 
 function HistoryTable({ history, series, format, title, height }: { history: History; series: readonly SeriesSpec[]; format: (value: number) => string; title: string; height: number }) {
-  const rows = history.series.time.map((t, i) => ({ t, values: series.map((spec) => history.series[spec.key]?.[i] ?? null) })).reverse();
+  const rows = history.series.time.map((t, i) => ({ t, values: series.map((spec) => history.series[spec.key]?.[i] ?? null) })).toReversed();
   return (
     <div className="pve-chart__table" style={{ maxHeight: height + 24 }} tabIndex={0} role="region" aria-label={`${title} values`}>
       <table className="pve-mini-table">
@@ -279,6 +302,7 @@ export function Meter({
   detail,
   text,
   size = "row",
+  labelled = false,
   className,
 }: {
   /** 0..1 */
@@ -290,6 +314,8 @@ export function Meter({
   /** Replaces the percentage text. */
   text?: string;
   size?: "row" | "wide";
+  /** Shows `label` above the bar, as the fleet line does. */
+  labelled?: boolean;
   className?: string;
 }) {
   const v = value === null || !Number.isFinite(value) ? null : Math.max(0, Math.min(1, value));
@@ -300,7 +326,7 @@ export function Meter({
     .join(", ");
   return (
     <div
-      className={cx("pve-meter", `pve-meter--${size}`, `pve-meter--${lvl}`, className)}
+      className={cx("pve-meter", `pve-meter--${size}`, `pve-meter--${lvl}`, labelled && "pve-meter--labelled", className)}
       role="meter"
       aria-label={label}
       aria-valuemin={0}
@@ -308,7 +334,7 @@ export function Meter({
       aria-valuenow={v === null ? undefined : Math.round(v * 100)}
       aria-valuetext={valueText}
     >
-      {size === "wide" ? (
+      {labelled ? (
         <span className="pve-meter__label" aria-hidden="true">
           {label}
         </span>

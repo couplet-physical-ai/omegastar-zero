@@ -23,6 +23,7 @@ function TaskStatus({ task }: { task: PveTask }) {
 }
 
 function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => void }) {
+  const now = useNow(10_000);
   const log = useTaskLog(task ? { node: task.node, upid: task.upid } : null);
   return (
     <Drawer open={task !== null} onClose={onClose} title={task ? `${taskWord(task.type)}${task.id ? ` ${task.id}` : ""} on ${task.node}` : "Task log"}>
@@ -37,7 +38,7 @@ function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => voi
             <dt>Started</dt>
             <dd className="pve-num">{stamp(task.starttime)}</dd>
             <dt>Ran for</dt>
-            <dd className="pve-num">{duration(task, Date.now())}</dd>
+            <dd className="pve-num">{duration(task, now)}</dd>
             <dt>By</dt>
             <dd>{task.user}</dd>
             <dt>Task id</dt>
@@ -65,6 +66,31 @@ function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => voi
   );
 }
 
+/** The task table's columns; the task cell opens its log. */
+function taskColumns(node: string | null, now: number, onOpen: (task: PveTask) => void): VColumn<PveTask>[] {
+  return [
+      { id: "status", header: "Status", sortBy: (task) => (running(task) ? 0 : task.ok ? 2 : 1), width: 100, label: null, cell: (task) => <TaskStatus task={task} /> },
+      {
+        id: "type",
+        header: "Task",
+        label: null,
+        wide: true,
+        sortBy: (task) => taskWord(task.type),
+        cell: (task) => (
+          <button type="button" className={task.ok || running(task) ? "pve-pick pve-pick--row" : "pve-pick pve-pick--row pve-pick--failed"} onClick={() => onOpen(task)}>
+            <span>{taskWord(task.type)}</span>
+            {task.id ? <span className="pve-num pve-muted">{task.id}</span> : null}
+            {!task.ok && !running(task) ? <span className="pve-fail-reason">{task.status}</span> : null}
+          </button>
+        ),
+      },
+      ...(node ? [] : [{ id: "node", header: "Node", sortBy: (task: PveTask) => task.node, width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{task.node}</span> }]),
+      { id: "user", header: "By", sortBy: (task) => task.user, width: 104, pri: 2, cell: (task) => <span className="pve-muted">{task.user}</span> },
+      { id: "start", header: "Started", sortBy: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{stamp(task.starttime)}</span> },
+      { id: "duration", header: "Took", sortBy: (task) => (task.endtime ?? now / 1000) - task.starttime, descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
+    ];
+}
+
 /** Tasks, newest first; failed ones say so in red and a filter shows only those. A row opens its log. */
 export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: string | null; limit?: number; compact?: boolean; nodes?: readonly string[] }) {
   const [picked, setPicked] = useState("");
@@ -84,30 +110,7 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
         (!q || taskWord(task.type).toLowerCase().includes(q) || task.type.includes(q) || task.id.includes(q) || task.node.includes(q) || task.user.includes(q)),
     );
   }, [all, failed, query]);
-  const columns = useMemo<VColumn<PveTask>[]>(
-    () => [
-      { id: "status", header: "Status", sort: (task) => (running(task) ? 0 : task.ok ? 2 : 1), width: 100, label: null, cell: (task) => <TaskStatus task={task} /> },
-      {
-        id: "type",
-        header: "Task",
-        label: null,
-        wide: true,
-        sort: (task) => taskWord(task.type),
-        cell: (task) => (
-          <button type="button" className={task.ok || running(task) ? "pve-pick pve-pick--row" : "pve-pick pve-pick--row pve-pick--failed"} onClick={() => setOpen(task)}>
-            <span>{taskWord(task.type)}</span>
-            {task.id ? <span className="pve-num pve-muted">{task.id}</span> : null}
-            {!task.ok && !running(task) ? <span className="pve-fail-reason">{task.status}</span> : null}
-          </button>
-        ),
-      },
-      ...(node ? [] : [{ id: "node", header: "Node", sort: (task: PveTask) => task.node, width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{task.node}</span> }]),
-      { id: "user", header: "By", sort: (task) => task.user, width: 104, pri: 2, cell: (task) => <span className="pve-muted">{task.user}</span> },
-      { id: "start", header: "Started", sort: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{stamp(task.starttime)}</span> },
-      { id: "duration", header: "Took", sort: (task) => (task.endtime ?? now / 1000) - task.starttime, descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
-    ],
-    [node, now],
-  );
+  const columns = useMemo(() => taskColumns(node, now, setOpen), [node, now]);
   if (tasks.error && !all) return <LoadError text={errorText(tasks.error)} onRetry={() => void tasks.refetch()} />;
   if (!all) {
     return (
@@ -143,6 +146,6 @@ export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: s
 
 export function TasksView() {
   const overview = useOverview();
-  const names = useMemo(() => [...new Set((overview.data?.nodes ?? []).map((entry) => entry.name))].sort(), [overview.data]);
+  const names = useMemo(() => [...new Set((overview.data?.nodes ?? []).map((entry) => entry.name))].toSorted(), [overview.data]);
   return <TaskList node={null} nodes={names} />;
 }

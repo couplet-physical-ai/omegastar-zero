@@ -50,7 +50,7 @@ const SEVERITY_ORDER = { critical: 0, warning: 1 } as const;
 export function AlertsStrip({ alerts, title = "Alerts" }: { alerts: readonly Alert[]; title?: string }) {
   const now = useNow();
   const sorted = useMemo(
-    () => [...alerts].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || Date.parse(b.since) - Date.parse(a.since)),
+    () => alerts.toSorted((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || Date.parse(b.since) - Date.parse(a.since)),
     [alerts],
   );
   if (!sorted.length) return null;
@@ -91,9 +91,9 @@ export function NetCell({ node, samples }: { node: PveNode; samples: readonly Sa
     const time = history.data?.series.time ?? [];
     const last = time[time.length - 1] ?? 0;
     const live = (samples ?? []).filter((sample) => sample.t > last);
-    const a = [...time.map((t, i) => ({ t, v: history.data?.series.net_in?.[i] ?? null })), ...live.map((s) => ({ t: s.t, v: s.in }))].slice(-80);
-    const b = [...time.map((t, i) => ({ t, v: history.data?.series.net_out?.[i] ?? null })), ...live.map((s) => ({ t: s.t, v: s.out }))].slice(-80);
-    return { a, b };
+    const inRows = [...time.map((t, i) => ({ t, v: history.data?.series.net_in?.[i] ?? null })), ...live.map((s) => ({ t: s.t, v: s.in }))].slice(-80);
+    const outRows = [...time.map((t, i) => ({ t, v: history.data?.series.net_out?.[i] ?? null })), ...live.map((s) => ({ t: s.t, v: s.out }))].slice(-80);
+    return { a: inRows, b: outRows };
   }, [history.data, samples]);
   if (node.status !== "online") return <span className="pve-muted">–</span>;
   return (
