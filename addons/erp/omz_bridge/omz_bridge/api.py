@@ -201,6 +201,10 @@ def bill_from_po(name: str, values=None):
     doc.update({k: v for k, v in extra.items() if k in BILL_FIELDS})
     if extra.get("posting_date"):
         doc.set_posting_time = 1
+    if extra.get("due_date"):
+        # The order's payment schedule sets the due date otherwise; a date given wins.
+        doc.payment_terms_template = None
+        doc.set("payment_schedule", [])
     doc.insert()
     return doc.as_dict(convert_dates_to_str=True)
 

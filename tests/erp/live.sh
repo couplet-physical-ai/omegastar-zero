@@ -154,7 +154,7 @@ p2p() {
   step "Bob over the CLI: bill from the PO, submit, pay"
   bill=$(as bob erp bills-create --data "$(jq -cn --arg po "$(jq -r .id <<<"$po")" --arg d "$day" --arg due "$due" \
     '{from_po: $po, bill_no: "MESA-1001", bill_date: $d, due_date: $due}')")
-  expect "Bob drafted the bill from the PO" ".state == \"draft\" and .purchase_order == $(jq .id <<<"$po") and .owner.email == \"bob@$DOMAIN\"" "$bill"
+  expect "Bob drafted the bill from the PO" ".state == \"draft\" and .purchase_order == $(jq .id <<<"$po") and .owner.email == \"bob@$DOMAIN\" and .due_date == \"$due\"" "$bill"
   bill=$(as bob erp bills-submit --id "$(jq -r .id <<<"$bill")")
   expect "Bob submitted the bill" ".state == \"submitted\" and .submitted_by.email == \"bob@$DOMAIN\" and .outstanding.amount == \"22680.00\"" "$bill"
   owed=$(mcp ada erp_suppliers_get "$(jq -cn --arg id "$(jq -r .id <<<"$supplier")" '{id: $id}')")
