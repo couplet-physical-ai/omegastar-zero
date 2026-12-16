@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live check of the ERP module on a server that tests/runtime/live.sh set up on podman or K3s.
+# Live check of the ERP module on a server that tests/runtime/live.sh set up on K3s.
 # It installs the ERP through omzero, then runs purchase-to-pay as two people:
 # Ada buys over MCP (`omzero mcp`), Bob pays and approves over the CLI (`omzero erp ...`).
 # It also checks that the books name the real person behind each change.
@@ -14,19 +14,14 @@
 #   tests/erp/live.sh down       # erp.admin_remove and the ERP's volumes.
 #
 # Uses the same variables as tests/runtime/live.sh (OMZ_LIVE_NAME, OMZ_LIVE_PORT, OMZ_LIVE_NAMESPACE, XDG_STATE_HOME, ...).
-# OMZ_ERP_LIVE_KIND=k3s checks the server that `tests/runtime/live.sh up k3s` made. OMZ_ERP_LIVE_HOOK_URL sets
-# `hook_url`; without it the ERP sends webhooks to the daemon's internal listener.
+# It checks the server that `tests/runtime/live.sh up` made. OMZ_ERP_LIVE_HOOK_URL sets `hook_url`; without it
+# the ERP sends webhooks to the daemon's internal listener.
 set -euo pipefail
 
 COMMAND=${1:?usage: live.sh install|people|crud|p2p|backup|down}
-KIND=${OMZ_ERP_LIVE_KIND:-podman}
-case "$KIND" in
-  podman) DEFAULT_PORT=17443 ;;
-  k3s) DEFAULT_PORT=17444 ;;
-  *) echo "erp live: the runtime is podman or k3s, not '$KIND'" >&2 && exit 1 ;;
-esac
+KIND=k3s
 NAME=${OMZ_LIVE_NAME:-omz-live}-$KIND
-PORT=${OMZ_LIVE_PORT:-$DEFAULT_PORT}
+PORT=${OMZ_LIVE_PORT:-17444}
 NAMESPACE=${OMZ_LIVE_NAMESPACE:-omz-live}
 HOOK_URL=${OMZ_ERP_LIVE_HOOK_URL:-}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/omz-live/$KIND
@@ -103,16 +98,12 @@ install() {
   done
   expect "the ERP is installed" '.phase == "installed" and .health == "ready"' "$status"
   jq -c '{phase, health, company: .company.name, image, desk_url}' <<<"$status"
-  if [[ "$KIND" == k3s ]]; then
-    kubectl get deployment/omz-erp service/omz-erp -o wide
-    kubectl get pvc -o wide
-    kubectl get deployment/omz-erp -o jsonpath='replicas={.spec.replicas} strategy={.spec.strategy.type}{"\n"}'
-    if [[ -n "$HOOK_URL" ]]; then
-      step "erp.admin_reconfigure: webhooks to $HOOK_URL"
-      admin erp admin-reconfigure --data "$(jq -cn --arg h "$HOOK_URL" '{hook_url: $h}')" | jq -c '{phase, health}'
-    fi
-  else
-    sudo podman ps --filter name=omz-erp --format '{{.Names}}  {{.Image}}  {{.Status}}'
+  kubectl get deployment/omz-erp service/omz-erp -o wide
+  kubectl get pvc -o wide
+  kubectl get deployment/omz-erp -o jsonpath='replicas={.spec.replicas} strategy={.spec.strategy.type}{"\n"}'
+  if [[ -n "$HOOK_URL" ]]; then
+    step "erp.admin_reconfigure: webhooks to $HOOK_URL"
+    admin erp admin-reconfigure --data "$(jq -cn --arg h "$HOOK_URL" '{hook_url: $h}')" | jq -c '{phase, health}'
   fi
 }
 
@@ -298,15 +289,8 @@ backup() {
 down() {
   step "erp.admin_remove, then the ERP's pod and volumes"
   admin erp admin-remove | jq -c '{phase}' || true
-  if [[ "$KIND" == k3s ]]; then
-    kubectl delete deployment/omz-erp service/omz-erp secret/omz-erp --ignore-not-found --wait=true
-    kubectl delete pvc omz-erp-db omz-erp-sites omz-erp-redis omz-erp-logs --ignore-not-found --wait=true
-    return
-  fi
-  sudo podman pod rm --force --ignore omz-erp
-  for volume in $(sudo podman volume ls --format '{{.Name}}' | grep '^omz-erp-' || true); do
-    sudo podman volume rm --force "$volume"
-  done
+  kubectl delete deployment/omz-erp service/omz-erp secret/omz-erp --ignore-not-found --wait=true
+  kubectl delete pvc omz-erp-db omz-erp-sites omz-erp-redis omz-erp-logs --ignore-not-found --wait=true
 }
 
 case "$COMMAND" in

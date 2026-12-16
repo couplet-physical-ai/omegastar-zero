@@ -1,5 +1,5 @@
 //! The task engine: Kaneo's API server (MIT, `ghcr.io/usekaneo/kaneo`) in one container.
-//! It runs on the loopback with podman, or in a pod on K3s.
+//! It runs in a pod on K3s.
 //! The image holds only the API.
 //! Only the server talks to it; people use the Tasks screens of the OMZ app and the `tasks.*` operations.
 //! The engine keeps its data in a database of its own on the server's PostgreSQL, `<server database>_tasks`.
@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use omz_core::config::{RuntimeKind, Secret};
+use omz_core::config::Secret;
 use omz_core::{AppState, Error, Mode, Result, settings};
 use omz_mentions::hooks as mentions;
 use omz_runtime::images::KANEO;
@@ -79,14 +79,13 @@ fn secret(key: &str, value: &Secret) -> (String, Secret) {
 }
 
 /// The engine's service: one container, ready when `/api/health` answers.
-pub(crate) fn service(kind: RuntimeKind, inputs: &Inputs) -> ServiceSpec {
-    with_secrets(shape(kind), inputs)
+pub(crate) fn service(inputs: &Inputs) -> ServiceSpec {
+    with_secrets(shape(), inputs)
 }
 
 /// The engine as the runtime runs it for the server, but as service `name` on `port`.
 /// A second engine can then run beside the server's own, as the live tests' does.
 pub fn side_engine(
-    kind: RuntimeKind,
     name: &str,
     port: u16,
     database_url: &Secret,
@@ -98,7 +97,7 @@ pub fn side_engine(
         auth_secret: Secret::new(auth_secret.expose()),
         notification_key: Secret::new(auth_secret.expose()),
     };
-    with_secrets(shape_at(kind, name, port), &inputs)
+    with_secrets(shape_at(name, port), &inputs)
 }
 
 fn with_secrets(mut spec: ServiceSpec, inputs: &Inputs) -> ServiceSpec {
@@ -119,22 +118,18 @@ fn with_secrets(mut spec: ServiceSpec, inputs: &Inputs) -> ServiceSpec {
 }
 
 /// The service without its secrets: enough to stop it, read its health or find its address.
-pub(crate) fn shape(kind: RuntimeKind) -> ServiceSpec {
-    shape_at(kind, SERVICE, PORT)
+pub(crate) fn shape() -> ServiceSpec {
+    shape_at(SERVICE, PORT)
 }
 
-fn shape_at(kind: RuntimeKind, name: &str, listen: u16) -> ServiceSpec {
-    let bind = match kind {
-        RuntimeKind::Podman => "127.0.0.1",
-        RuntimeKind::K3s => "0.0.0.0",
-    };
+fn shape_at(name: &str, listen: u16) -> ServiceSpec {
     let port = listen.to_string();
     let container_name = name.strip_prefix("omz-").unwrap_or(CONTAINER);
     let mut container = Container::new(container_name, KANEO);
     container.args = vec!["node".to_owned(), "-e".to_owned(), PRELOAD.to_owned()];
     container.env = vec![
         pair("OMZ_TASKS_PORT", &port),
-        pair("OMZ_TASKS_HOST", bind),
+        pair("OMZ_TASKS_HOST", "0.0.0.0"),
         pair("KANEO_CLIENT_URL", ORIGIN),
         pair("KANEO_API_URL", &format!("{ORIGIN}/api")),
         pair(
@@ -153,12 +148,10 @@ fn shape_at(kind: RuntimeKind, name: &str, listen: u16) -> ServiceSpec {
     ServiceSpec {
         name: name.to_owned(),
         hostname: None,
-        host_network: kind == RuntimeKind::Podman,
         containers: vec![container],
         ports: vec![Port {
             name: "http".to_owned(),
             port: listen,
-            host_port: None,
         }],
         volumes: Vec::new(),
         host_aliases: Vec::new(),
@@ -202,8 +195,7 @@ fn runtime_error(error: &RuntimeError) -> Error {
 /// Runs containers, so tests cover the spec it starts instead.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn ensure_managed(state: &AppState) -> Result<Endpoint> {
-    let kind = state.config().runtime.kind;
-    let spec = service(kind, &inputs(state).await?);
+    let spec = service(&inputs(state).await?);
     let runtime = Runtime::from_config(state.config());
     let addr = engines::serve(&runtime, &spec, Policy::IfChanged)
         .await
@@ -224,7 +216,7 @@ async fn stop_managed(state: &AppState) -> Result<()> {
     if !endpoint.is_some_and(|endpoint| endpoint.managed) {
         return Ok(());
     }
-    let spec = shape(state.config().runtime.kind);
+    let spec = shape();
     let runtime = Runtime::from_config(state.config());
     if runtime
         .health(&spec)
@@ -322,7 +314,7 @@ impl ServicesEngine for TasksEngine {
 #[cfg_attr(test, mutants::skip)]
 async fn stop_engine(state: &AppState) -> Result<()> {
     Runtime::from_config(state.config())
-        .stop(&shape(state.config().runtime.kind))
+        .stop(&shape())
         .await
         .map_err(|error| runtime_error(&error))
 }
@@ -357,7 +349,7 @@ mod tests {
 
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
-    use omz_core::config::{Access, K3S_CONFIG, RuntimeKind, Secret};
+    use omz_core::config::{Access, K3S_CONFIG, Secret};
     use omz_runtime::images::KANEO;
     use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
     use serde_json::{Map, Value};
@@ -396,10 +388,9 @@ mod tests {
     }
 
     #[test]
-    fn podman_runs_the_api_alone_on_the_loopback() {
-        let spec = service(RuntimeKind::Podman, &inputs());
+    fn the_api_runs_alone_in_its_pod() {
+        let spec = service(&inputs());
         assert_eq!(spec.name, "omz-tasks");
-        assert!(spec.host_network);
         let container = spec.containers.first().unwrap();
         assert_eq!(
             (container.name.as_str(), container.image.as_str()),
@@ -416,7 +407,7 @@ mod tests {
         );
         for (key, value) in [
             ("OMZ_TASKS_PORT", "8480"),
-            ("OMZ_TASKS_HOST", "127.0.0.1"),
+            ("OMZ_TASKS_HOST", "0.0.0.0"),
             ("KANEO_CLIENT_URL", ORIGIN),
             ("KANEO_API_URL", "https://tasks.omz.invalid/api"),
             ("KANEO_INTERNAL_API_URL", "http://127.0.0.1:8480"),
@@ -433,10 +424,7 @@ mod tests {
         assert_eq!(env(&spec, "DISABLE_LOGIN_FORM"), None);
         assert_eq!(env(&spec, "DATABASE_CA"), None);
         let port = spec.ports.first().unwrap();
-        assert_eq!(
-            (port.name.as_str(), port.port, port.host_port),
-            ("http", PORT, None)
-        );
+        assert_eq!((port.name.as_str(), port.port), ("http", PORT));
         assert!(PRELOAD.contains("OMZ_TASKS_PORT") && PRELOAD.contains("process.argv[1]="));
         let (path, tag) = KANEO.rsplit_once(':').unwrap();
         assert!(
@@ -460,13 +448,10 @@ mod tests {
     #[test]
     fn the_database_root_certificate_reaches_the_file_the_url_names() {
         let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
-        let spec = service(
-            RuntimeKind::Podman,
-            &Inputs {
-                database_ca: Some(Secret::new(pem)),
-                ..inputs()
-            },
-        );
+        let spec = service(&Inputs {
+            database_ca: Some(Secret::new(pem)),
+            ..inputs()
+        });
         assert_eq!(env(&spec, "DATABASE_CA"), Some(pem));
         assert!(PRELOAD.starts_with(&format!(
             r#"const c=process.env.DATABASE_CA;if(c)require("node:fs").writeFileSync("{CA_FILE}","#
@@ -475,9 +460,8 @@ mod tests {
 
     #[test]
     fn a_side_engine_is_the_same_engine_under_its_own_name_and_port() {
-        let ours = service(RuntimeKind::Podman, &inputs());
+        let ours = service(&inputs());
         let side = side_engine(
-            RuntimeKind::Podman,
             "omz-w-tasks-kaneo",
             17645,
             &Secret::new("postgres://r:pw@db:5432/side"),
@@ -508,23 +492,16 @@ mod tests {
             env(&ours, "KANEO_CLIENT_URL")
         );
         assert_eq!(container.args, ours.containers.first().unwrap().args);
-        let plain = side_engine(
-            RuntimeKind::K3s,
-            "kaneo",
-            9,
-            &Secret::new("db"),
-            &Secret::new("a"),
-        );
+        let plain = side_engine("kaneo", 9, &Secret::new("db"), &Secret::new("a"));
         assert_eq!(plain.containers.first().unwrap().name, "tasks");
         assert_eq!(env(&plain, "OMZ_TASKS_HOST"), Some("0.0.0.0"));
     }
 
     #[test]
     fn k3s_binds_every_address_and_the_shape_has_no_secrets() {
-        let spec = service(RuntimeKind::K3s, &inputs());
-        assert!(!spec.host_network);
+        let spec = service(&inputs());
         assert_eq!(env(&spec, "OMZ_TASKS_HOST"), Some("0.0.0.0"));
-        let bare = shape(RuntimeKind::K3s);
+        let bare = shape();
         assert_eq!(bare.name, spec.name);
         assert_eq!(bare.containers.first().unwrap().secret_env.len(), 0);
         assert_eq!(
@@ -564,17 +541,14 @@ mod tests {
             node_address: [127, 0, 0, 1].into(),
             storage_class: None,
         });
-        let spec = service(
-            RuntimeKind::K3s,
-            &Inputs {
-                database_url: Secret::new(
-                    "postgres://omz_svc_tasks:<database-password>@db.example.com:5432/omz_tasks",
-                ),
-                database_ca: None,
-                auth_secret: Secret::new("<tasks-auth-secret>"),
-                notification_key: Secret::new("<tasks-notification-key>"),
-            },
-        );
+        let spec = service(&Inputs {
+            database_url: Secret::new(
+                "postgres://omz_svc_tasks:<database-password>@db.example.com:5432/omz_tasks",
+            ),
+            database_ca: None,
+            auth_secret: Secret::new("<tasks-auth-secret>"),
+            notification_key: Secret::new("<tasks-notification-key>"),
+        });
         let mut text = MANIFEST_HEADER.to_owned();
         for item in cluster.manifests(&spec, &spec.fingerprint()) {
             text.push_str("---\n");

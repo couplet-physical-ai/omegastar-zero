@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use omz_core::config::RuntimeKind;
+use omz_core::config::DAEMON_HOST;
 use omz_core::{AppState, Config, Error, ModuleState, PersonRef, Result, settings};
 use omz_identity::kc::{Enabled, KcUser, Keycloak, NewUser, PasswordKind};
 use omz_identity::{
@@ -28,7 +28,7 @@ use crate::database::{self, Access};
 use crate::engines;
 use crate::manifest::{Manifest, invalid};
 use crate::openapi::{filter, parse};
-use crate::runtime::{self, DAEMON_HOST, Fetch, Kind, healthy, wait_healthy};
+use crate::runtime::{self, Fetch, Kind, healthy, wait_healthy};
 use crate::store::{self, DB_PASSWORD, MODULE_TOKEN, Row, Source, Status};
 
 /// Where services on this machine reach the server: plain HTTP on the loopback, at `[services] internal_port`.
@@ -46,16 +46,14 @@ pub fn pod_url(config: &Config) -> Option<String> {
     ))
 }
 
-/// Every address the server serves modules on: the loopback, and on K3s also the daemon's address,
-/// where the pods reach it. Both on `[services] internal_port`.
+/// Every address the server serves modules on: the loopback, and the daemon's address, where the pods
+/// reach it. Both on `[services] internal_port`.
 pub fn internal_addrs(config: &Config) -> Vec<SocketAddr> {
     let port = config.services.internal_port;
     let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    match (config.runtime.kind, config.runtime.daemon_address) {
-        (RuntimeKind::K3s, Some(daemon)) if !daemon.is_loopback() => {
-            vec![loopback, SocketAddr::new(daemon, port)]
-        }
-        _ => vec![loopback],
+    match config.runtime.daemon_address {
+        Some(daemon) if !daemon.is_loopback() => vec![loopback, SocketAddr::new(daemon, port)],
+        Some(_) | None => vec![loopback],
     }
 }
 
@@ -67,9 +65,7 @@ pub(crate) fn network(kind: Option<Kind<'_>>, config: &Config) -> (&'static str,
             "0.0.0.0",
             format!("http://{DAEMON_HOST}:{}", config.services.internal_port),
         ),
-        Some(Kind::Podman { .. } | Kind::Systemd { .. }) | None => {
-            ("127.0.0.1", internal_url(config))
-        }
+        Some(Kind::Systemd { .. }) | None => ("127.0.0.1", internal_url(config)),
     }
 }
 /// The JWKS that verifies actor tokens, under [`internal_url`] and the public URL.
@@ -390,10 +386,7 @@ pub(crate) async fn environment(
 ) -> Result<Vec<(String, String)>> {
     let manifest = &row.manifest;
     let id = &manifest.id;
-    let (host, internal) = network(
-        Kind::of(manifest, state.config().runtime.kind),
-        state.config(),
-    );
+    let (host, internal) = network(Kind::of(manifest), state.config());
     let mut vars = vec![
         ("PORT".to_owned(), row.port().to_string()),
         ("HOST".to_owned(), host.to_owned()),
@@ -570,18 +563,16 @@ async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Res
     store::set_status(pool, &row.id, status, &row.detail).await
 }
 
-/// Starts a module's process again. A module from an image runs again with fresh variables, as its container
-/// was stopped (on K3s its Deployment scaled to zero); a unit starts again.
+/// Starts a module's process again. A module from an image runs again with fresh variables, as its Deployment
+/// was scaled to zero; a unit starts again.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn start_process(state: &AppState, row: &Row) -> Result<()> {
-    if Kind::of(&row.manifest, state.config().runtime.kind)
-        .is_some_and(|kind| kind.image().is_some())
-    {
+    if Kind::of(&row.manifest).is_some_and(|kind| kind.image().is_some()) {
         let token = module_token(state, row).await?;
         let vars = environment(state, row, &token).await?;
         runtime::deploy(state, &row.manifest, row.port(), &vars, Fetch::IfMissing).await
     } else {
-        runtime::start(state, &row.manifest).await
+        runtime::start(&row.manifest).await
     }
 }
 
@@ -677,7 +668,6 @@ mod tests {
     use std::net::SocketAddr;
 
     use omz_core::Config;
-    use omz_core::config::RuntimeKind;
 
     use super::{
         Kind, internal_addrs, internal_url, network, person_name, plugin_id, pod_url, service_email,
@@ -706,8 +696,6 @@ mod tests {
         let loopback: SocketAddr = "127.0.0.1:7480".parse().unwrap();
         assert_eq!(internal_addrs(&config), [loopback]);
         config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
-        assert_eq!(internal_addrs(&config), [loopback]);
-        config.runtime.kind = RuntimeKind::K3s;
         let daemon: SocketAddr = "192.0.2.5:7480".parse().unwrap();
         assert_eq!(internal_addrs(&config), [loopback, daemon]);
         config.runtime.daemon_address = Some("127.0.0.1".parse().unwrap());
@@ -716,10 +704,6 @@ mod tests {
         assert_eq!(internal_addrs(&config), [loopback]);
         let host = ("127.0.0.1", "http://127.0.0.1:7480".to_owned());
         assert_eq!(network(None, &config), host);
-        assert_eq!(
-            network(Some(Kind::Podman { image: "x/p:1" }), &config),
-            host
-        );
         assert_eq!(network(Some(Kind::Systemd { binary: "/p" }), &config), host);
         assert_eq!(
             network(Some(Kind::K3s { image: "x/p:1" }), &config),
@@ -735,10 +719,9 @@ mod tests {
         let loopback: SocketAddr = "127.0.0.1:7580".parse().unwrap();
         assert_eq!(internal_addrs(&config), [loopback]);
         assert_eq!(
-            network(Some(Kind::Podman { image: "x/p:1" }), &config),
+            network(Some(Kind::Systemd { binary: "/p" }), &config),
             ("127.0.0.1", "http://127.0.0.1:7580".to_owned())
         );
-        config.runtime.kind = RuntimeKind::K3s;
         config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
         let daemon: SocketAddr = "192.0.2.5:7580".parse().unwrap();
         assert_eq!(internal_addrs(&config), [loopback, daemon]);

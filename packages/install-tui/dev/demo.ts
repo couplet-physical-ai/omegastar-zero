@@ -18,5 +18,5 @@ export const DEMO_FACTS: Facts = {
   cpu: "4 cores · Intel Xeon Platinum 8488C",
   memory: "15.4 GiB",
   disk: "52 GB free of 61 GB",
-  podman: "4.9.3",
+  k3s: "1.31.4+k3s1",
 };

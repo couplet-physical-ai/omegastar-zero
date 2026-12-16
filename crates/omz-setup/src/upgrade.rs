@@ -10,7 +10,7 @@ use tracing::{info, warn};
 
 use crate::driver::zulip_started;
 use crate::machine::Setup;
-use crate::services::{self, Bundled, ServiceEnv, may_manage, wait_healthy};
+use crate::services::{self, Bundled, ServiceEnv, wait_healthy};
 use crate::{SetupError, peers, runtime_api};
 
 /// How often the start-up reconcile is tried, and how long apart:
@@ -22,8 +22,7 @@ const RETRY_AFTER: Duration = Duration::from_secs(30);
 /// The attempts show as one rollout, `start`, in `server.runtime.show`.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(setup: Setup) {
-    let recording =
-        may_manage(setup.app().config()).is_ok() && runtime_api::begin("start".to_owned());
+    let recording = runtime_api::begin("start".to_owned());
     let mut attempt = 1;
     let outcome = loop {
         let outcome = bring_up(&setup).await;
@@ -48,12 +47,7 @@ pub(crate) async fn run(setup: Setup) {
 
 #[cfg_attr(test, mutants::skip)]
 async fn bring_up(setup: &Setup) -> Result<(), SetupError> {
-    let config = setup.app().config();
-    if may_manage(config).is_ok() {
-        reconcile(setup).await?;
-    } else {
-        wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
-    }
+    reconcile(setup).await?;
     peers::identity_bootstrap(setup.app()).await?;
     peers::follow_public_url(setup.app(), &setup.public().base_url).await?;
     Ok(())
@@ -61,11 +55,10 @@ async fn bring_up(setup: &Setup) -> Result<(), SetupError> {
 
 /// Applies the current config (domain, public URLs, secrets, pinned images, push bouncer) to every bundled service.
 /// Replaces only the services whose spec differs, pulling new images first, and waits until each is healthy.
-/// Data lives in the database and in named volumes or K3s volume claims, so it survives.
+/// Data lives in the database and in K3s volume claims, so it survives.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn reconcile(setup: &Setup) -> Result<(), SetupError> {
     let config = setup.app().config();
-    may_manage(config)?;
     let env = service_env(setup).await?;
     let zulip = start_all(setup, &env).await?;
     for service in Bundled::ALL {
@@ -97,7 +90,6 @@ async fn start_all(setup: &Setup, env: &ServiceEnv) -> Result<Applied, SetupErro
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn restart(setup: &Setup, service: Bundled) -> Result<(), SetupError> {
     let config = setup.app().config();
-    may_manage(config)?;
     let env = service_env(setup).await?;
     services::start(config, service, &env, Policy::Always).await?;
     wait_healthy(setup.app().http(), config, service).await?;

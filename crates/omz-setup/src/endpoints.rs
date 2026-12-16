@@ -7,7 +7,6 @@
 use std::net::IpAddr;
 use std::path::Path;
 
-use omz_core::config::RuntimeKind;
 use omz_core::{AppState, Config};
 use omz_runtime::{Backend, Endpoint, Runtime, ServiceSpec};
 use toml::{Table, Value};
@@ -22,13 +21,10 @@ use crate::services::{Bundled, shapes};
 /// A `server.toml` entry: section, key and value.
 type Entry = (&'static str, &'static str, String);
 
-/// Fills in, on K3s, the service URLs, Keycloak's health URL and the daemon's address that `config` lacks,
+/// Fills in the service URLs, Keycloak's health URL and the daemon's address that `config` lacks,
 /// and saves them to `path`.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn resolve(config: &mut Config, path: &Path) -> Result<(), SetupError> {
-    if config.runtime.kind != RuntimeKind::K3s {
-        return Ok(());
-    }
     let mut added = Vec::new();
     if config.runtime.daemon_address.is_none() {
         let found = daemon_address(&host::detect(PublicIp::Skip).await);
@@ -141,8 +137,7 @@ fn save(path: &Path, entries: &[Entry]) -> Result<(), SetupError> {
 }
 
 /// Serves port `port` of `spec` at `<prefix>.<domain>`, or a dedicated port without a domain, through the service
-/// host registry as `service`. The upstream is where the runtime runs the port: the loopback on podman, the Service's
-/// cluster IP or node port on K3s.
+/// host registry as `service`. The upstream is where K3s runs the port: the Service's cluster IP or node port.
 #[cfg_attr(test, mutants::skip)]
 pub async fn serve_on_host(
     state: &AppState,
@@ -178,7 +173,6 @@ mod tests {
     use std::fs;
 
     use omz_core::Config;
-    use omz_core::config::RuntimeKind;
     use omz_runtime::Endpoint;
 
     use super::{apply, daemon_address, lacks_urls, missing, save, upstream};
@@ -271,7 +265,6 @@ mod tests {
     #[test]
     fn found_values_land_in_the_config_and_the_file() {
         let mut config = Config::default();
-        config.runtime.kind = RuntimeKind::K3s;
         assert!(lacks_urls(&config));
         let entries = [
             ("keycloak", "url", "http://10.43.0.6:8180/kc".to_owned()),
@@ -299,12 +292,11 @@ mod tests {
         let path = dir.path().join("server.toml");
         fs::write(
             &path,
-            "listen = \"0.0.0.0:7443\"\n[runtime]\nkind = \"k3s\"\n",
+            "listen = \"0.0.0.0:7443\"\n[runtime]\nnamespace = \"omz\"\n",
         )
         .unwrap();
         save(&path, &entries[..5]).unwrap();
         let saved = Config::load_with(&path, |_| None).unwrap();
-        assert_eq!(saved.runtime.kind, RuntimeKind::K3s);
         assert_eq!(saved.listen.port(), 7443);
         assert_eq!(saved.keycloak.url, config.keycloak.url);
         assert_eq!(saved.zulip.url, config.zulip.url);

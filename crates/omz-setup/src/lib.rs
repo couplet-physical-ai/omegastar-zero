@@ -14,8 +14,6 @@ pub mod local_admin;
 mod machine;
 pub mod pairing;
 mod peers;
-mod podman;
-mod registry;
 mod runtime_api;
 mod server_api;
 pub mod serverfile;
@@ -161,7 +159,6 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
-    services::revive(config).await;
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
     } else {

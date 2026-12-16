@@ -5,7 +5,6 @@
 //! so a rollout waits only for the old pod to stop.
 
 use std::collections::BTreeMap;
-use std::future::{Future, ready};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -676,13 +675,6 @@ impl Backend for K3s {
         let found = self.service(&spec.name).await?;
         service_endpoints(&found, &spec.name, self.access, self.node_address)
     }
-
-    fn revive(
-        &self,
-        _specs: &[ServiceSpec],
-    ) -> impl Future<Output = Result<(), RuntimeError>> + Send {
-        ready(Ok(()))
-    }
 }
 
 #[cfg(test)]
@@ -722,12 +714,10 @@ mod tests {
         ServiceSpec {
             name: "omz-chat".to_owned(),
             hostname: Some("omz-chat".to_owned()),
-            host_network: false,
             containers: vec![app, cache],
             ports: vec![Port {
                 name: "http".to_owned(),
                 port: 80,
-                host_port: Some(8380),
             }],
             volumes: vec![Volume {
                 name: "omz-chat-data".to_owned(),

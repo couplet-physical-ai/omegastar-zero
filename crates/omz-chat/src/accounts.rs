@@ -136,7 +136,7 @@ pub async fn set_avatar(
     set_current_avatar(state, &account, bytes, content_type).await
 }
 
-/// Creates the realm and its owner with `manage.py` in the Zulip container, on podman or K3s.
+/// Creates the realm and its owner with `manage.py` in the Zulip container.
 /// The password travels on standard input into a file only the zulip user reads, never on a command line.
 async fn create_root_realm(
     runtime: &Runtime,
@@ -251,12 +251,25 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use omz_core::Error;
+    use std::path::Path;
 
-    use omz_runtime::Runtime;
+    use omz_core::Error;
+    use omz_core::config::Access;
+    use omz_runtime::{K3s, K3sSettings, Runtime};
     use uuid::Uuid;
 
     use super::{ChatRole, OUTPUT_TAIL, create_root_realm, shell_quote, zulip_exec};
+
+    fn cluster(program: &Path) -> Runtime {
+        K3s::new(K3sSettings {
+            program: program.to_owned(),
+            config: "/etc/rancher/k3s/k3s.yaml".into(),
+            namespace: "omz".into(),
+            access: Access::ClusterIp,
+            node_address: [127, 0, 0, 1].into(),
+            storage_class: None,
+        })
+    }
 
     #[test]
     fn zulip_roles_use_the_documented_numeric_values() {
@@ -272,20 +285,20 @@ mod tests {
     }
 
     #[test]
-    fn owner_email_is_shell_quoted_before_podman_exec() {
+    fn owner_email_is_shell_quoted_before_kubectl_exec() {
         assert_eq!(shell_quote("admin@example.test"), "'admin@example.test'");
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
     }
 
     #[tokio::test]
     async fn realm_creation_executes_all_commands_and_pipes_the_password() {
-        let directory = temp_dir().join(format!("chat-podman-{}", Uuid::now_v7()));
+        let directory = temp_dir().join(format!("chat-k3s-{}", Uuid::now_v7()));
         fs::create_dir(&directory).unwrap();
-        let executable = directory.join("podman");
+        let executable = directory.join("k3s");
         let log = directory.join("commands.log");
         let password_file = directory.join("password.txt");
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\nif [ \"$2\" = \"-i\" ]; then cat > {}; fi\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \" $* \" in *\" -i \"*) cat > {} ;; esac\n",
             shell_quote(log.to_str().unwrap()),
             shell_quote(password_file.to_str().unwrap()),
         );
@@ -294,7 +307,7 @@ mod tests {
         permissions.set_mode(0o700);
         fs::set_permissions(&executable, permissions).unwrap();
 
-        let runtime = Runtime::podman_at(&executable, &directory);
+        let runtime = cluster(&executable);
         create_root_realm(
             &runtime,
             "owner@example.test",
@@ -307,7 +320,7 @@ mod tests {
         let commands = fs::read_to_string(&log).unwrap();
         let commands: Vec<_> = commands.lines().collect();
         assert_eq!(commands.len(), 4);
-        assert!(commands[0].contains("exec -i omz-zulip sh -c"));
+        assert!(commands[0].contains(" -i deployment/omz-chat -c zulip -- sh -c"));
         assert!(commands[1].contains("create_realm --string-id '' --password-file"));
         assert!(commands[1].contains("'Mock Realm' 'owner@example.test' 'Chat service'"));
         assert!(commands[2].contains("rm -f /tmp/omz-chat-owner-password"));
@@ -323,9 +336,9 @@ mod tests {
 
     #[tokio::test]
     async fn failed_commands_keep_the_end_of_their_output() {
-        let directory = temp_dir().join(format!("chat-podman-{}", Uuid::now_v7()));
+        let directory = temp_dir().join(format!("chat-k3s-{}", Uuid::now_v7()));
         fs::create_dir(&directory).unwrap();
-        let executable = directory.join("podman");
+        let executable = directory.join("k3s");
         let script = format!(
             "#!/bin/sh\nprintf 'x%.0s' $(seq {OUTPUT_TAIL})\necho ' realm exists'\necho 'boom' >&2\nexit 3\n"
         );
@@ -334,7 +347,7 @@ mod tests {
         permissions.set_mode(0o700);
         fs::set_permissions(&executable, permissions).unwrap();
 
-        let runtime = Runtime::podman_at(&executable, &directory);
+        let runtime = cluster(&executable);
         let error = zulip_exec(&runtime, &["true"], None).await.unwrap_err();
         let Error::Domain { code, message, .. } = error else {
             panic!("a domain error: {error:?}");

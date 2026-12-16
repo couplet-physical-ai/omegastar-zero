@@ -12,7 +12,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, Utc};
 use omz_core::auth::setup_authenticator;
-use omz_core::config::{Runtime, RuntimeKind};
+use omz_core::config::Runtime;
 use omz_core::{Actor, AppState, Config, Db, Error, settings};
 use omz_setup::hostnames;
 use serde_json::{Value, json};
@@ -909,13 +909,20 @@ async fn turning_meetings_on_needs_an_admin_and_a_running_server() {
     temp.drop().await;
 }
 
-/// Runs the signalling probe against the pod's web port; its exit code and output.
-async fn probe(room: &str, domain: &str, token: Option<&str>, nick: &str) -> (i32, String) {
+/// Runs the signalling probe against the pod's web port at `web`; its exit code and output.
+async fn probe(
+    web: &str,
+    room: &str,
+    domain: &str,
+    token: Option<&str>,
+    nick: &str,
+) -> (i32, String) {
     let script = format!("{}/tests/xmpp-probe.mjs", env!("CARGO_MANIFEST_DIR"));
+    let web = format!("ws://{web}");
     let out = Command::new("node")
         .args([
             script.as_str(),
-            "ws://127.0.0.1:8680",
+            web.as_str(),
             room,
             domain,
             token.unwrap_or("-"),
@@ -937,8 +944,8 @@ fn token_of(url: &str) -> &str {
     url.split_once("?jwt=").unwrap().1
 }
 
-/// The real pod on rootful podman: run with `OMZ_TEST_MEET_LIVE=1`, `node` on the `PATH`, and a `podman`
-/// on the `PATH` that runs as root (`exec sudo -n podman "$@"`). Uses host ports 8680 to 8682, UDP 10000.
+/// The real pod on K3s: run as root on a K3s node with `OMZ_TEST_MEET_LIVE=1` and `node` on the `PATH`.
+/// Uses the namespace `omz` and UDP port 10000.
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
@@ -965,7 +972,7 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
     let hosts = hostnames::list(&state).await.unwrap();
     let meet = hosts.iter().find(|entry| entry.service == "meet").unwrap();
     assert_eq!(meet.prefix, "meet");
-    assert_eq!(meet.upstream, "127.0.0.1:8680");
+    let web = meet.upstream.clone();
     let (status, on) = call(&state, &admin, Method::GET, "/api/v1/meet/status", None).await;
     assert_eq!(status, StatusCode::OK, "{on}");
     assert_eq!(on["enabled"], true);
@@ -1002,11 +1009,11 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
     let ada_token = token_of(mine["url"].as_str().unwrap()).to_owned();
     let bob_token = token_of(theirs["url"].as_str().unwrap()).to_owned();
 
-    let (code, log) = probe("live-check", "meet.jitsi", Some(&ada_token), "ada").await;
+    let (code, log) = probe(&web, "live-check", "meet.jitsi", Some(&ada_token), "ada").await;
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("JOINED live-check@muc.meet.jitsi"), "{log}");
     assert!(log.contains("moderator"), "{log}");
-    let (code, log) = probe("live-check", "meet.jitsi", Some(&bob_token), "bob").await;
+    let (code, log) = probe(&web, "live-check", "meet.jitsi", Some(&bob_token), "bob").await;
     assert_eq!(code, 0, "{log}");
 
     let forged = {
@@ -1023,16 +1030,16 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
         );
         sign(&claims, b"not-the-secret").unwrap()
     };
-    let (code, log) = probe("live-check", "meet.jitsi", Some(&forged), "mallory").await;
+    let (code, log) = probe(&web, "live-check", "meet.jitsi", Some(&forged), "mallory").await;
     assert_eq!(code, 10, "a forged token is refused at sign-in: {log}");
-    let (code, log) = probe("live-check", "meet.jitsi", None, "anon").await;
+    let (code, log) = probe(&web, "live-check", "meet.jitsi", None, "anon").await;
     assert_eq!(
         code, 10,
         "no token is refused on the members' domain: {log}"
     );
-    let (code, log) = probe("another-room", "meet.jitsi", Some(&ada_token), "ada2").await;
+    let (code, log) = probe(&web, "another-room", "meet.jitsi", Some(&ada_token), "ada2").await;
     assert_eq!(code, 13, "a token opens only its own room: {log}");
-    let (code, log) = probe("live-check", "guest.meet.jitsi", None, "guest").await;
+    let (code, log) = probe(&web, "live-check", "guest.meet.jitsi", None, "guest").await;
     assert_eq!(
         code, 11,
         "a guest cannot open a room nobody signed in is in: {log}"
@@ -1053,7 +1060,7 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
         );
         sign(&claims, secrets.jwt.as_bytes()).unwrap()
     };
-    let (code, log) = probe("live-check", "meet.jitsi", Some(&expired), "late").await;
+    let (code, log) = probe(&web, "live-check", "meet.jitsi", Some(&expired), "late").await;
     assert_eq!(code, 10, "an expired token is refused: {log}");
 
     service::turn_off(&state).await.unwrap();
@@ -1107,7 +1114,6 @@ async fn rooms_with_people_in_them_list_as_live() {
     let config = Config {
         data_dir: dir.path().to_owned(),
         runtime: Runtime {
-            kind: RuntimeKind::K3s,
             k3s: Some(fake_k3s(dir.path(), jicofo)),
             ..Runtime::default()
         },

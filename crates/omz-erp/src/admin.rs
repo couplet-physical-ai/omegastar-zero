@@ -186,8 +186,8 @@ async fn admin_remove(State(state): State<AppState>, actor: Actor) -> ErpResult<
 pub(crate) struct Addresses {
     /// Where people open the ERP. By default its host under the server's domain, or its own port.
     pub(crate) url: Option<String>,
-    /// Where the ERP sends webhooks. By default the daemon's internal listener on podman.
-    /// On K3s there is no default, so set an address of the daemon the ERP's pods can reach.
+    /// Where the ERP sends webhooks. By default the daemon's internal listener at the daemon's address;
+    /// when that address is not known, set one the ERP's pods can reach.
     pub(crate) hook_url: Option<String>,
 }
 

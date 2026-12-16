@@ -43,10 +43,6 @@ pub enum SetupError {
     Timeout { command: String, seconds: u64 },
     #[error("the server must run as root to manage the service containers")]
     NotRoot,
-    #[error("podman API request failed")]
-    PodmanApi(#[source] reqwest::Error),
-    #[error("pulling {image} failed: {message}")]
-    Pull { image: String, message: String },
     #[error("{service} did not become healthy within {seconds} s{logs}")]
     Unhealthy {
         service: &'static str,
@@ -155,8 +151,6 @@ impl From<SetupError> for Error {
             | SetupError::Timeout { .. }
             | SetupError::NotRoot
             | SetupError::Runtime(_)
-            | SetupError::PodmanApi(_)
-            | SetupError::Pull { .. }
             | SetupError::Unhealthy { .. }
             | SetupError::Random(_)
             | SetupError::Certificate(_)
@@ -288,9 +282,9 @@ mod tests {
     #[test]
     fn chain_names_every_cause() {
         let error = SetupError::Spawn {
-            command: "podman ps".into(),
+            command: "k3s kubectl".into(),
             source: io::Error::other("no such file"),
         };
-        assert_eq!(error.chain(), "cannot run `podman ps`: no such file");
+        assert_eq!(error.chain(), "cannot run `k3s kubectl`: no such file");
     }
 }

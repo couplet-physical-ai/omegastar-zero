@@ -13,7 +13,7 @@ use crate::crypto;
 pub(crate) const ENGINE_SETTING: &str = "erp.engine";
 /// Overrides the address people open the ERP at, such as `https://erp.example.com`.
 pub(crate) const URL_SETTING: &str = "erp.url";
-/// Where the ERP sends its webhooks; the daemon's internal listener on podman when unset.
+/// Where the ERP sends its webhooks; the daemon's internal listener at the daemon's address when unset.
 pub(crate) const HOOK_URL_SETTING: &str = "erp.hook_url";
 /// The ERP role map: Omegastar Zero permission to `ERPNext` roles.
 pub(crate) const ROLE_MAP_SETTING: &str = "erp.role_map";

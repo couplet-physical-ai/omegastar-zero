@@ -9,7 +9,7 @@ export interface Facts {
   cpu?: string;
   memory?: string;
   disk?: string;
-  podman?: string;
+  k3s?: string;
 }
 
 function osName(): string | undefined {
@@ -44,7 +44,7 @@ function cpuText(): string | undefined {
 }
 
 function diskText(): string | undefined {
-  for (const path of ["/var/lib/containers", "/var/lib", "/"]) {
+  for (const path of ["/var/lib/rancher", "/var/lib", "/"]) {
     try {
       const stats = statfsSync(path);
       const free = (stats.bavail * stats.bsize) / 1e9;
@@ -57,14 +57,14 @@ function diskText(): string | undefined {
   return undefined;
 }
 
-/** `podman version 4.9.3` → `4.9.3`; undefined when podman is missing or slow. */
-export async function podmanVersion(): Promise<string | undefined> {
+/** `k3s version v1.31.4+k3s1 (a1b2c3d4)` → `1.31.4+k3s1`; undefined when K3s is missing or slow. */
+export async function k3sVersion(): Promise<string | undefined> {
   try {
-    const child = Bun.spawn(["podman", "--version"], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    const child = Bun.spawn(["k3s", "--version"], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
     const timer = setTimeout(() => child.kill(), 2000);
     const text = await new Response(child.stdout).text();
     clearTimeout(timer);
-    return /(\d+\.\d+(\.\d+)?)/.exec(text)?.[1];
+    return /v?(\d+\.\d+(\.\d+)?(\+k3s\d+)?)/.exec(text)?.[1];
   } catch {
     return undefined;
   }

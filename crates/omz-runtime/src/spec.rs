@@ -7,19 +7,17 @@ use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 /// A group of containers that share one network namespace and start and stop together:
-/// a podman pod (or a lone container) or a K3s Deployment with one replica.
+/// a K3s Deployment with one replica.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ServiceSpec {
     /// The pod, Deployment, Service and Secret name, such as `omz-chat`.
     pub name: String,
     /// The hostname the containers see; the runtime's default when unset.
     pub hostname: Option<String>,
-    /// Podman only: share the host's network instead of a pod network. K3s always uses the pod network.
-    pub host_network: bool,
     pub containers: Vec<Container>,
     /// The ports other programs reach the service on.
     pub ports: Vec<Port>,
-    /// Named volumes or claims that outlive the containers.
+    /// Volume claims that outlive the containers.
     pub volumes: Vec<Volume>,
     /// Extra `/etc/hosts` entries.
     pub host_aliases: Vec<HostAlias>,
@@ -28,22 +26,20 @@ pub struct ServiceSpec {
 /// One container of a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Container {
-    /// Short name, unique in the service: the K3s container name; podman names it `omz-<name>`.
+    /// Short name, unique in the service: the K3s container name.
     pub name: String,
     pub image: String,
     /// Arguments to the image's entrypoint, which is kept.
     pub args: Vec<String>,
     /// Environment that may show up in the runtime's view of the container.
     pub env: Vec<(String, String)>,
-    /// Environment kept out of command lines and manifests: a 0600 env file or a K3s Secret.
+    /// Environment kept out of command lines and manifests, in the service's K3s Secret.
     #[serde(serialize_with = "digests")]
     pub secret_env: Vec<(String, Secret)>,
     pub mounts: Vec<Mount>,
     pub readiness: Option<Probe>,
     /// Memory limit in MiB.
     pub memory_mib: Option<u32>,
-    /// Podman only: the open-file limit, soft and hard.
-    pub nofile: Option<(u64, u64)>,
     /// Ports the container takes on every address of the host, such as media over UDP that no proxy carries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub host_ports: Vec<HostPort>,
@@ -65,7 +61,7 @@ pub enum Protocol {
 }
 
 impl Protocol {
-    /// `tcp` or `udp`, as podman writes it.
+    /// `tcp` or `udp`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Tcp => "tcp",
@@ -81,11 +77,11 @@ pub struct Mount {
     pub path: String,
 }
 
-/// Storage that outlives the containers: a podman named volume or a K3s volume claim.
+/// Storage that outlives the containers: a K3s volume claim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Volume {
     pub name: String,
-    /// What the claim asks for, in GiB; podman volumes grow as needed.
+    /// What the claim asks for, in GiB.
     pub size_gib: u32,
 }
 
@@ -96,8 +92,6 @@ pub struct Port {
     pub name: String,
     /// The port the container listens on, and the K3s Service port.
     pub port: u16,
-    /// Podman pod network only: the loopback port the pod publishes it on.
-    pub host_port: Option<u16>,
 }
 
 /// How the runtime tells a container is ready.
@@ -165,7 +159,6 @@ impl Container {
             mounts: Vec::new(),
             readiness: None,
             memory_mib: None,
-            nofile: None,
             host_ports: Vec::new(),
         }
     }
@@ -183,7 +176,6 @@ mod tests {
         ServiceSpec {
             name: "omz-app".to_owned(),
             hostname: None,
-            host_network: false,
             containers: vec![container],
             ports: Vec::new(),
             volumes: Vec::new(),

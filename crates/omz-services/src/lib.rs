@@ -1,5 +1,5 @@
 //! Service modules, written in any language, run next to the server and join it as first-class modules.
-//! Each one is an image under podman or a single binary under systemd, described by `omz-module.json`.
+//! Each one is an image on K3s or a single binary under systemd, described by `omz-module.json`.
 //! The server gives it a port, a schema, secrets, an account and permissions.
 //! Its API and UI go through the server's proxy with a signed `X-Omz-Actor` token,
 //! and its operations join `/api/openapi.json`.

@@ -222,7 +222,7 @@ function factRows(v: Ctx): [string, string][] {
     ["cpu", f.cpu],
     ["memory", f.memory],
     ["disk", f.disk],
-    ["podman", f.podman],
+    ["k3s", f.k3s],
   ];
   return rows.filter((row): row is [string, string] => Boolean(row[1]));
 }

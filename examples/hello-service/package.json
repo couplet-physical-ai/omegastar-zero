@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "build:ui": "(cd ../../packages/sdk && bun install --frozen-lockfile && bun run build) && cd ui && bun install --frozen-lockfile && bun run build",
     "build": "bun run build:ui && bun scripts/build.ts",
-    "image": "bun run build && podman build -t localhost/omz-hello-service:0.1.0 -f Containerfile ."
+    "image": "bun run build && buildah build -t localhost/omz-hello-service:0.1.0 -f Containerfile ."
   },
   "dependencies": {
     "@omegastar-zero/service-sdk": "file:../../packages/service-sdk",

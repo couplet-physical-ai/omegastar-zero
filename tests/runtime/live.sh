@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Live check of the bundled services on one runtime, podman or K3s.
+# Live check of the bundled services on K3s.
 # It sets the server up against a native PostgreSQL database, then checks sign-in, the chat realm and health.
 # It also checks restarts and an image rollout that keeps the data.
 #
-# Runs on the Linux machine itself, as a user with sudo, with podman or K3s installed.
+# Runs on a K3s node itself, as a user with sudo.
 # PostgreSQL runs natively: `sudo -u postgres psql` must work.
-# Each runtime gets its own daemon, database, role and directory, so podman and K3s can run side by side.
+# The test gets its own daemon, database, role, directory and namespace.
 #
 #   tests/runtime/live.sh relay <address>
-#   tests/runtime/live.sh up <podman|k3s> [omzero]
-#   tests/runtime/live.sh check <podman|k3s>
-#   tests/runtime/live.sh restart <podman|k3s>
-#   tests/runtime/live.sh upgrade <podman|k3s> <omzero>
-#   tests/runtime/live.sh down <podman|k3s>
+#   tests/runtime/live.sh up [omzero]
+#   tests/runtime/live.sh check
+#   tests/runtime/live.sh restart
+#   tests/runtime/live.sh upgrade <omzero>
+#   tests/runtime/live.sh down
 #   tests/runtime/live.sh unrelay
 #
-# `relay` serves the native PostgreSQL on <address>:5432 to containers and pods, and `unrelay` removes it.
+# `relay` serves the native PostgreSQL on <address>:5432 to pods, and `unrelay` removes it.
 # `up` runs setup until done.
 # `check` signs in, then reads the chat realm, the health of every service and server.runtime.show.
-# `restart` restarts the daemon, and k3s.service on K3s.
+# `restart` restarts the daemon and k3s.service.
 # `upgrade` starts a build with other pinned images and proves that the rollout kept the data written before it.
 # `down` removes everything.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 COMMAND=${1:?usage: live.sh relay|up|check|restart|upgrade|down|unrelay …}
-KIND=${2:-}
+KIND=k3s
 RELAY=omz-live-pgrelay
 
 die() {
@@ -39,7 +39,7 @@ die() {
 step() { printf '\n==> %s\n' "$*"; }
 
 relay_up() {
-  local address=${1:?relay needs the address containers and pods reach this machine at}
+  local address=${1:?relay needs the address pods reach this machine at}
   sudo tee "/etc/systemd/system/$RELAY.socket" >/dev/null <<EOF
 [Unit]
 Description=PostgreSQL on $address:5432 for the live runtime test
@@ -77,15 +77,9 @@ case "$COMMAND" in
   unrelay) relay_down; exit 0 ;;
 esac
 
-case "$KIND" in
-  podman) DEFAULT_PORT=17443 ;;
-  k3s) DEFAULT_PORT=17444 ;;
-  *) die "the runtime is podman or k3s, not '$KIND'" ;;
-esac
-
 NAME=${OMZ_LIVE_NAME:-omz-live}-$KIND
 ROOT=${OMZ_LIVE_ROOT:-/var/lib/omz-live}/$KIND
-PORT=${OMZ_LIVE_PORT:-$DEFAULT_PORT}
+PORT=${OMZ_LIVE_PORT:-17444}
 DB=${OMZ_LIVE_DB:-omz_live_$KIND}
 DB_HOST=${OMZ_LIVE_DB_HOST:-127.0.0.1}
 NAMESPACE=${OMZ_LIVE_NAMESPACE:-omz-live}
@@ -171,8 +165,8 @@ install_binary() {
 write_unit() {
   sudo tee "/etc/systemd/system/$UNIT" >/dev/null <<EOF
 [Unit]
-Description=Omegastar Zero live runtime test ($KIND)
-After=network-online.target podman.socket k3s.service
+Description=Omegastar Zero live runtime test
+After=network-online.target k3s.service
 
 [Service]
 Environment=OMZ_PUBLIC_IP=$ADDRESS
@@ -186,16 +180,12 @@ EOF
 }
 
 write_config() {
-  local runtime="kind = \"$KIND\""
-  if [[ "$KIND" == k3s ]]; then
-    runtime+=$'\n'"namespace = \"$NAMESPACE\""
-  fi
   sudo tee "$ROOT/server.toml" >/dev/null <<EOF
 listen = "0.0.0.0:$PORT"
 data_dir = "$ROOT/data"
 
 [runtime]
-$runtime
+namespace = "$NAMESPACE"
 EOF
   if [[ -n "$INTERNAL_PORT" ]]; then
     printf '\n[services]\ninternal_port = %s\n' "$INTERNAL_PORT" | sudo tee -a "$ROOT/server.toml" >/dev/null
@@ -273,42 +263,25 @@ check() {
 key=$(sed -n "s/^zulip_org_key = //p" /etc/zulip/zulip-secrets.conf)
 echo "$SETTING_ZULIP_SERVICES_URL"
 curl -sS -m 10 -u "$id:$key" "$SETTING_ZULIP_SERVICES_URL/api/v1/remotes/server/analytics/status"'
-  if [[ "$KIND" == k3s ]]; then
-    kubectl exec deploy/omz-chat -c zulip -- sh -c "$ask"
-    echo
-    kubectl exec deploy/omz-chat -c zulip -- sh -c 'echo "LOADBALANCER_IPS=$LOADBALANCER_IPS"'
-  else
-    sudo podman exec omz-zulip sh -c "$ask"
-    echo
-    sudo podman exec omz-zulip sh -c 'echo "LOADBALANCER_IPS=$LOADBALANCER_IPS"'
-  fi
+  kubectl exec deploy/omz-chat -c zulip -- sh -c "$ask"
+  echo
+  kubectl exec deploy/omz-chat -c zulip -- sh -c 'echo "LOADBALANCER_IPS=$LOADBALANCER_IPS"'
   step "server.runtime.show"
   api "$token" GET /api/v1/server/runtime |
     jq -c '{kind, namespace, rollout: .rollout.status, services: [.services[] | {id, name, health}]}'
-  if [[ "$KIND" == k3s ]]; then
-    step "K3s namespace $NAMESPACE"
-    kubectl get deployments,services,pvc -o wide
-  else
-    step "podman"
-    sudo podman ps --filter name=omz- --format '{{.Names}}  {{.Image}}  {{.Status}}'
-  fi
+  step "K3s namespace $NAMESPACE"
+  kubectl get deployments,services,pvc -o wide
 }
 
 restart() {
   step "Restarting $UNIT"
   sudo systemctl restart "$UNIT"
-  if [[ "$KIND" == k3s ]]; then
-    step "Restarting k3s.service"
-    sudo systemctl restart k3s
-    sudo k3s kubectl wait --for=condition=Ready node --all --timeout=300s
-    for deployment in $(kubectl get deployments -o name); do
-      kubectl rollout status "$deployment" --timeout=900s
-    done
-  else
-    step "Stopping omz-vaultwarden; the daemon starts it again"
-    sudo podman stop omz-vaultwarden
-    sudo systemctl restart "$UNIT"
-  fi
+  step "Restarting k3s.service"
+  sudo systemctl restart k3s
+  sudo k3s kubectl wait --for=condition=Ready node --all --timeout=300s
+  for deployment in $(kubectl get deployments -o name); do
+    kubectl rollout status "$deployment" --timeout=900s
+  done
   wait_ready
   for _ in $(seq 1 180); do
     api "$(session)" GET /api/v1/server/runtime |
@@ -322,14 +295,9 @@ restart() {
 upgrade() {
   local binary=${1:?upgrade needs the omzero build with the new images} token before after
   token=$(session)
-  step "Before: a marker in Vaultwarden's volume, the container or pod id, the chat realm"
-  if [[ "$KIND" == k3s ]]; then
-    kubectl exec deploy/omz-vaultwarden -c vaultwarden -- sh -c 'date +%s > /data/live-marker; cat /data/live-marker'
-    before=$(kubectl get pods -l omzero.io/service=omz-vaultwarden -o jsonpath='{.items[0].metadata.uid}')
-  else
-    sudo podman exec omz-vaultwarden sh -c 'date +%s > /data/live-marker; cat /data/live-marker'
-    before=$(sudo podman inspect omz-vaultwarden --format '{{.Id}}')
-  fi
+  step "Before: a marker in Vaultwarden's volume, the pod id, the chat realm"
+  kubectl exec deploy/omz-vaultwarden -c vaultwarden -- sh -c 'date +%s > /data/live-marker; cat /data/live-marker'
+  before=$(kubectl get pods -l omzero.io/service=omz-vaultwarden -o jsonpath='{.items[0].metadata.uid}')
   api "$token" GET /api/v1/chat-info | jq -c .
   echo "before: $before"
   step "Installing the new build and restarting $UNIT"
@@ -341,16 +309,10 @@ upgrade() {
     sleep 5
   done
   api "$(session)" GET /api/v1/server/runtime | jq -c '{rollout, images: [.services[] | {id, health, images: [.containers[].image]}]}'
-  step "After: a new container or pod, the same data"
-  if [[ "$KIND" == k3s ]]; then
-    after=$(kubectl get pods -l omzero.io/service=omz-vaultwarden -o jsonpath='{.items[0].metadata.uid}')
-    kubectl get deploy omz-vaultwarden -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
-    kubectl exec deploy/omz-vaultwarden -c vaultwarden -- cat /data/live-marker
-  else
-    after=$(sudo podman inspect omz-vaultwarden --format '{{.Id}}')
-    sudo podman inspect omz-vaultwarden --format '{{.ImageName}}'
-    sudo podman exec omz-vaultwarden cat /data/live-marker
-  fi
+  step "After: a new pod, the same data"
+  after=$(kubectl get pods -l omzero.io/service=omz-vaultwarden -o jsonpath='{.items[0].metadata.uid}')
+  kubectl get deploy omz-vaultwarden -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+  kubectl exec deploy/omz-vaultwarden -c vaultwarden -- cat /data/live-marker
   echo "after:  $after"
   [[ "$before" != "$after" ]] || die "the service was not replaced"
   check
@@ -361,23 +323,17 @@ down() {
   sudo systemctl disable --now "$UNIT" 2>/dev/null || true
   sudo rm -f "/etc/systemd/system/$UNIT"
   sudo systemctl daemon-reload
-  if [[ "$KIND" == k3s ]]; then
-    sudo k3s kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait=true --timeout=300s
-  else
-    sudo podman pod rm --force --ignore omz-chat
-    sudo podman rm --force --ignore omz-keycloak omz-vaultwarden
-    sudo podman volume rm --force omz-vault-data omz-zulip-data 2>/dev/null || true
-  fi
+  sudo k3s kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait=true --timeout=300s
   psql_admin -c "drop database if exists $DB with (force)" -c "drop role if exists $DB"
   sudo rm -rf "$ROOT"
   rm -rf "$STATE"
 }
 
 case "$COMMAND" in
-  up) up "${3:-}" ;;
+  up) up "${2:-}" ;;
   check) check ;;
   restart) restart ;;
-  upgrade) upgrade "${3:-}" ;;
+  upgrade) upgrade "${2:-}" ;;
   down) down ;;
   *) die "unknown command $COMMAND" ;;
 esac

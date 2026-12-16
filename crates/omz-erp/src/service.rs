@@ -1,13 +1,13 @@
 //! The ERP as one service of the server's runtime: MariaDB, two Redis and the five `ERPNext` processes in one pod,
-//! talking over the pod's loopback. Podman runs the pod on the host network bound to the loopback;
-//! K3s runs it as a Deployment with one replica, strategy `Recreate` and volume claims.
+//! talking over the pod's loopback. K3s runs it as a Deployment with one replica, strategy `Recreate` and
+//! volume claims.
 //! One-off steps run in the backend container, detached, and are followed until they end:
 //! creating the site, configuring it, backing it up and restoring it.
 
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use omz_core::config::{RuntimeKind, Secret};
+use omz_core::config::Secret;
 use omz_core::{Config, Error, Result};
 use omz_runtime::{
     Backend, Container, Health, Mount, Output, Policy, Port, Probe, Runtime, RuntimeError,
@@ -61,24 +61,17 @@ pub(crate) struct JobOutput {
 #[derive(Debug, Clone)]
 pub(crate) struct Place {
     runtime: Runtime,
-    kind: RuntimeKind,
 }
 
 impl Place {
     pub(crate) fn new(config: &Config) -> Self {
-        let runtime = Runtime::from_config(config);
         Self {
-            kind: runtime.kind(),
-            runtime,
+            runtime: Runtime::from_config(config),
         }
     }
 
-    pub(crate) fn is_k3s(&self) -> bool {
-        self.kind == RuntimeKind::K3s
-    }
-
     pub(crate) fn spec(&self, secrets: &Secrets) -> ServiceSpec {
-        spec(secrets, self.kind)
+        spec(secrets)
     }
 
     /// Starts the service, or keeps it when it already runs with the same spec.
@@ -166,7 +159,7 @@ impl Place {
 
     /// Runs the step `omz-erp <args>` detached in the backend container,
     /// and follows it until it ends or `limit` passes. The step id names its log and exit status files.
-    /// A status check that fails, such as a `podman exec` that hangs on a loaded machine, is tried again
+    /// A status check that fails, such as a `kubectl exec` that hangs on a loaded machine, is tried again
     /// until `limit`: the step itself keeps running.
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn job(&self, id: &str, args: &[&str], limit: Duration) -> Result<JobOutput> {
@@ -334,21 +327,16 @@ fn redis(secrets: &Secrets, name: &str, port: u16, keep: Keep) -> Container {
     container
 }
 
-/// The ERP service. Every process listens on the pod's loopback, and only the web front faces out.
-/// With podman it is on the host's loopback. With K3s it is on the pod address, where the cluster Service
-/// reaches it.
-pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
+/// The ERP service. Every process listens on the pod's loopback, and only the web front faces out, on the
+/// pod address, where the cluster Service reaches it.
+pub(crate) fn spec(secrets: &Secrets) -> ServiceSpec {
     let mut containers = vec![
         database(secrets),
         redis(secrets, "erp-cache", CACHE_PORT, Keep::Nothing),
         redis(secrets, "erp-queue", QUEUE_PORT, Keep::Data),
     ];
     let mut variables = env();
-    let front = match kind {
-        RuntimeKind::Podman => "127.0.0.1",
-        RuntimeKind::K3s => "0.0.0.0",
-    };
-    variables.push(("OMZ_ERP_LISTEN".to_owned(), front.to_owned()));
+    variables.push(("OMZ_ERP_LISTEN".to_owned(), "0.0.0.0".to_owned()));
     for (process, command, memory) in [
         ("backend", "backend", 2048),
         ("websocket", "websocket", 512),
@@ -373,12 +361,10 @@ pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
     ServiceSpec {
         name: SERVICE.to_owned(),
         hostname: None,
-        host_network: true,
         containers,
         ports: vec![Port {
             name: "http".to_owned(),
             port: HTTP_PORT,
-            host_port: None,
         }],
         volumes: [
             ("omz-erp-db", 20),
@@ -431,7 +417,6 @@ fn runtime_error(error: &RuntimeError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use omz_core::config::RuntimeKind;
     use omz_runtime::{Output, Probe, images};
 
     use super::{
@@ -453,9 +438,8 @@ mod tests {
 
     #[test]
     fn one_pod_runs_everything_on_its_loopback() {
-        let found = spec(&secrets(), RuntimeKind::Podman);
+        let found = spec(&secrets());
         assert_eq!(found.name, SERVICE);
-        assert!(found.host_network);
         let names: Vec<&str> = found.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names.len(), PROCESSES.len());
         for process in PROCESSES {
@@ -472,8 +456,8 @@ mod tests {
     }
 
     #[test]
-    fn the_web_front_listens_on_the_pod_loopback() {
-        let found = spec(&secrets(), RuntimeKind::Podman);
+    fn only_the_web_front_faces_out_of_the_pod() {
+        let found = spec(&secrets());
         let front = found
             .containers
             .iter()
@@ -485,7 +469,7 @@ mod tests {
         assert!(
             front
                 .env
-                .contains(&("OMZ_ERP_LISTEN".to_owned(), "127.0.0.1".to_owned()))
+                .contains(&("OMZ_ERP_LISTEN".to_owned(), "0.0.0.0".to_owned()))
         );
         assert!(
             front
@@ -500,18 +484,6 @@ mod tests {
             !text.contains("root-pw") && !text.contains("redis-pw"),
             "{text}"
         );
-        let k3s = spec(&secrets(), RuntimeKind::K3s);
-        let front = k3s
-            .containers
-            .iter()
-            .find(|c| c.name == "erp-frontend")
-            .unwrap();
-        assert!(
-            front
-                .env
-                .contains(&("OMZ_ERP_LISTEN".to_owned(), "0.0.0.0".to_owned()))
-        );
-        assert_ne!(k3s.fingerprint(), found.fingerprint());
     }
 
     #[test]

@@ -46,43 +46,32 @@ pub(crate) struct Args {
     /// Print progress as plain lines instead of the full-screen view
     #[arg(long)]
     plain: bool,
-    /// Where the bundled services run: `podman` on this machine,
-    /// or `k3s`, the K3s cluster this machine is a node of [default: podman]
-    #[arg(long, value_parser = ["podman", "k3s"])]
-    runtime: Option<String>,
     /// The K3s credentials file [default: /etc/rancher/k3s/k3s.yaml]
-    #[arg(long, requires = "runtime")]
+    #[arg(long)]
     k3s_config: Option<PathBuf>,
     /// The K3s namespace of the services [default: omz]
-    #[arg(long, requires = "runtime")]
+    #[arg(long)]
     namespace: Option<String>,
 }
 
 impl Args {
-    fn on_k3s(&self) -> bool {
-        self.runtime.as_deref() == Some("k3s")
-    }
-
-    /// The daemon's environment file: the public IP and, on K3s, the runtime settings.
+    /// The daemon's environment file: the public IP and the K3s settings given.
     fn env_file(&self) -> Option<String> {
         let mut lines: Vec<String> = self
             .public_ip
             .iter()
             .map(|ip| format!("OMZ_PUBLIC_IP={ip}"))
             .collect();
-        if self.on_k3s() {
-            lines.push("OMZ_RUNTIME=k3s".to_owned());
-            lines.extend(
-                self.k3s_config
-                    .iter()
-                    .map(|path| format!("OMZ_K3S_CONFIG={}", path.display())),
-            );
-            lines.extend(
-                self.namespace
-                    .iter()
-                    .map(|ns| format!("OMZ_NAMESPACE={ns}")),
-            );
-        }
+        lines.extend(
+            self.k3s_config
+                .iter()
+                .map(|path| format!("OMZ_K3S_CONFIG={}", path.display())),
+        );
+        lines.extend(
+            self.namespace
+                .iter()
+                .map(|ns| format!("OMZ_NAMESPACE={ns}")),
+        );
         (!lines.is_empty()).then(|| format!("{}\n", lines.join("\n")))
     }
 }
@@ -155,7 +144,7 @@ fn confirm(args: &Args) -> Result<()> {
         bail!("pass --yes to install without a prompt");
     }
     print!(
-        "This installs podman and the omegastar-zero service on this machine and starts it. Continue? [y/N] "
+        "This installs K3s when it is missing and the omegastar-zero service on this machine, and starts them. Continue? [y/N] "
     );
     io::stdout().flush()?;
     let mut answer = String::new();
@@ -185,8 +174,8 @@ fn sh(program: &str, args: &[&str], seconds: u32) -> Result<()> {
 }
 
 #[cfg_attr(test, mutants::skip)]
-fn has_podman() -> bool {
-    Command::new("podman")
+fn has_k3s() -> bool {
+    Command::new("k3s")
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success())
@@ -199,34 +188,20 @@ fn step(text: &str) {
 
 #[cfg_attr(test, mutants::skip)]
 fn install(args: &Args, config_path: &Path) -> Result<()> {
-    if args.on_k3s() {
-        step("Running the services on K3s");
-        sh("k3s", &["--version"], 60).context("K3s must be installed on this machine")?;
-    } else {
-        install_podman()?;
-    }
+    install_k3s()?;
     install_daemon(args, config_path)
 }
 
+/// The services run on K3s: installs it with its own script when this machine has none.
 #[cfg_attr(test, mutants::skip)]
-fn install_podman() -> Result<()> {
-    if has_podman() {
-        step("podman is installed");
-    } else {
-        step("Installing podman");
-        let lock = "DPkg::Lock::Timeout=300";
-        sh("apt-get", &["-o", lock, "-y", "-q", "update"], 900)?;
-        sh(
-            "apt-get",
-            &["-o", lock, "-y", "-q", "install", "podman", "uidmap"],
-            1800,
-        )?;
+fn install_k3s() -> Result<()> {
+    if has_k3s() {
+        step("K3s is installed");
+        return Ok(());
     }
-    sh(
-        "systemctl",
-        &["enable", "--now", "podman.socket", "podman-restart.service"],
-        120,
-    )
+    step("Installing K3s");
+    sh("sh", &["-c", K3S_INSTALL], 1800).context("installing K3s")?;
+    sh("k3s", &["--version"], 60).context("K3s must be installed on this machine")
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -367,12 +342,15 @@ fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
     Ok(true)
 }
 
+/// K3s's own installer, which starts it as the `k3s` service.
+const K3S_INSTALL: &str = "curl -sfL https://get.k3s.io | sh -";
+
 pub(crate) fn unit(config_path: &Path) -> String {
     format!(
         "[Unit]\n\
          Description=Omegastar Zero server\n\
-         Wants=network-online.target podman.socket\n\
-         After=network-online.target podman.socket k3s.service\n\
+         Wants=network-online.target\n\
+         After=network-online.target k3s.service\n\
          \n\
          [Service]\n\
          EnvironmentFile=-{ETC}/env\n\
@@ -559,7 +537,6 @@ mod tests {
     #[test]
     fn the_environment_file_carries_the_public_ip_and_the_k3s_settings() {
         assert_eq!(parse(&[]).unwrap().env_file(), None);
-        assert_eq!(parse(&["--runtime", "podman"]).unwrap().env_file(), None);
         assert_eq!(
             parse(&["--public-ip", "203.0.113.7"])
                 .unwrap()
@@ -567,14 +544,9 @@ mod tests {
                 .as_deref(),
             Some("OMZ_PUBLIC_IP=203.0.113.7\n")
         );
-        let k3s = parse(&["--runtime", "k3s"]).unwrap();
-        assert!(k3s.on_k3s());
-        assert_eq!(k3s.env_file().as_deref(), Some("OMZ_RUNTIME=k3s\n"));
         let all = parse(&[
             "--public-ip",
             "203.0.113.7",
-            "--runtime",
-            "k3s",
             "--k3s-config",
             "/srv/k3s.yaml",
             "--namespace",
@@ -584,12 +556,17 @@ mod tests {
         assert_eq!(
             all.env_file().as_deref(),
             Some(
-                "OMZ_PUBLIC_IP=203.0.113.7\nOMZ_RUNTIME=k3s\nOMZ_K3S_CONFIG=/srv/k3s.yaml\nOMZ_NAMESPACE=team\n"
+                "OMZ_PUBLIC_IP=203.0.113.7\nOMZ_K3S_CONFIG=/srv/k3s.yaml\nOMZ_NAMESPACE=team\n"
             )
         );
-        assert!(parse(&["--runtime", "kubernetes"]).is_err());
-        assert!(parse(&["--namespace", "team"]).is_err());
-        assert!(!parse(&["--runtime", "podman"]).unwrap().on_k3s());
+        assert_eq!(
+            parse(&["--namespace", "team"])
+                .unwrap()
+                .env_file()
+                .as_deref(),
+            Some("OMZ_NAMESPACE=team\n")
+        );
+        assert!(parse(&["--runtime", "k3s"]).is_err());
     }
 
     #[test]
@@ -733,7 +710,7 @@ mod tests {
         assert!(text.contains("KillMode=process\n"));
         assert!(text.contains("EnvironmentFile=-/etc/omegastar-zero/env\n"));
         assert!(text.contains("WantedBy=multi-user.target\n"));
-        assert!(text.contains("After=network-online.target podman.socket k3s.service\n"));
+        assert!(text.contains("After=network-online.target k3s.service\n"));
     }
 
     fn state(images: (Status, u8, &str), database: Status) -> SetupState {

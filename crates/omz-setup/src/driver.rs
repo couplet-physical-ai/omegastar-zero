@@ -1,18 +1,13 @@
 //! Runs the background steps in order, each as soon as the steps it depends on are done.
 
-use std::collections::HashMap;
 use std::future::Future;
 
-use omz_core::config::RuntimeKind;
 use omz_core::{Error, settings};
 use omz_runtime::{Backend, ImageState, Policy, Runtime, images};
-use tracing::info;
 
 use crate::machine::{Setup, Start};
-use crate::podman::{PullProgress, exists, pull_api, pull_cli};
-use crate::registry::layer_sizes;
 use crate::serverfile::save_domain;
-use crate::services::{self, Bundled, may_manage, wait_healthy};
+use crate::services::{self, Bundled, wait_healthy};
 use crate::state::{Status, StepId};
 use crate::{SetupError, peers};
 
@@ -99,28 +94,16 @@ fn percent(done: u64, total: u64) -> u8 {
     u8::try_from((done.saturating_mul(100) / total).min(100)).unwrap_or(100)
 }
 
-fn megabytes(bytes: u64) -> u64 {
-    bytes.div_ceil(1_000_000)
-}
-
 fn short_name(reference: &str) -> &str {
     let name = reference.rsplit('/').next().unwrap_or(reference);
     name.split(':').next().unwrap_or(name)
 }
 
 #[cfg_attr(test, mutants::skip)]
-async fn images(setup: Setup) -> Result<String, SetupError> {
-    let config = setup.app().config();
-    may_manage(config)?;
-    match config.runtime.kind {
-        RuntimeKind::Podman => podman_images(&setup).await,
-        RuntimeKind::K3s => k3s_images(&setup, &Runtime::from_config(config)).await,
-    }
-}
-
 /// Pulls the images ahead on a K3s node; elsewhere the node pulls each when its pod starts.
 #[cfg_attr(test, mutants::skip)]
-async fn k3s_images(setup: &Setup, runtime: &Runtime) -> Result<String, SetupError> {
+async fn images(setup: Setup) -> Result<String, SetupError> {
+    let runtime = Runtime::from_config(setup.app().config());
     let mut pulled = 0;
     let mut by_cluster = 0;
     for (done, image) in images::BUNDLED.iter().enumerate() {
@@ -144,67 +127,6 @@ fn k3s_images_detail(pulled: usize, by_cluster: usize) -> String {
     }
 }
 
-#[cfg_attr(test, mutants::skip)]
-async fn podman_images(setup: &Setup) -> Result<String, SetupError> {
-    let mut plans: Vec<(&str, HashMap<String, u64>)> = Vec::new();
-    for image in images::BUNDLED {
-        if !exists("image", image).await? {
-            plans.push((image, layer_sizes(image).await));
-        }
-    }
-    if plans.is_empty() {
-        return Ok("all images present".to_owned());
-    }
-    let count = plans.len();
-    let total: u64 = plans
-        .iter()
-        .map(|(_, sizes)| sizes.values().sum::<u64>())
-        .sum();
-    let mut finished = 0;
-    for (image, sizes) in plans {
-        finished += pull(setup, image, sizes, finished, total).await?;
-    }
-    Ok(format!("{count} images, {} MB", megabytes(total)))
-}
-
-/// Pulls one image, reporting the bytes of all images so far against `total`. Returns the image's size.
-#[cfg_attr(test, mutants::skip)]
-async fn pull(
-    setup: &Setup,
-    image: &str,
-    sizes: HashMap<String, u64>,
-    before: u64,
-    total: u64,
-) -> Result<u64, SetupError> {
-    let mut progress = PullProgress::new(sizes);
-    let name = short_name(image);
-    let report = |progress: &PullProgress| {
-        let detail = format!(
-            "{name} {} of {} MB",
-            megabytes(progress.fetched()),
-            megabytes(progress.total())
-        );
-        setup.progress(
-            StepId::Images,
-            percent(before + progress.fetched(), total),
-            &detail,
-        );
-    };
-    report(&progress);
-    let pulled = pull_api(image, |event| {
-        progress.apply(event);
-        report(&progress);
-    })
-    .await;
-    if let Err(SetupError::PodmanApi(error)) = &pulled {
-        info!(%error, image, "podman API unavailable, pulling with the CLI");
-        pull_cli(image).await?;
-    } else {
-        pulled?;
-    }
-    Ok(progress.total())
-}
-
 /// Starts `service` as `policy` says, reporting progress on `step`, and waits for its health check.
 #[cfg_attr(test, mutants::skip)]
 async fn start(
@@ -214,7 +136,6 @@ async fn start(
     policy: Policy,
 ) -> Result<String, SetupError> {
     let config = setup.app().config();
-    may_manage(config)?;
     let mut env = setup.service_env()?;
     if service == Bundled::Zulip {
         env.push = peers::chat_push_env(setup.app()).await?;
@@ -310,7 +231,7 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
 mod tests {
     use omz_core::Config;
 
-    use super::{k3s_images_detail, megabytes, percent, runnable, short_name};
+    use super::{k3s_images_detail, percent, runnable, short_name};
     use crate::services::Bundled;
     use crate::state::{Status, StepId};
 
@@ -429,9 +350,6 @@ mod tests {
         assert_eq!(percent(0, 0), 0);
         assert_eq!(percent(50, 200), 25);
         assert_eq!(percent(300, 200), 100);
-        assert_eq!(megabytes(0), 0);
-        assert_eq!(megabytes(1), 1);
-        assert_eq!(megabytes(974_000_000), 974);
         assert_eq!(
             short_name("docker.io/zulip/docker-zulip:11.6-0"),
             "docker-zulip"

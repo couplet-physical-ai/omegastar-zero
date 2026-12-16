@@ -7,7 +7,6 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use omz_core::config::RuntimeKind;
 use omz_core::{AppState, Error, Result, settings};
 use omz_identity::PUBLIC_URL_SETTING;
 use omz_mentions::markup;
@@ -36,17 +35,14 @@ pub(crate) async fn url(state: &AppState) -> Result<String> {
     if let Some(url) = set {
         return Ok(url);
     }
-    let root = match state.config().runtime.kind {
-        RuntimeKind::Podman => omz_services::internal_url(state.config()),
-        RuntimeKind::K3s => match omz_services::pod_url(state.config()) {
-            Some(url) => url,
-            None => public_url(state).await?,
-        },
+    let root = match omz_services::pod_url(state.config()) {
+        Some(url) => url,
+        None => public_url(state).await?,
     };
     Ok(format!("{root}{PATH}"))
 }
 
-/// The server's public URL, which a K3s pod reaches the server at when the daemon's address is not known.
+/// The server's public URL, which the engine's pod reaches the server at when the daemon's address is not known.
 async fn public_url(state: &AppState) -> Result<String> {
     let stored: Option<String> = settings::get(state.db()?.pool(), PUBLIC_URL_SETTING).await?;
     let url = stored

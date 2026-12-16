@@ -1,18 +1,18 @@
 //! The supervisor.
 //! An image runs through `omz-runtime`, as the built-in engines do ([`crate::engines::serve`]):
-//! on podman as a rootful container on the host network, on K3s as a Deployment in the server's namespace.
-//! A single binary runs as a systemd unit with a dynamic user, on either runtime.
+//! as a K3s Deployment in the server's namespace.
+//! A single binary runs as a systemd unit with a dynamic user.
 //! All of them restart on their own and start again at boot.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use omz_core::config::{RuntimeKind, Secret};
+use omz_core::config::{DAEMON_HOST, Secret};
 use omz_core::{AppState, Error, Result};
 use omz_runtime::{
     Backend, Container, HostAlias, Policy, Port, Probe, Runtime, RuntimeError, ServiceSpec, Target,
@@ -32,33 +32,28 @@ const DOWNLOAD: Duration = Duration::from_mins(15);
 /// Where single binaries live: readable by the units' dynamic users, unlike the server's data directory.
 const BINARIES: &str = "/usr/local/lib/omz-services";
 const UNITS: &str = "/etc/systemd/system";
-/// The name a K3s module pod resolves to the daemon's address, as podman containers do.
-pub(crate) const DAEMON_HOST: &str = "host.containers.internal";
 /// The container's name inside a module's K3s Deployment.
 const K3S_CONTAINER: &str = "module";
 
 /// How a module runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind<'a> {
-    Podman { image: &'a str },
     K3s { image: &'a str },
     Systemd { binary: &'a str },
 }
 
 impl<'a> Kind<'a> {
-    /// An image runs on the server's container runtime; a binary always runs as a systemd unit.
-    pub(crate) fn of(manifest: &'a Manifest, runtime: RuntimeKind) -> Option<Self> {
-        match (&manifest.runtime.image, &manifest.runtime.binary, runtime) {
-            (Some(image), None, RuntimeKind::Podman) => Some(Self::Podman { image }),
-            (Some(image), None, RuntimeKind::K3s) => Some(Self::K3s { image }),
-            (None, Some(binary), _) => Some(Self::Systemd { binary }),
-            (Some(_), Some(_), _) | (None, None, _) => None,
+    /// An image runs on K3s; a binary runs as a systemd unit.
+    pub(crate) fn of(manifest: &'a Manifest) -> Option<Self> {
+        match (&manifest.runtime.image, &manifest.runtime.binary) {
+            (Some(image), None) => Some(Self::K3s { image }),
+            (None, Some(binary)) => Some(Self::Systemd { binary }),
+            (Some(_), Some(_)) | (None, None) => None,
         }
     }
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Podman { .. } => "podman",
             Self::K3s { .. } => "k3s",
             Self::Systemd { .. } => "systemd",
         }
@@ -67,7 +62,7 @@ impl<'a> Kind<'a> {
     /// The image of a module that runs through `omz-runtime`.
     pub(crate) fn image(self) -> Option<&'a str> {
         match self {
-            Self::Podman { image } | Self::K3s { image } => Some(image),
+            Self::K3s { image } => Some(image),
             Self::Systemd { .. } => None,
         }
     }
@@ -79,14 +74,6 @@ static ADDRESSES: RwLock<BTreeMap<String, SocketAddr>> = RwLock::new(BTreeMap::n
 /// The Deployment, Service and Secret name of module `id` on K3s: `omz-svc-<id>`, with `-` for `_`.
 pub(crate) fn k3s_name(id: &str) -> String {
     format!("omz-svc-{}", id.replace('_', "-"))
-}
-
-/// The runtime's short name of the module's container: podman names it `omz-svc-<id>`.
-fn container_name(kind: RuntimeKind, id: &str) -> String {
-    match kind {
-        RuntimeKind::Podman => format!("svc-{id}"),
-        RuntimeKind::K3s => K3S_CONTAINER.to_owned(),
-    }
 }
 
 /// A module that runs from an image: what its spec needs besides its variables.
@@ -110,18 +97,14 @@ impl<'a> ImageModule<'a> {
     }
 }
 
-/// The module's service on `kind`: one container with every variable secret, ready when its health path
-/// answers. On podman it is the container `omz-svc-<id>` on the host network, its variables in an env file.
-/// On K3s they go to the service's Secret, and `daemon` is the daemon's address, which the pod reaches as
-/// [`DAEMON_HOST`].
+/// The module's service: one container with every variable in the service's Secret, ready when its health
+/// path answers. `daemon` is the daemon's address, which the pod reaches as [`DAEMON_HOST`].
 pub(crate) fn image_spec(
-    kind: RuntimeKind,
     module: &ImageModule<'_>,
     vars: &[(String, String)],
     daemon: Option<IpAddr>,
 ) -> ServiceSpec {
-    let on_k3s = kind == RuntimeKind::K3s;
-    let mut container = Container::new(&container_name(kind, module.id), module.image);
+    let mut container = Container::new(K3S_CONTAINER, module.image);
     container.secret_env = vars
         .iter()
         .map(|(key, value)| (key.clone(), Secret::new(value)))
@@ -133,16 +116,13 @@ pub(crate) fn image_spec(
     ServiceSpec {
         name: k3s_name(module.id),
         hostname: None,
-        host_network: !on_k3s,
         containers: vec![container],
         ports: vec![Port {
             name: "http".to_owned(),
             port: module.port,
-            host_port: None,
         }],
         volumes: Vec::new(),
         host_aliases: daemon
-            .filter(|_| on_k3s)
             .map(|ip| HostAlias {
                 ip,
                 hostnames: vec![DAEMON_HOST.to_owned()],
@@ -153,37 +133,31 @@ pub(crate) fn image_spec(
 }
 
 /// The service without its variables: enough to stop it, remove it, read its logs or find its address.
-fn shape(kind: RuntimeKind, manifest: &Manifest, image: &str, port: u16) -> ServiceSpec {
-    image_spec(kind, &ImageModule::of(manifest, image, port), &[], None)
+fn shape(manifest: &Manifest, image: &str, port: u16) -> ServiceSpec {
+    image_spec(&ImageModule::of(manifest, image, port), &[], None)
 }
 
-fn spec_error(kind: RuntimeKind, error: &RuntimeError) -> Error {
+fn spec_error(error: &RuntimeError) -> Error {
     Error::Domain {
         status: StatusCode::BAD_GATEWAY,
         code: "service_runtime_failed",
         message: error.chain(),
-        hint: match kind {
-            RuntimeKind::Podman => "Check that podman works on the server, then retry.",
-            RuntimeKind::K3s => {
-                "Check that k3s kubectl reaches the namespace in [runtime], then retry."
-            }
-        },
+        hint: "Check that k3s kubectl reaches the namespace in [runtime], then retry.",
     }
 }
 
-/// Where the server reaches the module: `127.0.0.1:<port>`, or on K3s the address of its Service.
+/// Where the server reaches the module: the address of its K3s Service, or `127.0.0.1:<port>` for a unit.
 pub(crate) async fn address(
     state: &AppState,
     manifest: &Manifest,
     port: u16,
 ) -> Result<SocketAddr> {
-    let kind = state.config().runtime.kind;
-    let Some(Kind::K3s { image }) = Kind::of(manifest, kind) else {
-        return Ok(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+    let Some(Kind::K3s { image }) = Kind::of(manifest) else {
+        return Ok(SocketAddr::from(([127, 0, 0, 1], port)));
     };
     match remembered(&manifest.id) {
         Some(addr) => Ok(addr),
-        None => look_up(state, &shape(kind, manifest, image, port), &manifest.id).await,
+        None => look_up(state, &shape(manifest, image, port), &manifest.id).await,
     }
 }
 
@@ -193,7 +167,7 @@ async fn look_up(state: &AppState, spec: &ServiceSpec, id: &str) -> Result<Socke
     let runtime = Runtime::from_config(state.config());
     let addr = engines::address(&runtime, spec)
         .await
-        .map_err(|error| spec_error(runtime.kind(), &error))?;
+        .map_err(|error| spec_error(&error))?;
     remember(id, addr);
     Ok(addr)
 }
@@ -240,8 +214,8 @@ fn binary_path(id: &str) -> PathBuf {
     Path::new(BINARIES).join(id).join(id)
 }
 
-/// `KEY=value` lines, as both podman's `--env-file` and systemd's `EnvironmentFile=` read them.
-/// Values with a line break are left out, since neither format can hold one.
+/// `KEY=value` lines, as systemd's `EnvironmentFile=` reads them.
+/// Values with a line break are left out, since the format cannot hold one.
 pub(crate) fn env_text(vars: &[(String, String)]) -> String {
     vars.iter()
         .filter(|(_, v)| !v.contains(['\n', '\r']))
@@ -291,7 +265,7 @@ pub(crate) fn runtime_error(message: String) -> Error {
         status: StatusCode::BAD_GATEWAY,
         code: "service_runtime_failed",
         message,
-        hint: "Check that podman (images) or systemd (binaries) works on the server, then retry.",
+        hint: "Check that K3s (images) or systemd (binaries) works on the server, then retry.",
     }
 }
 
@@ -338,8 +312,8 @@ pub(crate) async fn deploy(
     vars: &[(String, String)],
     fetch: Fetch,
 ) -> Result<()> {
-    match Kind::of(manifest, state.config().runtime.kind) {
-        Some(Kind::Podman { image } | Kind::K3s { image }) => {
+    match Kind::of(manifest) {
+        Some(Kind::K3s { image }) => {
             run_image(state, &ImageModule::of(manifest, image, port), vars, fetch).await?;
         }
         Some(Kind::Systemd { binary }) => {
@@ -372,34 +346,23 @@ async fn run_image(
     vars: &[(String, String)],
     fetch: Fetch,
 ) -> Result<()> {
-    let kind = state.config().runtime.kind;
-    let daemon = match kind {
-        RuntimeKind::Podman => None,
-        RuntimeKind::K3s => Some(state.config().runtime.daemon_address.ok_or_else(|| Error::Domain {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            code: "no_daemon_address",
-            message: "a module on K3s reaches the server at the daemon's address, which is not known".into(),
-            hint: "Set [runtime] daemon_address in server.toml to an address the pods reach, then restart.",
-        })?),
-    };
-    let spec = image_spec(kind, module, vars, daemon);
+    let daemon = state.config().runtime.daemon_address.ok_or_else(|| Error::Domain {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        code: "no_daemon_address",
+        message: "a module on K3s reaches the server at the daemon's address, which is not known".into(),
+        hint: "Set [runtime] daemon_address in server.toml to an address the pods reach, then restart.",
+    })?;
+    let spec = image_spec(module, vars, Some(daemon));
     let runtime = Runtime::from_config(state.config());
-    match kind {
-        RuntimeKind::Podman => pull(module.image, fetch).await?,
-        RuntimeKind::K3s => drop(
-            runtime
-                .ensure_image(module.image)
-                .await
-                .map_err(|error| spec_error(kind, &error))?,
-        ),
-    }
+    runtime
+        .ensure_image(module.image)
+        .await
+        .map_err(|error| spec_error(&error))?;
     forget(module.id);
     let addr = engines::serve(&runtime, &spec, policy(fetch))
         .await
-        .map_err(|error| spec_error(kind, &error))?;
-    if kind == RuntimeKind::K3s {
-        remember(module.id, addr);
-    }
+        .map_err(|error| spec_error(&error))?;
+    remember(module.id, addr);
     Ok(())
 }
 
@@ -412,20 +375,6 @@ async fn run_unit(id: &str, name: &str, env: &Path) -> Result<()> {
     command("systemctl", &["restart", &unit(id)], SHORT)
         .await
         .map(drop)
-}
-
-#[cfg_attr(test, mutants::skip)]
-async fn pull(image: &str, fetch: Fetch) -> Result<()> {
-    let present = Command::new("podman")
-        .args(["image", "exists", image])
-        .status()
-        .await
-        .is_ok_and(|status| status.success());
-    let local = image.starts_with("localhost/");
-    if !present || (fetch == Fetch::Always && !local) {
-        command("podman", &["pull", "-q", image], PULL).await?;
-    }
-    Ok(())
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -483,8 +432,8 @@ async fn install_binary(
 /// Starts a stopped unit again.
 /// A module from an image starts through [`deploy`] instead, which has its variables.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn start(state: &AppState, manifest: &Manifest) -> Result<()> {
-    match Kind::of(manifest, state.config().runtime.kind) {
+pub(crate) async fn start(manifest: &Manifest) -> Result<()> {
+    match Kind::of(manifest) {
         Some(Kind::Systemd { .. }) => command(
             "systemctl",
             &["enable", "--now", &unit(&manifest.id)],
@@ -492,7 +441,7 @@ pub(crate) async fn start(state: &AppState, manifest: &Manifest) -> Result<()> {
         )
         .await
         .map(drop),
-        Some(Kind::Podman { .. } | Kind::K3s { .. }) | None => Ok(()),
+        Some(Kind::K3s { .. }) | None => Ok(()),
     }
 }
 
@@ -500,12 +449,11 @@ pub(crate) async fn start(state: &AppState, manifest: &Manifest) -> Result<()> {
 /// On K3s its Deployment is scaled to zero.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn stop(state: &AppState, manifest: &Manifest, port: u16) -> Result<()> {
-    let kind = state.config().runtime.kind;
-    match Kind::of(manifest, kind) {
-        Some(Kind::Podman { image } | Kind::K3s { image }) => Runtime::from_config(state.config())
-            .stop(&shape(kind, manifest, image, port))
+    match Kind::of(manifest) {
+        Some(Kind::K3s { image }) => Runtime::from_config(state.config())
+            .stop(&shape(manifest, image, port))
             .await
-            .map_err(|error| spec_error(kind, &error)),
+            .map_err(|error| spec_error(&error)),
         Some(Kind::Systemd { .. }) => command(
             "systemctl",
             &["disable", "--now", &unit(&manifest.id)],
@@ -517,18 +465,17 @@ pub(crate) async fn stop(state: &AppState, manifest: &Manifest, port: u16) -> Re
     }
 }
 
-/// Stops the service and deletes its container or unit, binary and environment file.
-/// On K3s it deletes the Deployment, Service and Secret.
+/// Stops the service and deletes its K3s Deployment, Service and Secret, or its unit, binary and environment
+/// file.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn remove(state: &AppState, manifest: &Manifest, port: u16) -> Result<()> {
     let id = &manifest.id;
-    let kind = state.config().runtime.kind;
-    match Kind::of(manifest, kind) {
-        Some(Kind::Podman { image } | Kind::K3s { image }) => {
+    match Kind::of(manifest) {
+        Some(Kind::K3s { image }) => {
             Runtime::from_config(state.config())
-                .remove(&shape(kind, manifest, image, port))
+                .remove(&shape(manifest, image, port))
                 .await
-                .map_err(|error| spec_error(kind, &error))?;
+                .map_err(|error| spec_error(&error))?;
             forget(id);
         }
         Some(Kind::Systemd { .. }) => {
@@ -564,14 +511,12 @@ pub(crate) async fn remove(state: &AppState, manifest: &Manifest, port: u16) -> 
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn logs(state: &AppState, manifest: &Manifest, lines: u32) -> Result<String> {
     let id = &manifest.id;
-    let kind = state.config().runtime.kind;
-    match Kind::of(manifest, kind) {
-        Some(Kind::Podman { .. } | Kind::K3s { .. }) => {
+    match Kind::of(manifest) {
+        Some(Kind::K3s { .. }) => {
             let service = k3s_name(id);
-            let container = container_name(kind, id);
             let target = Target {
                 service: &service,
-                container: &container,
+                container: K3S_CONTAINER,
             };
             Ok(Runtime::from_config(state.config())
                 .logs(target, lines)
@@ -590,46 +535,15 @@ pub(crate) async fn logs(state: &AppState, manifest: &Manifest, lines: u32) -> R
     }
 }
 
-/// `/omz-module.json` from inside `image`, pulled first when it is not there.
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn image_manifest(state: &AppState, image: &str) -> Result<Vec<u8>> {
-    if state.config().runtime.kind == RuntimeKind::K3s {
-        return k3s_image_manifest(state, image).await;
-    }
-    pull(image, Fetch::IfMissing).await?;
-    let name = format!("omz-manifest-{}", uuid::Uuid::now_v7().simple());
-    command("podman", &["create", "--name", &name, image], SHORT).await?;
-    let dir = state.config().data_dir.join("services").join(".manifests");
-    let target = dir.join(&name);
-    let copied = async {
-        fs::create_dir_all(&dir)
-            .await
-            .map_err(|e| runtime_error(format!("cannot create {}: {e}", dir.display())))?;
-        let from = format!("{name}:/{MANIFEST_FILE}");
-        command("podman", &["cp", &from, &target.to_string_lossy()], SHORT).await?;
-        fs::read(&target)
-            .await
-            .map_err(|e| runtime_error(format!("the image has no /{MANIFEST_FILE}: {e}")))
-    }
-    .await;
-    command("podman", &["rm", "-f", &name], SHORT).await?;
-    if fs::try_exists(&target).await.unwrap_or_default() {
-        fs::remove_file(&target)
-            .await
-            .map_err(|e| runtime_error(format!("cannot delete {}: {e}", target.display())))?;
-    }
-    copied
-}
-
 /// `/omz-module.json` from inside `image` on a K3s node: the node pulls the image, `k3s ctr` mounts it
 /// read-only and unmounts it again.
 #[cfg_attr(test, mutants::skip)]
-async fn k3s_image_manifest(state: &AppState, image: &str) -> Result<Vec<u8>> {
+pub(crate) async fn image_manifest(state: &AppState, image: &str) -> Result<Vec<u8>> {
     let config = state.config();
     Runtime::from_config(config)
         .ensure_image(image)
         .await
-        .map_err(|error| spec_error(RuntimeKind::K3s, &error))?;
+        .map_err(|error| spec_error(&error))?;
     let program = config
         .runtime
         .k3s
@@ -737,11 +651,8 @@ mod tests {
     use std::net::SocketAddr;
     use std::path::Path;
 
-    use omz_core::config::RuntimeKind;
-    use omz_runtime::Probe;
+    use omz_runtime::{Policy, Probe};
     use serde_json::json;
-
-    use omz_runtime::{Backend, Podman, Policy, Runtime};
 
     use super::{
         DAEMON_HOST, Fetch, ImageModule, Kind, ctr_mount, ctr_unmount, env_path, env_text, forget,
@@ -759,15 +670,9 @@ mod tests {
     }
 
     #[test]
-    fn images_run_on_the_configured_runtime_and_binaries_as_units() {
+    fn images_run_on_k3s_and_binaries_as_units() {
         let image = manifest(&json!({"image": "localhost/p:1"}));
-        assert_eq!(
-            Kind::of(&image, RuntimeKind::Podman),
-            Some(Kind::Podman {
-                image: "localhost/p:1"
-            })
-        );
-        let on_k3s = Kind::of(&image, RuntimeKind::K3s).unwrap();
+        let on_k3s = Kind::of(&image).unwrap();
         assert_eq!(
             on_k3s,
             Kind::K3s {
@@ -776,20 +681,9 @@ mod tests {
         );
         assert_eq!(on_k3s.name(), "k3s");
         let binary = manifest(&json!({"binary": "https://example.com/p"}));
-        for runtime in [RuntimeKind::Podman, RuntimeKind::K3s] {
-            let kind = Kind::of(&binary, runtime).unwrap();
-            assert_eq!(kind.name(), "systemd");
-        }
-        assert_eq!(
-            Kind::of(&image, RuntimeKind::Podman).unwrap().name(),
-            "podman"
-        );
+        assert_eq!(Kind::of(&binary).unwrap().name(), "systemd");
         assert_eq!(on_k3s.image(), Some("localhost/p:1"));
-        assert_eq!(
-            Kind::of(&image, RuntimeKind::Podman).unwrap().image(),
-            Some("localhost/p:1")
-        );
-        assert_eq!(Kind::of(&binary, RuntimeKind::K3s).unwrap().image(), None);
+        assert_eq!(Kind::of(&binary).unwrap().image(), None);
     }
 
     const PROCURE: ImageModule<'static> = ImageModule {
@@ -805,10 +699,9 @@ mod tests {
             ("PORT".to_owned(), "17500".to_owned()),
             ("OMZ_MODULE_TOKEN".to_owned(), "omz_secret".to_owned()),
         ];
-        let spec = image_spec(RuntimeKind::K3s, &PROCURE, &vars, None);
+        let spec = image_spec(&PROCURE, &vars, None);
         assert_eq!(spec.name, "omz-svc-open-procure");
         assert_eq!(k3s_name("hello"), "omz-svc-hello");
-        assert!(!spec.host_network);
         let container = &spec.containers[0];
         assert_eq!(
             (container.name.as_str(), container.image.as_str()),
@@ -824,14 +717,14 @@ mod tests {
             secret,
             [("PORT", "17500"), ("OMZ_MODULE_TOKEN", "omz_secret")]
         );
-        let shape = image_spec(RuntimeKind::K3s, &PROCURE, &[], None);
+        let shape = image_spec(&PROCURE, &[], None);
         assert_eq!(shape.containers[0].secret_env.len(), 0);
     }
 
     #[test]
     fn a_k3s_module_is_ready_on_its_port_and_reaches_the_daemon_by_name() {
         let daemon = "192.0.2.5".parse().unwrap();
-        let spec = image_spec(RuntimeKind::K3s, &PROCURE, &[], Some(daemon));
+        let spec = image_spec(&PROCURE, &[], Some(daemon));
         assert_eq!(
             spec.containers[0].readiness,
             Some(Probe::Http {
@@ -852,7 +745,7 @@ mod tests {
             .collect();
         assert_eq!(aliases, [(daemon, vec![DAEMON_HOST.to_owned()])]);
         assert_eq!(
-            image_spec(RuntimeKind::K3s, &PROCURE, &[], None)
+            image_spec(&PROCURE, &[], None)
                 .host_aliases
                 .len(),
             0
@@ -912,43 +805,6 @@ mod tests {
             env_text(&vars),
             "PORT=17500\nOMZ_URL=http://127.0.0.1:7480\n"
         );
-    }
-
-    #[tokio::test]
-    async fn a_podman_module_is_its_old_container_on_the_host_network_with_secret_variables() {
-        let vars = [("OMZ_MODULE_TOKEN".to_owned(), "omz_secret".to_owned())];
-        let daemon = "192.0.2.5".parse().unwrap();
-        let spec = image_spec(RuntimeKind::Podman, &PROCURE, &vars, Some(daemon));
-        assert_eq!(spec.name, "omz-svc-open-procure");
-        assert!(spec.host_network);
-        assert_eq!(spec.host_aliases.len(), 0);
-        let container = &spec.containers[0];
-        assert_eq!(
-            Podman::container_name(&container.name),
-            "omz-svc-open_procure"
-        );
-        assert_eq!(container.image, "registry.example/p:1");
-        assert_eq!(container.env, Vec::<(String, String)>::new());
-        let secret: Vec<(&str, &str)> = container
-            .secret_env
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.expose()))
-            .collect();
-        assert_eq!(secret, [("OMZ_MODULE_TOKEN", "omz_secret")]);
-        assert_eq!(
-            container.readiness,
-            Some(Probe::Http {
-                port: 17500,
-                path: "/health".to_owned()
-            })
-        );
-        let runtime = Runtime::podman_at(Path::new("podman"), Path::new("/nonexistent"));
-        let endpoints = runtime.endpoints(&spec).await.unwrap();
-        let found: Vec<(&str, SocketAddr)> = endpoints
-            .iter()
-            .map(|endpoint| (endpoint.name.as_str(), endpoint.addr))
-            .collect();
-        assert_eq!(found, [("http", "127.0.0.1:17500".parse().unwrap())]);
     }
 
     #[test]

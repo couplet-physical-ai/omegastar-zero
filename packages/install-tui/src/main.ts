@@ -9,7 +9,7 @@ import { createCliRenderer, type KeyEvent } from "@opentui/core";
 
 import pkg from "../package.json";
 import { follow, normalize, type Server } from "./client";
-import { type Facts, localFacts, podmanVersion } from "./facts";
+import { type Facts, k3sVersion, localFacts } from "./facts";
 import { isRunning, overall, Tracker } from "./model";
 import { Tweens } from "./motion";
 import { decodePairing, type Pairing } from "./pairing";
@@ -143,9 +143,9 @@ async function main(): Promise<number> {
     },
   });
 
-  void podmanVersion().then((version) => {
-    if (version && !facts.podman && !process.env.OMZ_TUI_DEMO_FACTS) {
-      facts = { ...facts, podman: version };
+  void k3sVersion().then((version) => {
+    if (version && !facts.k3s && !process.env.OMZ_TUI_DEMO_FACTS) {
+      facts = { ...facts, k3s: version };
       schedule();
     }
   });

@@ -51,7 +51,7 @@ With `OMZ_E2E_SERVICE` the run also installs the [Hello service](../../examples/
 ```sh
 cd examples/hello-service && bun install && bun run build
 scp dist/hello-service Containerfile omz-module.json ubuntu@203.0.113.10:hello/
-ssh ubuntu@203.0.113.10 'cd hello && mkdir -p dist && mv hello-service dist/ && sudo podman build -t localhost/omz-hello-service:0.1.0 -f Containerfile .'
+ssh ubuntu@203.0.113.10 'cd hello && mkdir -p dist && mv hello-service dist/ && buildah build -t localhost/omz-hello-service:0.1.0 -f Containerfile . && buildah push localhost/omz-hello-service:0.1.0 docker-archive:hello.tar:localhost/omz-hello-service:0.1.0 && sudo k3s ctr images import hello.tar'
 OMZ_E2E_SERVICE=examples/hello-service/omz-module.json tests/e2e/run.sh 203.0.113.10 'postgres://…'
 ```
 

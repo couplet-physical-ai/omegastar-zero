@@ -1,26 +1,26 @@
-//! Tasks end to end against a real task engine, Kaneo, which the runtime starts on Podman.
+//! Tasks end to end against a real task engine, Kaneo, which the runtime starts on K3s.
 //! Two people work over the CLI and over `omzero mcp`.
 //! Each change must be recorded as the person who made it.
 //! The member is refused the admin operations.
 //! An @mention in a comment reaches the person it names through the engine's webhook, as a notification.
 //!
-//! It runs when `OMZ_TEST_DATABASE_URL` is set and `OMZ_TEST_TASKS_ENGINE=podman`, and skips otherwise.
-//! Settings, with their defaults:
+//! It runs as root on a K3s node when `OMZ_TEST_DATABASE_URL` and `OMZ_TEST_TASKS_DAEMON_ADDRESS` are set,
+//! and skips otherwise. The database URL must name an address the engine's pod reaches, and
+//! `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its
+//! webhooks. Settings, with their defaults:
 //!
-//! - `OMZ_TEST_TASKS_NAME`: the engine's service and container, `omz-test-tasks`.
+//! - `OMZ_TEST_TASKS_NAME`: the engine's service, `omz-test-tasks`, in the namespace `omz`.
 //! - `OMZ_TEST_TASKS_PORT`: its port, 17645.
-//! - `OMZ_TEST_TASKS_PODMAN`: the podman program, `podman`. For rootful Podman, a `sudo podman` wrapper.
 //! - `OMZ_TEST_TASKS_DB`: the prefix of the two databases it makes, `omz_t_tasks`.
 //!
 //! The engine reaches PostgreSQL over TLS as the server's own engine would, with the TLS mode the server
 //! derives for node-postgres from its own connection (`EngineTls`), so a PostgreSQL with TLS on proves it.
 //!
-//! It removes the container and both databases at the end.
+//! It removes the engine's Deployment, Service and Secret and both databases at the end.
 
 #[cfg(test)]
 mod tests {
     use std::env;
-    use std::fs;
     use std::future::{Future, ready};
     use std::io::Write;
     use std::panic::resume_unwind;
@@ -34,13 +34,13 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::get;
     use omz_core::auth::AuthFuture;
-    use omz_core::config::{RuntimeKind, Secret};
+    use omz_core::config::Secret;
     use omz_core::crypto::install_crypto_provider;
     use omz_core::module::{self, ModuleState};
     use omz_core::{Actor, AppState, Config, Db, Error, Mode, settings};
     use omz_mentions::hooks as mentions;
     use omz_runtime::{Backend, Policy, Runtime};
-    use omz_services::engines::{EngineTls, Wire};
+    use omz_services::engines::{self, EngineTls, Wire};
     use serde_json::{Value, json};
     use sqlx::postgres::{PgConnectOptions, PgPool};
     use sqlx::{AssertSqlSafe, ConnectOptions};
@@ -251,18 +251,6 @@ mod tests {
         panic!("the task engine at {url} never answered /api/health");
     }
 
-    fn podman_wrapper(dir: &Path) -> PathBuf {
-        let program = env::var("OMZ_TEST_TASKS_PODMAN").unwrap_or_else(|_| "podman".to_owned());
-        PathBuf::from(if program.contains('/') || !program.contains(' ') {
-            program
-        } else {
-            let path = dir.join("podman");
-            fs::write(&path, format!("#!/bin/sh\nexec {program} \"$@\"\n")).unwrap();
-            Command::new("chmod").arg("+x").arg(&path).status().unwrap();
-            path.display().to_string()
-        })
-    }
-
     #[tokio::test]
     async fn two_people_work_over_the_cli_and_mcp_against_a_real_engine() {
         with_engine(0, story).await;
@@ -283,7 +271,7 @@ mod tests {
     }
 
     /// Makes two databases and starts the engine on `OMZ_TEST_TASKS_PORT + offset`, runs `body`,
-    /// then removes both; skips without `OMZ_TEST_DATABASE_URL` and `OMZ_TEST_TASKS_ENGINE=podman`.
+    /// then removes both; skips without `OMZ_TEST_DATABASE_URL` and `OMZ_TEST_TASKS_DAEMON_ADDRESS`.
     async fn with_engine<F, Fut>(offset: u16, body: F)
     where
         F: FnOnce(Story) -> Fut,
@@ -294,10 +282,10 @@ mod tests {
             eprintln!("skipped: OMZ_TEST_DATABASE_URL is not set");
             return;
         };
-        if env::var("OMZ_TEST_TASKS_ENGINE").as_deref() != Ok("podman") {
-            eprintln!("skipped: OMZ_TEST_TASKS_ENGINE is not podman");
+        let Ok(daemon) = env::var("OMZ_TEST_TASKS_DAEMON_ADDRESS") else {
+            eprintln!("skipped: OMZ_TEST_TASKS_DAEMON_ADDRESS is not set");
             return;
-        }
+        };
         let name = env::var("OMZ_TEST_TASKS_NAME").unwrap_or_else(|_| "omz-test-tasks".to_owned());
         let name = format!("{name}{}", if offset == 0 { "" } else { "-ui" });
         let port: u16 =
@@ -316,21 +304,22 @@ mod tests {
 
         // The engine, through the same runtime and service shape the server uses.
         let dir = tempfile::tempdir().unwrap();
-        let runtime = Runtime::podman_at(&podman_wrapper(dir.path()), dir.path());
+        let runtime = Runtime::from_config(&Config::default());
         let wire = wire(&admin_pool).await;
         let (engine_url, tls) = engine_database_url(&base, &engine_db, wire);
         eprintln!("database {wire:?}; the engine connects with {tls:?}");
         let spec = omz_tasks::side_engine(
-            RuntimeKind::Podman,
             &name,
             port,
             &Secret::new(engine_url),
             &Secret::new(&run_id),
         );
         runtime.ensure(&spec, Policy::IfChanged).await.unwrap();
+        let engine_addr = engines::address(&runtime, &spec).await.unwrap();
         mentions::register(&omz_tasks::MENTIONS);
         let told = tokio::spawn(body(Story {
-            engine_url: format!("http://127.0.0.1:{port}"),
+            engine_url: format!("http://{engine_addr}"),
+            daemon,
             engine_db: database_url(&base, &engine_db),
             server_db: database_url(&base, &server_db),
             secret: run_id,
@@ -366,6 +355,7 @@ mod tests {
     ) -> (AppState, Live) {
         let Story {
             engine_url,
+            daemon,
             engine_db,
             server_db,
             secret,
@@ -414,11 +404,12 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}");
         settings::set(
             &pool,
             "tasks.hook_url",
-            &format!("{url}/api/v1/tasks/hooks/kaneo"),
+            &format!("http://{daemon}:{port}/api/v1/tasks/hooks/kaneo"),
         )
         .await
         .unwrap();
@@ -449,7 +440,7 @@ mod tests {
     /// Holds the web app up, as `hold_the_web_app_for_a_browser_run` says.
     async fn hold(story: Story) {
         let port = env::var("OMZ_TEST_TASKS_UI_PORT").unwrap_or_default();
-        let listener = TcpListener::bind(format!("127.0.0.1:{port}"))
+        let listener = TcpListener::bind(format!("0.0.0.0:{port}"))
             .await
             .unwrap();
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/dist");
@@ -502,6 +493,8 @@ mod tests {
 
     struct Story {
         engine_url: String,
+        /// This machine's address as the engine's pod reaches it.
+        daemon: String,
         engine_db: String,
         server_db: String,
         secret: String,
@@ -515,7 +508,7 @@ mod tests {
         reason = "one story, start to end"
     )]
     async fn story(story: Story) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
         let (_state, live) = serve(story, listener, None).await;
         let pool = live.pool.clone();
 

@@ -1,4 +1,4 @@
-//! The `server.runtime.*` operations: where the bundled services run, on podman or K3s,
+//! The `server.runtime.*` operations: where the bundled services run on K3s,
 //! their health, images and logs, and rolling them out again.
 //! Admins, agents over MCP and `omzero server runtime …` all use them.
 
@@ -9,7 +9,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use omz_core::config::RuntimeKind;
 use omz_core::{Actor, Config, Error, Mode};
 use omz_runtime::{Backend, Health, Runtime, RuntimeError, ServiceSpec, Target};
 use serde::{Deserialize, Serialize};
@@ -18,7 +17,7 @@ use utoipa::{OpenApi, ToSchema};
 
 use crate::SetupError;
 use crate::machine::Setup;
-use crate::services::{Bundled, may_manage};
+use crate::services::Bundled;
 use crate::upgrade;
 
 const READ: &str = "platform:read";
@@ -52,12 +51,12 @@ pub(crate) fn router(setup: Setup) -> Router {
 /// Where the bundled services run and how they are.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct RuntimeView {
-    /// `podman` or `k3s`.
+    /// Always `k3s`.
     kind: String,
-    /// K3s only: the namespace the services run in.
-    namespace: Option<String>,
-    /// K3s only: the cluster's credentials file.
-    k3s_config: Option<String>,
+    /// The namespace the services run in.
+    namespace: String,
+    /// The cluster's credentials file.
+    k3s_config: String,
     services: Vec<ServiceView>,
     rollout: Rollout,
 }
@@ -67,7 +66,7 @@ pub(crate) struct RuntimeView {
 pub(crate) struct ServiceView {
     /// `keycloak`, `vaultwarden` or `zulip`.
     id: String,
-    /// The podman container or pod, or the K3s Deployment.
+    /// The K3s Deployment.
     name: String,
     health: HealthView,
     /// Why the health could not be read, when `health` is `unknown`.
@@ -192,13 +191,6 @@ pub(crate) fn finish(outcome: &Outcome) {
     }
 }
 
-fn kind_name(kind: RuntimeKind) -> &'static str {
-    match kind {
-        RuntimeKind::Podman => "podman",
-        RuntimeKind::K3s => "k3s",
-    }
-}
-
 fn service_view(
     config: &Config,
     service: Bundled,
@@ -236,11 +228,10 @@ async fn view(config: &Config) -> RuntimeView {
         let health = runtime.health(&shape).await;
         services.push(service_view(config, service, &shape, health));
     }
-    let k3s = config.runtime.kind == RuntimeKind::K3s;
     RuntimeView {
-        kind: kind_name(config.runtime.kind).to_owned(),
-        namespace: k3s.then(|| config.runtime.namespace().to_owned()),
-        k3s_config: k3s.then(|| config.runtime.k3s_config().display().to_string()),
+        kind: "k3s".to_owned(),
+        namespace: config.runtime.namespace().to_owned(),
+        k3s_config: config.runtime.k3s_config().display().to_string(),
         services,
         rollout: rollout(),
     }
@@ -271,7 +262,7 @@ fn container_of(service: Bundled, shape: &ServiceSpec, asked: Option<&str>) -> A
     })
 }
 
-/// Rollouts need a finished setup and a runtime this process may manage.
+/// Rollouts need a finished setup.
 fn may_roll_out(setup: &Setup) -> Answer<()> {
     if setup.app().mode() != Mode::Ready {
         return Err(Error::Conflict {
@@ -279,7 +270,7 @@ fn may_roll_out(setup: &Setup) -> Answer<()> {
             message: "the services are still being set up".to_owned(),
         });
     }
-    may_manage(setup.app().config()).map_err(Error::from)
+    Ok(())
 }
 
 /// Starts `work` in the background as the rollout `action`; 409 `rollout_running` while another runs.
@@ -308,7 +299,7 @@ where
 }
 
 #[utoipa::path(get, path = "/api/v1/server/runtime", tag = "server", operation_id = "server.runtime.show",
-    summary = "Show where the bundled services run (podman or K3s), their health, images and the last rollout",
+    summary = "Show where the bundled services run on K3s, their health, images and the last rollout",
     responses((status = 200, body = RuntimeView)))]
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn show(State(setup): State<Setup>, actor: Actor) -> Answer<Json<RuntimeView>> {
@@ -401,7 +392,6 @@ mod tests {
 
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, Request, StatusCode};
-    use omz_core::config::RuntimeKind;
     use omz_core::{Actor, Config, Error};
     use omz_runtime::{Health, RuntimeError};
     use serde_json::Value;
@@ -409,8 +399,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        HealthView, RolloutStatus, begin, bundled, container_of, finish, kind_name, note, rollout,
-        router, service_view,
+        HealthView, RolloutStatus, begin, bundled, container_of, finish, note, rollout, router,
+        service_view,
     };
     use crate::SetupError;
     use crate::machine::{Saved, Setup};
@@ -437,7 +427,6 @@ mod tests {
     fn k3s_setup() -> (tempfile::TempDir, Setup) {
         let dir = tempfile::tempdir().unwrap();
         let mut config = config(&dir);
-        config.runtime.kind = RuntimeKind::K3s;
         config.runtime.k3s = Some(dir.path().join("missing").join("k3s"));
         config.runtime.namespace = Some("team".into());
         let saved = Saved {
@@ -475,8 +464,6 @@ mod tests {
         for (health, view) in pairs {
             assert_eq!(HealthView::from(health), view);
         }
-        assert_eq!(kind_name(RuntimeKind::Podman), "podman");
-        assert_eq!(kind_name(RuntimeKind::K3s), "k3s");
         assert_eq!(
             serde_json::to_value(HealthView::Unknown).unwrap(),
             "unknown"
@@ -558,14 +545,14 @@ mod tests {
             "docker.io/vaultwarden/server:1.37.5"
         );
         let failed = Err(RuntimeError::Spawn {
-            command: "podman container".into(),
-            source: io::Error::other("no podman"),
+            command: "k3s kubectl".into(),
+            source: io::Error::other("no k3s"),
         });
         let unknown = service_view(&config, Bundled::Vaultwarden, &shape, failed);
         assert_eq!(unknown.health, HealthView::Unknown);
         assert_eq!(
             unknown.error.as_deref(),
-            Some("cannot run `podman container`: no podman")
+            Some("cannot run `k3s kubectl`: no k3s")
         );
     }
 

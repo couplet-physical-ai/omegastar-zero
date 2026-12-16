@@ -1,24 +1,23 @@
-//! Keycloak, Vaultwarden and the Zulip pod: what they run on podman or K3s, start-up and health checks.
+//! Keycloak, Vaultwarden and the Zulip pod: what they run on K3s, start-up and health checks.
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use omz_core::Config;
-use omz_core::config::{RuntimeKind, Secret};
+use omz_core::config::{DAEMON_HOST, Secret};
 use omz_runtime::{
     Applied, Backend, Container, HostAlias, Mount, Policy, Port, Probe, Runtime, ServiceSpec,
     Target, Volume, ZULIP, images,
 };
 use reqwest::header::HOST;
 use tokio::time::sleep;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::SetupError;
 use crate::database::Dsn;
-use crate::podman::is_root;
 use crate::serverfile::{KEYCLOAK_URL, Secrets, VAULT_URL, ZULIP_URL};
 
-/// The Keycloak service: a lone podman container or a K3s Deployment.
+/// The Keycloak Deployment.
 pub const KEYCLOAK_SERVICE: &str = "omz-keycloak";
 pub const VAULTWARDEN_SERVICE: &str = "omz-vaultwarden";
 /// The chat pod: Zulip with its redis, memcached and rabbitmq, and Zulip's hostname.
@@ -27,9 +26,6 @@ pub const CHAT_SERVICE: &str = ZULIP.service;
 pub const ZULIP_CONTAINER: &str = ZULIP.container;
 const VAULT_VOLUME: &str = "omz-vault-data";
 const ZULIP_VOLUME: &str = "omz-zulip-data";
-/// The name pods reach the daemon by, for the push bouncer; podman provides it, K3s gets a host alias.
-const DAEMON_HOST: &str = "host.containers.internal";
-const PODMAN_NETWORK: &str = "10.88.0.0/16";
 
 const HEALTH_LIMIT: Duration = Duration::from_mins(15);
 
@@ -64,35 +60,26 @@ pub(crate) struct ServiceEnv {
     pub(crate) push: Vec<(&'static str, String)>,
 }
 
-/// What differs between the runtimes inside the services' configuration.
+/// Where the services sit on the cluster, inside their configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Placement {
-    /// Where the services listen: the loopback on podman's host network, every address of a K3s pod.
+    /// Where the services listen: every address of the pod.
     bind: &'static str,
     /// Zulip's `LOADBALANCER_IPS`: who may set `X-Forwarded-For`.
     proxies: String,
-    /// K3s: the daemon's address, which the chat pod reaches as `host.containers.internal`.
+    /// The daemon's address, which the chat pod reaches as [`DAEMON_HOST`].
     daemon: Option<IpAddr>,
 }
 
 impl Placement {
     pub(crate) fn new(config: &Config) -> Self {
         let runtime = &config.runtime;
-        match runtime.kind {
-            RuntimeKind::Podman => Self {
-                bind: "127.0.0.1",
-                proxies: format!("127.0.0.1,{PODMAN_NETWORK}"),
-                daemon: None,
-            },
-            RuntimeKind::K3s => {
-                let mut proxies = vec!["127.0.0.1".to_owned(), runtime.pod_network().to_owned()];
-                proxies.extend(runtime.daemon_address.map(|ip| ip.to_string()));
-                Self {
-                    bind: "0.0.0.0",
-                    proxies: proxies.join(","),
-                    daemon: runtime.daemon_address,
-                }
-            }
+        let mut proxies = vec!["127.0.0.1".to_owned(), runtime.pod_network().to_owned()];
+        proxies.extend(runtime.daemon_address.map(|ip| ip.to_string()));
+        Self {
+            bind: "0.0.0.0",
+            proxies: proxies.join(","),
+            daemon: runtime.daemon_address,
         }
     }
 }
@@ -108,11 +95,10 @@ fn secret(key: &str, value: &str) -> (String, Secret) {
     (key.to_owned(), Secret::new(value))
 }
 
-fn port(name: &str, number: u16, host_port: Option<u16>) -> Port {
+fn port(name: &str, number: u16) -> Port {
     Port {
         name: name.to_owned(),
         port: number,
-        host_port,
     }
 }
 
@@ -123,12 +109,11 @@ fn mount(volume: &str, path: &str) -> Mount {
     }
 }
 
-/// A service on the host network with its name and ports but no containers yet.
+/// A service with its name and ports but no containers yet.
 fn shape(name: &str, ports: Vec<Port>) -> ServiceSpec {
     ServiceSpec {
         name: name.to_owned(),
         hostname: None,
-        host_network: true,
         containers: Vec::new(),
         ports,
         volumes: Vec::new(),
@@ -139,17 +124,16 @@ fn shape(name: &str, ports: Vec<Port>) -> ServiceSpec {
 fn keycloak_shape() -> ServiceSpec {
     shape(
         KEYCLOAK_SERVICE,
-        vec![port("http", 8180, None), port("management", 9180, None)],
+        vec![port("http", 8180), port("management", 9180)],
     )
 }
 
 fn vaultwarden_shape() -> ServiceSpec {
-    shape(VAULTWARDEN_SERVICE, vec![port("http", 8280, None)])
+    shape(VAULTWARDEN_SERVICE, vec![port("http", 8280)])
 }
 
 fn chat_shape() -> ServiceSpec {
-    let mut spec = shape(CHAT_SERVICE, vec![port("http", 80, Some(8380))]);
-    spec.host_network = false;
+    let mut spec = shape(CHAT_SERVICE, vec![port("http", 80)]);
     spec.hostname = Some(CHAT_SERVICE.to_owned());
     spec
 }
@@ -310,7 +294,6 @@ fn zulip_server(env: &ServiceEnv, at: &Placement) -> Container {
     container.mounts = vec![mount(ZULIP_VOLUME, "/data")];
     container.readiness = Some(Probe::Tcp { port: 80 });
     container.memory_mib = Some(4096);
-    container.nofile = Some((1_000_000, 1_048_576));
     container
 }
 
@@ -416,7 +399,7 @@ impl Bundled {
         }
     }
 
-    /// Where the daemon reaches it: the configured URL, else the podman default.
+    /// Where the daemon reaches it: the configured URL, else the loopback default.
     pub(crate) fn url(self, config: &Config) -> &str {
         match self {
             Self::Keycloak => config.keycloak.url.as_deref().unwrap_or(KEYCLOAK_URL),
@@ -447,15 +430,6 @@ impl Bundled {
     }
 }
 
-/// Fails unless this process may manage the services: podman needs root, K3s its credentials file.
-#[cfg_attr(test, mutants::skip)]
-pub(crate) fn may_manage(config: &Config) -> Result<(), SetupError> {
-    match config.runtime.kind {
-        RuntimeKind::Podman if !is_root() => Err(SetupError::NotRoot),
-        RuntimeKind::Podman | RuntimeKind::K3s => Ok(()),
-    }
-}
-
 /// Starts or replaces one bundled service as `policy` says.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn start(
@@ -468,19 +442,6 @@ pub(crate) async fn start(
     let applied = runtime.ensure(&service.spec(env, config), policy).await?;
     info!(service = service.name(), ?applied, "started");
     Ok(applied)
-}
-
-/// Starts what the runtime does not restart by itself, as `podman-restart.service` does at boot.
-/// Restarting the daemon must not leave a service down.
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn revive(config: &Config) {
-    if may_manage(config).is_err() {
-        return;
-    }
-    let shapes = Bundled::ALL.map(Bundled::shape);
-    if let Err(error) = Runtime::from_config(config).revive(&shapes).await {
-        warn!(error = %error.chain(), "cannot start the service containers");
-    }
 }
 
 /// Polls the service's health URL until it answers 2xx.
@@ -530,12 +491,12 @@ mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use omz_core::Config;
-    use omz_core::config::{Access, K3S_CONFIG, RuntimeKind, Secret};
+    use omz_core::config::{Access, K3S_CONFIG, Secret};
     use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
     use serde_json::Value;
 
     use super::{
-        Bundled, Placement, Public, ServiceEnv, chat, keycloak, may_manage, shapes, vaultwarden,
+        Bundled, Placement, Public, ServiceEnv, chat, keycloak, shapes, vaultwarden,
     };
     use crate::database::Dsn;
     use crate::serverfile::Secrets;
@@ -663,12 +624,11 @@ mod tests {
 
     fn k3s(daemon: Option<&str>) -> Config {
         let mut config = Config::default();
-        config.runtime.kind = RuntimeKind::K3s;
         config.runtime.daemon_address = daemon.map(|ip| ip.parse().unwrap());
         config
     }
 
-    fn podman() -> Placement {
+    fn placed() -> Placement {
         Placement::new(&Config::default())
     }
 
@@ -705,12 +665,12 @@ mod tests {
     }
 
     #[test]
-    fn placement_follows_the_runtime() {
+    fn placement_follows_the_cluster() {
         assert_eq!(
-            podman(),
+            placed(),
             Placement {
-                bind: "127.0.0.1",
-                proxies: "127.0.0.1,10.88.0.0/16".to_owned(),
+                bind: "0.0.0.0",
+                proxies: "127.0.0.1,10.42.0.0/16".to_owned(),
                 daemon: None,
             }
         );
@@ -725,9 +685,8 @@ mod tests {
 
     #[test]
     fn keycloak_keeps_its_secrets_out_of_the_plain_environment() {
-        let spec = keycloak(&env(None), &podman());
+        let spec = keycloak(&env(None), &placed());
         assert_eq!(spec.name, "omz-keycloak");
-        assert!(spec.host_network);
         let container = &spec.containers[0];
         assert_eq!(container.name, "keycloak");
         assert_eq!(container.image, "quay.io/keycloak/keycloak:26.8.2");
@@ -738,7 +697,7 @@ mod tests {
             ("KC_DB_USERNAME", "omz"),
             ("KC_DB_PASSWORD", "secret:p@ss"),
             ("KC_DB_SCHEMA", "keycloak"),
-            ("KC_HTTP_HOST", "127.0.0.1"),
+            ("KC_HTTP_HOST", "0.0.0.0"),
             ("KC_HTTP_RELATIVE_PATH", "/kc"),
             ("KC_BOOTSTRAP_ADMIN_PASSWORD", "secret:kcpw"),
         ] {
@@ -766,7 +725,7 @@ mod tests {
 
     #[test]
     fn vaultwarden_serves_under_the_public_vault_path() {
-        let spec = vaultwarden(&env(None), &podman());
+        let spec = vaultwarden(&env(None), &placed());
         assert_eq!(spec.name, "omz-vaultwarden");
         for (key, value) in [
             ("DOMAIN", "https://203.0.113.7:7443/vault"),
@@ -775,7 +734,7 @@ mod tests {
                 "DATABASE_URL",
                 "secret:postgresql://omz:p%40ss@10.0.0.9:5432/omz?options=-c%20search_path%3Dvault",
             ),
-            ("ROCKET_ADDRESS", "127.0.0.1"),
+            ("ROCKET_ADDRESS", "0.0.0.0"),
             ("ROCKET_PORT", "8280"),
         ] {
             assert_eq!(env_of(&spec, 0, key).as_deref(), Some(value), "{key}");
@@ -794,7 +753,7 @@ mod tests {
                 path: "/vault/alive".to_owned()
             })
         );
-        let domain = vaultwarden(&env(Some("work.example.com")), &podman());
+        let domain = vaultwarden(&env(Some("work.example.com")), &placed());
         assert_eq!(
             env_of(&domain, 0, "DOMAIN").as_deref(),
             Some("https://work.example.com/vault")
@@ -808,7 +767,7 @@ mod tests {
 
     #[test]
     fn the_caches_get_their_passwords_as_secrets() {
-        let spec = chat(&env(None), &podman());
+        let spec = chat(&env(None), &placed());
         assert_eq!(
             env_of(&spec, 0, "REDIS_PASSWORD").as_deref(),
             Some("secret:redis")
@@ -825,10 +784,9 @@ mod tests {
 
     #[test]
     fn the_chat_pod_shares_secrets_with_its_caches() {
-        let spec = chat(&env(None), &podman());
+        let spec = chat(&env(None), &placed());
         assert_eq!(spec.name, "omz-chat");
         assert_eq!(spec.hostname.as_deref(), Some("omz-chat"));
-        assert!(!spec.host_network);
         assert_eq!(spec.host_aliases.len(), 0);
         let names: Vec<&str> = spec.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
@@ -836,7 +794,6 @@ mod tests {
             ["zulip-redis", "zulip-memcached", "zulip-rabbitmq", "zulip"]
         );
         assert_eq!(spec.ports[0].port, 80);
-        assert_eq!(spec.ports[0].host_port, Some(8380));
         for (key, value) in [
             ("SETTING_EXTERNAL_HOST", "203.0.113.7:7443"),
             ("DB_HOST", "10.0.0.9"),
@@ -850,7 +807,7 @@ mod tests {
             ("PGOPTIONS", "-c search_path=zulip,public"),
             ("REMOTE_POSTGRES_SSLMODE", "prefer"),
             ("AUTO_BACKUP_ENABLED", "False"),
-            ("LOADBALANCER_IPS", "127.0.0.1,10.88.0.0/16"),
+            ("LOADBALANCER_IPS", "127.0.0.1,10.42.0.0/16"),
             (
                 "SETTING_ZULIP_SERVICES_URL",
                 "http://host.containers.internal:7445",
@@ -859,11 +816,10 @@ mod tests {
             assert_eq!(env_of(&spec, 3, key).as_deref(), Some(value), "{key}");
         }
         let zulip = &spec.containers[3];
-        assert_eq!(zulip.nofile, Some((1_000_000, 1_048_576)));
         assert_eq!(zulip.readiness, Some(Probe::Tcp { port: 80 }));
         assert_eq!(zulip.mounts[0].volume, "omz-zulip-data");
         assert_eq!(spec.volumes[0].size_gib, 20);
-        let domain = chat(&env(Some("work.example.com")), &podman());
+        let domain = chat(&env(Some("work.example.com")), &placed());
         assert_eq!(
             env_of(&domain, 3, "SETTING_EXTERNAL_HOST").as_deref(),
             Some("work.example.com")
@@ -948,7 +904,6 @@ mod tests {
             assert_eq!(shape.name, spec.name);
             assert_eq!(shape.ports, spec.ports);
             assert_eq!(shape.hostname, spec.hostname);
-            assert_eq!(shape.host_network, spec.host_network);
             let skeleton: Vec<_> = shape
                 .containers
                 .iter()
@@ -962,6 +917,5 @@ mod tests {
             assert_eq!(skeleton, full);
             assert_eq!(shape.containers[0].env.len(), 0);
         }
-        assert!(may_manage(&k3s(None)).is_ok());
     }
 }

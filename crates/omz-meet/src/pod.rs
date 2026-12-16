@@ -14,15 +14,12 @@ pub(crate) const SERVICE: &str = "omz-meet";
 pub(crate) const MEDIA_PORT: u16 = 10000;
 /// TURN over TCP, on every host address, when TURN is on.
 pub(crate) const TURN_PORT: u16 = 3478;
-/// Where the web app listens in the pod, and where the daemon reaches it on podman.
+/// Where the web app listens in the pod.
 const WEB_PORT: u16 = 8000;
-const WEB_HOST_PORT: u16 = 8680;
 /// The bridge's REST port: health and statistics.
 const COLIBRI_PORT: u16 = 8080;
-const COLIBRI_HOST_PORT: u16 = 8681;
 /// Jicofo's REST port: statistics.
 const JICOFO_PORT: u16 = 8888;
-const JICOFO_HOST_PORT: u16 = 8682;
 /// Names of the ports in the spec, which the runtime's endpoints carry.
 pub(crate) const WEB: &str = "http";
 pub(crate) const COLIBRI: &str = "colibri";
@@ -147,11 +144,10 @@ fn turn(secrets: &Secrets) -> Container {
     container
 }
 
-fn port(name: &str, number: u16, host_port: u16) -> Port {
+fn port(name: &str, number: u16) -> Port {
     Port {
         name: name.to_owned(),
         port: number,
-        host_port: Some(host_port),
     }
 }
 
@@ -200,12 +196,11 @@ pub(crate) fn spec(plan: &Plan, secrets: &Secrets) -> ServiceSpec {
     ServiceSpec {
         name: SERVICE.to_owned(),
         hostname: Some(SERVICE.to_owned()),
-        host_network: false,
         containers,
         ports: vec![
-            port(WEB, WEB_PORT, WEB_HOST_PORT),
-            port(COLIBRI, COLIBRI_PORT, COLIBRI_HOST_PORT),
-            port(JICOFO, JICOFO_PORT, JICOFO_HOST_PORT),
+            port(WEB, WEB_PORT),
+            port(COLIBRI, COLIBRI_PORT),
+            port(JICOFO, JICOFO_PORT),
         ],
         volumes: Vec::new(),
         host_aliases: Vec::new(),
@@ -361,7 +356,6 @@ mod tests {
     fn the_pod_runs_four_containers_behind_the_meet_host() {
         let made = spec(&plan(), &secrets());
         assert_eq!(made.name, "omz-meet");
-        assert!(!made.host_network);
         assert_eq!(made.volumes.len(), 0);
         let names: Vec<&str> = made.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
@@ -434,18 +428,14 @@ mod tests {
                 path: "/about/health".to_owned()
             })
         );
-        let ports: Vec<(&str, u16, Option<u16>)> = made
+        let ports: Vec<(&str, u16)> = made
             .ports
             .iter()
-            .map(|p| (p.name.as_str(), p.port, p.host_port))
+            .map(|p| (p.name.as_str(), p.port))
             .collect();
         assert_eq!(
             ports,
-            [
-                ("http", 8000, Some(8680)),
-                ("colibri", 8080, Some(8681)),
-                ("jicofo", 8888, Some(8682))
-            ]
+            [("http", 8000), ("colibri", 8080), ("jicofo", 8888)]
         );
         assert!(!serde_json::to_string(&made).unwrap().contains("jwt-secret"));
     }

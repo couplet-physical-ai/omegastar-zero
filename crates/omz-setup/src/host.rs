@@ -15,9 +15,7 @@ pub const PUBLIC_IP_ENV: &str = "OMZ_PUBLIC_IP";
 const LOOKUP_URL: &str = "https://api.ipify.org";
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Interfaces of container and VM bridges and of the K3s pod network, which no client reaches the server through.
-const VIRTUAL_PREFIXES: [&str; 8] = [
-    "podman", "cni", "flannel", "veth", "docker", "br-", "virbr", "lo",
-];
+const VIRTUAL_PREFIXES: [&str; 7] = ["cni", "flannel", "veth", "docker", "br-", "virbr", "lo"];
 
 /// How the public IP is found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,7 +153,6 @@ mod tests {
           {"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1","scope":"host"}]},
           {"ifname":"enp39s0","addr_info":[{"family":"inet","local":"10.0.0.5","scope":"global"},
                                           {"family":"inet","local":"169.254.1.1","scope":"link"}]},
-          {"ifname":"podman0","addr_info":[{"family":"inet","local":"10.88.0.1","scope":"global"}]},
           {"ifname":"flannel.1","addr_info":[{"family":"inet","local":"10.42.0.0","scope":"global"}]},
           {"ifname":"cni0","addr_info":[{"family":"inet","local":"10.42.0.1","scope":"global"}]},
           {"ifname":"wg0","addr_info":[{"family":"inet","local":"100.64.0.2","scope":"global"}]},

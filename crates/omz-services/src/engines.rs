@@ -4,7 +4,7 @@
 //! (logs, backup, restore) reach an engine by its module id as they reach an installed service module.
 //!
 //! Engines and installed image modules run the same way:
-//! a `ServiceSpec` started with [`serve`] on the server's `omz-runtime` backend, podman or K3s,
+//! a `ServiceSpec` started with [`serve`] on the server's `omz-runtime` backend, K3s,
 //! and reached at the address that [`address`] answers.
 
 use std::fmt::{self, Debug, Formatter};

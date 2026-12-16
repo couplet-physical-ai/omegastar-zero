@@ -94,7 +94,7 @@ pub struct Manifest {
     pub events: Option<Events>,
 }
 
-/// How the service runs: an OCI image under podman, or a single binary under systemd.
+/// How the service runs: an OCI image on K3s, or a single binary under systemd.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {

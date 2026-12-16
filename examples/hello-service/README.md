@@ -19,7 +19,7 @@ bun run build      # ui/dist, then dist/hello-service: one executable with the U
 bun test
 ```
 
-`HELLO_TARGET=bun-linux-x64 bun run build` builds for another machine. `bun run image` also builds the image `localhost/omz-hello-service:0.1.0` with podman, with the manifest at `/omz-module.json`.
+`HELLO_TARGET=bun-linux-x64 bun run build` builds for another machine. `bun run image` also builds the image `localhost/omz-hello-service:0.1.0` with buildah, with the manifest at `/omz-module.json`. To run it on a K3s node without a registry, import it into the node's containerd: `buildah push localhost/omz-hello-service:0.1.0 docker-archive:hello.tar:localhost/omz-hello-service:0.1.0 && sudo k3s ctr images import hello.tar`.
 
 ## Install
 
