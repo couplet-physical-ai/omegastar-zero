@@ -2,7 +2,10 @@
 //! and whenever the config changes: identity roles for modules added since, pinned images, the domain,
 //! public URLs, secrets and the push bouncer.
 
+use std::time::Duration;
+
 use omz_runtime::{Applied, Policy};
+use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::driver::zulip_started;
@@ -10,25 +13,40 @@ use crate::machine::Setup;
 use crate::services::{self, Bundled, ServiceEnv, may_manage, wait_healthy};
 use crate::{SetupError, peers, runtime_api};
 
-/// Runs in the background; a failure is logged and retried on the next start.
+/// How often the start-up reconcile is tried, and how long apart: the runtime may still be starting, as when
+/// K3s restarts with the server.
+const ATTEMPTS: u32 = 10;
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// Runs in the background; a failure is logged and tried again a few times, then on the next start.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(setup: Setup) {
-    let done = async {
-        let config = setup.app().config();
-        if may_manage(config).is_ok() {
-            runtime_api::begin("start".to_owned());
-            let outcome = reconcile(&setup).await;
-            runtime_api::finish(&outcome);
-            outcome?;
-        } else {
-            wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
+    for attempt in 1..=ATTEMPTS {
+        match bring_up(&setup).await {
+            Ok(()) => return,
+            Err(error) => {
+                warn!(attempt, error = %error.chain(), "cannot bring the services up to date");
+            }
         }
-        peers::identity_bootstrap(setup.app()).await?;
-        Ok::<(), SetupError>(())
-    };
-    if let Err(error) = done.await {
-        warn!(error = %error.chain(), "cannot bring the services up to date");
+        if attempt < ATTEMPTS {
+            sleep(RETRY_AFTER).await;
+        }
     }
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn bring_up(setup: &Setup) -> Result<(), SetupError> {
+    let config = setup.app().config();
+    if may_manage(config).is_ok() {
+        runtime_api::begin("start".to_owned());
+        let outcome = reconcile(setup).await;
+        runtime_api::finish(&outcome);
+        outcome?;
+    } else {
+        wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
+    }
+    peers::identity_bootstrap(setup.app()).await?;
+    Ok(())
 }
 
 /// Applies the current config (domain, public URLs, secrets, pinned images, push bouncer) to every bundled service.

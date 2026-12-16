@@ -253,6 +253,21 @@ check() {
   curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' "$vault/alive"
   printf 'zulip     %s  ' "$zulip/health"
   curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' -H 'Host: localhost' "$zulip/health"
+  step "Zulip reaches the push bouncer with its own org id and key"
+  # shellcheck disable=SC2016 # expanded inside the container
+  local ask='id=$(sed -n "s/^zulip_org_id = //p" /etc/zulip/zulip-secrets.conf)
+key=$(sed -n "s/^zulip_org_key = //p" /etc/zulip/zulip-secrets.conf)
+echo "$SETTING_ZULIP_SERVICES_URL"
+curl -sS -m 10 -u "$id:$key" "$SETTING_ZULIP_SERVICES_URL/api/v1/remotes/server/analytics/status"'
+  if [[ "$KIND" == k3s ]]; then
+    kubectl exec deploy/omz-chat -c zulip -- sh -c "$ask"
+    echo
+    kubectl exec deploy/omz-chat -c zulip -- sh -c 'echo "LOADBALANCER_IPS=$LOADBALANCER_IPS"'
+  else
+    sudo podman exec omz-zulip sh -c "$ask"
+    echo
+    sudo podman exec omz-zulip sh -c 'echo "LOADBALANCER_IPS=$LOADBALANCER_IPS"'
+  fi
   step "server.runtime.show"
   api "$token" GET /api/v1/server/runtime |
     jq -c '{kind, namespace, rollout: .rollout.status, services: [.services[] | {id, name, health}]}'
