@@ -9,7 +9,9 @@ Access is sign-in and authorization: accounts, sessions, API keys, roles and gro
 - **Email and password** through `POST /api/auth/login`, which sets the session cookie `omz_session`. The desktop app and the CLI send the session as `Authorization: Bearer omz_s_…` instead.
 - **Google**, when it was set up during [install](../install.md#6-google-sign-in-optional). The browser goes through `/api/auth/google/start`, Keycloak and Google, and comes back to `/api/auth/callback`.
 - `GET /api/auth/providers` tells which methods are on. `POST /api/auth/logout` ends the session.
-- **Passkeys**, on a server with a [domain](../install.md). The sign-in page offers the passkeys your browser, phone or password manager holds for the server, through `/api/auth/passkey/start`.
+- **Passkeys**, once the server has an active domain: browsers refuse them on a server reached by an IP address. The sign-in page then offers **Sign in with a passkey** first. The web app goes through `/api/auth/passkey/start`. The desktop and phone apps open the system browser through `/api/auth/handoff` and collect the session when it finishes. Google sign-in in the apps takes the same route.
+
+**Settings → Security** shows how you sign in. Add, rename or delete a passkey there, change or set your password, or stop using a password once you have a passkey. The server never lets you remove your last way in.
 
 The full API is in [contract/auth-api.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/auth-api.md).
 
@@ -34,7 +36,7 @@ Change your password in your account settings, or with `omzero account password`
 
 ## Locked out
 
-An admin resets the password of someone who lost it on the Access page, with `omzero access user-password-reset <id>`, or over MCP. The server makes up a temporary password and shows it once. The person signs in with it and chooses a new one; their passkeys stay. For a lost phone or laptop, the admin removes the person's passkeys instead, after making sure they still have a password.
+An admin resets the password of someone who lost it with **Reset password** on their entry under **Access → People & roles**, with `omzero access user-password-reset <id>`, or over MCP. The server makes up a temporary password and shows it once. The person signs in with it and chooses a new one; their passkeys stay. For a lost phone or laptop, the admin removes the person's passkeys instead with **Clear passkeys**, after making sure they still have a password.
 
 When no admin can sign in, root on the server machine can still reset any password:
 

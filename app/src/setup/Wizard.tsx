@@ -29,6 +29,11 @@ export function webSetupToken(): string | null {
   return sessionStorage.getItem(WEB_TOKEN_KEY);
 }
 
+/** Keeps the setup token for this tab, so the browser wizard at `/` starts already paired. */
+export function rememberWebSetupToken(token: string): void {
+  sessionStorage.setItem(WEB_TOKEN_KEY, token);
+}
+
 interface Attempt {
   url: string;
   status: "trying" | "ok" | "failed";

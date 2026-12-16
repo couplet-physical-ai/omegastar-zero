@@ -42,3 +42,11 @@
   gap: var(--s-2);
   margin: var(--s-4) 0 0;
 }
+
+.install__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--s-6);
+  padding-top: var(--s-5);
+  border-top: var(--hair) solid var(--hairline-soft);
+}

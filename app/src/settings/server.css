@@ -1,0 +1,186 @@
+/* Settings, Server: domain, certificate, Google and service addresses as raised groups; checks as dots and words */
+
+.server__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.server__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  white-space: nowrap;
+}
+
+.server__mono {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.server__facts {
+  margin: 0;
+  padding: var(--s-1) var(--s-4);
+}
+
+.server__fact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+}
+
+.server__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border-top: var(--hair) solid var(--hairline-soft);
+}
+
+.server__copy-label {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.server__error {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--fs-sm);
+}
+
+.ui-dialog .server__error {
+  margin-top: var(--s-3);
+}
+
+.server__error--row {
+  padding: 0 var(--s-4) var(--s-3);
+}
+
+/* the domain dialog's preflight */
+
+.server__preflight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: var(--hair) solid var(--hairline-soft);
+}
+
+.server__verdict {
+  margin: 0;
+  font-weight: var(--fw-medium);
+}
+
+.server__checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.server__check {
+  display: grid;
+  grid-template-columns: minmax(150px, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+.server__check:last-child {
+  border-bottom: none;
+}
+
+.server__check-detail {
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.server__advice {
+  color: var(--text-2);
+}
+
+.server__advice-title {
+  margin: 0 0 var(--s-1);
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: var(--fw-semibold);
+}
+
+.server__advice ol,
+.server__steps {
+  margin: 0;
+  padding-left: 1.4em;
+  line-height: var(--lh-prose);
+}
+
+.server__steps {
+  color: var(--text-2);
+}
+
+/* own certificate: "Load file" sits on the label line of its field */
+
+.server__pem-field {
+  position: relative;
+}
+
+.server__file {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  cursor: pointer;
+}
+
+.server__pem-field input:focus-visible + .server__file {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.server__pem {
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+@media (max-width: 640px) {
+  .server .ui-list-item {
+    flex-wrap: wrap;
+  }
+
+  .server .ui-list-item__main {
+    flex-basis: calc(100% - 44px);
+  }
+
+  .server .ui-list-item > .server__status,
+  .server .ui-list-item > .ui-status,
+  .server .ui-list-item > .ui-btn {
+    margin-left: 40px;
+  }
+
+  .server .ui-group {
+    height: auto;
+    min-height: 40px;
+    flex-wrap: wrap;
+    padding-top: var(--s-1);
+    padding-bottom: var(--s-1);
+  }
+
+  .server__check {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.server .ui-list-item__meta {
+  white-space: normal;
+  text-wrap: pretty;
+}
+
+.server__settling {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}

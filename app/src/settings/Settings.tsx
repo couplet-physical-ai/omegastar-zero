@@ -5,10 +5,12 @@ import { PageHeader, Tabs } from "../ui";
 import { About } from "./About";
 import { ApiKeys } from "./ApiKeys";
 import { Modules } from "./Modules";
+import { Security } from "./Security";
 import { Server } from "./Server";
 
 const TABS = [
   { id: "keys", label: "My API keys", admin: false },
+  { id: "security", label: "Security", admin: false },
   { id: "notifications", label: "Notifications", admin: false },
   { id: "modules", label: "Modules", admin: true },
   { id: "server", label: "Server", admin: true },
@@ -26,7 +28,7 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <Tabs tabs={tabs} value={tab} onChange={(id) => navigate(`/settings/${id}`)} label="Settings sections" />
       <div className="settings__panel" role="tabpanel">
-        {tab === "keys" ? <ApiKeys /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : tab === "about" ? <About /> : <Server />}
+        {tab === "keys" ? <ApiKeys /> : tab === "security" ? <Security /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : tab === "about" ? <About /> : <Server />}
       </div>
     </section>
   );
