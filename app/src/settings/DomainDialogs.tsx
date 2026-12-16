@@ -1,9 +1,10 @@
-import { type FormEvent, useState } from "react";
+import { useRef, useState } from "react";
 
-import { checkDomain, type DomainCheck, type DomainState, isDomainName, normalizeDomain, removeDomain, setDomain } from "../api/server";
+import { checkDomain, type DomainCheck, type DomainState, normalizeDomain, removeDomain, setDomain } from "../api/server";
 import { errorText } from "../setup/screens";
-import { Button, Dialog, Field, Input, StatusDot, useToast } from "../ui";
+import { Button, Dialog, FormField, formKey, FormStatus, Input, StatusDot, useForm, useToast } from "../ui";
 import { preflightLines, preflightVerdict } from "./domain";
+import { domainRule, domainServerCodes } from "./rules";
 
 /** The preflight answer: the verdict, one line per check, then the server's next steps in plain words. */
 export function Preflight({ check }: { check: DomainCheck }) {
@@ -37,41 +38,44 @@ export function Preflight({ check }: { check: DomainCheck }) {
 
 /** Add or change the domain: check DNS and port 443 first, then save. */
 export function DomainDialog({ state, onClose, onSaved }: { state: DomainState; onClose: () => void; onSaved: (next: DomainState) => void }) {
-  const [input, setInput] = useState(state.domain ?? "");
   const [check, setCheck] = useState<DomainCheck | null>(null);
-  const [busy, setBusy] = useState<"check" | "save" | "skip" | null>(null);
-  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [skipping, setSkipping] = useState(false);
+  const skip = useRef(false);
   const toast = useToast();
-  const name = normalizeDomain(input);
-  const valid = isDomainName(name);
+  const form = useForm({
+    formKey: formKey("settings", "domain"),
+    initial: { domain: state.domain ?? "" },
+    rules: { domain: domainRule },
+    serverCodes: domainServerCodes,
+    onSubmit: (values: { domain: string }) => setDomain(normalizeDomain(values.domain), skip.current),
+    onSuccess: (next, values) => {
+      toast({ message: `Using ${normalizeDomain(values.domain)}`, hint: "The server is getting a certificate now.", tone: "ok" });
+      onSaved(next);
+    },
+  });
+  const name = normalizeDomain(form.values.domain);
   const checked = check && check.domain === name ? check : null;
-  const runCheck = async (event?: FormEvent) => {
-    event?.preventDefault();
-    if (!valid) return;
-    setBusy("check");
-    setError("");
+  const ready = checked?.ready === true;
+  const busy = checking || form.submitting;
+  // The preflight is a step on the way, not the save, so it keeps the draft and reports through the form.
+  const runCheck = async () => {
+    if (!form.check()) return;
+    setChecking(true);
     try {
       const answer = await checkDomain(name);
       setCheck({ ...answer, domain: answer.domain || name });
     } catch (failure) {
-      setError(errorText(failure));
+      form.fail(failure);
     } finally {
-      setBusy(null);
+      setChecking(false);
     }
   };
-  const save = async (skip: boolean) => {
-    setBusy(skip ? "skip" : "save");
-    setError("");
-    try {
-      const next = await setDomain(name, skip);
-      toast({ message: `Using ${name}`, hint: "The server is getting a certificate now.", tone: "ok" });
-      onSaved(next);
-    } catch (failure) {
-      setError(errorText(failure));
-      setBusy(null);
-    }
+  const save = (skipChecks: boolean) => {
+    skip.current = skipChecks;
+    setSkipping(skipChecks);
+    void form.submit();
   };
-  const ready = checked?.ready === true;
   return (
     <Dialog
       open
@@ -80,25 +84,43 @@ export function DomainDialog({ state, onClose, onSaved }: { state: DomainState; 
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={() => {
+              form.discard();
+              onClose();
+            }}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
           {checked && !ready ? (
-            <Button variant="ghost" busy={busy === "skip"} disabled={busy !== null} onClick={() => void save(true)}>
+            <Button variant="ghost" busy={form.submitting && skipping} disabled={busy} onClick={() => save(true)}>
               Use it anyway
             </Button>
           ) : null}
           {ready ? (
-            <Button variant="primary" busy={busy === "save"} disabled={busy !== null} onClick={() => void save(false)}>
+            <Button variant="primary" type="submit" form={form.id} busy={form.submitting && !skipping} disabled={busy}>
               Use this domain
             </Button>
           ) : (
-            <Button variant="primary" type="submit" form="domain-form" busy={busy === "check"} disabled={!valid || busy !== null}>
+            <Button variant="primary" type="submit" form={form.id} busy={checking} disabled={busy}>
               {checked ? "Check again" : "Check DNS"}
             </Button>
           )}
         </>
       }
     >
-      <form id="domain-form" className="stack" onSubmit={runCheck}>
+      <form
+        {...form.formProps}
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          if (ready) save(false);
+          else void runCheck();
+        }}
+      >
+        <FormStatus form={form} />
         <p className="settings__note">
           Point an A record for the domain at {state.public_ip ? <code>{state.public_ip}</code> : "the server's public address"} and open port 443.
           The server then gets a certificate from Let's Encrypt, and browsers, passkeys and Google sign-in work without warnings.
@@ -106,21 +128,26 @@ export function DomainDialog({ state, onClose, onSaved }: { state: DomainState; 
         {state.domain ? (
           <p className="settings__note">Apps that already switched to {state.domain} keep working only while it still points here.</p>
         ) : null}
-        <Field label="Domain" hint="Such as work.example.com" error={error || (input.trim() && !valid ? "Enter a name such as work.example.com, without https://." : undefined)}>
-          {(id) => (
+        <FormField form={form} name="domain" label="Domain" hint="Such as work.example.com">
+          {(field) => (
             <Input
-              id={id}
+              id={field.id}
+              name={field.name}
               mono
               autoFocus
               spellCheck={false}
               autoCapitalize="none"
               autoComplete="off"
               placeholder="work.example.com"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
+              value={typeof field.value === "string" ? field.value : ""}
+              onChange={(event) => field.onChange(event.target.value)}
+              onBlur={field.onBlur}
+              aria-invalid={field.error ? true : undefined}
+              aria-describedby={field.describedBy}
+              aria-required
             />
           )}
-        </Field>
+        </FormField>
         {checked ? <Preflight check={checked} /> : null}
         {checked && !ready ? (
           <p className="settings__note">Use it anyway only when you know DNS is right and the check cannot see it, such as with split DNS.</p>
