@@ -98,7 +98,13 @@ fn openapi() -> OpenApiDoc {
 
 #[cfg(test)]
 mod tests {
-    use super::{APPROVE, access, spec};
+    use axum::Router;
+    use omz_core::AppState;
+
+    use super::{
+        APPROVE, access, admin, approvals, documents, hooks, info, links, openapi, parties,
+        reports, spec,
+    };
 
     #[test]
     fn the_module_declares_its_approve_permission() {
@@ -109,5 +115,51 @@ mod tests {
         assert_eq!(declared.id, "erp");
         assert!(declared.permissions.contains_key(APPROVE));
         assert!(declared.defaults.is_empty());
+    }
+
+    #[test]
+    fn every_route_fits_beside_the_others() {
+        let all: Router<AppState> = Router::new()
+            .merge(info::routes())
+            .merge(parties::routes())
+            .merge(documents::routes())
+            .merge(approvals::routes())
+            .merge(reports::routes())
+            .merge(links::routes())
+            .merge(hooks::routes())
+            .merge(admin::routes());
+        assert!(all.has_routes());
+    }
+
+    #[test]
+    fn every_operation_has_a_stable_erp_id() {
+        let doc = openapi();
+        let mut ids: Vec<String> = doc
+            .paths
+            .paths
+            .values()
+            .flat_map(|item| {
+                [&item.get, &item.post, &item.put, &item.patch, &item.delete]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|op| op.operation_id.clone())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        ids.sort();
+        let before = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), before);
+        assert!(ids.iter().all(|id| id.starts_with("erp.")), "{ids:?}");
+        for wanted in [
+            "erp.info",
+            "erp.customers_create",
+            "erp.invoices_pay",
+            "erp.payments_cancel",
+            "erp.reports_run",
+        ] {
+            assert!(ids.iter().any(|id| id == wanted), "{wanted}");
+        }
+        assert!(ids.len() >= 60, "{}", ids.len());
     }
 }
