@@ -471,7 +471,13 @@ pub(crate) fn registration_result(person: Uuid, outcome: &Outcome) -> &'static s
 }
 
 fn registration_page(result: &str) -> Response {
-    let (title, text) = match result {
+    let (title, text) = registration_words(result);
+    page(StatusCode::OK, title, text)
+}
+
+/// The title and text of the page that ends a passkey registration with `result`.
+fn registration_words(result: &str) -> (&'static str, &'static str) {
+    match result {
         "added" => (
             "Passkey added",
             "Return to the app. You can close this tab.",
@@ -485,8 +491,7 @@ fn registration_page(result: &str) -> Response {
             "The passkey was not added",
             "Return to the app and try again.",
         ),
-    };
-    page(StatusCode::OK, title, text)
+    }
 }
 
 /// `path` with `key=value` added to its query.
@@ -526,9 +531,25 @@ mod tests {
 
     use super::{
         Method, Outcome, app_path, auth_url, login_error_target, registration_result,
-        request_origin, with_query,
+        registration_words, request_origin, with_query,
     };
     use crate::store::{Flow, LoginState};
+
+    #[test]
+    fn registration_pages_say_what_happened() {
+        let titles = ["added", "cancelled", "wrong_account", "error", "other"]
+            .map(|result| registration_words(result).0);
+        assert_eq!(
+            titles,
+            [
+                "Passkey added",
+                "No passkey was added",
+                "Signed in as someone else",
+                "The passkey was not added",
+                "The passkey was not added",
+            ]
+        );
+    }
 
     #[test]
     fn failed_browser_sign_ins_return_to_the_app() {
