@@ -213,3 +213,60 @@ async fn streams_recheck_their_credential_and_end_when_it_no_longer_holds() {
     );
     db.close().await;
 }
+
+async fn send(db: &TestDb, method: &str, path: &str, body: &Value) -> Value {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (status, answer) = db.call(user(ANA, &RW), request).await;
+    assert!(status.is_success(), "{method} {path}: {status} {answer}");
+    answer
+}
+
+#[tokio::test]
+async fn a_page_moved_into_a_space_a_stream_cannot_see_is_one_null_to_it() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let eng = db
+        .space("ENG", &[(&person(ANA), 4), (&person(BO), 1)])
+        .await;
+    db.space("OPS", &[(&person(ANA), 4)]).await;
+    let mut ana = open(&db, ANA, "").await;
+    let mut bo = open(&db, BO, "").await;
+    let made = send(
+        &db,
+        "POST",
+        "/api/v1/docs/pages",
+        &json!({"space_key": "ENG", "title": "Plan"}),
+    )
+    .await;
+    let page = Uuid::parse_str(made["id"].as_str().unwrap()).unwrap();
+    assert_eq!(next(&mut bo, WAIT).await.unwrap().1["op"], "created");
+    assert_eq!(next(&mut ana, WAIT).await.unwrap().1["op"], "created");
+    let to_ops = json!({"space_key": "OPS", "inherit": true});
+    send(
+        &db,
+        "POST",
+        &format!("/api/v1/docs/pages/{page}/move"),
+        &to_ops,
+    )
+    .await;
+    assert_eq!(next(&mut bo, WAIT).await, access(Some(page), None, None));
+    assert_eq!(
+        next(&mut bo, QUIET).await,
+        None,
+        "neither move frame names the hidden space or the page"
+    );
+    let from = next(&mut ana, WAIT).await.unwrap().1;
+    let to = next(&mut ana, WAIT).await.unwrap().1;
+    assert_eq!(
+        (from["op"].clone(), from["space_id"].clone()),
+        (json!("moved"), json!(eng.id))
+    );
+    assert_eq!(to["space_key"], "OPS");
+    db.close().await;
+}
