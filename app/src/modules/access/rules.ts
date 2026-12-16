@@ -67,7 +67,16 @@ export interface ResetPasswordValues {
   temporary: boolean;
 }
 
-export const resetPasswordRules = (custom: boolean): FormRules<ResetPasswordValues> =>
-  custom ? { password: { label: "New password", required: true, minLength: MIN_RESET_PASSWORD } } : {};
+/** The typed password counts only while "Type the new password myself" is checked; a hidden one is never checked. */
+export const resetPasswordRules: FormRules<ResetPasswordValues> = {
+  custom: {
+    check: (value, values) => (value === true && values.password.trim() === "" ? "Type the new password, or uncheck this to have the server make one." : null),
+  },
+  password: {
+    label: "New password",
+    check: (value, values) =>
+      values.custom && [...String(value)].length < MIN_RESET_PASSWORD ? `The new password needs at least ${MIN_RESET_PASSWORD} characters.` : null,
+  },
+};
 
 export const resetPasswordServerCodes = { invalid_password: "password" } as const;
