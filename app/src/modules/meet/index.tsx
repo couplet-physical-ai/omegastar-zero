@@ -1,10 +1,28 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError, api } from "../../api/client";
 import { useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Avatar, Button, CopyButton, Dialog, EmptyState, Field, Icon, Input, Spinner, Switch, cx, lookupPerson, useToast } from "../../ui";
+import {
+  Avatar,
+  Button,
+  CopyButton,
+  DateField,
+  Dialog,
+  EmptyState,
+  FormDialog,
+  FormField,
+  formKey,
+  Icon,
+  Spinner,
+  Switch,
+  cx,
+  lookupPerson,
+  useForm,
+  useToast,
+} from "../../ui";
+import { type StartValues, startRules, startServerCodes, startServerFields } from "./rules";
 import {
   gateOf,
   groupRooms,
@@ -156,7 +174,6 @@ function Rooms() {
   const [call, setCall] = useState<Call | null>(null);
   const [joining, setJoining] = useState<string | null>(linked);
   const [starting, setStarting] = useState(false);
-  const [startRound, setStartRound] = useState(0);
   const [deleting, setDeleting] = useState<Room | null>(null);
   const current = list.find((room) => room.slug === selected) ?? null;
 
@@ -171,10 +188,7 @@ function Rooms() {
       .then((link) => setCall({ slug, link }), joinFailed)
       .finally(() => setJoining(null));
   };
-  const openStart = () => {
-    setStartRound((round) => round + 1);
-    setStarting(true);
-  };
+  const openStart = () => setStarting(true);
 
   useEffect(() => {
     if (!linked) return;
@@ -304,7 +318,7 @@ function Rooms() {
         )}
       </div>
 
-      <StartDialog key={startRound} open={starting} onClose={() => setStarting(false)} onMade={made} />
+      {starting ? <StartDialog onClose={() => setStarting(false)} onMade={made} /> : null}
       <Dialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}
@@ -451,66 +465,31 @@ function CallView({ title, call, onLeave }: { title: string; call: Call; onLeave
   );
 }
 
-function StartDialog({ open, onClose, onMade }: { open: boolean; onClose: () => void; onMade: (room: Room, now: boolean) => void }) {
-  const toast = useToast();
-  const [title, setTitle] = useState("");
-  const [when, setWhen] = useState("");
-  const [guests, setGuests] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const body = newRoom(title, guests, when);
-    if (!body.title) {
-      setError("Give the meeting a title.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const room = await api.post<Room>(`${ROOT}/rooms`, body);
-      onMade(room, !body.starts_at);
-    } catch (failed) {
-      if (failed instanceof ApiError && failed.status === 400) setError(failed.message);
-      else toast({ message: "Could not make the meeting", hint: failure(failed), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
+function StartDialog({ onClose, onMade }: { onClose: () => void; onMade: (room: Room, now: boolean) => void }) {
+  const form = useForm({
+    formKey: formKey("meet", "start"),
+    initial: { title: "", when: "", guests: true } as StartValues,
+    rules: startRules,
+    serverCodes: startServerCodes,
+    serverFields: startServerFields,
+    afterSuccess: "reset",
+    onSubmit: async (values: StartValues) => {
+      const body = newRoom(values.title, values.guests, values.when);
+      return { room: await api.post<Room>(`${ROOT}/rooms`, body), now: !body.starts_at };
+    },
+    onSuccess: ({ room, now }) => onMade(room, now),
+  });
+  const guests = form.field("guests");
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Start a meeting"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="meet-start" busy={busy}>
-            {when ? "Schedule" : "Start now"}
-          </Button>
-        </>
-      }
-    >
-      <form id="meet-start" className="meet__form" onSubmit={(event) => void submit(event)}>
-        <Field label="Title" error={error}>
-          {(id) => (
-            <input
-              id={id}
-              ref={autofocus}
-              className="ui-input"
-              value={title}
-              placeholder="Weekly ops review"
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          )}
-        </Field>
-        <Field label="Starts" hint="Leave empty to start now.">
-          {(id) => <Input id={id} type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} />}
-        </Field>
-        <label className="meet__guests meet__guests--form">
-          <span>Guests with the link</span>
-          <Switch checked={guests} label="Guests with the link" onChange={setGuests} />
-        </label>
-      </form>
-    </Dialog>
+    <FormDialog form={form} title="Start a meeting" submit={form.values.when ? "Schedule" : "Start now"} onClose={onClose} className="meet__form">
+      <FormField name="title" label="Title">
+        {() => <input {...form.input("title")} ref={autofocus} className="ui-input" placeholder="Weekly ops review" />}
+      </FormField>
+      <DateField name="when" label="Starts" withTime hint="Leave empty to start now." />
+      <label className="meet__guests meet__guests--form">
+        <span>Guests with the link</span>
+        <Switch checked={guests.value} label="Guests with the link" onChange={guests.onChange} />
+      </label>
+    </FormDialog>
   );
 }
