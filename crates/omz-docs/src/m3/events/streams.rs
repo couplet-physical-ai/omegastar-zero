@@ -90,6 +90,11 @@ fn too_many(message: String) -> Error {
     }
 }
 
+/// Live streams on the server of `state`.
+pub fn live(state: &AppState) -> usize {
+    streams(state).subs().len()
+}
+
 /// Registers a stream of `person` reading with `keys`; starts the dispatcher on first use.
 pub fn join(state: &AppState, person: Uuid, keys: &[String]) -> Result<Joined> {
     let streams = streams(state);

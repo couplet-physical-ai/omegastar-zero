@@ -8,6 +8,7 @@ pub mod diff;
 pub mod error;
 pub mod events;
 mod handlers;
+pub mod health;
 pub mod hub;
 pub mod m3;
 mod markdown;
@@ -49,7 +50,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(versions::routes(state.clone()))
         .merge(m3::attachments::routes(state.clone()))
         .merge(m3::export::routes(state.clone()))
-        .merge(m3::events::routes(state))
+        .merge(m3::events::routes(state.clone()))
+        .merge(health::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -62,6 +64,7 @@ fn openapi() -> OpenApiDoc {
     doc.merge(m3::attachments::Operations::openapi());
     doc.merge(m3::export::Operations::openapi());
     doc.merge(m3::events::Operations::openapi());
+    doc.merge(health::Operations::openapi());
     doc
 }
 

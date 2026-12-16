@@ -13,6 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::caller::PrincipalCache;
+use crate::health;
 use crate::m3::attachments::orphan;
 use crate::principals::DirectoryCache;
 
@@ -87,6 +88,7 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    health::counters(state);
     orphan::run(state);
     Docs { hub: hub(state) }
 }
