@@ -8,9 +8,11 @@ use axum::http::{Method, Request, Response, StatusCode};
 use chrono::{Duration, Utc};
 use omz_core::auth::setup_authenticator;
 use omz_core::{Actor, AppState, Config, Db, Error, settings};
+use omz_setup::hostnames;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
+use tokio::process::Command;
 use tower::ServiceExt;
 use utoipa::openapi::OpenApi;
 use uuid::Uuid;
@@ -18,9 +20,9 @@ use uuid::Uuid;
 use crate::handlers::{room_status, slug_from, title};
 use crate::model::RoomStatus;
 use crate::secrets::Secrets;
-use crate::service::{STATE, Saved};
+use crate::service::{self, STATE, Saved};
 use crate::store::RoomRow;
-use crate::token::{Claims, valid_room, verify};
+use crate::token::{Caller, Claims, Role, sign, valid_room, verify};
 use crate::{MeetError, spec};
 
 struct TempDb {
@@ -858,5 +860,161 @@ async fn turning_meetings_on_needs_an_admin_and_a_running_server() {
         Error::from(MeetError::NoDomain),
         Error::Domain { .. }
     ));
+    temp.drop().await;
+}
+
+/// Runs the signalling probe against the pod's web port; its exit code and output.
+async fn probe(room: &str, domain: &str, token: Option<&str>, nick: &str) -> (i32, String) {
+    let script = format!("{}/tests/xmpp-probe.mjs", env!("CARGO_MANIFEST_DIR"));
+    let out = Command::new("node")
+        .args([
+            script.as_str(),
+            "ws://127.0.0.1:8480",
+            room,
+            domain,
+            token.unwrap_or("-"),
+            nick,
+            "2",
+        ])
+        .output()
+        .await
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap_or(-1), text)
+}
+
+fn token_of(url: &str) -> &str {
+    url.split_once("?jwt=").unwrap().1
+}
+
+/// The real pod on rootful podman: run with `OMZ_TEST_MEET_LIVE=1`, `node` on the `PATH`, and a `podman`
+/// on the `PATH` that runs as root (`exec sudo -n podman "$@"`). Uses host ports 8480 to 8482, UDP 10000.
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one live pod, started once, carries the whole sign-in matrix"
+)]
+async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
+    if env::var("OMZ_TEST_MEET_LIVE").is_err() {
+        eprintln!("skipped: OMZ_TEST_MEET_LIVE is not set");
+        return;
+    }
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let state = attached(&temp.url, &dir).await;
+    let (ada_id, bob_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let ada = user(ada_id, &["meet:read", "meet:write"]);
+    let bob = user(bob_id, &["meet:read", "meet:write"]);
+    let admin = user(Uuid::now_v7(), &["admin"]);
+
+    service::turn_on(&state, "work.example.com", IpAddr::from([127, 0, 0, 1]))
+        .await
+        .unwrap();
+    let hosts = hostnames::list(&state).await.unwrap();
+    let meet = hosts.iter().find(|entry| entry.service == "meet").unwrap();
+    assert_eq!(meet.prefix, "meet");
+    assert_eq!(meet.upstream, "127.0.0.1:8480");
+    let (status, on) = call(&state, &admin, Method::GET, "/api/v1/meet/status", None).await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    assert_eq!(on["enabled"], true);
+    assert_eq!(on["service"], "ready");
+    assert_eq!(on["web"], true);
+    assert_eq!(on["bridge"], true);
+    assert_eq!(on["conferences"], 0);
+
+    let (_, made) = call(
+        &state,
+        &ada,
+        Method::POST,
+        "/api/v1/meet/rooms",
+        Some(json!({"title": "Live check", "slug": "live-check"})),
+    )
+    .await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    let (_, mine) = call(
+        &state,
+        &ada,
+        Method::POST,
+        &format!("/api/v1/meet/rooms/{id}/join"),
+        None,
+    )
+    .await;
+    let (_, theirs) = call(
+        &state,
+        &bob,
+        Method::POST,
+        &format!("/api/v1/meet/rooms/{id}/join"),
+        None,
+    )
+    .await;
+    let ada_token = token_of(mine["url"].as_str().unwrap()).to_owned();
+    let bob_token = token_of(theirs["url"].as_str().unwrap()).to_owned();
+
+    let (code, log) = probe("live-check", "meet.jitsi", Some(&ada_token), "ada").await;
+    assert_eq!(code, 0, "{log}");
+    assert!(log.contains("JOINED live-check@muc.meet.jitsi"), "{log}");
+    assert!(log.contains("moderator"), "{log}");
+    let (code, log) = probe("live-check", "meet.jitsi", Some(&bob_token), "bob").await;
+    assert_eq!(code, 0, "{log}");
+
+    let forged = {
+        let caller = Caller {
+            id: ada_id,
+            name: "Mallory".to_owned(),
+            email: "m@example.test".to_owned(),
+        };
+        let claims = Claims::new(
+            &caller,
+            "live-check",
+            Role::Moderator,
+            Utc::now().timestamp(),
+        );
+        sign(&claims, b"not-the-secret").unwrap()
+    };
+    let (code, log) = probe("live-check", "meet.jitsi", Some(&forged), "mallory").await;
+    assert_eq!(code, 10, "a forged token is refused at sign-in: {log}");
+    let (code, log) = probe("live-check", "meet.jitsi", None, "anon").await;
+    assert_eq!(
+        code, 10,
+        "no token is refused on the members' domain: {log}"
+    );
+    let (code, log) = probe("another-room", "meet.jitsi", Some(&ada_token), "ada2").await;
+    assert_eq!(code, 13, "a token opens only its own room: {log}");
+    let (code, log) = probe("live-check", "guest.meet.jitsi", None, "guest").await;
+    assert_eq!(
+        code, 11,
+        "a guest cannot open a room nobody signed in is in: {log}"
+    );
+
+    let secrets = Secrets::load_or_create(dir.path()).unwrap();
+    let expired = {
+        let caller = Caller {
+            id: ada_id,
+            name: "Ada".to_owned(),
+            email: String::new(),
+        };
+        let claims = Claims::new(
+            &caller,
+            "live-check",
+            Role::Moderator,
+            Utc::now().timestamp() - 7200,
+        );
+        sign(&claims, secrets.jwt.as_bytes()).unwrap()
+    };
+    let (code, log) = probe("live-check", "meet.jitsi", Some(&expired), "late").await;
+    assert_eq!(code, 10, "an expired token is refused: {log}");
+
+    service::turn_off(&state).await.unwrap();
+    let hosts = hostnames::list(&state).await.unwrap();
+    assert!(hosts.iter().all(|entry| entry.service != "meet"));
+    let (_, off) = call(&state, &admin, Method::GET, "/api/v1/meet/status", None).await;
+    assert_eq!(off["enabled"], false);
+    assert_eq!(off["service"], "missing");
     temp.drop().await;
 }

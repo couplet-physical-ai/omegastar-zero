@@ -233,12 +233,13 @@ pub(crate) fn spec(plan: &Plan, secrets: &Secrets) -> ServiceSpec {
     }
 }
 
-/// The spec with placeholder values, for stopping and removing: those only use names.
-pub(crate) fn any_spec() -> ServiceSpec {
+/// The spec with placeholder values, for health, addresses and removal: those only use names.
+/// It leaves out the optional TURN container, so health follows the four meeting containers.
+pub(crate) fn names() -> ServiceSpec {
     let plan = Plan {
         domain: "example.invalid".to_owned(),
         advertise: Vec::new(),
-        turn: true,
+        turn: false,
     };
     let secrets = Secrets {
         jwt: String::new(),
@@ -253,7 +254,7 @@ pub(crate) fn any_spec() -> ServiceSpec {
 mod tests {
     use omz_runtime::{HostPort, Probe, Protocol};
 
-    use super::{Plan, any_spec, spec};
+    use super::{Plan, names, spec};
     use crate::secrets::Secrets;
 
     fn secrets() -> Secrets {
@@ -428,7 +429,7 @@ mod tests {
         );
         assert_eq!(env(&made, "meet-prosody", "TURN_PORT"), Some("3478"));
         assert_eq!(env(&made, "meet-prosody", "TURN_TRANSPORT"), Some("tcp"));
-        assert_eq!(any_spec().name, "omz-meet");
-        assert_eq!(any_spec().containers.len(), 5);
+        assert_eq!(names().name, "omz-meet");
+        assert_eq!(names().containers.len(), 4);
     }
 }

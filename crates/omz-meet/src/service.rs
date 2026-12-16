@@ -175,7 +175,7 @@ pub(crate) async fn turn_on(
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn turn_off(state: &AppState) -> Result<(), MeetError> {
     let runtime = Runtime::from_config(state.config());
-    runtime.remove(&pod::any_spec()).await?;
+    runtime.remove(&pod::names()).await?;
     hostnames::unregister(state, ID).await?;
     let mut kept = saved(state).await?;
     kept.domain = None;
@@ -189,7 +189,7 @@ pub(crate) async fn turn_off(state: &AppState) -> Result<(), MeetError> {
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn health(state: &AppState) -> Option<Health> {
     Runtime::from_config(state.config())
-        .health(&pod::any_spec())
+        .health(&pod::names())
         .await
         .ok()
 }
@@ -198,7 +198,7 @@ pub(crate) async fn health(state: &AppState) -> Option<Health> {
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn endpoints(state: &AppState) -> Vec<Endpoint> {
     Runtime::from_config(state.config())
-        .endpoints(&pod::any_spec())
+        .endpoints(&pod::names())
         .await
         .unwrap_or_default()
 }
