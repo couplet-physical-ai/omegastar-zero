@@ -190,7 +190,7 @@ fn merge(runs: Vec<Run<'_>>) -> Vec<(String, String)> {
 mod tests {
     use serde_json::json;
 
-    use super::{MAX_TOKENS, changes, stored_doc, tokens, words};
+    use super::{MAX_TOKENS, changes, script, stored_doc, tokens, words};
 
     fn runs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
@@ -303,5 +303,62 @@ mod tests {
         assert_eq!(super::to_text(&repaired).trim(), "kept");
         let junk = stored_doc(json!("not a doc"));
         assert_eq!(junk.blocks().len(), 1);
+    }
+
+    fn longest_common(x: &[&str], y: &[&str]) -> usize {
+        let mut table = vec![vec![0; y.len() + 1]; x.len() + 1];
+        for (i, a) in x.iter().enumerate() {
+            for (j, b) in y.iter().enumerate() {
+                table[i + 1][j + 1] = if a == b {
+                    table[i][j] + 1
+                } else {
+                    table[i][j + 1].max(table[i + 1][j])
+                };
+            }
+        }
+        table[x.len()][y.len()]
+    }
+
+    fn sequences() -> Vec<Vec<&'static str>> {
+        let mut all = vec![Vec::new()];
+        let mut last = vec![Vec::new()];
+        for _ in 0..4 {
+            last = last
+                .iter()
+                .flat_map(|seq: &Vec<&str>| {
+                    ["a", "b", "c"].map(|token| {
+                        let mut next = seq.clone();
+                        next.push(token);
+                        next
+                    })
+                })
+                .collect();
+            all.extend(last.clone());
+        }
+        all
+    }
+
+    #[test]
+    fn scripts_are_minimal_and_rebuild_both_sides() {
+        let all = sequences();
+        for x in &all {
+            for y in &all {
+                let runs = script(x, y);
+                let side = |keep: &str| -> Vec<&str> {
+                    runs.iter()
+                        .filter(|(kind, _)| *kind == "=" || *kind == keep)
+                        .map(|(_, token)| *token)
+                        .collect()
+                };
+                assert_eq!(&side("-"), x, "{x:?} {y:?}");
+                assert_eq!(&side("+"), y, "{x:?} {y:?}");
+                let kept = runs.iter().filter(|(kind, _)| *kind == "=").count();
+                assert_eq!(kept, longest_common(x, y), "{x:?} {y:?} {runs:?}");
+            }
+        }
+        assert_eq!(
+            script(&["a", "b"], &["b", "a"]),
+            [("-", "a"), ("=", "b"), ("+", "a")]
+        );
     }
 }

@@ -45,12 +45,12 @@ pub fn head(body: &[u8]) -> Head {
         rest = after.get(close + 1..).unwrap_or_default();
         let name: String = tag
             .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '/' || *c == '!')
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '/')
             .collect::<String>()
             .to_ascii_lowercase();
         match name.as_str() {
             "meta" => {
-                let attrs = attributes(tag);
+                let attrs = attributes(tag.get(name.len()..).unwrap_or_default());
                 let key = attrs.get("property").or_else(|| attrs.get("name"));
                 if let (Some(key), Some(content)) = (key, attrs.get("content")) {
                     metas
@@ -59,7 +59,7 @@ pub fn head(body: &[u8]) -> Head {
                 }
             }
             "link" => {
-                let attrs = attributes(tag);
+                let attrs = attributes(tag.get(name.len()..).unwrap_or_default());
                 let rel = attrs.get("rel").map(|rel| rel.to_ascii_lowercase());
                 if rel.as_deref() == Some("canonical") && canonical.is_none() {
                     canonical = attrs.get("href").cloned();
@@ -98,10 +98,10 @@ pub fn head(body: &[u8]) -> Head {
     }
 }
 
-// `name="value"`, `name='value'` and `name=value` pairs, names lower-cased.
+// `name="value"`, `name='value'` and `name=value` pairs after the tag name, names lower-cased.
 fn attributes(tag: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let mut rest = tag.trim_start_matches(|c: char| !c.is_whitespace());
+    let mut rest = tag;
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
         if rest.is_empty() {
@@ -205,7 +205,9 @@ pub fn clip(s: &str, chars: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Head, clip, decode, head, head_ended};
+    use std::collections::HashMap;
+
+    use super::{Head, attributes, clip, decode, head, head_ended};
 
     #[test]
     fn heads_give_their_open_graph_fields_first() {
@@ -265,5 +267,53 @@ mod tests {
         assert_eq!(clip("abcdef", 4), "abc…");
         assert_eq!(clip("abcd", 4), "abcd");
         assert_eq!(clip("a\u{7}b", 4), "ab");
+    }
+
+    #[test]
+    fn heads_keep_the_first_title_and_only_canonical_links() {
+        assert_eq!(
+            head(b"<title>One</title><title>Two</title>")
+                .title
+                .as_deref(),
+            Some("One")
+        );
+        assert_eq!(head(b"<link rel=icon href=/i.png>").canonical, None);
+        assert_eq!(
+            head(b"<link rel=canonical href=/a><link rel=canonical href=/b>")
+                .canonical
+                .as_deref(),
+            Some("/a")
+        );
+        let ended = head(b"<title>T</title></head><meta name=description content=late>");
+        assert_eq!(ended.description, None);
+        assert_eq!(head(b"<metacontent=x name=description>").description, None);
+    }
+
+    #[test]
+    fn attributes_read_every_quoting() {
+        let map = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        assert_eq!(
+            attributes(r#" A="1" b='2' c=3 d e = "5"/f=6 a=7"#),
+            map(&[
+                ("a", "1"),
+                ("b", "2"),
+                ("c", "3"),
+                ("d", ""),
+                ("e", "5"),
+                ("f", "6")
+            ])
+        );
+        assert_eq!(attributes(r#" x="y"z=1"#), map(&[("x", "y"), ("z", "1")]));
+        assert_eq!(
+            attributes(" async/content=x"),
+            map(&[("async", ""), ("content", "x")])
+        );
+        assert_eq!(attributes(r#" q="open"#), map(&[("q", "open")]));
+        assert_eq!(attributes(""), HashMap::new());
     }
 }

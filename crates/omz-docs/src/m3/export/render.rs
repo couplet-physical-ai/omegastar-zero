@@ -304,4 +304,35 @@ mod tests {
         );
         assert_eq!(Page::Html.content_type(), "text/html; charset=utf-8");
     }
+
+    #[test]
+    fn html_keeps_the_width_title_and_linked_page_titles() {
+        let linked = Uuid::from_u128(9).to_string();
+        let content = json!({"type":"doc","content":[{"type":"paragraph","attrs":{"blockId":"para-one"},
+            "content":[{"type":"pageLink","attrs":{"pageId":linked}}]}]});
+        let titles: Map<String, Value> = [(linked, json!("Pump runbook"))].into_iter().collect();
+        let titles = Arc::new(titles);
+        for (width, class) in [
+            ("wide", "wide"),
+            ("full", "full"),
+            ("narrow", "narrow"),
+            ("odd", "narrow"),
+        ] {
+            let src = Source::new(
+                Uuid::nil(),
+                "T & co".to_owned(),
+                width,
+                content.clone(),
+                &json!({}),
+            );
+            let html = page(Page::Html, &src, Arc::clone(&titles));
+            assert!(
+                html.contains(&format!("<div class=\"os-doc os-doc--{class}")),
+                "{width}: {html}"
+            );
+            assert!(html.contains("<title>T &amp; co</title>"), "{html}");
+            assert!(html.contains("Pump runbook"), "{html}");
+            assert!(page(Page::Markdown, &src, Arc::clone(&titles)).contains("Pump runbook"));
+        }
+    }
 }

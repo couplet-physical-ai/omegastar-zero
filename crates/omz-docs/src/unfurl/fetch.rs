@@ -284,3 +284,34 @@ fn cut(body: Vec<u8>, error: FetchError) -> Body {
         Ok((body, true))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PAGE_BYTES, request_headers, take};
+
+    #[test]
+    fn bodies_stop_past_the_cap_not_at_it() {
+        assert!(take(&mut Vec::new(), &vec![b'a'; MAX_PAGE_BYTES]).is_none());
+        let mut body = Vec::new();
+        let cut = take(&mut body, &vec![b'a'; MAX_PAGE_BYTES + 1])
+            .unwrap()
+            .unwrap();
+        assert_eq!((cut.0.len(), cut.1), (MAX_PAGE_BYTES, true));
+        assert!(take(&mut b"<head>".to_vec(), b"<title>").is_none());
+        assert!(
+            take(&mut b"<title>x".to_vec(), b"</head>")
+                .unwrap()
+                .unwrap()
+                .1
+        );
+    }
+
+    #[test]
+    fn requests_ask_for_plain_html() {
+        let headers = request_headers();
+        assert_eq!(headers["accept-encoding"], "identity");
+        assert!(headers["accept"].to_str().unwrap().starts_with("text/html"));
+        assert_eq!(headers["connection"], "close");
+        assert_eq!(headers["accept-language"], "en-US,en;q=0.8");
+    }
+}

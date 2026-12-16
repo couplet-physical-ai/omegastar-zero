@@ -82,9 +82,8 @@ fn build(s: &str, parts: &UrlParts) -> Option<SafeUrl> {
     let slash = if rest.starts_with('/') { "" } else { "/" };
     let key = format!("{scheme}://{host}{port}{slash}{rest}");
     let url = Url::parse(&key).ok()?;
-    let plain = url.username().is_empty() && url.password().is_none();
     let same = url.host_str() == Some(host) && url.port_or_known_default() == Some(parts.port);
-    (plain && same).then(|| SafeUrl {
+    same.then(|| SafeUrl {
         url,
         host: host.to_owned(),
         port: parts.port,
@@ -98,7 +97,9 @@ mod tests {
 
     use url::Url;
 
-    use super::{check, public_addr, resolve};
+    use omz_docmodel::netpolicy::{Scheme, UrlParts};
+
+    use super::{build, check, public_addr, resolve};
 
     #[test]
     fn url_policy_table() {
@@ -139,6 +140,10 @@ mod tests {
             assert_eq!(check(raw, &["work.example.com"]), None, "{raw}");
         }
         assert!(check("https://notwork.example.com/", &["work.example.com"]).is_some());
+        assert_eq!(
+            check("HTTP://AB.IO/Path", &[]).map(|safe| safe.key),
+            Some("http://ab.io/Path".to_owned())
+        );
         let long = format!("https://example.com/{}", "a".repeat(2100));
         assert_eq!(check(&long, &[]), None);
         assert_eq!(
@@ -164,6 +169,9 @@ mod tests {
         assert_eq!(key("http://127.0.0.1/"), None);
         assert_eq!(key("https://work.example.com/"), None);
         assert_eq!(key("   "), None);
+        let edge = format!("https://example.com/{}", "a".repeat(2048 - 20));
+        assert_eq!(edge.len(), 2048);
+        assert_eq!(key(&edge), Some(edge.clone()));
         assert_eq!(key(&format!("/{}", "a".repeat(2100))), None);
     }
 
@@ -206,6 +214,39 @@ mod tests {
         assert!(
             !public_addr(&v6("2606:4700::1111", 3)),
             "a zone id is link-local"
+        );
+    }
+
+    #[test]
+    fn the_parser_must_see_the_checked_origin() {
+        let parts = |s: &str, host: &str| {
+            let host_start = s.find(host).unwrap();
+            UrlParts {
+                scheme: Scheme::Https,
+                host_start,
+                host_end: host_start + host.len(),
+                last_dot: host_start + host.rfind('.').unwrap(),
+                port: 443,
+                rest_start: host_start + host.len(),
+                rest_end: s.len(),
+            }
+        };
+        let ok = "https://example.com/x";
+        assert_eq!(
+            build(ok, &parts(ok, "example.com")).map(|safe| safe.key),
+            Some(ok.to_owned())
+        );
+        let upper = "https://EXAMPLE.com/x";
+        assert_eq!(build(upper, &parts(upper, "EXAMPLE.com")), None);
+        let userinfo = "https://u@example.com/x";
+        assert_eq!(build(userinfo, &parts(userinfo, "u@example.com")), None);
+        let wrong_port = UrlParts {
+            port: 80,
+            ..parts(ok, "example.com")
+        };
+        assert_eq!(
+            build(ok, &wrong_port).map(|safe| safe.key),
+            Some("https://example.com:80/x".to_owned())
         );
     }
 }

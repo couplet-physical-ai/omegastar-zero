@@ -114,6 +114,7 @@ mod tests {
         assert_eq!(positive("\"a -b\" c"), "\"a -b\" c");
         assert_eq!(positive("well-known - x"), "well-known - x");
         assert_eq!(positive("-"), "-");
+        assert_eq!(positive("\"a b\" -c d"), "\"a b\"  d");
     }
 
     #[test]
