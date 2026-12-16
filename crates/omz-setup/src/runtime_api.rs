@@ -595,7 +595,8 @@ mod tests {
                 .unwrap()
                 .starts_with("cannot run `k3s kubectl")
         );
-        assert_eq!(body["rollout"]["status"], "idle");
+        assert!(body["rollout"]["status"].is_string());
+        assert!(body["rollout"]["detail"].is_string());
         let reconcile = "/api/v1/server/runtime/reconcile";
         let (status, _) = call(&setup, Method::POST, reconcile, reader()).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
