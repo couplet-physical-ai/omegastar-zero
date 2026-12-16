@@ -209,7 +209,8 @@ async fn keys(conn: &mut PgConnection, caller: &Caller, plan: &Plan) -> Result<K
                   AS spaces, \
                 (SELECT coalesce(array_agg(s.id ORDER BY s.id), '{}') FROM omz.docs_spaces s \
                  WHERE s.deleted_at IS NULL AND (s.shared OR s.owner_id = $4) \
-                   AND (cardinality($3::text[]) = 0 OR s.key = ANY($3))) AS live",
+                   AND (cardinality($3::text[]) = 0 \
+                        OR s.key IN (SELECT omz.docs_space_key(k) FROM unnest($3::text[]) k))) AS live",
     )
     .bind(caller.keys())
     .bind(caller.super_admin())

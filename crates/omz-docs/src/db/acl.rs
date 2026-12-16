@@ -293,7 +293,7 @@ pub async fn space(state: &AppState, caller: &Caller, key: &str) -> Result<Space
 /// [`space`] decided inside `tx`: the space's access list is held FOR SHARE before the read.
 pub async fn space_in(tx: &mut Tx, caller: &Caller, key: &str) -> Result<SpaceAccess> {
     let acl: Uuid = sqlx::query_scalar(
-        "SELECT acl_id FROM omz.docs_spaces WHERE key = $1 AND deleted_at IS NULL",
+        "SELECT acl_id FROM omz.docs_spaces WHERE key = omz.docs_space_key($1) AND deleted_at IS NULL",
     )
     .bind(key)
     .fetch_optional(&mut **tx)
@@ -315,7 +315,8 @@ async fn space_row(
                   AS space_level, \
                 EXISTS (SELECT 1 FROM omz.docs_pages p JOIN omz.docs_acl_levels($2) l ON l.acl_id = p.acl_id \
                         WHERE p.space_id = s.id AND p.deleted_at IS NULL) AS any_page \
-         FROM omz.docs_spaces s WHERE s.key = $1 AND s.deleted_at IS NULL AND (s.shared OR s.owner_id = $3)",
+         FROM omz.docs_spaces s WHERE s.key = omz.docs_space_key($1) AND s.deleted_at IS NULL \
+           AND (s.shared OR s.owner_id = $3)",
     )
     .bind(key)
     .bind(caller.keys())

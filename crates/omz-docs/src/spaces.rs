@@ -726,7 +726,7 @@ async fn space_restore(
     let mut tx = db::begin(&state).await?;
     let id: Uuid = sqlx::query_scalar(
         "UPDATE omz.docs_spaces SET deleted_at = NULL, deleted_by = NULL, tree_rev = tree_rev + 1 \
-         WHERE key = $1 AND deleted_at IS NOT NULL AND shared RETURNING id",
+         WHERE key = omz.docs_space_key($1) AND deleted_at IS NOT NULL AND shared RETURNING id",
     )
     .bind(&key)
     .fetch_optional(&mut *tx)

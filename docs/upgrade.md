@@ -121,7 +121,7 @@ The desktop app offers the update under **Settings → About**.
 
 The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts. Pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
 
-- Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key is recorded, but in v0.2.0 it does not open the space yet: use the new key, which `omzero docs spaces list` shows.
+- Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key still opens the space, in links, the API and `omzero docs`; `omzero docs spaces list` shows the new one.
 - Spaces open to everyone give everyone edit access, as v0.1 did. In members-only spaces, members and groups with read get `view`, and those with write get `edit`. The creator of each space becomes its admin.
 - v0.1 comments become page comments, and the text they quoted is kept with them.
 - The v0.1 tables stay in the database, renamed to `omz.docs_v1_*`. v0.3 drops them.

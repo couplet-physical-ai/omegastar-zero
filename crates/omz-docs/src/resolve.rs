@@ -1,6 +1,7 @@
 //! `GET /api/v1/docs/resolve?url=`: the page a link names, when you can view it. This server's page links
 //! (`/docs/pages/{id}`, `/docs/d/{id}`), the older `/app/docs/{key}/{id}`, `/d/{id}` and `omegastar://docs/…`
-//! forms and a bare id.
+//! forms and a bare id. A space link of the older forms, `/app/docs/{key}`, names the space's home page; a v0.1
+//! key opens the space it was converted to.
 
 use axum::extract::{Query, State};
 use axum::routing::get;
@@ -11,7 +12,8 @@ use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::caller::Caller;
-use crate::page_reads::{self, PageRef};
+use crate::page_reads::{self, PageRef, PageSummary};
+use crate::spaces;
 
 /// The longest link resolved.
 pub const MAX_URL: usize = 8192;
@@ -36,13 +38,16 @@ pub struct Resolved {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     Page(Uuid),
+    /// A space by its key, current or v0.1.
+    Space(String),
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/resolve", operation_id = "docs.resolve", tag = "docs",
     summary = "Find the page a link points to",
     description = "Find the page a link names, when you can view it: this server's page links (/docs/pages/{id}, \
 /docs/d/{id}), the older /app/docs/{key}/{id}, /d/{id} and omegastar://docs/{key}/{id} forms and a bare page \
-id. Answers page (id, title, icon, space_key) or null; restricted is always false, so \
+id. An older space link, /app/docs/{key} or omegastar://docs/{key}, names the space's home page; a v0.1 space key \
+works too. Answers page (id, title, icon, space_key) or null; restricted is always false, so \
 an unknown page and one you cannot view look the same. 400 bad_request without url or with one over 8192 characters.",
     params(ResolveQuery), responses((status = 200, body = Resolved)))]
 async fn resolve(
@@ -67,11 +72,11 @@ pub async fn resolve_url(state: &AppState, caller: &Caller, url: &str) -> Result
     if url.len() > MAX_URL {
         return Err(bad("url is at most 8192 characters"));
     }
-    let id = target(url).map(|Target::Page(id)| id);
-    let page = match id {
-        Some(id) => page_reads::summaries(state, caller, &[id], false)
+    let page = match target(url) {
+        Some(Target::Page(id)) => page_reads::summaries(state, caller, &[id], false)
             .await?
             .pop(),
+        Some(Target::Space(key)) => home_page(state, caller, &key).await?,
         None => None,
     };
     Ok(Resolved {
@@ -85,13 +90,33 @@ pub async fn resolve_url(state: &AppState, caller: &Caller, url: &str) -> Result
     })
 }
 
-/// What `link` names; None for anything that is not a docs page link.
+/// The home page of space `key`, when the caller can view it; None for an unknown or hidden space.
+async fn home_page(state: &AppState, caller: &Caller, key: &str) -> Result<Option<PageSummary>> {
+    match spaces::get_space(state, caller, key).await {
+        Ok(space) => Ok(space.home_page),
+        Err(Error::NotFound { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// What `link` names; None for anything that is not a docs page or older space link.
 pub fn target(link: &str) -> Option<Target> {
     let link = link.trim();
     if let Ok(id) = Uuid::parse_str(link) {
         return Some(Target::Page(id));
     }
-    docs(link)
+    docs(link).or_else(|| space(link))
+}
+
+/// `/app/docs/{key}` and `omegastar://docs/{key}`, without a page id.
+fn space(link: &str) -> Option<Target> {
+    let segs = segments(link);
+    let at = segs.iter().position(|s| *s == "docs")?;
+    let before = at.checked_sub(1).and_then(|i| segs.get(i))?;
+    match (*before, segs.get(at.saturating_add(1)..)?) {
+        ("app" | "omegastar:", [key]) => Some(Target::Space((*key).to_owned())),
+        _ => None,
+    }
 }
 
 fn segments(link: &str) -> Vec<&str> {
@@ -152,9 +177,19 @@ mod tests {
             "https://example.com/somewhere",
             "/docs/pages/not-an-id",
             "/docs/spaces/ENG",
+            "/docs/eng-docs",
+            "/app/docs",
+            "/app/docs/eng-docs/not-an-id",
             "",
         ] {
             assert_eq!(target(none), None, "{none}");
+        }
+        for (link, key) in [
+            ("/app/docs/eng-docs", "eng-docs"),
+            ("https://omz.example.org/app/docs/ENG?x=1", "ENG"),
+            ("omegastar://docs/eng-docs#top", "eng-docs"),
+        ] {
+            assert_eq!(target(link), Some(Target::Space(key.to_owned())), "{link}");
         }
     }
 }
