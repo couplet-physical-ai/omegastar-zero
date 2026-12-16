@@ -1937,3 +1937,31 @@ async fn a_service_module_backup_holds_its_schema_only() {
     purge(&h.state, "zzdata", &access).await.unwrap();
     h.temp.drop().await;
 }
+
+#[tokio::test]
+async fn the_catalog_lists_add_ons_and_marks_the_installed_ones() {
+    let Some(h) = harness().await else { return };
+    let installed = |body: &Value| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["id"].clone(), entry["installed"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let uri = "/api/v1/services/catalog";
+    let (status, _, _) = call(&h.app, "GET", uri, Some("Bearer user:member"), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let admin = Some("Bearer user:admin");
+    let (status, _, body) = call(&h.app, "GET", uri, admin, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(installed(&body), [(json!("procure"), json!(false))]);
+    assert_eq!(
+        body["items"][0]["image"],
+        json!("ghcr.io/couplet-physical-ai/omz-procure:0.2.0")
+    );
+    running(&h.state, &manifest("procure", &json!({})), 17998).await;
+    let (_, _, body) = call(&h.app, "GET", uri, admin, None).await;
+    assert_eq!(installed(&body), [(json!("procure"), json!(true))]);
+    h.temp.drop().await;
+}

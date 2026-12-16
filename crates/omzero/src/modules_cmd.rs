@@ -19,7 +19,8 @@ pub(crate) enum ModulesCommand {
     List,
     /// Show one service module
     Get { id: String },
-    /// Install a service module from an omz-module.json file, a manifest URL or an image reference
+    /// Install a service module from an omz-module.json file, a manifest URL, an image reference
+    /// or the id of an add-on that `omzero services catalog` lists, such as procure
     Install { source: String },
     /// Redeploy a service module; give a new manifest file, URL or image, or read its source again
     Update { id: String, source: Option<String> },

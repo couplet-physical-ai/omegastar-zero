@@ -174,6 +174,8 @@ pub enum OpsError {
     TooLarge { limit: usize },
     #[error("send either `body` or files and form fields, not both")]
     Both,
+    #[error("`{op}` takes no request body; give its parameters as arguments of their own")]
+    NoBody { op: String },
 }
 
 /// Every operation with an `operationId`, sorted by id.
@@ -425,7 +427,13 @@ impl Operation {
         files: Vec<Part>,
     ) -> Result<ApiRequest, OpsError> {
         let mut known: BTreeSet<&str> = self.params.iter().map(|p| p.name.as_str()).collect();
-        known.extend(self.body.as_ref().map(|_| BODY));
+        let empty = |v: &Value| v.is_null() || v.as_object().is_some_and(Map::is_empty);
+        if self.body.is_none() && args.get(BODY).is_some_and(|v| !empty(v)) {
+            return Err(OpsError::NoBody {
+                op: self.id.clone(),
+            });
+        }
+        known.insert(BODY);
         if self.form.is_some() {
             known.insert(FILES);
             known.extend(self.text_fields());
@@ -476,7 +484,7 @@ impl Operation {
             .filter_map(|name| present(name).map(|value| Part::text(name, &plain(value))))
             .collect();
         parts.extend(files);
-        let json = present(BODY).cloned();
+        let json = present(BODY).filter(|_| self.body.is_some()).cloned();
         match (&self.form, json) {
             (None, _) if !parts.is_empty() => Err(OpsError::Unknown {
                 name: FILES.to_owned(),
@@ -948,8 +956,18 @@ mod tests {
             (
                 "people.get",
                 json!({"id": "7", "body": {}}),
-                Err(OpsError::Unknown {
-                    name: "body".into(),
+                Ok(get("/api/v1/people/7")),
+            ),
+            (
+                "people.get",
+                json!({"id": "7", "body": null}),
+                Ok(get("/api/v1/people/7")),
+            ),
+            (
+                "people.get",
+                json!({"id": "7", "body": {"name": "x"}}),
+                Err(OpsError::NoBody {
+                    op: "people.get".into(),
                 }),
             ),
         ];
@@ -1008,8 +1026,15 @@ mod tests {
             (
                 json!({"body": {}}),
                 Vec::new(),
-                Err(OpsError::Unknown {
-                    name: "body".into(),
+                Err(OpsError::Missing {
+                    name: "files".into(),
+                }),
+            ),
+            (
+                json!({"body": {"a": 1}}),
+                vec![png(b"x")],
+                Err(OpsError::NoBody {
+                    op: "people.photo_upload".into(),
                 }),
             ),
         ];

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { installBody } from "./services";
+import { type CatalogEntry, installBody, offered } from "./services";
+
+const entry = (id: string, installed: boolean): CatalogEntry => ({ id, name: id, summary: "", image: `x/${id}:1`, license: "MIT", installed });
+
+describe("offered", () => {
+  it("keeps the add-ons that are not installed, in catalog order", () => {
+    expect(offered([entry("procure", false), entry("tasks", true), entry("erp", false)]).map((e) => e.id)).toEqual(["procure", "erp"]);
+    expect(offered([])).toEqual([]);
+  });
+});
 
 describe("installBody", () => {
   it("sends a source or a parsed manifest", () => {

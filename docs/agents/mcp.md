@@ -135,6 +135,34 @@ The link `meet_join` returns carries a token that names the caller, so the call 
 
 Without a domain, `meet_join` answers `409 no_domain` with the hint to set one up.
 
+## Worked example: Procurement
+
+The Procurement add-on (module id `procure`) shows how a module's operations become tools. An admin installs it from the catalog with `omzero modules install procure`; `services_catalog` lists what else the server offers. Its 199 operations then join the API description, each as one tool:
+
+| Operation id | Tool | Method and path | Annotations |
+|--------------|------|-----------------|-------------|
+| `procure.requests.list` | `procure_requests_list` | `GET /api/v1/procure/requests` | read-only |
+| `procure.requests.create` | `procure_requests_create` | `POST /api/v1/procure/requests` | none |
+| `procure.requests.submit` | `procure_requests_submit` | `POST /api/v1/procure/requests/{id}/submit` | none |
+| `procure.requests.approve` | `procure_requests_approve` | `POST /api/v1/procure/requests/{id}/approve` | none |
+| `procure.requests.cancel` | `procure_requests_cancel` | `POST /api/v1/procure/requests/{id}/cancel` | destructive (`x-omz-destructive`) |
+| `procure.vendors.delete` | `procure_vendors_delete` | `DELETE /api/v1/procure/vendors/{id}` | destructive, idempotent |
+
+A module marks its own destructive `POST` operations with `x-omz-destructive: true` in the OpenAPI document it serves. The server keeps the mark when it merges the document, so the tool carries the hint. Schemas the module leaves untyped, such as `{}`, reach the tool as "any value".
+
+A request goes from draft to purchase order in four calls. The requester creates and submits it, and an approver approves it:
+
+```json
+{"name": "procure_requests_create", "arguments": {"body": {
+  "requestType": "purchase", "name": "Servo motors for the gripper rig", "vendorId": "0193…",
+  "lines": [{"description": "Servo", "quantity": "6", "unitPrice": {"amount": "14.50", "currency": "USD"}}]}}}
+{"name": "procure_requests_submit", "arguments": {"id": "0193…"}}
+{"name": "procure_requests_list", "arguments": {"view": "needs_my_approval"}}
+{"name": "procure_requests_approve", "arguments": {"id": "0193…", "body": {"comment": "Approved"}}}
+```
+
+Each call runs as the key's owner. A person without `procure:approve` gets a tool error `forbidden: requests.approve needs procure:approve`. Once approved, `procure_purchase_orders_list` shows the new order, and the requester and approver both find a notice in `notify_inbox` that links to the request. An operation without a request body, such as `procure_requests_submit`, ignores an empty `body`; a `body` with content is refused with a message that the operation takes none.
+
 ## Print a ready configuration
 
 ```sh

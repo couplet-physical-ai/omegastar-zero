@@ -192,6 +192,7 @@ The mention markup, `@[Name](person:<id>)`, and who is notified are in [contract
 
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
+| `services.catalog` | GET | `/api/v1/services/catalog` | List the add-on modules this server offers and whether each is installed |
 | `services.get` | GET | `/api/v1/services/{id}` | Get one service module |
 | `services.install` | POST | `/api/v1/services` | Install a service module from its manifest, a manifest URL or an image (admin) |
 | `services.list` | GET | `/api/v1/services` | List installed service modules with their status |

@@ -23,6 +23,7 @@ use tracing::warn;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::catalog;
 use crate::database::{self, Access};
 use crate::manifest::{Manifest, invalid};
 use crate::openapi::{filter, parse};
@@ -101,7 +102,8 @@ async fn resolve(state: &AppState, body: InstallBody) -> Result<(Manifest, Sourc
             let text = fetch_manifest(state, &source).await?;
             Ok((Manifest::parse(&text)?, Source::Url(source)))
         }
-        (None, Some(image)) => {
+        (None, Some(source)) => {
+            let image = catalog::image(&source).to_owned();
             let text = runtime::image_manifest(state, &image).await?;
             Ok((Manifest::parse(&text)?, Source::Image(image)))
         }

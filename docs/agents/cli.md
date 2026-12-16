@@ -27,7 +27,7 @@ omzero --help
 | `omzero setup pair\|database\|domain\|sso\|admin\|status` | Your computer | Walks a new server through setup. See [Install](../install.md). |
 | `omzero api <METHOD> <PATH>` | Your computer | Sends one request to any path. |
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
-| `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL or an image. |
+| `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL, an image or the id of an add-on from `omzero services catalog`. |
 | `omzero server domain\|certificate\|google\|hostnames\|runtime …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server, and runs its bundled services. See [Server administration](#server-administration) and [The bundled services](#the-bundled-services). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
@@ -147,6 +147,7 @@ omzero <words of the operation id> [path parameters…] [--<parameter> <value>]�
 - **Path parameters** follow the words, in the order they appear in the path.
 - **Query parameters** are options: `--q ada --limit 5`. Values that are not strings in the schema are parsed as JSON, so `--active false` sends a boolean.
 - **The request body** is `--data` with inline JSON, or `--data @file.json` to read a file.
+- An operation without a request body ignores `--data '{}'`, and refuses any other `--data` with a message that it takes none.
 
 ```sh
 omzero people list --q ada --limit 5
@@ -226,6 +227,48 @@ omzero meet invite <id> --data '{"emails": ["ada@example.com"]}'
 ```
 
 `join` prints your own link into the call, good for one hour; open it, do not share it. Admins turn meetings on and off with `omzero meet status`, `omzero meet enable [--data '{"turn": true}']` and `omzero meet disable`. Setting a domain with `omzero server domain set` turns meetings on as well, unless `--no-meetings` is given.
+
+## Worked example: Procurement
+
+The Procurement add-on (module id `procure`) adds 199 generated commands under `omzero procure`. An admin installs it from the catalog:
+
+```sh
+omzero services catalog          # the add-ons this server offers
+omzero modules install procure   # pulls its image and starts it
+omzero modules get procure       # running, with its operations
+```
+
+The command words follow the operation ids:
+
+| Operation id | Command |
+|--------------|---------|
+| `procure.requests.list` | `omzero procure requests list` |
+| `procure.requests.create` | `omzero procure requests create --data …` |
+| `procure.requests.approve` | `omzero procure requests approve <id> --data …` |
+| `procure.purchase_orders.list` | `omzero procure purchase-orders list` |
+| `procure.vendors.create` | `omzero procure vendors create --data …` |
+
+A purchase request from draft to purchase order, each step under its own person's profile:
+
+```sh
+OMZ_PROFILE=riley omzero procure requests create --data '{"requestType": "purchase",
+  "name": "Servo motors for the gripper rig", "vendorId": "0193…",
+  "lines": [{"description": "Servo", "quantity": "6", "unitPrice": {"amount": "14.50", "currency": "USD"}}]}'
+OMZ_PROFILE=riley omzero procure requests submit 0193…
+OMZ_PROFILE=morgan omzero procure requests approve 0193… --data '{"comment": "looks fine"}'
+# error: 403 forbidden: requests.approve needs procure:approve
+OMZ_PROFILE=alex omzero procure requests list --view needs_my_approval
+OMZ_PROFILE=alex omzero procure requests approve 0193… --data '{"comment": "Approved"}'
+omzero procure purchase-orders list
+OMZ_PROFILE=riley omzero notify inbox
+```
+
+A fresh install of the add-on comes with the request type `purchase` ("Purchase request"), so requesters can start before an admin sets anything up. Its one approval step is open to anyone holding `procure:approve`. An admin grants `procure:approve` on its own, or bundles it into a role:
+
+```sh
+omzero access roles-create --data '{"name": "buyers", "permissions": ["procure:write", "procure:approve", "procure:buy"]}'
+omzero access user-roles-set <user id> --data '{"roles": ["member", "buyers"]}'
+```
 
 ## Raw requests
 

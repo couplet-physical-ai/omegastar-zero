@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import { modules as registry } from "../modules/registry";
@@ -22,7 +22,7 @@ import {
   Textarea,
   useToast,
 } from "../ui";
-import { installBody } from "./services";
+import { type CatalogEntry, installBody, offered } from "./services";
 
 const describe = (module: ServerModule): string => {
   if (module.id === "platform") return "Custom data, APIs and layout";
@@ -75,7 +75,10 @@ function InstallDialog({ onClose, onDone }: { onClose: () => void; onDone: (name
         </>
       }
     >
-      <Field label="Manifest URL or image" hint="An https URL of omz-module.json, or an image with /omz-module.json inside">
+      <Field
+        label="Manifest URL, image or add-on"
+        hint="An https URL of omz-module.json, an image with /omz-module.json inside, or the id of an add-on"
+      >
         <Input mono value={source} onChange={(event) => setSource(event.target.value)} placeholder="ghcr.io/org/app:1.0.0" />
       </Field>
       <Field label="Or paste omz-module.json" error={error || undefined}>
@@ -120,6 +123,62 @@ function RemoveDialog({ module, onClose, onDone }: { module: ServerModule; onClo
       <p>The module stops and its pages, operations and permissions go away.</p>
       <Checkbox label="Also delete its data (its database schema and secrets)" checked={purge} onChange={setPurge} />
     </Dialog>
+  );
+}
+
+/** The add-ons this server offers and has not installed, each with an Install button. Read once per mount. */
+function Addons({ onInstalled }: { onInstalled: () => void }) {
+  const [entries, setEntries] = useState<CatalogEntry[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const toast = useToast();
+  useEffect(() => {
+    let live = true;
+    api
+      .get<{ items: CatalogEntry[] }>("/api/v1/services/catalog")
+      .then((catalog) => {
+        if (live) setEntries(offered(catalog.items));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (entries.length === 0) return null;
+  const install = async (entry: CatalogEntry) => {
+    setBusy(entry.id);
+    try {
+      await api.post("/api/v1/services", { source: entry.id });
+      toast({ message: `${entry.name} installed`, tone: "ok" });
+      onInstalled();
+    } catch (failure) {
+      toast({ message: `Could not install ${entry.name}`, hint: reason(failure), tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="settings__group">
+      <GroupHeader label="Add-ons" count={entries.length} />
+      <List label="Add-ons">
+        {entries.map((entry) => (
+          <ListItem
+            key={entry.id}
+            leading={
+              <span className="settings__module-icon">
+                <Icon name="box" size={15} />
+              </span>
+            }
+            title={entry.name}
+            meta={`${entry.summary} · ${entry.license}`}
+            trailing={
+              <Button size="sm" disabled={busy !== null} onClick={() => void install(entry)}>
+                {busy === entry.id ? "Installing…" : `Install ${entry.name}`}
+              </Button>
+            }
+          />
+        ))}
+      </List>
+    </section>
   );
 }
 
@@ -209,6 +268,10 @@ export function Modules() {
             </p>
           )}
         </section>
+      ) : null}
+      {isAdmin && hosting ? (
+        // Remounted, so read again, whenever the installed service modules change.
+        <Addons key={services.map((module) => module.id).join(",")} onInstalled={() => void reloadModules()} />
       ) : null}
       {installing ? (
         <InstallDialog
