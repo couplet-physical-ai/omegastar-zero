@@ -83,6 +83,13 @@ pub enum SetupError {
     WrongStep { step: StepId },
     #[error("{message}")]
     Invalid { code: &'static str, message: String },
+    /// A refused value of the request body field `field`; it answers with `error.fields`.
+    #[error("{message}")]
+    Field {
+        code: &'static str,
+        field: &'static str,
+        message: String,
+    },
     #[error(transparent)]
     Runtime(#[from] omz_runtime::RuntimeError),
     #[error(transparent)]
@@ -100,12 +107,52 @@ impl SetupError {
         }
         text
     }
+
+    /// A refused value or a database URL that does not work, as a failure of the request body field `field`.
+    pub(crate) fn on_field(self, field: &'static str) -> Self {
+        let code = match &self {
+            Self::Invalid { code, .. } | Self::DatabaseCheck { code, .. } => *code,
+            Self::DatabaseUrl { .. } | Self::DatabaseUrlSyntax(_) => "invalid_database_url",
+            Self::DatabaseConnect(_) | Self::DatabaseTimeout { .. } => "database_unreachable",
+            Self::File { .. }
+            | Self::Toml { .. }
+            | Self::Json { .. }
+            | Self::Spawn { .. }
+            | Self::Command { .. }
+            | Self::Timeout { .. }
+            | Self::NotRoot
+            | Self::Unhealthy { .. }
+            | Self::Random(_)
+            | Self::Certificate(_)
+            | Self::Pem { .. }
+            | Self::NoCertificate { .. }
+            | Self::Tls(_)
+            | Self::PinnedConfigured
+            | Self::WrongStep { .. }
+            | Self::Field { .. }
+            | Self::Runtime(_)
+            | Self::Core(_) => return self,
+        };
+        Self::Field {
+            code,
+            field,
+            message: self.chain(),
+        }
+    }
 }
 
 impl From<SetupError> for Error {
     fn from(error: SetupError) -> Self {
         if let SetupError::Core(core) = error {
             return core;
+        }
+        if let SetupError::Field {
+            code,
+            field,
+            message,
+        } = error
+        {
+            return Error::field(code, field, message);
         }
         let domain = |status, code, hint| Error::Domain {
             status,
@@ -143,6 +190,7 @@ impl From<SetupError> for Error {
                 "Replace the files tls_cert and tls_key name, then restart the server.",
             ),
             SetupError::Core(_)
+            | SetupError::Field { .. }
             | SetupError::File { .. }
             | SetupError::Toml { .. }
             | SetupError::Json { .. }
@@ -277,6 +325,28 @@ mod tests {
         for (code, part) in expected {
             assert!(hint(code).contains(part), "{code}: {}", hint(code));
         }
+    }
+
+    #[test]
+    fn input_failures_land_on_their_field() {
+        let fields = |error: SetupError| Error::from(error).body().error;
+        let url = fields(SetupError::DatabaseUrl { reason: "no host" }.on_field("url"));
+        assert_eq!(url.code, "invalid_database_url");
+        assert_eq!(
+            url.fields.get("url").map(String::as_str),
+            Some("invalid database URL: no host")
+        );
+        let unreachable =
+            fields(SetupError::DatabaseConnect(sqlx::Error::PoolTimedOut).on_field("url"));
+        assert_eq!(unreachable.code, "database_unreachable");
+        assert!(unreachable.fields.contains_key("url"));
+        let check = SetupError::DatabaseCheck {
+            code: "database_no_create",
+            message: "no".into(),
+        };
+        assert_eq!(fields(check.on_field("url")).code, "database_no_create");
+        let kept = fields(SetupError::NotRoot.on_field("url"));
+        assert_eq!((kept.code.as_str(), kept.fields.len()), ("setup_failed", 0));
     }
 
     #[test]

@@ -135,11 +135,11 @@ async fn database(
 ) -> Result<Json<SetupState>, Error> {
     authorize(&setup, &actor)?;
     expect_need(&setup, Need::Database)?;
-    let dsn = Dsn::parse(&input.url)?;
+    let dsn = Dsn::parse(&input.url).map_err(|error| error.on_field("url"))?;
     start_input(&setup, Need::Database)?;
     let outcome = connect(&setup, dsn).await;
     setup.settle(StepId::Database, outcome.as_deref()).await;
-    outcome?;
+    outcome.map_err(|error| error.on_field("url"))?;
     Ok(Json(setup.state_with_code()))
 }
 
@@ -179,9 +179,13 @@ pub(crate) fn valid_domain(text: &str) -> Result<String, SetupError> {
     if labels.len() >= 2 && domain.len() <= 253 && labels.iter().all(label_ok) && tld_ok {
         Ok(domain)
     } else {
-        Err(SetupError::Invalid {
+        Err(SetupError::Field {
             code: "invalid_domain",
-            message: format!("{} is not a domain name", text.trim()),
+            field: "domain",
+            message: format!(
+                "{} is not a domain name, such as work.example.com",
+                text.trim()
+            ),
         })
     }
 }
@@ -277,24 +281,30 @@ struct AdminCreated {
 }
 
 fn check_admin(input: &AdminInput) -> Result<(), SetupError> {
-    let invalid = |code, message: &str| SetupError::Invalid {
+    let invalid = |code, field, message: &str| SetupError::Field {
         code,
+        field,
         message: message.to_owned(),
     };
     if input.name.trim().is_empty() {
-        return Err(invalid("invalid_name", "the name is empty"));
+        return Err(invalid("invalid_name", "name", "A name is required"));
     }
     let email = input.email.trim();
     if email
         .split_once('@')
         .is_none_or(|(user, host)| user.is_empty() || !host.contains('.'))
     {
-        return Err(invalid("invalid_email", "the email address is not valid"));
+        return Err(invalid(
+            "invalid_email",
+            "email",
+            "Enter an email address like name@example.org",
+        ));
     }
     if input.password.chars().count() < 8 {
         return Err(invalid(
             "weak_password",
-            "the password needs at least 8 characters",
+            "password",
+            "Use at least 8 characters",
         ));
     }
     Ok(())
@@ -529,6 +539,7 @@ mod tests {
             (status, code(&answer)),
             (StatusCode::BAD_REQUEST, "invalid_database_url")
         );
+        assert!(answer["error"]["fields"]["url"].is_string());
         assert_eq!(fx.setup.state().status(StepId::Database), Status::Pending);
 
         let unreachable = json!({"url": "postgres://u:p@127.0.0.1:1/omz"});
@@ -691,6 +702,12 @@ mod tests {
         ] {
             let (status, answer) = post(&fx.setup, "/api/setup/admin", body).await;
             assert_eq!((status, code(&answer)), (StatusCode::BAD_REQUEST, expected));
+            let field = match expected {
+                "invalid_name" => "name",
+                "invalid_email" => "email",
+                _ => "password",
+            };
+            assert!(answer["error"]["fields"][field].is_string(), "{expected}");
         }
         assert_eq!(fx.setup.state().status(StepId::Admin), Status::Pending);
         let valid = json!({"name": "A", "email": "a@example.com", "password": "12345678"});

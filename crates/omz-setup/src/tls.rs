@@ -737,28 +737,30 @@ fn own(cert: &Path, key: &Path, source: Source) -> Result<Own, SetupError> {
 
 /// An uploaded chain and key that parse and belong together.
 fn build_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
-    let invalid = |message: String| SetupError::Invalid {
+    let invalid = |field, message: String| SetupError::Field {
         code: "invalid_certificate",
+        field,
         message,
     };
     let chain = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| invalid(format!("cert_pem is not PEM: {error}")))?;
+        .map_err(|error| invalid("cert_pem", format!("cert_pem is not PEM: {error}")))?;
     let leaf = chain
         .first()
-        .ok_or_else(|| invalid("cert_pem holds no CERTIFICATE block".to_owned()))?;
-    let info = CertInfo::parse(Source::Custom, leaf)?;
+        .ok_or_else(|| invalid("cert_pem", "cert_pem holds no CERTIFICATE block".to_owned()))?;
+    let info = CertInfo::parse(Source::Custom, leaf).map_err(|error| error.on_field("cert_pem"))?;
     let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
-        .map_err(|error| invalid(format!("key_pem holds no private key: {error}")))?;
+        .map_err(|error| invalid("key_pem", format!("key_pem holds no private key: {error}")))?;
     let signing = crypto_provider()
         .key_provider
         .load_private_key(key)
-        .map_err(|error| invalid(format!("the private key cannot sign: {error}")))?;
+        .map_err(|error| invalid("key_pem", format!("the private key cannot sign: {error}")))?;
     let key = Arc::new(CertifiedKey::new(chain, signing));
     key.keys_match().map_err(|error| {
-        invalid(format!(
-            "the private key does not belong to the certificate: {error}"
-        ))
+        invalid(
+            "key_pem",
+            format!("the private key does not belong to the certificate: {error}"),
+        )
     })?;
     Ok(Custom { key, info })
 }
@@ -767,8 +769,9 @@ fn build_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
 pub fn parse_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
     let custom = build_custom(cert_pem, key_pem)?;
     if custom.info.expired() {
-        return Err(SetupError::Invalid {
+        return Err(SetupError::Field {
             code: "certificate_expired",
+            field: "cert_pem",
             message: format!(
                 "the certificate expired on {}",
                 custom.info.not_after.to_rfc3339()
@@ -781,8 +784,9 @@ pub fn parse_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError>
         .iter()
         .all(|name| name.parse::<IpAddr>().is_ok())
     {
-        return Err(SetupError::Invalid {
+        return Err(SetupError::Field {
             code: "invalid_certificate",
+            field: "cert_pem",
             message: "the certificate names no DNS name; connections by address keep the pinned certificate"
                 .to_owned(),
         });
@@ -1370,14 +1374,17 @@ mod tests {
         let (old_cert, old_key) = pem_pair(&["work.example.com"], 2021);
         let (ip_cert, ip_key) = pem_pair(&["203.0.113.7"], 2090);
         let code = |cert: &str, key: &str| match parse_custom(cert, key) {
-            Err(SetupError::Invalid { code, .. }) => code,
+            Err(SetupError::Field { code, field, .. }) => (code, field),
             other => panic!("{other:?}"),
         };
-        assert_eq!(code("junk", &key), "invalid_certificate");
-        assert_eq!(code(&cert, "junk"), "invalid_certificate");
-        assert_eq!(code(&cert, &other_key), "invalid_certificate");
-        assert_eq!(code(&old_cert, &old_key), "certificate_expired");
-        assert_eq!(code(&ip_cert, &ip_key), "invalid_certificate");
+        assert_eq!(code("junk", &key), ("invalid_certificate", "cert_pem"));
+        assert_eq!(code(&cert, "junk"), ("invalid_certificate", "key_pem"));
+        assert_eq!(code(&cert, &other_key), ("invalid_certificate", "key_pem"));
+        assert_eq!(
+            code(&old_cert, &old_key),
+            ("certificate_expired", "cert_pem")
+        );
+        assert_eq!(code(&ip_cert, &ip_key), ("invalid_certificate", "cert_pem"));
         assert!(parse_custom(&cert, &key).is_ok());
     }
 

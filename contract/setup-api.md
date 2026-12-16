@@ -68,13 +68,13 @@ A server-sent event stream. The first event carries the current state; each late
 
 Body `{"url": "postgres://user:password@host:5432/db"}`. The server connects (10 second limit), checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer, creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60. The services then start on that database.
 
-Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`.
+Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`, each with `error.fields.url`.
 
 ### `POST /api/setup/domain`
 
 Body `{"domain": "work.example.com", "meetings": true}`, or `{"domain": null}` to keep using the address and the pinned certificate. `meetings` (optional, default true) turns Meetings on at `meet.<domain>` when setup completes.
 
-With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt. Let's Encrypt checks with TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server. Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
+With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt. Let's Encrypt checks with TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server. Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain` with `error.fields.domain`.
 
 After setup, `PUT /api/v1/server/domain` changes or removes the domain (`contract/server-api.md`).
 
@@ -84,7 +84,7 @@ Body `{"google": {"client_id": "…", "client_secret": "…"}}`, or `{"google": 
 
 ### `POST /api/setup/admin`
 
-Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}` with a password of at least 8 characters. Creates the first admin and completes setup. The answer is `{"api_key": "omz_k_…", "session": "omz_s_…"}`. Errors: `400 invalid_name`, `400 invalid_email`, `400 weak_password`.
+Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}` with a password of at least 8 characters. Creates the first admin and completes setup. The answer is `{"api_key": "omz_k_…", "session": "omz_s_…"}`. Errors: `400 invalid_name`, `400 invalid_email`, `400 weak_password`, with `error.fields` naming `name`, `email` or `password`.
 
 ### `POST /api/setup/retry`
 
