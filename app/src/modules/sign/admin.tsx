@@ -8,8 +8,8 @@ import { formatDate, plural } from "./format";
 import { Confirm, CopyLink, KeyValues, Section } from "./parts";
 import type { AdminStatus, Certificate } from "./types";
 
-/** How often the page asks for progress while an install runs. */
-export const POLL_MS = 2000;
+/** How often the page asks for progress while an install runs; tests shorten it. */
+export const adminTiming = { pollMs: 2000 };
 
 const HEALTH: Record<AdminStatus["health"], { label: string; tone: Tone }> = {
   ready: { label: "Ready", tone: "ok" },
@@ -240,7 +240,7 @@ export function AdminPage({ onChanged }: { onChanged: () => void }) {
         },
         () => undefined,
       );
-    }, POLL_MS);
+    }, adminTiming.pollMs);
     return () => {
       live = false;
       clearInterval(timer);
