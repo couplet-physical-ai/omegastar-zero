@@ -228,7 +228,8 @@ pub(crate) fn role_kind(name: &str, catalog: &[String]) -> Option<RoleKind> {
     }
 }
 
-/// Catalog permissions `granted` implies: a module's `admin` includes `write`, which includes `read`.
+/// Catalog permissions `granted` implies: each one itself, and a module's `admin` includes its own
+/// permissions (such as `procure:approve`) and `write`, which includes `read`.
 pub(crate) fn implied(granted: &[String], catalog: &[String]) -> Vec<String> {
     let rank = |level: &str| LEVELS.iter().position(|l| *l == level);
     catalog
@@ -238,12 +239,14 @@ pub(crate) fn implied(granted: &[String], catalog: &[String]) -> Vec<String> {
                 return false;
             };
             granted.iter().any(|g| {
-                g.split_once(':').is_some_and(|(m, l)| {
-                    m == module
-                        && rank(l)
-                            .zip(rank(level))
-                            .is_some_and(|(have, need)| have >= need)
-                })
+                g == *permission
+                    || g.split_once(':').is_some_and(|(m, l)| {
+                        m == module
+                            && match rank(level) {
+                                Some(need) => rank(l).is_some_and(|have| have >= need),
+                                None => l == "admin",
+                            }
+                    })
             })
         })
         .cloned()
@@ -837,6 +840,40 @@ mod tests {
             implied(&strings(&["docs:read"]), &strings(&["broken"])),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn module_permissions_stay_in_custom_roles() {
+        let mut catalog = catalog_of(["procure", "people"].into_iter());
+        catalog.extend(strings(&["procure:approve", "procure:buy"]));
+        let cases = [
+            (
+                vec!["procure:approve", "people:read"],
+                vec!["people:read", "procure:approve"],
+            ),
+            (vec!["procure:write"], vec!["procure:read", "procure:write"]),
+            (
+                vec!["procure:admin"],
+                vec![
+                    "procure:read",
+                    "procure:write",
+                    "procure:admin",
+                    "procure:approve",
+                    "procure:buy",
+                ],
+            ),
+            (
+                vec!["people:admin"],
+                vec!["people:read", "people:write", "people:admin"],
+            ),
+        ];
+        for (granted, expected) in cases {
+            let mut got = implied(&strings(&granted), &catalog);
+            let mut want = strings(&expected);
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{granted:?}");
+        }
     }
 
     #[test]
