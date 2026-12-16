@@ -120,7 +120,7 @@ The role owns its schema and can reach nothing else: not the server's tables, no
 
 ### Runtime
 
-An image runs as `podman run --name omz-svc-<id> --network host --restart always --env-file …`, so it reaches `127.0.0.1` like the server and starts again at boot. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to `podman logs` or the journal, and `omzero modules logs` reads both.
+An image runs as `podman run --name omz-svc-<id> --network host --restart always --env-file …`, so it reaches `127.0.0.1` like the server and starts again at boot. The server runs it through the same runtime layer as its bundled services and the Tasks engine; on K3s it becomes a Deployment. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to `podman logs` or the journal, and `omzero modules logs` reads both.
 
 On a [K3s](../k3s.md#service-modules) server, an image runs as a Deployment `omz-svc-<id>` in the server's namespace instead. A binary still runs as a systemd unit.
 

@@ -547,10 +547,13 @@ async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Res
     store::set_status(pool, &row.id, status, &row.detail).await
 }
 
-/// Starts a module's process again. On K3s that applies it with fresh variables, since stopping scaled it to zero.
+/// Starts a module's process again. A module from an image runs again with fresh variables, as its container
+/// was stopped (on K3s its Deployment scaled to zero); a unit starts again.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn start_process(state: &AppState, row: &Row) -> Result<()> {
-    if let Some(Kind::K3s { .. }) = Kind::of(&row.manifest, state.config().runtime.kind) {
+    if Kind::of(&row.manifest, state.config().runtime.kind)
+        .is_some_and(|kind| kind.image().is_some())
+    {
         let token = module_token(state, row).await?;
         let vars = environment(state, row, &token).await?;
         runtime::deploy(state, &row.manifest, row.port(), &vars, Fetch::IfMissing).await

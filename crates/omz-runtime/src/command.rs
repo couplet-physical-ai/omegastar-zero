@@ -49,6 +49,13 @@ pub(crate) fn label(program: &Path, args: &[String]) -> String {
     }
 }
 
+/// What a container wrote, every line of it: `logs` asks the runtime for the lines it wants.
+pub(crate) fn log_text(stdout: &[u8], stderr: &[u8]) -> String {
+    String::from_utf8_lossy(&[stdout, stderr].concat())
+        .trim()
+        .to_owned()
+}
+
 /// The last 12 lines of `bytes`.
 pub(crate) fn tail(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
@@ -127,8 +134,20 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use super::{Output, args, label, output, run, tail};
+    use super::{Output, args, label, log_text, output, run, tail};
     use crate::RuntimeError;
+
+    #[test]
+    fn logs_keep_every_line_the_runtime_gave() {
+        let out = (1..=40)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = log_text(format!("{out}\n").as_bytes(), b"warn\n");
+        assert_eq!(text.lines().count(), 41);
+        assert!(text.starts_with("line 1\n"), "{text}");
+        assert!(text.ends_with("line 40\nwarn"), "{text}");
+    }
 
     #[test]
     fn labels_name_the_subcommand_and_never_the_arguments() {

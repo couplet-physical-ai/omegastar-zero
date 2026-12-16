@@ -9,7 +9,7 @@ use tokio::fs;
 use tokio::io::AsyncWriteExt;
 use tracing::info;
 
-use crate::command::{Output, args, output, run, tail};
+use crate::command::{Output, args, log_text, output, run, tail};
 use crate::spec::{Container, Port, ServiceSpec, Target};
 use crate::{Applied, Backend, Endpoint, Health, ImageState, Policy, RuntimeError, SPEC_LABEL};
 
@@ -457,7 +457,7 @@ impl Backend for Podman {
         let name = Self::container_name(target.container);
         let command = args(["logs", "--tail", &lines.to_string(), &name]);
         match self.output(&command, None, SHORT).await {
-            Ok(out) => tail(&[out.stdout, out.stderr].concat()),
+            Ok(out) => log_text(&out.stdout, &out.stderr),
             Err(error) => error.chain(),
         }
     }

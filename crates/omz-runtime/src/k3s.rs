@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tracing::info;
 
-use crate::command::{Output, args, label, output, run, tail};
+use crate::command::{Output, args, label, log_text, output, run, tail};
 use crate::spec::{Container, Probe, ServiceSpec, Target};
 use crate::{Applied, Backend, Endpoint, Health, ImageState, Policy, RuntimeError};
 
@@ -644,7 +644,7 @@ impl Backend for K3s {
         let tail_lines = format!("--tail={lines}");
         let command = self.command("logs", &[&deployment, "-c", target.container, &tail_lines]);
         match self.output(&command, None).await {
-            Ok(out) => tail(&[out.stdout, out.stderr].concat()),
+            Ok(out) => log_text(&out.stdout, &out.stderr),
             Err(error) => error.chain(),
         }
     }

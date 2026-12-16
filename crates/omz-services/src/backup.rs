@@ -62,7 +62,9 @@ enum Holder {
         engine: &'static dyn Engine,
         database: EngineDatabase,
     },
-    Schema { row: Box<Row> },
+    Schema {
+        row: Box<Row>,
+    },
 }
 
 #[utoipa::path(post, path = "/api/v1/services/{id}/backups", tag = "services", operation_id = "services.backup",

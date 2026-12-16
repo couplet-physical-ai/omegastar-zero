@@ -2,14 +2,20 @@
 //! An engine has a database of its own, `<server database>_<module id>`, owned by a role of its own,
 //! and its secrets live with the service modules' secrets. The `services.*` admin operations
 //! (logs, backup, restore) reach an engine by its module id as they reach an installed service module.
+//!
+//! Engines and installed image modules run the same way:
+//! a `ServiceSpec` started with [`serve`] on the server's `omz-runtime` backend, podman or K3s,
+//! and reached at the address that [`address`] answers.
 
 use std::fmt::{self, Debug, Formatter};
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{PoisonError, RwLock};
 
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, Result};
+use omz_runtime::{Backend, Endpoint, Policy, Runtime, RuntimeError, ServiceSpec};
 use sqlx::{AssertSqlSafe, PgPool};
 use url::Url;
 
@@ -52,6 +58,35 @@ pub fn find(id: &str) -> Option<&'static dyn Engine> {
         .iter()
         .find(|engine| engine.id() == id)
         .copied()
+}
+
+/// Starts `spec` on `runtime` unless `policy` keeps what runs, and answers where its port named `http` answers.
+#[cfg_attr(test, mutants::skip)]
+pub async fn serve(
+    runtime: &Runtime,
+    spec: &ServiceSpec,
+    policy: Policy,
+) -> Result<SocketAddr, RuntimeError> {
+    runtime.ensure(spec, policy).await?;
+    address(runtime, spec).await
+}
+
+/// Where the daemon reaches `spec`'s port named `http`; on K3s this creates or updates its Service.
+#[cfg_attr(test, mutants::skip)]
+pub async fn address(runtime: &Runtime, spec: &ServiceSpec) -> Result<SocketAddr, RuntimeError> {
+    let endpoints = runtime.endpoints(spec).await?;
+    http_addr(&endpoints).ok_or_else(|| RuntimeError::NoAddress {
+        service: spec.name.clone(),
+        what: "http port",
+    })
+}
+
+/// The address of the port named `http`.
+pub fn http_addr(endpoints: &[Endpoint]) -> Option<SocketAddr> {
+    endpoints
+        .iter()
+        .find(|endpoint| endpoint.name == "http")
+        .map(|endpoint| endpoint.addr)
 }
 
 /// An engine's database and the role that owns it.
@@ -200,7 +235,11 @@ fn cannot_provision(db: &EngineDatabase) -> Error {
 mod tests {
     use url::Url;
 
-    use super::{EngineDatabase, database_name, find, quoted, register};
+    use std::net::SocketAddr;
+
+    use omz_runtime::Endpoint;
+
+    use super::{EngineDatabase, database_name, find, http_addr, quoted, register};
     use crate::engines::{Engine, EngineFuture};
     use omz_core::AppState;
 
@@ -264,6 +303,21 @@ mod tests {
             "postgres://omz_svc_tasks_abc123:s3%20cret@127.0.0.1/omz_tasks"
         );
         assert!(!format!("{db:?}").contains("s3 cret"));
+    }
+
+    #[test]
+    fn the_http_port_is_where_a_service_answers() {
+        let addr: SocketAddr = "10.43.0.9:17500".parse().unwrap();
+        let other = Endpoint {
+            name: "metrics".to_owned(),
+            addr: "10.43.0.9:9000".parse().unwrap(),
+        };
+        let http = Endpoint {
+            name: "http".to_owned(),
+            addr,
+        };
+        assert_eq!(http_addr(&[other.clone(), http]), Some(addr));
+        assert_eq!(http_addr(&[other]), None);
     }
 
     #[test]

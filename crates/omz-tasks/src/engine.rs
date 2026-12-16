@@ -187,19 +187,9 @@ pub(crate) async fn ensure_managed(state: &AppState) -> Result<Endpoint> {
     let kind = state.config().runtime.kind;
     let spec = service(kind, &inputs(state).await?);
     let runtime = Runtime::from_config(state.config());
-    runtime
-        .ensure(&spec, Policy::IfChanged)
+    let addr = engines::serve(&runtime, &spec, Policy::IfChanged)
         .await
         .map_err(|error| runtime_error(&error))?;
-    let endpoints = runtime
-        .endpoints(&spec)
-        .await
-        .map_err(|error| runtime_error(&error))?;
-    let addr = endpoints
-        .into_iter()
-        .find(|endpoint| endpoint.name == "http")
-        .map(|endpoint| endpoint.addr)
-        .ok_or_else(|| bridge::not_set_up("the runtime gave the task engine no address"))?;
     let endpoint = Endpoint {
         url: format!("http://{addr}"),
         origin: ORIGIN.to_owned(),

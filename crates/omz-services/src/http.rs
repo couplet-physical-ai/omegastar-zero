@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
-use crate::engines;
 use crate::catalog::{self, CatalogEntry};
+use crate::engines;
 use crate::install::{self, InstallBody, Purge, plugin_id};
 use crate::manifest::Manifest;
 use crate::runtime::{self, Kind};
