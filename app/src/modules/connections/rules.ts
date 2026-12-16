@@ -52,6 +52,9 @@ export function baseUrlProblem(text: string): string | null {
 /** The characters `HeaderName::from_bytes` takes: an HTTP token. */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
+/** The kinds that send the secret under a name the connection chooses: a header or a query parameter. */
+export const usesParameter = (kind: AuthKind): boolean => kind === "header" || kind === "query";
+
 export const connectionRules: FormRules<ConnectionValues> = {
   name: { required: true, maxLength: MAX_NAME_BYTES, check: atMostBytes(MAX_NAME_BYTES, "Name") },
   slug: {
@@ -62,7 +65,10 @@ export const connectionRules: FormRules<ConnectionValues> = {
   },
   description: { check: atMostBytes(MAX_DESCRIPTION_BYTES, "Description") },
   base_url: { label: "Upstream base URL", required: true, check: (value) => (typeof value === "string" ? baseUrlProblem(value.trim()) : null) },
+  auth_kind: { label: "Authentication", required: true },
+  // `validate_auth`: a header or query name is needed for those two kinds only, so the mark follows the choice.
   auth_parameter: {
+    required: (values) => usesParameter(values.auth_kind),
     check: (value, values) => {
       const text = typeof value === "string" ? value.trim() : "";
       if (values.auth_kind === "header" && !HEADER_NAME.test(text)) return "Use a header name such as X-Api-Key: letters, digits and - only.";
@@ -71,18 +77,8 @@ export const connectionRules: FormRules<ConnectionValues> = {
   },
 };
 
-/**
- * The header or query name is needed for those two kinds only. A rule's `check` runs only on a value that is not
- * empty, so the form's submit asks this before it sends anything and shows the answer on the field.
- */
-export function missingParameter(values: Pick<ConnectionValues, "auth_kind" | "auth_parameter">): { code: string; message: string; fields: Record<string, string> } | null {
-  if (values.auth_kind !== "header" && values.auth_kind !== "query") return null;
-  if (values.auth_parameter.trim()) return null;
-  const message = values.auth_kind === "header" ? "Header name is required." : "Query parameter is required.";
-  return { code: "invalid_auth_parameter", message, fields: { auth_parameter: message } };
-}
-
 export const requestRules: FormRules<RequestValues> = {
+  level: { label: "Access level", required: true },
   reason: {
     label: "Reason for access",
     required: true,
@@ -91,16 +87,12 @@ export const requestRules: FormRules<RequestValues> = {
   },
 };
 
-/** Where the server's errors land on the connection form; its answers name no field, only a code. */
+/**
+ * Where the server's answers that name no field land on the connection form. Every other refusal (`invalid_name`,
+ * `invalid_slug`, `invalid_description`, `invalid_base_url`, `invalid_auth_parameter`, `invalid_secret`) names its
+ * field in `error.fields`, under the same names as the form's, as does `invalid_reason` on the request form.
+ */
 export const connectionServerCodes = {
-  invalid_name: "name",
-  invalid_slug: "slug",
   already_exists: "slug",
-  invalid_description: "description",
-  invalid_base_url: "base_url",
-  invalid_auth_parameter: "auth_parameter",
-  invalid_secret: "secret",
   secret_not_used: "secret",
 } as const;
-
-export const requestServerCodes = { invalid_reason: "reason" } as const;

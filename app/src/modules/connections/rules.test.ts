@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { validate } from "../../ui";
-import { MAX_DESCRIPTION_BYTES, MAX_NAME_BYTES, MAX_REASON_BYTES, MAX_SLUG_BYTES, baseUrlProblem, connectionRules, missingParameter } from "./rules";
+import { MAX_DESCRIPTION_BYTES, MAX_NAME_BYTES, MAX_REASON_BYTES, MAX_SLUG_BYTES, baseUrlProblem, connectionRules } from "./rules";
 
 const source = (file: string) => readFileSync(new URL(`../../../../crates/omz-connections/src/${file}`, import.meta.url), "utf8");
 
@@ -25,8 +25,9 @@ describe("Connections rules follow the server", () => {
 
   it("asks for the header or query name only for those kinds", () => {
     const values = { name: "Files", slug: "files", description: "", base_url: "https://files.example", auth_kind: "header" as const, auth_parameter: "", secret: "", people: [], groups: [] };
-    expect(missingParameter(values)?.fields).toEqual({ auth_parameter: "Header name is required." });
-    expect(missingParameter({ ...values, auth_kind: "bearer" })).toBeNull();
+    expect(validate(values, connectionRules, { auth_parameter: "Header name" })).toEqual({ auth_parameter: "Header name is required." });
+    expect(validate({ ...values, auth_kind: "query" }, connectionRules, { auth_parameter: "Query parameter" })).toEqual({ auth_parameter: "Query parameter is required." });
+    expect(validate({ ...values, auth_kind: "bearer" }, connectionRules)).toEqual({});
     expect(validate({ ...values, auth_parameter: "X-Key" }, connectionRules)).toEqual({});
     expect(validate({ ...values, auth_parameter: "X Key" }, connectionRules)).toHaveProperty("auth_parameter");
     expect(validate({ ...values, auth_kind: "query", auth_parameter: "api key" }, connectionRules)).toEqual({});
