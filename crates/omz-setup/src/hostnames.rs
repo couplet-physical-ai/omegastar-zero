@@ -610,7 +610,8 @@ mod tests {
         match Error::from(error) {
             Error::Domain { code, .. }
             | Error::Conflict { code, .. }
-            | Error::BadRequest { code, .. } => code,
+            | Error::BadRequest { code, .. }
+            | Error::Invalid { code, .. } => code,
             other @ (Error::Unauthorized
             | Error::Forbidden { .. }
             | Error::NotFound { .. }

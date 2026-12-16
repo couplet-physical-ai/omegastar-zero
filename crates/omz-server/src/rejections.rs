@@ -2,6 +2,8 @@
 //! Examples are a body that is not the expected JSON, a wrong content type, a bad path or query.
 //! This turns them into the JSON error shape every other API error has.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::Request;
@@ -47,6 +49,7 @@ pub(crate) fn as_error(status: StatusCode, text: &str) -> Option<ErrorBody> {
             code: code_for(status).to_owned(),
             message: text.to_owned(),
             hint: "Check the request against the API reference.".to_owned(),
+            fields: BTreeMap::new(),
         },
     })
 }

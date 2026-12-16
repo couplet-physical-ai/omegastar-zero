@@ -47,6 +47,7 @@ Server code builds on `omz-core`:
 
 - `AppState` is shared by every handler. It gives `config()`, `db()` which fails with `Error::NotReady` before setup, `http()`, `modules()`, `module(id)`, `mode()` and `attach_db(db)`.
 - `Error` turns into the JSON error body. Return `omz_core::Result<T>` from handlers and use `Error::Domain` for a module's own codes.
+- A handler that checks body fields returns `Error::field(code, field, message)` (or `Error::Invalid` for several), so `error.fields` names the field and the app shows the message on it.
 - `Actor` is an extractor. Call `actor.require("people:write")?` before acting. Admins hold every permission.
 - `Authenticator` is the function the server runs on every request to find the `Actor`. Identity replaces the default `setup_authenticator` in `crates/omz-server/src/lib.rs`.
 - `ListQuery` and `Page<T>` implement keyset pagination. Fetch `query.fetch()` rows ordered by your key, then call `Page::from_rows(rows, &query, |row| key)`.
