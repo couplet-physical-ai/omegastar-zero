@@ -42,6 +42,8 @@ mod permits;
 mod pg_tests;
 pub mod presence;
 pub mod store;
+#[cfg(test)]
+mod tests;
 pub mod ws;
 
 /// Rooms idle (no peers, no REST use) this long are dropped from memory.

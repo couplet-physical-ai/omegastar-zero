@@ -3351,6 +3351,7 @@ dependencies = [
  "omz-notify",
  "omz-people",
  "omz-services",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "sha2 0.10.9",
