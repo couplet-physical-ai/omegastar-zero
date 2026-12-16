@@ -304,7 +304,60 @@ mod tests {
 
     use tokio::time;
 
-    use super::{DERIVE_PERMITS, DeriveState, Got, Lane};
+    use omz_core::Error;
+    use uuid::Uuid;
+
+    use super::{DERIVE_PERMITS, DeriveState, FAILING_ALERT, Got, Lane, Note, YIELDED};
+
+    fn failed(code: &'static str) -> Error {
+        Error::Conflict {
+            code,
+            message: String::new(),
+        }
+    }
+
+    #[test]
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "one assertion per step of a single streak"
+    )]
+    fn failure_streaks_warn_once_and_alert_at_the_threshold() {
+        let ds = DeriveState::default();
+        let (page, other) = (Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(ds.settled(page, Some(&failed("a"))), Note::Warn);
+        assert_eq!(ds.settled(page, Some(&failed("a"))), Note::Quiet);
+        assert_eq!(ds.settled(page, Some(&failed("b"))), Note::Warn);
+        assert_eq!(ds.settled(page, Some(&failed(YIELDED))), Note::Quiet);
+        for _ in 3..FAILING_ALERT - 1 {
+            assert_eq!(ds.settled(page, Some(&failed("b"))), Note::Quiet);
+        }
+        assert_eq!(ds.settled(page, Some(&failed("b"))), Note::Alert);
+        assert_eq!(ds.settled(page, Some(&failed("b"))), Note::Quiet);
+        assert_eq!(ds.settled(other, Some(&failed("a"))), Note::Warn);
+        assert_eq!(ds.failing_count(), 2);
+        ds.keep_failing(&[other]);
+        assert_eq!(ds.failing_pages(), vec![other]);
+        assert_eq!(ds.settled(other, None), Note::Quiet);
+        assert_eq!(ds.failing_count(), 0);
+        assert_eq!(ds.settled(page, Some(&failed(YIELDED))), Note::Quiet);
+        assert_eq!(ds.failing_count(), 0, "a yield is not a failure");
+    }
+
+    #[tokio::test]
+    async fn load_and_idle_follow_permits_and_tasks() {
+        let ds = DeriveState::default();
+        assert_eq!(ds.load(), (DERIVE_PERMITS, 0, 0));
+        let sweep = ds.permit(Lane::Sweep, SHORT).await;
+        let one = ds.permit(Lane::Interactive, SHORT).await;
+        assert_eq!(ds.load(), (DERIVE_PERMITS - 2, 2, 1));
+        drop((sweep, one));
+        assert_eq!(ds.load(), (DERIVE_PERMITS, 2, 1));
+        assert!(ds.wait_idle(SHORT).await);
+        let running = ds.start();
+        assert!(!ds.wait_idle(SHORT).await);
+        drop(running);
+        assert!(ds.wait_idle(SHORT).await);
+    }
 
     const SHORT: Duration = Duration::from_millis(20);
 
