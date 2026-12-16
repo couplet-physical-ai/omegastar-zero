@@ -40,10 +40,12 @@
 .dx-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink-2); }
 
 /* ---- picker ---- */
-.dx-pick { display: flex; flex-direction: column; gap: 6px; }
-.dx-pick-row { display: flex; align-items: center; gap: var(--s-2); }
-.dx-pick-field { position: relative; flex: 1; min-width: 0; }
-.dx-pick-note { margin: 0; color: var(--ink-3); font-size: var(--fs-sm); }
+.dx-share-pick { display: flex; flex: none; flex-direction: column; gap: 6px; }
+.dx-share-pick-row { display: flex; align-items: flex-start; gap: var(--s-2); }
+.dx-share-pick-field { position: relative; flex: 1; min-width: 0; }
+/* The dialog scrolls its body, so the results sit in flow under the field instead of floating out of it. */
+.dx-share-pick-field .ui-people-menu { position: static; width: 100%; margin-top: 6px; box-shadow: none; animation: none; }
+.dx-share-pick-note { margin: 0; color: var(--ink-3); font-size: var(--fs-sm); }
 
 /* ---- requests ---- */
 .dx-req { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px var(--s-2); padding: 6px 0; }
@@ -68,9 +70,9 @@
 
 @media (max-width: 520px) {
   .osui-dialog.dx-share { margin-top: 0; }
-  .dx-pick-row { flex-wrap: wrap; }
-  .dx-pick-field { flex-basis: 100%; }
-  .dx-pick-row .dx-level { flex: 1; }
+  .dx-share-pick-row { flex-wrap: wrap; }
+  .dx-share-pick-field { flex-basis: 100%; }
+  .dx-share-pick-row .dx-level { flex: 1; }
   .dx-grant .dx-level, .dx-level-word { width: 118px; }
   .dx-grant .dx-level { padding-left: 8px; padding-right: 22px; background-position: right 6px center; }
   .dx-level-word { padding-left: 9px; }

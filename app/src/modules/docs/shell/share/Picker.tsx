@@ -70,15 +70,15 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
     if (!now || now === document.body || now.closest(".osui-modal-head") || now.getAttribute("role") === "dialog") document.getElementById(inputId)?.focus();
   }, [autoFocus, inputId]);
   return (
-    <div className="dx-pick">
+    <div className="dx-share-pick">
       <form
-        className="dx-pick-row"
+        className="dx-share-pick-row"
         onSubmit={(e) => {
           e.preventDefault();
           add();
         }}
       >
-        <div className="dx-pick-field">
+        <div className="dx-share-pick-field">
           <PeoplePicker id={inputId} label={LABEL} placeholder={LABEL} value={chosen ? [chosen] : []} onChange={choose} multiple={false} kinds={KINDS} principalSource={source} note={has} />
         </div>
         <LevelSelect value={level} onChange={setLevel} label="Level for who you add" />
@@ -86,7 +86,7 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
           Add
         </button>
       </form>
-      {note && <p className="dx-pick-note">{note}</p>}
+      {note && <p className="dx-share-pick-note">{note}</p>}
     </div>
   );
 }
