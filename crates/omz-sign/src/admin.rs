@@ -15,7 +15,9 @@ use utoipa::{OpenApi, ToSchema};
 
 use crate::api::{Need, caller, require_admin};
 use crate::cert::{self, Certificate};
-use crate::engine::{self, HOOK_URL_SETTING, Phase, Smtp, State as Engine, Switch};
+use crate::engine::{
+    self, HOOK_URL_SETTING, PUBLIC_URL_SETTING_SIGN, Phase, Smtp, State as Engine, Switch,
+};
 use crate::model::invalid;
 use crate::{ADMIN, READ, WRITE, documents, people};
 
@@ -338,6 +340,9 @@ async fn admin_remove(State(app): State<AppState>, actor: Actor) -> Result<Json<
 pub(crate) struct Reconfigure {
     /// Where the engine sends webhooks; empty goes back to the daemon's own address.
     pub(crate) hook_url: Option<String>,
+    /// Where recipients open signing links, when they reach the Sign host at another address, such as through
+    /// a router's port forward or a proxy in front of the server; empty goes back to the Sign host's own address.
+    pub(crate) public_url: Option<String>,
     /// The SMTP server for email distribution; `null` keeps it, `{}` without host forgets it.
     pub(crate) smtp: Option<Value>,
 }
@@ -349,7 +354,8 @@ pub(crate) struct Reconfigure {
     tag = "sign",
     summary = "Apply Sign's address, certificate, SMTP server and webhook address again",
     description = "Restarts the signing engine with the current domain, certificate and settings. Give hook_url to send webhooks \
-                   elsewhere (empty: the daemon's own address), and smtp {host, port, username, password, secure, from_address, \
+                   elsewhere (empty: the daemon's own address), public_url when recipients reach the Sign host at another address \
+                   (a port forward or a proxy; empty: automatic), and smtp {host, port, username, password, secure, from_address, \
                    from_name} to email recipients ({} forgets it).",
     request_body = Reconfigure,
     responses((status = 200, description = "Sign", body = AdminStatus))
@@ -366,6 +372,13 @@ async fn admin_reconfigure(
             return Err(invalid("hook_url", "is an http(s) address"));
         }
         settings::set(app.db()?.pool(), HOOK_URL_SETTING, url).await?;
+    }
+    if let Some(url) = &body.public_url {
+        let fine = url.is_empty() || url.starts_with("https://") || url.starts_with("http://");
+        if !fine {
+            return Err(invalid("public_url", "is an http(s) address"));
+        }
+        settings::set(app.db()?.pool(), PUBLIC_URL_SETTING_SIGN, url).await?;
     }
     if let Some(smtp) = body.smtp {
         let forget = smtp
@@ -387,7 +400,7 @@ async fn admin_reconfigure(
         &app,
         &actor,
         "sign.reconfigure",
-        &json!({"hook_url": body.hook_url}),
+        &json!({"hook_url": body.hook_url, "public_url": body.public_url}),
     )
     .await?;
     Ok(Json(status(&app).await?))

@@ -40,6 +40,8 @@ pub(crate) const HOST: &str = "sign";
 const SETTING: &str = "sign.engine";
 /// Where webhooks go instead of the daemon's own address, when an admin set it.
 pub(crate) const HOOK_URL_SETTING: &str = "sign.hook_url";
+/// Where recipients open signing links, when an admin set it instead of the Sign host's own address.
+pub(crate) const PUBLIC_URL_SETTING_SIGN: &str = "sign.public_url";
 /// The SMTP server the engine mails through, when an admin gave one.
 pub(crate) const SMTP_SETTING: &str = "sign.smtp";
 const SMTP_PASSWORD: &str = "SMTP_PASSWORD";
@@ -431,6 +433,12 @@ async fn claim_host(app: &AppState) -> Result<String> {
     )
     .await
     .map_err(|error| host_error(&error))?;
+    if let Some(url) = settings::get::<String>(app.db()?.pool(), PUBLIC_URL_SETTING_SIGN)
+        .await?
+        .filter(|url| !url.is_empty())
+    {
+        return Ok(url.trim_end_matches('/').to_owned());
+    }
     let setup = SETUP
         .get()
         .ok_or_else(|| not_set_up("the server's setup is not running"))?;
