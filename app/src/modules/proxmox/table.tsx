@@ -8,7 +8,7 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { observeElementRect, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import { measureElement, observeElementRect, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../../ui";
@@ -180,6 +180,8 @@ export function VirtualTable<T extends RowData>({
     scrollMargin: margin,
     getItemKey: (index) => model[index]?.id ?? index,
     observeElementRect: observeRect,
+    // an element that measures nothing (not laid out yet, or no layout engine) keeps its estimate
+    measureElement: (element, entry, instance) => measureElement(element, entry, instance) || rowHeight,
     initialRect: FALLBACK_VIEW,
   });
 

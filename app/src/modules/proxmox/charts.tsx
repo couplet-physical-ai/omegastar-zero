@@ -327,12 +327,9 @@ export function Meter({
   return (
     <div
       className={cx("pve-meter", `pve-meter--${size}`, `pve-meter--${lvl}`, labelled && "pve-meter--labelled", className)}
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={v === null ? undefined : Math.round(v * 100)}
-      aria-valuetext={valueText}
+      {...(v === null
+        ? { role: "img", "aria-label": `${label}: not reporting` }
+        : { role: "meter", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(v * 100), "aria-valuetext": valueText })}
     >
       {labelled ? (
         <span className="pve-meter__label" aria-hidden="true">

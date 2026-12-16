@@ -42,6 +42,12 @@ export const pveClient = (): QueryClient => {
   return shared;
 };
 
+/** Drops the shared client and its cache; tests start each case from nothing. */
+export function resetPveClient(): void {
+  shared?.clear();
+  shared = null;
+}
+
 /** Live samples per node for the overview sparklines: unix seconds and bytes per second in and out. */
 export interface Sample {
   t: number;
