@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
 use utoipa::ToSchema;
 
-/// Where new uploads keep their bytes: `"pg"` (the default) or `"fs"`.
-pub const BLOB_STORE: &str = "docs.blob_store";
+/// Where new uploads keep their bytes: the platform setting `docs.blob_store`, `"pg"` (the default) or `"fs"`,
+/// stored under this key.
+pub const BLOB_STORE: &str = "platform.docs.blob_store";
 
 /// A blob store. Each file records the one holding it, so changing [`BLOB_STORE`] keeps older files readable.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -48,7 +49,7 @@ pub async fn blob_store(conn: impl PgExecutor<'_>) -> Result<StoreKind> {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         code: "docs_blob_store_unknown",
         message: format!("the docs.blob_store setting names no blob store: {name}"),
-        hint: "Set docs.blob_store to \"pg\" or \"fs\".",
+        hint: "Set the docs.blob_store platform setting to \"pg\" or \"fs\" (PUT /api/v1/platform/settings/docs.blob_store).",
     })
 }
 

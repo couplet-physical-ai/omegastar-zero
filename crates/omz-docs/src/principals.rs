@@ -14,7 +14,7 @@ use omz_core::{AppState, Error, ListQuery, Result};
 use omz_identity::kc::{KcGroup, Keycloak};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
-use utoipa::{IntoParams, OpenApi, ToSchema};
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::caller::{Caller, PRINCIPALS_TTL};
@@ -334,7 +334,7 @@ pub fn like_escape(text: &str) -> String {
         .replace('_', "\\_")
 }
 
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PrincipalQuery {
     /// Contains, in a name, an email or a role (prefix matches first); blank lists the first ones.
@@ -397,6 +397,7 @@ role (prefix matches first; blank lists the first ones); kinds picks person, dep
 (default all but role; everyone matches whenever q does). Returns items (principal: the key to send in grants, \
 kind, id, label, sublabel, avatar_url, member_count) and next_cursor. Writes nothing. Needs an active person \
 (docs_verified_required otherwise). Use page_access_get first when you need a page's or space's current grants.",
+    params(PrincipalQuery),
     responses((status = 200, body = PrincipalPage)))]
 async fn principals_list(
     State(state): State<AppState>,

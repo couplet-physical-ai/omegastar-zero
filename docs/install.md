@@ -205,6 +205,16 @@ It replaces `/usr/local/bin/omzero` when the release changed and restarts the se
 
 Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself: **Settings → About** says when a new version is out, downloads and installs it, and restarts the app. The update is signed, and the app installs only what the project's update key signed.
 
+## Back up
+
+Back up the database. Docs keeps uploaded files in it by default (the `docs.blob_store` setting is `pg`), so they
+come with it. If an admin sets it to `fs`, new uploads go to `docs-blobs` in the data directory
+(`/var/lib/omegastar-zero/docs-blobs`); add that directory to your backup set. Files uploaded before the change stay where they were.
+
+```sh
+omzero api PUT /api/v1/platform/settings/docs.blob_store --data '{"value": "fs"}'
+```
+
 ## Uninstall
 
 On the VM, as root:
