@@ -142,6 +142,8 @@ pub(super) fn json_to_any(v: &Value) -> Option<Any> {
                 .collect();
             Some(Any::Map(Arc::new(map?)))
         }
-        _ => serde_json::from_value::<Any>(v.clone()).ok(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            serde_json::from_value::<Any>(v.clone()).ok()
+        }
     }
 }

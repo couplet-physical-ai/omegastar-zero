@@ -33,7 +33,7 @@ fn elements<'a, T: ReadTxn, F: XmlFragment>(
 ) -> impl Iterator<Item = XmlElementRef> + 'a {
     parent.children(txn).filter_map(|c| match c {
         XmlOut::Element(e) => Some(e),
-        _ => None,
+        XmlOut::Fragment(_) | XmlOut::Text(_) => None,
     })
 }
 

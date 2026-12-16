@@ -24,7 +24,12 @@ pub(crate) fn canonical(spec: &AttrSpec, value: Value) -> (Value, bool) {
         {
             (Value::String(s.to_ascii_lowercase()), true)
         }
-        v => (v, false),
+        v @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_)) => (v, false),
     }
 }
 
@@ -206,7 +211,12 @@ pub(crate) fn passes(spec: &AttrSpec, v: &Value) -> bool {
                 && a.iter()
                     .all(|x| is_integer(x) && x.as_f64().is_some_and(|n| in_range(spec, n)))
         }),
-        _ => passes_text(spec, v),
+        AttrType::String
+        | AttrType::Boolean
+        | AttrType::Enum
+        | AttrType::Uuid
+        | AttrType::Url
+        | AttrType::Date => passes_text(spec, v),
     }
 }
 
@@ -255,7 +265,7 @@ fn passes_text(spec: &AttrSpec, v: &Value) -> bool {
             .is_some_and(|s| spec.values.iter().any(|x| x == s)),
         AttrType::Uuid => v.as_str().is_some_and(is_uuid),
         AttrType::Date => v.as_str().is_some_and(is_date),
-        _ => false,
+        AttrType::Integer | AttrType::Number | AttrType::Url | AttrType::IntegerArray => false,
     }
 }
 

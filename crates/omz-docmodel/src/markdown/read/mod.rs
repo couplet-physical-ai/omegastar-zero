@@ -157,7 +157,11 @@ impl<'p> Builder<'p> {
             Event::InlineMath(t) => self.inline_mut().math(&t, false),
             Event::DisplayMath(t) => self.inline_mut().math(&t, true),
             Event::Html(t) | Event::InlineHtml(t) => self.html_text(&t),
-            other => self.other(other),
+            other @ (Event::FootnoteReference(_)
+            | Event::SoftBreak
+            | Event::HardBreak
+            | Event::Rule
+            | Event::TaskListMarker(_)) => self.other(other),
         }
     }
 
@@ -171,7 +175,15 @@ impl<'p> Builder<'p> {
                 Vec::new(),
             )),
             Event::TaskListMarker(checked) => self.task(checked),
-            _ => {}
+            Event::Start(_)
+            | Event::End(_)
+            | Event::Text(_)
+            | Event::Code(_)
+            | Event::InlineMath(_)
+            | Event::DisplayMath(_)
+            | Event::Html(_)
+            | Event::InlineHtml(_)
+            | Event::FootnoteReference(_) => {}
         }
     }
 
@@ -187,7 +199,22 @@ impl<'p> Builder<'p> {
             }
             Tag::List(start) => self.push(FrameKind::List(start)),
             Tag::Item => self.push(FrameKind::Item),
-            t => self.start_more(t),
+            t @ (Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::Table(_)
+            | Tag::TableHead
+            | Tag::TableRow
+            | Tag::TableCell
+            | Tag::Emphasis
+            | Tag::Strong
+            | Tag::Strikethrough
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::Link { .. }
+            | Tag::Image { .. }
+            | Tag::MetadataBlock(_)) => self.start_more(t),
         }
     }
 
@@ -205,12 +232,47 @@ impl<'p> Builder<'p> {
             Tag::Image {
                 dest_url, title, ..
             } => self.inline_mut().open_image(&dest_url, &title),
-            t => {
+            t @ (Tag::Paragraph
+            | Tag::Heading { .. }
+            | Tag::BlockQuote(_)
+            | Tag::CodeBlock(_)
+            | Tag::HtmlBlock
+            | Tag::List(_)
+            | Tag::Item
+            | Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::Emphasis
+            | Tag::Strong
+            | Tag::Strikethrough
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::MetadataBlock(_)) => {
                 let mark = match t {
                     Tag::Emphasis => "italic",
                     Tag::Strong => "bold",
                     Tag::Strikethrough => "strike",
-                    _ => return,
+                    Tag::Paragraph
+                    | Tag::Heading { .. }
+                    | Tag::BlockQuote(_)
+                    | Tag::CodeBlock(_)
+                    | Tag::HtmlBlock
+                    | Tag::List(_)
+                    | Tag::Item
+                    | Tag::FootnoteDefinition(_)
+                    | Tag::DefinitionList
+                    | Tag::DefinitionListTitle
+                    | Tag::DefinitionListDefinition
+                    | Tag::Table(_)
+                    | Tag::TableHead
+                    | Tag::TableRow
+                    | Tag::TableCell
+                    | Tag::Superscript
+                    | Tag::Subscript
+                    | Tag::Link { .. }
+                    | Tag::Image { .. }
+                    | Tag::MetadataBlock(_) => return,
                 };
                 self.inline_mut().open_mark(Mark::new(mark));
             }
@@ -232,7 +294,13 @@ impl<'p> Builder<'p> {
                 self.inline_mut().close_mark();
             }
             TagEnd::Image => self.inline_mut().close_image(),
-            _ => {}
+            TagEnd::FootnoteDefinition
+            | TagEnd::DefinitionList
+            | TagEnd::DefinitionListTitle
+            | TagEnd::DefinitionListDefinition
+            | TagEnd::Superscript
+            | TagEnd::Subscript
+            | TagEnd::MetadataBlock(_) => {}
         }
     }
 

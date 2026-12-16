@@ -261,7 +261,7 @@ impl<'p> Inline<'p> {
         };
         let atom = match &item.kind {
             Kind::Inline(dir) => nodes::directive(dir, Vec::new()),
-            _ => None,
+            Kind::Open(_) | Kind::Close | Kind::Leaf(_) | Kind::Carrier(_) | Kind::Literal => None,
         };
         match atom {
             Some(mut n) => {

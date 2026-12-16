@@ -67,7 +67,15 @@ pub(super) fn out_to_json(v: Out) -> Option<Value> {
     match v {
         Out::Any(Any::Undefined) => None,
         Out::Any(a) if shallow(&a) => serde_json::to_value(&a).ok(),
-        _ => None,
+        Out::Any(_)
+        | Out::YText(_)
+        | Out::YArray(_)
+        | Out::YMap(_)
+        | Out::YXmlElement(_)
+        | Out::YXmlFragment(_)
+        | Out::YXmlText(_)
+        | Out::YDoc(_)
+        | Out::UndefinedRef(_) => None,
     }
 }
 
@@ -78,7 +86,12 @@ fn shallow(a: &Any) -> bool {
         let kids: Vec<&Any> = match v {
             Any::Array(xs) => xs.iter().collect(),
             Any::Map(m) => m.values().collect(),
-            _ => continue,
+            Any::Null
+            | Any::Undefined
+            | Any::Bool(_)
+            | Any::Number(_)
+            | Any::String(_)
+            | Any::Buffer(_) => continue,
         };
         if above >= MAX_VALUE_NESTING {
             return false;

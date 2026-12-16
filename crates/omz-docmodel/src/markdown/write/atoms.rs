@@ -20,7 +20,7 @@ pub(super) fn value_str(v: &Value) -> Option<String> {
         Value::Bool(b) => Some(b.to_string()),
         Value::Number(n) => Some(n.to_string()),
         Value::Array(a) => Some(a.iter().filter_map(value_str).collect::<Vec<_>>().join(",")),
-        _ => None,
+        Value::Null | Value::Object(_) => None,
     }
 }
 

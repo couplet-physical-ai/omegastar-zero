@@ -195,7 +195,12 @@ fn deleted_ids(ops: &[BlockOp], aliases: &HashMap<String, String>) -> HashSet<St
     ops.iter()
         .filter_map(|op| match op {
             BlockOp::Delete { block_id } => Some(aliases.get(block_id).unwrap_or(block_id).clone()),
-            _ => None,
+            BlockOp::Append { .. }
+            | BlockOp::InsertAfter { .. }
+            | BlockOp::InsertBefore { .. }
+            | BlockOp::Replace { .. }
+            | BlockOp::SetAttrs { .. }
+            | BlockOp::ReplaceText { .. } => None,
         })
         .collect()
 }

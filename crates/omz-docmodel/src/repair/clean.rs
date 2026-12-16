@@ -86,7 +86,12 @@ fn without_nul(spec: &AttrSpec, v: Value, removed: &mut usize) -> Value {
         Value::String(s) if spec.kind != AttrType::Url && s.contains('\0') => {
             Value::String(super::tally::strip_nul(&s, removed))
         }
-        other => other,
+        other @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_)) => other,
     }
 }
 
@@ -109,7 +114,12 @@ fn clamped(spec: &AttrSpec, v: &Value) -> Option<Value> {
                 .map(|x| clamp_integer(spec, x))
                 .collect::<Option<Vec<_>>>()?,
         ),
-        _ => return None,
+        AttrType::String
+        | AttrType::Boolean
+        | AttrType::Enum
+        | AttrType::Uuid
+        | AttrType::Url
+        | AttrType::Date => return None,
     };
     attrs::passes(spec, &out).then_some(out)
 }

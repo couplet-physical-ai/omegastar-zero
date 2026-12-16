@@ -75,7 +75,9 @@ pub(super) fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
             .collect::<Option<_>>()
             .map(Value::Array),
         AttrType::Url => Some(Value::String(urls::as_written(v).to_string())),
-        _ => Some(Value::String(v.to_string())),
+        AttrType::String | AttrType::Enum | AttrType::Uuid | AttrType::Date => {
+            Some(Value::String(v.to_string()))
+        }
     }
 }
 

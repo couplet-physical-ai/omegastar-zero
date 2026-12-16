@@ -67,7 +67,7 @@ fn uncaptioned_image(it: &mut Item) -> Option<&mut Node> {
         {
             Some(b)
         }
-        _ => None,
+        Item::Inline(_) | Item::Block(_) | Item::Target(_) => None,
     }
 }
 

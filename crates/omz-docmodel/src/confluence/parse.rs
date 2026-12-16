@@ -68,7 +68,11 @@ impl TokenSink for Sink {
             match token {
                 Token::TagToken(tag) => b.tag(tag),
                 Token::CharacterTokens(t) => b.text(&t),
-                _ => {}
+                Token::DoctypeToken(_)
+                | Token::CommentToken(_)
+                | Token::NullCharacterToken
+                | Token::EOFToken
+                | Token::ParseError(_) => {}
             }
         }
         TokenSinkResult::Continue

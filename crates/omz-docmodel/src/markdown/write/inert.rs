@@ -82,6 +82,6 @@ fn value_unsafe(v: &Value) -> bool {
     match v {
         Value::String(s) => tag_like(s),
         Value::Array(a) => a.iter().any(value_unsafe),
-        _ => false,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => false,
     }
 }

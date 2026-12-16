@@ -82,7 +82,11 @@ impl Builder {
                 self.chars(&t, strip);
                 TokenSinkResult::Continue
             }
-            _ => TokenSinkResult::Continue,
+            Token::DoctypeToken(_)
+            | Token::CommentToken(_)
+            | Token::NullCharacterToken
+            | Token::EOFToken
+            | Token::ParseError(_) => TokenSinkResult::Continue,
         }
     }
 

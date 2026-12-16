@@ -132,7 +132,7 @@ fn unescape_kind(kind: Kind) -> Kind {
             ids: c.ids.iter().map(|i| unescape(i).into_owned()).collect(),
             attrs: unescape_pairs(c.attrs),
         }),
-        k => k,
+        k @ (Kind::Close | Kind::Literal) => k,
     }
 }
 

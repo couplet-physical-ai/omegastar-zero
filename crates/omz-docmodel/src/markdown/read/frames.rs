@@ -254,7 +254,7 @@ fn shape(kind: &FrameKind) -> (usize, usize, bool) {
         FrameKind::List(_) => (1, 3, false),
         FrameKind::Row(_) => (0, 3, true),
         FrameKind::Item => (1, 2, true),
-        _ => (1, 2, false),
+        FrameKind::Root | FrameKind::Quote(_) | FrameKind::Dir(_) => (1, 2, false),
     }
 }
 

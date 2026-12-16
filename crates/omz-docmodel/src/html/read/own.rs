@@ -176,7 +176,9 @@ fn parse_value(kind: AttrType, raw: &str) -> Option<Value> {
         AttrType::Boolean => raw.parse::<bool>().ok().map(Value::Bool),
         AttrType::IntegerArray => int_list(raw),
         AttrType::Url => Some(Value::String(urls::as_written_pasted(raw).to_string())),
-        _ => Some(Value::String(raw.to_string())),
+        AttrType::String | AttrType::Enum | AttrType::Uuid | AttrType::Date => {
+            Some(Value::String(raw.to_string()))
+        }
     }
 }
 

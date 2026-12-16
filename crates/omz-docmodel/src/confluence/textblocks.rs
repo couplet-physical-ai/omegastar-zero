@@ -76,7 +76,7 @@ fn lift_images(items: Vec<Item>) -> (Vec<Item>, Vec<Node>) {
     for it in items {
         match it {
             Item::Block(b) if b.kind == "image" => images.push(b),
-            other => rest.push(other),
+            other @ (Item::Inline(_) | Item::Block(_) | Item::Target(_)) => rest.push(other),
         }
     }
     (rest, images)

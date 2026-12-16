@@ -36,7 +36,11 @@ pub(super) fn check(read: &PageRead, ops: &[BlockOp]) -> Result<(), OpError> {
                 }
             }
             BlockOp::Delete { .. } => forget(block, &mut lossy),
-            _ => {}
+            BlockOp::Append { .. }
+            | BlockOp::InsertAfter { .. }
+            | BlockOp::InsertBefore { .. }
+            | BlockOp::Replace { .. }
+            | BlockOp::SetAttrs { .. } => {}
         }
     }
     Ok(())

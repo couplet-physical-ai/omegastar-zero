@@ -109,7 +109,15 @@ impl Ranges {
                 | Event::InlineMath(_)
                 | Event::DisplayMath(_) => true,
                 Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) => false,
-                _ => continue,
+                Event::Start(_)
+                | Event::End(_)
+                | Event::Text(_)
+                | Event::Html(_)
+                | Event::FootnoteReference(_)
+                | Event::SoftBreak
+                | Event::HardBreak
+                | Event::Rule
+                | Event::TaskListMarker(_) => continue,
             };
             v.push((r.start, r.end, code));
         }

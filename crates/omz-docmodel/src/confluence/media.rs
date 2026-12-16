@@ -42,7 +42,10 @@ fn attachment(filename: &str, owner: Option<PageKey>) -> RefKind {
 fn filename_of(kind: &RefKind) -> &str {
     match kind {
         RefKind::Attachment { filename, .. } => filename,
-        _ => "",
+        RefKind::Page { .. }
+        | RefKind::User { .. }
+        | RefKind::Space { .. }
+        | RefKind::WikiUrl { .. } => "",
     }
 }
 
