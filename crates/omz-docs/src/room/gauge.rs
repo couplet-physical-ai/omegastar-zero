@@ -1,0 +1,175 @@
+//! A room document's compacted size against [`super::RoomStore::MAX_STATE_BYTES`]: loaded bytes plus every
+//! update since, measured exactly at compactions and before refusing growth. Deletions and shrinking writes pass.
+
+use axum::http::StatusCode;
+use yrs::updates::decoder::Decode as _;
+use yrs::{ReadTxn, StateVector, Update};
+
+use omz_core::{Error, Result};
+
+/// The near-full signal goes out when the document reaches this share of its bound (percent).
+pub const NEAR_FULL_PERCENT: usize = 75;
+
+/// 413 `docs_page_full`: the write would leave the document `bytes` long, past `limit`.
+pub fn page_full(bytes: usize, limit: usize) -> Error {
+    Error::Domain {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        code: "docs_page_full",
+        message: format!("the page would be {bytes} bytes, past its limit of {limit} bytes"),
+        hint: "Move content to child pages or delete some: deletions are always accepted.",
+    }
+}
+
+/// Bytes of rows stored since the last snapshot that compact a bounded document (half its bound).
+pub fn compact_bytes(limit: Option<usize>) -> Option<usize> {
+    limit.map(|l| l / 2)
+}
+
+/// The compacted size of the document a transaction sees.
+pub fn full_size(txn: &impl ReadTxn) -> usize {
+    txn.encode_state_as_update_v1(&StateVector::default()).len()
+}
+
+// Whether any update inserts an element `sv` lacks (an undecodable one counts as growing).
+fn adds_elements(sv: &StateVector, updates: &[&[u8]]) -> bool {
+    updates
+        .iter()
+        .any(|u| Update::decode_v1(u).map_or(true, |u| inserts_past(&u, sv)))
+}
+
+fn inserts_past(u: &Update, sv: &StateVector) -> bool {
+    u.insertions(true).iter().any(|(client, ranges)| {
+        ranges
+            .iter()
+            .next_back()
+            .is_some_and(|r| r.end > sv.get(client))
+    })
+}
+
+#[derive(Debug, Default)]
+pub struct Gauge {
+    limit: Option<usize>,
+    /// The size measured (or loaded) when `applied` was `at`
+    base: usize,
+    at: u64,
+    /// Bytes of updates applied since the room was created
+    applied: u64,
+    /// At or past the near-full mark when last looked at
+    near: bool,
+    /// Crossed the near-full mark upwards: (bytes, limit) to announce
+    signal: Option<(usize, usize)>,
+}
+
+impl Gauge {
+    pub fn new(limit: Option<usize>) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
+    }
+
+    /// The document was loaded from `stored` bytes (snapshot plus later rows).
+    pub fn loaded(&mut self, stored: usize) {
+        self.base = stored;
+        self.at = self.applied;
+        self.near = self.is_near();
+        self.signal = None;
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.base
+            .saturating_add(usize::try_from(self.applied - self.at).unwrap_or(usize::MAX))
+    }
+
+    /// An update of `n` bytes was applied.
+    pub fn grew(&mut self, n: usize) {
+        self.applied += u64::try_from(n).unwrap_or(u64::MAX);
+        self.look();
+    }
+
+    /// The document is exactly `exact` bytes now.
+    pub fn rebase(&mut self, exact: usize) {
+        self.base = exact;
+        self.at = self.applied;
+        self.look();
+    }
+
+    /// The near-full signal owed since the last call: (bytes, limit).
+    pub fn take_signal(&mut self) -> Option<(usize, usize)> {
+        self.signal.take()
+    }
+
+    /// (bytes, limit) while the document is at or past the near-full mark.
+    pub fn near_now(&self) -> Option<(usize, usize)> {
+        self.limit
+            .filter(|_| self.is_near())
+            .map(|l| (self.bytes(), l))
+    }
+
+    fn is_near(&self) -> bool {
+        self.limit.is_some_and(|l| {
+            self.bytes().saturating_mul(100) >= l.saturating_mul(NEAR_FULL_PERCENT)
+        })
+    }
+
+    fn look(&mut self) {
+        let near = self.is_near();
+        if near && !self.near {
+            self.signal = self.near_now();
+        }
+        self.near = near;
+    }
+
+    /// Before a peer's updates are applied: refused when they insert elements and the document plus them would
+    /// pass the bound (measured exactly before refusing).
+    pub fn admit(&mut self, txn: &impl ReadTxn, updates: &[&[u8]]) -> Result<()> {
+        let Some(limit) = self.limit else {
+            return Ok(());
+        };
+        let incoming: usize = updates.iter().map(|u| u.len()).sum();
+        if self.bytes().saturating_add(incoming) <= limit
+            || !adds_elements(&txn.state_vector(), updates)
+        {
+            return Ok(());
+        }
+        let exact = full_size(txn);
+        self.rebase(exact);
+        let after = exact.saturating_add(incoming);
+        if after <= limit {
+            Ok(())
+        } else {
+            Err(page_full(after, limit))
+        }
+    }
+
+    /// Before a server transaction: its size, measured exactly when the estimate is past the bound.
+    pub fn before_server(&mut self, txn: &impl ReadTxn) -> usize {
+        if self.limit.is_some_and(|l| self.bytes() > l) {
+            self.rebase(full_size(txn));
+        }
+        self.bytes()
+    }
+
+    /// After a server transaction produced `update`: refused when it grew the document past the bound.
+    pub fn admit_produced(
+        &mut self,
+        txn: &impl ReadTxn,
+        update: &[u8],
+        before: usize,
+    ) -> Result<()> {
+        self.grew(update.len());
+        let Some(limit) = self.limit else {
+            return Ok(());
+        };
+        if self.bytes() <= limit || !adds_elements(&StateVector::default(), &[update]) {
+            return Ok(());
+        }
+        let after = full_size(txn);
+        self.rebase(after);
+        if after <= limit || after <= before {
+            Ok(())
+        } else {
+            Err(page_full(after, limit))
+        }
+    }
+}

@@ -2,17 +2,25 @@
 
 pub mod blobs;
 pub mod caller;
+pub mod catchup;
 pub mod config;
+pub mod content;
+pub mod convert;
 pub mod db;
+pub mod derive;
+pub mod derive_state;
 pub mod error;
 mod handlers;
 pub mod hub;
+pub mod landed;
+pub mod live;
 mod markdown;
 pub mod model;
 mod notices;
 #[cfg(test)]
 mod pg_tests;
 pub mod principals;
+pub mod room;
 mod store;
 
 pub use hub::{Docs, start};
@@ -37,7 +45,9 @@ pub fn spec() -> ModuleSpec {
 }
 
 fn routes(state: AppState) -> axum::Router {
-    handlers::routes(state.clone()).merge(principals::routes(state))
+    handlers::routes(state.clone())
+        .merge(principals::routes(state.clone()))
+        .merge(live::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {

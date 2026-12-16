@@ -81,6 +81,7 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    crate::live::start(state);
     Docs { hub: hub(state) }
 }
 
