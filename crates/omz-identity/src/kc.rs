@@ -534,11 +534,7 @@ impl Keycloak {
     }
 
     /// Sends `request` with the admin token. A token Keycloak refuses is not reused.
-    pub async fn send(
-        &self,
-        request: RequestBuilder,
-        what: &'static str,
-    ) -> Result<Response> {
+    pub async fn send(&self, request: RequestBuilder, what: &'static str) -> Result<Response> {
         let response = request
             .bearer_auth(&self.token)
             .send()
@@ -555,11 +551,7 @@ impl Keycloak {
         TOKENS.remove(&service_token_key(&self.base, &self.realm));
     }
 
-    pub async fn get_json<T: DeserializeOwned>(
-        &self,
-        url: Url,
-        what: &'static str,
-    ) -> Result<T> {
+    pub async fn get_json<T: DeserializeOwned>(&self, url: Url, what: &'static str) -> Result<T> {
         self.send(self.http.get(url), what)
             .await?
             .json()
