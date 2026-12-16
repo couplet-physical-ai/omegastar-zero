@@ -127,9 +127,10 @@ fn view(
 pub(crate) fn title(text: &str) -> Result<String> {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed.chars().count() > MAX_TITLE {
-        return Err(invalid(
+        return Err(Error::field(
             "invalid_title",
-            "the title must be 1 to 200 characters",
+            "title",
+            "Use 1 to 200 characters",
         ));
     }
     Ok(trimmed.to_owned())
@@ -165,9 +166,10 @@ fn random_suffix() -> Result<String> {
 
 fn check_times(starts_at: Option<DateTime<Utc>>, ends_at: Option<DateTime<Utc>>) -> Result<()> {
     match (starts_at, ends_at) {
-        (Some(start), Some(end)) if end <= start => Err(invalid(
+        (Some(start), Some(end)) if end <= start => Err(Error::field(
             "invalid_schedule",
-            "ends_at must be after starts_at",
+            "ends_at",
+            "End after the start",
         )),
         _ => Ok(()),
     }
@@ -340,9 +342,10 @@ async fn create_room(
     let slug = match body.slug.clone() {
         Some(slug) if valid_room(&slug) => slug,
         Some(_) => {
-            return Err(invalid(
+            return Err(Error::field(
                 "invalid_slug",
-                "the room name must be 1 to 64 lowercase letters, digits, - and _",
+                "slug",
+                "Use 1 to 64 lowercase letters, digits, - and _",
             ));
         }
         None => slug_from(&title, &random_suffix()?),

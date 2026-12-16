@@ -346,18 +346,24 @@ async fn rooms_can_be_made_read_changed_and_deleted_by_their_maker() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 
-    for (body, code) in [
-        (json!({"title": "x", "slug": "Bad Name"}), "invalid_slug"),
-        (json!({"title": ""}), "invalid_title"),
+    for (body, code, field) in [
+        (
+            json!({"title": "x", "slug": "Bad Name"}),
+            "invalid_slug",
+            "slug",
+        ),
+        (json!({"title": ""}), "invalid_title", "title"),
         (
             json!({"title": "x", "starts_at": "2030-01-01T10:00:00Z", "ends_at": "2030-01-01T09:00:00Z"}),
             "invalid_schedule",
+            "ends_at",
         ),
     ] {
         let (status, reply) =
             call(&state, &ada, Method::POST, "/api/v1/meet/rooms", Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
         assert_eq!(reply["error"]["code"], code, "{reply}");
+        assert!(reply["error"]["fields"][field].is_string(), "{reply}");
     }
     let (status, _) = call(
         &state,
