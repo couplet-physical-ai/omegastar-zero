@@ -683,6 +683,7 @@
   background: var(--surface-2);
 }
 .sign-segment__option {
+  position: relative;
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
