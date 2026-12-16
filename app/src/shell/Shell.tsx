@@ -226,10 +226,10 @@ function MoreSection({ more, spaces, current }: { more: ModuleEntry[]; spaces: P
           </span>
         ) : null}
         <span className="sidebar__more-chevron">
-          <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
+          <Icon name="chevronRight" size={14} />
         </span>
       </button>
-      <div id="sidebar-more" className="sidebar__more-list" hidden={!open}>
+      <div id="sidebar-more" className="sidebar__more-list" role="group" aria-label="More" hidden={!open}>
         <MoreItems more={more} spaces={spaces} current={current} link="sidebar__link" group="sidebar__more-group" title="sidebar__more-title" />
       </div>
     </div>

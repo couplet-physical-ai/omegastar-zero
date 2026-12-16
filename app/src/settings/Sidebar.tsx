@@ -164,7 +164,7 @@ function Preview({ draft, name }: { draft: Draft; name: (id: string) => string }
           <span>More</span>
           <Icon name="chevronDown" size={14} />
         </div>
-        <ul className="sidebar-preview__list" aria-label="Sidebar, under More">
+        <ul className="sidebar-preview__list sidebar-preview__nested" aria-label="Sidebar, under More">
           {draft.more.map(row)}
           <li className="sidebar-preview__link sidebar-preview__settings">
             <Icon name="settings" />

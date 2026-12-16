@@ -45,16 +45,26 @@
   display: inline-flex;
   flex: none;
   margin-left: auto;
+  transition: transform var(--dur) var(--ease);
+}
+
+/* file-tree style: the chevron points right when closed and turns down when open */
+.sidebar__more > .sidebar__link[aria-expanded="true"] .sidebar__more-chevron {
+  transform: rotate(90deg);
 }
 
 .sidebar__more-here + .sidebar__more-chevron {
   margin-left: 0;
 }
 
+/* the opened pages sit one step in under More, with a neutral indent guide running down from under its icon */
 .sidebar__more-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  margin-left: 17px;
+  padding-left: 6px;
+  border-left: var(--hair) solid var(--hairline);
 }
 
 .sidebar__more-list[hidden] {
@@ -87,11 +97,10 @@
     padding: 0;
   }
 
-  /* in the icon rail a hairline tells the opened pages from the pinned ones */
+  /* in the icon rail the opened pages sit slightly in, beside the same indent guide */
   .sidebar__more-list {
-    margin-top: 2px;
-    padding-top: 3px;
-    border-top: var(--hair) solid var(--hairline-soft);
+    margin-left: 3px;
+    padding-left: 3px;
   }
 
   .sidebar__more-title {
@@ -109,6 +118,12 @@
   display: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .sidebar__more .sidebar__more-chevron {
+    transition: none;
+  }
+}
+
 @media (max-width: 640px) {
   .tabbar-more {
     display: block;
@@ -123,5 +138,10 @@
 
   .tabbar-more[hidden] {
     display: none;
+  }
+
+  /* the pages under More sit one step in, as they do in the sidebar */
+  .tabbar-more .tabbar-sheet {
+    padding-left: var(--s-5);
   }
 }

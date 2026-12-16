@@ -143,6 +143,13 @@
   flex: 1;
 }
 
+/* the pages under More, one step in under its icon with the sidebar's indent guide */
+.sidebar-preview__nested {
+  margin-left: 16px;
+  padding-left: 6px;
+  border-left: var(--hair) solid var(--hairline);
+}
+
 .sidebar-preview__settings {
   margin-top: var(--s-1);
   padding-top: var(--s-1);
