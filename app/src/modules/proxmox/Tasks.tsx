@@ -1,0 +1,148 @@
+import { useMemo, useState } from "react";
+
+import { Chip, Drawer, SearchField, Select, Skeleton, StatusDot } from "../../ui";
+import { errorText, useOverview, useTaskLog, useTasks } from "./data";
+import { stamp, taskWord } from "./format";
+import { LoadError, useNow } from "./parts";
+import { VirtualTable, type VColumn } from "./table";
+import type { PveTask } from "./types";
+
+const duration = (task: PveTask, now: number): string => {
+  const end = task.endtime ?? Math.floor(now / 1000);
+  const s = Math.max(0, end - task.starttime);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+};
+
+const running = (task: PveTask) => task.endtime === null || task.status === "running";
+
+function TaskStatus({ task }: { task: PveTask }) {
+  if (running(task)) return <StatusDot tone="info" label="Running" />;
+  return task.ok ? <StatusDot tone="ok" label="OK" /> : <StatusDot tone="error" label="Failed" />;
+}
+
+function LogDrawer({ task, onClose }: { task: PveTask | null; onClose: () => void }) {
+  const log = useTaskLog(task ? { node: task.node, upid: task.upid } : null);
+  return (
+    <Drawer open={task !== null} onClose={onClose} title={task ? `${taskWord(task.type)}${task.id ? ` ${task.id}` : ""} on ${task.node}` : "Task log"}>
+      {task ? (
+        <div className="pve-stack pve-stack--tight">
+          <dl className="pve-facts">
+            <dt>Status</dt>
+            <dd>
+              <TaskStatus task={task} />
+              {!task.ok && !running(task) ? <span className="pve-muted"> {task.status}</span> : null}
+            </dd>
+            <dt>Started</dt>
+            <dd className="pve-num">{stamp(task.starttime)}</dd>
+            <dt>Ran for</dt>
+            <dd className="pve-num">{duration(task, Date.now())}</dd>
+            <dt>By</dt>
+            <dd>{task.user}</dd>
+            <dt>Task id</dt>
+            <dd className="pve-num pve-break">{task.upid}</dd>
+          </dl>
+          {log.error ? (
+            <LoadError text={errorText(log.error)} onRetry={() => void log.refetch()} />
+          ) : !log.data ? (
+            <div aria-busy="true">
+              <Skeleton height={200} />
+            </div>
+          ) : (
+            <pre className="pve-log pve-log--tall" tabIndex={0} aria-label="Task log">
+              {log.data.lines.map((line, i) => (
+                <span key={i} className={/^(TASK )?ERROR|ERROR:/.test(line) ? "pve-log__error" : undefined}>
+                  {line}
+                  {"\n"}
+                </span>
+              ))}
+            </pre>
+          )}
+        </div>
+      ) : null}
+    </Drawer>
+  );
+}
+
+/** Tasks, newest first; failed ones say so in red and a filter shows only those. A row opens its log. */
+export function TaskList({ node: fixed, limit = 500, compact, nodes }: { node: string | null; limit?: number; compact?: boolean; nodes?: readonly string[] }) {
+  const [picked, setPicked] = useState("");
+  const node = fixed ?? (picked || null);
+  const [failed, setFailed] = useState(false);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<PveTask | null>(null);
+  const tasks = useTasks(node, false, limit);
+  const now = useNow(10_000);
+  const all = tasks.data;
+  const failedCount = useMemo(() => (all ?? []).filter((task) => !task.ok && !running(task)).length, [all]);
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (all ?? []).filter(
+      (task) =>
+        (!failed || (!task.ok && !running(task))) &&
+        (!q || taskWord(task.type).toLowerCase().includes(q) || task.type.includes(q) || task.id.includes(q) || task.node.includes(q) || task.user.includes(q)),
+    );
+  }, [all, failed, query]);
+  const columns = useMemo<VColumn<PveTask>[]>(
+    () => [
+      { id: "status", header: "Status", sort: (task) => (running(task) ? 0 : task.ok ? 2 : 1), width: 100, label: null, cell: (task) => <TaskStatus task={task} /> },
+      {
+        id: "type",
+        header: "Task",
+        label: null,
+        wide: true,
+        sort: (task) => taskWord(task.type),
+        cell: (task) => (
+          <button type="button" className={task.ok || running(task) ? "pve-pick pve-pick--row" : "pve-pick pve-pick--row pve-pick--failed"} onClick={() => setOpen(task)}>
+            <span>{taskWord(task.type)}</span>
+            {task.id ? <span className="pve-num pve-muted">{task.id}</span> : null}
+            {!task.ok && !running(task) ? <span className="pve-fail-reason">{task.status}</span> : null}
+          </button>
+        ),
+      },
+      ...(node ? [] : [{ id: "node", header: "Node", sort: (task: PveTask) => task.node, width: 120, pri: 1 as const, cell: (task: PveTask) => <span>{task.node}</span> }]),
+      { id: "user", header: "By", sort: (task) => task.user, width: 104, pri: 2, cell: (task) => <span className="pve-muted">{task.user}</span> },
+      { id: "start", header: "Started", sort: (task) => task.starttime, descFirst: true, width: 136, cell: (task) => <span className="pve-num">{stamp(task.starttime)}</span> },
+      { id: "duration", header: "Took", sort: (task) => (task.endtime ?? now / 1000) - task.starttime, descFirst: true, width: 84, align: "right", pri: 1, cell: (task) => <span className="pve-num">{duration(task, now)}</span> },
+    ],
+    [node, now],
+  );
+  if (tasks.error && !all) return <LoadError text={errorText(tasks.error)} onRetry={() => void tasks.refetch()} />;
+  if (!all) {
+    return (
+      <div aria-busy="true" aria-label="Loading tasks">
+        <Skeleton height={compact ? 160 : 400} />
+      </div>
+    );
+  }
+  return (
+    <div className="pve-stack pve-stack--tight">
+      <div className="pve-filters" role="toolbar" aria-label="Filter tasks">
+        <Chip pressed={failed} onClick={() => setFailed((value) => !value)}>
+          Failed only <span className="pve-num">{failedCount}</span>
+        </Chip>
+        {nodes ? (
+          <Select aria-label="Node" value={picked} onChange={setPicked} options={[{ value: "", label: "Every node" }, ...nodes.map((name) => ({ value: name, label: name }))]} />
+        ) : null}
+        {!compact ? <SearchField value={query} onChange={setQuery} placeholder="Find a task, guest or user" className="pve-filters__search" /> : null}
+      </div>
+      <VirtualTable
+        rows={compact ? rows.slice(0, 12) : rows}
+        columns={columns}
+        rowKey={(task) => task.upid}
+        label={node ? `Tasks on ${node}` : "Tasks"}
+        initialSort={[{ id: "start", desc: true }]}
+        rowClass={(task) => (!task.ok && !running(task) ? "pve-row--failed" : undefined)}
+        empty={<p className="pve-muted pve-none">{failed ? "No failed tasks." : "No tasks yet."}</p>}
+      />
+      <LogDrawer task={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}
+
+export function TasksView() {
+  const overview = useOverview();
+  const names = useMemo(() => [...new Set((overview.data?.nodes ?? []).map((entry) => entry.name))].sort(), [overview.data]);
+  return <TaskList node={null} nodes={names} />;
+}

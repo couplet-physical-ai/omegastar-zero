@@ -26,6 +26,7 @@ export const modules: readonly ModuleEntry[] = [
   { id: "connections", name: "Connections", path: "/connections", page: lazy(() => import("./connections")) },
   { id: "access", name: "Access", path: "/access", page: lazy(() => import("./access")) },
   { id: "passwords", name: "Passwords", path: "/passwords", page: lazy(() => import("./passwords")) },
+  { id: "proxmox", name: "Proxmox", path: "/proxmox", page: lazy(() => import("./proxmox")) },
   { id: "builder", name: "Builder", path: "/builder", admin: true, server: "platform", page: lazy(() => import("./builder")) },
 ];
 

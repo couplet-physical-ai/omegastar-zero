@@ -1,0 +1,262 @@
+import { useMemo, useState } from "react";
+
+import { Link } from "../../shell/router";
+import { Chip, SearchField, Select, StatusDot } from "../../ui";
+import { Meter } from "./charts";
+import { useLiveState, useSettings } from "./data";
+import { bytes, nodeName, ratio, uptime } from "./format";
+import { AlertsStrip, clusterText, NetCell, NodeStatus } from "./parts";
+import { nodePath } from "./routes";
+import { VirtualTable, type VColumn } from "./table";
+import type { Alert, Overview, PveNode, Thresholds } from "./types";
+
+export const DEFAULT_THRESHOLDS: Thresholds = { cpu: 0.9, mem: 0.9, storage: 0.85, sustain_s: 300 };
+
+export function useThresholds(): Thresholds {
+  return useSettings().data?.thresholds ?? DEFAULT_THRESHOLDS;
+}
+
+/** Alerts whose target is this node. */
+export function alertsFor(alerts: readonly Alert[], node: Pick<PveNode, "id" | "name">): Alert[] {
+  return alerts.filter((alert) => alert.target === `node:${node.id}` || alert.target.startsWith(`storage:${node.id}/`));
+}
+
+export function needsAttention(node: PveNode, alerts: readonly Alert[], t: Thresholds): boolean {
+  return (
+    node.status !== "online" ||
+    alertsFor(alerts, node).length > 0 ||
+    node.cpu >= t.cpu ||
+    ratio(node.mem_used, node.mem_total) >= t.mem ||
+    ratio(node.rootfs_used, node.rootfs_total) >= t.storage
+  );
+}
+
+function AlertCount({ alerts }: { alerts: readonly Alert[] }) {
+  if (!alerts.length) return <span className="pve-muted">–</span>;
+  const critical = alerts.some((alert) => alert.severity === "critical");
+  return <StatusDot tone={critical ? "error" : "warn"} label={<span className="pve-num">{alerts.length}</span>} />;
+}
+
+/** The fleet in one line: CPU, memory and storage against everything enrolled, and guests running. */
+function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
+  const { totals, clusters } = overview;
+  const lost = clusters.filter((cluster) => cluster.nodes_total > 1 && !cluster.quorate);
+  const offline = overview.nodes.filter((node) => node.status !== "online").length;
+  return (
+    <section className="pve-fleet" aria-label="Whole fleet">
+      <Meter
+        size="wide"
+        label="Fleet CPU"
+        value={ratio(totals.cpu_used, totals.cpu_total)}
+        threshold={t.cpu}
+        detail={`${Math.round(totals.cpu_used)} of ${totals.cpu_total} cores`}
+        className="pve-fleet__meter"
+      />
+      <Meter
+        size="wide"
+        label="Fleet memory"
+        value={ratio(totals.mem_used, totals.mem_total)}
+        threshold={t.mem}
+        detail={`${bytes(totals.mem_used)} of ${bytes(totals.mem_total)}`}
+        className="pve-fleet__meter"
+      />
+      <Meter
+        size="wide"
+        label="Fleet storage"
+        value={ratio(totals.disk_used, totals.disk_total)}
+        threshold={t.storage}
+        detail={`${bytes(totals.disk_used)} of ${bytes(totals.disk_total)}`}
+        className="pve-fleet__meter"
+      />
+      <p className="pve-fleet__facts">
+        <span>
+          <span className="pve-num">{totals.guests_running.toLocaleString()}</span> of <span className="pve-num">{totals.guests_total.toLocaleString()}</span> guests
+          running
+        </span>
+        <span>
+          <span className="pve-num">{overview.nodes.length - offline}</span> of <span className="pve-num">{overview.nodes.length}</span> nodes online
+        </span>
+        {lost.length ? <StatusDot tone="error" label={`${lost.map((cluster) => cluster.name).join(", ")} lost quorum`} /> : null}
+      </p>
+    </section>
+  );
+}
+
+export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: ReturnType<typeof useLiveState>["samples"], options: { cluster?: boolean } = {}): VColumn<PveNode>[] {
+  const columns: VColumn<PveNode>[] = [
+    {
+      id: "name",
+      header: "Node",
+      label: null,
+      wide: true,
+      sort: (node) => node.name,
+      cell: (node) => (
+        <span className="pve-name">
+          <NodeStatus status={node.status} label={false} />
+          <Link to={nodePath(node.id)} className="pve-name__link">
+            {node.name}
+          </Link>
+          <span className="pve-name__sub pve-muted">{node.status === "online" ? node.pve_version.replace("pve-manager/", "PVE ") : node.status === "offline" ? "Offline" : "Unknown"}</span>
+        </span>
+      ),
+    },
+  ];
+  if (options.cluster !== false) {
+    columns.push({ id: "cluster", header: "Cluster", sort: (node) => clusterText(node), cell: (node) => <span className="pve-muted">{clusterText(node)}</span>, width: 112, pri: 2 });
+  }
+  columns.push(
+    {
+      id: "cpu",
+      header: "CPU",
+      sort: (node) => node.cpu,
+      descFirst: true,
+      width: 148,
+      wide: true,
+      cell: (node) => <Meter label={`CPU of ${node.name}`} value={node.status === "online" ? node.cpu : null} threshold={t.cpu} detail={`${node.cpus} cores`} />,
+    },
+    {
+      id: "mem",
+      header: "Memory",
+      sort: (node) => ratio(node.mem_used, node.mem_total),
+      descFirst: true,
+      width: 148,
+      wide: true,
+      cell: (node) => (
+        <Meter label={`Memory of ${node.name}`} value={node.status === "online" ? ratio(node.mem_used, node.mem_total) : null} threshold={t.mem} detail={bytes(node.mem_total)} />
+      ),
+    },
+    {
+      id: "disk",
+      header: "Root disk",
+      sort: (node) => ratio(node.rootfs_used, node.rootfs_total),
+      descFirst: true,
+      width: 148,
+      wide: true,
+      pri: 1,
+      cell: (node) => (
+        <Meter
+          label={`Root disk of ${node.name}`}
+          value={node.rootfs_total ? ratio(node.rootfs_used, node.rootfs_total) : null}
+          threshold={t.storage}
+          detail={bytes(node.rootfs_total)}
+        />
+      ),
+    },
+    {
+      id: "net",
+      header: "Network, last hour",
+      label: "Network",
+      sort: (node) => node.net_in_bps + node.net_out_bps,
+      descFirst: true,
+      width: 196,
+      pri: 1,
+      cell: (node) => <NetCell node={node} samples={samples.get(node.id)} />,
+    },
+    {
+      id: "guests",
+      header: "Guests",
+      sort: (node) => node.guests_running,
+      descFirst: true,
+      width: 84,
+      align: "right",
+      cell: (node) => (
+        <span className="pve-num">
+          {node.guests_running}
+          <span className="pve-muted">/{node.guests_total}</span>
+          <span className="pve-sr"> running</span>
+        </span>
+      ),
+    },
+    {
+      id: "uptime",
+      header: "Uptime",
+      sort: (node) => node.uptime_s,
+      descFirst: true,
+      width: 80,
+      align: "right",
+      pri: 2,
+      cell: (node) => <span className="pve-num">{uptime(node.uptime_s)}</span>,
+    },
+    {
+      id: "updates",
+      header: "Updates",
+      sort: (node) => node.updates_pending,
+      descFirst: true,
+      width: 76,
+      align: "right",
+      pri: 3,
+      cell: (node) => (node.updates_pending ? <span className="pve-num">{node.updates_pending}</span> : <span className="pve-muted">–</span>),
+    },
+    {
+      id: "alerts",
+      header: "Alerts",
+      sort: (node) => alertsFor(alerts, node).length,
+      descFirst: true,
+      width: 68,
+      align: "right",
+      cell: (node) => <AlertCount alerts={alertsFor(alerts, node)} />,
+    },
+  );
+  return columns;
+}
+
+export function OverviewView({ overview }: { overview: Overview }) {
+  const t = useThresholds();
+  const { samples } = useLiveState();
+  const [query, setQuery] = useState("");
+  const [cluster, setCluster] = useState("");
+  const [attention, setAttention] = useState(false);
+  const clusters = useMemo(() => [...new Set(overview.nodes.map((node) => clusterText(node)))].sort(), [overview.nodes]);
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return overview.nodes.filter(
+      (node) =>
+        (!q || node.name.toLowerCase().includes(q) || node.cluster.toLowerCase().includes(q)) &&
+        (!cluster || clusterText(node) === cluster) &&
+        (!attention || needsAttention(node, overview.alerts, t)),
+    );
+  }, [overview, query, cluster, attention, t]);
+  const attentionCount = useMemo(() => overview.nodes.filter((node) => needsAttention(node, overview.alerts, t)).length, [overview, t]);
+  const columns = useMemo(() => nodeColumns(overview.alerts, t, samples), [overview.alerts, t, samples]);
+
+  return (
+    <div className="pve-stack">
+      <AlertsStrip alerts={overview.alerts} />
+      <FleetLine overview={overview} t={t} />
+      <section className="pve-section" aria-labelledby="pve-nodes-title">
+        <div className="pve-section__head">
+          <h2 className="pve-section-title" id="pve-nodes-title">
+            Nodes
+            <span className="pve-count pve-num">{rows.length === overview.nodes.length ? overview.nodes.length : `${rows.length} of ${overview.nodes.length}`}</span>
+          </h2>
+          <div className="pve-toolbar" role="toolbar" aria-label="Filter nodes">
+            <Chip pressed={attention} onClick={() => setAttention((value) => !value)}>
+              Needs attention <span className="pve-num">{attentionCount}</span>
+            </Chip>
+            {clusters.length > 1 ? (
+              <Select
+                aria-label="Cluster"
+                value={cluster}
+                onChange={setCluster}
+                options={[{ value: "", label: "All clusters" }, ...clusters.map((name) => ({ value: name, label: name }))]}
+              />
+            ) : null}
+            <SearchField value={query} onChange={setQuery} placeholder="Find a node" />
+          </div>
+        </div>
+        <VirtualTable
+          rows={rows}
+          columns={columns}
+          rowKey={(node) => node.id}
+          label="Nodes"
+          rowHeight={52}
+          initialSort={[{ id: "alerts", desc: true }]}
+          rowClass={(node) => (node.status !== "online" ? "pve-row--down" : undefined)}
+          empty={<p className="pve-muted pve-none">No node matches these filters.</p>}
+        />
+      </section>
+    </div>
+  );
+}
+
+export { nodeName };

@@ -30,6 +30,7 @@ const ICONS: Record<string, IconName> = {
   mcp: "terminal",
   notify: "bell",
   services: "server",
+  proxmox: "server",
 };
 
 export const moduleIcon = (id: string): IconName => ICONS[id] ?? "box";
