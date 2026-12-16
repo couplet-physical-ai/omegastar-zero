@@ -935,6 +935,7 @@ async fn invite_revoke(
     operation_id = "people.invite_open",
     tag = "people",
     summary = "Read an invite link (no sign-in needed)",
+    extensions(("x-omz-read-only" = json!(true))),
     description = "What the `/join/<token>` page shows: the person's name and email, whether they may change the \
                    email, and the link's one-time password for `people.invite_accept`.",
     request_body = InviteToken,
