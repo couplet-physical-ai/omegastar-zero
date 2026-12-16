@@ -1,9 +1,11 @@
 import { memo, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
+import { FormStatus, formKey, useForm } from "../../ui";
 import { EmojiPicker } from "./EmojiPicker";
 import { RenderedHtml } from "./Rendered";
 import { parseNarrowHash, type View } from "./narrow";
 import { Avatar, EmojiGlyph, Icon, formatTime } from "./parts";
+import { editRules } from "./rules";
 import { avatarUrl, sanitizeHtml, type RewriteOptions } from "./sanitize";
 import type { Message, Reaction, User } from "./zulip";
 
@@ -47,7 +49,6 @@ export function groupReactions(reactions: Reaction[]): ReactionGroup[] {
 
 function MessageItemImpl({ message, grouped, me, users, realmEmoji, rewrite, inThread, actions }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState<DOMRect | null>(null);
   const [error, setError] = useState("");
   const html = useMemo(() => sanitizeHtml(message.content, rewrite), [message.content, rewrite]);
@@ -86,28 +87,6 @@ function MessageItemImpl({ message, grouped, me, users, realmEmoji, rewrite, inT
     }
   };
 
-  const saveEdit = async () => {
-    if (editing === null) return;
-    setSaving(true);
-    setError("");
-    try {
-      await actions.edit(message.id, editing);
-      setEditing(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const onEditKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Escape") setEditing(null);
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void saveEdit();
-    }
-  };
-
   const profile = (event: MouseEvent<HTMLElement>) => actions.showProfile(message.sender_id, event.currentTarget.getBoundingClientRect());
   const reactionGroups = groupReactions(message.reactions);
 
@@ -134,24 +113,7 @@ function MessageItemImpl({ message, grouped, me, users, realmEmoji, rewrite, inT
           </div>
         )}
         {editing !== null ? (
-          <div className="chat-msg-edit">
-            <textarea
-              value={editing}
-              autoFocus
-              rows={Math.min(10, editing.split("\n").length + 1)}
-              onChange={(e) => setEditing(e.target.value)}
-              onKeyDown={onEditKey}
-              aria-label="Edit message"
-            />
-            <div className="chat-msg-edit-actions">
-              <button type="button" className="ui-btn" onClick={() => setEditing(null)}>
-                Cancel
-              </button>
-              <button type="button" className="ui-btn ui-btn--primary" disabled={saving} onClick={() => void saveEdit()}>
-                Save
-              </button>
-            </div>
-          </div>
+          <EditMessage id={message.id} initial={editing} onSave={(content) => actions.edit(message.id, content)} onDone={() => setEditing(null)} />
         ) : (
           <RenderedHtml html={html} onClick={onBodyClick} />
         )}
@@ -220,6 +182,48 @@ function MessageItemImpl({ message, grouped, me, users, realmEmoji, rewrite, inT
         />
       ) : null}
     </div>
+  );
+}
+
+/** The message's text in a small form; the unsaved edit is a draft per message until it is saved or cancelled. */
+function EditMessage({ id, initial, onSave, onDone }: { id: number; initial: string; onSave(content: string): Promise<void>; onDone(): void }) {
+  const form = useForm({
+    formKey: formKey("chat", "edit", id),
+    initial: { content: initial },
+    rules: editRules,
+    onSubmit: (values: { content: string }) => onSave(values.content),
+    onSuccess: onDone,
+  });
+  const content = form.input("content");
+  const cancel = () => {
+    form.discard();
+    onDone();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Escape") cancel();
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void form.submit();
+    }
+  };
+  return (
+    <form {...form.formProps} className="chat-msg-edit">
+      <FormStatus form={form} summary="never" />
+      <textarea {...content} autoFocus rows={Math.min(10, form.values.content.split("\n").length + 1)} onKeyDown={onKeyDown} aria-label="Edit message" />
+      {form.errors.content ? (
+        <p className="chat-error-text ui-field__error" id={`${content.id}-error`}>
+          {form.errors.content}
+        </p>
+      ) : null}
+      <div className="chat-msg-edit-actions">
+        <button type="button" className="ui-btn" onClick={cancel} disabled={form.submitting}>
+          Cancel
+        </button>
+        <button type="submit" className="ui-btn ui-btn--primary" disabled={form.submitting}>
+          Save
+        </button>
+      </div>
+    </form>
   );
 }
 
