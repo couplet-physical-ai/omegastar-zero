@@ -5,7 +5,23 @@ import { pageAddress, sectionAddress, spaceAddress } from "../../platform/layout
 import type { LayoutNode, LayoutOp } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import { NOCODE_VIEWS, VIEW_TITLES, isNoCodeView, useApiSpec, type NoCodeView } from "../../platform/views/sections";
-import { Button, Checkbox, Dialog, EmptyState, Field, IconButton, Input, Select, Textarea } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Field,
+  FormDialog,
+  FormField,
+  type FormRules,
+  formKey,
+  IconButton,
+  Input,
+  Select,
+  SelectField,
+  Textarea,
+  TextField,
+  useForm,
+} from "../../ui";
 import { freshName, slugify } from "./specEdit";
 
 type Push = (op: LayoutOp) => void;
@@ -43,40 +59,37 @@ function CommitInput({ value, onCommit, label, placeholder }: { value: string; o
   );
 }
 
+const apiOptions = (apis: ReturnType<typeof useApis>) => [
+  { value: "", label: "Pick an API" },
+  ...apis.filter((a) => a.status === "live").map((a) => ({ value: a.slug, label: a.spec.title })),
+];
+
+/** Which fields of an API a view shows; none picked shows them all. */
+function FieldPicks({ api, fields, onChange }: { api: string; fields: string[]; onChange: (fields: string[]) => void }) {
+  const spec = useApiSpec(api || undefined);
+  const c = spec.data;
+  if (!c) return null;
+  return (
+    <div className="bd-field-picks">
+      <span className="bd-label">Fields {fields.length === 0 ? <span className="pf-muted">(all)</span> : null}</span>
+      <div className="bd-field-picks__list">
+        {Object.keys(c.fields).map((f) => (
+          <Checkbox key={f} label={c.fields[f]?.title ?? f} checked={fields.includes(f)} onChange={(on) => onChange(on ? [...fields, f] : fields.filter((x) => x !== f))} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The API a view reads, and which of its fields it shows. */
 export function Binding({ api, fields, onChange }: { api: string; fields: string[]; onChange: (p: { api?: string; fields?: string[] }) => void }) {
   const apis = useApis();
-  const spec = useApiSpec(api || undefined);
-  const c = spec.data;
   return (
     <div className="bd-stack">
       <div className="bd-row">
-        <Field label="API">
-          {(id) => (
-            <Select
-              id={id}
-              value={api}
-              onChange={(v) => onChange({ api: v, fields: [] })}
-              options={[{ value: "", label: "Pick an API" }, ...apis.filter((a) => a.status === "live").map((a) => ({ value: a.slug, label: a.spec.title }))]}
-            />
-          )}
-        </Field>
+        <Field label="API">{(id) => <Select id={id} value={api} onChange={(v) => onChange({ api: v, fields: [] })} options={apiOptions(apis)} />}</Field>
       </div>
-      {c ? (
-        <div className="bd-field-picks">
-          <span className="bd-label">Fields {fields.length === 0 ? <span className="pf-muted">(all)</span> : null}</span>
-          <div className="bd-field-picks__list">
-            {Object.keys(c.fields).map((f) => (
-              <Checkbox
-                key={f}
-                label={c.fields[f]?.title ?? f}
-                checked={fields.includes(f)}
-                onChange={(on) => onChange({ fields: on ? [...fields, f] : fields.filter((x) => x !== f) })}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <FieldPicks api={api} fields={fields} onChange={(next) => onChange({ fields: next })} />
     </div>
   );
 }
@@ -183,49 +196,70 @@ export function PageEditor({ page, push, address, onRemoved }: { page: LayoutNod
   );
 }
 
+interface NewPageValues {
+  title: string;
+  space: string;
+  view: NoCodeView;
+  api: string;
+  fields: string[];
+}
+
+/** A text view reads no API; every other view needs one. */
+const newPageRules = (view: NoCodeView, taken: readonly string[]): FormRules<NewPageValues> => ({
+  title: { label: "Title", required: true, check: (value) => (taken.includes(slugify(String(value))) ? "A page with that address exists." : null) },
+  api: { label: "API", required: view !== "os.text" },
+});
+
 /** A new no-code page with one view, and optionally its entry in a space. */
 export function NewPageDialog({ spaces, taken, onCreate, onClose }: { spaces: LayoutNode[]; taken: string[]; onCreate: (ops: LayoutOp[], id: string) => void; onClose: () => void }) {
-  const [title, setTitle] = useState("");
-  const [space, setSpace] = useState(spaces[0]?.id ?? "");
-  const [view, setView] = useState<NoCodeView>("os.table");
-  const [binding, setBinding] = useState<{ api: string; fields: string[] }>({ api: "", fields: [] });
-  const id = slugify(title);
-  const problem = title && taken.includes(id) ? "A page with that address exists." : null;
-  const create = () => {
-    const props: Record<string, unknown> = view === "os.text" ? { text: "" } : { api: binding.api, ...(binding.fields.length > 0 ? { fields: binding.fields } : {}) };
-    const ops: LayoutOp[] = [{ op: "add", parent: "page", node: { id, title: title.trim(), source: "config", sections: [{ id: "main", kind: "section", component: view, props }] } }];
-    if (space) ops.push({ op: "add", parent: spaceAddress(space), node: { id, label: title.trim(), page: id } });
-    onCreate(ops, id);
-    onClose();
-  };
+  const apis = useApis();
+  const rules: FormRules<NewPageValues> = {};
+  const form = useForm({
+    formKey: formKey("builder", "layout", "new-page"),
+    initial: { title: "", space: spaces[0]?.id ?? "", view: "os.table", api: "", fields: [] } as NewPageValues,
+    rules,
+    onSubmit: (values: NewPageValues) => {
+      const id = slugify(values.title);
+      const title = values.title.trim();
+      const props: Record<string, unknown> = values.view === "os.text" ? { text: "" } : { api: values.api, ...(values.fields.length > 0 ? { fields: values.fields } : {}) };
+      const ops: LayoutOp[] = [{ op: "add", parent: "page", node: { id, title, source: "config", sections: [{ id: "main", kind: "section", component: values.view, props }] } }];
+      if (values.space) ops.push({ op: "add", parent: spaceAddress(values.space), node: { id, label: title, page: id } });
+      onCreate(ops, id);
+    },
+    onSuccess: onClose,
+  });
+  // The rules read the view the form holds now, before the fields below render.
+  Object.assign(rules, newPageRules(form.values.view, taken));
+  const { title, view, api, fields } = form.values;
   return (
-    <Dialog
-      open
-      wide
-      onClose={onClose}
-      title="New page"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!title.trim() || problem !== null || (view !== "os.text" && !binding.api)} onClick={create}>
-            Create page
-          </Button>
-        </>
-      }
-    >
-      <div className="bd-stack">
-        <div className="bd-row">
-          <Field label="Title" error={problem} hint={title ? `At ${`/p/${id}`}` : undefined}>
-            {(fid) => <Input id={fid} autoFocus value={title} placeholder="Open requests" onChange={(e) => setTitle(e.target.value)} />}
-          </Field>
-          <Field label="Show in space">
-            {(fid) => <Select id={fid} value={space} onChange={setSpace} options={[{ value: "", label: "No sidebar entry" }, ...spaces.map((s) => ({ value: s.id, label: s.title ?? s.id }))]} />}
-          </Field>
-          <Field label="View">{(fid) => <Select id={fid} value={view} onChange={(v) => setView(v as NoCodeView)} options={NOCODE_VIEWS.map((v) => ({ value: v, label: VIEW_TITLES[v] }))} />}</Field>
-        </div>
-        {view !== "os.text" ? <Binding api={binding.api} fields={binding.fields} onChange={(p) => setBinding((b) => ({ ...b, ...p }))} /> : null}
+    <FormDialog form={form} title="New page" submit="Create page" onClose={onClose} wide className="bd-stack">
+      <div className="bd-row">
+        <TextField name="title" label="Title" autoFocus placeholder="Open requests" hint={title.trim() ? `At /p/${slugify(title)}` : undefined} />
+        <SelectField name="space" label="Show in space" options={[{ value: "", label: "No sidebar entry" }, ...spaces.map((s) => ({ value: s.id, label: s.title ?? s.id }))]} />
+        <SelectField name="view" label="View" options={NOCODE_VIEWS.map((v) => ({ value: v, label: VIEW_TITLES[v] }))} />
       </div>
-    </Dialog>
+      {view !== "os.text" ? (
+        <>
+          <div className="bd-row">
+            <FormField name="api" label="API">
+              {(f) => (
+                <Select
+                  id={f.id}
+                  name={f.name}
+                  value={api}
+                  onChange={(next) => form.patch({ api: next, fields: [] })}
+                  onBlur={f.onBlur}
+                  options={apiOptions(apis)}
+                  aria-invalid={f.error ? true : undefined}
+                  aria-describedby={f.describedBy}
+                />
+              )}
+            </FormField>
+          </div>
+          <FieldPicks api={api} fields={fields} onChange={(next) => form.set("fields", next)} />
+        </>
+      ) : null}
+    </FormDialog>
   );
 }
 
