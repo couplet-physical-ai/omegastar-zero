@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { formKey as appFormKey } from "../../../app/src/ui/form/draft";
 import * as appMentions from "../../../app/src/ui/mentions";
 import * as sdk from "../src/index";
 import type { HostV1, HttpMethod, PeoplePickerProps } from "../src/types";
@@ -157,6 +158,30 @@ describe("mentions", () => {
     expect(picker.props).toEqual(props);
     expect(sdk.MentionInput({ value: "a", onChange: () => undefined }).type).toBe(Input);
     expect(sdk.MentionText({ text: "a" }).props).toEqual({ text: "a" });
+  });
+});
+
+describe("forms", () => {
+  const Kit = () => null;
+
+  test("components and hooks are the app's own, and say so when the app is too old", () => {
+    sdk.installHost(fakeHost([]));
+    expect(() => sdk.TextField({ name: "title", label: "Title" })).toThrow("this app has no shared forms; it needs SDK 1.2 or later");
+    expect(() => sdk.useForm({ formKey: "x", initial: {}, onSubmit: () => undefined })).toThrow("needs SDK 1.2");
+    const kit = Object.fromEntries(
+      ["Form", "FormField", "TextField", "TextAreaField", "SelectField", "CheckboxField", "DateField", "SecretField", "PickerField", "FileField", "FormActions", "SubmitButton", "FormDialog"].map((name) => [name, Kit]),
+    );
+    const useForm = () => ({ id: "f1" });
+    sdk.installHost({ ...fakeHost([]), forms: { ...kit, useForm, useCreateEntry: () => ({ allowed: false, label: "", start() {}, open: false, dialog: null }) } as never });
+    const field = sdk.SecretField({ name: "token", label: "Token" });
+    expect(field.type).toBe(Kit);
+    expect(field.props).toEqual({ name: "token", label: "Token" });
+    expect(sdk.useForm({ formKey: "x", initial: {}, onSubmit: () => undefined }).id).toBe("f1");
+  });
+
+  test("formKey joins the parts the way the app does", () => {
+    expect(sdk.formKey("orders", "edit", "o/1", null, "")).toBe("orders/edit/o∕1");
+    expect(sdk.formKey("a", 2, undefined, "b/c")).toBe(appFormKey("a", 2, undefined, "b/c"));
   });
 });
 

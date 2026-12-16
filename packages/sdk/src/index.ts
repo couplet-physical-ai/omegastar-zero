@@ -7,6 +7,24 @@ import { type ComponentType, createElement, type ReactElement, useMemo } from "r
 import type {
   Actor,
   ApiClient,
+  CheckboxFieldProps,
+  CreateEntry,
+  Creator,
+  FileFieldProps,
+  FormActionsProps,
+  FormApi,
+  FormDialogProps,
+  FormFieldProps,
+  FormKit,
+  FormProps,
+  FormValues,
+  PickerFieldProps,
+  SecretFieldProps,
+  SelectFieldProps,
+  SubmitButtonProps,
+  TextAreaFieldProps,
+  TextFieldProps,
+  UseFormOptions,
   CollectionState,
   DataState,
   HostV1,
@@ -28,7 +46,7 @@ import type {
 export type * from "./types";
 export { extractMentions, mentionMarkup, mentionsToPlainText, parseMentions } from "./mentions";
 
-export const SDK_VERSION = "1.1.0";
+export const SDK_VERSION = "1.2.0";
 
 /** Where the host is published: a global symbol, so the app and every remote agree without a shared import. */
 export const HOST_KEY = Symbol.for("omegastar-zero.host");
@@ -118,3 +136,51 @@ export function MentionInput(props: MentionInputProps): ReactElement {
 export function MentionText(props: MentionTextProps): ReactElement {
   return createElement(hostPart(getHost().MentionText, "MentionText"), props);
 }
+
+function forms(): FormKit {
+  const kit = getHost().forms;
+  if (!kit) throw new Error("@omegastar-zero/sdk: this app has no shared forms; it needs SDK 1.2 or later.");
+  return kit;
+}
+
+/** A draft key: the parts that name one form (and its record), joined with `/`; empty parts are left out. */
+export function formKey(...parts: Array<string | number | null | undefined>): string {
+  return parts
+    .filter((part) => part !== null && part !== undefined && part !== "")
+    .map((part) => String(part).replace(/\//g, "∕"))
+    .join("/");
+}
+
+/**
+ * The app's form: the values stay as a draft (in the tab's sessionStorage, never secrets) until a save succeeds or
+ * the person cancels; `rules` are checked on the page; a failed save shows the server's `error.fields` on the fields.
+ */
+export const useForm = <V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V> => forms().useForm(options);
+/** The "Add new …" entry of a custom list: whether to show it, its words, and the create dialog it opens. */
+export const useCreateEntry = <T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry =>
+  forms().useCreateEntry(creator, onCreated);
+
+/** A form from `useForm`, with the restored-draft note, the failure that names no field and the error summary on top. */
+export function Form<V extends FormValues>(props: FormProps<V>): ReactElement {
+  return createElement(forms().Form, props as unknown as FormProps<FormValues>);
+}
+/** A form in a dialog with Cancel and submit in its footer; closing it another way keeps the draft. */
+export function FormDialog<V extends FormValues>(props: FormDialogProps<V>): ReactElement {
+  return createElement(forms().FormDialog, props as unknown as FormDialogProps<FormValues>);
+}
+/** A labelled field around any control: `children` gets the field's id, value, change handler and aria wiring. */
+export const FormField = (props: FormFieldProps): ReactElement => createElement(forms().FormField, props);
+export const TextField = (props: TextFieldProps): ReactElement => createElement(forms().TextField, props);
+export const TextAreaField = (props: TextAreaFieldProps): ReactElement => createElement(forms().TextAreaField, props);
+/** A choice from a list; with `create`, the list ends with "Add new …". */
+export const SelectField = (props: SelectFieldProps): ReactElement => createElement(forms().SelectField, props);
+export const CheckboxField = (props: CheckboxFieldProps): ReactElement => createElement(forms().CheckboxField, props);
+export const DateField = (props: Omit<TextFieldProps, "type"> & { withTime?: boolean }): ReactElement => createElement(forms().DateField, props);
+/** A password, token or key: masked and never stored in the draft. */
+export const SecretField = (props: SecretFieldProps): ReactElement => createElement(forms().SecretField, props);
+/** People chosen with the app's people picker. */
+export const PickerField = (props: PickerFieldProps): ReactElement => createElement(forms().PickerField, props);
+export const FileField = (props: FileFieldProps): ReactElement => createElement(forms().FileField, props);
+/** Extra buttons, Cancel (which forgets the draft) and submit. */
+export const FormActions = (props: FormActionsProps): ReactElement => createElement(forms().FormActions, props);
+export const SubmitButton = (props: SubmitButtonProps): ReactElement => createElement(forms().SubmitButton, props);

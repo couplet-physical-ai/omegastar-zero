@@ -73,10 +73,12 @@ export default function Board({ node }: PluginPageProps) {
 | `MentionInput`, `MentionText` | A textarea where `@` offers people, and stored text shown with `@Name` links. Needs 1.1. |
 | `searchMentions(q, opts?)`, `notifyMentions(input)` | Find people and pages to mention; tell the people a text mentions. Needs 1.1. |
 | `parseMentions`, `extractMentions`, `mentionsToPlainText`, `mentionMarkup` | Read and write mentions, `@[Name](person:<id>)`, without the server. |
+| `useForm(options)`, `Form`, `TextField`, `TextAreaField`, `SelectField`, `CheckboxField`, `DateField`, `SecretField`, `PickerField`, `FileField`, `FormField`, `FormActions`, `SubmitButton`, `FormDialog`, `formKey(...)` | The app's shared form: a draft that survives a failed save or a reload (never secrets), rules checked on the page, the server's `error.fields` on the fields, and "Add new …" at the end of lists through `create`. Needs 1.2. |
+| `useCreateEntry(creator, onCreated)` | The "Add new …" entry for a list of your own. Needs 1.2. |
 | `getHost()`, `installHost(host)`, `HOST_KEY` | The host the app publishes; `installHost` lets tests render a plugin with a fake host. |
-| `SDK_VERSION` | The version of the host contract, `1.1.0`. |
+| `SDK_VERSION` | The version of the host contract, `1.2.0`. |
 
-Failed calls reject with an `SdkError`: `{ status, code, message, hint? }`, the server's error shape plus the HTTP status.
+Failed calls reject with an `SdkError`: `{ status, code, message, hint?, fields? }`, the server's error shape plus the HTTP status.
 
 Paths given to `coreRequest` and `useCoreQuery` start with one `/` and may not contain `.` or `..` segments or a fragment.
 

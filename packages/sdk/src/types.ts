@@ -1,5 +1,5 @@
 // Wire shapes plugins see. They match the server's JSON and the app's own types.
-import type { ComponentType, TextareaHTMLAttributes } from "react";
+import type { ChangeEvent, ComponentType, FormEvent, ReactNode, RefObject, TextareaHTMLAttributes } from "react";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -44,6 +44,8 @@ export interface SdkError {
   code: string;
   message: string;
   hint?: string;
+  /** Body field name to message, when the server names the fields that failed validation. */
+  fields?: Record<string, string>;
 }
 
 /** The signed-in person, as plugins see them. */
@@ -190,6 +192,12 @@ export interface PeoplePickerProps {
   /** What a disabled picker with nobody chosen says. */
   emptyLabel?: string;
   autoFocus?: boolean;
+  /** Ends the list with "Add new person…" for people who may create one (SDK 1.2). */
+  create?: Creator<PersonRef>;
+  /** Sets `aria-invalid` on the search field (SDK 1.2). */
+  invalid?: boolean;
+  /** Ids for the search field's `aria-describedby` (SDK 1.2). */
+  describedBy?: string;
 }
 
 export interface MentionInputProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange" | "defaultValue"> {
@@ -230,6 +238,8 @@ export interface HostV1 {
   MentionInput?: ComponentType<MentionInputProps>;
   /** The app's rendering of stored text with mentions (SDK 1.1). */
   MentionText?: ComponentType<MentionTextProps>;
+  /** The app's shared form: drafts, rules, inline errors, Add new in lists (SDK 1.2). */
+  forms?: FormKit;
 }
 
 /** A node of the layout: the page or section that renders the plugin. */
@@ -260,4 +270,243 @@ export interface PluginSectionProps {
   node: LayoutNode;
   page: string;
   params: Record<string, string>;
+}
+
+/** A form's values by field name. `any` rather than `unknown`, so an interface without an index signature fits. */
+export type FormValues = Record<string, any>;
+
+export type Format = "email" | "url" | "slug" | "hostname" | "uuid" | "date" | "integer";
+
+/** What a value must be before the form sends it; mirror the server's own checks. */
+export interface FieldRule<V extends FormValues = FormValues> {
+  label?: string;
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  format?: Format;
+  pattern?: RegExp;
+  /** The message when `pattern` or `format` does not match. */
+  message?: string;
+  /** Any other check: a message when the value is wrong. */
+  check?: (value: unknown, values: V) => string | null | undefined;
+}
+
+export type FormRules<V extends FormValues = FormValues> = { readonly [K in keyof V & string]?: FieldRule<V> };
+
+export interface UseFormOptions<V extends FormValues, R = unknown> {
+  /** Where the draft lives, such as `formKey("orders", "new")`; the app adds the plugin's id. Null keeps no draft. */
+  formKey: string | null;
+  initial: V;
+  rules?: FormRules<V>;
+  /** Fields never stored, besides password inputs and names that read as secrets. */
+  secret?: readonly (keyof V & string)[];
+  /** Sends the values; a thrown error shows on the form and the values stay. */
+  onSubmit: (values: V) => Promise<R> | R;
+  onSuccess?: (result: R, values: V) => void;
+  /** Request body field to form field, where the names differ. */
+  serverFields?: Readonly<Record<string, string>>;
+  /** Error code to the form field it is about, for answers that name no field. */
+  serverCodes?: Readonly<Record<string, string>>;
+  afterSuccess?: "keep" | "reset";
+}
+
+export interface FieldBinding<T = unknown> {
+  id: string;
+  name: string;
+  value: T;
+  onChange: (value: T) => void;
+  onBlur: () => void;
+  error: string | undefined;
+  required: boolean;
+  maxLength: number | undefined;
+  describedBy: string | undefined;
+}
+
+export interface InputProps {
+  id: string;
+  name: string;
+  value: string;
+  onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
+  onBlur: () => void;
+  maxLength: number | undefined;
+  "aria-invalid": true | undefined;
+  "aria-describedby": string | undefined;
+  "aria-required": true | undefined;
+}
+
+export interface FieldOptions {
+  hint?: boolean;
+}
+
+export interface FieldInfo {
+  label?: string;
+  secret?: boolean;
+}
+
+export interface FormFailure {
+  fields: Record<string, string>;
+  message: string | null;
+}
+
+/** One form's state and actions, from `useForm`. */
+export interface FormApi<V extends FormValues = FormValues> {
+  id: string;
+  formKey: string | null;
+  values: V;
+  errors: Readonly<Partial<Record<keyof V & string, string>>>;
+  message: string | null;
+  submitting: boolean;
+  restored: boolean;
+  dirty: boolean;
+  fileHints: Readonly<Record<string, string>>;
+  set<K extends keyof V & string>(name: K, value: V[K]): void;
+  patch(values: Partial<V>): void;
+  field<K extends keyof V & string>(name: K, options?: FieldOptions): FieldBinding<V[K]>;
+  input(name: keyof V & string, options?: FieldOptions): InputProps;
+  register(name: string, info: FieldInfo): void;
+  check(): boolean;
+  submit(event?: FormEvent): Promise<boolean>;
+  fail(error: unknown): FormFailure;
+  setError(name: keyof V & string, message: string | null): void;
+  discard(): void;
+  reset(values?: V): void;
+  order: readonly string[];
+  labels: Readonly<Record<string, string>>;
+  formProps: { id: string; ref: RefObject<HTMLFormElement | null>; noValidate: true; onSubmit: (event: FormEvent) => void };
+}
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export interface CreateFormProps<T> {
+  initialText: string;
+  onCreated: (created: T) => void;
+  onClose: () => void;
+}
+
+/** How a list creates one more of what it lists: the entry reads "Add new <noun>…". */
+export interface Creator<T> {
+  noun: string;
+  permission: string | readonly string[];
+  Form: ComponentType<CreateFormProps<T>>;
+}
+
+export interface CreateEntry {
+  allowed: boolean;
+  label: string;
+  start: (text?: string) => void;
+  open: boolean;
+  dialog: ReactNode;
+}
+
+export interface FormProps<V extends FormValues = FormValues> {
+  form: FormApi<V>;
+  children?: ReactNode | ((form: FormApi<V>) => ReactNode);
+  className?: string;
+  summary?: "auto" | "always" | "never";
+  "aria-label"?: string;
+}
+
+export interface CheckboxFieldProps {
+  name: string;
+  label: ReactNode;
+  hint?: ReactNode;
+  className?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  form?: FormApi<never>;
+}
+
+export interface TextFieldProps extends CheckboxFieldProps {
+  type?: "text" | "email" | "url" | "tel" | "number" | "search" | "date" | "datetime-local" | "time";
+  placeholder?: string;
+  autoComplete?: string;
+  mono?: boolean;
+  min?: number | string;
+  max?: number | string;
+  step?: number | string;
+}
+
+export interface TextAreaFieldProps extends CheckboxFieldProps {
+  rows?: number;
+  placeholder?: string;
+}
+
+export interface SelectFieldProps extends CheckboxFieldProps {
+  options: readonly SelectOption[];
+  create?: Creator<SelectOption>;
+  onCreated?: (option: SelectOption) => void;
+}
+
+export interface SecretFieldProps extends CheckboxFieldProps {
+  autoComplete?: string;
+  placeholder?: string;
+}
+
+export interface PickerFieldProps extends CheckboxFieldProps {
+  multiple?: boolean;
+  by?: "id" | "email";
+  placeholder?: string;
+  create?: Creator<PersonRef>;
+}
+
+export interface FileFieldProps extends CheckboxFieldProps {
+  accept?: string;
+  multiple?: boolean;
+}
+
+export interface FormFieldProps extends CheckboxFieldProps {
+  secret?: boolean;
+  children: (field: FieldBinding) => ReactNode;
+}
+
+export interface FormActionsProps {
+  submit: ReactNode;
+  onCancel?: () => void;
+  cancelLabel?: string;
+  children?: ReactNode;
+  className?: string;
+}
+
+export interface SubmitButtonProps {
+  children?: ReactNode;
+  form?: FormApi<never>;
+  disabled?: boolean;
+  className?: string;
+}
+
+export interface FormDialogProps<V extends FormValues = FormValues> {
+  form: FormApi<V>;
+  title: ReactNode;
+  submit: ReactNode;
+  onClose: () => void;
+  open?: boolean;
+  wide?: boolean;
+  cancelLabel?: string;
+  actions?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}
+
+/** The app's form engine and fields, as the host shares them (SDK 1.2). */
+export interface FormKit {
+  useForm<V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V>;
+  useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
+  Form: ComponentType<FormProps<FormValues>>;
+  FormField: ComponentType<FormFieldProps>;
+  TextField: ComponentType<TextFieldProps>;
+  TextAreaField: ComponentType<TextAreaFieldProps>;
+  SelectField: ComponentType<SelectFieldProps>;
+  CheckboxField: ComponentType<CheckboxFieldProps>;
+  DateField: ComponentType<Omit<TextFieldProps, "type"> & { withTime?: boolean }>;
+  SecretField: ComponentType<SecretFieldProps>;
+  PickerField: ComponentType<PickerFieldProps>;
+  FileField: ComponentType<FileFieldProps>;
+  FormActions: ComponentType<FormActionsProps>;
+  SubmitButton: ComponentType<SubmitButtonProps>;
+  FormDialog: ComponentType<FormDialogProps<FormValues>>;
 }

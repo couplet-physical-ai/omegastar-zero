@@ -5,7 +5,7 @@ export type { FormFailure, ServerErrorMap } from "./errors";
 export { checkField, humanize, isEmail, isEmpty, validate } from "./rules";
 export type { FieldErrors, FieldRule, Format, FormRules, FormValues } from "./rules";
 export { useForm } from "./useForm";
-export type { FieldBinding, FieldName, FieldOptions, FormApi, InputProps, UseFormOptions } from "./useForm";
+export type { FieldBinding, FieldInfo, FieldName, FieldOptions, FormApi, InputProps, UseFormOptions } from "./useForm";
 export {
   CheckboxField,
   DateField,
