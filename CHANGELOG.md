@@ -10,7 +10,7 @@ Fixes found upgrading a v0.1.1 server to v0.2.0.
 
 - Upgrade: the server no longer stays in `starting` when `server.toml` still holds the v0.1.1 service addresses (`http://127.0.0.1:8180`, `8280` and `8380`). On start it drops them, looks the services up on K3s and saves the new addresses. The upgrade guide loses the step that deleted them by hand.
 - Installer: upgrading a server that was set up before waits for no pairing code. It no longer ends with `the server wrote no pairing code … deadline has elapsed`. A fresh install waits up to 15 minutes for the first start and says every 30 seconds that it is still waiting.
-- Docs: a v0.1 space key such as `eng-docs` opens the space it was converted to, in the API, `omzero docs`, search filters and `docs.resolve`. An old `/app/docs/<key>` link resolves to the space's home page.
+- Docs: a v0.1 space key such as `eng-docs` opens the space it was converted to, in the API, `omzero docs`, search filters and `docs.resolve`. An old `/app/docs/<key>` link opens the home page, or the first top-level page.
 - CLI: answers that are files, such as `omzero docs page export --format zip`, are written byte for byte instead of as text, so the zip opens. On a terminal the CLI asks for a redirect to a file.
 - ERP: a person whose email is the one ERPNext gives its built-in Administrator (`admin@example.com`) gets an ERP user of their own; Administrator's placeholder email moves aside. The ERP image is `omz-erp:16.63.0-3`. ERP errors no longer show an unrelated "has no roles" notice instead of the real reason.
 - Sign-in page: everything sits inside one `main` landmark, which fixes the axe `landmark-one-main` and `region` findings.

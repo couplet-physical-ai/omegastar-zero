@@ -442,6 +442,14 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
     assert_eq!(status, StatusCode::OK, "{tree}");
     let (status, _) = get(&router, actor(ANA), "/api/v1/docs/spaces/no-such-key").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, no_home) = get(
+        &router,
+        actor(ANA),
+        "/api/v1/docs/resolve?url=%2Fapp%2Fdocs%2Feng-docs",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{no_home}");
+    assert_eq!(no_home["page"]["space_key"], "ENGDOCS", "{no_home}");
     sqlx::query("UPDATE omz.docs_spaces SET home_page_id = $1 WHERE id = $2")
         .bind(P_FIRST)
         .bind(S_ENG)

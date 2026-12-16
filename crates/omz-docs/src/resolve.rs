@@ -12,8 +12,9 @@ use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::caller::Caller;
+use crate::db::acl;
 use crate::page_reads::{self, PageRef, PageSummary};
-use crate::spaces;
+use crate::{spaces, tree};
 
 /// The longest link resolved.
 pub const MAX_URL: usize = 8192;
@@ -90,13 +91,28 @@ pub async fn resolve_url(state: &AppState, caller: &Caller, url: &str) -> Result
     })
 }
 
-/// The home page of space `key`, when the caller can view it; None for an unknown or hidden space.
+/// The home page of space `key`, when the caller can view it; None for an unknown or hidden space. A space
+/// without a home page, such as one converted from v0.1, answers its first top-level page instead.
 async fn home_page(state: &AppState, caller: &Caller, key: &str) -> Result<Option<PageSummary>> {
-    match spaces::get_space(state, caller, key).await {
-        Ok(space) => Ok(space.home_page),
-        Err(Error::NotFound { .. }) => Ok(None),
-        Err(error) => Err(error),
+    let space = match spaces::get_space(state, caller, key).await {
+        Ok(space) => space,
+        Err(Error::NotFound { .. }) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if space.home_page.is_some() {
+        return Ok(space.home_page);
     }
+    let access = acl::space(state, caller, &space.key).await?;
+    let tree = tree::build(state, caller, &access, false).await?;
+    let Some(first) = tree
+        .items
+        .iter()
+        .filter(|node| node.parent_id.is_none())
+        .min_by(|a, b| (&a.position, a.id).cmp(&(&b.position, b.id)))
+    else {
+        return Ok(None);
+    };
+    Ok(page_reads::summary(state, caller, first.id).await.ok())
 }
 
 /// What `link` names; None for anything that is not a docs page or older space link.
