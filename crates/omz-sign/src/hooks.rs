@@ -42,13 +42,15 @@ pub(crate) struct Step {
     pub(crate) role: String,
 }
 
-/// Each recipient's step in the webhook's document.
+/// Each recipient's step in the webhook's document. Copies are left out: the engine marks a copy signed from
+/// the start, and it does nothing itself.
 pub(crate) fn steps(document: &Value) -> Vec<Step> {
     document
         .get("recipients")
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |all| {
             all.iter()
+                .filter(|r| r.get("role").and_then(Value::as_str) != Some("CC"))
                 .map(|r| {
                     let text = |key: &str| {
                         r.get(key)
@@ -300,13 +302,15 @@ mod tests {
             {"id": 1, "name": "Bob", "email": "bob@example.net", "role": "SIGNER", "readStatus": "OPENED", "signingStatus": "SIGNED"},
             {"id": 2, "name": "", "email": "cy@example.net", "role": "APPROVER", "readStatus": "OPENED", "signingStatus": "NOT_SIGNED"},
             {"id": 3, "name": "Dee", "email": "dee@example.net", "role": "SIGNER", "readStatus": "OPENED",
-             "signingStatus": "REJECTED", "rejectionReason": "Wrong amount"}
+             "signingStatus": "REJECTED", "rejectionReason": "Wrong amount"},
+            {"id": 4, "name": "Eve", "email": "eve@example.net", "role": "CC", "readStatus": "NOT_OPENED", "signingStatus": "SIGNED"}
         ]})
     }
 
     #[test]
     fn each_step_is_news_once() {
         let all = steps(&webhook());
+        assert_eq!(all.len(), 3, "the copy is no news");
         assert_eq!(all[1].name, "cy@example.net");
         assert_eq!(news((false, false, false), &all[0]), [News::Signed]);
         assert_eq!(news((true, true, false), &all[0]), []);
