@@ -54,6 +54,7 @@ export interface InputProps {
   onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
   onBlur: () => void;
   maxLength: number | undefined;
+  required: boolean;
   "aria-invalid": true | undefined;
   "aria-describedby": string | undefined;
   "aria-required": true | undefined;
@@ -330,6 +331,7 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
       onChange: (event) => set(name, event.target.value as V[typeof name]),
       onBlur: bound.onBlur,
       maxLength: bound.maxLength,
+      required: bound.required,
       "aria-invalid": bound.error ? true : undefined,
       "aria-describedby": bound.describedBy,
       "aria-required": bound.required ? true : undefined,

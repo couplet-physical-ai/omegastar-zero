@@ -198,6 +198,8 @@ export interface PeoplePickerProps {
   invalid?: boolean;
   /** Ids for the search field's `aria-describedby` (SDK 1.2). */
   describedBy?: string;
+  /** Sets `aria-required` on the search field (SDK 1.2). */
+  required?: boolean;
 }
 
 export interface MentionInputProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange" | "defaultValue"> {
@@ -331,6 +333,7 @@ export interface InputProps {
   onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
   onBlur: () => void;
   maxLength: number | undefined;
+  required: boolean;
   "aria-invalid": true | undefined;
   "aria-describedby": string | undefined;
   "aria-required": true | undefined;

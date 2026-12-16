@@ -7,8 +7,11 @@
   min-width: 0;
 }
 
-.ui-field__required {
+.ui-field__mark {
+  margin-left: 6px;
   color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular, 400);
 }
 
 .ui-field__error {

@@ -157,11 +157,25 @@ export function FormField({ name, label, hint, className, form: explicit, secret
     <div className={cx("ui-field", className)}>
       <label className="ui-field__label" htmlFor={field.id}>
         {label}
-        {field.required ? <span className="ui-field__required" aria-hidden="true"> *</span> : null}
+        <FieldMark required={field.required} />
       </label>
       {children(field)}
       <FieldHelp field={field} hint={hint} />
     </div>
+  );
+}
+
+/**
+ * "Required" or "Optional" beside every label, read from the same rule that validates the field. A screen reader hears
+ * "required" from the control's own attribute, so only "Optional" is spoken from the label.
+ */
+export function FieldMark({ required }: { required: boolean }) {
+  return required ? (
+    <span className="ui-field__mark" aria-hidden="true">
+      Required
+    </span>
+  ) : (
+    <span className="ui-field__mark">Optional</span>
   );
 }
 
@@ -184,6 +198,7 @@ function FieldHelp({ field, hint }: { field: FieldBinding; hint?: ReactNode }) {
 }
 
 const aria = (field: FieldBinding) => ({
+  required: field.required,
   "aria-invalid": field.error ? (true as const) : undefined,
   "aria-describedby": field.describedBy,
   "aria-required": field.required ? (true as const) : undefined,
@@ -351,7 +366,12 @@ export function CheckboxField({ name, label, hint, className, disabled, autoFocu
       <Checkbox
         id={field.id}
         name={field.name}
-        label={label}
+        label={
+          <>
+            {label}
+            <FieldMark required={field.required} />
+          </>
+        }
         checked={field.value === true}
         onChange={(checked) => field.onChange(checked)}
         disabled={disabled}
@@ -396,6 +416,7 @@ export function PickerField({ multiple = true, placeholder, disabled, autoFocus,
             create={create}
             invalid={Boolean(bound.error)}
             describedBy={bound.describedBy}
+            required={bound.required}
           />
         );
       }}

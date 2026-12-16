@@ -269,6 +269,17 @@ describe("useForm drafts", () => {
 });
 
 describe("checks on the form page", () => {
+  it("marks every label Required or Optional from the rules, and the control required", async () => {
+    await render(<PersonForm send={() => Promise.resolve()} />);
+    const label = (name: string) => host.querySelector(`label[for="${field(name).id}"]`)?.textContent;
+    expect(label("name")).toBe("NameRequired");
+    expect(label("title")).toBe("Job titleOptional");
+    expect(field("name").required).toBe(true);
+    expect(field("name").getAttribute("aria-required")).toBe("true");
+    expect(field("title").required).toBe(false);
+    expect(field("admin").closest("label")?.textContent).toBe("AdminOptional");
+  });
+
   it("shows each problem on its field, lists them at the top and focuses the first, without sending", async () => {
     const send = vi.fn(() => Promise.resolve());
     await render(<PersonForm send={send} />);

@@ -67,6 +67,7 @@ Hook states hold the same object in `error`.
 Build every form with the app's shared form, so a plugin's forms behave like the app's own:
 
 - What a person types stays as a draft in the tab's `sessionStorage`, kept apart per plugin and per `formKey`. A failed save, a reload, Back or a dialog that closed gives the form back filled. A successful save or Cancel forgets it. Password inputs, `SecretField`s, fields in `secret` and names that read as secrets (`password`, `token`, `apiKey`, `clientSecret`, `totp`, …) are never stored; a file keeps only its name.
+- Every label says "Required" or "Optional", read from `rules`, so the mark and the check cannot disagree.
 - `rules` are checked on the page before anything is sent. Errors show under their fields (`aria-invalid`, `aria-describedby`), the focus moves to the first one, and a form of five fields or more lists them at the top.
 - A failed save shows on the same form with every value kept: the server's `error.fields` on their fields (rename them with `serverFields`, or point codes that name no field at one with `serverCodes`), anything else above the form.
 - A list of things people can create ends with "Add new …" when you pass `create`. The entry shows only to people who hold `creator.permission`; it opens your small create form in a dialog and picks what it created.

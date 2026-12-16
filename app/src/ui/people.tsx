@@ -371,6 +371,8 @@ export interface PeoplePickerProps {
   invalid?: boolean;
   /** Ids of the hint and error, for the search field's `aria-describedby`. */
   describedBy?: string;
+  /** The field must not be left empty: sets `aria-required` on the search field. */
+  required?: boolean;
 }
 
 const keyOf = (person: PersonRef, by: "id" | "email") => (by === "email" ? person.email.toLowerCase() : person.id);
@@ -406,7 +408,7 @@ export function PeoplePicker(props: PeoplePickerProps) {
   return props.kinds ? <PrincipalPicker {...props} kinds={props.kinds} /> : <PersonPicker {...props} />;
 }
 
-function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus, create, invalid, describedBy }: PeoplePickerProps) {
+function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus, create, invalid, describedBy, required }: PeoplePickerProps) {
   const [known, setKnown] = useState<ReadonlyMap<string, PersonRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const chosen = new Set([...value, ...(exclude ?? [])]);
@@ -453,7 +455,7 @@ function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, 
       )}
       {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
       {disabled ? null : (
-        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} {...input} />
+        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} {...input} />
       )}
       {menu}
       {entry.dialog}
@@ -635,7 +637,7 @@ function PickedPrincipal({ value, known, onRemove, disabled }: { value: string; 
 }
 
 /** `PeoplePicker` with `kinds`: principals by key, the list grouped by kind. */
-function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus, invalid, describedBy }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
+function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus, invalid, describedBy, required }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
   const [known, setKnown] = useState<ReadonlyMap<string, PrincipalRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useComboboxState();
@@ -688,7 +690,7 @@ function PrincipalPicker({ value, onChange, label, multiple = true, id, placehol
       )}
       {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
       {disabled ? null : (
-        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} {...parts.input} />
+        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={required || undefined} {...parts.input} />
       )}
       {expanded ? (
         <PrincipalMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} note={note} className="ui-people-menu--below" />
