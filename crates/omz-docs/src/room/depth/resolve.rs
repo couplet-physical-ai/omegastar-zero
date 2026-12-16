@@ -28,8 +28,9 @@ struct Ctx<'a> {
     slots: Vec<Slot>,
 }
 
-/// Container depth per struct (`None` for skips and structs the document already has); refuses an update yrs
-/// would not apply in full now (gaps, unknown origins or parents) and one that refers forward or in a cycle.
+/// Container depth per struct, `None` for skips and structs the document already has.
+/// Refuses an update yrs would not apply in full now: gaps, unknown origins or parents.
+/// Also refuses one that refers forward or in a cycle.
 #[expect(
     clippy::indexing_slicing,
     reason = "bounds checked just before, ported verbatim from Folio"
@@ -163,8 +164,9 @@ impl<'a> Ctx<'a> {
         (clock < run[i].end()).then_some(from + i)
     }
 
-    // yrs takes the explicit parent, else its left neighbour's (the origin, or the stored part of a continued struct)
-    // unless yrs collected it since, else the right origin's: the index never sees collection, so the deepest counts.
+    // yrs takes the explicit parent, else its left neighbour's unless yrs collected it since, else the right origin's.
+    // The left neighbour is the origin, or the stored part of a continued struct.
+    // The index never sees collection, so the deepest counts.
     fn container(&self, s: &Struct, parent: Parent, found: [Option<u8>; 3]) -> Result<u8, Refusal> {
         let live = |d: Option<u8>| d.filter(|d| *d != COLLECTED);
         let own = match parent {

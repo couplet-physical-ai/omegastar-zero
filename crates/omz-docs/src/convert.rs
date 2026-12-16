@@ -1,5 +1,6 @@
-//! Content conversion (markdown / HTML / JSON parsing, merging and diffing) runs on the blocking pool, never on the
-//! async runtime: at most 2 large and 8 small conversions at once, each waiting a bounded time for its slot.
+//! Content conversion runs on the blocking pool, never on the async runtime.
+//! It covers markdown, HTML and JSON parsing, merging and diffing.
+//! At most 2 large and 8 small conversions run at once, each waiting a bounded time for its slot.
 
 use std::error;
 use std::io;
@@ -47,8 +48,9 @@ impl Gates {
         }
     }
 
-    /// Runs `f` on the blocking pool holding a slot sized by `input_bytes` (the slot stays held until `f` ends,
-    /// even when the request is gone); no slot within `wait` is `503 docs_busy`.
+    /// Runs `f` on the blocking pool holding a slot sized by `input_bytes`.
+    /// The slot stays held until `f` ends, even when the request is gone.
+    /// No slot within `wait` is `503 docs_busy`.
     pub async fn run<R: Send + 'static>(
         &self,
         input_bytes: usize,
@@ -64,7 +66,7 @@ impl Gates {
             .map_err(|e| room::internal(&format!("content conversion failed: {e}")))
     }
 
-    /// A slot sized by `input_bytes`, for blocking work its holder runs (and drops the slot) itself.
+    /// A slot sized by `input_bytes`, for blocking work its holder runs itself, dropping the slot after.
     pub async fn slot(&self, input_bytes: usize) -> Result<OwnedSemaphorePermit> {
         let gate = if input_bytes > LARGE_INPUT {
             &self.large

@@ -1,6 +1,7 @@
-//! Live editing: `GET /api/v1/docs/pages/{id}/live` upgrades to the page's y-websocket room. A session cookie works
-//! only from the server's own origin; `Authorization: Bearer` (sessions and API keys) works from anywhere. Every
-//! open socket is re-checked on a sweep: credential gone → 4401, no view → 4403, another level → 4409.
+//! Live editing: `GET /api/v1/docs/pages/{id}/live` upgrades to the page's y-websocket room.
+//! A session cookie works only from the server's own origin; `Authorization: Bearer` works from anywhere.
+//! Bearer covers sessions and API keys.
+//! Every open socket is re-checked on a sweep: credential gone → 4401, no view → 4403, another level → 4409.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -360,8 +361,8 @@ fn same_principal(now: &Actor, then: &Actor) -> bool {
     }
 }
 
-// Flips the socket's right to write under the room lock (ordered against every apply) and kicks it; returns the
-// room and the last update accepted before the flip.
+// Flips the socket's right to write under the room lock, ordered against every apply, and kicks it.
+// Returns the room and the last update accepted before the flip.
 async fn act(st: &AppState, page: Uuid, p: &LivePeer, v: Verdict) -> Option<(Arc<DocRoom>, u64)> {
     let (writes, code, why) = match v {
         Verdict::Level(l) if l == p.level => return None,
@@ -463,8 +464,9 @@ fn stop_sweeping(l: &Live) -> bool {
     l.sockets() == 0 || l.sweeping.swap(true, Ordering::AcqRel)
 }
 
-/// Runs with the docs hub: a boot sweep derives pages left behind; when the server stops, sockets close (1001 after
-/// their last updates are read), every room stores what it accepted and stale loaded pages are derived.
+/// Runs with the docs hub: a boot sweep derives pages left behind.
+/// When the server stops, sockets close with 1001 once their last updates are read.
+/// Then every room stores what it accepted and stale loaded pages are derived.
 pub fn start(state: &AppState) {
     let hub = hub::hub(state);
     let st = state.clone();

@@ -42,8 +42,9 @@ pub fn admit(page: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// The `content_rev` after a landed write; `None` while it is not stored (a completion derives it once stored)
-/// or when its derive missed [`DERIVE_WAIT_REST`] (the task, the next edit or the sweep derives it).
+/// The `content_rev` after a landed write.
+/// `None` while it is not stored; a completion derives it once stored.
+/// Also `None` when its derive missed [`DERIVE_WAIT_REST`]; the task, the next edit or the sweep derives it.
 pub async fn derived(
     st: &AppState,
     room: &Arc<DocRoom>,

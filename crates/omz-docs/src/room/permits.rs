@@ -1,5 +1,5 @@
-//! Bounded permits for database work rooms start on their own (loads, re-checks), and the `503 db_busy` answer when
-//! none frees in time.
+//! Bounded permits for database work rooms start on their own, such as loads and re-checks.
+//! When none frees in time, the answer is `503 db_busy`.
 
 use std::sync::Arc;
 use std::time::Duration;

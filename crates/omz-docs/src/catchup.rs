@@ -1,6 +1,7 @@
-//! Derived content that fell behind its stored updates (a crash between a store and its derive, a derive that timed
-//! out) is caught up: at boot, by a sweep over every page with updates past its `derived_seq`; at stop, for every
-//! loaded room, within a bounded drain.
+//! Derived content that fell behind its stored updates is caught up.
+//! That happens after a crash between a store and its derive, or a derive that timed out.
+//! At boot, a sweep covers every page with updates past its `derived_seq`.
+//! At stop, a bounded drain covers every loaded room.
 
 use std::sync::Arc;
 use std::time::Duration;

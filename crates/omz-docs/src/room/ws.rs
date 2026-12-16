@@ -65,7 +65,7 @@ pub mod close {
     pub const TOO_BIG: u16 = 1009;
     pub const SERVER_ERROR: u16 = 1011;
     pub const TOO_SLOW: u16 = 1013;
-    /// The credential no longer resolves: authenticate again, then reconnect.
+    /// The credential does not resolve: authenticate again, then reconnect.
     pub const UNAUTHENTICATED: u16 = 4401;
     pub const REVOKED: u16 = 4403;
     pub const DELETED: u16 = 4404;
@@ -406,8 +406,8 @@ fn refused(bytes: usize) -> impl FnOnce(Error) -> Refused {
     move |error| Refused { error, bytes }
 }
 
-// A refused message (1008/1007) is a strike toward the upgrade hold, whenever it is read; the store hears of every
-// refusal, 4413 included (docs pages audit them).
+// A refused message (1008/1007) is a strike toward the hold on new sockets, whenever it is read.
+// The store hears of every refusal, 4413 included; docs pages audit them.
 fn count_refusal<S: RoomStore>(room: &Arc<Room<S>>, guard: &PeerGuard<S>, r: &Refused) {
     let (code, reason) = close_for::<S>(&r.error);
     if !matches!(code, close::POLICY | close::INVALID | close::PAGE_FULL) {
@@ -579,8 +579,8 @@ async fn handle_message<S: RoomStore>(
     }
 }
 
-/// Who a socket is, for rooms that pin presence to it: states must carry `user.id == id`, and `agent` is
-/// always the server's (this socket's agent, or none).
+/// Who a socket is, for rooms that pin presence to it.
+/// States must carry `user.id == id`; `agent` is always the server's: this socket's agent, or none.
 #[derive(Clone, Debug)]
 pub struct Identity {
     pub id: String,
@@ -591,8 +591,9 @@ pub struct Identity {
 /// Largest awareness state an identity-pinned room relays (bytes of its JSON).
 pub const MAX_AWARENESS_STATE_BYTES: usize = 8 * 1024;
 
-// With an identity: states carry `user.id` = that identity and fit the bound, `agent` is the server's to set
-// (dropped), and a peer changes or removes only its own clients' states (no presence spoofing or takeover).
+// With an identity, states carry `user.id` = that identity and fit the bound.
+// `agent` is the server's to set, so a client's is dropped.
+// A peer changes or removes only its own clients' states: no presence spoofing or takeover.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other variant is handled the same way on purpose"

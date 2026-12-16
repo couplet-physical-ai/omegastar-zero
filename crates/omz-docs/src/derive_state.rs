@@ -1,5 +1,6 @@
-//! What derives share in one process: the derive permits, the spawned derive tasks (the shutdown drain waits for
-//! them), the pages whose derives keep failing (the sweeper retries them) and a test gate between commit and push.
+//! What derives share in one process: the derive permits, the spawned derive tasks and the failing pages.
+//! It also holds a test gate between commit and push.
+//! The shutdown drain waits for the tasks; the sweeper retries the failing pages.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -180,7 +181,7 @@ impl DeriveState {
         lock(&self.failing).len()
     }
 
-    /// Forgets failing pages that are no longer stale (derived elsewhere, deleted).
+    /// Forgets failing pages that were derived elsewhere or deleted since.
     pub fn keep_failing(&self, stale: &[Uuid]) {
         lock(&self.failing).retain(|page, _| stale.contains(page));
     }

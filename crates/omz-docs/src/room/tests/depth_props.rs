@@ -1,5 +1,6 @@
-//! YJS-STACK properties: the depth index matches yrs on random multi-client documents and its own rebuild from a
-//! snapshot; the scanner stays linear and iterative on mutated and crafted updates and refuses what yrs cannot hold.
+//! YJS-STACK properties: the depth index matches yrs on random multi-client documents.
+//! It also matches its own rebuild from a snapshot.
+//! The scanner stays linear and iterative on mutated and crafted updates and refuses what yrs cannot hold.
 #![expect(
     clippy::absolute_paths,
     clippy::as_conversions,
@@ -733,8 +734,9 @@ fn on_stack<R: Send + 'static>(bytes: usize, f: impl FnOnce() -> R + Send + 'sta
     handle.join().unwrap_or_else(|e| resume_unwind(e))
 }
 
-/// JSON values (embeds, format attributes) go through serde_json, the scanner's one recursion: bounded by its limit
-/// (127 levels parse, 128 do not, exactly as in yrs), but 127 levels overflow 64 KiB in a debug build.
+/// JSON values such as embeds and format attributes go through serde_json, the scanner's one recursion.
+/// Its limit bounds it: 127 levels parse and 128 do not, exactly as in yrs.
+/// But 127 levels overflow 64 KiB in a debug build.
 #[test]
 fn json_values_stop_at_serde_jsons_limit() {
     let scanner = Scanner::start();
@@ -763,13 +765,15 @@ fn json_values_stop_at_serde_jsons_limit() {
     }
 }
 
-/// Stack the engine may use per nesting level the scanner counts, plus a fixed base (debug build: 1.5 KiB fits up to
-/// 2048 levels, 1 KiB does not; release ~0.36 KiB, from the abort at 5,750 levels on 2 MiB).
+/// Stack the engine may use per nesting level the scanner counts, plus a fixed base.
+/// Debug build: 1.5 KiB fits up to 2048 levels, 1 KiB does not.
+/// Release: about 0.36 KiB, from the abort at 5,750 levels on 2 MiB.
 const PER_LEVEL: usize = arch_stack(2 << 10);
 const BASE: usize = arch_stack(96 << 10);
 
-/// The three engine paths for arrays nested `levels` deep: apply (live), delete of the outer array, load (fresh doc
-/// from the stored state, then dropped), each on BASE + PER_LEVEL * depth. Returns (scanner's verdict, yrs's depth).
+/// The three engine paths for arrays nested `levels` deep, each on BASE + PER_LEVEL * depth.
+/// They are apply (live), delete of the outer array, and load (a fresh doc from the stored state, then dropped).
+/// Returns (scanner's verdict, yrs's depth).
 fn engine_paths(levels: u32) -> (Result<u8, Refusal>, u32) {
     let src = Doc::with_options(options(5));
     let insert = edit(&src, |txn| {
@@ -802,8 +806,9 @@ fn engine_paths(levels: u32) -> (Result<u8, Refusal>, u32) {
     (scanned, depth)
 }
 
-/// The scanner's depth is what the engine recurses on: apply, delete and load of a document the scanner calls depth
-/// N fit in BASE + PER_LEVEL * N, at the bound and far past it (at 64: under 224 KiB debug, of a 2 MiB tokio worker stack).
+/// The scanner's depth is what the engine recurses on.
+/// Apply, delete and load of a document the scanner calls depth N fit in BASE + PER_LEVEL * N.
+/// That holds at the bound and far past it; at 64 it is under 224 KiB debug, of a 2 MiB tokio worker stack.
 #[test]
 fn the_engine_recursion_follows_the_scanner_depth() {
     let bound = u32::from(MAX_NESTING);
@@ -919,8 +924,8 @@ fn refuse_or_report(server: &Server, setup: &[Vec<u8>], attack: &[u8]) {
     );
 }
 
-/// The server after: root `b` nested 63 deep (holding "r"), root `a` holding an array with "e", then that array
-/// deleted, so yrs collects "e" while the index (which never sees collection) still places it.
+/// The server after: root `b` nested 63 deep holding "r", root `a` holding an array with "e", then that array deleted.
+/// yrs collects "e" while the index, which never sees collection, still places it.
 fn collected_origin() -> (Server, Vec<Vec<u8>>, [Pos; 2]) {
     let doc = Doc::with_options(options(11));
     let (mut e, mut r) = ((0, 0), (0, 0));
@@ -988,8 +993,9 @@ fn collected_tail() -> (Server, Vec<Vec<u8>>, Pos) {
     (server, vec![build, delete], deep)
 }
 
-/// A struct that overlaps what the server has is split by yrs, which keeps the struct's explicit parent for the
-/// new part; when the stored part was collected, that parent (not the stored part's) is where it lands.
+/// A struct that overlaps what the server has is split by yrs.
+/// yrs keeps the struct's explicit parent for the new part.
+/// When the stored part was collected, it lands in that parent, not the stored part's.
 #[test]
 fn a_split_struct_cannot_hide_depth() {
     big(|| {
@@ -1013,8 +1019,8 @@ fn a_split_struct_cannot_hide_depth() {
     })
 }
 
-/// yrs reads JSON content of `len + 1` strings after reserving `len as i32 as usize` slots, so a length over
-/// i32::MAX fails its decode; the scanner must refuse it too.
+/// yrs reads JSON content of `len + 1` strings after reserving `len as i32 as usize` slots.
+/// So a length over i32::MAX fails its decode, and the scanner must refuse it too.
 #[test]
 fn json_content_longer_than_an_i32_is_refused_like_yrs() {
     for len in [0x8000_0000u32, u32::MAX] {
@@ -1033,8 +1039,8 @@ fn json_content_longer_than_an_i32_is_refused_like_yrs() {
     }
 }
 
-/// yrs keeps a block list for every client an update lists, even an empty one (no blocks, or only empty items), then
-/// unwraps its first block when trimming clocks the document has: a panic that poisons the room.
+/// yrs keeps a block list for every client an update lists, even one with no blocks or only empty items.
+/// It then unwraps its first block when trimming clocks the document has: a panic that poisons the room.
 #[test]
 fn a_client_listed_without_a_block_is_refused() {
     let mut server = Server::new();
@@ -1074,8 +1080,8 @@ fn with_delete(mut u: Vec<u8>, (client, clock): Pos, len: u32) -> Vec<u8> {
     u
 }
 
-/// A delete ending inside a surrogate pair splits it as Yjs does (each half becomes U+FFFD; vendor/yrs/PATCHED.md):
-/// unpatched yrs 0.28 kept the pair on the left and listed one clock less than it held.
+/// A delete ending inside a surrogate pair splits it as Yjs does: each half becomes U+FFFD (vendor/yrs/PATCHED.md).
+/// Unpatched yrs 0.28 kept the pair on the left and listed one clock less than it held.
 #[test]
 fn a_split_surrogate_pair_reads_back_as_yjs_does() {
     let null = [1u8, 126];
@@ -1112,8 +1118,9 @@ fn a_split_surrogate_pair_reads_back_as_yjs_does() {
     assert_eq!(txn.get_text("t").unwrap().get_string(&txn), "\u{FFFD}x");
 }
 
-/// Not fixed (the index does not know which elements are types): an item whose explicit parent is a plain element
-/// passes the scanner, and yrs answers with an InvalidParent error (the room's "update rejected"), never a panic.
+/// Not fixed, as the index does not know which elements are types.
+/// An item whose explicit parent is a plain element passes the scanner.
+/// yrs answers with an InvalidParent error, the room's "update rejected", never a panic.
 #[test]
 fn a_parent_that_is_not_a_type_is_an_error_not_a_crash() {
     let mut server = Server::new();
@@ -1600,8 +1607,8 @@ impl World {
         }
     }
 
-    // One update of another client's in any order (held pending until what it needs arrives); never one that
-    // leaves a gap in a client's clocks, which yrs 0.28 clients fill with Skip blocks and then mishandle.
+    // One update of another client's in any order, held pending until what it needs arrives.
+    // Never one that leaves a gap in a client's clocks, which yrs 0.28 clients fill with Skip blocks and then mishandle.
     fn peer_relay(&mut self) {
         let (from, to) = (self.client(), self.client());
         let Some(update) = self.queued(from) else {
@@ -1853,8 +1860,10 @@ fn case_seed(salt: u64, case: usize) -> u64 {
     base_seed() ^ salt ^ (case as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
-/// (1) Random documents and delivery orders: after every update the server takes, every live type, sampled sequence
-/// elements and every clock yrs holds have the depth the index gives; admitted updates never leave yrs waiting.
+/// (1) Random documents and delivery orders.
+/// After every update the server takes, each live type, sampled sequence element and clock yrs holds has the depth
+/// the index gives.
+/// Admitted updates never leave yrs waiting.
 #[test]
 fn differential_scanner_depth_matches_yrs() {
     let cases = 40 * soak();
@@ -2176,8 +2185,9 @@ impl Fuzz {
     }
 }
 
-/// (3) Real updates, mutated: the scanner never panics, stays linear (best of three, retried under load), runs on a
-/// 64 KiB stack, and whatever it admits yrs decodes and applies in full, never deeper than the index says.
+/// (3) Real updates, mutated: the scanner never panics, stays linear and runs on a 64 KiB stack.
+/// Linear is the best of three, retried under load.
+/// Whatever it admits, yrs decodes and applies in full, never deeper than the index says.
 #[test]
 fn mutation_fuzz() {
     let cases = 3_000 * soak();

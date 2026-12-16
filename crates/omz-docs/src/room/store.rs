@@ -67,8 +67,8 @@ impl DocsStore {
         &self.derive
     }
 
-    /// Runs `f` holding `page`'s refresh stripe. Inside it (this task), taking any stripe again is an error at
-    /// once, never a hang.
+    /// Runs `f` holding `page`'s refresh stripe.
+    /// Inside it, this task taking any stripe again is an immediate error, never a hang.
     pub async fn with_refresh_lock<F: Future>(&self, page: Uuid, f: F) -> Result<F::Output> {
         not_holding_refresh_lock()?;
         let stripe = self
@@ -168,8 +168,8 @@ pub struct Stored {
     pub updates: Vec<(i64, Vec<u8>)>,
 }
 
-/// Runs a room load's `read` in one transaction whose every statement ends within `within` (lock waits included):
-/// a load the opener drops at its deadline is cancelled by the server too, and its connection closes.
+/// Runs a room load's `read` in one transaction whose every statement ends within `within`, lock waits included.
+/// A load the opener drops at its deadline is cancelled by the server too, and its connection closes.
 pub async fn bounded<T>(
     db: &PgPool,
     within: Duration,

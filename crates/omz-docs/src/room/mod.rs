@@ -160,8 +160,9 @@ pub trait RoomStore: Send + Sync + Sized + 'static {
     const MAX_STATE_BYTES: Option<usize> = None;
     /// Refuse new updates that set a table cell's `colspan`/`rowspan` out of range (stored rows always load).
     const TABLE_SPANS: bool = false;
-    /// `within` = what is left of the open's [`ROOM_LOAD_WAIT`]: a database store bounds its statements by it, so a
-    /// load the opener gave up on (it is dropped at the deadline) frees its connection too.
+    /// `within` = what is left of the open's [`ROOM_LOAD_WAIT`].
+    /// A database store bounds its statements by it.
+    /// So a load the opener gave up on, dropped at the deadline, frees its connection too.
     fn load(&self, id: Uuid, within: Duration) -> impl Future<Output = Result<Stored>> + Send;
     /// Stores `rows` (update, author) in one round trip; returns the highest seq written.
     fn append_batch(
@@ -191,8 +192,9 @@ pub trait RoomStore: Send + Sync + Sized + 'static {
     }
 }
 
-/// One frame fanned out to every peer. Awareness frames echo to their origin too, so a lone client hears its
-/// own presence renewal and never trips the provider's 30 s silence timeout.
+/// One frame fanned out to every peer.
+/// Awareness frames echo to their origin too.
+/// So a lone client hears its own presence renewal and never trips the provider's 30 s silence timeout.
 #[derive(Clone, Debug)]
 pub enum Frame {
     Data {
@@ -306,8 +308,8 @@ fn replay(
     Ok((last_seq, held))
 }
 
-/// What the room load does with these stored rows (the report runs exactly this): the depth index it builds and why
-/// the room would be held; `Err` when the room would not open at all.
+/// What the room load does with these stored rows: the depth index it builds and why the room would be held.
+/// `Err` when the room would not open at all. The report runs exactly this.
 pub fn replay_stored(kind: &str, id: Uuid, stored: &Stored) -> Result<(Depths, Option<String>)> {
     let doc = Doc::new();
     let mut depths = Depths::default();
@@ -419,8 +421,9 @@ fn merged(ups: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     }
 }
 
-// Every update in order, measured first (one that needs what the document lacks is not applied: its sender
-// re-syncs), then `sized`, noting whether they left (or added to) updates waiting on ones the document lacks.
+// Every update in order, measured first, then `sized`.
+// One that needs what the document lacks is not applied; its sender re-syncs.
+// Notes whether they left or added to updates waiting on ones the document lacks.
 fn apply_all(
     txn: &mut TransactionMut<'_>,
     depths: &Depths,
@@ -743,8 +746,9 @@ impl<S: RoomStore> Room<S> {
         Ok(g)
     }
 
-    /// Runs `f` under the room's write lock, ordered against every apply (a permission flip lands between two
-    /// applies, never during one); returns the ticket of the last update accepted before it.
+    /// Runs `f` under the room's write lock, ordered against every apply.
+    /// A permission flip lands between two applies, never during one.
+    /// Returns the ticket of the last update accepted before it.
     pub async fn fence(&self, f: impl FnOnce()) -> u64 {
         let _ordered = self.doc.write().await;
         f();
@@ -817,8 +821,9 @@ impl<S: RoomStore> Room<S> {
         Ok(done.out)
     }
 
-    /// [`Room::transact_as`] answering `stored: false` (plus the ticket for [`Room::settled`]) when the update is
-    /// not stored within [`FLUSH_WAIT`], not `room_store_slow`; a room closed before the store is a 404.
+    /// [`Room::transact_as`] answering `stored: false` when the update is not stored within [`FLUSH_WAIT`].
+    /// It never answers `room_store_slow`; it adds the ticket for [`Room::settled`].
+    /// A room closed before the store is a 404.
     pub async fn transact_stored<R>(
         self: &Arc<Self>,
         origin: u64,
@@ -897,8 +902,9 @@ impl<S: RoomStore> Room<S> {
         ))
     }
 
-    /// Waits, with no time limit, until update `ticket` is stored or given up by the writer because the room
-    /// closed first (a store already running when it closes still counts as stored).
+    /// Waits, with no time limit, until update `ticket` is stored.
+    /// Or until the writer gives it up because the room closed first.
+    /// A store already running when it closes still counts as stored.
     pub async fn settled(&self, ticket: u64) -> Settled {
         let mut rx = self.durable.subscribe();
         match rx
@@ -1136,8 +1142,8 @@ impl<S: RoomStore> Room<S> {
         self.notify_update();
     }
 
-    // Every ?ack=1 socket hears the stored vector once per flush that advanced it (a sender that reconnected and
-    // resent a no-op too).
+    // Every ?ack=1 socket hears the stored vector once per flush that advanced it.
+    // That includes a sender that reconnected and resent a no-op.
     fn acknowledge(&self, sv: &StateVector) {
         let mut durable = lock(&self.durable_sv);
         if !advanced(sv, &durable) {
@@ -1148,7 +1154,7 @@ impl<S: RoomStore> Room<S> {
         drop(self.tx.send(Frame::Durable(self.durable_message())));
     }
 
-    /// The durable acknowledgement: y-protocol message [`DURABLE_TAG`] carrying the stored state vector.
+    /// The durable acknowledgement: y-protocol message [`DURABLE_TAG`] with the stored state vector.
     pub fn durable_message(&self) -> Bytes {
         Bytes::from(Message::Custom(DURABLE_TAG, lock(&self.durable_sv).encode_v1()).encode_v1())
     }
@@ -1170,8 +1176,10 @@ impl<S: RoomStore> Room<S> {
         lock(&self.gauge).bytes()
     }
 
-    // A transaction panicked or produced what the index cannot place: peers but `spare` leave, nobody uses the
-    // room until what was queued before is stored, then the document reloads from the store.
+    // A transaction panicked or produced what the index cannot place.
+    // Every peer but `spare` leaves.
+    // Nobody uses the room until what was queued before is stored.
+    // Then the document reloads from the store.
     fn poison(self: &Arc<Self>, spare: u64) {
         self.poisoned.store(true, Ordering::Release);
         tracing::warn!(kind = S::KIND, id = %self.id, "room document out of step: reloading");
@@ -1191,7 +1199,7 @@ impl<S: RoomStore> Room<S> {
         }));
     }
 
-    // The snapshot is taken after the rows up to `upto` were applied, so it holds them (and maybe more).
+    // The snapshot is taken after the rows up to `upto` were applied, so it holds them and maybe more.
     #[expect(
         clippy::cognitive_complexity,
         reason = "ported verbatim from Folio; one ordered protocol step per branch"
@@ -1268,8 +1276,9 @@ impl<S: RoomStore> Room<S> {
             .out
     }
 
-    /// [`Room::apply_remote_gated`] for a socket that counts its messages: also the ticket that stores the batch
-    /// and what the socket sent that the document still lacks (`owed`: what earlier batches still lacked).
+    /// [`Room::apply_remote_gated`] for a socket that counts its messages.
+    /// It also returns the ticket that stores the batch and what the socket sent that the document still lacks.
+    /// `owed` is what earlier batches still lacked.
     #[expect(
         clippy::too_many_arguments,
         reason = "ported verbatim from Folio; each argument is a distinct room input"
@@ -1316,8 +1325,8 @@ impl<S: RoomStore> Room<S> {
         })
     }
 
-    /// Applies a peer's queued updates in one transaction: one log row, one broadcast (a backlog drains at the
-    /// speed of the store, not one round trip per keystroke).
+    /// Applies a peer's queued updates in one transaction: one log row, one broadcast.
+    /// A backlog drains at the speed of the store, not one round trip per keystroke.
     pub async fn apply_remote_batch(
         self: &Arc<Self>,
         origin: u64,
@@ -1344,8 +1353,9 @@ impl<S: RoomStore> Room<S> {
         Ok(Message::Sync(SyncMessage::SyncStep1(sv)).encode_v1())
     }
 
-    /// What a new peer is sent before anything it says is read: our `SyncStep1`, the durable acknowledgement when
-    /// it asked (`ack`, so it always precedes our `SyncStep2`), then the awareness states if anyone is present.
+    /// What a new peer is sent before anything it says is read.
+    /// First our `SyncStep1`, then the durable acknowledgement when it asked (`ack`), then the awareness states.
+    /// The acknowledgement always precedes our `SyncStep2`; the awareness states go only if anyone is present.
     #[expect(
         clippy::fn_params_excessive_bools,
         reason = "ported verbatim from Folio; the flags mirror the y-protocol bits"
@@ -1712,7 +1722,7 @@ impl<S: RoomStore> Rooms<S> {
         }
     }
 
-    /// Evicts `id` now if no peer or request uses it; true when it is no longer in memory.
+    /// Evicts `id` now if no peer or request uses it; true when it is out of memory afterwards.
     pub fn evict_now(&self, id: Uuid) -> bool {
         matches!(self.try_evict(id, true), Evict::Done)
     }

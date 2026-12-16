@@ -1,5 +1,6 @@
-//! A room document's compacted size against [`super::RoomStore::MAX_STATE_BYTES`]: loaded bytes plus every
-//! update since, measured exactly at compactions and before refusing growth. Deletions and shrinking writes pass.
+//! A room document's compacted size against [`super::RoomStore::MAX_STATE_BYTES`].
+//! It counts loaded bytes plus every update since, measured exactly at compactions and before refusing growth.
+//! Deletions and shrinking writes pass.
 
 use axum::http::StatusCode;
 use yrs::updates::decoder::Decode as _;

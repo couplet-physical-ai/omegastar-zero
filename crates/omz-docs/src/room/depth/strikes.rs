@@ -1,5 +1,6 @@
-//! A client that keeps resending an update the room refuses (y-websocket reconnects and re-syncs it) is held off at
-//! the upgrade: only refused updates are strikes, and only strikes set or lengthen a hold.
+//! A client that keeps resending an update the room refuses is held off when it opens new sockets.
+//! y-websocket reconnects and re-syncs that update.
+//! Only refused updates are strikes, and only strikes set or lengthen a hold.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -139,7 +140,7 @@ pub fn counts() -> (u64, u64) {
     (STRUCK.load(Ordering::Relaxed), HELD.load(Ordering::Relaxed))
 }
 
-/// The upgrade's answer while held off: `429 room_update_refused` with `Retry-After` in whole seconds (at least 1).
+/// The answer to a socket opened while held off: `429 room_update_refused`, `Retry-After` in whole seconds, at least 1.
 pub fn refusal(room: Uuid, who: Uuid) -> Option<Response> {
     let left = table()
         .lock()

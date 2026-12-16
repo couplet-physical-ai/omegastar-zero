@@ -112,8 +112,9 @@ impl Struct {
     }
 }
 
-/// The update's decoder, and whether a JS bigint value (lib0 `Any` tag 122) is refused: yrs reads it as the same
-/// integer, so the docs model could not tell; new updates to docs rooms refuse it anywhere in a value.
+/// The update's decoder, and whether a JS bigint value (lib0 `Any` tag 122) is refused.
+/// yrs reads it as the same integer, so the docs model could not tell.
+/// New updates to docs rooms refuse it anywhere in a value.
 struct D<'a> {
     d: DecoderV1<'a>,
     no_bigint: bool,
@@ -136,8 +137,8 @@ fn bad<E>(_: E) -> Refusal {
     Refusal::Malformed("unreadable update")
 }
 
-/// Every struct of a whole lib0-v1 update; anything yrs could not read, or would read past, is refused (and a bigint
-/// value anywhere when `no_bigint`).
+/// Every struct of a whole lib0-v1 update; anything yrs could not read, or would read past, is refused.
+/// With `no_bigint`, a bigint value anywhere is refused too.
 #[expect(
     clippy::fn_params_excessive_bools,
     clippy::match_bool,
@@ -178,8 +179,9 @@ fn read_client(
     }
 }
 
-// yrs keeps a client's list even when it reads no block into it (none, or only empty items), and unwraps that list's
-// first block when trimming what the document has: such a client is refused. Returns the blocks yrs keeps.
+// yrs keeps a client's list even when it reads no block into it, or only empty items.
+// It then unwraps that list's first block when trimming what the document has, so such a client is refused.
+// Returns the blocks yrs keeps.
 fn read_blocks(
     d: &mut D<'_>,
     out: &mut Vec<Struct>,
