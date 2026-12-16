@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::kc::{
     Enabled, Keycloak, NewUser, PasswordKind, REALM_SETTING, SECRET_SETTING, UserPatch,
 };
-use crate::testing::{TempDb, app, call, state};
+use crate::testing::{TempDb, app, call, people, state_with};
 use crate::{GoogleSso, bootstrap, configure_google, set_public_url};
 
 fn realm() -> String {
@@ -67,7 +67,7 @@ async fn bootstrap_sign_in_and_access_api_against_keycloak() {
     let Some(db) = TempDb::create().await else {
         return;
     };
-    let state = state(config, &db).await;
+    let state = state_with(config, &db, vec![crate::spec(), people()]).await;
     let pool = state.db().unwrap().pool();
     settings::set(pool, REALM_SETTING, &realm()).await.unwrap();
     drop_realm(&state).await;

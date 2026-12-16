@@ -9,6 +9,8 @@ mod flows;
 mod http;
 pub mod kc;
 #[cfg(test)]
+mod live_passkey_tests;
+#[cfg(test)]
 mod live_tests;
 mod modules;
 mod notices;

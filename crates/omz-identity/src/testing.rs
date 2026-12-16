@@ -61,7 +61,7 @@ impl TempDb {
     }
 }
 
-fn people() -> ModuleSpec {
+pub(crate) fn people() -> ModuleSpec {
     ModuleSpec {
         id: "people",
         name: "People",
@@ -72,14 +72,14 @@ fn people() -> ModuleSpec {
     }
 }
 
-/// A state with the Access module and a People module, attached to `db`.
+/// A state with the Access, People and Notify modules, attached to `db`.
 pub(crate) async fn state(config: Config, db: &TempDb) -> AppState {
-    let state = AppState::new(
-        config,
-        vec![spec(), people(), omz_notify::spec()],
-        authenticator(),
-    )
-    .unwrap();
+    state_with(config, db, vec![spec(), people(), omz_notify::spec()]).await
+}
+
+/// A state with only `modules`, whose permissions then make up the roles.
+pub(crate) async fn state_with(config: Config, db: &TempDb, modules: Vec<ModuleSpec>) -> AppState {
+    let state = AppState::new(config, modules, authenticator()).unwrap();
     state
         .attach_db(Db::connect(&db.url).await.unwrap())
         .await
