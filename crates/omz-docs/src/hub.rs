@@ -17,6 +17,7 @@ use crate::health;
 use crate::live;
 use crate::m3::attachments::orphan;
 use crate::principals::DirectoryCache;
+use crate::upgrade;
 
 /// How long [`Docs::stop`] waits for background tasks before abandoning them.
 pub const STOP_WITHIN: Duration = Duration::from_secs(10);
@@ -89,6 +90,7 @@ pub struct Docs {
 
 /// Starts the docs background work of `state`; call before serving.
 pub fn start(state: &AppState) -> Docs {
+    upgrade::spawn(state);
     health::counters(state);
     live::start(state);
     orphan::run(state);

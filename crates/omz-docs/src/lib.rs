@@ -20,6 +20,7 @@ pub mod error;
 pub mod events;
 pub mod health;
 pub mod hub;
+pub mod import;
 pub mod landed;
 pub mod limits;
 pub mod live;
@@ -40,6 +41,7 @@ pub mod templates;
 pub mod trash;
 pub mod tree;
 pub mod unfurl;
+pub mod upgrade;
 pub mod versions;
 pub mod watch;
 pub mod widen;
@@ -92,7 +94,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(m3::export::routes(state.clone()))
         .merge(m3::events::routes(state.clone()))
         .merge(health::routes(state.clone()))
-        .merge(unfurl::routes(state))
+        .merge(unfurl::routes(state.clone()))
+        .merge(import::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -119,6 +122,7 @@ fn openapi() -> OpenApiDoc {
         m3::events::Operations::openapi(),
         health::Operations::openapi(),
         unfurl::Operations::openapi(),
+        import::Operations::openapi(),
     ] {
         doc.merge(part);
     }
