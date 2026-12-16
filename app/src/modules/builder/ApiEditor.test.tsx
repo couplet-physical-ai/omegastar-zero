@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ApiDetail } from "../../platform/types";
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { ApiEditor } from "./ApiEditor";
 import { ApisTab, DRAFT_KEY } from "./ApisTab";
 
@@ -67,6 +67,10 @@ describe("API editor", () => {
     const calls = server(() => ({ status: 500 }));
     const host = await render(<ApiEditor slug="tasks" />);
     await settle();
+    expect(unmarkedFields(host)).toEqual([]);
+    const legends = [...host.querySelectorAll("legend")].map((legend) => legend.textContent);
+    expect(legends).toEqual(["FieldsRequired", "RulesOptional"]);
+    expect(host.querySelector('label[for$="-title"] .ui-field__mark')?.textContent).toBe("Required");
     await type(field(host, "title"), " ");
     await submit(button(host, "Save"));
     expect(fieldError(field(host, "title"))).toBe("Title is required.");
@@ -80,6 +84,8 @@ describe("New API", () => {
     const host = await render(<ApisTab />);
     await settle();
     await click(button(host, "New API"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(field(document.body, "title").getAttribute("aria-required")).toBe("true");
     await type(field(document.body, "title"), "Tasks");
     expect(field(document.body, "slug").value).toBe("tasks");
     await submit(field(document.body, "title"));

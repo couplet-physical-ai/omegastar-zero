@@ -510,3 +510,11 @@
   align-items: center;
   height: var(--control-h);
 }
+
+/* A section of the API editor that is one field: its legend reads as the section's heading, with the field's mark. */
+.bd-group > legend.ui-field__label {
+  margin-bottom: var(--s-3);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
