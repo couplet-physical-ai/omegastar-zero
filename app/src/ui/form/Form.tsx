@@ -170,16 +170,14 @@ export function FormField({ name, label, hint, className, form: explicit, secret
 }
 
 /**
- * "Required" or "Optional" beside every label, read from the same rule that validates the field. A screen reader hears
- * "required" from the control's own attribute, so only "Optional" is spoken from the label.
+ * "Required" or "Optional" beside every label, read from the same rule that validates the field. It stays out of the
+ * field's accessible name: a screen reader hears "required" from the control's own attribute.
  */
 export function FieldMark({ required }: { required: boolean }) {
-  return required ? (
+  return (
     <span className="ui-field__mark" aria-hidden="true">
-      Required
+      {required ? "Required" : "Optional"}
     </span>
-  ) : (
-    <span className="ui-field__mark">Optional</span>
   );
 }
 
