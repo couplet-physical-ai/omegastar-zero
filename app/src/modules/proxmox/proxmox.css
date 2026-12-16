@@ -799,8 +799,24 @@
 }
 
 .pve-charts--four {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-3);
+}
+
+@container pve (min-width: 1240px) {
+  .pve-charts--four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container pve (max-width: 600px) {
+  .pve-charts--four {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pve-guest-more {
+    padding-left: 0;
+  }
 }
 
 .pve-chart {
@@ -817,8 +833,8 @@
 }
 
 .pve-chart__head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: baseline;
   gap: var(--s-1) var(--s-3);
 }
@@ -830,7 +846,7 @@
 }
 
 .pve-chart__head .pve-link-btn {
-  margin-left: auto;
+  justify-self: end;
 }
 
 .pve-legend {

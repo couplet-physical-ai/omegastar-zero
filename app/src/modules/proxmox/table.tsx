@@ -72,7 +72,7 @@ function observeRect(instance: Virtualizer<HTMLElement, Element>, cb: (rect: { w
   return observeElementRect(instance, (rect) => cb(rect.height > 0 ? rect : FALLBACK_VIEW));
 }
 
-const LEAD_MIN = 240;
+const LEAD_MIN = 170;
 const PHONE = 600;
 
 const columnWidth = (column: { width?: number | string }, total: number): number =>

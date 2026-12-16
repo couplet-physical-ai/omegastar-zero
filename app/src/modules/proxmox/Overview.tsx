@@ -76,7 +76,7 @@ function FleetLine({ overview, t }: { overview: Overview; t: Thresholds }) {
           running
         </span>
         <span>
-          <span className="pve-num">{overview.nodes.length - offline}</span> of <span className="pve-num">{overview.nodes.length}</span> nodes online
+          <span className="pve-num">{overview.nodes.length - offline}</span> of <span className="pve-num">{overview.nodes.length}</span> node{overview.nodes.length === 1 ? "" : "s"} online
         </span>
         {lost.length ? <StatusDot tone="error" label={`${lost.map((cluster) => cluster.name).join(", ")} lost quorum`} /> : null}
       </p>
@@ -98,21 +98,21 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
           <Link to={nodePath(node.id)} className="pve-name__link">
             {node.name}
           </Link>
-          <span className="pve-name__sub pve-muted">{node.status === "online" ? node.pve_version.replace("pve-manager/", "PVE ") : node.status === "offline" ? "Offline" : "Unknown"}</span>
+          <span className="pve-name__sub pve-muted">
+            {options.cluster !== false ? `${clusterText(node)} · ` : ""}
+            {node.status === "online" ? node.pve_version.replace("pve-manager/", "PVE ") : node.status === "offline" ? "Offline" : "Unknown"}
+          </span>
         </span>
       ),
     },
   ];
-  if (options.cluster !== false) {
-    columns.push({ id: "cluster", header: "Cluster", sortBy: (node) => clusterText(node), cell: (node) => <span className="pve-muted">{clusterText(node)}</span>, width: 112, pri: 2 });
-  }
   columns.push(
     {
       id: "cpu",
       header: "CPU",
       sortBy: (node) => node.cpu,
       descFirst: true,
-      width: 148,
+      width: 132,
       wide: true,
       cell: (node) => <Meter label={`CPU of ${node.name}`} value={node.status === "online" ? node.cpu : null} threshold={t.cpu} detail={`${node.cpus} cores`} />,
     },
@@ -121,7 +121,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       header: "Memory",
       sortBy: (node) => ratio(node.mem_used, node.mem_total),
       descFirst: true,
-      width: 148,
+      width: 132,
       wide: true,
       cell: (node) => (
         <Meter label={`Memory of ${node.name}`} value={node.status === "online" ? ratio(node.mem_used, node.mem_total) : null} threshold={t.mem} detail={bytes(node.mem_total)} />
@@ -132,7 +132,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       header: "Root disk",
       sortBy: (node) => ratio(node.rootfs_used, node.rootfs_total),
       descFirst: true,
-      width: 148,
+      width: 132,
       wide: true,
       pri: 1,
       cell: (node) => (
@@ -150,7 +150,7 @@ export function nodeColumns(alerts: readonly Alert[], t: Thresholds, samples: Re
       label: "Network",
       sortBy: (node) => node.net_in_bps + node.net_out_bps,
       descFirst: true,
-      width: 196,
+      width: 180,
       pri: 1,
       cell: (node) => <NetCell node={node} samples={samples.get(node.id)} />,
     },

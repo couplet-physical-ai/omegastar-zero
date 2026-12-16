@@ -13,6 +13,7 @@ import { OverviewView } from "./Overview";
 import { LiveState, LoadError } from "./parts";
 import { parseRoute, PVE_PATH, type View, viewPath } from "./routes";
 import { StorageView } from "./Storage";
+import type { Overview } from "./types";
 import { TasksView } from "./Tasks";
 import "./proxmox.css";
 
@@ -31,7 +32,18 @@ export function useCanAdmin(): boolean {
   return isAdmin || me.permissions.includes("proxmox:admin");
 }
 
-function FirstHost({ admin }: { admin: boolean }) {
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** `11 nodes in 2 clusters and 2 standalone hosts`. */
+export function fleetFacts(overview: Overview): string {
+  const clusters = overview.clusters.filter((cluster) => cluster.nodes_total > 1).length;
+  const alone = overview.clusters.length - clusters;
+  const parts = [clusters ? `in ${plural(clusters, "cluster")}` : null, alone ? `${clusters ? "and " : ""}${plural(alone, "standalone host")}` : null].filter(Boolean);
+  if (!clusters) return plural(alone, "standalone host");
+  return `${plural(overview.nodes.length, "node")} ${parts.join(" ")}`;
+}
+
+function FirstHost({ admin, onAdded, onDone }: { admin: boolean; onAdded?: () => void; onDone?: (() => void) | null }) {
   const [manual, setManual] = useState(false);
   if (!admin) {
     return <EmptyState icon="server" title="No Proxmox hosts yet" body="An admin adds a host with one command on it. Its nodes, guests and storage show up here a few seconds later." />;
@@ -46,17 +58,29 @@ function FirstHost({ admin }: { admin: boolean }) {
       <h2 className="pve-first__title" id="pve-first-title">
         Add your first Proxmox host
       </h2>
-      <EnrollPanel />
-      <button type="button" className="pve-link-btn" aria-expanded={manual} onClick={() => setManual((value) => !value)}>
-        {manual ? "Hide the manual form" : "Or add one by hand with an API token"}
-      </button>
-      {manual ? <ManualForm /> : null}
+      <EnrollPanel onAdded={onAdded} />
+      {onDone ? (
+        <Button variant="primary" onClick={onDone}>
+          See the overview
+        </Button>
+      ) : (
+        <>
+          <button type="button" className="pve-link-btn" aria-expanded={manual} onClick={() => setManual((value) => !value)}>
+            {manual ? "Hide the manual form" : "Or add one by hand with an API token"}
+          </button>
+          {manual ? <ManualForm onAdded={onAdded} /> : null}
+        </>
+      )}
     </section>
   );
 }
 
-function Body({ view, id, admin }: { view: View; id: string | null; admin: boolean }) {
+function Body({ view, id, admin, onWelcomeDone }: { view: View; id: string | null; admin: boolean; onWelcomeDone: () => void }) {
   const overview = useOverview();
+  // a first host stays on the welcome card until its "Added" line has been seen
+  const [welcome, setWelcome] = useState<"idle" | "empty" | "added">("idle");
+  const empty = overview.data !== undefined && overview.data.nodes.length === 0;
+  if (empty && welcome === "idle") setWelcome("empty");
   if (overview.error && !overview.data) {
     if (overview.error instanceof ApiError && overview.error.status === 403) {
       return <EmptyState icon="lock" title="You cannot see Proxmox yet" body="Ask an admin for the Proxmox read permission in Access." />;
@@ -72,7 +96,16 @@ function Body({ view, id, admin }: { view: View; id: string | null; admin: boole
       </div>
     );
   }
-  if (!overview.data.nodes.length) return <FirstHost admin={admin} />;
+  if (empty || welcome !== "idle") {
+    return <FirstHost admin={admin} onAdded={() => setWelcome("added")} onDone={
+          welcome === "added" && !empty
+            ? () => {
+                setWelcome("idle");
+                onWelcomeDone();
+              }
+            : null
+        } />;
+  }
   if (view === "node" && id) return <NodeView key={id} id={id} />;
   if (view === "guests") return <GuestsView />;
   if (view === "storage") return <StorageView id={id} />;
@@ -88,10 +121,11 @@ function Page() {
   const overview = useOverview();
   const tab = route.view === "node" ? "overview" : route.view;
   const nodeName = route.view === "node" && route.id ? route.id.slice(route.id.lastIndexOf("/") + 1) : null;
-  const facts = overview.data?.nodes.length
-    ? `${overview.data.nodes.length} node${overview.data.nodes.length === 1 ? "" : "s"} in ${overview.data.clusters.length} cluster${overview.data.clusters.length === 1 ? "" : "s"}`
-    : null;
+  const facts = overview.data?.nodes.length ? fleetFacts(overview.data) : null;
   const hasNodes = Boolean(overview.data?.nodes.length);
+  const [firstRun, setFirstRun] = useState(false);
+  if (overview.data && !hasNodes && !firstRun) setFirstRun(true);
+  const chrome = hasNodes && !firstRun;
   return (
     <section className="page pve-page">
       <PageHeader
@@ -117,14 +151,14 @@ function Page() {
           ) : undefined
         }
         actions={
-          admin && hasNodes ? (
+          admin && chrome ? (
             <Button icon="plus" onClick={() => setAdding(true)}>
               Add host
             </Button>
           ) : undefined
         }
       />
-      {hasNodes ? (
+      {chrome ? (
         <>
           <Tabs label="Proxmox views" value={tab} onChange={(next) => navigate(viewPath(next as Exclude<View, "node">))} tabs={TABS} />
           <label className="pve-view-pick">
@@ -133,8 +167,8 @@ function Page() {
           </label>
         </>
       ) : null}
-      <div role={hasNodes ? "tabpanel" : undefined} aria-label={hasNodes ? (TABS.find((entry) => entry.id === tab)?.label ?? "Overview") : undefined} className="pve-body">
-        <Body view={route.view} id={route.id} admin={admin} />
+      <div role={chrome ? "tabpanel" : undefined} aria-label={chrome ? (TABS.find((entry) => entry.id === tab)?.label ?? "Overview") : undefined} className="pve-body">
+        <Body view={route.view} id={route.id} admin={admin} onWelcomeDone={() => setFirstRun(false)} />
       </div>
       <AddHostDialog open={adding} onClose={() => setAdding(false)} />
     </section>
