@@ -39,7 +39,10 @@ pub fn internal_url(config: &Config) -> String {
 /// Where a K3s pod reaches the server: the daemon's address at `[services] internal_port`, which
 /// [`internal_addrs`] serves on. None while the address is not known or is the loopback.
 pub fn pod_url(config: &Config) -> Option<String> {
-    let daemon = config.runtime.daemon_address.filter(|ip| !ip.is_loopback())?;
+    let daemon = config
+        .runtime
+        .daemon_address
+        .filter(|ip| !ip.is_loopback())?;
     Some(format!(
         "http://{}",
         SocketAddr::new(daemon, config.services.internal_port)
@@ -670,8 +673,8 @@ mod tests {
     use omz_core::Config;
 
     use super::{
-        Kind, internal_addrs, internal_url, network, person_name, plugin_id, pod_url, service_email,
-        token_scopes,
+        Kind, internal_addrs, internal_url, network, person_name, plugin_id, pod_url,
+        service_email, token_scopes,
     };
 
     #[test]

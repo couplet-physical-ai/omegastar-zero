@@ -15,6 +15,10 @@ pub struct Addon {
     pub image: &'static str,
     /// SPDX licence expression.
     pub license: &'static str,
+    /// The project the image is built from.
+    pub source: &'static str,
+    /// The commit of `source` the image is built from.
+    pub revision: &'static str,
 }
 
 /// Every add-on the server offers.
@@ -24,6 +28,8 @@ pub const ADDONS: [Addon; 1] = [Addon {
     summary: "Purchase requests, approvals, purchase orders, vendors and invoices",
     image: "ghcr.io/couplet-physical-ai/omz-procure:0.2.0",
     license: "Apache-2.0",
+    source: "openprocure",
+    revision: "34104dacd436406d9e6e06dde0f153789e6f2be2",
 }];
 
 /// An add-on as `services.catalog` lists it.
@@ -35,6 +41,10 @@ pub struct CatalogEntry {
     pub summary: String,
     pub image: String,
     pub license: String,
+    /// The project the image is built from.
+    pub source: String,
+    /// The commit of `source` the image is built from.
+    pub revision: String,
     pub installed: bool,
 }
 
@@ -48,6 +58,8 @@ pub(crate) fn entries(installed: &[String]) -> Vec<CatalogEntry> {
             summary: addon.summary.to_owned(),
             image: addon.image.to_owned(),
             license: addon.license.to_owned(),
+            source: addon.source.to_owned(),
+            revision: addon.revision.to_owned(),
             installed: installed.iter().any(|id| id == addon.id),
         })
         .collect()

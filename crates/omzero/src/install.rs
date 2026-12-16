@@ -555,9 +555,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             all.env_file().as_deref(),
-            Some(
-                "OMZ_PUBLIC_IP=203.0.113.7\nOMZ_K3S_CONFIG=/srv/k3s.yaml\nOMZ_NAMESPACE=team\n"
-            )
+            Some("OMZ_PUBLIC_IP=203.0.113.7\nOMZ_K3S_CONFIG=/srv/k3s.yaml\nOMZ_NAMESPACE=team\n")
         );
         assert_eq!(
             parse(&["--namespace", "team"])

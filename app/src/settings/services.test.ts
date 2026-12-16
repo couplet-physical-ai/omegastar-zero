@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type CatalogEntry, installBody, offered } from "./services";
 
-const entry = (id: string, installed: boolean): CatalogEntry => ({ id, name: id, summary: "", image: `x/${id}:1`, license: "MIT", installed });
+const entry = (id: string, installed: boolean): CatalogEntry => ({ id, name: id, summary: "", image: `x/${id}:1`, license: "MIT", source: id, revision: "0", installed });
 
 describe("offered", () => {
   it("keeps the add-ons that are not installed, in catalog order", () => {

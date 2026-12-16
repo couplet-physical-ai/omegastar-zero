@@ -308,12 +308,8 @@ mod tests {
         let wire = wire(&admin_pool).await;
         let (engine_url, tls) = engine_database_url(&base, &engine_db, wire);
         eprintln!("database {wire:?}; the engine connects with {tls:?}");
-        let spec = omz_tasks::side_engine(
-            &name,
-            port,
-            &Secret::new(engine_url),
-            &Secret::new(&run_id),
-        );
+        let spec =
+            omz_tasks::side_engine(&name, port, &Secret::new(engine_url), &Secret::new(&run_id));
         runtime.ensure(&spec, Policy::IfChanged).await.unwrap();
         let engine_addr = engines::address(&runtime, &spec).await.unwrap();
         mentions::register(&omz_tasks::MENTIONS);
@@ -440,9 +436,7 @@ mod tests {
     /// Holds the web app up, as `hold_the_web_app_for_a_browser_run` says.
     async fn hold(story: Story) {
         let port = env::var("OMZ_TEST_TASKS_UI_PORT").unwrap_or_default();
-        let listener = TcpListener::bind(format!("0.0.0.0:{port}"))
-            .await
-            .unwrap();
+        let listener = TcpListener::bind(format!("0.0.0.0:{port}")).await.unwrap();
         let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/dist");
         let (_state, live) = serve(story, listener, Some(web)).await;
         let stop = PathBuf::from(

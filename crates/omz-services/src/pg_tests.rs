@@ -2085,6 +2085,11 @@ async fn the_catalog_lists_add_ons_and_marks_the_installed_ones() {
         body["items"][0]["image"],
         json!("ghcr.io/couplet-physical-ai/omz-procure:0.2.0")
     );
+    assert_eq!(body["items"][0]["source"], json!("openprocure"));
+    assert_eq!(
+        body["items"][0]["revision"],
+        json!("34104dacd436406d9e6e06dde0f153789e6f2be2")
+    );
     running(&h.state, &manifest("procure", &json!({})), 17998).await;
     let (_, _, body) = call(&h.app, "GET", uri, admin, None).await;
     assert_eq!(installed(&body), [(json!("procure"), json!(true))]);

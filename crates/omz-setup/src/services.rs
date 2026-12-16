@@ -495,9 +495,7 @@ mod tests {
     use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
     use serde_json::Value;
 
-    use super::{
-        Bundled, Placement, Public, ServiceEnv, chat, keycloak, shapes, vaultwarden,
-    };
+    use super::{Bundled, Placement, Public, ServiceEnv, chat, keycloak, shapes, vaultwarden};
     use crate::database::Dsn;
     use crate::serverfile::Secrets;
 

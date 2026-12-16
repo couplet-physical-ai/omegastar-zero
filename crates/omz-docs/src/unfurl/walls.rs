@@ -19,10 +19,8 @@ const LOGIN_HOSTS: [&str; 13] = [
     "login.yahoo.com",
     "sso.godaddy.com",
 ];
-const LOGIN_HOST_SUFFIXES: [&str; 11] = [
-    ".okta.com",
+const LOGIN_HOST_SUFFIXES: [&str; 9] = [
     ".oktapreview.com",
-    ".okta-emea.com",
     ".auth0.com",
     ".onelogin.com",
     ".pingone.com",
@@ -228,7 +226,6 @@ mod tests {
         let wall = |raw: &str| login_wall(&check(raw, &[]).unwrap());
         for raw in [
             "https://accounts.google.com/o/oauth2",
-            "https://acme.okta.com/app",
             "https://login.acme.com/",
             "https://example.com/login",
             "https://example.com/en-us/signin/x",

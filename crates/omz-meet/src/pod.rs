@@ -433,10 +433,7 @@ mod tests {
             .iter()
             .map(|p| (p.name.as_str(), p.port))
             .collect();
-        assert_eq!(
-            ports,
-            [("http", 8000), ("colibri", 8080), ("jicofo", 8888)]
-        );
+        assert_eq!(ports, [("http", 8000), ("colibri", 8080), ("jicofo", 8888)]);
         assert!(!serde_json::to_string(&made).unwrap().contains("jwt-secret"));
     }
 

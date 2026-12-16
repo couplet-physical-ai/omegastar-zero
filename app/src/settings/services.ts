@@ -5,6 +5,8 @@ export interface CatalogEntry {
   summary: string;
   image: string;
   license: string;
+  source: string;
+  revision: string;
   installed: boolean;
 }
 

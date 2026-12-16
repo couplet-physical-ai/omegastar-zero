@@ -152,10 +152,7 @@ mod tests {
     #[test]
     fn labels_name_the_subcommand_and_never_the_arguments() {
         let k3s = Path::new("/usr/local/bin/k3s");
-        assert_eq!(
-            label(k3s, &args(["ctr", "-e", "X=secret"])),
-            "k3s ctr"
-        );
+        assert_eq!(label(k3s, &args(["ctr", "-e", "X=secret"])), "k3s ctr");
         assert_eq!(
             label(k3s, &args(["kubectl", "-i", "exec", "--namespace", "omz"])),
             "k3s kubectl exec"

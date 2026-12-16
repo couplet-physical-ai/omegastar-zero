@@ -744,12 +744,7 @@ mod tests {
             .map(|a| (a.ip, a.hostnames.clone()))
             .collect();
         assert_eq!(aliases, [(daemon, vec![DAEMON_HOST.to_owned()])]);
-        assert_eq!(
-            image_spec(&PROCURE, &[], None)
-                .host_aliases
-                .len(),
-            0
-        );
+        assert_eq!(image_spec(&PROCURE, &[], None).host_aliases.len(), 0);
     }
 
     #[test]

@@ -90,9 +90,7 @@ impl ServiceView {
             enabled: row.enabled,
             status,
             detail: row.detail,
-            runtime: Kind::of(&manifest)
-                .map_or_default(Kind::name)
-                .to_owned(),
+            runtime: Kind::of(&manifest).map_or_default(Kind::name).to_owned(),
             port: u16::try_from(row.port).unwrap_or_default(),
             api_prefix: manifest.prefix(),
             plugin: manifest.ui.as_ref().map(|_| plugin_id(&row.id)),
@@ -125,10 +123,7 @@ pub(crate) async fn list(State(state): State<AppState>, actor: Actor) -> Result<
     actor.require(READ)?;
     let rows = store::all(state.db()?.pool()).await?;
     Ok(Json(ServiceList {
-        items: rows
-            .into_iter()
-            .map(|row| ServiceView::new(row))
-            .collect(),
+        items: rows.into_iter().map(|row| ServiceView::new(row)).collect(),
         next_cursor: None,
     }))
 }
