@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type Me, SessionProvider } from "../shell/session";
-import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmount } from "../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { Security } from "./Security";
 
 const ME: Me = { id: "me", email: "lin@example.org", name: "Lin", roles: ["member"], permissions: [], photo_url: null };
@@ -37,6 +37,8 @@ describe("Change password", () => {
     });
     await render(page());
     await click(button(document.body, "Change password"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(input("currentPassword"));
     await type(input("currentPassword"), "old-Passw0rd");
     await type(input("newPassword"), "n3w-Horse-Battery");
     await type(input("confirmPassword"), "n3w-Horse-Battery");
@@ -57,6 +59,23 @@ describe("Change password", () => {
       { current: "right-Passw0rd", new: "n3w-Horse-Battery" },
     ]);
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("Passw0rd");
+  });
+
+  it("puts a password the policy refuses on the new password", async () => {
+    fakeApi(({ method, path }) => {
+      if (path === "/api/modules") return { status: 200, body: { items: [] } };
+      if (path === "/api/me/security") return { status: 200, body: SECURITY };
+      if (method === "POST" && path === "/api/me/password") return invalid("rejected", "the password was used before", { new: "the password was used before" });
+      return undefined;
+    });
+    await render(page());
+    await click(button(document.body, "Change password"));
+    await type(input("currentPassword"), "old-Passw0rd");
+    await type(input("newPassword"), "n3w-Horse-Battery");
+    await type(input("confirmPassword"), "n3w-Horse-Battery");
+    await submit(input("newPassword"));
+    expect(fieldError(input("newPassword"))).toBe("The password was used before.");
+    expect(fieldError(input("currentPassword"))).toBeNull();
   });
 
   it("checks length and the confirmation before it sends anything", async () => {
@@ -83,11 +102,12 @@ describe("Rename passkey", () => {
     fakeApi(({ method, path }) => {
       if (path === "/api/modules") return { status: 200, body: { items: [] } };
       if (path === "/api/me/security") return { status: 200, body: SECURITY };
-      if (method === "PATCH" && path === "/api/me/passkeys/pk1") return invalid("invalid_label", "a passkey name has 1 to 100 characters");
+      if (method === "PATCH" && path === "/api/me/passkeys/pk1") return invalid("invalid_label", "a passkey name has 1 to 100 characters", { label: "a passkey name has 1 to 100 characters" });
       return undefined;
     });
     await render(page());
     await click(button(document.body, "Rename"));
+    expect(unmarkedFields(document.body)).toEqual([]);
     await type(input("label"), "Work phone");
     await submit(input("label"));
     expect(fieldError(input("label"))).toBe("A passkey name has 1 to 100 characters.");

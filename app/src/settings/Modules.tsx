@@ -7,9 +7,7 @@ import { useSession } from "../shell/session";
 import {
   Button,
   CheckboxField,
-  Dialog,
   EmptyState,
-  Form,
   FormDialog,
   formKey,
   GroupHeader,
@@ -19,7 +17,6 @@ import {
   ListItem,
   Spinner,
   StatusDot,
-  SubmitButton,
   Switch,
   TextAreaField,
   TextField,
@@ -49,11 +46,12 @@ function InstallDialog({ onClose, onDone }: { onClose: () => void; onDone: (name
     rules: installRules,
     onSubmit: async (values: InstallValues) => {
       const body = installBody(values.source, values.manifest);
-      // Only "neither field given" is left here: a rule runs once its own field is filled.
-      if ("error" in body) throw new ApiError(400, "invalid_body", body.error, "", { source: body.error });
+      // The rules let through only a source alone or a manifest that reads; this narrows the type.
+      if ("error" in body) throw new Error(body.error);
       try {
         return await api.post<{ name: string }>("/api/v1/services", body.body);
       } catch (failure) {
+        // The services install checks name no field, so the refusal goes on the field the manifest came from.
         if (!(failure instanceof ApiError) || !installManifestCodes.includes(failure.code) || Object.keys(failure.fields).length > 0) throw failure;
         const from = "manifest" in body.body ? "manifest" : "source";
         throw new ApiError(failure.status, failure.code, failure.message, failure.hint, { [from]: failure.message });
@@ -85,26 +83,10 @@ function RemoveDialog({ module, onClose, onDone }: { module: ServerModule; onClo
     onSuccess: onDone,
   });
   return (
-    <Dialog
-      open
-      title={`Remove ${module.name}?`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose} disabled={form.submitting}>
-            Cancel
-          </Button>
-          <SubmitButton form={form} variant="danger">
-            {form.submitting ? "Removing…" : "Remove"}
-          </SubmitButton>
-        </>
-      }
-    >
-      <Form form={form}>
-        <p>The module stops and its pages, operations and permissions go away.</p>
-        <CheckboxField name="purge" label="Also delete its data (its database schema and secrets)" />
-      </Form>
-    </Dialog>
+    <FormDialog form={form} danger title={`Remove ${module.name}?`} submit={form.submitting ? "Removing…" : "Remove"} onClose={onClose}>
+      <p>The module stops and its pages, operations and permissions go away.</p>
+      <CheckboxField name="purge" label="Also delete its data (its database schema and secrets)" />
+    </FormDialog>
   );
 }
 

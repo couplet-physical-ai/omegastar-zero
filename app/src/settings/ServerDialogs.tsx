@@ -1,8 +1,9 @@
-import { type ChangeEvent, useId, useState } from "react";
+import { useState } from "react";
 
 import { removeCertificate, removeGoogle, setCertificate, setGoogle } from "../api/server";
 import { errorText } from "../setup/screens";
-import { Button, CopyField, Dialog, type FieldBinding, FormDialog, FormField, formKey, Input, SecretField, Textarea, useForm, useToast } from "../ui";
+import { Button, CopyField, Dialog, FormDialog, formKey, SecretField, TextAreaField, TextField, useForm, useToast } from "../ui";
+import { LoadFile } from "./LoadFile";
 import {
   certificateRules,
   certificateServerCodes,
@@ -22,46 +23,9 @@ function ErrorLine({ text }: { text: string }) {
   ) : null;
 }
 
-/** A button that reads a PEM file into a field, since pasting a chain on a phone is awkward. */
-function LoadFile({ label, field, onText }: { label: string; field: string; onText: (text: string) => void }) {
-  const id = useId();
-  const read = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) void file.text().then(onText);
-    event.target.value = "";
-  };
-  return (
-    <>
-      <input id={id} className="ui-visually-hidden" type="file" accept=".pem,.crt,.cer,.key,text/plain" onChange={read} />
-      <label htmlFor={id} className="ui-btn ui-btn--ghost ui-btn--sm server__file">
-        {label}
-        <span className="ui-visually-hidden"> for the {field.toLowerCase()}</span>
-      </label>
-    </>
-  );
-}
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-function pem(field: FieldBinding, rows: number, placeholder: string) {
-  return (
-    <Textarea
-      id={field.id}
-      name={field.name}
-      className="ui-input--mono server__pem"
-      rows={rows}
-      spellCheck={false}
-      autoComplete="off"
-      placeholder={placeholder}
-      value={text(field.value)}
-      onChange={(event) => field.onChange(event.target.value)}
-      onBlur={field.onBlur}
-      aria-invalid={field.error ? true : undefined}
-      aria-describedby={field.describedBy}
-      aria-required
-    />
-  );
-}
+// "Load file" comes after its field in the page, though CSS puts it on the field's label line: the dialog focuses its
+// first input, which must be the field, not the hidden file input.
+const PEM_FILES = ".pem,.crt,.cer,.key,text/plain";
 
 export function CertificateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -85,16 +49,21 @@ export function CertificateDialog({ onClose, onSaved }: { onClose: () => void; o
         certificate authority. The server switches to it without a restart.
       </p>
       <div className="server__pem-field">
-        <LoadFile label="Load file" field="Certificate chain" onText={(value) => form.set("cert", value)} />
-        <FormField name="cert" label="Certificate chain">
-          {(field) => pem(field, 6, "-----BEGIN CERTIFICATE-----")}
-        </FormField>
+        <TextAreaField name="cert" label="Certificate chain" className="server__pem" rows={6} mono spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
+        <LoadFile label="Load file" field="certificate chain" accept={PEM_FILES} className="server__file" onText={(value) => form.set("cert", value)} />
       </div>
       <div className="server__pem-field">
-        <LoadFile label="Load file" field="Private key" onText={(value) => form.set("privateKey", value)} />
-        <FormField name="privateKey" label="Private key" hint="Sent once over this connection and stored only on the server." secret>
-          {(field) => pem(field, 5, "-----BEGIN PRIVATE KEY-----")}
-        </FormField>
+        <TextAreaField
+          name="privateKey"
+          label="Private key"
+          hint="Sent once over this connection and stored only on the server."
+          className="server__pem"
+          rows={5}
+          mono
+          secret
+          placeholder="-----BEGIN PRIVATE KEY-----"
+        />
+        <LoadFile label="Load file" field="private key" accept={PEM_FILES} className="server__file" onText={(value) => form.set("privateKey", value)} />
       </div>
     </FormDialog>
   );
@@ -172,24 +141,7 @@ export function GoogleDialog({ redirect, replacing, onClose, onSaved }: { redire
       <ol className="server__steps" start={3}>
         <li>Paste the client ID and secret here.</li>
       </ol>
-      <FormField name="clientId" label="Client ID">
-        {(field) => (
-          <Input
-            id={field.id}
-            name={field.name}
-            mono
-            autoFocus
-            spellCheck={false}
-            autoComplete="off"
-            value={text(field.value)}
-            onChange={(event) => field.onChange(event.target.value)}
-            onBlur={field.onBlur}
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-            aria-required
-          />
-        )}
-      </FormField>
+      <TextField name="clientId" label="Client ID" mono autoFocus spellCheck={false} autoCapitalize="off" autoComplete="off" />
       <SecretField name="clientSecret" label="Client secret" autoComplete="off" />
     </FormDialog>
   );

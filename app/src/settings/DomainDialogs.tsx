@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 
 import { checkDomain, type DomainCheck, type DomainState, normalizeDomain, removeDomain, setDomain } from "../api/server";
 import { errorText } from "../setup/screens";
-import { Button, Dialog, FormField, formKey, FormStatus, Input, StatusDot, useForm, useToast } from "../ui";
+import { Button, Dialog, formKey, FormStatus, StatusDot, TextField, useForm, useToast } from "../ui";
 import { preflightLines, preflightVerdict } from "./domain";
 import { domainRule, domainServerCodes } from "./rules";
 
@@ -128,26 +128,18 @@ export function DomainDialog({ state, onClose, onSaved }: { state: DomainState; 
         {state.domain ? (
           <p className="settings__note">Apps that already switched to {state.domain} keep working only while it still points here.</p>
         ) : null}
-        <FormField form={form} name="domain" label="Domain" hint="Such as work.example.com">
-          {(field) => (
-            <Input
-              id={field.id}
-              name={field.name}
-              mono
-              autoFocus
-              spellCheck={false}
-              autoCapitalize="none"
-              autoComplete="off"
-              placeholder="work.example.com"
-              value={typeof field.value === "string" ? field.value : ""}
-              onChange={(event) => field.onChange(event.target.value)}
-              onBlur={field.onBlur}
-              aria-invalid={field.error ? true : undefined}
-              aria-describedby={field.describedBy}
-              aria-required
-            />
-          )}
-        </FormField>
+        <TextField
+          form={form}
+          name="domain"
+          label="Domain"
+          hint="Such as work.example.com"
+          mono
+          autoFocus
+          spellCheck={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          placeholder="work.example.com"
+        />
         {checked ? <Preflight check={checked} /> : null}
         {checked && !ready ? (
           <p className="settings__note">Use it anyway only when you know DNS is right and the check cannot see it, such as with split DNS.</p>

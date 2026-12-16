@@ -25,7 +25,7 @@ export interface NewKeyValues {
 
 export const keyRules: FormRules<NewKeyValues> = {
   name: { label: "Name", required: true, maxLength: MAX_KEY_NAME },
-  scopes: { label: "At least one scope", required: true },
+  scopes: { label: "Scopes", required: true, requiredMessage: "Choose at least one scope." },
 };
 
 export const keyServerCodes = { invalid_name: "name", invalid_scopes: "scopes" } as const;
@@ -89,7 +89,8 @@ export const certificateRules: FormRules<CertificateValues> = {
 };
 
 export const certificateServerFields = { cert_pem: "cert", key_pem: "privateKey" } as const;
-export const certificateServerCodes = { invalid_certificate: "cert", certificate_expired: "cert" } as const;
+/** `invalid_certificate` names `cert_pem` or `key_pem` itself, so it maps to no one field; an expired one is always the chain. */
+export const certificateServerCodes = { certificate_expired: "cert" } as const;
 
 export interface GoogleValues {
   clientId: string;
@@ -102,17 +103,27 @@ export const googleRules: FormRules<GoogleValues> = {
 };
 
 export const googleServerFields = { client_id: "clientId", client_secret: "clientSecret" } as const;
-export const googleServerCodes = { invalid_google_client: "clientId" } as const;
+/** `invalid_google_client` names `client_id` or `client_secret` itself, so no code maps to a field. */
+export const googleServerCodes = {} as const;
 
 export interface InstallValues {
   source: string;
   manifest: string;
 }
 
-/** A source or a pasted manifest, not both, and a manifest that reads as a JSON object. Neither at all is caught on submit. */
+/**
+ * A source or a pasted manifest, not both, and a manifest that reads as a JSON object. Each field is required while the
+ * other is blank, so both say Required until one is filled.
+ */
 export const installRules: FormRules<InstallValues> = {
-  source: { check: (_value, values) => (values.manifest.trim() ? "Give a URL or image, or paste a manifest, not both." : null) },
+  source: {
+    required: (values) => !values.manifest.trim(),
+    requiredMessage: "Give a manifest URL or image, or paste omz-module.json.",
+    check: (_value, values) => (values.manifest.trim() ? "Give a URL or image, or paste a manifest, not both." : null),
+  },
   manifest: {
+    required: (values) => !values.source.trim(),
+    requiredMessage: "Paste omz-module.json, or give a manifest URL or image above.",
     check: (value, values) => {
       if (values.source.trim()) return null;
       const body = installBody("", String(value));
@@ -152,7 +163,8 @@ export const quietRules: FormRules<QuietValues> = {
   tz: { label: "Time zone", required: true, check: (value) => (isTimeZone(String(value).trim()) ? null : "Enter a time zone such as Europe/Berlin.") },
 };
 
-export const quietServerCodes = { invalid_quiet_hours: "tz" } as const;
+/** The server names `quiet_hours.start`, `quiet_hours.end` or `quiet_hours.tz`. */
+export const quietServerFields = { "quiet_hours.start": "start", "quiet_hours.end": "end", "quiet_hours.tz": "tz" } as const;
 
 export interface ApnsValues {
   teamId: string;
@@ -177,4 +189,5 @@ export function apnsRules(configured: boolean): FormRules<ApnsValues> {
 }
 
 export const apnsServerFields = { team_id: "teamId", key_id: "keyId", bundle_id: "bundleId", key_p8: "keyP8" } as const;
-export const apnsServerCodes = { invalid_apns_setup: "teamId", invalid_apns_key: "keyP8" } as const;
+/** `invalid_apns_setup` names `team_id` or `key_id` itself; a key that does not read is always the .p8. */
+export const apnsServerCodes = { invalid_apns_key: "keyP8" } as const;

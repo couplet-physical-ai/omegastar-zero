@@ -1,28 +1,26 @@
 import "./notifications.css";
 
-import { type ChangeEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { ApiError } from "../api/client";
 import { isIos } from "../mobile/native";
-import { apnsRules, apnsServerCodes, apnsServerFields, type ApnsValues, quietRules, quietServerCodes, type QuietValues } from "../settings/rules";
+import { apnsRules, apnsServerCodes, apnsServerFields, type ApnsValues, quietRules, quietServerFields, type QuietValues } from "../settings/rules";
+import { LoadFile } from "../settings/LoadFile";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
 import {
   Button,
   Card,
   EmptyState,
-  type FieldBinding,
   Form,
-  FormField,
   formKey,
   FormStatus,
-  Input,
   SelectField,
   Spinner,
   StatusDot,
   SubmitButton,
   Switch,
-  Textarea,
+  TextAreaField,
   TextField,
   useForm,
   useToast,
@@ -89,7 +87,7 @@ function PreferenceList({ initial }: { initial: Preferences }) {
     formKey: formKey("notify", "quiet-hours"),
     initial: initial.quiet_hours ?? { start: "22:00", end: "07:00", tz: localZone() },
     rules: quietRules,
-    serverCodes: quietServerCodes,
+    serverFields: quietServerFields,
     onSubmit: (values: QuietValues) => notifyApi.savePreferences({ ...preferences, quiet_hours: { start: values.start, end: values.end, tz: values.tz.trim() } }),
     onSuccess: (saved) => onSaved(saved),
   });
@@ -129,7 +127,7 @@ function PreferenceList({ initial }: { initial: Preferences }) {
             <form {...quiet.formProps} className="notify-quiet" aria-label="Quiet hours">
               <TextField form={quiet} name="start" label="From" type="time" mono />
               <TextField form={quiet} name="end" label="Until" type="time" mono />
-              <TextField form={quiet} name="tz" label="Time zone" hint="Area/City" mono autoComplete="off" />
+              <TextField form={quiet} name="tz" label="Time zone" hint="Area/City" mono autoComplete="off" autoCapitalize="none" spellCheck={false} />
               <SubmitButton form={quiet} variant="default" disabled={!quiet.dirty}>
                 Save quiet hours
               </SubmitButton>
@@ -198,28 +196,6 @@ export function ApplePushSetup() {
   return <ApnsForm key={JSON.stringify(loaded.data)} config={loaded.data} onSaved={loaded.reload} />;
 }
 
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-function appleId(field: FieldBinding, placeholder: string, autoCapitalize: "characters" | "none") {
-  return (
-    <Input
-      id={field.id}
-      name={field.name}
-      mono
-      value={text(field.value)}
-      onChange={(event) => field.onChange(event.target.value)}
-      onBlur={field.onBlur}
-      autoCapitalize={autoCapitalize}
-      spellCheck={false}
-      autoComplete="off"
-      placeholder={placeholder}
-      aria-invalid={field.error ? true : undefined}
-      aria-describedby={field.describedBy}
-      aria-required={field.required ? true : undefined}
-    />
-  );
-}
-
 function ApnsForm({ config, onSaved }: { config: ApnsConfig; onSaved: () => void }) {
   const toast = useToast();
   const [clearing, setClearing] = useState(false);
@@ -243,10 +219,6 @@ function ApnsForm({ config, onSaved }: { config: ApnsConfig; onSaved: () => void
       onSaved();
     },
   });
-  const readKey = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) form.set("keyP8", await file.text());
-  };
   const clear = async () => {
     setClearing(true);
     try {
@@ -278,45 +250,21 @@ function ApnsForm({ config, onSaved }: { config: ApnsConfig; onSaved: () => void
         bundle ID the app was built with.
       </p>
       <div className="notify-apns__grid">
-        <FormField name="teamId" label="Team ID">
-          {(field) => appleId(field, "ABCDE12345", "characters")}
-        </FormField>
-        <FormField name="keyId" label="Key ID">
-          {(field) => appleId(field, "KEY1234567", "characters")}
-        </FormField>
-        <FormField name="bundleId" label="Bundle ID">
-          {(field) => appleId(field, "org.omegastarzero.app", "none")}
-        </FormField>
+        <TextField name="teamId" label="Team ID" mono autoCapitalize="characters" spellCheck={false} autoComplete="off" placeholder="ABCDE12345" />
+        <TextField name="keyId" label="Key ID" mono autoCapitalize="characters" spellCheck={false} autoComplete="off" placeholder="KEY1234567" />
+        <TextField name="bundleId" label="Bundle ID" mono autoCapitalize="none" spellCheck={false} autoComplete="off" placeholder="org.omegastarzero.app" />
         <SelectField name="environment" label="APNs environment" options={ENVIRONMENTS} />
       </div>
-      <FormField
+      <TextAreaField
         name="keyP8"
         label="APNs key (.p8)"
         hint={config.configured ? "A key is stored. Paste or choose a new one to replace it." : "Paste the file's text or choose the file."}
+        className="notify-apns__key"
+        rows={4}
         secret
-      >
-        {(field) => (
-          <Textarea
-            id={field.id}
-            name={field.name}
-            className="notify-apns__key"
-            rows={4}
-            value={text(field.value)}
-            onChange={(event) => field.onChange(event.target.value)}
-            onBlur={field.onBlur}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="-----BEGIN PRIVATE KEY-----"
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-            aria-required={field.required ? true : undefined}
-          />
-        )}
-      </FormField>
-      <label className="ui-btn notify-apns__file">
-        Choose .p8 file
-        <input type="file" accept=".p8,text/plain" onChange={(event) => void readKey(event)} />
-      </label>
+        placeholder="-----BEGIN PRIVATE KEY-----"
+      />
+      <LoadFile label="Choose .p8 file" field="APNs key" accept=".p8,text/plain" size="md" className="notify-apns__file" onText={(value) => form.set("keyP8", value)} />
       <div className="notify-apns__actions">
         <SubmitButton>Save</SubmitButton>
         <Button type="button" icon="bell" busy={testing} disabled={!config.configured} onClick={() => void runTest()}>

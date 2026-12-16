@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+
+import "./apikeys.css";
 
 import { api } from "../api/client";
 import { useSession } from "../shell/session";
@@ -11,10 +13,10 @@ import {
   CopyField,
   Dialog,
   EmptyState,
-  type FormApi,
+  fieldAria,
+  FieldGroup,
   FormDialog,
   formKey,
-  Icon,
   Spinner,
   Table,
   TextField,
@@ -108,47 +110,37 @@ function ScopeDetails({ apiKey, onClose }: { apiKey: ApiKey; onClose: () => void
 const scopeOf = (group: string, level: string): string => (group === "Roles" ? level : `${group}:${level}`);
 
 /** The scope checkboxes, grouped as the key list shows them; one field of the form, a list of scopes. */
-function ScopeField({ form, choices }: { form: FormApi<NewKeyValues>; choices: string[] }) {
-  const { register } = form;
-  useEffect(() => {
-    register("scopes", { label: "Scopes" });
-  }, [register]);
-  const field = form.field("scopes");
-  const scopes = field.value;
+function ScopeField({ choices }: { choices: string[] }) {
   const groups = groupScopes(choices);
   const first = groups[0] ? scopeOf(groups[0][0], groups[0][1][0] ?? "") : "";
   return (
-    <fieldset className="settings__scopes">
-      <legend className="ui-field__label">Scopes</legend>
-      {groups.map(([group, names]) => (
-        <fieldset key={group} className="settings__scope-row">
-          <legend>{group}</legend>
-          {names.map((level) => {
-            const scope = scopeOf(group, level);
-            return (
-              <Checkbox
-                key={scope}
-                id={scope === first ? field.id : undefined}
-                name="scopes"
-                value={scope}
-                label={level}
-                aria-label={scope}
-                aria-invalid={field.error ? true : undefined}
-                aria-describedby={field.describedBy}
-                checked={scopes.includes(scope)}
-                onChange={(on) => field.onChange(on ? [...scopes, scope] : scopes.filter((item) => item !== scope))}
-              />
-            );
-          })}
-        </fieldset>
-      ))}
-      {field.error ? (
-        <span className="ui-field__error" id={`${field.id}-error`}>
-          <Icon name="alert" size={13} />
-          {field.error}
-        </span>
-      ) : null}
-    </fieldset>
+    <FieldGroup name="scopes" label="Scopes" className="settings__scopes">
+      {(field) => {
+        const scopes = Array.isArray(field.value) ? (field.value as string[]) : [];
+        return groups.map(([group, names]) => (
+          <div key={group} className="settings__scope-row" role="group" aria-labelledby={`${field.id}-${group}`}>
+            <span id={`${field.id}-${group}`} className="settings__scope-name">
+              {group}
+            </span>
+            {names.map((level) => {
+              const scope = scopeOf(group, level);
+              return (
+                <Checkbox
+                  key={scope}
+                  name="scopes"
+                  value={scope}
+                  label={level}
+                  aria-label={scope}
+                  checked={scopes.includes(scope)}
+                  onChange={(on) => field.onChange(on ? [...scopes, scope] : scopes.filter((item) => item !== scope))}
+                  {...(scope === first ? { id: field.id, ...fieldAria(field) } : {})}
+                />
+              );
+            })}
+          </div>
+        ));
+      }}
+    </FieldGroup>
   );
 }
 
@@ -183,7 +175,7 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
   return (
     <FormDialog form={form} title="New API key" submit="Create key" onClose={onClose} className="stack">
       <TextField name="name" label="Name" hint="Where you will use it, such as “laptop CLI” or “build agent”." autoComplete="off" autoFocus />
-      {choices.length > 0 ? <ScopeField form={form} choices={choices} /> : null}
+      {choices.length > 0 ? <ScopeField choices={choices} /> : null}
     </FormDialog>
   );
 }
