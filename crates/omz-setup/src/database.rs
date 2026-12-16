@@ -129,17 +129,19 @@ pub(crate) async fn prepare(dsn: &Dsn) -> Result<String, SetupError> {
             source,
         })?
         .map_err(SetupError::DatabaseConnect)?;
-    let (user, database, version, version_num, max_connections, can_create): (
+    let (user, database, version, version_num, max_connections, can_create, encoding): (
         String,
         String,
         String,
         i32,
         i32,
         bool,
+        String,
     ) = sqlx::query_as(
         "SELECT current_user::text, current_database()::text, current_setting('server_version'), \
          current_setting('server_version_num')::int, current_setting('max_connections')::int, \
-         has_database_privilege(current_user, current_database(), 'CREATE')",
+         has_database_privilege(current_user, current_database(), 'CREATE'), \
+         (SELECT pg_encoding_to_char(encoding)::text FROM pg_database WHERE datname = current_database())",
     )
     .fetch_one(&mut conn)
     .await
@@ -150,6 +152,7 @@ pub(crate) async fn prepare(dsn: &Dsn) -> Result<String, SetupError> {
         .unwrap_or_default()
         .to_owned();
     check_version(version_num, &version)?;
+    check_encoding(&encoding, &database)?;
     if !can_create {
         return Err(SetupError::DatabaseCheck {
             code: "database_no_create",
@@ -181,6 +184,21 @@ fn check_version(version_num: i32, version: &str) -> Result<(), SetupError> {
     Ok(())
 }
 
+/// The services store text in every language, which only a UTF-8 database holds.
+fn check_encoding(encoding: &str, database: &str) -> Result<(), SetupError> {
+    if encoding == "UTF8" {
+        return Ok(());
+    }
+    Err(SetupError::DatabaseCheck {
+        code: "database_not_utf8",
+        message: format!(
+            "database {database} uses the {encoding} encoding, but UTF-8 is needed. A cluster created without a locale \
+             defaults to SQL_ASCII. Create a new database with: CREATE DATABASE {database}_utf8 OWNER <user> \
+             ENCODING 'UTF8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8' TEMPLATE template0; then give setup its URL"
+        ),
+    })
+}
+
 fn connections_warning(max_connections: i32) -> Option<String> {
     (max_connections < WANTED_CONNECTIONS).then(|| {
         format!(
@@ -198,7 +216,7 @@ mod tests {
     use sqlx::{AssertSqlSafe, ConnectOptions};
     use uuid::Uuid;
 
-    use super::{Dsn, check_version, connections_warning, prepare};
+    use super::{Dsn, check_encoding, check_version, connections_warning, prepare};
     use crate::SetupError;
 
     #[test]
@@ -248,6 +266,18 @@ mod tests {
                 ..
             })
         ));
+        assert!(check_encoding("UTF8", "omz").is_ok());
+        for other in ["SQL_ASCII", "LATIN1"] {
+            let Err(SetupError::DatabaseCheck { code, message }) = check_encoding(other, "omz")
+            else {
+                panic!("{other} was accepted");
+            };
+            assert_eq!(code, "database_not_utf8");
+            assert!(
+                message.contains(other) && message.contains("ENCODING 'UTF8'"),
+                "{message}"
+            );
+        }
         assert_eq!(connections_warning(60), None);
         assert_eq!(
             connections_warning(59).as_deref(),
@@ -347,6 +377,36 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn a_database_that_is_not_utf8_is_refused() {
+        let Some((admin, base)) = admin().await else {
+            return;
+        };
+        let database = format!("omz_setup_a_{}", Uuid::now_v7().simple());
+        sqlx::query(AssertSqlSafe(format!(
+            "CREATE DATABASE {database} ENCODING 'SQL_ASCII' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0"
+        )))
+        .execute(&admin)
+        .await
+        .unwrap();
+        let dsn = Dsn::parse(&url_for(&base, None, &database)).unwrap();
+        let refused = prepare(&dsn).await;
+        sqlx::query(AssertSqlSafe(format!(
+            "DROP DATABASE {database} WITH (FORCE)"
+        )))
+        .execute(&admin)
+        .await
+        .unwrap();
+        assert!(
+            matches!(
+                &refused,
+                Err(SetupError::DatabaseCheck { code: "database_not_utf8", message })
+                    if message.contains("SQL_ASCII")
+            ),
+            "{refused:?}"
+        );
     }
 
     #[tokio::test]
