@@ -9,6 +9,7 @@ import {
   lastCredentialText,
   passkeyMeta,
   passkeyResult,
+  passkeyReturn,
   passwordProblem,
   signInSummary,
 } from "./credentials";
@@ -119,5 +120,15 @@ describe("asSecurity", () => {
       linked: [],
     });
     expect(asSecurity({ unavailable_reason: "no_domain" }).unavailable_reason).toBe("no_domain");
+  });
+});
+
+describe("where the browser goes after adding a passkey", () => {
+  it("comes back to this page in the web app", () => {
+    expect(passkeyReturn(false)).toBe("/settings/security");
+  });
+
+  it("sends no return path from the desktop and phone apps", () => {
+    expect(passkeyReturn(true)).toBeNull();
   });
 });

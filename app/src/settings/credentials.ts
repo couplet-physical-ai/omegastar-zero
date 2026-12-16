@@ -45,6 +45,12 @@ export function signInSummary(security: Security): string {
   return security.password ? `You sign in with ${list}.` : `You sign in with ${list}. You have no password.`;
 }
 
+/** Where the browser goes after adding a passkey. The web app comes back to this page. The desktop and phone apps
+ *  send none: the system browser is not signed in to the app, so the server ends on a page that says to go back. */
+export function passkeyReturn(native: boolean): string | null {
+  return native ? null : "/settings/security";
+}
+
 /** What the browser reported after adding a passkey, from `?passkey=` on the way back. */
 export function passkeyResult(code: string | null): { message: string; tone: "ok" | "error" } | null {
   if (code === "added") return { message: "Passkey added", tone: "ok" };

@@ -43,7 +43,9 @@ export function asSecurity(data: unknown): Security {
 export const loadSecurity = (): Promise<Security> => api.get<unknown>("/api/me/security").then(asSecurity);
 
 /** A Keycloak page that registers a passkey, then returns the browser to `back`. */
-export const registerPasskey = (back: string): Promise<{ url: string }> => api.post<{ url: string }>("/api/me/passkeys/register", { return: back });
+/** `back` is the app path the browser returns to; null makes the server end on a page that says to go back to the app. */
+export const registerPasskey = (back: string | null): Promise<{ url: string }> =>
+  api.post<{ url: string }>("/api/me/passkeys/register", back === null ? {} : { return: back });
 
 export const renamePasskey = (id: string, label: string): Promise<unknown> =>
   api.patch(`/api/me/passkeys/${encodeURIComponent(id)}`, { label });

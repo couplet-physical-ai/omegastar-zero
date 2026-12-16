@@ -27,13 +27,12 @@ import {
   NO_DOMAIN,
   passkeyMeta,
   passkeyResult,
+  passkeyReturn,
   passwordProblem,
   signInSummary,
 } from "./credentials";
 import { formatDate } from "./format";
 import "./security.css";
-
-const BACK = "/settings/security";
 
 type Open =
   | { kind: "rename"; passkey: Passkey }
@@ -320,7 +319,7 @@ export function Security() {
     setAdding("opening");
     setAddError("");
     try {
-      const { url } = await registerPasskey(BACK);
+      const { url } = await registerPasskey(passkeyReturn(native));
       if (native) {
         await openExternal(url);
         setAdding("waiting");
