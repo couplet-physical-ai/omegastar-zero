@@ -213,6 +213,7 @@ impl Config {
             source,
         })?;
         config.apply_env(env)?;
+        config.domain = named_domain(config.domain.take());
         Ok(config)
     }
 
@@ -305,6 +306,23 @@ impl Service {
             env(&format!("OMZ_{name}_ADMIN_PASSWORD")),
         );
     }
+}
+
+/// A domain that is empty or an IP address, with or without a port, is no domain: Let's Encrypt cannot
+/// certify an address, so the server keeps its pinned certificate.
+fn named_domain(domain: Option<String>) -> Option<String> {
+    domain.filter(|text| {
+        let text = text.trim();
+        let bare = text.trim_start_matches('[').trim_end_matches(']');
+        let address = text.parse::<SocketAddr>().is_ok() || bare.parse::<IpAddr>().is_ok();
+        if address {
+            tracing::warn!(
+                domain = text,
+                "the domain is an IP address, so the server keeps its pinned certificate"
+            );
+        }
+        !address && !text.is_empty()
+    })
 }
 
 fn set(field: &mut Option<String>, value: Option<String>) {
@@ -414,6 +432,34 @@ mod tests {
         assert_eq!(config.vault.url.as_deref(), Some("http://vault"));
         assert_eq!(config.zulip.admin_user.as_deref(), Some("zadmin"));
         assert_eq!(config.keycloak.admin_password, Some(Secret::new("kpw")));
+    }
+
+    #[test]
+    fn an_address_is_no_domain() {
+        for value in [
+            "203.0.113.7",
+            "203.0.113.7:7443",
+            "2001:db8::1",
+            "[2001:db8::1]",
+            "[2001:db8::1]:7443",
+            " 10.0.0.5 ",
+            "",
+        ] {
+            let file = file("domain = \"work.example.com\"\n");
+            let config = Config::load_with(file.path(), env(&[("OMZ_DOMAIN", value)])).unwrap();
+            assert_eq!(config.domain, None, "{value:?}");
+        }
+        let with_port = file("domain = \"10.0.0.5:7443\"\n");
+        assert_eq!(
+            Config::load_with(with_port.path(), env(&[]))
+                .unwrap()
+                .domain,
+            None
+        );
+        let bare = file("domain = \"10.0.0.5\"\n");
+        let config =
+            Config::load_with(bare.path(), env(&[("OMZ_DOMAIN", "work.example.com")])).unwrap();
+        assert_eq!(config.domain.as_deref(), Some("work.example.com"));
     }
 
     #[test]
