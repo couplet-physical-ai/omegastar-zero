@@ -5,13 +5,17 @@
 //! Candidates come from one probe per group of access keys into an index (migration 8011).
 //! Its value holds each page's words or title trigrams, plus its access lexemes, so hidden pages are never read.
 //! Without `pg_trgm` the typo stage is a plain title match over the pages the same keys reach.
+//! With a query embedding (pgvector, migration 8020) each candidate's score adds 0.3 times its cosine similarity.
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use omz_core::{AppState, Error, Result};
+use sqlx::postgres::PgArguments;
+use sqlx::query::QueryAs;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::embed::Meaning;
 use super::params::Plan;
 use crate::caller::Caller;
 use crate::principals::like_escape;
@@ -98,9 +102,14 @@ struct Keys {
     live: Vec<Uuid>,
 }
 
-pub(super) async fn run(state: &AppState, caller: &Caller, plan: &Plan) -> Result<Found> {
+pub(super) async fn run(
+    state: &AppState,
+    caller: &Caller,
+    plan: &Plan,
+    meaning: Option<&Meaning>,
+) -> Result<Found> {
     let mut tx = bounded(state).await?;
-    let found = search(&mut tx, caller, plan).await.map_err(busy)?;
+    let found = search(&mut tx, caller, plan, meaning).await.map_err(busy)?;
     tx.commit().await?;
     Ok(found)
 }
@@ -148,15 +157,20 @@ pub fn busy(error: Error) -> Error {
     search_busy()
 }
 
-async fn search(conn: &mut PgConnection, caller: &Caller, plan: &Plan) -> Result<Found> {
+async fn search(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    plan: &Plan,
+    meaning: Option<&Meaning>,
+) -> Result<Found> {
     let trigrams = Trigrams::detect(&mut *conn).await?;
     let keys = keys(&mut *conn, caller, plan).await?;
-    let words = words(&mut *conn, &keys, plan, CANDIDATE_CAP + 1).await?;
+    let words = words(&mut *conn, &keys, plan, meaning, CANDIDATE_CAP + 1).await?;
     let (found, partial, typo) = if !words.is_empty() || plan.fuzzy.is_none() {
         let (found, partial) = capped(words, CANDIDATE_CAP);
         (found, partial, false)
     } else {
-        let typos = typos(&mut *conn, &trigrams, &keys, plan, TYPO_CAP + 1).await?;
+        let typos = typos(&mut *conn, &trigrams, &keys, plan, (meaning, TYPO_CAP + 1)).await?;
         let (found, partial) = capped(typos, TYPO_CAP);
         (found, partial, true)
     };
@@ -229,13 +243,20 @@ const WORDS_QUERY: &str = "WITH q AS NOT MATERIALIZED ( \
        FROM (SELECT CASE WHEN numnode(e) > 0 THEN e ELSE s END AS b \
              FROM (SELECT websearch_to_tsquery('english', $1) AS e, websearch_to_tsquery('simple', $1) AS s) w0) w)";
 
-async fn words(conn: &mut PgConnection, keys: &Keys, plan: &Plan, limit: i64) -> Result<Vec<Cand>> {
+async fn words(
+    conn: &mut PgConnection,
+    keys: &Keys,
+    plan: &Plan,
+    meaning: Option<&Meaning>,
+    limit: i64,
+) -> Result<Vec<Cand>> {
+    let near = near(meaning);
     let sql = format!(
         "{WORDS_QUERY}, {ACCESS_GROUPS} \
          SELECT x.id, x.score FROM k CROSS JOIN LATERAL ( \
            SELECT p.id, round((CASE WHEN $2 = 'title' THEN ts_rank_cd(setweight(to_tsvector('simple', p.title), 'A') \
                                       || setweight(to_tsvector('english', p.title), 'A'), q.tq, 32) \
-                                    ELSE ts_rank_cd(p.search, q.tq, 32) END)::numeric, 6)::float8 AS score \
+                                    ELSE ts_rank_cd(p.search, q.tq, 32) END{near})::numeric, 6)::float8 AS score \
            FROM omz.docs_pages p CROSS JOIN q \
            WHERE (p.search || omz.docs_access_lexemes(p.acl_id, p.space_id)) @@ (q.tq && k.aq) \
              AND numnode(q.tq) > 0 AND p.deleted_at IS NULL AND NOT (k.by_space AND p.acl_id = ANY($3)) \
@@ -245,7 +266,7 @@ async fn words(conn: &mut PgConnection, keys: &Keys, plan: &Plan, limit: i64) ->
            OFFSET 0) x \
          LIMIT $10"
     );
-    Ok(sqlx::query_as(AssertSqlSafe(sql))
+    let query = sqlx::query_as(AssertSqlSafe(sql))
         .bind(&plan.q)
         .bind(plan.scope.as_str())
         .bind(&keys.acls)
@@ -255,9 +276,22 @@ async fn words(conn: &mut PgConnection, keys: &Keys, plan: &Plan, limit: i64) ->
         .bind(plan.author_id())
         .bind(plan.author_email())
         .bind(plan.after)
-        .bind(limit)
-        .fetch_all(conn)
-        .await?)
+        .bind(limit);
+    Ok(with_vector(query, meaning).fetch_all(conn).await?)
+}
+
+// The meaning term of a candidate's score (parameter $11), or nothing without an embedding.
+fn near(meaning: Option<&Meaning>) -> String {
+    meaning.map_or_default(|m| m.term(11))
+}
+
+type CandQuery<'q> = QueryAs<'q, Postgres, Cand, PgArguments>;
+
+fn with_vector<'q>(query: CandQuery<'q>, meaning: Option<&Meaning>) -> CandQuery<'q> {
+    match meaning {
+        Some(m) => query.bind(m.vector.clone()),
+        None => query,
+    }
 }
 
 async fn typos(
@@ -265,18 +299,19 @@ async fn typos(
     trigrams: &Trigrams,
     keys: &Keys,
     plan: &Plan,
-    limit: i64,
+    (meaning, limit): (Option<&Meaning>, i64),
 ) -> Result<Vec<Cand>> {
     let text = plan.fuzzy.as_deref().unwrap_or_default();
+    let near = near(meaning);
     let sql = match trigrams {
-        Trigrams::Schema(s) => trigram_typos(s),
-        Trigrams::Ilike => ilike_typos(),
+        Trigrams::Schema(s) => trigram_typos(s, &near),
+        Trigrams::Ilike => ilike_typos(&near),
     };
     let needle = match trigrams {
         Trigrams::Schema(_) => text.to_owned(),
         Trigrams::Ilike => like_escape(text),
     };
-    Ok(sqlx::query_as(AssertSqlSafe(sql))
+    let query = sqlx::query_as(AssertSqlSafe(sql))
         .bind(needle)
         .bind(plan.scope.as_str())
         .bind(&keys.acls)
@@ -286,14 +321,13 @@ async fn typos(
         .bind(plan.author_id())
         .bind(plan.author_email())
         .bind(plan.after)
-        .bind(limit)
-        .fetch_all(conn)
-        .await?)
+        .bind(limit);
+    Ok(with_vector(query, meaning).fetch_all(conn).await?)
 }
 
 // `cover` needs, from every group of n-k+1 of the text's n trigrams, one in the title: a title sharing k of them
 // (word_similarity at or above the threshold) always passes. `<%` itself is only rechecked.
-fn trigram_typos(s: &str) -> String {
+fn trigram_typos(s: &str, near: &str) -> String {
     format!(
         "WITH t AS MATERIALIZED ( \
            SELECT g, greatest(cardinality(g) - need + 1, 1) AS w FROM ( \
@@ -306,7 +340,7 @@ fn trigram_typos(s: &str) -> String {
            FROM t, generate_series(0, (cardinality(t.g) + t.w - 1) / t.w - 1) i), \
          {ACCESS_GROUPS} \
          SELECT x.id, x.score FROM k CROSS JOIN LATERAL ( \
-           SELECT p.id, round((0.6 * {s}.word_similarity($1, p.title))::numeric, 6)::float8 AS score \
+           SELECT p.id, round((0.6 * {s}.word_similarity($1, p.title){near})::numeric, 6)::float8 AS score \
            FROM omz.docs_pages p CROSS JOIN cover \
            WHERE omz.docs_title_trigrams(p.title, p.acl_id, p.space_id) @@ (cover.tq && k.aq) \
              AND ($1 OPERATOR({s}.<%) p.title) IS TRUE AND p.deleted_at IS NULL \
@@ -318,9 +352,10 @@ fn trigram_typos(s: &str) -> String {
 }
 
 // Without pg_trgm: titles containing the text, a prefix match first. The same access keys decide.
-fn ilike_typos() -> String {
+fn ilike_typos(near: &str) -> String {
     format!(
-        "SELECT p.id, (CASE WHEN p.title ILIKE $1 || '%' THEN 0.6 ELSE 0.3 END)::float8 AS score \
+        "SELECT p.id, round(((CASE WHEN p.title ILIKE $1 || '%' THEN 0.6 ELSE 0.3 END){near})::numeric, 6)::float8 \
+           AS score \
          FROM omz.docs_pages p \
          WHERE p.deleted_at IS NULL AND $2 <> 'body' AND p.title ILIKE '%' || $1 || '%' \
            AND (p.acl_id = ANY($3) OR p.space_id = ANY($4)) \

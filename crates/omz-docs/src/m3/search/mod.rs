@@ -18,7 +18,11 @@ use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::caller::Caller;
+use embed::Meaning;
 
+pub mod embed;
+#[cfg(test)]
+mod embed_pg_tests;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod highlight;
@@ -100,6 +104,8 @@ pub struct SearchResults {
     pub partial: bool,
     /// How typos were matched: `trigram` (`pg_trgm`) or `ilike` (a plain title match, without `pg_trgm`)
     pub fuzzy: String,
+    /// True when matches were also ranked by similar meaning (pgvector and an embeddings endpoint)
+    pub semantic: bool,
 }
 
 #[derive(OpenApi)]
@@ -123,7 +129,9 @@ pub(crate) fn routes(state: AppState) -> Router {
 stemming). q uses websearch syntax: \"exact phrase\", -not, or. When no visible page matches the words, a plain \
 query of 3+ characters falls back to title typo matching (pg_trgm trigrams; a plain title match when the database \
 has no pg_trgm; the response's fuzzy says which). Filters: space (key, repeat), label (repeat: any of them), author \
-(person id or email), updated_after, in=all|title|body. Returns items (page summary with space_key and space_name, \
+(person id or email), updated_after, in=all|title|body. When the database has pgvector and the docs.embeddings \
+setting names an embeddings endpoint, in=all matches are also ranked by similar meaning (semantic=false turns it off; \
+the response's semantic says whether it ran). Returns items (page summary with space_key and space_name, \
 author, score, title_highlights and snippet.highlights as [start, end) character ranges, matched title|body), \
 next_cursor and partial (more than 5000 word matches or 500 typo matches: only those were ranked). Hidden pages never \
 match and never count. Writes nothing. Errors: 400 for a blank or over-long q or a bad cursor; 503 docs_search_busy \
@@ -147,7 +155,38 @@ pub async fn search(
     query: &SearchQuery,
 ) -> Result<SearchResults> {
     let plan = params::plan(query)?;
-    let found = sql::run(state, caller, &plan).await?;
+    let meaning = if plan.semantic {
+        embed::for_query(state, &plan.q).await?
+    } else {
+        None
+    };
+    ranked(state, caller, &plan, meaning.as_ref()).await
+}
+
+/// [`search`] with `embedder` in place of the configured one.
+#[cfg(test)]
+pub(crate) async fn search_embedded(
+    state: &AppState,
+    caller: &Caller,
+    query: &SearchQuery,
+    embedder: &embed::Embedder,
+) -> Result<SearchResults> {
+    let plan = params::plan(query)?;
+    let schema = embed::schema(&mut *state.db()?.pool().acquire().await?).await?;
+    let meaning = match schema {
+        Some(schema) if plan.semantic => embed::with(embedder, schema, &plan.q).await,
+        Some(_) | None => None,
+    };
+    ranked(state, caller, &plan, meaning.as_ref()).await
+}
+
+async fn ranked(
+    state: &AppState,
+    caller: &Caller,
+    plan: &params::Plan,
+    meaning: Option<&Meaning>,
+) -> Result<SearchResults> {
+    let found = sql::run(state, caller, plan, meaning).await?;
     let list = ListQuery {
         limit: plan.list.limit,
         cursor: None,
@@ -164,6 +203,7 @@ pub async fn search(
         next_cursor: page.next_cursor,
         partial: found.partial,
         fuzzy: found.trigrams.name().to_owned(),
+        semantic: meaning.is_some(),
     })
 }
 

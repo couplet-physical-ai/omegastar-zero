@@ -16,6 +16,7 @@ use crate::caller::PrincipalCache;
 use crate::health;
 use crate::live;
 use crate::m3::attachments::orphan;
+use crate::m3::search::embed;
 use crate::principals::DirectoryCache;
 use crate::upgrade;
 
@@ -94,6 +95,7 @@ pub fn start(state: &AppState) -> Docs {
     health::counters(state);
     live::start(state);
     orphan::run(state);
+    embed::run(state);
     Docs { hub: hub(state) }
 }
 

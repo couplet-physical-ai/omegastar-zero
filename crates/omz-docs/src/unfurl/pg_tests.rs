@@ -313,23 +313,37 @@ async fn internal_links_answer_per_caller() {
             .unwrap()
             .is_some()
     );
-    for _ in 1..FETCHES_PER_MINUTE {
-        drop(
-            one(
-                &db.state,
-                &caller,
-                local(port),
-                "http://site.example.com/missing",
-            )
-            .await
-            .unwrap(),
+    for n in 1..FETCHES_PER_MINUTE {
+        let missing = format!("http://site.example.com/missing?n={n}");
+        assert!(
+            one(&db.state, &caller, local(port), &missing)
+                .await
+                .unwrap()
+                .is_none()
         );
     }
-    let limited = one(&db.state, &caller, local(port), link).await.unwrap();
-    let minute_turned = chrono::Utc::now().timestamp().rem_euclid(60) < 2;
+    let fresh = "http://site.example.com/page?fresh";
     assert!(
-        limited.is_none() || minute_turned,
+        one(&db.state, &caller, local(port), fresh)
+            .await
+            .unwrap()
+            .is_none(),
         "the per-minute fetch budget is spent"
+    );
+    assert!(
+        one(&db.state, &caller, local(port), link)
+            .await
+            .unwrap()
+            .is_some(),
+        "a cached preview costs no fetch"
+    );
+    let ana = db.caller(ANA, &RW).await;
+    assert!(
+        one(&db.state, &ana, local(port), fresh)
+            .await
+            .unwrap()
+            .is_some(),
+        "the budget is per person"
     );
     db.close().await;
 }
