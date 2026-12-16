@@ -1,5 +1,5 @@
-//! Page access rules: which callers carry principals, the level lattice, which ACL governs a page and the
-//! effective level once the admin overrides apply.
+//! Page access rules: which callers carry principals, the level lattice, which ACL governs a page,
+//! and the effective level once the admin overrides apply.
 //!
 //! A restriction replaces inheritance: the nearest page on the path with its own ACL governs, else the space's.
 //! Every rule is total over a small domain (`u8` levels, a caller kind, a few flags), so the tests enumerate

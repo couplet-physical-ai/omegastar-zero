@@ -1,5 +1,5 @@
-//! Image sniffing by magic bytes, for attachments and the link preview image proxy. It reads the kind, its
-//! MIME type and the natural pixel size from the bytes alone, never from a declared type.
+//! Image sniffing by magic bytes, for attachments and the link preview image proxy.
+//! It reads the kind, its MIME type and the natural pixel size from the bytes alone, never from a declared type.
 
 /// What the bytes are, judged only by their leading magic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

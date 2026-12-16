@@ -1,8 +1,8 @@
 //! The link preview fetch policy: which URLs a link preview or the image proxy may fetch, and which resolved
 //! addresses a fetch may connect to. Every redirect hop checks both.
 //!
-//! Each rule is a plain predicate over bytes or an address, so the tests can sweep the address space and the
-//! URL grammar around every boundary.
+//! Each rule is a plain predicate over bytes or an address.
+//! So the tests can sweep the address space and the URL grammar around every boundary.
 
 /// The longest URL the policy accepts.
 pub const MAX_URL: usize = 2048;
@@ -213,8 +213,8 @@ pub struct UrlParts {
     pub rest_end: usize,
 }
 
-/// The URL policy. It accepts http and https on port 80 or 443 and at most [`MAX_URL`] bytes of ASCII without
-/// control bytes, spaces or `\`. It refuses userinfo. The host must be a lower-case dotted name, never an IP
+/// The URL policy. It accepts http and https on port 80 or 443, and at most [`MAX_URL`] bytes of ASCII.
+/// Control bytes, spaces and `\` are refused, and so is userinfo. The host must be a lower-case dotted name, never an IP
 /// literal, and under no blocked name.
 ///
 /// `blocked` adds names the deployment refuses too, such as the server's own domain: fetched from the server,
@@ -685,8 +685,8 @@ mod tests {
         NAME.is_match(host) && host.len() <= MAX_HOST && !NUMBER.is_match(last)
     }
 
-    /// Every host up to five bytes over the bytes that matter to the name rules, behind both schemes and
-    /// every port form.
+    /// Every host up to five bytes over the bytes that matter to the name rules.
+    /// Each one is tried behind both schemes and every port form.
     #[test]
     fn every_short_host_matches_the_name_grammar() {
         let alphabet = ["a", "x", "0", "-", "_", ".", "@", ":", "%", "A"];
