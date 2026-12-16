@@ -286,6 +286,24 @@ mod tests {
         assert!(params("docs.page_get").contains(&"format".to_owned()));
         assert!(params("docs.templates_list").contains(&"cursor".to_owned()));
         assert!(params("docs.space_delete").contains(&"confirm".to_owned()));
+        for (id, names) in [
+            (
+                "docs.principals_list",
+                &["q", "kinds", "limit", "cursor"][..],
+            ),
+            ("docs.quick_find", &["q", "space", "limit"][..]),
+            ("docs.resolve", &["url"][..]),
+            ("docs.page_access_get", &["id"][..]),
+            ("docs.space_access_update", &["key"][..]),
+        ] {
+            let listed = params(id);
+            for name in names {
+                assert!(
+                    listed.contains(&(*name).to_owned()),
+                    "{id}: {name} in {listed:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

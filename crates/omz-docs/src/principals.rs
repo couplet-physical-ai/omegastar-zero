@@ -397,6 +397,7 @@ role (prefix matches first; blank lists the first ones); kinds picks person, dep
 (default all but role; everyone matches whenever q does). Returns items (principal: the key to send in grants, \
 kind, id, label, sublabel, avatar_url, member_count) and next_cursor. Writes nothing. Needs an active person \
 (docs_verified_required otherwise). Use page_access_get first when you need a page's or space's current grants.",
+    params(PrincipalQuery),
     responses((status = 200, body = PrincipalPage)))]
 async fn principals_list(
     State(state): State<AppState>,
