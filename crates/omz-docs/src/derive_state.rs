@@ -297,3 +297,46 @@ impl Drop for Entered<'_> {
         self.0.now.fetch_sub(1, Ordering::AcqRel);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::time;
+
+    use super::{DERIVE_PERMITS, DeriveState, Got, Lane};
+
+    const SHORT: Duration = Duration::from_millis(20);
+
+    #[tokio::test]
+    async fn a_sweep_holding_a_permit_steps_aside_for_a_waiting_interactive_derive() {
+        let ds = DeriveState::default();
+        let mut held = Vec::new();
+        for _ in 0..DERIVE_PERMITS {
+            let got = ds.permit(Lane::Interactive, SHORT).await;
+            assert!(matches!(got, Got::Permit(_)));
+            held.push(got);
+        }
+        let waiter = ds.permit(Lane::Interactive, Duration::from_secs(5));
+        tokio::pin!(waiter);
+        assert!(time::timeout(SHORT, &mut waiter).await.is_err());
+        assert_eq!(ds.waiting(), 1);
+        assert!(
+            matches!(ds.permit(Lane::Sweep, SHORT).await, Got::Busy),
+            "no sweep holds a permit yet: it waits like anyone"
+        );
+        held.pop();
+        let got = waiter.await;
+        assert!(matches!(got, Got::Permit(_)));
+        held.push(got);
+        held.pop();
+        let sweep = ds.permit(Lane::Sweep, SHORT).await;
+        assert!(matches!(sweep, Got::Permit(_)));
+        let second = ds.permit(Lane::Interactive, Duration::from_secs(5));
+        tokio::pin!(second);
+        assert!(time::timeout(SHORT, &mut second).await.is_err());
+        assert!(matches!(ds.permit(Lane::Sweep, SHORT).await, Got::Yield));
+        drop(sweep);
+        assert!(matches!(second.await, Got::Permit(_)));
+    }
+}
