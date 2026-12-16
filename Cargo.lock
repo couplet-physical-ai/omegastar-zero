@@ -3724,6 +3724,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "hyper",
  "mutants",
  "omz-core",
  "omz-identity",

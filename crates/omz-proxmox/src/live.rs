@@ -976,12 +976,19 @@ pub(crate) fn look(host: &HostLive, thresholds: &Thresholds) -> Look {
     let mut found = Vec::new();
     match &host.reach {
         Reach::Pending => return Look::default(),
-        Reach::Unreachable { error, .. } => {
+        Reach::Unreachable { code, error } => {
+            let what = if *code == "token_invalid" {
+                "refuses the monitoring token"
+            } else if *code == "fingerprint_mismatch" {
+                "shows another certificate"
+            } else {
+                "cannot be read"
+            };
             found.push(Found {
                 kind: AlertKind::HostUnreachable,
                 severity: Severity::Critical,
                 target: format!("host:{}", host.id),
-                message: format!("{} does not answer: {error}", host.name),
+                message: format!("{} {what}: {error}", host.name),
             });
             return Look { kinds, found };
         }

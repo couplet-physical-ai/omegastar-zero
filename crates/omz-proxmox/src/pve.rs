@@ -7,8 +7,9 @@ use std::io::{self, Read};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use flate2::read::GzDecoder;
+use hyper::ext::ReasonPhrase;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -146,6 +147,10 @@ impl Pve {
             .await
             .map_err(|source| transport(&self.base, source))?;
         let status = answer.status();
+        let reason = answer
+            .extensions()
+            .get::<ReasonPhrase>()
+            .map(|reason| String::from_utf8_lossy(reason.as_bytes()).into_owned());
         let gzipped = answer
             .headers()
             .get(CONTENT_ENCODING)
@@ -163,7 +168,7 @@ impl Pve {
             raw.to_vec()
         };
         if !status.is_success() {
-            return Err(refused(status.as_u16(), &body));
+            return Err(refused(status.as_u16(), &body, reason.as_deref()));
         }
         serde_json::from_slice::<Envelope<T>>(&body)
             .map(|envelope| envelope.data)
@@ -226,7 +231,8 @@ impl Conn {
     }
 }
 
-fn refused(status: u16, body: &[u8]) -> ProxmoxError {
+/// The error for a refused request: the message in the body, else the reason Proxmox put in the status line.
+fn refused(status: u16, body: &[u8], reason: Option<&str>) -> ProxmoxError {
     let parsed: Option<Value> = serde_json::from_slice(body).ok();
     let message = parsed
         .as_ref()
@@ -237,7 +243,11 @@ fn refused(status: u16, body: &[u8]) -> ProxmoxError {
             |text| text.trim().to_owned(),
         );
     let message = if message.is_empty() || message == "{\"data\":null}" {
-        "no reason given".to_owned()
+        reason
+            .map(str::trim)
+            .filter(|reason| !reason.is_empty())
+            .unwrap_or("no reason given")
+            .to_owned()
     } else {
         message
     };
@@ -264,7 +274,9 @@ fn rejected_certificate(error: &(dyn StdError + 'static)) -> bool {
         if let Some(tls) = cause.downcast_ref::<rustls::Error>() {
             return matches!(tls, rustls::Error::InvalidCertificate(_));
         }
-        let wrapped = cause.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
+        let wrapped = cause
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::get_ref);
         current = match wrapped {
             Some(inner) => Some(inner),
             None => cause.source(),
