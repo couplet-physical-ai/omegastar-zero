@@ -16,6 +16,7 @@ hex.workspace = true
 omz-core.workspace = true
 omz-docmodel.workspace = true
 omz-identity.workspace = true
+omz-mentions.workspace = true
 omz-notify.workspace = true
 omz-services.workspace = true
 serde.workspace = true

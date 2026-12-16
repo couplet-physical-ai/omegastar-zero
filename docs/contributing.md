@@ -73,4 +73,4 @@ Some files are touched by every new module. Change them with one-line additions 
 
 ## Changing a contract
 
-The wire formats shared by the app, the CLI and the server live in `contract/`: the pairing code, the profile file, the setup API and the error shape. Change a contract in the same pull request as the code that implements it.
+The wire formats shared by the app, the CLI and the server live in `contract/`: the pairing code, the profile file, the setup API, the error shape and mentions. Change a contract in the same pull request as the code that implements it.

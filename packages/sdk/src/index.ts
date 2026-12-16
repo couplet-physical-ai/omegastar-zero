@@ -2,7 +2,7 @@
 // `Symbol.for("omegastar-zero.host")` on `globalThis` before any plugin loads, and shares its own copy of this
 // module with every plugin as a Module Federation singleton. Every function here calls through the host, so a
 // plugin never holds a token: requests go out as the signed-in person.
-import { useMemo } from "react";
+import { type ComponentType, createElement, type ReactElement, useMemo } from "react";
 
 import type {
   Actor,
@@ -11,15 +11,24 @@ import type {
   DataState,
   HostV1,
   HttpMethod,
+  MentionHit,
+  MentionInputProps,
+  MentionNotifyInput,
+  MentionNotifyResult,
+  MentionSearchOptions,
+  MentionTextProps,
   Navigator,
+  Page,
+  PeoplePickerProps,
   PluginStorage,
   RecordState,
   ToastOptions,
 } from "./types";
 
 export type * from "./types";
+export { extractMentions, mentionMarkup, mentionsToPlainText, parseMentions } from "./mentions";
 
-export const SDK_VERSION = "1.0.0";
+export const SDK_VERSION = "1.1.0";
 
 /** Where the host is published: a global symbol, so the app and every remote agree without a shared import. */
 export const HOST_KEY = Symbol.for("omegastar-zero.host");
@@ -84,3 +93,28 @@ export const usePluginStorage = (): PluginStorage => getHost().usePluginStorage(
 export const useTheme = (): { theme: "light" | "dark" } => getHost().useTheme();
 /** A short message in the app's toast stack. */
 export const toast = (text: string, opts?: ToastOptions): void => getHost().toast(text, opts);
+
+/** People and pages to mention, best match first, as the signed-in person may see them (`mentions.search`). */
+export const searchMentions = (q: string, opts: MentionSearchOptions = {}): Promise<Page<MentionHit>> =>
+  getHost().coreRequest("GET", `/mentions/search${queryOf({ q, kinds: opts.kinds?.join(","), limit: opts.limit, cursor: opts.cursor })}`);
+/** Tells the people `input.text` mentions, as the signed-in person (`mentions.notify`). */
+export const notifyMentions = (input: MentionNotifyInput): Promise<MentionNotifyResult> =>
+  getHost().coreRequest("POST", "/mentions/notify", input);
+
+function hostPart<P>(part: ComponentType<P> | undefined, name: string): ComponentType<P> {
+  if (!part) throw new Error(`@omegastar-zero/sdk: this app has no ${name}; it needs SDK 1.1 or later.`);
+  return part;
+}
+
+/** The app's people picker: search the directory, pick one person or several as chips. */
+export function PeoplePicker(props: PeoplePickerProps): ReactElement {
+  return createElement(hostPart(getHost().PeoplePicker, "PeoplePicker"), props);
+}
+/** A textarea where typing `@` offers people; its value keeps mentions as `@[Name](person:<id>)`. */
+export function MentionInput(props: MentionInputProps): ReactElement {
+  return createElement(hostPart(getHost().MentionInput, "MentionInput"), props);
+}
+/** Stored text with each mention shown as `@Name`, a link to the person or page. */
+export function MentionText(props: MentionTextProps): ReactElement {
+  return createElement(hostPart(getHost().MentionText, "MentionText"), props);
+}

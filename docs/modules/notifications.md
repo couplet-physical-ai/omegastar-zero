@@ -13,13 +13,16 @@ Notifications gives every person an inbox, a live stream of what lands in it, an
 | `connections.approved`, `connections.denied` | Your request was decided | Connections |
 | `passwords.waiting` | Someone set up their vault and waits to be let into Shared (managers of Shared) | Passwords |
 | `passwords.shared` | You were let into the Shared vault | Passwords |
-| `docs.comment` | Someone commented on a page you wrote or commented on | Docs |
-| `docs.mention` | Someone wrote `@you` in a page or a comment | Docs |
+| `docs.comment` | Someone commented on a page you wrote, commented on or watch, or replied in a thread you are in | Docs |
+| `docs.mention` | Someone mentioned you in a page or a comment | Docs |
+| `docs.watch` | Someone edited a page you watch (one unread notice per page) | Docs |
+| `docs.share` | Someone shared a page with you, or granted your access request | Docs |
+| `docs.access_request` | Someone asks for access to a page you administer | Docs |
 | `access.role` | An admin gave you a role | Access |
 | `notify.test` | You pressed **Send a test notification** | Notifications |
 | `module` | A [service module](../build/service.md) told you something, through `notify.send` | Service modules |
 
-In Docs, `@name` is the part of a person's email before the `@`, so `@mara` reaches `mara@example.com`; `@mara@example.com` works too. People only hear about pages in spaces they can read.
+In Docs, typing `@` offers people, and picking one stores a mention of that person (see [contract/mentions.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/mentions.md)). Text typed by hand works too: `@name` is the part of a person's email before the `@`, so `@mara` reaches `mara@example.com`, and `@mara@example.com` works as well. People only hear about pages in spaces they can read. Other text can notify the people it mentions through `mentions.notify`, which sends a `module` notification.
 
 Connection requests go to the connection's approvers, people and members of approver groups. A connection without approvers sends them to the people who hold the `admin` or `connections:admin` role directly.
 

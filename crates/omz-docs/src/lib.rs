@@ -17,6 +17,7 @@ pub mod hub;
 pub mod landed;
 pub mod limits;
 pub mod live;
+pub mod m3;
 pub mod me;
 pub mod moves;
 pub mod page_reads;
@@ -25,11 +26,13 @@ pub mod personal;
 pub mod principals;
 pub mod recent;
 pub mod room;
+pub mod share;
 pub mod spaces;
 pub mod stars;
 pub mod templates;
 pub mod trash;
 pub mod tree;
+pub mod watch;
 pub mod widen;
 
 pub use hub::{Docs, start};
@@ -67,7 +70,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(copy::routes(state.clone()))
         .merge(trash::routes(state.clone()))
         .merge(templates::routes(state.clone()))
-        .merge(live::routes(state))
+        .merge(live::routes(state.clone()))
+        .merge(m3::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -84,6 +88,7 @@ fn openapi() -> OpenApiDoc {
         copy::Operations::openapi(),
         trash::Operations::openapi(),
         templates::Operations::openapi(),
+        m3::Operations::openapi(),
     ] {
         doc.merge(part);
     }

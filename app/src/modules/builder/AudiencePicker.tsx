@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { Button, Checkbox, Input } from "../../ui";
+import { Button, Checkbox, Input, PeoplePicker } from "../../ui";
 import type { Audience } from "../../platform/types";
 
 const BUILT_IN_ROLES = ["admin", "member", "guest"];
@@ -56,7 +56,7 @@ function Chips({ label, values, placeholder, suggestions, onChange }: { label: s
   );
 }
 
-/** Who something reaches: everyone, or listed roles, groups and people. */
+/** Who something reaches: everyone, or listed roles, groups and people. People are kept by email, as audiences match them. */
 export function AudiencePicker({ value, onChange }: { value: Audience; onChange: (a: Audience) => void }) {
   return (
     <div className="bd-audience">
@@ -65,7 +65,10 @@ export function AudiencePicker({ value, onChange }: { value: Audience; onChange:
         <>
           <Chips label="Roles" values={value.roles} placeholder="admin, member…" suggestions={BUILT_IN_ROLES} onChange={(roles) => onChange({ ...value, roles })} />
           <Chips label="Groups" values={value.groups} placeholder="Group name" onChange={(groups) => onChange({ ...value, groups })} />
-          <Chips label="People" values={value.people} placeholder="name@example.com" onChange={(people) => onChange({ ...value, people })} />
+          <div className="bd-chips">
+            <span className="bd-chips__label">People</span>
+            <PeoplePicker by="email" label="Add people" value={value.people} onChange={(people) => onChange({ ...value, people })} />
+          </div>
         </>
       )}
     </div>
