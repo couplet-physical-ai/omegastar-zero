@@ -13,7 +13,9 @@ describe("Access rules follow the server", () => {
     const access = read("access.rs");
     expect(access).toContain(`(1..=${MAX_ROLE_NAME}).contains(&name.len())`);
     expect(access).toContain("c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')");
-    expect(access).toContain("if name.is_empty() || name.contains('/')");
+    const createGroup = access.slice(access.indexOf("async fn create_group"));
+    expect(createGroup).toMatch(/if name\.is_empty\(\) \{\s+return Err\(Error::field\(\s+"invalid_group_name",\s+"name",/);
+    expect(createGroup).toMatch(/if name\.contains\('\/'\) \{\s+return Err\(Error::field\(\s+"invalid_group_name",\s+"name",/);
   });
 
   it("keeps the built-in and internal role names", () => {

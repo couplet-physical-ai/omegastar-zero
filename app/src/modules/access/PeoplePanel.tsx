@@ -76,7 +76,7 @@ export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: People
   const bulk = useForm({
     formKey: formKey("access", "bulk-roles"),
     initial: BULK_START,
-    rules: { roles: { label: "A role", required: true } },
+    rules: { roles: { label: "Roles to add", required: true, requiredMessage: "Choose at least one role to add." } },
     serverCodes: rolesServerCodes,
     afterSuccess: "reset",
     onSubmit: async (values: RolesValues) => {
@@ -166,7 +166,7 @@ export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: People
               </div>
               <SubmitButton size="sm">Add roles</SubmitButton>
             </div>
-            <RolesField roles={assignableRoles} labelledBy="access-bulk-title" inline onRoleCreated={roleCreated} />
+            <RolesField roles={assignableRoles} label="Roles to add" inline onRoleCreated={roleCreated} />
           </Form>
         ) : null}
         {userRequest.error ? (
@@ -263,7 +263,7 @@ function UserRolesForm({ user, current, roles, onSaved, onRoleCreated }: {
         </div>
         <SubmitButton size="sm">Save roles</SubmitButton>
       </div>
-      <RolesField roles={roles} labelledBy="access-person-roles-title" onRoleCreated={onRoleCreated} />
+      <RolesField roles={roles} label="Direct roles" onRoleCreated={onRoleCreated} />
     </Form>
   );
 }

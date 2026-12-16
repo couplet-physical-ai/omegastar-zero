@@ -269,7 +269,7 @@ function GroupRolesForm({ group, current, roles, onSaved, onRoleCreated }: {
         </div>
         <SubmitButton size="sm">Save roles</SubmitButton>
       </div>
-      <RolesField roles={roles} labelledBy="access-group-roles-title" onRoleCreated={onRoleCreated} />
+      <RolesField roles={roles} label="Granted roles" onRoleCreated={onRoleCreated} />
     </Form>
   );
 }
