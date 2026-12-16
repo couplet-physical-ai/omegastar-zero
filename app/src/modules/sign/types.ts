@@ -155,6 +155,7 @@ export interface DocumentPatch {
   signing_order?: SigningOrder;
   distribution?: Distribution;
   redirect_url?: string;
+  remind_every_days?: number;
 }
 
 export interface SendInput {
@@ -207,6 +208,17 @@ export interface Certificate {
   sha256: string;
 }
 
+export interface Smtp {
+  host: string;
+  port: number;
+  username: string | null;
+  /** Write-only. */
+  password?: string;
+  secure: boolean;
+  from_address: string;
+  from_name: string | null;
+}
+
 export interface AdminStatus {
   phase: "absent" | "installing" | "installed" | "failed";
   enabled: boolean;
@@ -217,6 +229,7 @@ export interface AdminStatus {
   public_url: string | null;
   hook_url: string | null;
   people: number;
+  smtp: Smtp | null;
   certificate: Certificate | null;
   problem: { code: string; message: string; hint: string } | null;
 }

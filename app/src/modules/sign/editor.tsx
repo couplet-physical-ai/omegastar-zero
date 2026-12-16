@@ -27,7 +27,7 @@ interface Subject {
 
 interface EditorProps {
   subject: Subject;
-  /** The PDF's bytes; templates have no file to show, so their pages are outlines. */
+  /** The PDF's bytes; without them the pages show as outlines. */
   load: (() => Promise<Uint8Array>) | null;
   back: { to: string; label: string };
   /** Writes recipients, then fields; answers what the server now has. */
@@ -362,11 +362,8 @@ export function TemplateEditor({ id }: { id: string }) {
   };
   return (
     <>
-      <Editor key={current.id} subject={fromTemplate(current)} load={null} back={{ to: paths.template(id), label: "Template" }} save={save} />
-      <p className="sign-muted sign-small sign-editor__note">
-        Template pages show as outlines: the server keeps a template&apos;s PDF but does not serve it for preview. Names and emails here are placeholders,
-        filled in when the template is used.
-      </p>
+      <Editor key={current.id} subject={fromTemplate(current)} load={() => signApi.templateFile(id)} back={{ to: paths.template(id), label: "Template" }} save={save} />
+      <p className="sign-muted sign-small sign-editor__note">Names and emails here are placeholders, filled in when the template is used.</p>
     </>
   );
 }

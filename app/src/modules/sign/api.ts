@@ -52,9 +52,9 @@ async function uploadPdf<T>(path: string, file: Blob, title?: string): Promise<T
   return parseResponse<T>(await request("POST", path, new Uint8Array(await encoded.arrayBuffer()), contentType));
 }
 
-/** The bytes of a document's PDF; an error answer throws its `ApiError`. */
-async function fileBytes(id: string, kind: FileKind): Promise<Uint8Array> {
-  const response = await request("GET", withQuery(`${doc(id)}/file`, { kind, encoding: "pdf" }));
+/** The bytes of a PDF at `path`; an error answer throws its `ApiError`. */
+async function pdfBytes(path: string, query: Query): Promise<Uint8Array> {
+  const response = await request("GET", withQuery(path, { ...query, encoding: "pdf" }));
   if (response.status >= 200 && response.status < 300 && !response.contentType.includes("json")) return response.body;
   return parseResponse<never>(response);
 }
@@ -82,7 +82,7 @@ export const signApi = {
     api.post<{ reminded: string[] }>(`${doc(id)}/remind`, recipientIds ? { recipient_ids: recipientIds } : {}),
   void: (id: string, reason?: string) => api.post<SignDocument>(`${doc(id)}/void`, reason ? { reason } : {}),
   /** The PDF itself, as bytes, for the viewer and downloads. */
-  file: fileBytes,
+  file: (id: string, kind: FileKind) => pdfBytes(`${doc(id)}/file`, { kind }),
   /** The PDF with its name and checksum, base64 in JSON. */
   fileJson: (id: string, kind: FileKind) => api.get<FileJson>(`${doc(id)}/file`, { kind, encoding: "base64" }),
   audit: (id: string) => api.get<{ items: AuditEntry[] }>(`${doc(id)}/audit`),
@@ -95,6 +95,8 @@ export const signApi = {
     api.get<Items<TemplateSummary>>(`${SIGN_ROOT}/templates`, query),
   createTemplate: (file: Blob, title?: string) => uploadPdf<Template>(`${SIGN_ROOT}/templates`, file, title),
   template: (id: string) => api.get<Template>(tpl(id)),
+  /** `sign.templates_file`: the template's PDF, as bytes. */
+  templateFile: (id: string) => pdfBytes(`${tpl(id)}/file`, {}),
   updateTemplate: (id: string, patch: { title?: string; signing_order?: SigningOrder }) => api.patch<Template>(tpl(id), patch),
   deleteTemplate: (id: string) => api.del<void>(tpl(id)),
   setTemplateRecipients: (id: string, recipients: RecipientInput[]) => api.put<Template>(`${tpl(id)}/recipients`, { recipients }),
