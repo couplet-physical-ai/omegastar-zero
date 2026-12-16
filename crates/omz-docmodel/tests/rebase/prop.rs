@@ -203,7 +203,7 @@ pub(crate) fn coverage(seeds: u64) -> Result<(), String> {
     for seed in 0..seeds {
         let c = case(seed, 4);
         for (side, ops) in [("agent", &c.agent.ops), ("typist", &c.typist.ops)] {
-            for op in ops.iter() {
+            for op in ops {
                 *seen.entry(format!("{side} {}", op_kind(op))).or_default() += 1;
             }
         }

@@ -82,20 +82,20 @@ fn reshape(doc: &Doc, holders: &HashSet<String>, rng: &mut Rng) -> Doc {
     let mut v = doc.to_json();
     let all = nodes(&v);
     match rng.below(6) {
-        0 => reorder(&mut v, &pick(&all, holders, rng, |a| a.kids > 1)),
-        1 => remove(&mut v, &pick(&all, holders, rng, |a| a.kids > 1), rng),
+        0 => reorder(&mut v, pick(&all, holders, rng, |a| a.kids > 1)),
+        1 => remove(&mut v, pick(&all, holders, rng, |a| a.kids > 1), rng),
         2 => columns(
             &mut v,
-            &pick(&all, holders, rng, |a| {
+            pick(&all, holders, rng, |a| {
                 a.kind == "table" || a.kind == "columns"
             }),
             rng,
         ),
         3 => retype(
             &mut v,
-            &pick(&all, holders, rng, |a| retyped(&a.kind).is_some()),
+            pick(&all, holders, rng, |a| retyped(&a.kind).is_some()),
         ),
-        _ => move_block(&mut v, &all, &pick(&all, holders, rng, movable), rng),
+        _ => move_block(&mut v, &all, pick(&all, holders, rng, movable), rng),
     }
     finish(v)
 }
@@ -165,7 +165,7 @@ fn without(v: &Value, p: &At, t: &At) -> Value {
 
 fn reversed(v: &Value, p: &At) -> Value {
     let mut out = node(v, &p.path);
-    for k in kids_mut(&mut out).into_iter() {
+    for k in kids_mut(&mut out) {
         k.reverse();
     }
     out
@@ -246,14 +246,14 @@ fn node_mut<'a>(v: &'a mut Value, path: &[usize]) -> &'a mut Value {
     path.iter().fold(v, |n, &i| &mut n["content"][i])
 }
 
-fn reorder(v: &mut Value, at: &Option<&At>) {
+fn reorder(v: &mut Value, at: Option<&At>) {
     let Some(at) = at else { return };
-    for k in kids_mut(node_mut(v, &at.path)).into_iter() {
+    for k in kids_mut(node_mut(v, &at.path)) {
         k.reverse();
     }
 }
 
-fn remove(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
+fn remove(v: &mut Value, at: Option<&At>, rng: &mut Rng) {
     let Some(at) = at else { return };
     let i = rng.below(at.kids);
     if let Some(kids) = kids_mut(node_mut(v, &at.path)).filter(|k| i < k.len()) {
@@ -262,7 +262,7 @@ fn remove(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
 }
 
 /// A column more or fewer: a cell added to or the first cell taken from every row; a column for `columns`.
-fn columns(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
+fn columns(v: &mut Value, at: Option<&At>, rng: &mut Rng) {
     let Some(at) = at else { return };
     let grow = rng.chance(50);
     let Some(kids) = kids_mut(node_mut(v, &at.path)) else {
@@ -276,7 +276,7 @@ fn columns(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
     let text = json!([{"type": "text", "text": "new cell"}]);
     let cell = json!({"type": "tableCell", "content": [{"type": "paragraph", "content": text}]});
     for row in kids.iter_mut() {
-        for cells in kids_mut(row).into_iter() {
+        for cells in kids_mut(row) {
             resize(cells, grow, cell.clone(), 1);
         }
     }
@@ -309,7 +309,7 @@ fn retype_json(mut n: Value) -> Value {
     n
 }
 
-fn retype(v: &mut Value, at: &Option<&At>) {
+fn retype(v: &mut Value, at: Option<&At>) {
     let Some(at) = at else { return };
     let n = node_mut(v, &at.path);
     *n = retype_json(n.clone());
@@ -331,7 +331,7 @@ fn movable(a: &At) -> bool {
 }
 
 /// Takes a block out of its parent and puts it into another container (or the page), never into itself.
-fn move_block(v: &mut Value, all: &[At], at: &Option<&At>, rng: &mut Rng) {
+fn move_block(v: &mut Value, all: &[At], at: Option<&At>, rng: &mut Rng) {
     let Some(at) = at else { return };
     let to: Vec<&At> = all
         .iter()

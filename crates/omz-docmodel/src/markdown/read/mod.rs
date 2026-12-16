@@ -209,8 +209,12 @@ impl<'p> Builder<'p> {
             TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell => self.close_text(),
             TagEnd::CodeBlock => self.close_code(),
             TagEnd::HtmlBlock => self.close_html(),
-            TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item => self.pop_container(),
-            TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow => self.pop_container(),
+            TagEnd::BlockQuote(_)
+            | TagEnd::List(_)
+            | TagEnd::Item
+            | TagEnd::Table
+            | TagEnd::TableHead
+            | TagEnd::TableRow => self.pop_container(),
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link => {
                 self.inline_mut().close_mark();
             }

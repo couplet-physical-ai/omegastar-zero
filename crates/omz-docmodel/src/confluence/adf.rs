@@ -201,7 +201,7 @@ fn decision(cx: &mut Cx<'_>, c: usize, fl: &Fl) -> Node {
     );
     if !targets.is_empty() {
         let id = cx.ensure_id(&mut item);
-        for t in targets.into_iter() {
+        for t in targets {
             cx.bind(t, &id);
         }
     }

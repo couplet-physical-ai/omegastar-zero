@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn nothing_of_an_unknown_node_leaks_into_any_format() {
         let (y, f) = unknown_page();
-        for out in outputs(&y, &f).iter() {
+        for out in &outputs(&y, &f) {
             assert_no_leak(out);
         }
         let text = render_text(&y.transact(), &f);

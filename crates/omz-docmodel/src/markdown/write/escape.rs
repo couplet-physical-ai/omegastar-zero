@@ -84,7 +84,7 @@ fn plain(s: &str, at: Place) -> bool {
     let lead = (at.ws_start && b.first() == Some(&b' '))
         || (at.block_start && !b.first().is_some_and(u8::is_ascii_alphabetic));
     let www = b.windows(4).any(|w| w.eq_ignore_ascii_case(b"www."));
-    safe && !lead && !www && !(at.ws_end && b.last() == Some(&b' '))
+    !(!safe || lead || www || at.ws_end && b.last() == Some(&b' '))
 }
 
 fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
@@ -92,8 +92,7 @@ fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
     let next = chars.get(i + 1).copied();
     match c {
         '\\' => next.is_none_or(|n| n.is_ascii_punctuation() || n.is_whitespace()),
-        '`' => true,
-        '[' => true,
+        '`' | '[' => true,
         ']' => at.link,
         '<' => next.is_some_and(tag_start),
         '&' => entity_like(chars.get(i + 1..).unwrap_or_default()),

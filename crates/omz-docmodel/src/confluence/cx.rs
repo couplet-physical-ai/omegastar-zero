@@ -314,7 +314,7 @@ pub(super) fn node(kind: &str, attrs: &[(&str, Value)], content: Vec<Node>) -> N
 /// An inline atom carrying the active marks.
 pub(super) fn atom(kind: &str, attrs: &[(&str, Value)], fl: &Fl) -> Node {
     let mut n = node(kind, attrs, Vec::new());
-    n.marks = fl.marks.clone();
+    n.marks.clone_from(&fl.marks);
     n
 }
 

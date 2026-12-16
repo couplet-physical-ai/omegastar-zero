@@ -57,7 +57,7 @@ mod tests {
     const DATA: &str = "node attrs the view does not show";
 
     fn extras(el: &mut El, pairs: &[(&str, &str)]) {
-        for (k, v) in pairs.iter() {
+        for (k, v) in pairs {
             extra_attr(el, k, v);
         }
     }

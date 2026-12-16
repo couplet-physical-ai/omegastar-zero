@@ -44,7 +44,7 @@ fn fallback(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let ctx = if let Some(m) = href.and_then(link) {
         ctx.clone().with_mark(m)
     } else {
-        for h in href.into_iter() {
+        for h in href {
             r.refuse("link", h);
         }
         ctx.clone()

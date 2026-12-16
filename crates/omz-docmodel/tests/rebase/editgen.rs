@@ -64,7 +64,7 @@ pub(crate) struct Gen {
     pub inv: Inventory,
     pub r: Rng,
     /// Base children removed (deleted or moved away) per parent key, by either side.
-    removed: collections::HashMap<String, usize>,
+    removed: HashMap<String, usize>,
 }
 
 impl Gen {

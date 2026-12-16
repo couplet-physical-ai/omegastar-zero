@@ -267,9 +267,8 @@ fn assemble(parts: &[Part<'_>], edge: Edge<'_>) -> String {
 fn next_char(after: Option<&Part<'_>>, line_end: bool) -> Option<char> {
     match after {
         Some(Part::Text(s)) => s.chars().next(),
-        Some(Part::Span(..)) => Some('!'),
         None if line_end => None,
-        None => Some('!'),
+        Some(Part::Span(..)) | None => Some('!'),
     }
 }
 

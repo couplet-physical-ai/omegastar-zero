@@ -130,7 +130,7 @@ impl Builder<'_> {
     fn put(&mut self, mut blocks: Vec<Node>, own: Option<Carrier>, counted: bool) {
         if self.budget.over() && !counted {
             self.spans = None;
-            for b in blocks.iter() {
+            for b in &blocks {
                 budget::spill(b, &mut self.overflow);
             }
             return;
