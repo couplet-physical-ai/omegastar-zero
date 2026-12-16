@@ -878,3 +878,85 @@ async fn serve_for_the_editor_transport_test() {
     .unwrap();
     kit.close().await;
 }
+
+async fn add_page(kit: &Kit, title: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO omz.docs_pages (space_id, position, acl_id, title)
+         SELECT space_id, $2, acl_id, $2 FROM omz.docs_pages WHERE id = $1 RETURNING id",
+    )
+    .bind(kit.page)
+    .bind(title)
+    .fetch_one(&kit.pool)
+    .await
+    .unwrap()
+}
+
+async fn store_row(kit: &Kit, page: Uuid, update: &[u8]) {
+    sqlx::query("INSERT INTO omz.docs_page_updates (page_id, \"update\") VALUES ($1, $2)")
+        .bind(page)
+        .bind(update)
+        .execute(&kit.pool)
+        .await
+        .unwrap();
+}
+
+async fn derived_text(kit: &Kit, page: Uuid) -> String {
+    sqlx::query_scalar("SELECT content_text FROM omz.docs_pages WHERE id = $1")
+        .bind(page)
+        .fetch_one(&kit.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn catch_up_derives_what_fell_behind_at_boot_and_at_stop() {
+    let Some(kit) = Kit::create().await else {
+        return;
+    };
+    let state = kit.state().await;
+    let second = add_page(&kit, "b").await;
+    let quiet = add_page(&kit, "c").await;
+    store_row(&kit, kit.page, &markdown_update("first page words")).await;
+    store_row(&kit, second, &markdown_update("second page words")).await;
+    let swept = crate::catchup::sweep(&state).await.unwrap();
+    assert_eq!(
+        swept,
+        crate::catchup::Caught {
+            derived: 2,
+            ..crate::catchup::Caught::default()
+        }
+    );
+    assert!(
+        derived_text(&kit, kit.page)
+            .await
+            .contains("first page words")
+    );
+    assert!(
+        derived_text(&kit, second)
+            .await
+            .contains("second page words")
+    );
+    assert_eq!(derived_text(&kit, quiet).await, "");
+    assert_eq!(
+        crate::catchup::sweep(&state).await.unwrap(),
+        crate::catchup::Caught::default()
+    );
+    let loaded: Vec<Uuid> = live::rooms(&state)
+        .unwrap()
+        .all()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert!(loaded.contains(&kit.page), "{loaded:?}");
+    store_row(&kit, kit.page, &markdown_update("more words")).await;
+    let none = crate::catchup::drain(&state, Duration::ZERO).await;
+    assert_eq!(
+        none.derived + none.unchanged + none.failed + none.skipped,
+        none.skipped
+    );
+    let drained = crate::catchup::drain(&state, Duration::from_secs(5)).await;
+    assert_eq!(drained.failed + drained.skipped, 0, "{drained:?}");
+    assert_eq!(drained.derived + drained.unchanged, 1, "{drained:?}");
+    live::stop(&state).await;
+    kit.close().await;
+}
