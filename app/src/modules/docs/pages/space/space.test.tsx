@@ -16,6 +16,7 @@ let eng: T.DocSpace;
 let home: FakeMeta;
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   installViewRoutes(s);
   eng = s.addSpace("ENG", "Engineering");
@@ -120,7 +121,7 @@ describe("Doc space", () => {
     dialog = screen.getByRole("alertdialog", { name: /Delete Engineering & Test/ });
     const del = within(dialog).getByRole("button", { name: "Delete space" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText("Type ENG to confirm"), { target: { value: "ENG" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Type ENG to confirm/), { target: { value: "ENG" } });
     await act(async () => fireEvent.click(del));
     await waitFor(() => expect(props.open).toHaveBeenCalledWith({ kind: "docs.home" }));
     expect(s.spaces.has("ENG")).toBe(false);

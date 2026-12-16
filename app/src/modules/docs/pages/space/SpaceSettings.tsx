@@ -1,67 +1,56 @@
 // Space settings (space admins): name, description, emoji icon; archive (asks first) or bring back; delete (type the
-// key to confirm). Saving is optimistic; a refusal comes back as words under the form.
+// key to confirm). Saving is optimistic; a refusal comes back on its field, or as words above the form.
 
 import { useState } from "react";
-import { Button, ConfirmDialog, Dialog, Field } from "../../host/ui";
-import { asConnectError } from "../../host/connect";
+import { formKey, useForm } from "../../../../ui";
+import { ConfirmDialog, Field, FormDialog } from "../../host/ui";
 import type { DocSpace } from "../../data/types";
-import { focusFirstField, submitOnEnter } from "../home/kit";
+import { spaceServerCodes, spaceSettingsRules, type SpaceSettingsValues } from "../../rules";
 import { deleteSpace, updateSpace } from "./spaceActions";
 
-const words = (e: unknown) => asConnectError(e).message || "That didn't save. Try again.";
-
 export function SpaceSettings({ space, onClose, onDeleted }: { space: DocSpace; onClose(): void; onDeleted(): void }) {
-  const [name, setName] = useState(space.name);
-  const [description, setDescription] = useState(space.description);
-  const [icon, setIcon] = useState(space.icon ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<"archive" | "delete" | null>(null);
-
-  const save = async () => {
-    if (!name.trim()) return setError("Give the space a name.");
-    setBusy(true);
-    try {
-      await updateSpace(space.key, { name: name.trim(), description: description.trim(), icon: icon.trim() });
-      onClose();
-    } catch (e) {
-      setError(words(e));
-      setBusy(false);
-    }
-  };
+  const form = useForm({
+    formKey: formKey("docs", "space-settings", space.key),
+    initial: { name: space.name, description: space.description, icon: space.icon ?? "" },
+    rules: spaceSettingsRules,
+    serverCodes: spaceServerCodes,
+    onSubmit: (v: SpaceSettingsValues) => updateSpace(space.key, { name: v.name.trim(), description: v.description.trim(), icon: v.icon.trim() }),
+    onSuccess: () => onClose(),
+  });
   const archive = async () => {
     await updateSpace(space.key, { archived: !space.archived_at });
     setAsking(null);
     onClose();
   };
 
-  const footer = (
-    <>
-      <Button onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button variant="primary" pending={busy} onClick={() => void save()}>Save</Button>
-    </>
-  );
   return (
     <>
-      <Dialog open={!asking} title="Space settings" onClose={onClose} footer={footer}>
-        <form className="dv-form" ref={focusFirstField} onSubmit={(e) => (e.preventDefault(), void save())} onKeyDown={(e) => submitOnEnter(e, () => void save())}>
-          <Field label="Name" value={name} onChange={setName} required maxLength={120} />
-          <Field label="Description" type="textarea" rows={3} value={description} onChange={setDescription} maxLength={500} />
-          <Field label="Icon" value={icon} onChange={(v) => setIcon(v.slice(0, 8))} placeholder="📘" hint="One emoji. Leave it empty for none." maxLength={8} />
-          {error && <p className="dv-form-error" role="alert">{error}</p>}
-        </form>
-        <div className="dv-danger-zone">
-          <p>{space.archived_at ? "Archived: only admins see it in the spaces list, and only admins can change it." : "Archiving keeps every page but takes the space out of people's lists. You can bring it back here."}</p>
-          <div className="dv-row-actions">
-            {space.archived_at ? (
-              <button type="button" className="btn" onClick={() => setAsking("archive")}>Bring back</button>
-            ) : (
-              <button type="button" className="btn" onClick={() => setAsking("archive")}>Archive space</button>
-            )}
-            <button type="button" className="btn danger" onClick={() => setAsking("delete")}>Delete space</button>
+      <FormDialog
+        open={!asking}
+        form={form}
+        title="Space settings"
+        submit="Save"
+        onClose={onClose}
+        formClassName="dv-form"
+        after={
+          <div className="dv-danger-zone">
+            <p>{space.archived_at ? "Archived: only admins see it in the spaces list, and only admins can change it." : "Archiving keeps every page but takes the space out of people's lists. You can bring it back here."}</p>
+            <div className="dv-row-actions">
+              {space.archived_at ? (
+                <button type="button" className="btn" onClick={() => setAsking("archive")}>Bring back</button>
+              ) : (
+                <button type="button" className="btn" onClick={() => setAsking("archive")}>Archive space</button>
+              )}
+              <button type="button" className="btn danger" onClick={() => setAsking("delete")}>Delete space</button>
+            </div>
           </div>
-        </div>
-      </Dialog>
+        }
+      >
+        <Field name="name" label="Name" autoFocus />
+        <Field name="description" label="Description" type="textarea" rows={3} />
+        <Field name="icon" label="Icon" clean={(v) => v.slice(0, 8)} placeholder="📘" hint="One emoji. Leave it empty for none." />
+      </FormDialog>
       <ConfirmDialog
         open={asking === "archive"}
         title={space.archived_at ? `Bring back ${space.name}?` : `Archive ${space.name}?`}
@@ -77,35 +66,28 @@ export function SpaceSettings({ space, onClose, onDeleted }: { space: DocSpace; 
 
 /** Deleting asks for the space's key, typed (API: DELETE ?confirm=<key>). */
 function DeleteSpace({ space, onCancel, onDeleted }: { space: DocSpace; onCancel(): void; onDeleted(): void }) {
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ok = typed.trim() === space.key;
-  const go = async () => {
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await deleteSpace(space.key);
-      onDeleted();
-    } catch (e) {
-      setError(words(e));
-      setBusy(false);
-    }
-  };
-  const footer = (
-    <>
-      <Button onClick={onCancel} data-autofocus disabled={busy}>Cancel</Button>
-      <Button variant="danger" pending={busy} disabled={!ok} onClick={() => void go()}>Delete space</Button>
-    </>
-  );
+  // No draft: a typed confirmation should never come back by itself.
+  const form = useForm({
+    formKey: null,
+    initial: { confirm: "" },
+    rules: { confirm: { label: "Confirmation", required: true, check: (v) => (typeof v === "string" && v.trim() === space.key ? null : `Type ${space.key} to confirm.`) } },
+    onSubmit: () => deleteSpace(space.key),
+    onSuccess: () => onDeleted(),
+  });
+  const ok = form.values.confirm.trim() === space.key;
   return (
-    <Dialog open role="alertdialog" title={`Delete ${space.name}?`} onClose={onCancel} footer={footer}>
-      <p className="osui-modal-desc">The space and every page in it disappear for everyone. A super admin can restore it within 30 days.</p>
-      <form onSubmit={(e) => (e.preventDefault(), void go())}>
-        <Field label={`Type ${space.key} to confirm`} value={typed} onChange={setTyped} />
-      </form>
-      {error && <p className="dv-form-error" role="alert">{error}</p>}
-    </Dialog>
+    <FormDialog
+      role="alertdialog"
+      form={form}
+      title={`Delete ${space.name}?`}
+      description="The space and every page in it disappear for everyone. A super admin can restore it within 30 days."
+      submit="Delete space"
+      tone="danger"
+      submitDisabled={!ok}
+      onClose={onCancel}
+    >
+      <Field name="confirm" label={`Type ${space.key} to confirm`} />
+    </FormDialog>
   );
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written
