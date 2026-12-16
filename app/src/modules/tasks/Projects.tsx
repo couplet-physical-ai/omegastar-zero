@@ -1,101 +1,26 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { ApiError } from "../../api/client";
 import { Link, useRouter } from "../../shell/router";
-import { Button, Dialog, EmptyState, Field, Input, Textarea } from "../../ui";
-import { tasksApi } from "./api";
+import { Button, EmptyState } from "../../ui";
+import { NewProjectForm } from "./creators";
 import { useTasks } from "./data";
-import { listMove, suggestKey, validKey } from "./state";
+import { listMove } from "./state";
 import type { Project } from "./types";
 
 export const projectPath = (project: Pick<Project, "id">) => `/tasks/projects/${encodeURIComponent(project.id)}`;
 
 function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { workspace, addProject, announce } = useTasks();
   const { navigate } = useRouter();
-  const [name, setName] = useState("");
-  const [key, setKey] = useState("");
-  const [keyTouched, setKeyTouched] = useState(false);
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [takenKey, setTakenKey] = useState<string | null>(null);
-  const shownKey = keyTouched ? key : suggestKey(name);
-  let keyError: string | null = null;
-  if (shownKey && !validKey(shownKey)) keyError = "2 to 10 capital letters or digits, starting with a letter.";
-  else if (shownKey && shownKey === takenKey) keyError = `Another project uses ${shownKey}. Pick another key.`;
-  const close = () => {
-    setName("");
-    setKey("");
-    setKeyTouched(false);
-    setDescription("");
-    setError(null);
-    setTakenKey(null);
-    onClose();
-  };
-  const submit = async () => {
-    if (!name.trim() || keyError || !validKey(shownKey) || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const project = await tasksApi.createProject({ workspace_id: workspace.id, name: name.trim(), key: shownKey, description: description.trim() });
-      addProject(project);
-      announce(`Created project ${project.name}`);
-      close();
-      navigate(projectPath(project));
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.code === "project_key_taken") setTakenKey(shownKey);
-      else setError(failure instanceof ApiError ? failure.message : "The project was not created.");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
-    <Dialog
+    <NewProjectForm
       open={open}
-      onClose={close}
-      title="New project"
-      footer={
-        <>
-          <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" type="submit" form="tasks-new-project" busy={busy} disabled={!name.trim() || Boolean(keyError) || !validKey(shownKey)}>
-            Create project
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="tasks-new-project"
-        className="tasks-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <Field label="Name">
-          <Input value={name} autoFocus maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Site rollout" />
-        </Field>
-        <Field label="Key" hint="Starts every task number, as in KEY-12." error={keyError}>
-          <Input
-            mono
-            value={shownKey}
-            maxLength={10}
-            onChange={(event) => {
-              setKeyTouched(true);
-              setKey(event.target.value.toUpperCase());
-            }}
-          />
-        </Field>
-        <Field label="Description (optional)">
-          <Textarea value={description} rows={3} onChange={(event) => setDescription(event.target.value)} />
-        </Field>
-        {error ? (
-          <p className="tasks-form__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </form>
-    </Dialog>
+      initialText=""
+      onClose={onClose}
+      onCreated={(project) => {
+        onClose();
+        navigate(projectPath(project));
+      }}
+    />
   );
 }
 

@@ -9,6 +9,7 @@ import { webTransport } from "../../api/transport";
 import { RouterProvider } from "../../shell/router";
 import { SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
+import { fieldError, storedDrafts } from "../../ui/form/testing";
 import { isoDay } from "./state";
 import { createTasksMock, type MockMode } from "./mockServer";
 import TasksModule, { tasksRoute } from "./index";
@@ -118,10 +119,15 @@ async function expectAccessible(host: Element) {
   expect(found).toEqual([]);
 }
 
+const posts = () => mock.log.filter((request) => request.method === "POST");
+
 const focused = () => document.activeElement as HTMLElement | null;
 const panel = () => document.querySelector<HTMLDialogElement>("dialog.tasks-panel[open]");
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 afterEach(() => {
   useTransport(webTransport);
@@ -271,6 +277,39 @@ describe("projects", () => {
     await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
     await until(() => window.location.pathname.startsWith("/tasks/projects/pr-"), "navigated");
     expect(mock.log.find((request) => request.method === "POST")?.body).toMatchObject({ name: "Battery yard", key: "BY", workspace_id: "w-1" });
+  });
+
+  it("keeps the new project's fields when the save fails, shows the server's reason on its field, and checks the key first", async () => {
+    await mount("/tasks/projects?new=1");
+    const dialog = await until(() => document.querySelector("dialog[open]"), "dialog");
+    const [name, key] = [...dialog.querySelectorAll<HTMLInputElement>("input")] as HTMLInputElement[];
+    const description = dialog.querySelector<HTMLTextAreaElement>("textarea") as HTMLTextAreaElement;
+    const form = () => dialog.querySelector<HTMLFormElement>("form");
+    await type(name as HTMLInputElement, "Battery yard");
+    await type(key as HTMLInputElement, "1by");
+    await act(async () => form()?.requestSubmit());
+    await wait(30);
+    expect(fieldError(key as HTMLInputElement)).toBe("2 to 10 capital letters or digits, starting with a letter.");
+    expect(posts()).toHaveLength(0);
+
+    await type(key as HTMLInputElement, "BAT");
+    await type(description, "Racks and cabling.");
+    const real = mock.handle;
+    mock.handle = (method, url, body) =>
+      method === "POST" && url.startsWith("/api/v1/tasks/projects")
+        ? { status: 400, body: { error: { code: "invalid_name", message: "name is not accepted", hint: "", fields: { name: "a project with this name was deleted today" } } } }
+        : real(method, url, body);
+    await act(async () => form()?.requestSubmit());
+    await until(() => fieldError(name as HTMLInputElement), "the name error");
+    expect(fieldError(name as HTMLInputElement)).toBe("A project with this name was deleted today.");
+    expect([name?.value, key?.value, description.value]).toEqual(["Battery yard", "BAT", "Racks and cabling."]);
+    expect(storedDrafts()).toContain("Battery yard");
+
+    mock.handle = real;
+    await act(async () => form()?.requestSubmit());
+    await until(() => window.location.pathname.startsWith("/tasks/projects/pr-"), "navigated");
+    expect(posts().at(-1)?.body).toMatchObject({ name: "Battery yard", key: "BAT", description: "Racks and cabling." });
+    expect(storedDrafts()).toBe("");
   });
 
   it("shows the board, moves between cards with arrows and moves a card with Alt+Right", async () => {
@@ -475,8 +514,12 @@ describe("server answers and live updates", () => {
     await type(key as HTMLInputElement, "OPS");
     await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
     await until(() => dialog.textContent?.includes("Another project uses OPS. Pick another key."), "key taken");
-    expect(dialog.querySelector(".tasks-form__error")).toBeNull();
-    expect(button("Create project")?.hasAttribute("disabled")).toBe(true);
+    expect(fieldError(key as HTMLInputElement)).toBe("Another project uses OPS. Pick another key.");
+    const sent = posts().length;
+    await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await wait(30);
+    expect(posts()).toHaveLength(sent);
+    expect(fieldError(key as HTMLInputElement)).toBe("Another project uses OPS. Pick another key.");
     await type(key as HTMLInputElement, "OPS2");
     expect(dialog.textContent).not.toContain("Another project uses");
   });

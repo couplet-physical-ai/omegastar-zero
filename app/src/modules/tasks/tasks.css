@@ -517,17 +517,6 @@
   font-size: var(--fs-xs);
 }
 
-.tasks-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-}
-
-.tasks-form__error {
-  margin: 0;
-  color: var(--error);
-}
-
 /* board */
 
 .tasks-board {
