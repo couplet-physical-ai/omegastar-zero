@@ -72,6 +72,24 @@ Zulip sends push notifications through the daemon's push bouncer. The chat pod r
 
 The daemon's address is the node's first IPv4 address that is not on the loopback or a container bridge, such as `cni0` or `flannel.1`. The daemon saves it as `[runtime] daemon_address`; set it yourself when the node has several.
 
+## Service modules
+
+A [service module](build/service.md) with an image runs in the namespace too. A module with a binary still runs as a systemd unit on the node.
+
+| Kind | Name | Notes |
+|------|------|-------|
+| Deployment | `omz-svc-<id>` | One container named `module`, ready when its health path answers on `PORT`. An `_` in the id becomes `-`. |
+| Service | `omz-svc-<id>` | The port `http`, as `ClusterIP` or `NodePort` like the bundled services. |
+| Secret | `omz-svc-<id>-env` | Every variable the module gets, its token and database password among them. |
+
+The server proxies to the Service's address and posts events there. The pod listens on `0.0.0.0` and reaches the server at `http://host.containers.internal:7480`. That name resolves to `daemon_address`. On K3s the server serves port 7480 on that address as well as on the loopback, in plain HTTP. Let only the pod network reach it, for example with a firewall rule.
+
+The module's `DATABASE_URL` uses the host of the server's own connection string, so the pods must reach the database there (see [Requirements](#requirements)).
+
+The server reads `/omz-module.json` from an image with `k3s ctr`: it pulls the image on the node, mounts it read-only and unmounts it. An image built on the node goes into K3s with `k3s ctr --namespace k8s.io images import <file>`.
+
+Switching a module off scales its Deployment to zero. Switching it on applies the Deployment again with fresh variables. Removing it deletes the Deployment, the Service and the Secret.
+
 ## Settings
 
 The `[runtime]` table of `server.toml`:

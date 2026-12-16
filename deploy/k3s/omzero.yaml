@@ -21,7 +21,7 @@
   "metadata": {
     "labels": {
       "omzero.io/managed-by": "omzero",
-      "omzero.io/service": "omz-keycloak-env"
+      "omzero.io/service": "omz-keycloak"
     },
     "name": "omz-keycloak-env",
     "namespace": "omz"
@@ -224,7 +224,7 @@
   "metadata": {
     "labels": {
       "omzero.io/managed-by": "omzero",
-      "omzero.io/service": "omz-vaultwarden-env"
+      "omzero.io/service": "omz-vaultwarden"
     },
     "name": "omz-vaultwarden-env",
     "namespace": "omz"
@@ -431,7 +431,7 @@
   "metadata": {
     "labels": {
       "omzero.io/managed-by": "omzero",
-      "omzero.io/service": "omz-chat-env"
+      "omzero.io/service": "omz-chat"
     },
     "name": "omz-chat-env",
     "namespace": "omz"

@@ -9,7 +9,7 @@
   "metadata": {
     "labels": {
       "omzero.io/managed-by": "omzero",
-      "omzero.io/service": "omz-meet-env"
+      "omzero.io/service": "omz-meet"
     },
     "name": "omz-meet-env",
     "namespace": "omz"

@@ -6,7 +6,8 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use omz_core::{AppState, Error, ModuleState, PersonRef, Result, settings};
+use omz_core::config::RuntimeKind;
+use omz_core::{AppState, Config, Error, ModuleState, PersonRef, Result, settings};
 use omz_identity::kc::{Enabled, KcUser, Keycloak, NewUser, PasswordKind};
 use omz_identity::{
     ModuleAccess, PUBLIC_URL_SETTING, create_api_key, register_module, revoke_keys,
@@ -25,13 +26,37 @@ use uuid::Uuid;
 use crate::database::{self, Access};
 use crate::manifest::{Manifest, invalid};
 use crate::openapi::{filter, parse};
-use crate::runtime::{self, Fetch, healthy, wait_healthy};
+use crate::runtime::{self, DAEMON_HOST, Fetch, Kind, healthy, wait_healthy};
 use crate::store::{self, DB_PASSWORD, MODULE_TOKEN, Row, Source, Status};
 
-/// Where services reach the server: plain HTTP on the loopback only.
-pub const INTERNAL_ADDR: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 7480));
+/// Where services reach the server: plain HTTP on the loopback, and on K3s also on the daemon's address.
+pub const INTERNAL_ADDR: SocketAddr =
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, INTERNAL_PORT));
 /// [`INTERNAL_ADDR`] as a URL.
 pub const INTERNAL_URL: &str = "http://127.0.0.1:7480";
+const INTERNAL_PORT: u16 = 7480;
+
+/// Every address the server serves modules on: the loopback, and on K3s also the daemon's address,
+/// where the pods reach it.
+pub fn internal_addrs(config: &Config) -> Vec<SocketAddr> {
+    match (config.runtime.kind, config.runtime.daemon_address) {
+        (RuntimeKind::K3s, Some(daemon)) if !daemon.is_loopback() => {
+            vec![INTERNAL_ADDR, SocketAddr::new(daemon, INTERNAL_PORT)]
+        }
+        _ => vec![INTERNAL_ADDR],
+    }
+}
+
+/// `HOST` and `OMZ_URL` of a module: the loopback on the host, or every address of a K3s pod.
+/// A pod reaches the server by the daemon's name.
+pub(crate) fn network(kind: Option<Kind<'_>>) -> (&'static str, String) {
+    match kind {
+        Some(Kind::K3s { .. }) => ("0.0.0.0", format!("http://{DAEMON_HOST}:{INTERNAL_PORT}")),
+        Some(Kind::Podman { .. } | Kind::Systemd { .. }) | None => {
+            ("127.0.0.1", INTERNAL_URL.to_owned())
+        }
+    }
+}
 /// The JWKS that verifies actor tokens, under [`INTERNAL_URL`] and the public URL.
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
 /// Ports the server hands out when a manifest's port is taken or not given.
@@ -203,8 +228,9 @@ async fn deploy(state: &AppState, manifest: &Manifest, fetch: Fetch) -> Result<S
     register_module(state, &notify_send()).await?;
     let token = module_token(state, &row).await?;
     let vars = environment(state, &row, &token).await?;
-    runtime::deploy(state, manifest, &vars, fetch).await?;
-    wait_healthy(state, row.port(), &manifest.runtime.health, HEALTH_LIMIT).await?;
+    runtime::deploy(state, manifest, row.port(), &vars, fetch).await?;
+    let addr = runtime::address(state, manifest, row.port()).await?;
+    wait_healthy(state, addr, &manifest.runtime.health, HEALTH_LIMIT).await?;
     let mut notes = refresh_openapi(state, &row).await?;
     if let Some(note) = register_ui(state, &row).await? {
         notes.push(note);
@@ -348,16 +374,14 @@ pub(crate) async fn environment(
 ) -> Result<Vec<(String, String)>> {
     let manifest = &row.manifest;
     let id = &manifest.id;
+    let (host, internal) = network(Kind::of(manifest, state.config().runtime.kind));
     let mut vars = vec![
         ("PORT".to_owned(), row.port().to_string()),
-        ("HOST".to_owned(), "127.0.0.1".to_owned()),
-        ("OMZ_URL".to_owned(), INTERNAL_URL.to_owned()),
+        ("HOST".to_owned(), host.to_owned()),
+        ("OMZ_URL".to_owned(), internal.clone()),
         ("OMZ_MODULE_ID".to_owned(), id.clone()),
         ("OMZ_MODULE_TOKEN".to_owned(), token.to_owned()),
-        (
-            "OMZ_JWKS_URL".to_owned(),
-            format!("{INTERNAL_URL}{JWKS_PATH}"),
-        ),
+        ("OMZ_JWKS_URL".to_owned(), format!("{internal}{JWKS_PATH}")),
         ("OMZ_PUBLIC_URL".to_owned(), public_url(state).await?),
         ("OMZ_UI_BASE".to_owned(), format!("/modules/{id}/ui/")),
     ];
@@ -385,7 +409,8 @@ pub(crate) async fn refresh_openapi(state: &AppState, row: &Row) -> Result<Vec<S
     let Some(path) = &manifest.api.openapi else {
         return Ok(Vec::new());
     };
-    let url = format!("http://127.0.0.1:{}{path}", row.port());
+    let addr = runtime::address(state, manifest, row.port()).await?;
+    let url = format!("http://{addr}{path}");
     let doc: Value = match state.http().get(&url).timeout(FETCH_LIMIT).send().await {
         Ok(response) if response.status().is_success() => match response.json().await {
             Ok(doc) => doc,
@@ -419,10 +444,8 @@ pub(crate) async fn register_ui(state: &AppState, row: &Row) -> Result<Option<St
         return Ok(None);
     };
     let folder = ui.plugin.rsplit_once('/').map_or("", |(folder, _)| folder);
-    let url = format!(
-        "http://127.0.0.1:{}{folder}/omegastar-plugin.json",
-        row.port()
-    );
+    let addr = runtime::address(state, manifest, row.port()).await?;
+    let url = format!("http://{addr}{folder}/omegastar-plugin.json");
     let plugin: PluginManifest = match state.http().get(&url).timeout(FETCH_LIMIT).send().await {
         Ok(response) if response.status().is_success() => match response.json().await {
             Ok(plugin) => plugin,
@@ -506,15 +529,22 @@ async fn switch_process(state: &AppState, row: &Row, wanted: ModuleState) -> Res
     let pool = state.db()?.pool();
     let status = match wanted {
         ModuleState::Enabled => {
-            runtime::start(&row.manifest).await?;
+            if let Some(Kind::K3s { .. }) = Kind::of(&row.manifest, state.config().runtime.kind) {
+                let token = module_token(state, row).await?;
+                let vars = environment(state, row, &token).await?;
+                runtime::deploy(state, &row.manifest, row.port(), &vars, Fetch::IfMissing).await?;
+            } else {
+                runtime::start(state, &row.manifest).await?;
+            }
             let health = &row.manifest.runtime.health;
-            match wait_healthy(state, row.port(), health, HEALTH_LIMIT).await {
+            let addr = runtime::address(state, &row.manifest, row.port()).await?;
+            match wait_healthy(state, addr, health, HEALTH_LIMIT).await {
                 Ok(()) => Status::Running,
                 Err(_unhealthy) => Status::Unhealthy,
             }
         }
         ModuleState::Disabled => {
-            runtime::stop(&row.manifest).await?;
+            runtime::stop(state, &row.manifest, row.port()).await?;
             Status::Stopped
         }
     };
@@ -540,7 +570,7 @@ pub(crate) async fn remove(state: &AppState, id: &str, purge: Purge) -> Result<(
 /// Stops and deletes the process and the module's roles; what fails is logged, the removal goes on.
 #[cfg_attr(test, mutants::skip)]
 async fn tear_down(state: &AppState, row: &Row) {
-    let stopped = runtime::remove(state, &row.manifest).await;
+    let stopped = runtime::remove(state, &row.manifest, row.port()).await;
     let unregistered = unregister_module(state, &row.id).await;
     for error in [stopped, unregistered].into_iter().filter_map(Result::err) {
         warn!(module = %row.id, %error, "part of the module could not be removed");
@@ -588,14 +618,15 @@ pub(crate) async fn check_all(state: &AppState) -> Result<()> {
         if !row.enabled || row.status() == Status::Installing {
             continue;
         }
-        let url = format!(
-            "http://127.0.0.1:{}{}",
-            row.port(),
-            row.manifest.runtime.health
-        );
-        let now = match healthy(state, &url).await {
-            Ok(()) => Status::Running,
-            Err(_reason) => Status::Unhealthy,
+        let now = match runtime::address(state, &row.manifest, row.port()).await {
+            Ok(addr) => {
+                let url = format!("http://{addr}{}", row.manifest.runtime.health);
+                match healthy(state, &url).await {
+                    Ok(()) => Status::Running,
+                    Err(_reason) => Status::Unhealthy,
+                }
+            }
+            Err(_unknown) => Status::Unhealthy,
         };
         if now != row.status() {
             store::set_status(pool, &row.id, now, &row.detail).await?;
@@ -609,7 +640,38 @@ pub(crate) async fn check_all(state: &AppState) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{person_name, plugin_id, service_email, token_scopes};
+    use std::net::SocketAddr;
+
+    use omz_core::Config;
+    use omz_core::config::RuntimeKind;
+
+    use super::{
+        INTERNAL_ADDR, Kind, internal_addrs, network, person_name, plugin_id, service_email,
+        token_scopes,
+    };
+
+    #[test]
+    fn modules_on_k3s_reach_the_server_at_the_daemon_s_address() {
+        let mut config = Config::default();
+        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
+        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        config.runtime.kind = RuntimeKind::K3s;
+        let daemon: SocketAddr = "192.0.2.5:7480".parse().unwrap();
+        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR, daemon]);
+        config.runtime.daemon_address = Some("127.0.0.1".parse().unwrap());
+        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        config.runtime.daemon_address = None;
+        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        let loopback = ("127.0.0.1", "http://127.0.0.1:7480".to_owned());
+        assert_eq!(network(None), loopback);
+        assert_eq!(network(Some(Kind::Podman { image: "x/p:1" })), loopback);
+        assert_eq!(network(Some(Kind::Systemd { binary: "/p" })), loopback);
+        assert_eq!(
+            network(Some(Kind::K3s { image: "x/p:1" })),
+            ("0.0.0.0", "http://host.containers.internal:7480".to_owned())
+        );
+    }
 
     #[test]
     fn module_accounts_live_under_a_domain_that_never_receives_mail() {

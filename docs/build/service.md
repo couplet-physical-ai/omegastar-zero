@@ -104,11 +104,11 @@ Every step runs again safely, so `update` fixes a failed install. A change runs 
 | Variable | Value |
 |----------|-------|
 | `PORT` | The port to listen on, on `HOST`. |
-| `HOST` | `127.0.0.1`. The module is only reachable through the server. |
-| `OMZ_URL` | `http://127.0.0.1:7480`, the server for calls from the module. |
+| `HOST` | `127.0.0.1`, or `0.0.0.0` in a K3s pod. The module is only reachable through the server. |
+| `OMZ_URL` | `http://127.0.0.1:7480`, the server for calls from the module. In a K3s pod it is `http://host.containers.internal:7480`. |
 | `OMZ_MODULE_ID` | The module id. |
 | `OMZ_MODULE_TOKEN` | The module's own API key; see [Calling the server](#calling-the-server). |
-| `OMZ_JWKS_URL` | `http://127.0.0.1:7480/.well-known/jwks.json`, the key set that verifies `X-Omz-Actor`. |
+| `OMZ_JWKS_URL` | `$OMZ_URL/.well-known/jwks.json`, the key set that verifies `X-Omz-Actor`. |
 | `OMZ_PUBLIC_URL` | The URL people reach the server at, for links in mail and the like. |
 | `OMZ_UI_BASE` | `/modules/<id>/ui/`, where the app loads the module's UI files. |
 | `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema. Of the server's URL parameters only `sslmode` stays. |
@@ -120,6 +120,8 @@ The role owns its schema and can reach nothing else: not the server's tables, no
 ### Runtime
 
 An image runs as `podman run --name omz-svc-<id> --network host --restart always --env-file …`, so it reaches `127.0.0.1` like the server and starts again at boot. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to `podman logs` or the journal, and `omzero modules logs` reads both.
+
+On a [K3s](../k3s.md#service-modules) server, an image runs as a Deployment `omz-svc-<id>` in the server's namespace instead. A binary still runs as a systemd unit.
 
 ## Requests through the server
 

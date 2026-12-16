@@ -26,6 +26,7 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::manifest::Manifest;
+use crate::runtime;
 use crate::store::{self, Row};
 use crate::token::{Who, claims, signer};
 use crate::{AgentCall, ID};
@@ -174,7 +175,7 @@ fn is_upgrade(headers: &HeaderMap) -> bool {
 /// The actor token and the forwarding headers go in.
 pub(crate) fn service_headers(
     incoming: &HeaderMap,
-    port: u16,
+    addr: SocketAddr,
     token: Option<&str>,
     client: Option<SocketAddr>,
 ) -> Result<HeaderMap, InvalidHeader> {
@@ -216,7 +217,7 @@ pub(crate) fn service_headers(
         .cloned()
         .map_or_else(|| HeaderValue::from_str(&Uuid::now_v7().to_string()), Ok)?;
     headers.insert(REQUEST_ID, request_id);
-    headers.insert(HOST, HeaderValue::from_str(&format!("127.0.0.1:{port}"))?);
+    headers.insert(HOST, HeaderValue::from_str(&addr.to_string())?);
     headers.insert(
         HeaderName::from_static("x-forwarded-proto"),
         HeaderValue::from_static("https"),
@@ -243,9 +244,9 @@ enum ProxyError {
     Header(#[from] InvalidHeader),
     #[error("cannot build the request to the service")]
     Request(#[from] HttpError),
-    #[error("cannot connect to the service on port {port}")]
+    #[error("cannot connect to the service at {addr}")]
     Connect {
-        port: u16,
+        addr: SocketAddr,
         #[source]
         source: io::Error,
     },
@@ -292,14 +293,18 @@ async fn forward(
         Ok(token) => token,
         Err(error) => return error.into_response(),
     };
-    match send(row.port(), request, target, token.as_deref()).await {
+    let addr = match runtime::address(state, &row.manifest, row.port()).await {
+        Ok(addr) => addr,
+        Err(error) => return error.into_response(),
+    };
+    match send(addr, request, target, token.as_deref()).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }
 }
 
 async fn send(
-    port: u16,
+    addr: SocketAddr,
     mut request: Request,
     target: &str,
     token: Option<&str>,
@@ -308,7 +313,7 @@ async fn send(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|info| info.0);
-    let headers = service_headers(request.headers(), port, token, client)?;
+    let headers = service_headers(request.headers(), addr, token, client)?;
     let request_id = headers.get(REQUEST_ID).cloned();
     let downstream = is_upgrade(request.headers()).then(|| upgrade::on(&mut request));
     let mut outgoing = HttpRequest::builder()
@@ -316,9 +321,9 @@ async fn send(
         .uri(target)
         .body(request.into_body())?;
     *outgoing.headers_mut() = headers;
-    let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(("127.0.0.1", port)))
+    let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(addr))
         .await?
-        .map_err(|source| ProxyError::Connect { port, source })?;
+        .map_err(|source| ProxyError::Connect { addr, source })?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await?;
     tokio::spawn(async move {
         if let Err(error) = connection.with_upgrades().await {
@@ -364,7 +369,7 @@ async fn splice(downstream: OnUpgrade, upstream: OnUpgrade) -> Result<(), Tunnel
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddr;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
     use std::io;
 
@@ -374,10 +379,12 @@ mod tests {
 
     use super::{ProxyError, module_permissions, service_headers};
 
+    const LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 17500);
+
     #[test]
     fn proxy_failures_answer_with_the_side_that_failed() {
         let down = ProxyError::Connect {
-            port: 17500,
+            addr: LOCAL,
             source: io::Error::other("refused"),
         };
         assert_eq!(down.into_response().status(), StatusCode::BAD_GATEWAY);
@@ -392,7 +399,7 @@ mod tests {
     #[test]
     fn every_x_omz_and_x_forwarded_header_from_outside_is_dropped() {
         let headers = incoming(&[("x-omz-module", "forged"), ("x-forwarded-port", "1")]);
-        let out = service_headers(&headers, 17500, None, None).unwrap();
+        let out = service_headers(&headers, LOCAL, None, None).unwrap();
         assert!(out.get("x-omz-module").is_none());
         assert!(out.get("x-forwarded-port").is_none());
     }
@@ -462,7 +469,7 @@ mod tests {
             ("accept", "text/event-stream"),
         ]);
         let client: SocketAddr = "203.0.113.9:5000".parse().unwrap();
-        let out = service_headers(&headers, 17500, Some("tok"), Some(client)).unwrap();
+        let out = service_headers(&headers, LOCAL, Some("tok"), Some(client)).unwrap();
         assert!(out.get("authorization").is_none());
         assert!(out.get("connection").is_none());
         assert_eq!(out["cookie"], "theme=dark; vendor=7");
@@ -478,11 +485,11 @@ mod tests {
     #[test]
     fn an_upgrade_header_without_connection_upgrade_is_dropped() {
         let headers = incoming(&[("upgrade", "h2c"), ("connection", "keep-alive")]);
-        let out = service_headers(&headers, 17500, None, None).unwrap();
+        let out = service_headers(&headers, LOCAL, None, None).unwrap();
         assert!(out.get("upgrade").is_none());
         assert!(out.get("connection").is_none());
         let headers = incoming(&[("connection", "upgrade")]);
-        let out = service_headers(&headers, 17500, None, None).unwrap();
+        let out = service_headers(&headers, LOCAL, None, None).unwrap();
         assert!(out.get("connection").is_none());
     }
 
@@ -495,7 +502,7 @@ mod tests {
             ("connection", "Upgrade"),
             ("te", "trailers"),
         ]);
-        let out = service_headers(&headers, 17500, None, None).unwrap();
+        let out = service_headers(&headers, LOCAL, None, None).unwrap();
         assert!(out.get("te").is_none());
         assert!(out.get("x-omz-actor").is_none());
         assert!(out.get("cookie").is_none());

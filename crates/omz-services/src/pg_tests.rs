@@ -2,7 +2,7 @@
 //! Each test makes its own database and skips when the variable is not set.
 
 use std::collections::BTreeMap;
-use std::net::TcpListener as StdListener;
+use std::net::{SocketAddr, TcpListener as StdListener};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -439,6 +439,10 @@ async fn verified(app: &Router, token: &str) -> Value {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body).unwrap()).unwrap()
 }
 
+fn local(port: u16) -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], port))
+}
+
 #[tokio::test]
 async fn calls_reach_the_service_as_a_signed_actor_without_server_credentials() {
     let Some(h) = harness().await else { return };
@@ -800,10 +804,10 @@ async fn health_checks_follow_the_service() {
         store::get(pool, "gone").await.unwrap().status(),
         Status::Unhealthy
     );
-    runtime::wait_healthy(&h.state, port, "/healthz", Duration::from_secs(1))
+    runtime::wait_healthy(&h.state, local(port), "/healthz", Duration::from_secs(1))
         .await
         .unwrap();
-    let error = runtime::wait_healthy(&h.state, closed, "/healthz", Duration::from_secs(1))
+    let error = runtime::wait_healthy(&h.state, local(closed), "/healthz", Duration::from_secs(1))
         .await
         .unwrap_err();
     assert_eq!(error.body().error.code, "service_unhealthy");
@@ -817,7 +821,7 @@ async fn health_checks_follow_the_service() {
         let app = Router::new().route("/healthz", get(|| async { "ok" }));
         serve(listener, app).await.unwrap();
     });
-    runtime::wait_healthy(&h.state, late, "/healthz", Duration::from_secs(10))
+    runtime::wait_healthy(&h.state, local(late), "/healthz", Duration::from_secs(10))
         .await
         .unwrap();
     h.temp.drop().await;

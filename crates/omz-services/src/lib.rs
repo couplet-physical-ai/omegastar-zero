@@ -33,7 +33,7 @@ use utoipa::openapi::OpenApi;
 
 pub use database::Access;
 pub use http::{ServiceList, ServiceView};
-pub use install::{INTERNAL_ADDR, INTERNAL_URL, InstallBody, JWKS_PATH, Purge};
+pub use install::{INTERNAL_ADDR, INTERNAL_URL, InstallBody, JWKS_PATH, Purge, internal_addrs};
 pub use manifest::{MANIFEST_FILE, Manifest};
 pub use proxy::{ACTOR_HEADER, api as proxy};
 pub use store::{Source, Status};

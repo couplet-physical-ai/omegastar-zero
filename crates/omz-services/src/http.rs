@@ -5,6 +5,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
+use omz_core::config::RuntimeKind;
 use omz_core::{Actor, AppState, Error, ModuleState, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -75,8 +76,9 @@ fn operation_ids(doc: Option<&Value>) -> Vec<String> {
     ids
 }
 
-impl From<Row> for ServiceView {
-    fn from(row: Row) -> Self {
+impl ServiceView {
+    /// The module as the API shows it; `runtime` names what runs it on this server.
+    pub(crate) fn new(row: Row, runtime: RuntimeKind) -> Self {
         let status = row.status();
         let manifest = row.manifest;
         Self {
@@ -87,7 +89,7 @@ impl From<Row> for ServiceView {
             enabled: row.enabled,
             status,
             detail: row.detail,
-            runtime: Kind::of(&manifest)
+            runtime: Kind::of(&manifest, runtime)
                 .map(Kind::name)
                 .unwrap_or_default()
                 .to_owned(),
@@ -123,7 +125,10 @@ pub(crate) async fn list(State(state): State<AppState>, actor: Actor) -> Result<
     actor.require(READ)?;
     let rows = store::all(state.db()?.pool()).await?;
     Ok(Json(ServiceList {
-        items: rows.into_iter().map(ServiceView::from).collect(),
+        items: rows
+            .into_iter()
+            .map(|row| ServiceView::new(row, state.config().runtime.kind))
+            .collect(),
         next_cursor: None,
     }))
 }
@@ -137,7 +142,8 @@ pub(crate) async fn get(
     Path(id): Path<String>,
 ) -> Result<Json<ServiceView>> {
     actor.require(READ)?;
-    Ok(Json(store::get(state.db()?.pool(), &id).await?.into()))
+    let row = store::get(state.db()?.pool(), &id).await?;
+    Ok(Json(ServiceView::new(row, state.config().runtime.kind)))
 }
 
 /// Runs `work` in a task of its own, so a caller who hangs up never leaves a module half installed.
@@ -162,8 +168,9 @@ pub(crate) async fn install(
 ) -> Result<(StatusCode, Json<ServiceView>)> {
     actor.require(ADMIN)?;
     let wanted = body(&bytes)?;
+    let runtime = state.config().runtime.kind;
     let row = to_the_end(async move { install::install(&state, wanted).await }).await?;
-    Ok((StatusCode::CREATED, Json(row.into())))
+    Ok((StatusCode::CREATED, Json(ServiceView::new(row, runtime))))
 }
 
 #[utoipa::path(put, path = "/api/v1/services/{id}", tag = "services", operation_id = "services.update",
@@ -178,8 +185,9 @@ pub(crate) async fn update(
 ) -> Result<Json<ServiceView>> {
     actor.require(ADMIN)?;
     let wanted = body(&bytes)?;
+    let runtime = state.config().runtime.kind;
     let row = to_the_end(async move { install::update(&state, &id, wanted).await }).await?;
-    Ok(Json(row.into()))
+    Ok(Json(ServiceView::new(row, runtime)))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -206,8 +214,9 @@ pub(crate) async fn set_enabled(
     }
     let wanted: SetState = body(&bytes)?;
     let wanted = ModuleState::from(wanted.enabled);
+    let runtime = state.config().runtime.kind;
     let row = to_the_end(async move { install::set_enabled(&state, &id, wanted).await }).await?;
-    Ok(Json(row.into()))
+    Ok(Json(ServiceView::new(row, runtime)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,10 +265,11 @@ pub(crate) async fn secret_set(
 ) -> Result<Json<ServiceView>> {
     actor.require(ADMIN)?;
     let wanted: SecretValue = body(&bytes)?;
+    let runtime = state.config().runtime.kind;
     let row =
         to_the_end(async move { install::set_secret(&state, &id, &name, &wanted.value).await })
             .await?;
-    Ok(Json(row.into()))
+    Ok(Json(ServiceView::new(row, runtime)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -288,7 +298,7 @@ pub(crate) async fn logs(
     let row = store::get(state.db()?.pool(), &id).await?;
     let lines = query.lines.unwrap_or(200).clamp(1, MAX_LOG_LINES);
     Ok(Json(Logs {
-        text: runtime::logs(&row.manifest, lines).await?,
+        text: runtime::logs(&state, &row.manifest, lines).await?,
     }))
 }
 
