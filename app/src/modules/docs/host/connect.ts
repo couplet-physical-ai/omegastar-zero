@@ -24,6 +24,8 @@ interface ErrorInit {
   hint?: string;
   body?: unknown;
   ms?: number;
+  /** The server's `error.fields`: body field name to message. */
+  fields?: Record<string, string>;
 }
 
 /** What a failed call looks like everywhere: the page, the log. status 0 = no answer. */
@@ -31,13 +33,13 @@ export class ConnectError extends ApiError {
   body: unknown;
   ms: number;
   constructor(e: ErrorInit) {
-    super(typeof e.status === "number" ? e.status : 0, e.code || "error", e.message || "the call failed", e.hint || "");
+    super(typeof e.status === "number" ? e.status : 0, e.code || "error", e.message || "the call failed", e.hint || "", e.fields ?? {});
     this.name = "ConnectError";
     this.body = e.body;
     this.ms = typeof e.ms === "number" ? e.ms : 0;
   }
   toJSON() {
-    return { status: this.status, code: this.code, message: this.message, hint: this.hint };
+    return { status: this.status, code: this.code, message: this.message, hint: this.hint, ...(Object.keys(this.fields).length ? { fields: { ...this.fields } } : {}) };
   }
 }
 
@@ -51,9 +53,15 @@ const said = (status: number) =>
 /** Anything thrown, as a ConnectError (the app's ApiError and plain `{code, message}` objects keep their fields). */
 export function asConnectError(e: unknown): ConnectError {
   if (e instanceof ConnectError) return e;
-  if (e instanceof ApiError) return new ConnectError({ status: e.status, code: e.code, message: e.message, hint: e.hint });
+  if (e instanceof ApiError) return new ConnectError({ status: e.status, code: e.code, message: e.message, hint: e.hint, fields: { ...e.fields } });
   if (e && typeof e === "object" && "code" in e && "message" in e) return new ConnectError(e as ErrorInit);
   return new ConnectError({ code: "error", message: e instanceof Error ? e.message : String(e), hint: RETRY });
+}
+
+/** `e` told in the module's own words, for a form to show: same status, code and `error.fields`, no hint of its own. */
+export function withWords(e: unknown, words: string): ConnectError {
+  const x = asConnectError(e);
+  return new ConnectError({ status: x.status, code: x.code, message: words, hint: "", body: x.body, ms: x.ms, fields: { ...x.fields } });
 }
 
 const CODES: Record<number, string> = { 400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict", 422: "unprocessable", 429: "rate_limited" };
@@ -68,12 +76,19 @@ const HINTS: Record<number, string> = {
 const codeFor = (status: number) => CODES[status] ?? (status >= 500 ? "server_error" : "http_error");
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
+function fieldsOf(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [name, message] of Object.entries(v as Record<string, unknown>)) if (typeof message === "string" && message.trim()) out[name] = message.trim();
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** The server's `{error: {code, message, hint}}` (or a bare `{code, message, hint}`) from a failed answer. */
 export function failure(status: number, body: unknown, ms: number, method: Method = "GET"): ConnectError {
   const o = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const e = (o.error && typeof o.error === "object" ? o.error : o) as Record<string, unknown>;
   const message = str(e.message) ?? str(o.error) ?? (typeof body === "string" ? str(body.slice(0, 300)) : undefined);
-  return new ConnectError({ status, code: str(e.code) ?? codeFor(status), message: message ?? said(status), hint: str(e.hint) ?? HINTS[status] ?? (method === "GET" ? RETRY : LOOK), body, ms });
+  return new ConnectError({ status, code: str(e.code) ?? codeFor(status), message: message ?? said(status), hint: str(e.hint) ?? HINTS[status] ?? (method === "GET" ? RETRY : LOOK), body, ms, fields: fieldsOf(e.fields) });
 }
 
 const TIMEOUT_MS = 20_000;

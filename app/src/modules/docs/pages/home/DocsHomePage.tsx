@@ -59,7 +59,7 @@ export default function DocsHomePage(props: PageProps) {
         <hr className="dv-rule" />
         <SpacesDirectory spaces={spaces} open={open} />
       </div>
-      {creating && <CreateSpaceDialog taken={new Set(spaces.byKey.keys())} onClose={() => setCreating(false)} onCreated={(s) => (setCreating(false), open(docsRef.space(s.key)))} />}
+      {creating && <CreateSpaceDialog onClose={() => setCreating(false)} onCreated={(s) => (setCreating(false), open(docsRef.space(s.key)))} />}
     </div>
   );
 }

@@ -25,7 +25,7 @@ async function openSwitcher(name: RegExp) {
   return screen.getByRole("dialog", { name: "Switch space" });
 }
 
-beforeEach(() => (localStorage.clear(), setDocsOwner(() => "p-tester")));
+beforeEach(() => (localStorage.clear(), sessionStorage.clear(), setDocsOwner(() => "p-tester")));
 afterEach(() => {
   cleanup();
   setDocsTransport(null);
@@ -40,7 +40,7 @@ describe("the space switcher", () => {
     const pop = await openSwitcher(/^Engineering: switch space/);
     await waitFor(() => expect(within(pop).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Your personal space", "Starred", "Team spaces", "More"]));
     const groups = within(pop).getAllByRole("group");
-    expect(groups.map(names)).toEqual([["Your personal space"], ["Pumps"], ["Engineering", "Field operations"], ["Create a space"]]);
+    expect(groups.map(names)).toEqual([["Your personal space"], ["Pumps"], ["Engineering", "Field operations"], ["Add new space…"]]);
     expect(groups[0]!.querySelector(".docs-opt-key")?.textContent).toBe("~ada");
     expect(within(pop).queryByText("Personal spaces")).toBeNull();
     expect(within(pop).queryByText("Grace Hopper")).toBeNull();
@@ -52,9 +52,9 @@ describe("the space switcher", () => {
     const find = within(pop).getByRole("combobox", { name: "Find a space" });
     expect(document.activeElement).toBe(find);
     fireEvent.change(find, { target: { value: "personal" } });
-    expect(names(pop)).toEqual(["Your personal space", "Create a space"]);
+    expect(names(pop)).toEqual(["Your personal space", "Add new space…"]);
     fireEvent.change(find, { target: { value: "field" } });
-    expect(names(pop)).toEqual(["Field operations", "Create a space"]);
+    expect(names(pop)).toEqual(["Field operations", "Add new space…"]);
     fireEvent.keyDown(find, { key: "Enter" });
     expect(actions.call).toHaveBeenLastCalledWith(...opened(session, "docs.space", { ds: "OPS" }));
     expect(screen.queryByRole("dialog", { name: "Switch space" })).toBeNull();
@@ -127,13 +127,24 @@ describe("which space, in which order", () => {
 });
 
 describe("Create a space", () => {
+  it("is offered only to people who may create one", async () => {
+    docsServer();
+    mountColumn(docsSession("docs.space", { ds: "ENG" }), () => false);
+    await screen.findByTestId("tree");
+    const pop = await openSwitcher(/^Engineering: switch space/);
+    await waitFor(() => expect(names(pop)).toContain("Engineering"));
+    expect(names(pop)).not.toContain("Add new space…");
+    expect(within(pop).queryByRole("group", { name: "More" })).toBeNull();
+  });
+
+
   it("suggests a key from the name, checks it, says the server's refusal in words, then creates and opens", async () => {
     const s = docsServer();
     const session = docsSession("docs.space", { ds: "ENG" });
     const { actions } = mountColumn(session);
     await screen.findByTestId("tree");
     const pop = await openSwitcher(/^Engineering: switch space/);
-    fireEvent.click(within(pop).getByRole("option", { name: "Create a space" }));
+    fireEvent.click(within(pop).getByRole("option", { name: "Add new space…" }));
     const dlg = screen.getByRole("dialog", { name: "Create a space" });
     const name = within(dlg).getByLabelText(/^Name/);
     const key = within(dlg).getByLabelText(/^Key/) as HTMLInputElement;
@@ -144,8 +155,9 @@ describe("Create a space", () => {
     // Typed keys are capitals and digits only, and must start with a letter.
     fireEvent.change(key, { target: { value: "9-lab" } });
     expect(key.value).toBe("9LAB");
-    expect(within(dlg).getByText(KEY_RULE)).toBeTruthy();
     await act(async () => fireEvent.click(create));
+    expect(within(dlg).getByText(KEY_RULE)).toBeTruthy();
+    expect(key.getAttribute("aria-invalid")).toBe("true");
     expect(s.calls).not.toContain("POST /spaces");
     // A key the list doesn't know yet but the server has: its refusal, with its hint.
     s.addSpace("LAB", "Old lab");

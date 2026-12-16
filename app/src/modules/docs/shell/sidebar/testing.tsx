@@ -2,6 +2,7 @@
 // tab is a Docs view.
 
 import { render } from "@testing-library/react";
+import { PermissionsProvider } from "../../../../ui";
 import { vi } from "vitest";
 import { catalog, type Session } from "../../host/omega";
 import { apply, initialSession } from "../../host/omega";
@@ -31,12 +32,15 @@ export const docsSession = (kind: string, params: Record<string, string> = {}): 
   return apply(catalog, s, "tab_open", { page: { kind, params }, space: s.activeSpace } as never);
 };
 
-export function mountColumn(session: Session) {
+/** `can`: the permissions the signed-in person holds (default: `docs:write`, so lists offer Add new space). */
+export function mountColumn(session: Session, can: (permission: string) => boolean = (p) => p === "docs:write") {
   const actions: Actions = { call: vi.fn(async () => null), palette: vi.fn(), settings: vi.fn() };
   const ui = (s: Session) => (
-    <nav className="sidebar">
-      <DocsSidebar session={s} actions={actions} />
-    </nav>
+    <PermissionsProvider can={can}>
+      <nav className="sidebar">
+        <DocsSidebar session={s} actions={actions} />
+      </nav>
+    </PermissionsProvider>
   );
   const view = render(ui(session));
   return { actions, view, rerender: (s: Session) => view.rerender(ui(s)) };
