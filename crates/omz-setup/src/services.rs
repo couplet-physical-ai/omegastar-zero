@@ -42,7 +42,7 @@ const ZULIP_CACHES: [&str; 3] = [
 const KEYCLOAK_HEALTH: &str = "http://127.0.0.1:9180/kc/health/ready";
 const VAULTWARDEN_HEALTH: &str = "http://127.0.0.1:8280/vault/alive";
 const ZULIP_HEALTH: &str = "http://127.0.0.1:8380/health";
-const HEALTH_LIMIT: Duration = Duration::from_secs(900);
+const HEALTH_LIMIT: Duration = Duration::from_mins(15);
 const COMMAND_LIMIT: Duration = Duration::from_secs(120);
 
 /// How the outside world reaches the server: by address and port, or by domain on 443.

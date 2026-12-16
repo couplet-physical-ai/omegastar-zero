@@ -68,8 +68,7 @@ async fn summary(conn: &mut PgConnection, plugin: PluginRow) -> Result<PluginSum
     let contributes = versions
         .iter()
         .find(|v| plugin.current_version.as_ref() == Some(&v.version))
-        .map(|v| v.manifest.contributes.clone())
-        .unwrap_or_default();
+        .map_or_default(|v| v.manifest.contributes.clone());
     let versions = versions
         .into_iter()
         .map(|v| PluginVersion {

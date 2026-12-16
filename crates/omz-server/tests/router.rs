@@ -212,8 +212,7 @@ mod tests {
         let kind = response
             .headers()
             .get(header::CONTENT_TYPE)
-            .map(|v| v.to_str().unwrap().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|v| v.to_str().unwrap().to_owned());
         let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         (status, kind, String::from_utf8(bytes.to_vec()).unwrap())
     }
