@@ -333,7 +333,7 @@ def approvals(start=0, limit=50, mine=1):
     transition when the doctype has a workflow, else drafts the caller may submit."""
     _signed_in()
     start = max(0, frappe.utils.cint(start))
-    limit = max(1, min(frappe.utils.cint(limit) or 50, 200))
+    limit = max(1, min(frappe.utils.cint(limit) or 50, 201))
     found = _pending(bool(frappe.utils.cint(mine)))
     return {"items": found[start : start + limit], "more": len(found) > start + limit}
 
@@ -430,4 +430,120 @@ def comment(doctype: str, name: str, content: str):
         "comment_email": row.comment_email,
         "comment_by": row.comment_by,
         "creation": str(row.creation),
+    }
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def workflows():
+    """The document types an active approval workflow covers."""
+    _signed_in()
+    return sorted(doctype for doctype in APPROVABLE if _workflow(doctype))
+
+
+OWED = {"Supplier": ("Purchase Invoice", "supplier"), "Customer": ("Sales Invoice", "customer")}
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def outstanding(party_type: str, names=None):
+    """What is still owed on the submitted bills or invoices of each named supplier or customer."""
+    _signed_in()
+    if party_type not in OWED:
+        frappe.throw(f"{party_type} has no outstanding amounts.")
+    doctype, field = OWED[party_type]
+    if not frappe.has_permission(doctype, "read"):
+        return {}
+    names = frappe.parse_json(names) if isinstance(names, str) else list(names or [])
+    if not names:
+        return {}
+    rows = frappe.get_list(
+        doctype,
+        filters={"docstatus": 1, field: ["in", names]},
+        fields=[field, "outstanding_amount"],
+        limit_page_length=0,
+    )
+    totals = {}
+    for row in rows:
+        totals[row[field]] = totals.get(row[field], 0) + (row.outstanding_amount or 0)
+    return totals
+
+
+REPORTS = (
+    "General Ledger",
+    "Trial Balance",
+    "Profit and Loss Statement",
+    "Balance Sheet",
+    "Cash Flow",
+    "Accounts Payable",
+    "Accounts Receivable",
+    "Purchase Register",
+)
+STATEMENTS = ("Profit and Loss Statement", "Balance Sheet", "Cash Flow")
+
+
+def report_filters(name: str, company: str, fiscal_year, from_date: str, to_date: str, extra: dict) -> dict:
+    """The filters each allowed report needs, from a date range and the optional supplier, customer or account."""
+    found = {"company": company}
+    supplier, customer, account = extra.get("supplier"), extra.get("customer"), extra.get("account")
+    if name == "General Ledger":
+        found.update(from_date=from_date, to_date=to_date, group_by="Group by Voucher (Consolidated)")
+        if supplier or customer:
+            found.update(party_type="Supplier" if supplier else "Customer", party=[supplier or customer])
+        if account:
+            found["account"] = [account]
+    elif name == "Trial Balance":
+        found.update(fiscal_year=fiscal_year, from_date=from_date, to_date=to_date, show_net_values=1)
+    elif name in STATEMENTS:
+        found.update(
+            filter_based_on="Date Range",
+            period_start_date=from_date,
+            period_end_date=to_date,
+            from_fiscal_year=fiscal_year,
+            to_fiscal_year=fiscal_year,
+            periodicity="Yearly",
+        )
+    elif name in ("Accounts Payable", "Accounts Receivable"):
+        party = supplier if name == "Accounts Payable" else customer
+        found.update(
+            report_date=to_date,
+            ageing_based_on="Due Date",
+            calculate_ageing_with="Report Date",
+            range="30, 60, 90, 120",
+            range1=30,
+            range2=60,
+            range3=90,
+            range4=120,
+            party_type="Supplier" if name == "Accounts Payable" else "Customer",
+        )
+        if party:
+            found["party"] = [party]
+    elif name == "Purchase Register":
+        found.update(from_date=from_date, to_date=to_date)
+        if supplier:
+            found["supplier"] = supplier
+    return found
+
+
+@frappe.whitelist(methods=["POST"])
+def run_report(name: str, from_date=None, to_date=None, filters=None):
+    """Runs one of the allowed reports as the caller. Without dates: the fiscal year so far."""
+    _signed_in()
+    if name not in REPORTS:
+        frappe.throw(f"{name} is not one of the reports Omegastar Zero runs.")
+    from erpnext.accounts.utils import get_fiscal_year
+    from frappe.desk.query_report import run
+
+    company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value(
+        "Global Defaults", "default_company"
+    )
+    to_date = to_date or frappe.utils.nowdate()
+    year = get_fiscal_year(to_date, company=company)
+    from_date = from_date or str(year[1])
+    extra = frappe.parse_json(filters) if isinstance(filters, str) else dict(filters or {})
+    used = report_filters(name, company, year[0], from_date, to_date, extra)
+    out = run(name, filters=used, ignore_prepared_report=True)
+    return {
+        "columns": out.get("columns") or [],
+        "result": out.get("result") or [],
+        "currency": frappe.db.get_value("Company", company, "default_currency"),
+        "filters": used,
     }

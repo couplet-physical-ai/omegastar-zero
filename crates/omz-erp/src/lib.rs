@@ -1,0 +1,113 @@
+//! ERP: purchase orders, bills, invoices, payments, approvals, suppliers, items and reports.
+//! ERPNext keeps the books as a separate service; every call reaches it as the caller, with their own key.
+
+mod admin;
+mod api;
+mod approvals;
+mod crypto;
+mod docs;
+mod documents;
+mod engine;
+mod frappe;
+mod hooks;
+mod info;
+mod keys;
+mod links;
+mod model;
+mod parties;
+mod reports;
+mod service;
+mod sso;
+mod store;
+mod writes;
+
+use std::collections::BTreeMap;
+
+use axum::Router;
+use omz_core::{AppState, ModuleSpec};
+use omz_identity::ModuleAccess;
+use omz_setup::Setup;
+use sqlx::migrate::Migrator;
+use utoipa::OpenApi;
+use utoipa::openapi::OpenApi as OpenApiDoc;
+
+/// Migrations of this crate, versions 13000 to 13999.
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+pub(crate) const ID: &str = "erp";
+pub(crate) const READ: &str = "erp:read";
+pub(crate) const WRITE: &str = "erp:write";
+pub(crate) const APPROVE: &str = "erp:approve";
+pub(crate) const ADMIN: &str = "erp:admin";
+
+pub fn spec() -> ModuleSpec {
+    ModuleSpec {
+        id: ID,
+        name: "ERP",
+        default_enabled: true,
+        migrator: Some(&MIGRATOR),
+        routes,
+        openapi,
+    }
+}
+
+/// Starts the ERP's background work: its permissions, an installed ERP's processes, and its address following
+/// the server's domain.
+pub fn start(state: &AppState, setup: &Setup) {
+    engine::remember(setup);
+    tokio::spawn(engine::boot(state.clone()));
+}
+
+/// The ERP's permissions beyond the three levels.
+pub(crate) fn access() -> ModuleAccess {
+    ModuleAccess {
+        id: ID.to_owned(),
+        permissions: BTreeMap::from([(
+            APPROVE.to_owned(),
+            "Act on approvals and cancel posted documents, as a purchase, sales and accounts manager"
+                .to_owned(),
+        )]),
+        defaults: BTreeMap::new(),
+    }
+}
+
+fn routes(state: AppState) -> Router {
+    Router::new()
+        .merge(info::routes())
+        .merge(parties::routes())
+        .merge(documents::routes())
+        .merge(approvals::routes())
+        .merge(reports::routes())
+        .merge(links::routes())
+        .merge(hooks::routes())
+        .merge(admin::routes())
+        .with_state(state)
+}
+
+fn openapi() -> OpenApiDoc {
+    let mut doc = info::InfoApi::openapi();
+    doc.merge(parties::PartiesApi::openapi());
+    doc.merge(documents::DocumentsApi::openapi());
+    doc.merge(approvals::ApprovalsApi::openapi());
+    doc.merge(reports::ReportsApi::openapi());
+    doc.merge(links::LinksApi::openapi());
+    doc.merge(hooks::HooksApi::openapi());
+    doc.merge(admin::AdminApi::openapi());
+    doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{APPROVE, access, spec};
+
+    #[test]
+    fn the_module_declares_its_approve_permission() {
+        let module = spec();
+        assert_eq!(module.id, "erp");
+        assert_eq!(module.name, "ERP");
+        let declared = access();
+        assert_eq!(declared.id, "erp");
+        assert!(declared.permissions.contains_key(APPROVE));
+        assert!(declared.defaults.is_empty());
+    }
+}
