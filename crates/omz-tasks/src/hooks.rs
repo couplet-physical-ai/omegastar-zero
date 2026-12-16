@@ -37,7 +37,7 @@ pub(crate) async fn url(state: &AppState) -> Result<String> {
         return Ok(url);
     }
     let root = match state.config().runtime.kind {
-        RuntimeKind::Podman => omz_services::INTERNAL_URL.to_owned(),
+        RuntimeKind::Podman => omz_services::internal_url(state.config()),
         RuntimeKind::K3s => public_url(state).await?,
     };
     Ok(format!("{root}{PATH}"))

@@ -33,6 +33,8 @@ pub struct Config {
     pub runtime: Runtime,
     /// The push bouncer Zulip calls, which the daemon serves.
     pub bouncer: Bouncer,
+    /// How service modules and engines reach the daemon.
+    pub services: Services,
 }
 
 /// Which container runtime runs the bundled services.
@@ -54,6 +56,8 @@ pub const K3S_POD_NETWORK: &str = "10.42.0.0/16";
 pub const KEYCLOAK_HEALTH_URL: &str = "http://127.0.0.1:9180/kc/health/ready";
 /// The push bouncer's port.
 pub const BOUNCER_PORT: u16 = 7445;
+/// The port of the daemon's plain HTTP listener for service modules and engines, when `internal_port` is unset.
+pub const INTERNAL_PORT: u16 = 7480;
 /// The podman bridge gateway, which containers reach as `host.containers.internal`.
 const PODMAN_GATEWAY: [u8; 4] = [10, 88, 0, 1];
 
@@ -102,6 +106,23 @@ pub struct Bouncer {
     pub listen: Option<SocketAddr>,
     /// The bouncer's URL as Zulip reaches it; derived from the runtime when unset.
     pub url: Option<String>,
+}
+
+/// The `[services]` section: where service modules and engines reach the daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Services {
+    /// The port of the daemon's plain HTTP listener on the loopback, and on K3s also on `daemon_address`.
+    /// [`INTERNAL_PORT`] when unset.
+    pub internal_port: u16,
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        Self {
+            internal_port: INTERNAL_PORT,
+        }
+    }
 }
 
 /// A bundled service reached over the local network, with its admin credentials.
@@ -178,6 +199,7 @@ impl Default for Config {
             acme: Acme::default(),
             runtime: Runtime::default(),
             bouncer: Bouncer::default(),
+            services: Services::default(),
         }
     }
 }
@@ -544,6 +566,31 @@ mod tests {
         config.bouncer.url = Some("http://bouncer:9".to_owned());
         assert_eq!(config.bouncer_listen().to_string(), "127.0.0.1:9");
         assert_eq!(config.bouncer_url(), "http://bouncer:9");
+    }
+
+    #[test]
+    fn the_internal_port_is_7480_unless_services_says_otherwise() {
+        assert_eq!(Config::default().services.internal_port, 7480);
+        let empty = file("[services]\n");
+        assert_eq!(
+            Config::load(empty.path()).unwrap().services.internal_port,
+            7480
+        );
+        let set = file("[services]\ninternal_port = 7580\n");
+        assert_eq!(
+            Config::load(set.path()).unwrap().services.internal_port,
+            7580
+        );
+        for text in [
+            "[services]\ninternal_port = 70000\n",
+            "[services]\nport = 1\n",
+        ] {
+            let bad = file(text);
+            assert!(
+                matches!(Config::load(bad.path()), Err(ConfigError::Parse { .. })),
+                "{text}"
+            );
+        }
     }
 
     #[test]

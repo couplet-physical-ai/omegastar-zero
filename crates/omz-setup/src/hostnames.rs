@@ -42,7 +42,8 @@ use crate::tls::CertStatus;
 pub const SETTING: &str = "server.hostnames";
 /// Dedicated ports handed out to services that name none. 7444 stays free for chat, 7445 is the push bouncer.
 pub const PORTS: RangeInclusive<u16> = 7446..=7499;
-/// Ports a service may not take: HTTPS, the server's default port, chat, the push bouncer, the loopback listener.
+/// Ports a service may not take: HTTPS, the server's default port, chat, the push bouncer and the default
+/// internal listener. The server's own listen and internal ports are taken as well.
 const RESERVED_PORTS: [u16; 5] = [443, 7443, 7444, 7445, 7480];
 /// Prefixes that name the server itself in common setups.
 const RESERVED_PREFIXES: [&str; 2] = ["www", "api"];
@@ -179,11 +180,12 @@ fn valid_upstream(text: &str) -> Result<String, SetupError> {
 }
 
 /// Checks `hostname` and places it among `others` (every other service), keeping its old port when it had one.
+/// `own` are the server's own ports: where it listens, and its internal listener.
 pub(crate) fn place(
     hostname: &Hostname,
     old: Option<&Entry>,
     others: &[Entry],
-    listen_port: u16,
+    own: [u16; 2],
 ) -> Result<Entry, SetupError> {
     let service = hostname.service.trim();
     if !is_label(service) {
@@ -205,7 +207,7 @@ pub(crate) fn place(
         )));
     }
     let free = |port: u16| {
-        port != listen_port
+        !own.contains(&port)
             && !RESERVED_PORTS.contains(&port)
             && others.iter().all(|other| other.port != port)
     };
@@ -268,7 +270,10 @@ pub(crate) async fn put(
         hostname,
         old_entry.as_ref(),
         &entries,
-        state.config().listen.port(),
+        [
+            state.config().listen.port(),
+            state.config().services.internal_port,
+        ],
     )?;
     entries.push(entry.clone());
     entries.sort_by(|a, b| a.service.cmp(&b.service));
@@ -655,20 +660,20 @@ mod tests {
 
     #[test]
     fn placing_checks_the_service_and_prefix_and_normalizes() {
-        let placed = place(&hostname("erp", " ERP ", None), None, &[], 7443).unwrap();
+        let placed = place(&hostname("erp", " ERP ", None), None, &[], [7443, 7480]).unwrap();
         assert_eq!(placed, entry("erp", "erp", 7446));
         assert_eq!(
-            code(place(&hostname("Erp", "erp", None), None, &[], 7443).unwrap_err()),
+            code(place(&hostname("Erp", "erp", None), None, &[], [7443, 7480]).unwrap_err()),
             "invalid_hostname"
         );
         for prefix in ["www", "api", "a.b", ""] {
-            let error = place(&hostname("erp", prefix, None), None, &[], 7443).unwrap_err();
+            let error = place(&hostname("erp", prefix, None), None, &[], [7443, 7480]).unwrap_err();
             assert_eq!(code(error), "invalid_hostname", "{prefix}");
         }
         let mut bad = hostname("erp", "erp", None);
         bad.upstream = "nope".to_owned();
         assert_eq!(
-            code(place(&bad, None, &[], 7443).unwrap_err()),
+            code(place(&bad, None, &[], [7443, 7480]).unwrap_err()),
             "invalid_hostname"
         );
     }
@@ -676,16 +681,22 @@ mod tests {
     #[test]
     fn ports_are_given_kept_or_the_lowest_free_one() {
         let others = [entry("crm", "crm", 7446), entry("wiki", "wiki", 7448)];
-        let auto = place(&hostname("erp", "erp", None), None, &others, 7447).unwrap();
+        let auto = place(&hostname("erp", "erp", None), None, &others, [7447, 7480]).unwrap();
         assert_eq!(auto.port, 7449);
         let old = entry("erp", "erp", 7460);
-        let kept = place(&hostname("erp", "books", None), Some(&old), &others, 7443).unwrap();
+        let kept = place(
+            &hostname("erp", "books", None),
+            Some(&old),
+            &others,
+            [7443, 7480],
+        )
+        .unwrap();
         assert_eq!((kept.port, kept.prefix.as_str()), (7460, "books"));
         let given = place(
             &hostname("erp", "erp", Some(9000)),
             Some(&old),
             &others,
-            7443,
+            [7443, 7480],
         )
         .unwrap();
         assert_eq!(given.port, 9000);
@@ -698,16 +709,23 @@ mod tests {
             (7480, "hostname_taken"),
             (8443, "hostname_taken"),
         ] {
-            let error =
-                place(&hostname("erp", "erp", Some(port)), None, &others, 8443).unwrap_err();
+            let error = place(
+                &hostname("erp", "erp", Some(port)),
+                None,
+                &others,
+                [8443, 7480],
+            )
+            .unwrap_err();
             assert_eq!(code(error), wanted, "{port}");
         }
-        let taken = place(&hostname("erp", "crm", None), None, &others, 7443).unwrap_err();
+        let taken = place(&hostname("erp", "crm", None), None, &others, [7443, 7480]).unwrap_err();
         assert_eq!(code(taken), "hostname_taken");
+        let internal = place(&hostname("erp", "erp", Some(7490)), None, &[], [7443, 7490]);
+        assert_eq!(code(internal.unwrap_err()), "hostname_taken");
         let full: Vec<Entry> = (7446..=7499)
             .map(|port| entry(&format!("s{port}"), &format!("p{port}"), port))
             .collect();
-        let error = place(&hostname("erp", "erp", None), None, &full, 7443).unwrap_err();
+        let error = place(&hostname("erp", "erp", None), None, &full, [7443, 7480]).unwrap_err();
         assert_eq!(code(error), "hostname_taken");
     }
 

@@ -89,6 +89,7 @@ PORT=${OMZ_LIVE_PORT:-$DEFAULT_PORT}
 DB=${OMZ_LIVE_DB:-omz_live_$KIND}
 DB_HOST=${OMZ_LIVE_DB_HOST:-127.0.0.1}
 NAMESPACE=${OMZ_LIVE_NAMESPACE:-omz-live}
+INTERNAL_PORT=${OMZ_LIVE_INTERNAL_PORT:-}
 ADDRESS=${OMZ_LIVE_ADDRESS:-$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
 ADMIN_EMAIL=${OMZ_LIVE_ADMIN_EMAIL:-admin@example.com}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/omz-live/$KIND
@@ -196,6 +197,9 @@ data_dir = "$ROOT/data"
 [runtime]
 $runtime
 EOF
+  if [[ -n "$INTERNAL_PORT" ]]; then
+    printf '\n[services]\ninternal_port = %s\n' "$INTERNAL_PORT" | sudo tee -a "$ROOT/server.toml" >/dev/null
+  fi
   sudo chmod 600 "$ROOT/server.toml"
 }
 

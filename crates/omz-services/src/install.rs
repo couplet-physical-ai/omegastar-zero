@@ -2,7 +2,7 @@
 //! registered module.
 
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -31,35 +31,38 @@ use crate::openapi::{filter, parse};
 use crate::runtime::{self, DAEMON_HOST, Fetch, Kind, healthy, wait_healthy};
 use crate::store::{self, DB_PASSWORD, MODULE_TOKEN, Row, Source, Status};
 
-/// Where services reach the server: plain HTTP on the loopback, and on K3s also on the daemon's address.
-pub const INTERNAL_ADDR: SocketAddr =
-    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, INTERNAL_PORT));
-/// [`INTERNAL_ADDR`] as a URL.
-pub const INTERNAL_URL: &str = "http://127.0.0.1:7480";
-const INTERNAL_PORT: u16 = 7480;
+/// Where services on this machine reach the server: plain HTTP on the loopback, at `[services] internal_port`.
+pub fn internal_url(config: &Config) -> String {
+    format!("http://127.0.0.1:{}", config.services.internal_port)
+}
 
 /// Every address the server serves modules on: the loopback, and on K3s also the daemon's address,
-/// where the pods reach it.
+/// where the pods reach it. Both on `[services] internal_port`.
 pub fn internal_addrs(config: &Config) -> Vec<SocketAddr> {
+    let port = config.services.internal_port;
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     match (config.runtime.kind, config.runtime.daemon_address) {
         (RuntimeKind::K3s, Some(daemon)) if !daemon.is_loopback() => {
-            vec![INTERNAL_ADDR, SocketAddr::new(daemon, INTERNAL_PORT)]
+            vec![loopback, SocketAddr::new(daemon, port)]
         }
-        _ => vec![INTERNAL_ADDR],
+        _ => vec![loopback],
     }
 }
 
 /// `HOST` and `OMZ_URL` of a module: the loopback on the host, or every address of a K3s pod.
 /// A pod reaches the server by the daemon's name.
-pub(crate) fn network(kind: Option<Kind<'_>>) -> (&'static str, String) {
+pub(crate) fn network(kind: Option<Kind<'_>>, config: &Config) -> (&'static str, String) {
     match kind {
-        Some(Kind::K3s { .. }) => ("0.0.0.0", format!("http://{DAEMON_HOST}:{INTERNAL_PORT}")),
+        Some(Kind::K3s { .. }) => (
+            "0.0.0.0",
+            format!("http://{DAEMON_HOST}:{}", config.services.internal_port),
+        ),
         Some(Kind::Podman { .. } | Kind::Systemd { .. }) | None => {
-            ("127.0.0.1", INTERNAL_URL.to_owned())
+            ("127.0.0.1", internal_url(config))
         }
     }
 }
-/// The JWKS that verifies actor tokens, under [`INTERNAL_URL`] and the public URL.
+/// The JWKS that verifies actor tokens, under [`internal_url`] and the public URL.
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
 /// Ports the server hands out when a manifest's port is taken or not given.
 const PORTS: RangeInclusive<u16> = 17500..=17999;
@@ -377,7 +380,10 @@ pub(crate) async fn environment(
 ) -> Result<Vec<(String, String)>> {
     let manifest = &row.manifest;
     let id = &manifest.id;
-    let (host, internal) = network(Kind::of(manifest, state.config().runtime.kind));
+    let (host, internal) = network(
+        Kind::of(manifest, state.config().runtime.kind),
+        state.config(),
+    );
     let mut vars = vec![
         ("PORT".to_owned(), row.port().to_string()),
         ("HOST".to_owned(), host.to_owned()),
@@ -664,30 +670,55 @@ mod tests {
     use omz_core::config::RuntimeKind;
 
     use super::{
-        INTERNAL_ADDR, Kind, internal_addrs, network, person_name, plugin_id, service_email,
+        Kind, internal_addrs, internal_url, network, person_name, plugin_id, service_email,
         token_scopes,
     };
 
     #[test]
     fn modules_on_k3s_reach_the_server_at_the_daemon_s_address() {
         let mut config = Config::default();
-        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        let loopback: SocketAddr = "127.0.0.1:7480".parse().unwrap();
+        assert_eq!(internal_addrs(&config), [loopback]);
         config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
-        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        assert_eq!(internal_addrs(&config), [loopback]);
         config.runtime.kind = RuntimeKind::K3s;
         let daemon: SocketAddr = "192.0.2.5:7480".parse().unwrap();
-        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR, daemon]);
+        assert_eq!(internal_addrs(&config), [loopback, daemon]);
         config.runtime.daemon_address = Some("127.0.0.1".parse().unwrap());
-        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
+        assert_eq!(internal_addrs(&config), [loopback]);
         config.runtime.daemon_address = None;
-        assert_eq!(internal_addrs(&config), [INTERNAL_ADDR]);
-        let loopback = ("127.0.0.1", "http://127.0.0.1:7480".to_owned());
-        assert_eq!(network(None), loopback);
-        assert_eq!(network(Some(Kind::Podman { image: "x/p:1" })), loopback);
-        assert_eq!(network(Some(Kind::Systemd { binary: "/p" })), loopback);
+        assert_eq!(internal_addrs(&config), [loopback]);
+        let host = ("127.0.0.1", "http://127.0.0.1:7480".to_owned());
+        assert_eq!(network(None, &config), host);
         assert_eq!(
-            network(Some(Kind::K3s { image: "x/p:1" })),
+            network(Some(Kind::Podman { image: "x/p:1" }), &config),
+            host
+        );
+        assert_eq!(network(Some(Kind::Systemd { binary: "/p" }), &config), host);
+        assert_eq!(
+            network(Some(Kind::K3s { image: "x/p:1" }), &config),
             ("0.0.0.0", "http://host.containers.internal:7480".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_internal_port_moves_every_address_modules_reach_the_server_at() {
+        let mut config = Config::default();
+        config.services.internal_port = 7580;
+        assert_eq!(internal_url(&config), "http://127.0.0.1:7580");
+        let loopback: SocketAddr = "127.0.0.1:7580".parse().unwrap();
+        assert_eq!(internal_addrs(&config), [loopback]);
+        assert_eq!(
+            network(Some(Kind::Podman { image: "x/p:1" }), &config),
+            ("127.0.0.1", "http://127.0.0.1:7580".to_owned())
+        );
+        config.runtime.kind = RuntimeKind::K3s;
+        config.runtime.daemon_address = Some("192.0.2.5".parse().unwrap());
+        let daemon: SocketAddr = "192.0.2.5:7580".parse().unwrap();
+        assert_eq!(internal_addrs(&config), [loopback, daemon]);
+        assert_eq!(
+            network(Some(Kind::K3s { image: "x/p:1" }), &config),
+            ("0.0.0.0", "http://host.containers.internal:7580".to_owned())
         );
     }
 

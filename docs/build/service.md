@@ -107,7 +107,7 @@ Every step runs again safely, so `update` fixes a failed install. A change runs 
 |----------|-------|
 | `PORT` | The port to listen on, on `HOST`. |
 | `HOST` | `127.0.0.1`, or `0.0.0.0` in a K3s pod. The module is only reachable through the server. |
-| `OMZ_URL` | `http://127.0.0.1:7480`, the server for calls from the module. In a K3s pod it is `http://host.containers.internal:7480`. |
+| `OMZ_URL` | `http://127.0.0.1:7480`, the server for calls from the module. In a K3s pod it is `http://host.containers.internal:7480`. The port is the server's `[services] internal_port`. |
 | `OMZ_MODULE_ID` | The module id. |
 | `OMZ_MODULE_TOKEN` | The module's own API key; see [Calling the server](#calling-the-server). |
 | `OMZ_JWKS_URL` | `$OMZ_URL/.well-known/jwks.json`, the key set that verifies `X-Omz-Actor`. |

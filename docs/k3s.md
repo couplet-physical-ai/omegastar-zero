@@ -93,7 +93,7 @@ A [service module](build/service.md) with an image runs in the namespace too. A 
 | Service | `omz-svc-<id>` | The port `http`, as `ClusterIP` or `NodePort` like the bundled services. |
 | Secret | `omz-svc-<id>-env` | Every variable the module gets, its token and database password among them. |
 
-The server proxies to the Service's address and posts events there. The pod listens on `0.0.0.0` and reaches the server at `http://host.containers.internal:7480`. That name resolves to `daemon_address`. On K3s the server serves port 7480 on that address as well as on the loopback, in plain HTTP. Let only the pod network reach it, for example with a firewall rule.
+The server proxies to the Service's address and posts events there. The pod listens on `0.0.0.0` and reaches the server at `http://host.containers.internal:7480`. That name resolves to `daemon_address`. On K3s the server serves port 7480 (`[services] internal_port`) on that address as well as on the loopback, in plain HTTP. Let only the pod network reach it, for example with a firewall rule.
 
 The module's `DATABASE_URL` uses the host of the server's own connection string, so the pods must reach the database there (see [Requirements](#requirements)).
 
@@ -117,6 +117,8 @@ The `[runtime]` table of `server.toml`:
 | `storage_class` | the cluster's default | The storage class of the volume claims. |
 | `k3s` | `k3s` on the `PATH` | The `k3s` executable. |
 | `keycloak_health_url` | looked up once | Keycloak's readiness URL, on its management port 9180. |
+
+The `[services]` table sets `internal_port`, the daemon's plain HTTP port for modules and engines (7480); see [Architecture](architecture.md).
 
 The `[bouncer]` table sets `listen` (the address the bouncer serves on) and `url` (the bouncer's URL as Zulip reaches it) when the defaults do not fit.
 

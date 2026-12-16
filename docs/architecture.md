@@ -85,6 +85,15 @@ The images are pinned in `omz-runtime`'s `images.rs`. When the daemon starts, an
 
 Health checks use the configured URLs: `[keycloak] url`, `[vault] url` and `[zulip] url`, and `[runtime] keycloak_health_url` for Keycloak's management port. Zulip reaches the push bouncer at `host.containers.internal:7445`, which is the podman bridge gateway on podman and the daemon's node address on K3s; `[bouncer] listen` and `[bouncer] url` override both.
 
+Service modules and engines reach the daemon over plain HTTP at `http://127.0.0.1:7480`, its internal listener; on K3s the daemon serves that port on `daemon_address` too. `[services] internal_port` moves it, for example when a second server runs on the same machine for a test:
+
+```toml
+[services]
+internal_port = 7580
+```
+
+The port then changes everywhere modules and engines reach the server: `OMZ_URL`, `OMZ_JWKS_URL`, and the default webhook URLs of the ERP and Tasks.
+
 The daemon is their only door to the outside:
 
 - **Keycloak** at `/kc/*`, so browser sign-in and the Google broker work through the server's own address.

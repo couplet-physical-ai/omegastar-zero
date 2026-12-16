@@ -252,7 +252,7 @@ async fn listen(addr: SocketAddr, app: Router, tls: RustlsConfig, handle: Handle
     }
 }
 
-/// Plain HTTP for the service modules this server runs: at `omz_services::INTERNAL_URL` on the loopback,
+/// Plain HTTP for the service modules this server runs: at `omz_services::internal_url` on the loopback,
 /// and on K3s also where the pods reach the daemon (`omz_services::internal_addrs`).
 #[cfg_attr(test, mutants::skip)]
 async fn serve_internal(app: Router, handle: Handle<SocketAddr>, addr: SocketAddr) {

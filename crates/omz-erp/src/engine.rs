@@ -261,7 +261,8 @@ async fn hook_url(state: &AppState, place: &Place) -> Result<Option<String>> {
     if let Some(url) = settings::get::<String>(state.db()?.pool(), store::HOOK_URL_SETTING).await? {
         return Ok(Some(url));
     }
-    Ok((!place.is_k3s()).then(|| format!("{}/api/v1/erp/hooks", omz_services::INTERNAL_URL)))
+    let internal = omz_services::internal_url(state.config());
+    Ok((!place.is_k3s()).then(|| format!("{internal}/api/v1/erp/hooks")))
 }
 
 /// Applies the host name, sign-in, role map and webhooks to the site. With [`ServiceKey::Issue`], as a step

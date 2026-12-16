@@ -35,6 +35,7 @@ Both runtimes can run at once: each has its own port, unit, database and directo
 | `OMZ_LIVE_DB` | `omz_live_<runtime>` | Database and role name. |
 | `OMZ_LIVE_DB_HOST` | `127.0.0.1` | The database host as the services see it. |
 | `OMZ_LIVE_NAMESPACE` | `omz-live` | The K3s namespace. |
+| `OMZ_LIVE_INTERNAL_PORT` | `7480` | `[services] internal_port`: the daemon's plain HTTP port for modules and engines. Set it when another server on the machine holds 7480. |
 | `OMZ_LIVE_ADDRESS` | the default route's source address | `OMZ_PUBLIC_IP` of the daemon. |
 | `OMZ_LIVE_ADMIN_EMAIL` | `admin@example.com` | The first admin. |
 
