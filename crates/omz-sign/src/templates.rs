@@ -3,8 +3,11 @@
 
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use omz_core::{Actor, AppState, Error, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +15,7 @@ use utoipa::{OpenApi, ToSchema};
 
 use crate::api::{Caller, Need, Paging, UploadForm, caller, read_upload};
 use crate::documents::{FieldsBody, RecipientsBody, apply_fields, apply_recipients, number, whole};
+use crate::files::{Disposition, EncodedFile, Encoding, file_name, item, pdf_response, sha256};
 use crate::live::{self, Change};
 use crate::model::{
     Distribution, Document, Items, PublicLink, Role, SigningOrder, Template, TemplateSummary,
@@ -31,6 +35,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/v1/sign/templates/{id}/fields", put(set_fields))
         .route("/api/v1/sign/templates/{id}/use", post(use_template))
+        .route("/api/v1/sign/templates/{id}/file", get(file))
         .route(
             "/api/v1/sign/templates/{id}/public-link",
             post(create_link).patch(toggle_link).delete(delete_link),
@@ -47,6 +52,7 @@ pub(crate) fn routes() -> Router<AppState> {
     set_recipients,
     set_fields,
     use_template,
+    file,
     create_link,
     toggle_link,
     delete_link
@@ -385,6 +391,63 @@ async fn use_template(
         StatusCode::CREATED,
         Json(whole(&app, &caller, doc_id).await?),
     ))
+}
+
+/// `encoding`.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct TemplateFileQuery {
+    /// `pdf` (default) answers the bytes; `base64` answers JSON, for agents.
+    pub(crate) encoding: Option<Encoding>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/sign/templates/{id}/file",
+    operation_id = "sign.templates_file",
+    tag = "sign",
+    summary = "Download a template's PDF",
+    description = "Downloads the PDF a template was made from, for placing its fields. encoding=base64 answers JSON with filename, \
+                   size, sha256 and content_base64, for agents.",
+    params(("id" = String, Path, description = "Template id"), TemplateFileQuery),
+    responses(
+        (status = 200, description = "The PDF", content_type = "application/pdf"),
+        (status = 200, description = "The PDF as JSON, with encoding=base64", body = EncodedFile)
+    )
+)]
+async fn file(
+    State(app): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(query): Query<TemplateFileQuery>,
+) -> Result<Response> {
+    let caller = caller(&app, &actor, Need::Read).await?;
+    let value = fetch(&caller, template_number(&id)?).await?;
+    let bytes = caller
+        .engine
+        .bytes(
+            &format!("/envelope/item/{}/download", item(&value)?),
+            &[("version", "original".to_owned())],
+        )
+        .await?;
+    let name = file_name(
+        value
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        "original",
+    );
+    if query.encoding.unwrap_or_default() == Encoding::Base64 {
+        return Ok(Json(EncodedFile {
+            filename: name,
+            content_type: "application/pdf".to_owned(),
+            size: bytes.len(),
+            sha256: sha256(&bytes),
+            content_base64: STANDARD.encode(&bytes),
+        })
+        .into_response());
+    }
+    Ok(pdf_response(bytes, &name, Disposition::Inline))
 }
 
 /// `{recipient_id}`.

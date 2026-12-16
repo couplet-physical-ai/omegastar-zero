@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::Request;
-use axum::http::header::{CONTENT_TYPE, HOST};
+use axum::http::header::{CONTENT_TYPE, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use omz_core::{AppState, Error, Result};
@@ -19,9 +19,18 @@ use reqwest::redirect::Policy;
 use tokio::net::TcpListener;
 use tokio::sync::OnceCell;
 use tracing::warn;
+use url::Url;
 
 static ADDRESS: OnceCell<SocketAddr> = OnceCell::const_new();
-static UPSTREAM: RwLock<Option<SocketAddr>> = RwLock::new(None);
+static UPSTREAM: RwLock<Option<Upstream>> = RwLock::new(None);
+
+/// Where the gate sends recipients, and the origin the engine expects of its own pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Upstream {
+    addr: SocketAddr,
+    /// `https://sign.example.com`: the engine's `NEXT_PUBLIC_WEBAPP_URL`, which its CSRF check compares with `Origin`.
+    origin: String,
+}
 /// The largest request body passed on, such as a signature image.
 const MAX_BODY: usize = 64 << 20;
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -67,13 +76,43 @@ pub(crate) fn open(path: &str) -> bool {
     path != "/" && !CLOSED.iter().any(|prefix| path.starts_with(prefix))
 }
 
-/// Points the gate at the engine's address.
-pub(crate) fn point_at(addr: SocketAddr) {
-    *UPSTREAM.write().unwrap_or_else(PoisonError::into_inner) = Some(addr);
+/// Points the gate at the engine's address; `public_url` is where the engine thinks its pages are.
+pub(crate) fn point_at(addr: SocketAddr, public_url: &str) {
+    let origin = Url::parse(public_url).map_or_else(
+        |_bad| String::new(),
+        |url| url.origin().ascii_serialization(),
+    );
+    *UPSTREAM.write().unwrap_or_else(PoisonError::into_inner) = Some(Upstream { addr, origin });
 }
 
-fn upstream() -> Option<SocketAddr> {
-    *UPSTREAM.read().unwrap_or_else(PoisonError::into_inner)
+fn upstream() -> Option<Upstream> {
+    UPSTREAM
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// The `Origin` to pass on. The engine accepts changes only from its own origin, the Sign host's canonical
+/// address. A page the browser opened under another name of the same host, such as its IP address and port
+/// next to `sign.<domain>`, sends that name as its origin; the request is still same-origin, so it passes on
+/// as the canonical origin. Any other origin passes on unchanged and the engine refuses it.
+pub(crate) fn origin_for(
+    origin: Option<&str>,
+    host: Option<&str>,
+    canonical: &str,
+) -> Option<String> {
+    let origin = origin?;
+    let same_site = host.is_some_and(|host| {
+        origin
+            .strip_prefix("https://")
+            .or_else(|| origin.strip_prefix("http://"))
+            .is_some_and(|rest| rest.eq_ignore_ascii_case(host))
+    });
+    Some(if same_site && !canonical.is_empty() {
+        canonical.to_owned()
+    } else {
+        origin.to_owned()
+    })
 }
 
 /// Starts the gate once and answers its loopback address.
@@ -136,10 +175,10 @@ async fn pass(client: &Client, request: Request) -> Response {
     if !open(request.uri().path()) {
         return closed();
     }
-    let Some(addr) = upstream() else {
+    let Some(upstream) = upstream() else {
         return unavailable("the signing engine is not running").into_response();
     };
-    match forward(client, addr, request).await {
+    match forward(client, &upstream, request).await {
         Ok(response) => response,
         Err(response) => *response,
     }
@@ -148,11 +187,12 @@ async fn pass(client: &Client, request: Request) -> Response {
 #[cfg_attr(test, mutants::skip)]
 async fn forward(
     client: &Client,
-    addr: SocketAddr,
+    upstream: &Upstream,
     request: Request,
 ) -> StdResult<Response, Box<Response>> {
     let target = format!(
-        "http://{addr}{}",
+        "http://{}{}",
+        upstream.addr,
         request.uri().path_and_query().map_or("/", |pq| pq.as_str())
     );
     let (parts, body) = request.into_parts();
@@ -160,8 +200,17 @@ async fn forward(
         Box::new((StatusCode::PAYLOAD_TOO_LARGE, "too large\n").into_response())
     })?;
     let mut outgoing = client.request(parts.method, target).body(bytes);
-    for (name, value) in passed(&parts.headers) {
+    for (name, value) in passed(&parts.headers).filter(|(name, _)| **name != ORIGIN) {
         outgoing = outgoing.header(name, value);
+    }
+    let text = |name| {
+        parts
+            .headers
+            .get(name)
+            .and_then(|value: &HeaderValue| value.to_str().ok())
+    };
+    if let Some(origin) = origin_for(text(ORIGIN), text(HOST), &upstream.origin) {
+        outgoing = outgoing.header(ORIGIN, origin);
     }
     if let Some(host) = parts.headers.get(HOST) {
         outgoing = outgoing.header("x-forwarded-host", host);
@@ -186,7 +235,41 @@ async fn forward(
 
 #[cfg(test)]
 mod tests {
-    use super::open;
+    use super::{open, origin_for};
+
+    #[test]
+    fn same_origin_pages_under_another_name_pass_as_the_canonical_origin() {
+        let canonical = "https://sign.example.com";
+        assert_eq!(
+            origin_for(
+                Some("https://192.0.2.4:7446"),
+                Some("192.0.2.4:7446"),
+                canonical
+            )
+            .as_deref(),
+            Some(canonical)
+        );
+        assert_eq!(
+            origin_for(
+                Some("https://sign.example.com"),
+                Some("sign.example.com"),
+                canonical
+            )
+            .as_deref(),
+            Some(canonical)
+        );
+        assert_eq!(
+            origin_for(
+                Some("https://evil.example.net"),
+                Some("sign.example.com"),
+                canonical
+            )
+            .as_deref(),
+            Some("https://evil.example.net"),
+            "a cross-site origin stays, so the engine refuses it"
+        );
+        assert_eq!(origin_for(None, Some("sign.example.com"), canonical), None);
+    }
 
     #[test]
     fn recipients_reach_signing_pages_and_nothing_else() {

@@ -91,7 +91,7 @@ pub(crate) struct EncodedFile {
     pub(crate) content_base64: String,
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     hex::encode(digest(&SHA256, bytes).as_ref())
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn file_name(title: &str, kind: &str) -> String {
 }
 
 /// The engine's envelope item of a document.
-fn item(value: &Value) -> Result<String> {
+pub(crate) fn item(value: &Value) -> Result<String> {
     value
         .get("envelopeItems")
         .and_then(Value::as_array)
@@ -247,12 +247,12 @@ pub(crate) async fn forget(app: &AppState, id: i64) -> Result<()> {
 
 /// Shown in the browser, or saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Disposition {
+pub(crate) enum Disposition {
     Inline,
     Attachment,
 }
 
-fn pdf_response(bytes: Vec<u8>, name: &str, disposition: Disposition) -> Response {
+pub(crate) fn pdf_response(bytes: Vec<u8>, name: &str, disposition: Disposition) -> Response {
     let disposition = format!(
         "{}; filename=\"{}\"",
         if disposition == Disposition::Attachment {

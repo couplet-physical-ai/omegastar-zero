@@ -18,7 +18,7 @@ Only Community Edition features are used. Sign never enables or calls anything u
 
 Sign has three kinds of link. The app shows each with a **Copy** button, and the CLI and MCP answer the URLs.
 
-- **Signing links.** Each recipient has their own link once the document is sent, `https://sign.<domain>/sign/<token>`. With the default distribution, **Share links myself** (`link`), nobody is emailed: copy each link into a chat, a text message or an email. Whoever holds a link signs as that recipient, so send each only to its person. `omzero sign documents-links --id 7` lists them.
+- **Signing links.** Each recipient has their own link once the document is sent, `https://sign.<domain>/sign/<token>`. With the default distribution, **Share links myself** (`link`), nobody is emailed: copy each link into a chat, a text message or an email. Whoever holds a link signs as that recipient, so send each only to its person. `omzero sign documents-links 7` lists them.
 - **Public links.** A template's public link, `https://sign.<domain>/d/<token>`, lets anyone who opens it type their name and email, sign, and get a completed document of their own. Use it for one-off forms such as a waiver or a consent. Turn it off and on again, or delete it.
 - **Share links.** A link to a completed document's signed PDF, `https://<server>/api/v1/sign/shared/<token>`, that anyone can open to view and download the PDF without signing in. It expires after 1 to 90 days (7 by default) and can be revoked at once. Opening it counts a view.
 

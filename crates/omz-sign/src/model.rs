@@ -475,6 +475,17 @@ pub(crate) fn recipient_status(
         .get("readStatus")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let copy = recipient.get("role").and_then(Value::as_str) == Some(Role::Cc.engine());
+    if copy {
+        // The engine marks a copy signed from the start; it gets its copy when the document completes.
+        return match document {
+            DocumentStatus::Draft => RecipientStatus::Draft,
+            DocumentStatus::Completed => RecipientStatus::Signed,
+            DocumentStatus::Pending | DocumentStatus::Declined | DocumentStatus::Voided => {
+                RecipientStatus::Waiting
+            }
+        };
+    }
     match (signing, document) {
         ("REJECTED", _) => RecipientStatus::Declined,
         ("SIGNED", _) => RecipientStatus::Signed,
@@ -877,42 +888,9 @@ fn in_page(value: f64) -> bool {
     (0.0..=100.0).contains(&value)
 }
 
-/// The engine's field for `input`, given the recipient id it resolved to.
-pub(crate) fn engine_field(
-    input: &FieldInput,
-    recipient: i64,
-    index: usize,
-) -> Result<Value, Error> {
-    let at = format!("fields[{index}]");
-    if input.page < 1 {
-        return Err(invalid(&format!("{at}.page"), "starts at 1"));
-    }
-    for (name, value) in [("x", input.x), ("y", input.y)] {
-        if !in_page(value) {
-            return Err(invalid(
-                &format!("{at}.{name}"),
-                "is a percent of the page, 0 to 100",
-            ));
-        }
-    }
-    for (name, value) in [("width", input.width), ("height", input.height)] {
-        if !(value > 0.0 && value <= 100.0) {
-            return Err(invalid(
-                &format!("{at}.{name}"),
-                "is a percent of the page, above 0 up to 100",
-            ));
-        }
-    }
-    if input.x + input.width > 100.5 || input.y + input.height > 100.5 {
-        return Err(invalid(&at, "reaches past the edge of the page"));
-    }
+/// The engine's `fieldMeta` for `input`: whether it is required, its label, placeholder and choices.
+fn field_meta(input: &FieldInput) -> Value {
     let kind = input.kind;
-    if kind.has_options() && input.options.iter().all(|o| o.trim().is_empty()) {
-        return Err(invalid(
-            &format!("{at}.options"),
-            "needs at least one choice",
-        ));
-    }
     let mut meta = json!({"type": kind.meta(), "required": input.required.unwrap_or(true)});
     if let Some(label) = input.label.as_deref().filter(|s| !s.trim().is_empty()) {
         set_key(&mut meta, "label", json!(label));
@@ -960,6 +938,46 @@ pub(crate) fn engine_field(
         | FieldType::Text
         | FieldType::Number => {}
     }
+    meta
+}
+
+/// The engine's field for `input`, given the recipient id it resolved to.
+pub(crate) fn engine_field(
+    input: &FieldInput,
+    recipient: i64,
+    index: usize,
+) -> Result<Value, Error> {
+    let at = format!("fields[{index}]");
+    if input.page < 1 {
+        return Err(invalid(&format!("{at}.page"), "starts at 1"));
+    }
+    for (name, value) in [("x", input.x), ("y", input.y)] {
+        if !in_page(value) {
+            return Err(invalid(
+                &format!("{at}.{name}"),
+                "is a percent of the page, 0 to 100",
+            ));
+        }
+    }
+    for (name, value) in [("width", input.width), ("height", input.height)] {
+        if !(value > 0.0 && value <= 100.0) {
+            return Err(invalid(
+                &format!("{at}.{name}"),
+                "is a percent of the page, above 0 up to 100",
+            ));
+        }
+    }
+    if input.x + input.width > 100.5 || input.y + input.height > 100.5 {
+        return Err(invalid(&at, "reaches past the edge of the page"));
+    }
+    let kind = input.kind;
+    if kind.has_options() && input.options.iter().all(|o| o.trim().is_empty()) {
+        return Err(invalid(
+            &format!("{at}.options"),
+            "needs at least one choice",
+        ));
+    }
+    let meta = field_meta(input);
     Ok(json!({
         "type": kind.engine(),
         "recipientId": recipient,
@@ -1066,6 +1084,7 @@ mod tests {
         assert!(
             sent.recipients
                 .iter()
+                .filter(|r| r.role != Role::Cc)
                 .all(|r| r.status != RecipientStatus::Waiting)
         );
         assert_eq!(sent.source, "upload");

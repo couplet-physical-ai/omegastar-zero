@@ -320,20 +320,20 @@ omzero access user-roles-set <user id> --data '{"roles": ["member", "buyers"]}'
 
 ```sh
 omzero sign info                                      # running?, public_url, email, what you may do
-omzero sign documents-create --file file=@nda.pdf --field title="Mutual NDA"
-omzero sign recipients-set --id 7 --data '{"recipients": [{"name": "Bob Ray", "email": "bob@example.net", "role": "signer"}, {"name": "Dee Ko", "email": "dee@example.net", "role": "cc"}]}'
-omzero sign fields-set --id 7 --data '{"fields": [{"recipient_email": "bob@example.net", "type": "signature", "page": 1, "x": 10, "y": 80, "width": 30, "height": 6}]}'
-omzero sign documents-send --id 7 --data '{}'          # answers every recipient's signing_url
-omzero sign documents-links --id 7                     # the signing links again, to paste anywhere
-omzero sign documents-get --id 7                       # status, each recipient's status
-omzero sign documents-audit --id 7
-omzero sign documents-file --id 7 --kind signed > nda-signed.pdf
-omzero sign documents-file --id 7 --kind certificate > nda-certificate.pdf
-omzero sign shares-create --id 7 --data '{"expires_in_days": 14}'   # a link anyone can open to the signed PDF
-omzero sign documents-void --id 8 --data '{"reason": "Wrong amount"}'
+omzero sign documents-create --file file=@nda.pdf --title "Mutual NDA"
+omzero sign recipients-set 7 --data '{"recipients": [{"name": "Bob Ray", "email": "bob@example.net", "role": "signer"}, {"name": "Dee Ko", "email": "dee@example.net", "role": "cc"}]}'
+omzero sign fields-set 7 --data '{"fields": [{"recipient_email": "bob@example.net", "type": "signature", "page": 1, "x": 10, "y": 80, "width": 30, "height": 6}]}'
+omzero sign documents-send 7 --data '{}'          # answers every recipient's signing_url
+omzero sign documents-links 7                     # the signing links again, to paste anywhere
+omzero sign documents-get 7                       # status, each recipient's status
+omzero sign documents-audit 7
+omzero sign documents-file 7 --kind signed > nda-signed.pdf
+omzero sign documents-file 7 --kind certificate > nda-certificate.pdf
+omzero sign shares-create 7 --data '{"expires_in_days": 14}'   # a link anyone can open to the signed PDF
+omzero sign documents-void 8 --data '{"reason": "Wrong amount"}'
 omzero sign templates-create --file file=@waiver.pdf
-omzero sign templates-use --id 3 --data '{"recipients": [{"id": "12", "name": "Eve Park", "email": "eve@example.net"}], "send": true}'
-omzero sign public-link-create --id 3 --data '{"recipient_id": "12"}'   # anyone with the link can sign
+omzero sign templates-use 3 --data '{"recipients": [{"id": "12", "name": "Eve Park", "email": "eve@example.net"}], "send": true}'
+omzero sign public-link-create 3 --data '{"recipient_id": "12"}'   # anyone with the link can sign
 omzero sign admin install
 omzero sign admin status
 ```

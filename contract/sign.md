@@ -128,7 +128,7 @@ required?: boolean, label?: string, placeholder?: string, options?: string[]}`; 
 | `sign.documents_list` | GET `/documents` | `status?`, `q?`, `limit`, `cursor` | `Items<DocumentSummary>`, newest first |
 | `sign.documents_create` | POST `/documents` | multipart: `file` (PDF, ≤ 20 MiB), `title?` | 201 `Document` (draft) |
 | `sign.documents_get` | GET `/documents/{id}` | | `Document` |
-| `sign.documents_update` | PATCH `/documents/{id}` | `{title?, subject?, message?, signing_order?, distribution?, redirect_url?}` | `Document`; draft only |
+| `sign.documents_update` | PATCH `/documents/{id}` | `{title?, subject?, message?, signing_order?, distribution?, redirect_url?, remind_every_days?}` | `Document`; draft only |
 | `sign.documents_delete` | DELETE `/documents/{id}` | | 204; a draft is deleted, a sent one must be voided first (409 `sign_not_draft`) |
 | `sign.recipients_set` | PUT `/documents/{id}/recipients` | `{recipients: RecipientInput[]}` (replaces the list) | `Document`; draft only |
 | `sign.fields_set` | PUT `/documents/{id}/fields` | `{fields: FieldInput[]}` (replaces the list) | `Document`; draft only |
@@ -148,6 +148,7 @@ required?: boolean, label?: string, placeholder?: string, options?: string[]}`; 
 | `sign.templates_delete` | DELETE `/templates/{id}` | | 204 |
 | `sign.template_recipients_set` | PUT `/templates/{id}/recipients` | `{recipients: RecipientInput[]}`; names/emails may be placeholders | `Template` |
 | `sign.template_fields_set` | PUT `/templates/{id}/fields` | `{fields: FieldInput[]}` | `Template` |
+| `sign.templates_file` | GET `/templates/{id}/file` | `encoding=pdf|base64` | the template's PDF, as `sign.documents_file` |
 | `sign.templates_use` | POST `/templates/{id}/use` | `{title?, recipients: [{id, name, email}], send?: bool, distribution?}` | 201 `Document` |
 | `sign.public_link_create` | POST `/templates/{id}/public-link` | `{recipient_id}` | `PublicLink`; the recipient must be a signer |
 | `sign.public_link_update` | PATCH `/templates/{id}/public-link` | `{enabled: bool}` | `PublicLink` |
@@ -157,7 +158,7 @@ required?: boolean, label?: string, placeholder?: string, options?: string[]}`; 
 | `sign.admin_enable` | POST `/admin/enable` | | `AdminStatus` |
 | `sign.admin_disable` | POST `/admin/disable` | | `AdminStatus`; data stays |
 | `sign.admin_remove` | POST `/admin/remove` | | `AdminStatus`; data stays for a later install |
-| `sign.admin_reconfigure` | POST `/admin/reconfigure` | `{hook_url?: string}` (empty = default) | `AdminStatus` |
+| `sign.admin_reconfigure` | POST `/admin/reconfigure` | `{hook_url?: string, smtp?: Smtp | {}}` (empty hook_url = default; `{}` forgets SMTP) | `AdminStatus` |
 | `sign.admin_sync` | POST `/admin/sync` | | `{people: number}`; provisions everyone with `sign:*` now |
 | `sign.admin_certificate_get` | GET `/admin/certificate` | | `Certificate` |
 | `sign.admin_certificate_set` | PUT `/admin/certificate` | `{p12_base64, passphrase}` | `Certificate`; a CA-issued certificate replaces the self-signed one |
@@ -180,14 +181,17 @@ interface AdminStatus {
   enabled: boolean; step: string | null; error: string | null;
   image: string; health: "ready" | "starting" | "stopped" | "missing" | "failed";
   public_url: string | null; hook_url: string | null; people: number;
+  smtp: Smtp | null;
   certificate: Certificate | null;
   problem: { code: string; message: string; hint: string } | null;
 }
+interface Smtp { host: string; port: number; username: string | null; password?: string /* write-only */;
+  secure: boolean; from_address: string; from_name: string | null }
 interface Certificate { source: "self_signed" | "custom"; subject: string; issuer: string; not_after: string; sha256: string }
 ```
 
 Error codes: 404 `sign_not_installed`, 409 `sign_not_ready` (installing or off), 409 `sign_not_draft`,
-409 `sign_not_pending`, 409 `sign_not_completed`, 409 `sign_link_only`, 409 `sign_busy`, 422 `sign_invalid`
+409 `sign_not_pending`, 409 `sign_not_completed`, 409 `sign_not_ready_to_send` (a signer without a field), 409 `sign_link_only`, 409 `sign_busy`, 422 `sign_invalid`
 with `error.fields`, 502 `sign_engine` (Documenso refused or failed; message carries its words).
 
 ## Not operations
@@ -205,7 +209,9 @@ with `error.fields`, 502 `sign_engine` (Documenso refused or failed; message car
 - Signing links are `<public_url>/sign/<recipient token>`; public links are `<public_url>/d/<token>`.
 - `public_url`: with a domain, `https://sign.<domain>`; without one, the server's address on Sign's dedicated port
   (7446-7499, pinned certificate, so browsers warn). The server reverse-proxies that host to Documenso and serves only
-  the recipient pages there: Documenso's sign-in, sign-up, password and admin pages answer 404.
+  the recipient pages there: Documenso's sign-in, sign-up, password, settings, admin and API pages answer 404. A page
+  opened under another name of the same host (its IP and port beside the domain) still signs: a same-origin `Origin`
+  passes on as the canonical one.
 - Share links are `<server public URL>/api/v1/sign/shared/<token>`.
 
 ## App routes

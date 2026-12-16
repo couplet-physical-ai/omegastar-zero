@@ -46,6 +46,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ),
     ("PUT", "/templates/{id}/fields", "sign.template_fields_set"),
     ("POST", "/templates/{id}/use", "sign.templates_use"),
+    ("GET", "/templates/{id}/file", "sign.templates_file"),
     (
         "POST",
         "/templates/{id}/public-link",
@@ -208,7 +209,7 @@ fn the_operations_are_exactly_the_table() {
         missing.is_empty() && extra.is_empty(),
         "missing {missing:?}, not in the table {extra:?}"
     );
-    assert_eq!(TABLE.len(), 38);
+    assert_eq!(TABLE.len(), 39);
 }
 
 #[test]

@@ -450,7 +450,7 @@ pub(crate) async fn ensure_running(app: &AppState) -> Result<State> {
     let addr = engines::serve(&runtime, &spec, Policy::IfChanged)
         .await
         .map_err(|error| runtime_error(&error))?;
-    gate::point_at(addr);
+    gate::point_at(addr, &public_url);
     let state = update(app, |state| {
         state.upstream = Some(addr.to_string());
         state.public_url = Some(public_url.clone());
