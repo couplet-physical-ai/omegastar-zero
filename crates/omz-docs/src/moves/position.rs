@@ -166,7 +166,7 @@ fn increment(x: &str) -> Option<String> {
         b'z' => None,
         _ => {
             let h = head + 1;
-            if h > b'a' {
+            if h.is_ascii_lowercase() {
                 digs.push(ZERO);
             } else {
                 digs.pop();
@@ -206,7 +206,7 @@ fn decrement(x: &str) -> Option<String> {
         b'A' => None,
         _ => {
             let h = head - 1;
-            if h < b'Z' {
+            if h.is_ascii_uppercase() {
                 digs.push(TOP);
             } else {
                 digs.pop();
@@ -246,7 +246,7 @@ pub fn many_after(a: Option<&str>, b: Option<&str>, n: usize) -> Result<Vec<Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{between, is_valid, many_after};
+    use super::{SMALLEST_INT, between, decrement, is_valid, many_after, midpoint};
 
     fn b(a: Option<&str>, z: Option<&str>) -> String {
         between(a, z).unwrap()
@@ -319,5 +319,18 @@ mod tests {
         assert_eq!(open.first().map(String::as_str), Some("a0"));
         assert_eq!(open.get(62).map(String::as_str), Some("b00"));
         assert_eq!(many_after(None, None, 0).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn keys_that_share_a_prefix_or_a_first_digit_split_after_it() {
+        assert_eq!(b(Some("a011"), Some("a012")), "a011V");
+        assert_eq!(b(Some("a05"), Some("a061")), "a06");
+    }
+
+    #[test]
+    fn the_inner_steps_refuse_what_between_never_hands_them() {
+        assert!(midpoint(b"10", None).is_err());
+        assert!(midpoint(b"", Some(b"10")).is_err());
+        assert_eq!(decrement(SMALLEST_INT), None);
     }
 }
