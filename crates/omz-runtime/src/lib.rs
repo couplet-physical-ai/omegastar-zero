@@ -31,7 +31,9 @@ pub use command::Output;
 pub use error::RuntimeError;
 pub use k3s::{K3s, K3sSettings, SPEC_ANNOTATION, secret_name};
 pub use podman::Podman;
-pub use spec::{Container, HostAlias, Mount, Port, Probe, ServiceSpec, Target, Volume};
+pub use spec::{
+    Container, HostAlias, HostPort, Mount, Port, Probe, Protocol, ServiceSpec, Target, Volume,
+};
 
 /// The Zulip server container of the bundled chat pod, which the chat module runs `manage.py` in.
 pub const ZULIP: Target<'static> = Target {
