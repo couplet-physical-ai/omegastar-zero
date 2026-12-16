@@ -6,14 +6,21 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  Form,
+  formKey,
   SearchField,
   Spinner,
   StatusDot,
+  SubmitButton,
   Table,
+  useForm,
   useToast,
   type Column,
 } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
+import { capitalize } from "./fields";
+import { RolesField } from "./RolesField";
+import { rolesServerCodes, type RolesValues } from "./rules";
 import { SignInActions } from "./SignInActions";
 import { mergeEffectiveAccess, type AccessRole, type AccessUser, type UserRoleSummary } from "./state";
 
@@ -24,23 +31,20 @@ interface Items<T> {
 interface PeoplePanelProps {
   roles: AccessRole[];
   canAdmin: boolean;
+  onRolesChanged: () => Promise<void>;
   onError: (message: string) => void;
 }
 
-function updatedRoles(role: string, checked: boolean, values: string[]): string[] {
-  return checked ? [...new Set([...values, role])] : values.filter((value) => value !== role);
-}
+const BULK_START: RolesValues = { roles: [] };
 
-export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
+export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: PeoplePanelProps) {
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [selectedUser, setSelectedUser] = useState<AccessUser | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [roleDraft, setRoleDraft] = useState<{ userId: string; roles: string[] } | null>(null);
   const [roleOverride, setRoleOverride] = useState<{ userId: string; value: UserRoleSummary } | null>(null);
-  const [savingUser, setSavingUser] = useState(false);
-  const [bulkRoles, setBulkRoles] = useState<string[]>([]);
-  const [savingBulk, setSavingBulk] = useState(false);
+  /** Bumped when roles change outside a person's own form, so it starts again from what the server holds. */
+  const [rolesVersion, setRolesVersion] = useState(0);
 
   const userRequest = useAsync(query.trim(), () => api.get<Items<AccessUser>>("/api/v1/access/users", {
     search: query.trim() || undefined,
@@ -54,9 +58,7 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
   const roleData = selectedUser && roleOverride?.userId === selectedUser.id ? roleOverride.value : roleRequest.data;
   const userRoles = roleData;
   const rolesLoading = roleRequest.loading;
-  const draftRoles = selectedUser && roleDraft?.userId === selectedUser.id
-    ? roleDraft.roles
-    : userRoles?.roles ?? [];
+  const roleCreated = () => void onRolesChanged().catch(() => undefined);
   const assignableRoles = useMemo(
     () => roles.filter((role) => role.kind !== "permission").toSorted((a, b) => a.name.localeCompare(b.name)),
     [roles],
@@ -71,47 +73,42 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
     });
   }
 
-  async function saveUserRoles() {
-    if (!selectedUser) return;
-    setSavingUser(true);
-    try {
-      const answer = await api.put<UserRoleSummary>(`/api/v1/access/users/${selectedUser.id}/roles`, { roles: draftRoles });
-      setRoleOverride({ userId: selectedUser.id, value: answer });
-      setRoleDraft({ userId: selectedUser.id, roles: answer.roles });
-      toast({ message: "Roles saved", tone: "ok" });
-    } catch {
-      onError("Roles could not be saved.");
-    } finally {
-      setSavingUser(false);
-    }
-  }
-
-  async function addBulkRoles() {
-    const ids = [...selectedIds];
-    if (!ids.length || !bulkRoles.length) return;
-    setSavingBulk(true);
-    try {
-      const current = await Promise.all(ids.map(async (id) => ({
-        id,
-        roles: await api.get<UserRoleSummary>(`/api/v1/access/users/${id}/roles`),
-      })));
-      await Promise.all(current.map(({ id, roles: currentRoles }) => api.put(
-        `/api/v1/access/users/${id}/roles`,
-        { roles: [...new Set([...currentRoles.roles, ...bulkRoles])] },
-      )));
-      setBulkRoles([]);
-      toast({ message: `Roles added to ${ids.length} people`, tone: "ok" });
-      if (selectedUser && ids.includes(selectedUser.id)) {
-        const refreshed = await api.get<UserRoleSummary>(`/api/v1/access/users/${selectedUser.id}/roles`);
-        setRoleOverride({ userId: selectedUser.id, value: refreshed });
-        setRoleDraft({ userId: selectedUser.id, roles: refreshed.roles });
+  const bulk = useForm({
+    formKey: formKey("access", "bulk-roles"),
+    initial: BULK_START,
+    rules: { roles: { label: "A role", required: true } },
+    serverCodes: rolesServerCodes,
+    afterSuccess: "reset",
+    onSubmit: async (values: RolesValues) => {
+      const ids = [...selectedIds];
+      try {
+        const current = await Promise.all(ids.map(async (id) => ({
+          id,
+          roles: await api.get<UserRoleSummary>(`/api/v1/access/users/${id}/roles`),
+        })));
+        await Promise.all(current.map(({ id, roles: currentRoles }) => api.put(
+          `/api/v1/access/users/${id}/roles`,
+          { roles: [...new Set([...currentRoles.roles, ...values.roles])] },
+        )));
+      } catch (error) {
+        if (ids.length > 1) onError("Some assignments may have completed. Refresh the people list and check the selected roles.");
+        throw error;
       }
-    } catch {
-      onError("Some assignments may have completed. Refresh the people list and check the selected roles.");
-    } finally {
-      setSavingBulk(false);
-    }
-  }
+      return ids;
+    },
+    onSuccess: (ids) => {
+      toast({ message: `Roles added to ${ids.length} people`, tone: "ok" });
+      const shown = selectedUser;
+      if (!shown || !ids.includes(shown.id)) return;
+      void api.get<UserRoleSummary>(`/api/v1/access/users/${shown.id}/roles`).then(
+        (refreshed) => {
+          setRoleOverride({ userId: shown.id, value: refreshed });
+          setRolesVersion((version) => version + 1);
+        },
+        () => roleRequest.refresh(),
+      );
+    },
+  });
 
   const columns: Column<AccessUser>[] = [
     {
@@ -161,27 +158,16 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
           ) : null}
         </div>
         {canAdmin && selectedIds.size ? (
-          <section className="access-bulk" aria-labelledby="access-bulk-title">
+          <Form form={bulk} className="access-bulk" aria-labelledby="access-bulk-title">
             <div className="access-bulk__head">
               <div>
                 <h3 id="access-bulk-title">Add roles to {selectedIds.size} selected</h3>
                 <p>Existing roles are kept.</p>
               </div>
-              <Button variant="primary" size="sm" busy={savingBulk} disabled={!bulkRoles.length} onClick={() => void addBulkRoles()}>
-                Add roles
-              </Button>
+              <SubmitButton size="sm">Add roles</SubmitButton>
             </div>
-            <div className="access-role-options access-role-options--inline">
-              {assignableRoles.map((role) => (
-                <Checkbox
-                  key={role.name}
-                  label={role.name}
-                  checked={bulkRoles.includes(role.name)}
-                  onChange={(checked) => setBulkRoles(updatedRoles(role.name, checked, bulkRoles))}
-                />
-              ))}
-            </div>
-          </section>
+            <RolesField roles={assignableRoles} labelledBy="access-bulk-title" inline onRoleCreated={roleCreated} />
+          </Form>
         ) : null}
         {userRequest.error ? (
           <EmptyState title="People could not be loaded" body="Try again to reload the list." action={<Button onClick={userRequest.refresh}>Try again</Button>} />
@@ -209,38 +195,37 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
               </div>
               <StatusDot tone={selectedUser.enabled ? "ok" : "neutral"} label={selectedUser.enabled ? "Enabled" : "Disabled"} />
             </div>
-            <div className="access-person-roles">
-              <div className="access-subsection-head">
-                <div>
-                  <h3>Assigned roles</h3>
-                  <p>Direct roles assigned to this person.</p>
+            {canAdmin && userRoles && !roleRequest.error && !rolesLoading ? (
+              <UserRolesForm
+                key={`${selectedUser.id}:${rolesVersion}`}
+                user={selectedUser}
+                current={userRoles.roles}
+                roles={assignableRoles}
+                onSaved={(answer) => {
+                  setRoleOverride({ userId: selectedUser.id, value: answer });
+                  toast({ message: "Roles saved", tone: "ok" });
+                }}
+                onRoleCreated={roleCreated}
+              />
+            ) : (
+              <div className="access-person-roles">
+                <div className="access-subsection-head">
+                  <div>
+                    <h3>Assigned roles</h3>
+                    <p>Direct roles assigned to this person.</p>
+                  </div>
                 </div>
-                {canAdmin ? <Button variant="primary" size="sm" busy={savingUser} disabled={rolesLoading || !userRoles} onClick={() => void saveUserRoles()}>Save roles</Button> : null}
+                {roleRequest.error ? (
+                  <p className="access-inline-error" role="alert">This person's roles could not be loaded. <Button size="sm" variant="ghost" onClick={roleRequest.refresh}>Try again</Button></p>
+                ) : rolesLoading ? (
+                  <div className="access-loading"><Spinner label="Loading roles" /></div>
+                ) : userRoles ? (
+                  <div className="access-role-options">{userRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
+                ) : (
+                  <p className="access-muted">Role details are not available.</p>
+                )}
               </div>
-              {roleRequest.error ? (
-                <p className="access-inline-error" role="alert">This person's roles could not be loaded. <Button size="sm" variant="ghost" onClick={roleRequest.refresh}>Try again</Button></p>
-              ) : rolesLoading ? (
-                <div className="access-loading"><Spinner label="Loading roles" /></div>
-              ) : userRoles ? canAdmin ? (
-                <div className="access-role-options">
-                  {assignableRoles.map((role) => (
-                    <Checkbox
-                      key={role.name}
-                      label={role.name}
-                      checked={draftRoles.includes(role.name)}
-                      onChange={(checked) => {
-                        if (selectedUser) setRoleDraft({ userId: selectedUser.id, roles: updatedRoles(role.name, checked, draftRoles) });
-                      }}
-                    />
-                  ))}
-                  {!assignableRoles.length ? <p className="access-muted">No assignable roles are available.</p> : null}
-                </div>
-              ) : (
-                <div className="access-role-options">{userRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
-              ) : (
-                <p className="access-muted">Role details are not available.</p>
-              )}
-            </div>
+            )}
             <EffectiveAccess userRoles={userRoles} roles={roles} />
             {canAdmin ? <SignInActions key={selectedUser.id} user={selectedUser} /> : null}
           </>
@@ -249,6 +234,37 @@ export function PeoplePanel({ roles, canAdmin, onError }: PeoplePanelProps) {
         )}
       </section>
     </div>
+  );
+}
+
+function UserRolesForm({ user, current, roles, onSaved, onRoleCreated }: {
+  user: AccessUser;
+  current: string[];
+  roles: AccessRole[];
+  onSaved: (answer: UserRoleSummary) => void;
+  onRoleCreated: () => void;
+}) {
+  const form = useForm({
+    formKey: formKey("access", "user-roles", user.id),
+    initial: { roles: current },
+    serverCodes: rolesServerCodes,
+    onSubmit: (values: RolesValues) => api.put<UserRoleSummary>(`/api/v1/access/users/${user.id}/roles`, { roles: values.roles }),
+    onSuccess: (answer) => {
+      form.reset({ roles: answer.roles });
+      onSaved(answer);
+    },
+  });
+  return (
+    <Form form={form} className="access-person-roles" aria-labelledby="access-person-roles-title">
+      <div className="access-subsection-head">
+        <div>
+          <h3 id="access-person-roles-title">Assigned roles</h3>
+          <p>Direct roles assigned to this person.</p>
+        </div>
+        <SubmitButton size="sm">Save roles</SubmitButton>
+      </div>
+      <RolesField roles={roles} labelledBy="access-person-roles-title" onRoleCreated={onRoleCreated} />
+    </Form>
   );
 }
 
@@ -281,8 +297,4 @@ function EffectiveAccess({ userRoles, roles }: { userRoles: UserRoleSummary | nu
       </div>
     </section>
   );
-}
-
-function capitalize(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
