@@ -68,8 +68,8 @@ fn changes() -> impl Stream<Item = StdResult<Event, Infallible>> {
     )
 }
 
-/// `GET /api/v1/tasks/events`: `task.*`, `comment.*`, `project.*` and `label.created` events whose
-/// data is a [`Change`], and `lagged` when the stream missed some.
+/// `GET /api/v1/tasks/events`: `task.*`, `comment.*`, `project.*` and `label.created` events.
+/// Their data is a [`Change`]; a `lagged` event says the stream missed some.
 pub(crate) async fn events(
     actor: Actor,
 ) -> Result<Sse<impl Stream<Item = StdResult<Event, Infallible>>>> {

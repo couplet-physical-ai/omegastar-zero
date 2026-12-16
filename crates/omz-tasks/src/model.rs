@@ -1,5 +1,6 @@
-//! What the `tasks.*` operations answer, made from the engine's JSON. People are OMZ person ids and
-//! text carries OMZ mention markup; the engine's own user ids never leave this crate.
+//! What the `tasks.*` operations answer, made from the engine's JSON.
+//! People are OMZ person ids, and text carries OMZ mention markup.
+//! The engine's own user ids never leave this crate.
 
 use std::collections::HashMap;
 

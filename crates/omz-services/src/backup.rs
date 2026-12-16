@@ -1,6 +1,7 @@
-//! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive under
-//! `<data_dir>/backups/<id>/`. An installed service module's data is its schema in the server's
-//! database; a built-in engine's is its own database (see [`crate::engines`]).
+//! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive.
+//! Archives live under `<data_dir>/backups/<id>/`.
+//! An installed service module's data is its schema in the server's database.
+//! A built-in engine's is its own database (see [`crate::engines`]).
 
 use std::io;
 use std::path::{Path as FsPath, PathBuf};

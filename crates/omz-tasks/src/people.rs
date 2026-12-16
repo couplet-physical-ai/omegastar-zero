@@ -338,8 +338,9 @@ pub(crate) enum Role {
     Admin,
 }
 
-/// Makes the person a workspace admin in the engine while they have `tasks:admin`, and a member
-/// again when they lose it, so the engine allows what OMZ allows and records them as the actor.
+/// Makes the person a workspace admin in the engine while they have `tasks:admin`.
+/// They become a member again when they lose it.
+/// So the engine allows what OMZ allows, and records them as the actor.
 pub(crate) async fn align_role(
     state: &AppState,
     bridge: &Bridge,

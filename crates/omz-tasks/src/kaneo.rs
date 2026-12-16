@@ -255,7 +255,7 @@ pub(crate) fn refused(status: StatusCode, body: &Value, what: &'static str) -> E
     }
 }
 
-/// The code of [`refused`] for a 401: an API key or session the engine no longer knows.
+/// The code of [`refused`] for a 401: an API key or session the engine does not know.
 pub(crate) const UNAUTHORIZED: &str = "tasks_engine_unauthorized";
 
 /// Whether `error` is the engine refusing credentials, which a new key or session fixes.

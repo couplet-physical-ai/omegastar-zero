@@ -177,8 +177,8 @@ impl Bridge {
         }
     }
 
-    /// Runs `call` as `person` with their own key, minting it first when needed and again once when
-    /// the engine refuses it.
+    /// Runs `call` as `person` with their own key.
+    /// The key is minted first when needed, and again once when the engine refuses it.
     pub(crate) async fn as_person(
         &self,
         state: &AppState,

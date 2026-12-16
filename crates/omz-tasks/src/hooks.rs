@@ -182,8 +182,8 @@ fn newly_mentioned(old: &str, new: &str) -> Vec<Uuid> {
         .collect()
 }
 
-/// Tells the people a task's description newly mentions, now that `actor` saved it over `old`, the
-/// description before as OMZ text. The engine's events do not carry the description before.
+/// Tells the people a task's description newly mentions, now that `actor` saved it.
+/// `old` is the description before, as OMZ text; the engine's events do not carry it.
 pub(crate) async fn mentioned_anew(state: &AppState, actor: Uuid, task: &Task, old: &str) {
     let mentioned = newly_mentioned(old, &task.description);
     if mentioned.is_empty() {

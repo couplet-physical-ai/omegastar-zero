@@ -1,7 +1,8 @@
-//! The task engine: Kaneo's API server (MIT, `ghcr.io/usekaneo/kaneo`) in one container, on the
-//! loopback with podman or in a pod on K3s. The image holds only the API, and only the server talks to
-//! it: people use the Tasks screens of the OMZ app and the `tasks.*` operations. The engine keeps its
-//! data in a database of its own on the server's PostgreSQL, `<server database>_tasks`.
+//! The task engine: Kaneo's API server (MIT, `ghcr.io/usekaneo/kaneo`) in one container.
+//! It runs on the loopback with podman, or in a pod on K3s.
+//! The image holds only the API.
+//! Only the server talks to it; people use the Tasks screens of the OMZ app and the `tasks.*` operations.
+//! The engine keeps its data in a database of its own on the server's PostgreSQL, `<server database>_tasks`.
 
 use std::time::Duration;
 
@@ -33,8 +34,9 @@ const NOTIFICATION_KEY: &str = "NOTIFICATION_KEY";
 const TICK: Duration = Duration::from_secs(60);
 const MEMORY_MIB: u32 = 1024;
 
-/// Kaneo's API listens on port 1337 of every address. This preload moves it to `OMZ_TASKS_PORT` on
-/// `OMZ_TASKS_HOST` and runs the API's entry point, which only starts when it is the main module.
+/// Kaneo's API listens on port 1337 of every address.
+/// This preload moves it to `OMZ_TASKS_PORT` on `OMZ_TASKS_HOST`, then runs the API's entry point.
+/// That entry point only starts when it is the main module.
 const PRELOAD: &str = concat!(
     r#"const n=require("node:net"),l=n.Server.prototype.listen;"#,
     r#"n.Server.prototype.listen=function(...a){if(a[0]===1337){a[0]=Number(process.env.OMZ_TASKS_PORT);"#,
@@ -205,9 +207,8 @@ async fn stop_managed(state: &AppState) -> Result<()> {
     Ok(())
 }
 
-/// Keeps the engine running and in step while the module is on: the container, its accounts, the
-/// people and the project webhooks. Also hands the engine to the `services.*` admin operations, for
-/// its logs, backups and restores.
+/// Keeps the container, its accounts, the people and the project webhooks in step while the module is on.
+/// Also hands the engine to the `services.*` admin operations, for its logs, backups and restores.
 pub fn start(state: &AppState) {
     engines::register(&ENGINE);
     tokio::spawn(watch(state.clone()));

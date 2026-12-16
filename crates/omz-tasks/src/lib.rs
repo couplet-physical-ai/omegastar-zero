@@ -1,16 +1,21 @@
 //! Tasks: projects, tasks, comments and labels.
 //!
-//! The work runs on a bundled task engine, Kaneo's API server (MIT), which the server starts when
-//! the module is on and keeps in step every minute (see [`start`]). The engine is only a back end:
-//! people use the OMZ app and the `tasks.*` operations, which the MCP server and the CLI also offer.
+//! The work runs on a bundled task engine, Kaneo's API server (MIT).
+//! The server starts it when the module is on, and keeps it in step every minute (see [`start`]).
+//! The engine is only a back end.
+//! People use the OMZ app and the `tasks.*` operations, which the MCP server and the CLI also offer.
 //!
-//! - Every OMZ person gets an engine account ahead of time, and the server holds an engine API key
-//!   for each, minted on their first call. Calls run with the caller's own key, so the engine checks
-//!   their rights and records them as the actor. A system account only administers.
-//! - People in and out are OMZ person ids. Mentions are `@[Name](person:<uuid>)` in OMZ and the
-//!   engine's own mention markup inside it.
-//! - The engine sends each project's task events back to the server, signed, and the module turns
-//!   them into notifications.
+//! - Every OMZ person gets an engine account ahead of time.
+//!   The server holds an engine API key for each, minted on their first call.
+//!
+//! - Calls run with the caller's own key, so the engine checks their rights and records them as the actor.
+//!   A system account only administers.
+//!
+//! - People in and out are OMZ person ids.
+//!   Mentions are `@[Name](person:<uuid>)` in OMZ, and the engine's own mention markup inside it.
+//!
+//! - The engine sends each project's task events back to the server, signed.
+//!   The module turns them into notifications.
 //!
 //! Parts of the engine's behaviour this module relies on are described next to the code that does.
 //! The engine is © the Kaneo contributors, MIT licence; this crate holds none of its code.
@@ -58,8 +63,8 @@ pub struct Adopted {
     pub url: String,
     /// A browser origin the engine trusts.
     pub origin: String,
-    /// The password of the engine's first account, which becomes the module's system account, or of
-    /// an account to make on an engine nobody signed up to yet.
+    /// The password of the engine's first account, which becomes the module's system account.
+    /// On an engine nobody signed up to yet, the account is made with it.
     pub system_password: Secret,
     /// The engine's database, where minted keys get their rate limit lifted. Without it they keep it.
     pub database_url: Option<Secret>,
