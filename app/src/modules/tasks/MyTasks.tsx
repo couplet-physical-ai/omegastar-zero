@@ -1,0 +1,141 @@
+import { useEffect, useState } from "react";
+
+import { Button, Checkbox, EmptyState, Skeleton } from "../../ui";
+import { useRouter } from "../../shell/router";
+import { useLoad } from "../../shell/useLoad";
+import { useToggleDone } from "./actions";
+import { tasksApi } from "./api";
+import { usePeople, useTaskChanges, useTasks } from "./data";
+import { Filters } from "./Filters";
+import { TaskRows, useToday } from "./parts";
+import { QuickAdd } from "./QuickAdd";
+import { LoadError } from "./Screens";
+import { applyFilter, EMPTY_FILTER, type Filter, isDone, isFiltering, myTaskGroups, removeTask, upsertTask } from "./state";
+import type { Status, Task } from "./types";
+
+/** Statuses of every project in `tasks`, keyed by project id. */
+function useStatusesOf(tasks: readonly Task[]): ReadonlyMap<string, Status[]> {
+  const { statuses } = useTasks();
+  const [known, setKnown] = useState<ReadonlyMap<string, Status[]>>(() => new Map());
+  const key = [...new Set(tasks.map((task) => task.project_id))].toSorted().join(",");
+  useEffect(() => {
+    let live = true;
+    const ids = key ? key.split(",") : [];
+    void Promise.all(ids.map((id) => statuses(id).then((list) => [id, list] as const, () => [id, [] as Status[]] as const))).then(
+      (pairs) => live && setKnown(new Map(pairs)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, statuses]);
+  return known;
+}
+
+/** Everything assigned to the person, grouped by when it is due. The default Tasks screen. */
+export function MyTasks() {
+  const { me, projects, labels, project, openTask } = useTasks();
+  const { navigate } = useRouter();
+  const loaded = useLoad(() => tasksApi.mine(), "mine");
+  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [source, setSource] = useState(loaded.data);
+  const [filter, setFilter] = useState<Filter>(EMPTY_FILTER);
+  const [withDone, setWithDone] = useState(false);
+  const today = useToday();
+  if (loaded.data !== source) {
+    setSource(loaded.data);
+    if (loaded.data) setTasks(loaded.data.items);
+  }
+  useTaskChanges((change) => {
+    setTasks((all) => {
+      if (!all) return all;
+      if (change.kind === "deleted") return removeTask(all, change.task.id);
+      const listed = all.some((task) => task.id === change.task.id);
+      return listed || change.task.assignee_id === me ? upsertTask(all, change.task) : all;
+    });
+  });
+  const list = tasks ?? [];
+  const statusesOf = useStatusesOf(list);
+  const people = usePeople(list.flatMap((task) => (task.assignee_id ? [task.assignee_id] : [])));
+  const shown = applyFilter(list, filter, me);
+  const done = (task: Task) => isDone(task, statusesOf.get(task.project_id) ?? []);
+  const groups = myTaskGroups(shown, today, done, withDone);
+  const toggleDone = useToggleDone();
+  const openCount = list.filter((task) => !done(task)).length;
+  const hasProjects = projects.some((one) => !one.archived);
+
+  let body;
+  if (loaded.error && !tasks) {
+    body = <LoadError error={loaded.error} retry={loaded.reload} what="your tasks" />;
+  } else if (!tasks) {
+    body = (
+      <div className="tasks-skeleton" aria-busy="true" aria-label="Loading your tasks">
+        {[0, 1, 2, 3].map((row) => (
+          <Skeleton key={row} height={36} />
+        ))}
+      </div>
+    );
+  } else if (!hasProjects) {
+    body = (
+      <EmptyState
+        icon="task"
+        title="Start with a project"
+        body="Tasks live in projects. Make one for a team or a piece of work, then add tasks to it."
+        action={
+          <Button variant="primary" icon="plus" onClick={() => navigate("/tasks/projects?new=1")}>
+            New project
+          </Button>
+        }
+      />
+    );
+  } else if (groups.length === 0) {
+    body = isFiltering(filter) ? (
+      <EmptyState icon="filter" title="No tasks match" body="Try other words or clear the filters." action={<Button onClick={() => setFilter(EMPTY_FILTER)}>Clear filters</Button>} />
+    ) : (
+      <EmptyState
+        icon="check"
+        title={list.length ? "All done" : "Nothing on your plate"}
+        body={list.length ? "Every task assigned to you is done." : "Tasks assigned to you show up here. Press N to add one."}
+      />
+    );
+  } else {
+    body = (
+      <TaskRows
+        label="mine"
+        groups={groups}
+        onOpen={(task) => openTask(task.ref)}
+        onToggleDone={(task) => toggleDone(task, statusesOf.get(task.project_id) ?? [])}
+        render={(task) => ({
+          statuses: statusesOf.get(task.project_id) ?? [],
+          people,
+          today,
+          projectName: project(task.project_id)?.name,
+          done: done(task),
+          showAssignee: false,
+        })}
+      />
+    );
+  }
+
+  return (
+    <div className="tasks-screen">
+      <div className="tasks-screen__head">
+        <h1 className="tasks-title">
+          My tasks
+          {tasks ? (
+            <span className="tasks-title__count" aria-label={`${openCount} open`}>
+              {openCount}
+            </span>
+          ) : null}
+        </h1>
+      </div>
+      {hasProjects ? <QuickAdd /> : null}
+      {tasks && list.length ? (
+        <div className="tasks-toolbar">
+          <Filters filter={filter} onChange={setFilter} people={people} labels={labels} shown={shown.length} total={list.length} byAssignee={false} />
+          <Checkbox className="tasks-toolbar__done" label="Show done" checked={withDone} onChange={setWithDone} />
+        </div>
+      ) : null}
+      {body}
+    </div>
+  );
+}
