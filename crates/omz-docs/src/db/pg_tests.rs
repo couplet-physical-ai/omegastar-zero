@@ -9,6 +9,7 @@ mod tests {
     use std::str::FromStr;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     use axum::body::{Body, to_bytes};
     use axum::extract::State;
@@ -28,7 +29,7 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
     use tower::ServiceExt;
-    use uuid::Uuid;
+    use uuid::{Uuid, Variant};
 
     use crate::blobs::{self, BlobStore};
     use crate::caller::{Caller, Level, Origin, forget_principals};
@@ -314,12 +315,79 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(counts, (1, 1, 1, 1, 1, 0));
-        let (a, b): (Uuid, Uuid) = sqlx::query_as("SELECT omz.docs_uuid_v7(), omz.docs_uuid_v7()")
-            .fetch_one(db.pool())
+        db.pool().close().await;
+        test_db.close().await;
+    }
+
+    fn unix_ms(id: Uuid) -> u64 {
+        let mut ms = [0; 8];
+        ms[2..].copy_from_slice(&id.as_bytes()[..6]);
+        u64::from_be_bytes(ms)
+    }
+
+    #[tokio::test]
+    async fn uuid_v7_ids_rise_on_a_connection_even_when_the_clock_falls_behind() {
+        let Some(test_db) = TestDb::create().await else {
+            return;
+        };
+        let db = Db::connect(&test_db.url).await.unwrap();
+        let specs = modules();
+        let all: Vec<&Migrator> = iter::once(&omz_core::MIGRATOR)
+            .chain(specs.iter().filter_map(|spec| spec.migrator))
+            .collect();
+        run_migrations(&db, &all).await.unwrap();
+        let mut conn = db.pool().acquire().await.unwrap();
+        let batch = "SELECT omz.docs_uuid_v7() FROM generate_series(1, 5000)";
+        let mut ids: Vec<Uuid> = sqlx::query_scalar(batch)
+            .fetch_all(&mut *conn)
             .await
             .unwrap();
-        assert_eq!((a.get_version_num(), b.get_version_num()), (7, 7));
-        assert!(a < b);
+        ids.extend(
+            sqlx::query_scalar::<_, Uuid>(batch)
+                .fetch_all(&mut *conn)
+                .await
+                .unwrap(),
+        );
+        let now = u64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        for id in &ids {
+            assert_eq!(
+                (id.get_version_num(), id.get_variant()),
+                (7, Variant::RFC4122),
+                "{id}"
+            );
+            assert!(unix_ms(*id).abs_diff(now) < 60_000, "{id}");
+        }
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        let ahead = (now + 3_600_000) * 4096;
+        sqlx::query("SELECT set_config('omz_docs.uuid_v7_tick', $1, false)")
+            .bind(ahead.to_string())
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let next: [Uuid; 2] = [
+            sqlx::query_scalar("SELECT omz.docs_uuid_v7()")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap(),
+            sqlx::query_scalar("SELECT omz.docs_uuid_v7()")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap(),
+        ];
+        let ticks = next.map(|id| {
+            (
+                unix_ms(id),
+                u16::from_be_bytes([id.as_bytes()[6], id.as_bytes()[7]]) & 0x0fff,
+            )
+        });
+        assert_eq!(ticks, [(now + 3_600_000, 1), (now + 3_600_000, 2)]);
+        drop(conn);
         db.pool().close().await;
         test_db.close().await;
     }
