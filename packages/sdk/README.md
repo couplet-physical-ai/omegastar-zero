@@ -69,8 +69,12 @@ export default function Board({ node }: PluginPageProps) {
 | `usePluginStorage()` | `get`, `set` and `remove` in browser storage kept apart per plugin. |
 | `useTheme()` | `{ theme: "light" \| "dark" }`. |
 | `toast(text, { tone? })` | A message in the app's toast stack; `tone` is `neutral`, `good` or `bad`. |
+| `PeoplePicker` | The app's people picker: one person or several as chips. Needs 1.1. |
+| `MentionInput`, `MentionText` | A textarea where `@` offers people, and stored text shown with `@Name` links. Needs 1.1. |
+| `searchMentions(q, opts?)`, `notifyMentions(input)` | Find people and pages to mention; tell the people a text mentions. Needs 1.1. |
+| `parseMentions`, `extractMentions`, `mentionsToPlainText`, `mentionMarkup` | Read and write mentions, `@[Name](person:<id>)`, without the server. |
 | `getHost()`, `installHost(host)`, `HOST_KEY` | The host the app publishes; `installHost` lets tests render a plugin with a fake host. |
-| `SDK_VERSION` | The version of the host contract, `1.0.0`. |
+| `SDK_VERSION` | The version of the host contract, `1.1.0`. |
 
 Failed calls reject with an `SdkError`: `{ status, code, message, hint? }`, the server's error shape plus the HTTP status.
 

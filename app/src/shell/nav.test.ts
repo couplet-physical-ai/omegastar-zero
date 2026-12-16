@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { moduleIcon, navEntries, phoneTabs, visibleTo } from "./nav";
+import { landingPath, moduleIcon, navEntries, splitNav, visibleTo } from "./nav";
 
 const registry = [
   { id: "people", name: "People", path: "/people" },
@@ -61,22 +61,58 @@ describe("moduleIcon", () => {
   });
 });
 
-describe("phoneTabs", () => {
-  const entries = ["people", "connections", "access", "passwords", "chat", "docs", "builder", "assets"].map((id) => ({ id }));
+describe("splitNav", () => {
+  const entries = ["people", "connections", "access", "passwords", "chat", "docs", "builder", "assets", "tasks"].map((id) => ({ id }));
 
-  it("keeps the preferred modules on the bar in nav order and the rest under More", () => {
-    const { bar, more } = phoneTabs(entries);
-    expect(ids(bar)).toEqual(["people", "passwords", "chat", "docs"]);
-    expect(ids(more)).toEqual(["connections", "access", "builder", "assets"]);
+  it("puts Tasks, Chat and Docs first and everything else under More in nav order", () => {
+    const { primary, more } = splitNav(entries);
+    expect(ids(primary)).toEqual(["tasks", "chat", "docs"]);
+    expect(ids(more)).toEqual(["people", "connections", "access", "passwords", "builder", "assets"]);
   });
 
-  it("fills free slots in nav order when preferred modules are off", () => {
-    const { bar, more } = phoneTabs([{ id: "builder" }, { id: "people" }, { id: "assets" }, { id: "fleet" }, { id: "tasks" }]);
-    expect(ids(bar)).toEqual(["builder", "people", "assets", "fleet"]);
-    expect(ids(more)).toEqual(["tasks"]);
+  it("leaves the primary row short when a module is off instead of promoting another", () => {
+    const { primary, more } = splitNav([{ id: "people" }, { id: "docs" }, { id: "fleet" }]);
+    expect(ids(primary)).toEqual(["docs"]);
+    expect(ids(more)).toEqual(["people", "fleet"]);
+  });
+});
+
+describe("Tasks", () => {
+  const withTasks = [{ id: "tasks", name: "Tasks", path: "/tasks" }, ...registry];
+
+  it("stays in the nav while the server has no Tasks module, so its page can say how to set it up", () => {
+    const listed = [
+      { id: "chat", name: "Chat", enabled: true },
+      { id: "people", name: "People", enabled: true },
+    ];
+    expect(ids(navEntries(withTasks, listed, "member"))).toEqual(["tasks", "people", "chat"]);
+  });
+});
+
+const on = (...names: string[]) => names.map((id) => ({ id, name: id, enabled: true }));
+
+describe("landingPath", () => {
+  const entries = [
+    { id: "tasks", name: "Tasks", path: "/tasks" },
+    { id: "chat", name: "Chat", path: "/chat" },
+    { id: "docs", name: "Docs", path: "/docs" },
+    { id: "people", name: "People", path: "/people" },
+  ];
+  it("opens Tasks once the server runs it", () => {
+    expect(landingPath(entries, on("tasks", "chat", "docs"))).toBe("/tasks");
   });
 
-  it("puts everything on the bar when it fits", () => {
-    expect(phoneTabs([{ id: "people" }, { id: "chat" }])).toEqual({ bar: [{ id: "people" }, { id: "chat" }], more: [] });
+  it("skips Tasks while it is not set up, and Chat while it is off", () => {
+    expect(landingPath(entries, on("chat", "docs"))).toBe("/chat");
+    expect(landingPath(entries.filter((entry) => entry.id !== "chat"), on("docs"))).toBe("/docs");
+  });
+
+  it("falls back to the first other page, and to nothing without pages", () => {
+    expect(landingPath([entries[0]!, entries[3]!], on("people"))).toBe("/people");
+    expect(landingPath([], null)).toBeNull();
+  });
+
+  it("does not pick Tasks before the server answers", () => {
+    expect(landingPath(entries, null)).toBe("/chat");
   });
 });

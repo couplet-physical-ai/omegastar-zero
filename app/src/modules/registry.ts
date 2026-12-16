@@ -17,12 +17,13 @@ export interface ModuleEntry {
 
 /** Built-in module pages in nav order. Add a module with one line here. */
 export const modules: readonly ModuleEntry[] = [
+  { id: "tasks", name: "Tasks", path: "/tasks", page: lazy(() => import("./tasks")) },
+  { id: "chat", name: "Chat", path: "/chat", page: lazy(() => import("./chat")) },
+  { id: "docs", name: "Docs", path: "/docs", page: lazy(() => import("./docs")) },
   { id: "people", name: "People", path: "/people", page: lazy(() => import("./people")) },
   { id: "connections", name: "Connections", path: "/connections", page: lazy(() => import("./connections")) },
   { id: "access", name: "Access", path: "/access", page: lazy(() => import("./access")) },
   { id: "passwords", name: "Passwords", path: "/passwords", page: lazy(() => import("./passwords")) },
-  { id: "chat", name: "Chat", path: "/chat", page: lazy(() => import("./chat")) },
-  { id: "docs", name: "Docs", path: "/docs", page: lazy(() => import("./docs")) },
   { id: "builder", name: "Builder", path: "/builder", admin: true, server: "platform", page: lazy(() => import("./builder")) },
 ];
 

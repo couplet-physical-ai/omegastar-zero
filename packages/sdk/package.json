@@ -1,6 +1,6 @@
 {
   "name": "@omegastar-zero/sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The plugin SDK of Omegastar Zero: typed access to the API, the signed-in person and the app shell.",
   "license": "Apache-2.0",
   "type": "module",

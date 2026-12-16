@@ -1,0 +1,256 @@
+/* People pickers and mentions: chips in a field, one list under the field or at the `@`. */
+
+.ui-person-search,
+.ui-people,
+.ui-mention-input {
+  position: relative;
+  min-width: 0;
+}
+
+/* the picker: chips and the search input share one field that grows a row at a time */
+.ui-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-h);
+  padding: 4px 6px;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: text;
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.ui-people:hover:not(.ui-people--disabled) {
+  border-color: color-mix(in srgb, var(--hairline-strong), var(--text) 12%);
+}
+.ui-people:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.ui-people--disabled {
+  background: var(--surface-2);
+  cursor: default;
+}
+.ui-people__chips {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-people__input {
+  flex: 1 1 120px;
+  min-width: 120px;
+  height: 24px;
+  padding: 0 4px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs);
+}
+.ui-people__input::placeholder {
+  color: var(--faint);
+}
+.ui-people__empty {
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.ui-person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 2px 0 3px;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.ui-people--disabled .ui-person-chip {
+  padding-right: 8px;
+}
+.ui-person-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-person-chip__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ui-person-chip__remove:hover,
+.ui-person-chip__remove:focus-visible {
+  outline: none;
+  background: var(--hover);
+  color: var(--text);
+}
+.ui-person-chip__remove:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+/* the list: a raised popover like the menus, rows keep the focus in the field */
+.ui-people-menu {
+  position: absolute;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-pop);
+  animation: ui-drop-in var(--dur) var(--ease-enter);
+}
+.ui-people-menu--below {
+  top: calc(100% + 6px);
+  left: 0;
+  width: max(100%, 280px);
+}
+.ui-people-menu--at {
+  max-width: 100%;
+}
+.ui-people-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s-2) 10px 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+.ui-people-menu__list {
+  max-height: 264px;
+  margin: 0;
+  padding: var(--s-1);
+  overflow-y: auto;
+  list-style: none;
+}
+.ui-people-menu__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px var(--s-2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.ui-people-menu__option[aria-selected="true"] {
+  background: var(--hover);
+}
+.ui-people-menu__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-people-menu__name,
+.ui-people-menu__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-people-menu__name {
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+}
+.ui-people-menu__detail {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+.ui-people-menu__status {
+  padding: 6px 10px 10px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.ui-people-menu__keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding: 6px 10px;
+  border-top: var(--hair) solid var(--hairline-soft);
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+.ui-people-menu__keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ui-people-menu__keys .ui-kbd {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+}
+
+/* the mention textarea: the text sits on a backdrop that marks each mention in the same place */
+.ui-mention-input .ui-textarea {
+  position: relative;
+  background: transparent;
+}
+.ui-mention-input__backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 9px 11px;
+  overflow: hidden;
+  border: var(--hair) solid transparent;
+  border-radius: var(--r);
+  background: var(--surface);
+  color: transparent;
+  font: inherit;
+  font-size: var(--fs);
+  line-height: var(--lh);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.ui-mention-input__backdrop mark {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: transparent;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+/* a rich text mention: the Docs editor stores it as a person: link */
+.ui-mention,
+a[href^="person:"] {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+@media (pointer: coarse) {
+  .ui-people-menu__option {
+    min-height: 44px;
+  }
+  .ui-people-menu__keys {
+    display: none;
+  }
+  .ui-people__input {
+    font-size: 16px;
+  }
+}
