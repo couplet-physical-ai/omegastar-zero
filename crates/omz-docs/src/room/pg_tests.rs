@@ -220,7 +220,7 @@ struct Server {
 impl Server {
     async fn start(kit: &Kit) -> Self {
         let state = kit.state().await;
-        let app = live::routes(state.clone())
+        let app = (crate::spec().routes)(state.clone())
             .layer(middleware::from_fn_with_state(state.clone(), authenticate));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
