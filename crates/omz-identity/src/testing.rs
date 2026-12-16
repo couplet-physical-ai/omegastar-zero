@@ -1,5 +1,6 @@
 use std::env;
 use std::str::FromStr;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -14,6 +15,7 @@ use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPool};
 use sqlx::{AssertSqlSafe, ConnectOptions};
 use tokio::net::TcpListener;
+use tokio::runtime::Builder as RuntimeBuilder;
 use tower::ServiceExt;
 use utoipa::openapi::OpenApi;
 use uuid::Uuid;
@@ -23,10 +25,49 @@ use crate::kc::Enabled;
 use crate::{authenticator, spec};
 
 /// A database of its own for one test, created next to `OMZ_TEST_DATABASE_URL`.
+/// `drop().await` removes it. When a test panics first, `Drop` does it,
+/// so failing tests and mutation runs leave nothing behind on the PostgreSQL server.
 pub(crate) struct TempDb {
     admin: PgPool,
+    base: String,
     name: String,
     pub(crate) url: String,
+    removed: bool,
+}
+
+async fn remove_database(admin: &PgPool, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    )))
+    .execute(admin)
+    .await
+    .map(|_| ())
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        if self.removed {
+            return;
+        }
+        let (base, name) = (self.base.clone(), self.name.clone());
+        // The test's runtime may be unwinding, so the cleanup gets a thread and a runtime of its own.
+        let cleanup = thread::spawn(move || {
+            let Ok(runtime) = RuntimeBuilder::new_current_thread().enable_all().build() else {
+                return;
+            };
+            runtime.block_on(async move {
+                if let Ok(admin) = PgPool::connect(&base).await {
+                    if let Err(error) = remove_database(&admin, &name).await {
+                        eprintln!("left {name} behind: {error}");
+                    }
+                    admin.close().await;
+                }
+            });
+        });
+        if cleanup.join().is_err() {
+            eprintln!("the cleanup of {} stopped", self.name);
+        }
+    }
 }
 
 impl TempDb {
@@ -45,19 +86,16 @@ impl TempDb {
         url.set_path(&name);
         Some(Self {
             admin,
+            base,
             name,
             url: url.to_string(),
+            removed: false,
         })
     }
 
-    pub(crate) async fn drop(self) {
-        sqlx::query(AssertSqlSafe(format!(
-            "DROP DATABASE {} WITH (FORCE)",
-            self.name
-        )))
-        .execute(&self.admin)
-        .await
-        .unwrap();
+    pub(crate) async fn drop(mut self) {
+        remove_database(&self.admin, &self.name).await.unwrap();
+        self.removed = true;
     }
 }
 
@@ -158,4 +196,34 @@ pub(crate) async fn call(
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
     };
     (status, headers, value)
+}
+
+#[tokio::test]
+async fn a_test_that_stops_early_leaves_no_database_behind() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let (admin, name) = (db.admin.clone(), db.name.clone());
+    drop(db);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_database WHERE datname = $1")
+        .bind(&name)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn a_finished_test_removes_its_database() {
+    let Some(db) = TempDb::create().await else {
+        return;
+    };
+    let (admin, name) = (db.admin.clone(), db.name.clone());
+    db.drop().await;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_database WHERE datname = $1")
+        .bind(&name)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
