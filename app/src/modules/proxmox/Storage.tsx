@@ -88,14 +88,32 @@ export function StorageList({ storages, compact }: { storages: readonly Storage[
   return <VirtualTable rows={storages} columns={cols} rowKey={(s) => s.id} label="Storage" initialSort={[{ id: "used", desc: true }]} />;
 }
 
+const SHORTER: Partial<Record<Timeframe, Timeframe>> = { year: "month", month: "week", week: "day", day: "hour" };
+const MIN_POINTS = 4;
+
 function Growth({ storage }: { storage: Storage }) {
   const [timeframe, setTimeframe] = useState<Timeframe>("month");
+  // until someone picks a timeframe, a span with too few samples (a new host) steps down to a shorter one
+  const [picked, setPicked] = useState(false);
   const history = useHistory(`storage:${storage.id}`, timeframe);
+  const samples = (history.data?.series.used ?? []).filter((value) => typeof value === "number").length;
+  const shorter = SHORTER[timeframe];
+  if (!picked && history.data && history.data.timeframe === timeframe && samples < MIN_POINTS && shorter) setTimeframe(shorter);
   const t = useThresholds();
   const days = daysToFull(history.data);
   const line = useMemo(() => (storage.total ? { value: storage.total * t.storage, label: `Alert at ${pct(t.storage)}` } : undefined), [storage.total, t.storage]);
   return (
-    <Section id="pve-growth" title={`Growth of ${storage.name}, ${storageWhere(storage)}`} actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="Growth timeframe" />}>
+    <Section id="pve-growth" title={`Growth of ${storage.name}, ${storageWhere(storage)}`} actions={
+        <TimeframeSwitch
+          value={timeframe}
+          onChange={(next) => {
+            setPicked(true);
+            setTimeframe(next);
+          }}
+          label="Growth timeframe"
+        />
+      }
+    >
       <p className="pve-muted pve-growth-note" aria-live="polite">
         {history.data
           ? days === null
