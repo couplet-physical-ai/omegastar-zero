@@ -1,0 +1,99 @@
+/* Sharing (./ShareDialog.tsx and friends). Tokens only. Neutral: hairlines and whitespace; a state is a glyph plus
+   the colour of its word. People are round, groups are rounded squares. Nothing animates. */
+
+/* Top-anchored, so results and requests grow the dialog downwards instead of making it jump. */
+.osui-dialog.dx-share { width: min(560px, 100%); max-height: min(760px, calc(100% - 8vh)); align-self: flex-start; margin-top: 8vh; }
+.dx-share .osui-modal-body { gap: var(--s-4); padding-bottom: var(--s-5); }
+
+.dx-share-links { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+.dx-share-section { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.dx-share-section + .dx-share-section { border-top: 1px solid var(--line); padding-top: var(--s-4); }
+.dx-share-h { margin: 0; display: flex; align-items: baseline; gap: 6px; font-size: var(--fs); font-weight: 600; color: var(--ink); }
+.dx-share-n { color: var(--ink-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.dx-share-sub { margin: var(--s-2) 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+.dx-share-lede { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--ink-2); font-size: var(--fs); line-height: var(--lh); }
+.dx-share-lede .dx-lock { position: relative; top: 1px; }
+.dx-share-why { margin: 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: var(--lh); }
+.dx-share-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
+.dx-share-q { color: var(--ink); font-size: var(--fs); }
+.dx-share-readonly { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-1); }
+.dx-share-state { padding: var(--s-2) 0; margin: 0; align-items: flex-start; text-align: left; }
+
+.dx-share-problem { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--fs); line-height: var(--lh); color: var(--ink-2); }
+.dx-share-problem svg { flex: none; margin-top: 3px; color: var(--bad); }
+.dx-share-problem b { color: var(--ink); font-weight: 600; }
+
+/* ---- rows ---- */
+.dx-grants { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dx-grant { display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 3px 0; }
+.dx-grant + .dx-grant, .dx-req + .dx-req { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.dx-grant-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); gap: 2px; }
+.dx-grant-name { color: var(--ink); font-size: var(--fs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dx-grant-you { color: var(--ink-3); }
+.dx-grant-sub { color: var(--ink-3); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dx-level { width: 124px; flex: none; font-size: var(--fs); }
+.dx-level-word { width: 124px; flex: none; padding-left: 11px; color: var(--ink-2); font-size: var(--fs); }
+.dx-grant-gap { width: var(--control-h); flex: none; }
+.dx-grant-remove { color: var(--ink-3); }
+.dx-grant-remove:hover { color: var(--ink); }
+.dx-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink-2); }
+
+/* ---- picker ---- */
+.dx-pick { display: flex; flex-direction: column; gap: 6px; }
+.dx-pick-row { display: flex; align-items: center; gap: var(--s-2); }
+.dx-pick-input { flex: 1; min-width: 0; font-size: var(--fs); }
+.dx-pick-chip {
+  flex: 1; min-width: 0; height: var(--control-h); display: flex; align-items: center; gap: 6px; padding: 0 2px 0 5px;
+  border: 1px solid var(--line-2); border-radius: var(--r-btn); background: var(--panel);
+}
+.dx-pick-chip-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs); }
+.dx-pick-chip .btn.icon { width: 24px; height: 24px; }
+.dx-pick-note { margin: 0; color: var(--ink-3); font-size: var(--fs-sm); }
+.dx-pick-list {
+  max-height: 268px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--elev); box-shadow: var(--shadow-sm); overscroll-behavior: contain;
+}
+.dx-pick-group-h { padding: 6px 8px 3px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; }
+.dx-pick-opt { display: flex; align-items: center; gap: var(--s-2); padding: 5px 8px; border-radius: var(--r-sm); cursor: default; }
+.dx-pick-opt[aria-selected="true"] { background: var(--hover); }
+.dx-pick-opt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh-tight); gap: 1px; }
+.dx-pick-opt-name { color: var(--ink); font-size: var(--fs); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dx-pick-opt-sub { color: var(--ink-3); font-size: var(--fs-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dx-pick-opt-has { flex: none; color: var(--ink-3); font-size: var(--fs-sm); }
+.dx-pick-empty { padding: 8px; color: var(--ink-2); font-size: var(--fs); }
+
+/* ---- requests ---- */
+.dx-req { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px var(--s-2); padding: 6px 0; }
+.dx-req-actions { display: flex; align-items: center; gap: 6px; }
+.dx-req-msg { grid-column: 2 / -1; margin: 0; color: var(--ink-2); font-size: var(--fs); line-height: var(--lh); overflow-wrap: anywhere; }
+.dx-req-scope { grid-column: 2 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-3); color: var(--ink-2); font-size: var(--fs-sm); }
+.dx-req-only { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); cursor: pointer; }
+.dx-req-only input { margin: 0; }
+
+/* ---- ask for access ---- */
+.dx-ask { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; max-width: 420px; }
+.dx-ask-row { display: flex; align-items: center; gap: var(--s-2); }
+.dx-ask-label { color: var(--ink-2); font-size: var(--fs); }
+.dx-ask-note { height: auto; min-height: 56px; padding: 6px 10px; resize: vertical; font: inherit; font-size: var(--fs); line-height: var(--lh); }
+.dx-ask-actions { display: flex; justify-content: flex-start; }
+.dx-ask-done { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs); }
+.dx-ask-done svg { flex: none; color: var(--ok); }
+
+/* ---- the Info rail's line ---- */
+.dx-access-summary { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--ink-2); font-size: var(--fs); line-height: var(--lh); }
+.dx-access-summary .dx-lock { position: relative; top: 1px; }
+
+@media (max-width: 520px) {
+  .osui-dialog.dx-share { margin-top: 0; }
+  .dx-pick-row { flex-wrap: wrap; }
+  .dx-pick-input, .dx-pick-chip { flex-basis: 100%; }
+  .dx-pick-row .dx-level { flex: 1; }
+  .dx-grant .dx-level, .dx-level-word { width: 118px; }
+  .dx-grant .dx-level { padding-left: 8px; padding-right: 22px; background-position: right 6px center; }
+  .dx-level-word { padding-left: 9px; }
+  .dx-req { grid-template-columns: auto minmax(0, 1fr); }
+  .dx-req-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .dx-req-msg { grid-column: 1 / -1; }
+  .dx-req-scope { grid-column: 1 / -1; }
+}

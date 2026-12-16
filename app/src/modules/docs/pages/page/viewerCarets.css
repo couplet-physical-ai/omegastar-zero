@@ -1,0 +1,29 @@
+/* Other people's carets for a static reader, as the editor draws them (editor.css .os-caret): still, coloured by the
+   person; the name shows while that person acts (`data-active`) or on hover. A zero-height layer under the page. */
+.dx-carets { position: relative; height: 0; pointer-events: none; }
+.dx-vsel { position: absolute; pointer-events: none; }
+.dx-vcaret { position: absolute; margin-left: -1px; border-left: 2px solid var(--caret); pointer-events: none; }
+.dx-vcaret::after { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 6px; pointer-events: auto; }
+.dx-vcaret-label {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 1px 5px;
+  border-radius: var(--r-xs) var(--r-xs) var(--r-xs) 0;
+  background: var(--caret);
+  color: var(--caret-ink, var(--ink));
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dx-vcaret[data-active] .dx-vcaret-label, .dx-vcaret:hover .dx-vcaret-label { opacity: 1; }
+/* Their editor lost focus (they are still here): the caret stays where it was, dimmed, its name only on hover. */
+.dx-vcaret[data-dim] { opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) { .dx-vcaret-label { transition: none; } }
+@media print { .dx-carets { display: none; } }

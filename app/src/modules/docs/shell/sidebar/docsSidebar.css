@@ -1,0 +1,124 @@
+/* Docs' column (./DocsSidebarBody.tsx) on the Apps column's rows and labels (shell/sidebar.css .tab, .side-label).
+   Neutral only: no coloured borders, rails or tinted boxes; state is a glyph or a dot and the word's colour. */
+
+/* Rows are links: drawn exactly like the Apps rows. */
+a.tab.docs-row { text-decoration: none; cursor: default; }
+.docs-row .dx-lock { margin-right: 2px; }
+.docs-row.untitled .tt { color: var(--ink-3); }
+.docs-row-note {
+  flex: 0 1 auto; min-width: 0; max-width: 36%; padding-right: 6px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--ink-2); font-size: var(--fs-xs); font-weight: 400;
+}
+
+.docs-side-top { flex: none; padding: 0 10px 4px; margin: 0 2px; }
+
+/* The space switcher: the space you're in, a little heavier than a row, with ⌃⌄ for "more spaces". */
+.docs-switch {
+  width: 100%; height: var(--row-h); flex: none;
+  display: flex; align-items: center; gap: 9px; padding: 0 6px 0 9px;
+  border: 0; border-radius: var(--radius); background: transparent;
+  color: var(--ink); font-size: var(--fs); font-weight: 600; text-align: left; letter-spacing: -0.005em;
+  transition: background-color var(--dur-1) var(--ease);
+}
+.docs-switch .tt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.docs-switch-chev { flex: none; color: var(--ink-3); }
+.docs-switch:hover, .docs-switch.open { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.docs-switch:focus-visible { outline: none; box-shadow: var(--focus); }
+:root[data-theme="dark"] .docs-switch:hover, :root[data-theme="dark"] .docs-switch.open { background: color-mix(in srgb, #fff 6%, transparent); }
+
+/* A space's mark: its emoji, or its first letter on a quiet tile. */
+.docs-mark {
+  display: inline-grid; place-items: center; flex: none; border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink-2);
+  font-weight: 650; line-height: 1; letter-spacing: 0;
+}
+.docs-mark.emoji { background: transparent; }
+
+.docs-nav { margin-top: 6px; }
+
+/* Notifications: the count in plain ink with a small dot (never a badge). */
+.docs-count { flex: none; display: inline-flex; align-items: center; gap: 5px; padding-right: 7px; color: var(--ink); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.docs-count-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.tab.docs-bell.open { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+:root[data-theme="dark"] .tab.docs-bell.open { background: color-mix(in srgb, #fff 6%, transparent); }
+
+/* Sections: a sentence-case label that folds the list away (the chevron shows on hover, or when folded). */
+.docs-sec { display: flex; flex-direction: column; flex: none; margin-top: 10px; }
+.docs-sec-head { display: flex; align-items: center; gap: 2px; }
+.docs-sec-toggle {
+  flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; cursor: default;
+  border-radius: var(--r-sm); font-family: inherit;
+}
+/* ink-3 is 4.4:1 on the tinted column; labels here need 4.5. */
+.docs-sec-toggle { color: var(--ink-2); }
+.docs-sec-toggle:hover { color: var(--ink); }
+.docs-sec-toggle:focus-visible { outline: none; box-shadow: var(--focus); }
+.docs-sec-chev { flex: none; opacity: 0; transform: rotate(90deg); transition: opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
+.docs-sec.folded .docs-sec-chev { transform: none; opacity: 1; }
+.docs-sec-head:hover .docs-sec-chev, .docs-sec-toggle:focus-visible .docs-sec-chev { opacity: 1; }
+.docs-sec-body { display: flex; flex-direction: column; }
+.side-icon-btn.docs-sec-add { width: 22px; height: 22px; margin: 5px 2px 0 0; color: var(--ink-3); }
+.side-icon-btn.docs-sec-add:hover { color: var(--ink); }
+.side-icon-btn.docs-sec-add:focus-visible { outline: none; box-shadow: var(--focus); }
+.side-icon-btn.docs-sec-add:disabled { opacity: 0.5; }
+.docs-sec-note { margin: 2px 0 4px; padding: 0 10px; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink-3); }
+.docs-link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
+.docs-link:hover { color: var(--ink); }
+
+/* Still placeholders exactly one row tall each, so nothing jumps when the rows arrive. */
+.docs-side .docs-skel { gap: 0; padding: 0; }
+.docs-side .docs-skel .dx-skeleton-row { height: 8px; margin: calc((var(--row-h) - 8px) / 2 + 0.5px) 10px; }
+
+/* Templates and Trash: at the bottom of the list (after the tree when it is long). */
+.docs-side-foot { margin-top: auto; padding-top: 14px; }
+
+.docs-side-note { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; padding: 0 10px; font-size: var(--fs-sm); color: var(--ink-3); }
+
+/* Signed in without single sign-on: the column says so, compactly. */
+.docs-side .docs-side-problem { margin: var(--s-2) 0; padding: var(--s-3) 10px; max-width: none; align-items: flex-start; text-align: left; }
+.docs-side .docs-side-problem .dx-empty-title { font-size: var(--fs); }
+.docs-side .docs-side-problem .dx-empty-body { font-size: var(--fs-sm); }
+.docs-side .docs-side-problem .dx-empty-action { justify-content: flex-start; }
+
+/* ---------- popovers (./Popover.tsx), drawn on <body> with the page's inks ---------- */
+.docs-pop {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--elev); color: var(--ink); border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+  font-size: var(--fs); animation: docs-pop-in var(--dur-1) var(--ease); transform-origin: top left;
+}
+.docs-pop:focus { outline: none; }
+@keyframes docs-pop-in { from { opacity: 0; transform: scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .docs-pop { animation: none; } }
+
+/* The space switcher's list */
+.docs-picker { display: flex; flex-direction: column; min-height: 0; }
+.docs-picker-find {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;
+  border-bottom: var(--hair) solid var(--line); color: var(--ink-3);
+}
+.docs-picker-find input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; outline: none; }
+.docs-picker-find input:focus, .docs-picker-find input:focus-visible { outline: none; box-shadow: none; } /* the caret is the focus */
+.docs-picker-find input::placeholder { color: var(--ink-3); }
+.docs-picker-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 5px 5px; }
+.docs-picker-group + .docs-picker-group { margin-top: 4px; }
+.docs-picker-group.more { margin-top: 5px; padding-top: 5px; border-top: var(--hair) solid var(--line); }
+.docs-picker-label { padding: 6px 9px 3px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.docs-opt {
+  display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 9px; border-radius: var(--r-sm);
+  color: var(--ink); text-decoration: none; cursor: default; user-select: none;
+}
+.docs-opt.active { background: color-mix(in srgb, var(--ink) 6%, var(--elev)); }
+:root[data-theme="dark"] .docs-opt.active { background: color-mix(in srgb, #fff 8%, var(--elev)); }
+.docs-opt-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.docs-opt-key { flex: none; color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.docs-opt-check { flex: none; width: 13px; display: grid; place-items: center; color: var(--ink-2); }
+.docs-picker-none { margin: 0; padding: 10px 9px 6px; color: var(--ink-2); }
+
+/* Create a space */
+.docs-create-form { display: flex; flex-direction: column; gap: var(--s-3); }
+.docs-create-space .osui-input[aria-invalid="true"] { border-color: var(--line-2); box-shadow: none; }
+.docs-create-space .osui-input[aria-invalid="true"]:focus { border-color: var(--focus-color); box-shadow: 0 0 0 1px var(--focus-color); }
+.docs-create-space .osui-req { color: var(--ink-3); }
+.docs-form-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--bad); }
+.docs-form-error svg { flex: none; margin-top: 2px; }

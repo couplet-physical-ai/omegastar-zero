@@ -1,0 +1,134 @@
+/* The page tree (./PageTree.tsx). Rows wear the Apps rows' look (shell/sidebar.css .tab): the page in front is the
+   sheet of paper, hover warms. Neutral only: no coloured borders, rails or tinted boxes; nothing moves while idle. */
+.pt {
+  position: relative; flex: none; display: flex; flex-direction: column; min-width: 0;
+  --pt-row-h: var(--row-h); --pt-indent: 14px; --pt-pad: 6px;
+}
+.sidebar.drawer .pt { --pt-row-h: max(var(--row-h), 36px); }
+.pt.own { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pt-probe { position: absolute; top: 0; left: 0; width: 1px; height: var(--pt-row-h); visibility: hidden; pointer-events: none; }
+.pt-body { position: relative; flex: none; }
+.pt-rows { position: absolute; inset: 0; }
+.pt-rows:focus-visible { outline: none; box-shadow: none; }
+
+/* A row: indented by depth (--d), chevron, glyph, title, lock; the slot is --pt-row-h, the row 1px shorter. */
+.pt-item { position: absolute; left: 0; right: 0; height: var(--pt-row-h); }
+.pt-row {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  height: calc(var(--pt-row-h) - 1px); margin-top: 1px; min-width: 0;
+  padding: 0 6px 0 calc(var(--pt-pad) + var(--d, 0) * var(--pt-indent));
+  border-radius: var(--radius); color: var(--ink-2); font-size: var(--fs); text-decoration: none;
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.pt-row.editable { padding-right: 28px; }
+/* The Apps rows' ring (sidebar.css .tab), keyboard only. */
+.pt-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+.pt-row:hover, .pt-row.drop-in { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.pt-row.drop-in { background: var(--hover); }
+.pt-row.on {
+  background: var(--panel); color: var(--ink); font-weight: 600;
+  box-shadow: var(--shadow-sm), 0 0 0 var(--hair) color-mix(in srgb, var(--ink) 6%, transparent);
+}
+:root[data-theme="dark"] .pt-row:hover { background: color-mix(in srgb, #fff 6%, transparent); }
+:root[data-theme="dark"] .pt-row.on { background: color-mix(in srgb, #fff 10%, var(--panel)); box-shadow: var(--shadow-sm); }
+:root[data-chrome="galaxy"] .pt-row:hover:not(.on) { background: rgba(255, 255, 255, 0.05); }
+:root[data-chrome="galaxy"] .pt-row.on { background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 0 var(--hair) rgba(255, 255, 255, 0.08); }
+.pt-row .dx-emoji, .pt-row .dx-glyph { flex: none; }
+.pt-row.on .dx-glyph { color: var(--ink-2); }
+.pt-row .dx-lock { margin-left: -2px; }
+
+.pt-chev {
+  flex: none; width: 16px; height: 16px; margin-right: -2px; display: grid; place-items: center;
+  border-radius: var(--r-xs); color: var(--ink-3);
+}
+.pt-chev.open svg { transform: rotate(90deg); }
+.pt-chev:has(svg):hover { background: var(--press); color: var(--ink); }
+.pt-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pt-title.untitled { color: var(--ink-3); font-weight: 400; }
+
+/* New page here: quiet until the row is hovered or focused. Mouse only; the keyboard has the row menu. */
+.pt-add {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%); margin-top: 0.5px;
+  width: 22px; height: 22px; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-3); opacity: 0;
+  transition: opacity var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+.pt-item:hover .pt-add, .pt-item:focus-within .pt-add { opacity: 1; }
+.pt-add:hover { background: var(--press); color: var(--ink); }
+.pt.dragging .pt-add { display: none; }
+@media (hover: none) { .pt-add { opacity: 1; } }
+
+/* Renaming in place. */
+.pt-row.editing { background: var(--panel); color: var(--ink); padding-right: 4px; }
+.pt-input {
+  flex: 1; min-width: 0; height: calc(var(--pt-row-h) - 8px); padding: 0 6px;
+  border: var(--hair) solid var(--line-2); border-radius: var(--r-xs); background: var(--panel);
+  color: var(--ink); font-size: var(--fs); user-select: text; -webkit-user-select: text;
+}
+.pt-input::placeholder { color: var(--ink-3); }
+.pt-input:focus, .pt-input:focus-visible { outline: none; box-shadow: none; border-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+
+/* Dragging: the page you hold dims, a neutral line marks where it lands, the row it would go under warms. */
+.pt-item.dragging .pt-row { opacity: 0.45; }
+.pt.dragging .pt-row:hover:not(.drop-in):not(.on) { background: transparent; color: var(--ink-2); }
+.pt-line {
+  position: absolute; right: 6px; height: 2px; border-radius: 1px; background: var(--ink-3); pointer-events: none;
+  left: calc(var(--pt-pad) + var(--d, 0) * var(--pt-indent) + 18px);
+}
+.pt-ghost {
+  position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none;
+  display: flex; align-items: center; gap: 6px; max-width: 240px; padding: 4px 9px 4px 7px;
+  border-radius: var(--r-sm); background: var(--panel); color: var(--ink); font-size: var(--fs-sm); font-weight: 500;
+  box-shadow: var(--shadow); white-space: nowrap; opacity: 0.94;
+}
+.pt-ghost span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html.pt-dragging, html.pt-dragging * { cursor: grabbing !important; }
+
+/* One line under the row it is about: a question, a refusal or "done". A glyph and the word's colour carry it. */
+.pt-note {
+  position: absolute; left: 0; right: 0; display: flex; flex-direction: column; gap: 6px;
+  padding: 5px 6px 8px calc(var(--pt-pad) + var(--d, 0) * var(--pt-indent) + 18px);
+  font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4;
+}
+.pt-note-text { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pt-note.ask .pt-note-text { color: var(--ink); }
+.pt-note-line { display: flex; align-items: flex-start; gap: 4px; }
+.pt-note-line .pt-note-text { flex: 1; padding-top: 2px; }
+.pt-note-glyph { color: var(--bad); vertical-align: -1.5px; margin-right: 4px; }
+.pt-note-word { color: var(--bad); font-weight: 600; }
+.pt-note-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pt-note .btn { height: 24px; padding: 0 9px; font-size: var(--fs-sm); }
+.pt-note-line .btn { flex: none; }
+.pt-note-x {
+  flex: none; width: 20px; height: 20px; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink-3);
+}
+.pt-note-x:hover { background: var(--press); color: var(--ink); }
+
+/* Loading, a problem, an empty space: quiet and compact, the sidebar's size. */
+.pt-state .dx-skeleton { padding: 6px 10px; gap: 14px; }
+.pt-state .dx-problem { margin: 0; padding: 6px 10px; align-items: flex-start; text-align: left; }
+.pt-state .dx-problem .dx-empty-action { justify-content: flex-start; }
+.pt-state .dx-empty-title { font-size: var(--fs); }
+.pt-state .dx-empty-body { font-size: var(--fs-sm); }
+.pt-state .btn { height: 26px; font-size: var(--fs-sm); }
+.pt-empty { padding: 2px 0; }
+.pt-none { display: flex; align-items: center; height: var(--row-h); padding: 0 10px; color: var(--ink-3); font-size: var(--fs); }
+.pt-first {
+  width: 100%; height: var(--row-h); display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-2); font-size: var(--fs); text-align: left;
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.pt-first svg { color: var(--ink-3); }
+.pt-first:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.pt-first:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+
+/* New page (./NewPageButton.tsx), for the sidebar's Pages header. */
+.pt-new {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-3);
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.pt-new:hover { background: var(--press); color: var(--ink); }
+.pt-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }

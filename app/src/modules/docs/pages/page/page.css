@@ -1,0 +1,105 @@
+/* docs.page: a reading column (narrow 760, wide 1080, full) under a sticky action row, the title above a quiet
+   meta line, and the side panel (rail/rail.css) beside it. Neutral only: no coloured borders, rails or boxes. */
+.dx-page {
+  --dx-gutter: 56px; --dx-measure: 760px;
+  display: flex; align-items: flex-start; min-height: 0; height: 100%; overflow: auto; scroll-padding-top: 104px;
+}
+.dx-page.w-wide { --dx-measure: 1080px; }
+.dx-page.w-full { --dx-measure: 100%; }
+.dx-page-main { position: relative; flex: 1; min-width: 0; min-height: 100%; padding: 0 0 120px; }
+/* Chrome lines up with the text: the editor (.os-doc-host / .os-doc) is its measure plus a gutter each side. */
+.dx-page-main > :not(.dx-actions, .dx-version, .os-doc-host, .os-doc) { width: calc(100% - 2 * var(--dx-gutter)); max-width: var(--dx-measure); margin-inline: auto; }
+.dx-page-loading { max-width: 760px; margin: 40px auto; }
+@media (max-width: 720px) {
+  .dx-page { --dx-gutter: 20px; }
+  .dx-page .os-doc:not(.os-doc--embedded) { --doc-gutter: var(--dx-gutter); }
+}
+
+/* Header to text: s-8 plus the body's s-2 top padding, the same gap the body leaves above an H2. */
+.dx-head { position: relative; margin: 12px 0 var(--s-8); }
+.dx-head:has(+ .dx-toolbar-slot:is(.is-edit, :not(:empty))) { margin-bottom: var(--s-3); }
+.dx-head-icon { font-size: 40px; line-height: 1; margin-bottom: 12px; }
+.dx-head-iconbox { position: relative; display: flex; align-items: flex-end; min-height: 52px; margin-bottom: 4px; }
+.dx-head-iconbox.is-empty { min-height: 30px; }
+.dx-head-icon-btn {
+  display: inline-grid; place-items: center; width: 56px; height: 56px; margin: 0 0 4px -8px; padding: 0; border: 0;
+  border-radius: var(--r-md); background: transparent; transition: background-color var(--dur-1) var(--ease);
+}
+.dx-head-icon-btn:hover { background: var(--hover); }
+.dx-add-icon { color: var(--ink-3); margin-left: -10px; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.dx-head:hover .dx-add-icon, .dx-add-icon:focus-visible, .dx-add-icon[aria-expanded="true"] { opacity: 1; }
+.dx-add-icon:hover { color: var(--ink); }
+.dx-icon-failed { margin-left: var(--s-3); font-size: var(--fs-sm); color: var(--ink-2); }
+@media (hover: none) { .dx-add-icon { opacity: 1; } }
+
+.dx-title {
+  display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; resize: none; overflow: hidden;
+  font: inherit; font-size: var(--fs-3xl); font-weight: 700; line-height: 1.2; color: var(--ink); letter-spacing: -0.01em;
+}
+.dx-title-edit { outline: none; }
+.dx-title-edit::placeholder { color: var(--ink-3); }
+.dx-cut-line { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 10px; font-size: var(--fs-sm); color: var(--ink-2); }
+.dx-meta-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dx-verified svg { color: var(--ok); }
+.dx-offline { color: var(--warn); }
+.dx-here { gap: 2px; }
+.dx-here-face { position: relative; display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
+button.dx-here-face { cursor: pointer; }
+/* An agent for a person: the person's face with a small neutral bot mark on its top corner. */
+.dx-here-agent { position: absolute; top: -3px; right: -4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: var(--r-xs); background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.dx-here-dot { position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel); }
+.dx-here-more { margin-left: 4px; padding: 0 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); font: inherit; cursor: pointer; }
+.dx-here-more:hover { background: var(--hover); color: var(--ink-2); }
+/* The full list ("+N"): one row per person, the face and name jump, Follow follows. */
+.dx-here-list { margin: 0; padding: 4px; list-style: none; overflow-y: auto; }
+.dx-here-list li { display: flex; align-items: center; gap: 4px; }
+.dx-here-list li + li { border-top: 1px solid var(--line); }
+.dx-here-who { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+button.dx-here-who:hover { background: var(--hover); }
+span.dx-here-who { cursor: default; }
+.dx-here-pop .dx-here-dot { box-shadow: 0 0 0 2px var(--elev); }
+.dx-here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-here-mode { margin-left: auto; color: var(--ink-3); font-size: var(--fs-sm); }
+.dx-here-follow[aria-pressed="true"] { background: var(--press); }
+/* Under the action row (and the editor's toolbar) while following, so it stays on screen as the page scrolls. */
+.dx-following { position: sticky; top: 48px; z-index: 2; margin: 0; padding: 6px 0; font-size: var(--fs-sm); color: var(--ink-2); background: var(--panel); }
+.dx-toolbar-slot:is(.is-edit, :not(:empty)) ~ .dx-following { top: calc(48px + var(--toolbar-h)); }
+.dx-asked { text-align: center; color: var(--ink-2); font-size: var(--fs-sm); }
+/* "Ask for access" under the no-access message: centred with it, not against the pane's left edge. */
+.dx-view > .dx-request { width: calc(100% - 2 * var(--s-4)); margin: calc(var(--s-4) - var(--s-8)) auto var(--s-8); }
+.dx-view > .dx-ask-done.dx-request { justify-content: center; }
+.dx-notice { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dx-notice svg { flex: none; color: var(--ink-3); }
+
+/* The editor's toolbar renders here (DocEditor toolbarSlot, edit access only): sticky under the action row, under
+   the version overlay. Held at the toolbar's height until the editor is up (is-edit); empty and not held: no room. */
+.dx-toolbar-slot { position: sticky; top: 48px; z-index: 2; background: var(--panel); }
+.dx-toolbar-slot:is(.is-edit, :not(:empty)) { min-height: var(--toolbar-h); margin-bottom: var(--s-3); }
+
+/* the first paint before the editor's code is in, and the stand-in renderer */
+.dx-doc { font-size: var(--fs-lg); line-height: 1.65; color: var(--ink); }
+.dx-doc p { margin: 0 0 0.75em; }
+.dx-doc h1, .dx-plain-h.h1 { font-size: var(--fs-2xl); font-weight: 700; margin: 1.4em 0 0.5em; }
+.dx-doc h2, .dx-plain-h.h2 { font-size: var(--fs-xl); font-weight: 650; margin: 1.3em 0 0.4em; }
+.dx-doc h3, .dx-plain-h.h3 { font-size: var(--fs-lg); font-weight: 650; margin: 1.2em 0 0.3em; }
+.dx-doc pre { font-family: var(--mono); font-size: var(--fs); background: var(--panel-2); padding: 12px 14px; border-radius: var(--r-md); overflow: auto; }
+.dx-doc blockquote { margin: 0 0 0.75em; padding-left: 18px; color: var(--ink-2); }
+/* The plain first paint takes the editor's metrics (editor/styles/doc.css: .os-doc-body rhythm and headings), so
+   DocStatic replacing it moves nothing. Keep the two in step. */
+.dx-doc-static { padding-top: var(--s-2); }
+.dx-doc-static > :is(p, .dx-plain-h) { margin: 0; }
+.dx-doc-static > * + * { margin-top: var(--s-4); }
+.dx-doc-static > * + .dx-plain-h.h1 { margin-top: calc(var(--s-8) + var(--s-4)); }
+.dx-doc-static > * + .dx-plain-h.h2 { margin-top: calc(var(--s-8) + var(--s-2)); }
+.dx-doc-static > * + .dx-plain-h.h3 { margin-top: var(--s-8); }
+.dx-doc-static > .dx-plain-h + * { margin-top: var(--s-2); }
+.dx-doc-static > .dx-plain-h { font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--tracking-tight); }
+.dx-doc-static > .dx-plain-h.h1 { font-size: 1.75em; }
+.dx-doc-static > .dx-plain-h.h2 { font-size: 1.4em; }
+.dx-doc-static > .dx-plain-h.h3 { font-size: 1.18em; }
+/* Editing failed to load: one line in the toolbar's room (same height, so nothing moves). */
+.dx-editor-failed { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--fs-sm); }
+.dx-editor-failed svg { color: var(--ink-3); flex: none; }
+.dx-gone { margin-top: 0; }
+.dx-gone-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

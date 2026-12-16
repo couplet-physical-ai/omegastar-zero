@@ -1,0 +1,65 @@
+/* The page's action row, the icon picker and the move/copy dialog. Tokens only; state is a glyph or the word's
+   colour, never a coloured border or a tinted box. */
+.dx-actions {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 2px;
+  height: 48px; padding: 0 12px; background: var(--panel);
+}
+.dx-actions .btn.ghost { color: var(--ink-2); }
+.dx-actions .btn.ghost:hover, .dx-actions .btn.ghost[aria-pressed="true"], .dx-actions .btn.ghost[aria-expanded="true"] { color: var(--ink); }
+.dx-actions .btn.ghost[aria-pressed="true"], .dx-actions .btn.ghost[aria-expanded="true"] { background: var(--hover); }
+.dx-share { margin-right: 6px; }
+.dx-share svg { color: var(--ink-2); }
+.dx-starred { fill: currentColor; color: var(--ink); }
+.dx-comments-toggle { padding: 0 8px; gap: 5px; }
+.dx-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.dx-actions-note {
+  margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); color: var(--ink-2);
+}
+
+/* icon picker: a small grid under the page's icon */
+.dx-icon-pick {
+  position: absolute; top: 100%; left: -8px; z-index: 20; margin-top: 4px; padding: 6px; width: max-content;
+  background: var(--elev); border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+}
+.dx-emoji-grid { display: grid; grid-template-columns: repeat(8, 32px); gap: 2px; }
+.dx-emoji-btn {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: transparent; font-size: 18px; line-height: 1; transition: background-color var(--dur-1) var(--ease);
+}
+.dx-emoji-btn:hover, .dx-emoji-btn:focus-visible { background: var(--hover); }
+.dx-emoji-btn[aria-pressed="true"] { background: var(--press); }
+.dx-icon-remove { width: 100%; margin-top: 4px; justify-content: flex-start; color: var(--ink-2); }
+
+/* move / copy */
+.osui-dialog.dx-movecopy { width: min(560px, 100%); }
+.dx-mc-block { display: flex; flex-direction: column; gap: 6px; }
+.dx-mc-label { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.dx-pick {
+  margin: 0; padding: 2px; list-style: none; overflow: auto; border-radius: var(--r-btn);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.dx-pick:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 1px; }
+.dx-mc-spaces { max-height: 136px; }
+.dx-mc-pages { max-height: 240px; }
+.dx-pick-row {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding-right: 8px; border-radius: var(--r-sm);
+  font-size: var(--fs); color: var(--ink); cursor: pointer; user-select: none;
+}
+.dx-pick-row:hover { background: var(--hover); }
+.dx-pick-row[aria-selected="true"] { background: var(--press); font-weight: 600; }
+.dx-pick-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dx-pick-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-3); }
+.dx-pick-lock { flex: none; color: var(--ink-3); }
+.dx-mc-mark {
+  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: var(--r-xs);
+  background: var(--panel-2); color: var(--ink-2); font-size: 11px; font-weight: 600;
+}
+.dx-mc-checks { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 4px; }
+.dx-mc-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs); color: var(--ink); }
+.dx-mc-check:has(input:disabled) { color: var(--ink-3); }
+.dx-mc-hint { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dx-mc-error { margin: 0; font-size: var(--fs-sm); color: var(--bad); }
+.dx-mc-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.dx-mc-warn > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.dx-mc-note { margin: 0 auto 0 0; align-self: center; font-size: var(--fs-sm); color: var(--ink-2); max-width: 300px; }
