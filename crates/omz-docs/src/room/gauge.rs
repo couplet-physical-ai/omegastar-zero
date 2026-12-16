@@ -210,6 +210,39 @@ mod tests {
     }
 
     #[test]
+    fn the_near_full_signal_goes_out_once_per_crossing() {
+        let mut gauge = Gauge::new(Some(100));
+        gauge.loaded(0);
+        gauge.grew(74);
+        assert_eq!(gauge.take_signal(), None);
+        assert_eq!(gauge.near_now(), None);
+        gauge.grew(1);
+        assert_eq!(gauge.take_signal(), Some((75, 100)));
+        gauge.grew(1);
+        assert_eq!(gauge.take_signal(), None);
+        assert_eq!(gauge.near_now(), Some((76, 100)));
+        gauge.rebase(10);
+        gauge.grew(70);
+        assert_eq!(gauge.take_signal(), Some((80, 100)));
+        assert_eq!(Gauge::new(None).near_now(), None);
+    }
+
+    #[test]
+    fn a_server_transaction_is_measured_exactly_only_past_the_bound() {
+        let doc = Doc::new();
+        let exact = full_size(&doc.transact());
+        let mut at_bound = Gauge::new(Some(100));
+        at_bound.loaded(100);
+        assert_eq!(at_bound.before_server(&doc.transact()), 100);
+        let mut past = Gauge::new(Some(100));
+        past.loaded(101);
+        assert_eq!(past.before_server(&doc.transact()), exact);
+        let mut unbounded = Gauge::new(None);
+        unbounded.loaded(5000);
+        assert_eq!(unbounded.before_server(&doc.transact()), 5000);
+    }
+
+    #[test]
     fn a_bounded_document_compacts_at_half_its_bound() {
         assert_eq!(compact_bytes(Some(32 << 20)), Some(16 << 20));
         assert_eq!(compact_bytes(Some(7)), Some(3));
