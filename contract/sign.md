@@ -158,7 +158,7 @@ required?: boolean, label?: string, placeholder?: string, options?: string[]}`; 
 | `sign.admin_enable` | POST `/admin/enable` | | `AdminStatus` |
 | `sign.admin_disable` | POST `/admin/disable` | | `AdminStatus`; data stays |
 | `sign.admin_remove` | POST `/admin/remove` | | `AdminStatus`; data stays for a later install |
-| `sign.admin_reconfigure` | POST `/admin/reconfigure` | `{hook_url?: string, smtp?: Smtp | {}}` (empty hook_url = default; `{}` forgets SMTP) | `AdminStatus` |
+| `sign.admin_reconfigure` | POST `/admin/reconfigure` | `{hook_url?: string, public_url?: string, smtp?: Smtp | {}}` (empty URL = automatic; `{}` forgets SMTP) | `AdminStatus` |
 | `sign.admin_sync` | POST `/admin/sync` | | `{people: number}`; provisions everyone with `sign:*` now |
 | `sign.admin_certificate_get` | GET `/admin/certificate` | | `Certificate` |
 | `sign.admin_certificate_set` | PUT `/admin/certificate` | `{p12_base64, passphrase}` | `Certificate`; a CA-issued certificate replaces the self-signed one |

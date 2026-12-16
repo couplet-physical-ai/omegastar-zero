@@ -24,6 +24,15 @@ Sign has three kinds of link. The app shows each with a **Copy** button, and the
 
 Signing and public links open on the **Sign host**. With a domain it is `sign.<domain>`, with a certificate the server gets like the others. Without a domain it is the server's address on Sign's dedicated port (one of 7446-7499, shown by `omzero sign admin status` as `public_url`). Browsers warn about its certificate there, since no trusted authority signed it; recipients outside your network need the port open. The daemon serves that host itself and passes only the recipients' pages to the engine.
 
+Recipients' browsers load the document from the Sign host's address itself, so it has to be one they reach. When they reach the server another way, such as through a router that forwards another port or a proxy in front of it, give that address:
+
+```sh
+omzero sign admin reconfigure --data '{"public_url": "https://sign.example.com:8446"}'
+omzero sign admin reconfigure --data '{"public_url": ""}'      # back to the Sign host's own address
+```
+
+Links already sent keep the old address; send them again with `documents-links`.
+
 ## Install
 
 The module is on by default, but nothing runs until an admin installs it. Until then `sign.info` answers `404 sign_not_installed` and the app shows how to install.
