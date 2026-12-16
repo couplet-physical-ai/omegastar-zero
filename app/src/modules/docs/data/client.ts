@@ -57,6 +57,9 @@ export const pageFileUrl = (page: string, blob: string) => `/api/v1/docs/pages/$
 
 export type DocsApi = ReturnType<typeof docsApi>;
 
+/** The print-ready HTML export is `format=print` on this server. */
+const wireFormat = (format: "markdown" | "html" | "pdf-html") => (format === "pdf-html" ? "print" : format);
+
 /** POST /templates: from Markdown/content, or from a page (`from_page_id`: edit there, admin of the target). */
 export interface NewTemplate {
   space_key?: string | null;
@@ -208,8 +211,8 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     descendants: (id: string, depth = 1) => get<{ items: T.Descendant[]; truncated: boolean }>(paths.descendants(id, depth)),
     ancestors: (id: string) => get<{ items: T.PageRef[] }>(paths.ancestors(id)),
     backlinks: (id: string) => get<T.ListOut<T.PageSummary>>(paths.backlinks(id)),
-    exportUrl: (id: string, format: "markdown" | "html" | "pdf-html", children = false) => `/api/v1/docs/pages/${enc(id)}/export${qs({ format, children: children ? "true" : undefined })}`,
-    exportPage: (id: string, format: "markdown" | "html" | "pdf-html") => get<string>(`${paths.page(id)}/export${qs({ format })}`),
+    exportUrl: (id: string, format: "markdown" | "html" | "pdf-html", children = false) => `/api/v1/docs/pages/${enc(id)}/export${qs({ format: wireFormat(format), children: children ? "true" : undefined })}`,
+    exportPage: (id: string, format: "markdown" | "html" | "pdf-html") => get<string>(`${paths.page(id)}/export${qs({ format: wireFormat(format) })}`),
     // access
     pageAccess: (id: string) => get<T.PageAccess>(paths.pageAccess(id)),
     setPageAccess: (id: string, b: { restricted: boolean; grants?: T.GrantIn[]; force?: boolean; if_match?: string }) => put<T.PageAccess>(paths.pageAccess(id), b),

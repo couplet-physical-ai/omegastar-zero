@@ -1,5 +1,5 @@
 // A page out of Docs: Markdown or HTML as a file download named after the title, or PDF by printing the server's
-// print-ready HTML (format=pdf-html) from a hidden frame that is removed once printing is done.
+// print-ready HTML (format=print) from a hidden frame that is removed once printing is done.
 
 import { docs } from "../../../data/store";
 import type { Page } from "../../../data/types";

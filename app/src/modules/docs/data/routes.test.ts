@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { docsApi } from "./client";
-import type { DocsTransport } from "./transport";
+import { transportUpload, uploadForm, type DocsTransport } from "./transport";
 import type { Method } from "../host/connect";
 
 const ROUTES = [
@@ -164,6 +164,8 @@ describe("the Docs client against the daemon's routes", () => {
     await api.unreact("comment", "c1", "+1");
     await api.pageState("p1", "AAE=");
     await api.deleteSpace("ENG");
+    await api.exportPage("p1", "pdf-html");
+    expect(api.exportUrl("p1", "pdf-html", true)).toBe("/api/v1/docs/pages/p1/export?children=true&format=print");
     expect(sent.map((c) => c.path)).toEqual([
       "/principals?kinds=person%2Cteam&q=ada",
       "/pages/p1/descendants?depth=2",
@@ -172,6 +174,36 @@ describe("the Docs client against the daemon's routes", () => {
       "/reactions?emoji=%2B1&target_id=c1&target_kind=comment",
       "/pages/p1/state?sv=AAE%3D",
       "/spaces/ENG?confirm=ENG",
+      "/pages/p1/export?format=print",
     ]);
+  });
+});
+
+describe("uploads: the multipart form docs.attachment_upload reads", () => {
+  it("one `file` part with the name and type, the bytes as they are", async () => {
+    const seen: { method: string; path: string; headers: Record<string, string>; body?: Uint8Array }[] = [];
+    const send = () => async (method: string, path: string, headers: Record<string, string>, body?: Uint8Array) => {
+      seen.push({ method, path, headers, body });
+      return { status: 201, contentType: "application/json", body: new TextEncoder().encode(JSON.stringify({ id: "a1", filename: "x" })) };
+    };
+    const bytes = new Uint8Array([0, 1, 2, 255, 13, 10]);
+    const got = await transportUpload("/api/v1/docs", send)("p 1", bytes, { name: 'Zoë "plan".png', type: "image/png" });
+    expect(got).toEqual({ id: "a1", filename: "x" });
+    const [call] = seen;
+    expect(call?.method).toBe("POST");
+    expect(call?.path).toBe("/api/v1/docs/pages/p%201/attachments");
+    const boundary = /^multipart\/form-data; boundary=(.+)$/.exec(call?.headers["Content-Type"] ?? "")?.[1];
+    expect(boundary).toBeTruthy();
+    const form = new Response(call!.body as BodyInit, { headers: { "Content-Type": call!.headers["Content-Type"]! } });
+    const file = (await form.formData()).get("file") as File;
+    expect(file.name).toBe('Zoë "plan".png');
+    expect(file.type).toBe("image/png");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("a type that is not a media type goes as application/octet-stream, a blank name as file", () => {
+    const { body } = uploadForm(new Uint8Array([7]), { name: "", type: "text/html\r\nX-Evil: 1" }, "B");
+    const text = new TextDecoder().decode(body);
+    expect(text).toBe('--B\r\nContent-Disposition: form-data; name="file"; filename="file"\r\nContent-Type: application/octet-stream\r\n\r\n\u0007\r\n--B--\r\n');
   });
 });
