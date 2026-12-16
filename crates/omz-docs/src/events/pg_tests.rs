@@ -1,7 +1,10 @@
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::Receiver;
+use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 use super::{DocsEvent, events};
@@ -162,6 +165,46 @@ async fn comment_and_reaction_writes_publish_comment_and_page_events() {
             ("comment", "deleted", Some(comment)),
         ],
         "a repeat that changes nothing publishes nothing"
+    );
+    db.close().await;
+}
+
+// The ops of every `page` event about `page` within `wait`.
+async fn page_ops(rx: &mut Receiver<DocsEvent>, page: Uuid, wait: Duration) -> Vec<&'static str> {
+    let mut ops = Vec::new();
+    while let Ok(Ok(event)) = timeout(wait, rx.recv()).await {
+        if let DocsEvent::Page { op, page_id, .. } = event
+            && page_id == page
+        {
+            ops.push(op);
+        }
+    }
+    ops
+}
+
+#[tokio::test]
+async fn a_named_version_and_a_landed_restore_each_publish_a_version_event() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let eng = db.space("ENG", &[(&person(ANA), 4)]).await;
+    let page = db.page(&eng, "Plan", "first words").await;
+    let mut rx = events(&db.state).subscribe();
+    let at = format!("/api/v1/docs/pages/{page}/versions");
+    send(&db, "POST", &at, Some(json!({"label": "one"}))).await;
+    assert_eq!(drain(&mut rx), vec![("page", "version", Some(page))]);
+    let edit = json!({"format": "markdown", "content": "other words", "overwrite": true});
+    let content = format!("/api/v1/docs/pages/{page}/content");
+    send(&db, "PUT", &content, Some(edit)).await;
+    drain(&mut rx);
+    sleep(Duration::from_millis(500)).await;
+    drain(&mut rx);
+    send(&db, "POST", &format!("{at}/1/restore"), None).await;
+    let ops = page_ops(&mut rx, page, Duration::from_secs(2)).await;
+    assert_eq!(
+        ops.iter().filter(|op| **op == "version").count(),
+        1,
+        "{ops:?}"
     );
     db.close().await;
 }

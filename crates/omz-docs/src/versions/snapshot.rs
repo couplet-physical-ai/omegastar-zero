@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{VERSION_COLUMNS, Version, label};
 use crate::caller::{Caller, Level};
 use crate::db::{self, Tx, acl};
+use crate::events;
 
 /// What a snapshot records besides the head.
 #[derive(Debug, Clone, Copy)]
@@ -36,22 +37,22 @@ pub async fn before_write(
         label: named.as_deref(),
         restored_from: None,
     };
-    let mut tx = locked(state, caller, page).await?;
+    let (mut tx, space) = locked(state, caller, page).await?;
     if named.is_none() && latest_holds_head(&mut tx, page).await? {
         return Ok(None);
     }
     let version = take_in(&mut tx, caller, page, &snap).await?;
     tx.commit().await?;
+    events::publish_page(state, page, space, "version");
     Ok(Some(version.number))
 }
 
-/// A transaction holding `page`'s row lock, `caller` allowed to edit it.
-pub(super) async fn locked(state: &AppState, caller: &Caller, page: Uuid) -> Result<Tx> {
+/// A transaction holding `page`'s row lock, `caller` allowed to edit it, and the page's space.
+pub(super) async fn locked(state: &AppState, caller: &Caller, page: Uuid) -> Result<(Tx, Uuid)> {
     let mut tx = db::begin(state).await?;
-    acl::page_for_update_in(&mut tx, caller, page)
-        .await?
-        .require(Level::Edit)?;
-    Ok(tx)
+    let access = acl::page_for_update_in(&mut tx, caller, page).await?;
+    access.require(Level::Edit)?;
+    Ok((tx, access.space_id))
 }
 
 async fn latest_holds_head(tx: &mut Tx, page: Uuid) -> Result<bool> {
@@ -113,7 +114,7 @@ pub(super) async fn take_in(
 
 /// A `named` snapshot of the page's current content, title and Yjs state (its stored state and later updates).
 pub async fn named(state: &AppState, caller: &Caller, page: Uuid, label: &str) -> Result<Version> {
-    let mut tx = locked(state, caller, page).await?;
+    let (mut tx, space) = locked(state, caller, page).await?;
     let snap = Snap {
         kind: "named",
         label: Some(label),
@@ -131,5 +132,6 @@ pub async fn named(state: &AppState, caller: &Caller, page: Uuid, label: &str) -
     )
     .await?;
     tx.commit().await?;
+    events::publish_page(state, page, space, "version");
     Ok(version)
 }

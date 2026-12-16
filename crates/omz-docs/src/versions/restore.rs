@@ -15,6 +15,7 @@ use crate::caller::Caller;
 use crate::content::{self, REPLACED};
 use crate::convert::off_runtime;
 use crate::diff::stored_doc;
+use crate::events;
 use crate::landed;
 use crate::live;
 use crate::revs;
@@ -80,17 +81,20 @@ pub async fn restore(state: &AppState, caller: &Caller, page: Uuid, n: i32) -> R
             stored: true,
         });
     }
-    let version = snapshot(state, caller, page, n).await?;
+    let (version, space) = snapshot(state, caller, page, n).await?;
     let audits = vec![
         (REPLACED, json!({"blocks": changed, "overwrite": false})),
         (RESTORED, json!({"from": n, "version": version})),
     ];
     match content::replace(state, caller, &room, (doc, Some(at.sv)), audits).await {
-        Ok(wrote) => Ok(Restored {
-            content_rev: wrote.content_rev,
-            version,
-            stored: wrote.stored,
-        }),
+        Ok(wrote) => {
+            events::publish_page(state, page, space, "version");
+            Ok(Restored {
+                content_rev: wrote.content_rev,
+                version,
+                stored: wrote.stored,
+            })
+        }
         Err(e) => {
             withdraw(state, page, version).await;
             Err(e)
@@ -109,8 +113,8 @@ async fn version_content(state: &AppState, page: Uuid, n: i32) -> Result<Value> 
     json.ok_or(Error::NotFound { what: "version" })
 }
 
-async fn snapshot(state: &AppState, caller: &Caller, page: Uuid, n: i32) -> Result<i32> {
-    let mut tx = locked(state, caller, page).await?;
+async fn snapshot(state: &AppState, caller: &Caller, page: Uuid, n: i32) -> Result<(i32, Uuid)> {
+    let (mut tx, space) = locked(state, caller, page).await?;
     let snap = Snap {
         kind: "restore",
         label: None,
@@ -118,7 +122,7 @@ async fn snapshot(state: &AppState, caller: &Caller, page: Uuid, n: i32) -> Resu
     };
     let version = take_in(&mut tx, caller, page, &snap).await?;
     tx.commit().await?;
-    Ok(version.number)
+    Ok((version.number, space))
 }
 
 // A refused restore leaves no snapshot behind; its number is never handed out again (the counter keeps it).
