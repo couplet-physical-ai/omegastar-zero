@@ -122,3 +122,49 @@ impl io::Write for Counter {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::{Gates, LARGE_INPUT, input_bytes};
+
+    #[tokio::test]
+    async fn inputs_past_a_mebibyte_take_a_large_slot() {
+        let gates = Gates::new(1, 1, Duration::from_millis(50));
+        assert_eq!(LARGE_INPUT, 1_048_576);
+        let small = gates.slot(LARGE_INPUT).await.unwrap();
+        assert_eq!(
+            (
+                gates.large.available_permits(),
+                gates.small.available_permits()
+            ),
+            (1, 0)
+        );
+        let large = gates.slot(LARGE_INPUT + 1).await.unwrap();
+        assert_eq!(gates.large.available_permits(), 0);
+        assert!(
+            gates.slot(LARGE_INPUT + 1).await.is_err(),
+            "no slot is busy"
+        );
+        drop((small, large));
+        let tiny = gates.slot(1).await.unwrap();
+        assert_eq!(
+            (
+                gates.large.available_permits(),
+                gates.small.available_permits()
+            ),
+            (1, 0)
+        );
+        drop(tiny);
+        assert_eq!(gates.run(3, || 7).await.unwrap(), 7);
+    }
+
+    #[test]
+    fn input_size_is_string_length_or_serialized_json_length() {
+        assert_eq!(input_bytes(&json!("héllo")), 6);
+        assert_eq!(input_bytes(&json!({"a": [1, 2]})), r#"{"a":[1,2]}"#.len());
+    }
+}
