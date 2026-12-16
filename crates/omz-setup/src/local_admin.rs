@@ -22,7 +22,7 @@ pub fn token_path(data_dir: &Path) -> PathBuf {
     data_dir.join(LOCAL_ADMIN_FILE)
 }
 
-/// Writes a new random token, so a token read before this start no longer works.
+/// Writes a new random token, so a token read before this start stops working.
 pub fn rotate(data_dir: &Path) -> Result<(), SetupError> {
     let token = random_hex(32)?;
     write_private(&token_path(data_dir), token.as_bytes())
@@ -33,7 +33,7 @@ pub fn read(data_dir: &Path) -> Result<String, SetupError> {
     read_text(&token_path(data_dir)).map(|text| text.trim().to_owned())
 }
 
-/// The actor for a request carrying `Authorization: Local …`: `None` without that scheme,
+/// The actor for a request with `Authorization: Local …`: `None` without that scheme,
 /// [`Actor::LocalRoot`] for the current token from a loopback peer, and `Unauthorized` otherwise.
 pub fn actor(
     data_dir: &Path,

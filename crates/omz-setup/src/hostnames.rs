@@ -1,7 +1,8 @@
 //! Service hosts: services that need a host of their own instead of a path under the server's.
 //! With a domain, a service with prefix `chat` is served at `chat.<domain>` with its own certificate;
-//! without one, at its dedicated port with the pinned certificate. The daemon reverse-proxies either to
-//! the service's plain-HTTP upstream. The registry lives in the `server.hostnames` setting.
+//! without one, at its dedicated port with the pinned certificate.
+//! The daemon reverse-proxies either to the service's plain-HTTP upstream.
+//! The registry lives in the `server.hostnames` setting.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -15,6 +16,7 @@ use axum::http::header::{CONNECTION, HOST, UPGRADE};
 use axum::http::uri::PathAndQuery;
 use axum::http::{
     Error as HttpError, HeaderMap, HeaderName, HeaderValue, Request as HttpRequest, StatusCode,
+    header::InvalidHeaderValue,
 };
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -26,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::copy_bidirectional;
 use tokio::net::TcpStream;
 use tokio::sync::watch;
+use tokio::time::error::Elapsed;
 use tokio::time::timeout;
 use tracing::{debug, warn};
 use url::Url;
@@ -162,7 +165,8 @@ fn valid_upstream(text: &str) -> Result<String, SetupError> {
         .rsplit_once(':')
         .and_then(|(_, port)| port.parse().ok())
         .ok_or_else(bad)?;
-    let url = Url::parse(&format!("http://{text}/")).map_err(|_bad| bad())?;
+    let url = Url::parse(&format!("http://{text}/"))
+        .map_err(|error| invalid(format!("upstream {text} is not host:port: {error}")))?;
     let plain = url.username().is_empty()
         && url.password().is_none()
         && url.path() == "/"
@@ -433,7 +437,7 @@ pub(crate) fn upstream_headers(
     if upgrade {
         headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
     }
-    let host = HeaderValue::from_str(host).map_err(|_bad| ProxyError::Header)?;
+    let host = HeaderValue::from_str(host)?;
     headers.insert(HOST, host.clone());
     headers.insert(
         HeaderName::from_static("x-forwarded-proto"),
@@ -451,7 +455,7 @@ pub(crate) fn upstream_headers(
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ProxyError {
     #[error("the Host header cannot be forwarded")]
-    Header,
+    Header(#[from] InvalidHeaderValue),
     #[error("cannot build the request to the service")]
     Request(#[from] HttpError),
     #[error("cannot connect to the service at {upstream}")]
@@ -461,7 +465,7 @@ pub(crate) enum ProxyError {
         source: io::Error,
     },
     #[error("the service did not answer in time")]
-    Timeout,
+    Timeout(#[from] Elapsed),
     #[error("HTTP exchange with the service failed")]
     Http(#[from] hyper::Error),
 }
@@ -470,12 +474,12 @@ impl IntoResponse for ProxyError {
     fn into_response(self) -> Response {
         warn!(error = ?self, "service host proxy failed");
         let (status, code, hint) = match self {
-            Self::Header | Self::Request(_) => (
+            Self::Header(_) | Self::Request(_) => (
                 StatusCode::BAD_REQUEST,
                 "bad_service_request",
                 "Check the request path and headers.",
             ),
-            Self::Connect { .. } | Self::Timeout | Self::Http(_) => (
+            Self::Connect { .. } | Self::Timeout(_) | Self::Http(_) => (
                 StatusCode::BAD_GATEWAY,
                 "service_unreachable",
                 "Check that the service runs and listens at the upstream in GET /api/v1/server/hostnames.",
@@ -518,8 +522,7 @@ async fn send(upstream: &str, host: &str, mut request: Request) -> Result<Respon
         .body(request.into_body())?;
     *outgoing.headers_mut() = headers;
     let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(upstream))
-        .await
-        .map_err(|_elapsed| ProxyError::Timeout)?
+        .await?
         .map_err(|source| ProxyError::Connect {
             upstream: upstream.to_owned(),
             source,
@@ -530,9 +533,7 @@ async fn send(upstream: &str, host: &str, mut request: Request) -> Result<Respon
             debug!(%error, "service host connection closed");
         }
     });
-    let mut response = timeout(RESPONSE_TIMEOUT, sender.send_request(outgoing))
-        .await
-        .map_err(|_elapsed| ProxyError::Timeout)??;
+    let mut response = timeout(RESPONSE_TIMEOUT, sender.send_request(outgoing)).await??;
     if let (Some(downstream), StatusCode::SWITCHING_PROTOCOLS) = (downstream, response.status()) {
         let upstream = upgrade::on(&mut response);
         tokio::spawn(bridge(downstream, upstream));

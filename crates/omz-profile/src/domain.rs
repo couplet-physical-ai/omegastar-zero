@@ -28,8 +28,8 @@ fn is_dns_name(host: &str) -> bool {
         })
 }
 
-/// The URL to move `profile` to when the server says `public_url`: only from an address URL to an
-/// `https://` URL with a DNS name; `None` otherwise.
+/// The URL to move `profile` to when the server says `public_url`.
+/// Only an address URL moves, and only to an `https://` URL with a DNS name; `None` otherwise.
 pub fn switch_target(profile: &Profile, public_url: &str) -> Option<String> {
     host_of(&profile.url)?.parse::<IpAddr>().ok()?;
     let target = public_url.trim().trim_end_matches('/');
@@ -38,9 +38,10 @@ pub fn switch_target(profile: &Profile, public_url: &str) -> Option<String> {
         .map(|_| target.to_owned())
 }
 
-/// `profile` moved to the server's domain without a pinned certificate, when the server named one in
-/// [`PUBLIC_URL_HEADER`] and answers there with a certificate the platform trusts. `None` when there is
-/// nothing to move or the domain does not verify yet.
+/// The profile for the server's domain, without a pinned certificate.
+/// It is given when the server named the domain in [`PUBLIC_URL_HEADER`],
+/// and answers there with a certificate the platform trusts.
+/// `None` when there is nothing to move, or the domain does not verify yet.
 #[cfg_attr(test, mutants::skip)] // needs a certificate the platform trusts; the live test covers it
 pub async fn domain_switch(profile: &Profile, public_url: &str) -> Option<Profile> {
     let target = switch_target(profile, public_url)?;

@@ -39,7 +39,7 @@ struct Cli {
     /// Print raw JSON answers instead of tables
     #[arg(long, global = true)]
     json: bool,
-    /// Call the server on this machine as local root (automatic when run as root there)
+    /// Local root access to the server on this machine; automatic for root there
     #[arg(long, global = true)]
     local: bool,
     #[command(subcommand)]

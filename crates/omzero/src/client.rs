@@ -168,8 +168,8 @@ impl Client {
 }
 
 impl Client {
-    /// Moves the saved profile from the server's address to its domain, once per process, when the
-    /// server names the domain and its certificate verifies (`contract/profile.md`).
+    /// Moves the saved profile from the server's address to its domain, once per process,
+    /// when the server names the domain and its certificate verifies (`contract/profile.md`).
     #[cfg_attr(test, mutants::skip)]
     async fn follow_domain(&self, public_url: &str) {
         let Some(name) = self.saved_as.as_deref() else {

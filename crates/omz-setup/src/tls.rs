@@ -1,6 +1,6 @@
 //! The server certificate. A pinned one (self-signed, or `tls_cert`) answers connections by address.
-//! With a domain, each of its names gets a certificate from the ACME authority (Let's Encrypt), or from the
-//! certificate an admin uploaded when it covers the name.
+//! With a domain, each of its names gets a certificate from the ACME authority (Let's Encrypt),
+//! or from the certificate an admin uploaded when it covers the name.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -380,8 +380,9 @@ impl Names {
     }
 }
 
-/// Picks the certificate per connection by the name the client asked for (SNI): the uploaded certificate when
-/// it covers the name, else the one issued for it, else the pinned one. Connections without a name get the pinned one.
+/// Picks the certificate per connection by the name the client asked for (SNI).
+/// The uploaded certificate wins when it covers the name, else the one issued for it, else the pinned one.
+/// Connections without a name get the pinned one.
 #[derive(Debug)]
 pub struct CertResolver {
     own: Arc<CertifiedKey>,
@@ -605,8 +606,9 @@ pub fn names(hosts: &[IpAddr]) -> Vec<String> {
     names
 }
 
-/// Uses `tls_cert`/`tls_key` when both are configured. Otherwise uses the pair in `data_dir/tls`, generating a
-/// self-signed one when there is none or when it lacks one of `names` (so a removed name keeps the pin).
+/// Uses `tls_cert`/`tls_key` when both are configured.
+/// Otherwise uses the pair in `data_dir/tls`, generating a self-signed one when there is none,
+/// or when it lacks one of `names`. Extra names stay, so removing a name keeps the pin.
 /// Also loads the uploaded certificate, and the ACME authority from `[acme]`.
 pub fn load_or_create(config: &Config, names: &[String]) -> Result<ServerTls, SetupError> {
     let authority = Authority::from_config(config)?;
@@ -713,8 +715,10 @@ fn build_custom(cert_pem: &str, key_pem: &str) -> Result<Custom, SetupError> {
         .load_private_key(key)
         .map_err(|error| invalid(format!("the private key cannot sign: {error}")))?;
     let key = Arc::new(CertifiedKey::new(chain, signing));
-    key.keys_match().map_err(|_mismatch| {
-        invalid("the private key does not belong to the certificate".to_owned())
+    key.keys_match().map_err(|error| {
+        invalid(format!(
+            "the private key does not belong to the certificate: {error}"
+        ))
     })?;
     Ok(Custom { key, info })
 }

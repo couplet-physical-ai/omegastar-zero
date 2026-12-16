@@ -212,8 +212,8 @@ pub(crate) async fn resolve(name: &str) -> Vec<IpAddr> {
     ips
 }
 
-/// Connects to `target:443` with a listener held there meanwhile when nothing listens, so the answer says
-/// whether the network lets connections through rather than whether the server serves the domain already.
+/// Connects to `target:443`, holding a listener there when nothing listens.
+/// The answer is then about the network alone: whether it lets connections through.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn probe_443(target: IpAddr) -> Port {
     let any = if target.is_ipv6() {
@@ -435,8 +435,8 @@ impl Apply {
     }
 }
 
-/// Moves Keycloak, Vaultwarden and Zulip to the current public URL in the background, then turns the
-/// domain services on and off as `wanted` says.
+/// Moves Keycloak, Vaultwarden and Zulip to the current public URL in the background,
+/// then turns the domain services on and off as `wanted` says.
 pub(crate) fn reconfigure(setup: &Setup, wanted: Wanted) {
     let detail = "moving sign-in, passwords and chat to the new address";
     spawn_job(setup, detail, |setup| async move {
@@ -498,8 +498,9 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// The id of Meetings, the core service that `meetings` in `PUT /api/v1/server/domain` turns on.
 pub const MEET: &str = "meet";
 
-/// A core service that needs the domain, such as Meetings (`meet`): setting a domain can turn it on in the
-/// same step, and removing the domain turns it off. Its owner registers it once with [`add_service`].
+/// A core service that needs the domain, such as Meetings (`meet`).
+/// Setting a domain can turn it on in the same step, and removing the domain turns it off.
+/// Its owner registers it once with [`add_service`].
 /// Every method must be idempotent; they run in the background job that `apply` in the view follows.
 pub trait DomainService: Send + Sync + Debug {
     /// Stable id, e.g. `meet`.

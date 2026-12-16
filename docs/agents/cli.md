@@ -164,9 +164,9 @@ omzero server hostnames set erp --prefix erp --upstream 10.0.0.5:8080
 omzero --json server domain show | jq .certificate
 ```
 
-`check` prints what to fix in plain words, and `set` refuses with the same advice (`409 domain_not_ready`) until the check passes. After a change, `set` and `remove` print `waiting: …` lines on standard error until the certificate and the services are ready, then the new state; `--timeout <seconds>` caps the wait (180 by default).
+`check` prints what to fix in plain words, and `set` refuses with the same advice (`409 domain_not_ready`) until the check passes. After a change, `set` and `remove` print `waiting: …` lines on standard error until the certificate and the services are ready. Then they print the new state. `--timeout <seconds>` caps the wait; the default is 180 seconds.
 
-A profile saved for the server's address follows the server to its domain: once the domain has a certificate the system trusts, the next command rewrites the profile's URL to `https://<domain>`, drops the pinned fingerprint and says so on standard error.
+A profile saved for the server's address follows the server to its domain. Once the domain has a certificate the system trusts, the next command rewrites the profile's URL to `https://<domain>` and drops the pinned fingerprint. It says so on standard error.
 
 ### On the server, as root
 

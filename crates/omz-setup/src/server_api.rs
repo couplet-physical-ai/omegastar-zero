@@ -136,7 +136,7 @@ async fn check(
 struct DomainInput {
     /// The domain, e.g. `work.example.com`.
     domain: String,
-    /// Set the domain even when the preflight fails, e.g. on a private network with an uploaded certificate.
+    /// Whether to skip the preflight, e.g. on a private network with an uploaded certificate.
     #[serde(default)]
     skip_checks: bool,
     /// Turn on Meetings at `meet.<domain>` in the same step. Default: on for a new domain, unchanged otherwise.
@@ -363,7 +363,7 @@ async fn list_hostnames(
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct HostnameInput {
-    /// One DNS label, not `www` or `api`: served at `<prefix>.<domain>`.
+    /// One DNS label other than `www` and `api`; the service is served at `<prefix>.<domain>`.
     prefix: String,
     /// Plain-HTTP `host:port` of the service: an address, a DNS name or a K3s Service name.
     upstream: String,

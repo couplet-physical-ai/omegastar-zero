@@ -166,7 +166,7 @@ async fn joined(server: JoinHandle<()>) {
     }
 }
 
-/// Waits until the domain is as `wanted`; false when the server drains first or the domain can no longer change.
+/// Waits until the domain is as `wanted`. False when the server drains first, or when the domain's sender is gone.
 async fn changes_to(
     domain: &mut watch::Receiver<Option<String>>,
     wanted: fn(&Option<String>) -> bool,
@@ -178,7 +178,7 @@ async fn changes_to(
     }
 }
 
-/// Waits until the domain is as `wanted`; false when it can no longer change.
+/// Waits until the domain is as `wanted`; false when the domain's sender is gone.
 async fn until(
     domain: &mut watch::Receiver<Option<String>>,
     wanted: fn(&Option<String>) -> bool,

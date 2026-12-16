@@ -214,11 +214,13 @@ Add, change or remove the domain at any time, from your computer with an admin p
 
 For a trial without a DNS name of your own, use `<your address with dashes>.sslip.io`, for example `203-0-113-7.sslip.io`: it resolves to that address and Let's Encrypt issues certificates for it. `check` suggests the name for your server.
 
-Apps and the CLI paired by address move to the domain on their own once its certificate is issued. Connections by address keep working with the pinned certificate, and its fingerprint never changes.
+Apps and the CLI paired by address move to the domain on their own once its certificate is issued.
 
 ```sh
 omzero server domain remove      # back to https://<address>:7443; turn Google sign-in off first
 ```
+
+Connections by address keep the pinned certificate throughout, and its fingerprint never changes.
 
 **Your own certificate.** On a private network, or with a certificate from your company's authority, upload it instead of using Let's Encrypt. It is served for the DNS names it covers (wildcards included); Let's Encrypt stops for those names.
 
@@ -227,7 +229,7 @@ omzero server certificate set --cert fullchain.pem --key privkey.pem
 omzero server certificate remove
 ```
 
-The server checks that the key matches, that the certificate has not expired and that it names at least one DNS name, and uses it at once. To use your own ACME server instead of Let's Encrypt, set `[acme] directory = "https://…/directory"` (and `ca_root = "/path/to/root.pem"` when its certificate is not publicly trusted) in `/etc/omegastar-zero/server.toml`, then restart. `tls_cert` and `tls_key` in the same file replace the pinned self-signed certificate with your own files at the next start; paired clients must pair again, as its fingerprint changes.
+The server checks that the key matches, that the certificate has not expired and that it names at least one DNS name, and uses it at once. To use your own ACME server instead of Let's Encrypt, set `[acme] directory = "https://…/directory"` in `/etc/omegastar-zero/server.toml`, then restart. Add `ca_root = "/path/to/root.pem"` when that server's certificate is not publicly trusted. `tls_cert` and `tls_key` in the same file replace the pinned self-signed certificate with your own files at the next start; paired clients must pair again, as its fingerprint changes.
 
 **Google sign-in.** It needs the domain. `omzero server domain show` prints the redirect URI to add to the Google OAuth client (section 6), then:
 
@@ -297,6 +299,6 @@ On your computer, `omzero profile remove <name>` forgets the server, and `~/.con
 
 **Image downloads are slow.** The chat image is close to 1 GB. The progress moves with the bytes downloaded; a step that sits still for a long time usually means the VM cannot reach `docker.io` or `quay.io`.
 
-**The certificate for the domain does not arrive.** Run `omzero server domain check <domain>`: it compares the DNS records with the server's addresses and tests port 443, and says what to fix. `omzero server domain show` has the error Let's Encrypt gave. The server retries on its own; until the certificate is issued, it keeps answering with the pinned one.
+**The certificate for the domain does not arrive.** Run `omzero server domain check <domain>`. It compares the DNS records with the server's addresses, tests port 443 and says what to fix. `omzero server domain show` has the error Let's Encrypt gave. The server retries on its own; until the certificate is issued, it keeps answering with the pinned one.
 
 **Google sign-in fails with a redirect error.** The redirect URI in the Google console must match `https://<domain>/kc/realms/omz/broker/google/endpoint` exactly, including the scheme and without a trailing slash.
