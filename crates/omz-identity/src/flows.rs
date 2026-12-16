@@ -181,7 +181,7 @@ pub(crate) async fn passkey_start(
     if passkeys_unavailable(state.db()?.pool()).await?.is_some() {
         return Ok(Redirect::to(&login_error_target(Some("passkeys_unavailable"))).into_response());
     }
-    let url = begin(&state, &headers, Flow::Login { return_to }, &[]).await?;
+    let url = begin(&state, &headers, Flow::Login { return_to }, PASSKEY_PROMPT).await?;
     Ok(Redirect::to(url.as_str()).into_response())
 }
 
@@ -232,6 +232,8 @@ pub(crate) async fn passkey_register(
 }
 
 /// How the system browser signs in for a handoff.
+const PASSKEY_PROMPT: &[(&str, &str)] = &[("prompt", "login")];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Method {
@@ -247,11 +249,13 @@ impl Method {
         }
     }
 
+    /// Extra sign-in parameters. A passkey sign-in always runs the ceremony, even when an earlier
+    /// Keycloak session in the same browser outlived the app's.
     fn extra(method: &str) -> &'static [(&'static str, &'static str)] {
         if method == "google" {
             &[("kc_idp_hint", "google")]
         } else {
-            &[]
+            PASSKEY_PROMPT
         }
     }
 }
@@ -613,8 +617,7 @@ mod tests {
     #[test]
     fn handoffs_pick_the_identity_provider() {
         assert_eq!(Method::extra("google"), &[("kc_idp_hint", "google")]);
-        let none: &[(&str, &str)] = &[];
-        assert_eq!(Method::extra("passkey"), none);
+        assert_eq!(Method::extra("passkey"), &[("prompt", "login")]);
         assert_eq!(Method::Google.as_str(), "google");
         assert_eq!(Method::Passkey.as_str(), "passkey");
     }

@@ -123,6 +123,7 @@ async fn passkey_sign_in_starts_in_keycloak_and_returns_where_asked() {
             .starts_with("https://work.example.com/kc/realms/omz/protocol/openid-connect/auth?")
     );
     assert_eq!(query_value(location, "kc_idp_hint"), None);
+    assert_eq!(query_value(location, "prompt").as_deref(), Some("login"));
     assert_eq!(
         query_value(location, "code_challenge_method").as_deref(),
         Some("S256")
