@@ -108,9 +108,9 @@ pub(crate) fn reachable(address: &str, port: u16) -> Result<String, ProxmoxError
     })
 }
 
-/// Where the nodes reach this server: `address` when the admin names one, else the domain when the server
-/// has one, else the address the caller used unless that was loopback, else the server's main address.
-/// Without a domain the connection is pinned.
+/// Where the nodes reach this server.
+/// That is `address` when the admin names one, then the domain, then the address the caller used.
+/// A loopback caller gets the server's main address. Without a domain the connection is pinned.
 pub(crate) fn base(
     state: &AppState,
     host: Option<&str>,

@@ -83,8 +83,9 @@ pub(crate) fn clean_name(text: &str) -> String {
     }
 }
 
-/// Saves `new`. The cluster, or for a standalone host the URL, finds an earlier enrollment, which takes the
-/// new token and addresses; otherwise the host is added under its name, with `-2`, `-3`… when that is taken.
+/// Saves `new`.
+/// An earlier enrollment of the same cluster, or of the same URL for a standalone host, takes the new token
+/// and addresses. Otherwise the host is added under its name, with `-2`, `-3`… when that is taken.
 pub(crate) async fn save_host(conn: &mut PgConnection, new: &NewHost) -> Result<HostRow> {
     let existing: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM omz.proxmox_hosts \

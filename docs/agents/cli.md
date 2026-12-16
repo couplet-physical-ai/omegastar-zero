@@ -229,6 +229,28 @@ omzero meet invite <id> --data '{"emails": ["ada@example.com"]}'
 
 `join` prints your own link into the call, good for one hour; open it, do not share it. Admins turn meetings on and off with `omzero meet status`, `omzero meet enable [--data '{"turn": true}']` and `omzero meet disable`. Setting a domain with `omzero server domain set` turns meetings on as well, unless `--no-meetings` is given.
 
+## Proxmox
+
+The `omzero proxmox` commands come from the [Proxmox](../modules/proxmox.md) operations. Enroll a cluster with the command `enroll-code` prints, run as root on any of its nodes:
+
+```sh
+omzero proxmox enroll-code
+omzero proxmox enroll-code --address 10.0.0.5     # the address the nodes reach the server at
+omzero proxmox enroll-script                      # the script the nodes run, to read first
+omzero proxmox host-list
+omzero proxmox host-test <id>
+omzero proxmox overview
+omzero proxmox node get omzlab/pve-1
+omzero proxmox guest-list --status running --q web
+omzero proxmox history --target guest:omzlab/101 --timeframe week
+omzero proxmox task-list --errors true
+omzero proxmox task-log omzlab/pve-2 'UPID:pve-2:00006681:0001DFE0:6B22D524:vzdump:202:root@pam:'
+omzero proxmox journal --node omzlab/pve-1 --lines 200
+omzero proxmox alert-list
+```
+
+Ids take the slash as it is: `omzlab/pve-1` for a node, `omzlab/101` for a guest. `enroll-code`, `host-add`, `host-remove` and `settings-put` need `proxmox:admin`.
+
 ## Worked example: Procurement
 
 The Procurement add-on (module id `procure`) adds 199 generated commands under `omzero procure`. An admin installs it from the catalog:

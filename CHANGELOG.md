@@ -2,6 +2,19 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.1
+
+### Proxmox
+
+- New module, off by default: live monitoring of Proxmox VE 8 and 9 clusters and standalone hosts. The daemon reads each host's own API with a read-only token. Nothing runs on the hosts and no metrics are stored.
+- One command adds a cluster. `omzero proxmox enroll-code` prints a `curl … | bash` line to run as root on any node. It makes the read-only `OMZMonitor` role, the `omz@pve` user and its token, and sends them back with every node's certificate fingerprint, which the server pins. `--remove` undoes it on the host.
+- Nodes, guests and storage update every 5 seconds over server-sent events.
+- Disks with SMART health, ZFS pools, HA, quorum, pending updates and backups are read every minute or every 15 minutes.
+- History for an hour up to a year comes from the hosts' own round-robin databases. Tasks with their logs, the journal and the cluster log are read when asked.
+- Alerts cover offline nodes, unreachable hosts, lost quorum, high CPU and memory, full storage, failing disks, degraded pools and failed backups. Thresholds and a sustain window are settings. Admins are notified when an alert opens and when it clears.
+- Every operation is an MCP tool and an `omzero proxmox` command. See [Proxmox](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/modules/proxmox.md).
+- `omzero` prints one-line text fields of a single answer in full, so links and commands are not cut.
+
 ## v0.2.0
 
 To upgrade a v0.1.1 server, follow [Upgrade to v0.2.0](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md). The database user now needs `CREATEROLE` and `CREATEDB`. The pods must reach the database. Meetings need UDP port 10000, plus TCP port 3478 when TURN is on.

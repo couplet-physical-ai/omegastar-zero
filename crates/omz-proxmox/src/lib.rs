@@ -1,14 +1,15 @@
 //! Proxmox: live and historical monitoring of Proxmox VE clusters and hosts.
 //!
 //! Everything comes from each host's own API at `https://<host>:8006/api2/json`, read with a read-only token.
-//! The daemon polls every enrolled cluster every few seconds and keeps the latest state in memory.
-//! It streams the changes to open screens and runs the alert rules over every poll.
+//! The daemon polls every enrolled cluster every few seconds, keeps the latest state in memory, streams
+//! the changes to open screens and runs the alert rules over every poll.
 //! History is read from the hosts' own round-robin databases when asked.
-//! There is no agent on the hosts and no time-series store here.
+//! Nothing runs on the hosts.
 //!
-//! A host joins with one command run as root on any of its nodes. The script makes the
-//! `OMZMonitor` role, the `omz@pve` user and its `omz@pve!omz` token, and sends them back with the node's
-//! certificate fingerprint. The daemon pins that fingerprint, so self-signed node certificates work.
+//! A host joins with one command run as root on any of its nodes.
+//! The script makes the `OMZMonitor` role, the `omz@pve` user and its `omz@pve!omz` token.
+//! It sends them back with the node's certificate fingerprint, which the daemon pins:
+//! self-signed node certificates work as they are.
 
 mod admin;
 mod alerts;

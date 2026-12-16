@@ -151,6 +151,46 @@ The link `meet_join` returns carries a token that names the caller, so the call 
 
 Without a domain, `meet_join` answers `409 no_domain` with the hint to set one up.
 
+## Proxmox
+
+With the Proxmox module on, each of its operations is a tool. They read the clusters the server watches and need `proxmox:read`; adding and removing hosts, enroll codes and settings need `proxmox:admin`. Node ids are `<cluster>/<node>` and guest ids `<cluster>/<vmid>`; pass them as they are, the tools encode the slash.
+
+```json
+{"name": "proxmox_overview", "arguments": {}}
+{"name": "proxmox_alert_list", "arguments": {}}
+{"name": "proxmox_node_get", "arguments": {"id": "omzlab/pve-1"}}
+{"name": "proxmox_history", "arguments": {"target": "guest:omzlab/101", "timeframe": "day"}}
+{"name": "proxmox_task_list", "arguments": {"errors": true, "limit": 10}}
+{"name": "proxmox_task_log", "arguments": {"node": "omzlab/pve-2", "upid": "UPID:pve-2:00006681:0001DFE0:6B22D524:vzdump:202:root@pam:"}}
+{"name": "proxmox_enroll_code", "arguments": {"address": "10.0.0.5"}}
+```
+
+`proxmox_enroll_code` answers the command a person runs as root on a Proxmox node; hand it to them rather than running it. `proxmox_events` is the stream open screens read and does not end, so agents call `proxmox_overview` again instead. `GET` tools and `proxmox_host_test` are read-only, and `proxmox_host_remove` is destructive. [Proxmox](../modules/proxmox.md) says what the module does.
+
+Routes are under `/api/v1/proxmox`.
+
+| Operation | MCP tool | CLI | Route | What it does |
+|-----------|----------|-----|-------|--------------|
+| `proxmox.overview` | `proxmox_overview` | `omzero proxmox overview` | GET `/overview` | Clusters, nodes, totals over all nodes and the open alerts. |
+| `proxmox.events` | `proxmox_events` | `omzero proxmox events` | GET `/events` | Server-sent `snapshot`, `node`, `guest`, `alert` and `alert_cleared` events. |
+| `proxmox.node_get` | `proxmox_node_get` | `omzero proxmox node get <id>` | GET `/nodes/{id}` | One node with its guests, storage, disks, ZFS pools and HA state. |
+| `proxmox.guest_list` | `proxmox_guest_list` | `omzero proxmox guest list` | GET `/guests` | Virtual machines and containers; filter by `node`, `type`, `status` and `q`. |
+| `proxmox.storage_list` | `proxmox_storage_list` | `omzero proxmox storage list` | GET `/storage` | Storage on every node with used and total bytes. |
+| `proxmox.history` | `proxmox_history` | `omzero proxmox history` | GET `/history` | History of `node:<id>`, `guest:<id>` or `storage:<id>` over an hour up to a year. |
+| `proxmox.task_list` | `proxmox_task_list` | `omzero proxmox task list` | GET `/tasks` | Recent tasks, newest first; `errors` keeps the failed ones. |
+| `proxmox.task_log` | `proxmox_task_log` | `omzero proxmox task log <node> <upid>` | GET `/tasks/{node}/{upid}/log` | The output of one task. |
+| `proxmox.journal` | `proxmox_journal` | `omzero proxmox journal` | GET `/journal` | A node's systemd journal, or the cluster log without `node`. |
+| `proxmox.alert_list` | `proxmox_alert_list` | `omzero proxmox alert list` | GET `/alerts` | Open alerts, critical first. |
+| `proxmox.settings_get` | `proxmox_settings_get` | `omzero proxmox settings get` | GET `/settings` | Poll interval, thresholds and whether alerts notify. |
+| `proxmox.settings_put` | `proxmox_settings_put` | `omzero proxmox settings put` | PUT `/settings` | Replace the settings. Admins only. |
+| `proxmox.host_list` | `proxmox_host_list` | `omzero proxmox host list` | GET `/hosts` | Enrolled clusters and standalone hosts, with their state. |
+| `proxmox.host_add` | `proxmox_host_add` | `omzero proxmox host add` | POST `/hosts` | Add a host by URL and API token. Admins only. |
+| `proxmox.host_remove` | `proxmox_host_remove` | `omzero proxmox host remove <id>` | DELETE `/hosts/{id}` | Stop watching a cluster and forget its token. Admins only. |
+| `proxmox.host_test` | `proxmox_host_test` | `omzero proxmox host test <id>` | POST `/hosts/{id}/test` | Connect with the stored token and pin, and say what was found. |
+| `proxmox.enroll_code` | `proxmox_enroll_code` | `omzero proxmox enroll code` | POST `/enroll-codes` | A one-time code and the command that enrolls a node. Admins only. |
+| `proxmox.enroll_script` | `proxmox_enroll_script` | `omzero proxmox enroll script` | GET `/enroll.sh` | The script the command runs on the node. |
+| `proxmox.enroll` | `proxmox_enroll` | `omzero proxmox enroll` | POST `/enroll` | What the script sends back with its code. |
+
 ## Worked example: Procurement
 
 The Procurement add-on (module id `procure`) shows how a module's operations become tools. An admin installs it from the catalog with `omzero modules install procure`; `services_catalog` lists what else the server offers. Its 199 operations then join the API description, each as one tool:

@@ -139,10 +139,18 @@ pub(crate) async fn host_list(
 ) -> Result<Json<Vec<Host>>> {
     actor.require(READ)?;
     let rows = store::hosts(state.db()?.pool()).await?;
-    let reach = live(&state).reach();
+    let shared = live(&state);
+    let reach = shared.reach();
     Ok(Json(
         rows.iter()
-            .map(|row| hosts::view(row, reach.get(&row.id)))
+            .map(|row| {
+                let mut host = hosts::view(row, reach.get(&row.id));
+                let seen = shared
+                    .host(row.id)
+                    .and_then(|live| live.nodes.values().filter_map(|node| node.last_seen).max());
+                host.last_seen = host.last_seen.max(seen);
+                host
+            })
             .collect(),
     ))
 }
