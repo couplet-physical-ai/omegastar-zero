@@ -6,6 +6,7 @@
  * - `MentionInput` is a textarea where `@` mentions people; its value stores mentions as
  *   `@[Name](person:<id>)` (see `contract/mentions.md`).
  * - `PeopleMenu` is the list they share, also used by the Docs editor.
+ * - `MentionText` shows stored text with each mention as a link.
  *
  * Keys: ↑ and ↓ move (and open the list), Enter or Tab picks, Escape closes, Backspace in an empty
  * picker removes the last chip. With nothing typed the list offers the people picked lately.
@@ -26,6 +27,7 @@ import { cx } from "./controls";
 import { Avatar, Kbd, Spinner } from "./feedback";
 import { Icon } from "./Icon";
 import {
+  type Mention,
   type MentionTrigger,
   type PlacedMention,
   findTrigger,
@@ -546,4 +548,51 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
       ) : null}
     </div>
   );
+}
+
+/** Where a mention leads in the app: a person's profile or a page; null for kinds the app cannot open. */
+export function mentionPath(mention: Mention): string | null {
+  const id = encodeURIComponent(mention.id);
+  if (mention.kind === "person") return `/people/${id}`;
+  if (mention.kind === "doc") return `/docs/pages/${id}`;
+  if (mention.kind === "task") return `/tasks/${id}`;
+  return null;
+}
+
+/**
+ * Stored text as people read it: each mention is `@Name`, a link to the person or object.
+ * `onOpen` takes plain clicks for in-app navigation; a click with a modifier key stays a browser link.
+ */
+export function MentionText({ text, onOpen }: { text: string; onOpen?: (path: string) => void }) {
+  const { text: shown, mentions } = parseMentions(text);
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const mention of mentions) {
+    parts.push(shown.slice(last, mention.start));
+    const path = mentionPath(mention);
+    const label = `@${mention.label}`;
+    parts.push(
+      path ? (
+        <a
+          key={mention.start}
+          className="ui-mention"
+          href={path}
+          onClick={(event) => {
+            if (!onOpen || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+            event.preventDefault();
+            onOpen(path);
+          }}
+        >
+          {label}
+        </a>
+      ) : (
+        <span key={mention.start} className="ui-mention">
+          {label}
+        </span>
+      ),
+    );
+    last = mention.end;
+  }
+  parts.push(shown.slice(last));
+  return <>{parts}</>;
 }

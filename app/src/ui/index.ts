@@ -11,7 +11,7 @@ export { Card, GroupHeader, List, ListItem, PageHeader, Table, Tabs, Toolbar } f
 export type { Column, Tab } from "./layout";
 export { Dialog, Drawer, Menu, Sheet } from "./overlays";
 export type { MenuEntry } from "./overlays";
-export { MentionInput, PeopleMenu, PeoplePicker, PersonSearch, menuKey, usePeopleResults } from "./people";
+export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, mentionPath, menuKey, usePeopleResults } from "./people";
 export type { MentionInputProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps } from "./people";
 export {
   extractMentions,

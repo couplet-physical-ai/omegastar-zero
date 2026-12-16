@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../api/client";
 import { webTransport } from "../api/transport";
-import { MentionInput, PeopleMenu, PeoplePicker, PersonSearch, menuKey } from "./people";
+import { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, menuKey } from "./people";
 import type { PersonRef } from "./peopleSearch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -223,5 +223,24 @@ describe("MentionInput", () => {
       area.dispatchEvent(enter);
     });
     expect(enter.defaultPrevented).toBe(false);
+  });
+});
+
+describe("MentionText", () => {
+  it("shows mentions as links to the person or page and the rest as text", () => {
+    const html = renderToStaticMarkup(<MentionText text="Ask @[Ada](person:p-ada) about @[Plan [v2\]](doc:d-1) and @[X](thing:1)." />);
+    expect(html).toBe('Ask <a class="ui-mention" href="/people/p-ada">@Ada</a> about <a class="ui-mention" href="/docs/pages/d-1">@Plan [v2]</a> and <span class="ui-mention">@X</span>.');
+  });
+
+  it("hands plain clicks to onOpen", async () => {
+    const opened: string[] = [];
+    const host = await render(<MentionText text="@[Ada](person:p-ada)" onOpen={(path) => opened.push(path)} />);
+    const link = host.querySelector("a") as HTMLAnchorElement;
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => {
+      link.dispatchEvent(click);
+    });
+    expect(opened).toEqual(["/people/p-ada"]);
+    expect(click.defaultPrevented).toBe(true);
   });
 });
