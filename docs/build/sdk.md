@@ -110,9 +110,11 @@ export function NewOrder({ suppliers, supplierCreator }: { suppliers: { value: s
 | `FormField` | A labelled field around any control; `children(field)` gets `id`, `value`, `onChange`, `error` and `describedBy`. |
 | `FormActions`, `SubmitButton`, `FormDialog` | Cancel (which forgets the draft) and submit; a form in a dialog whose close button keeps the draft. |
 | `useCreateEntry(creator, onCreated)` | The "Add new …" entry for a list of your own: `allowed`, `label`, `start(text)` and the `dialog` to render. |
+| `FieldLabel`, `FieldError`, `fieldAria(field)` | For a control you draw yourself: its label with the Required or Optional mark, its error, and `required`, `aria-required`, `aria-invalid` and `aria-describedby`. |
+| `useCreateEntries(creators, onCreated)`, `mapCreator(creator, convert)` | Several "Add new …" rows in one list, and a creator turned into one that hands back another shape. |
 | `formKey(...parts)` | Joins the parts of a draft key. |
 
-Rules take `required`, `minLength`, `maxLength` (in characters, as the server counts them), `min`, `max`, `format` (`email`, `url`, `slug`, `hostname`, `uuid`, `date`, `integer`), `pattern` with `message`, `check(value, values)` and `label`. Mirror the checks your server makes and say in a comment where they live; the server stays the source of truth. These exports need SDK 1.2: declare `requiredVersion: "^1.2.0"`.
+Rules take `required` (or a function of all the values, for a field needed only for some choices), `requiredMessage`, `minLength`, `maxLength` (in characters, as the server counts them), `min`, `max`, `format` (`email`, `url`, `slug`, `hostname`, `uuid`, `date`, `integer`), `pattern` with `message`, `check(value, values)` and `label`. Mirror the checks your server makes and say in a comment where they live; the server stays the source of truth. These exports need SDK 1.2: declare `requiredVersion: "^1.2.0"`.
 
 ## The person and the shell
 
