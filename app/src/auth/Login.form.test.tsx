@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../api/client";
 import { webTransport } from "../api/transport";
-import { fakeApi, fieldError, render, storedDrafts, submit, type, unmount } from "../ui/form/testing";
+import { fakeApi, fieldError, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { Login } from "./Login";
 
 const page = () => <Login providers={{ password: true, google: false }} googleUrl={null} native={false} onSignedIn={async () => undefined} />;
@@ -24,6 +24,7 @@ describe("signing in with a password", () => {
         : undefined,
     );
     let host = await render(page());
+    expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "email"), "ben@example.com");
     await type(field(host, "password"), "vane-Kq7-tulip");
     await submit(field(host, "email"));
@@ -54,13 +55,14 @@ describe("signing in with a password", () => {
     const calls = fakeApi(({ body }) => {
       const sent = body as { new_password?: string };
       if (!sent.new_password) return { status: 403, body: { error: { code: "password_change_required", message: "this password is temporary; choose a new one" } } };
-      return { status: 400, body: { error: { code: "invalid_password", message: "the new password is empty" } } };
+      return { status: 400, body: { error: { code: "rejected", message: "the password was used before", fields: { new_password: "the password was used before" } } } };
     });
     const host = await render(page());
     await type(field(host, "email"), "ben@example.com");
     await type(field(host, "password"), "vane-Kq7-tulip");
     await submit(field(host, "email"));
     expect(host.textContent).toContain("Choose a new password");
+    expect(unmarkedFields(host)).toEqual([]);
 
     await type(field(host, "newPassword"), "my own long password");
     await type(field(host, "confirmPassword"), "my own long passwort");
@@ -71,7 +73,7 @@ describe("signing in with a password", () => {
     await type(field(host, "confirmPassword"), "my own long password");
     await submit(field(host, "newPassword"));
     expect(calls).toHaveLength(2);
-    expect(fieldError(field(host, "newPassword"))).toBe("The new password is empty.");
+    expect(fieldError(field(host, "newPassword"))).toBe("The password was used before.");
     expect(field(host, "confirmPassword").value).toBe("my own long password");
     expect(storedDrafts()).not.toContain("my own long password");
     expect(storedDrafts()).not.toContain("vane-Kq7-tulip");
