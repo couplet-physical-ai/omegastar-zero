@@ -2283,4 +2283,113 @@ mod tests {
         assert_eq!(cut["next_cursor"], Value::Null);
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn space_writes_check_kind_name_text_and_admin_grants_and_audit_real_changes() {
+        let Some(app) = app().await else {
+            return;
+        };
+        let spaces = "/api/v1/docs/spaces";
+        for (bad, status, want) in [
+            (
+                json!({"key": "ENG", "name": "E", "kind": "wiki"}),
+                StatusCode::BAD_REQUEST,
+                "docs_space_kind_invalid",
+            ),
+            (
+                json!({"key": "ENG", "name": "  "}),
+                StatusCode::BAD_REQUEST,
+                "docs_name_required",
+            ),
+            (
+                json!({"key": "ENG", "name": "n".repeat(201)}),
+                StatusCode::BAD_REQUEST,
+                "docs_text_too_long",
+            ),
+            (
+                json!({"key": "ENG", "name": "E", "description": "d".repeat(4001)}),
+                StatusCode::BAD_REQUEST,
+                "docs_text_too_long",
+            ),
+            (
+                json!({"key": "ENG", "name": "E", "icon": "i".repeat(65)}),
+                StatusCode::BAD_REQUEST,
+                "docs_text_too_long",
+            ),
+            (
+                json!({"key": "ENG", "name": "E", "grants": [{"principal": person(ADA), "level": "edit"}]}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "docs_space_no_admin",
+            ),
+            (
+                json!({"key": "ENG", "name": "E", "grants": [{"principal": person(BOB), "level": "admin"}]}),
+                StatusCode::CONFLICT,
+                "docs_access_lockout",
+            ),
+        ] {
+            let (got, body) = app.call(ADA, Method::POST, spaces, Some(bad.clone())).await;
+            assert_eq!((got, code(&body)), (status, want), "{bad}");
+        }
+        let (status, mine) = app
+            .call(ADA, Method::POST, spaces, Some(json!({"kind": "personal"})))
+            .await;
+        assert_eq!(
+            (status, mine["key"].clone()),
+            (StatusCode::CREATED, json!("~ada"))
+        );
+        let (status, _) = app
+            .call(ADA, Method::POST, spaces, Some(json!({"kind": "personal"})))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let made = app
+            .ok(
+                ROOT,
+                Method::POST,
+                spaces,
+                Some(json!({"key": "ENG", "name": "n".repeat(200),
+                "description": "d".repeat(4000), "icon": "i".repeat(64),
+                "grants": [{"principal": person(ADA), "level": "admin"}]})),
+            )
+            .await;
+        assert_eq!(made["icon"], json!("i".repeat(64)));
+        let url = format!("{spaces}/ENG");
+        app.ok(
+            ADA,
+            Method::PATCH,
+            &url,
+            Some(json!({"name": "n".repeat(200), "icon": "", "archived": true})),
+        )
+        .await;
+        let got = app.ok(ADA, Method::GET, &url, None).await;
+        assert_eq!(
+            (got["icon"].clone(), got["archived_at"].is_string()),
+            (Value::Null, true)
+        );
+        let back = app
+            .ok(
+                ADA,
+                Method::PATCH,
+                &url,
+                Some(json!({"archived": false, "description": "short"})),
+            )
+            .await;
+        assert_eq!(
+            (back["archived_at"].clone(), back["description"].clone()),
+            (Value::Null, json!("short"))
+        );
+        let fields: Vec<Value> = sqlx::query_scalar(
+            "SELECT data->'fields' FROM omz.audit_log WHERE action = 'docs.space_updated' ORDER BY id",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            fields,
+            [
+                json!(["icon", "archived"]),
+                json!(["description", "archived"])
+            ]
+        );
+        app.db.close().await;
+    }
 }
