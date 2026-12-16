@@ -111,11 +111,12 @@ impl From<Health> for HealthView {
     }
 }
 
-/// A rollout: `server.runtime.reconcile`, `server.runtime.restart` or a server start applying new settings.
+/// A rollout: `server.runtime.reconcile`, `server.runtime.restart`, or the server start applying new settings
+/// and images.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct Rollout {
     status: RolloutStatus,
-    /// `reconcile` or `restart <service>`.
+    /// `start`, `reconcile` or `restart <service>`.
     action: Option<String>,
     /// What it did or why it failed.
     detail: String,
@@ -157,7 +158,7 @@ fn rollout() -> Rollout {
 }
 
 /// Marks a rollout running; false when one already runs.
-fn begin(action: String) -> bool {
+pub(crate) fn begin(action: String) -> bool {
     let mut rollout = lock();
     if rollout.status == RolloutStatus::Running {
         return false;
@@ -170,7 +171,8 @@ fn begin(action: String) -> bool {
     true
 }
 
-fn finish(outcome: &Outcome) {
+/// Records how the running rollout ended.
+pub(crate) fn finish(outcome: &Outcome) {
     let mut rollout = lock();
     match outcome {
         Ok(()) => {

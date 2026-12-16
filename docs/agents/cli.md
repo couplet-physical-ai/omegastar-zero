@@ -30,7 +30,7 @@ omzero --help
 | `omzero server domain\|certificate\|google\|hostnames …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server. See [Server administration](#server-administration). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
-| `omzero install` | The VM, as root | Installs or upgrades the server. |
+| `omzero install` | The VM, as root | Installs or upgrades the server. `--runtime k3s` runs the bundled services on the K3s cluster the VM is a node of; see [K3s](../k3s.md). |
 | `omzero pair` | The VM, as root | Prints the pairing code while setup runs. |
 | `omzero status` | The VM, as root | Shows the service, version, certificate fingerprint and setup steps. |
 | `omzero serve` | The VM | Runs the daemon; the systemd unit calls it. |
@@ -122,6 +122,25 @@ error: unknown command `people`. Commands:
 ```
 
 The CLI caches the API description per server in `~/.cache/omegastar-zero/` for an hour, and fetches it again when a command is not found, so new config APIs and newly enabled modules show up on their own. `--refresh` forces a fresh copy.
+
+## The bundled services
+
+The server runs Keycloak, Vaultwarden and Zulip itself, on podman or on K3s. These commands work the same on both:
+
+| Command | MCP tool | Permission | What it does |
+|---------|----------|------------|--------------|
+| `omzero server runtime show` | `server_runtime_show` | `platform:read` | The runtime (`podman` or `k3s`, with the K3s namespace and credentials file), each service's health, URLs and pinned images, and the last rollout. |
+| `omzero server runtime logs <service> [--container <name>] [--lines <n>]` | `server_runtime_logs` | `platform:admin` | The last lines a service wrote. The chat pod has the containers `zulip`, `zulip-redis`, `zulip-memcached` and `zulip-rabbitmq`. |
+| `omzero server runtime reconcile` | `server_runtime_reconcile` | `platform:admin` | Applies the current settings and pinned images to every service: pulls the images, replaces only the services that differ, and waits until each is healthy. Data is kept. |
+| `omzero server runtime restart <service>` | `server_runtime_restart` | `platform:admin` | Replaces one service with a fresh container or pod, keeping its data. |
+
+`<service>` is `keycloak`, `vaultwarden` or `zulip`. `reconcile` and `restart` answer `202` at once and run in the background; `show` reports them under `rollout` as `running`, then `done` or `failed` with the reason. A second rollout while one runs gets `409 rollout_running`. The server also reconciles every service when it starts, so an upgrade to a release with new images rolls them out by itself.
+
+```sh
+omzero server runtime show
+omzero server runtime logs zulip --container zulip-rabbitmq --lines 50
+omzero server runtime restart vaultwarden
+```
 
 ## Raw requests
 

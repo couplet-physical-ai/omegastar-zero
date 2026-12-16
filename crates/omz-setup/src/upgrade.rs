@@ -8,7 +8,7 @@ use tracing::{info, warn};
 use crate::driver::zulip_started;
 use crate::machine::Setup;
 use crate::services::{self, Bundled, ServiceEnv, may_manage, wait_healthy};
-use crate::{SetupError, peers};
+use crate::{SetupError, peers, runtime_api};
 
 /// Runs in the background; a failure is logged and retried on the next start.
 #[cfg_attr(test, mutants::skip)]
@@ -16,7 +16,10 @@ pub(crate) async fn run(setup: Setup) {
     let done = async {
         let config = setup.app().config();
         if may_manage(config).is_ok() {
-            reconcile(&setup).await?;
+            runtime_api::begin("start".to_owned());
+            let outcome = reconcile(&setup).await;
+            runtime_api::finish(&outcome);
+            outcome?;
         } else {
             wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
         }
