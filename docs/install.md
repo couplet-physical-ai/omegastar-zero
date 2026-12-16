@@ -191,6 +191,8 @@ Enter a name, an email and a password of at least 8 characters. The server creat
 OMZ_PASSWORD='…' omzero setup admin --name 'Ada Example' --email ada@example.com
 ```
 
+The email is the name you sign in with. It does not have to be a real mailbox: setup configures no outgoing mail, so the server never writes to it.
+
 The CLI saves the key in its profile. Setup is complete, the setup token stops working, and the app opens on People, Connections, Access, Passwords and Chat. Docs ships turned off; an admin turns it on under **Settings → Modules**.
 
 ## Sign in later

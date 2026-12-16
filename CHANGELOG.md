@@ -1,0 +1,151 @@
+# Changelog
+
+All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
+
+## v0.2.0
+
+To upgrade a v0.1.1 server, follow [Upgrade to v0.2.0](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md). The database user now needs `CREATEROLE` and `CREATEDB`. The pods must reach the database. Meetings need UDP port 10000, plus TCP port 3478 when TURN is on.
+
+### Runtime and K3s
+
+- Keycloak, Vaultwarden and Zulip run on a single-node K3s cluster next to the daemon. K3s is the only runtime.
+- The installer installs K3s when the machine has none. For a cluster that already exists it takes `--k3s-config` and `--namespace`.
+- One runtime interface starts, stops, health-checks, runs commands in, reads logs from and replaces every container the server manages. Setup, chat setup, upgrades, the task engine, the ERP, Meetings and add-on modules all go through it.
+- Each service is a Deployment with one replica and the `Recreate` strategy. It gets a Secret for its passwords and keys, a volume claim where it keeps data, and a `ClusterIP` Service. A `NodePort` Service is used only with `access = "node_port"`. Service links are off, containers keep their image entrypoint, and every Deployment has a readiness probe. `deploy/k3s/` holds the manifests the server applies, and a test fails when they drift from the code.
+- Image versions are pinned per release in one place. On every start the server compares each service with what this release wants, and replaces only the ones that changed. It pulls the new image first, so a failed pull leaves the running service alone. `omzero server runtime show` reports the last rollout.
+- New `server.runtime` operations: `omzero server runtime show`, `logs`, `reconcile` and `restart`. Bundled services that stopped are started again on their own.
+- Health checks use the configured service URLs, with a separate Keycloak health URL (`keycloak_health_url`).
+- The push bouncer's listen address and the URL Zulip reaches it at are configurable in the `[bouncer]` table.
+- New `[services] internal_port` setting (default 7480) moves the daemon's internal plain HTTP listener, which modules and engines call. On K3s the daemon also serves it on its pod-facing address, never on `0.0.0.0`.
+- Module and engine databases get the same TLS as the server's own connection, written the way each engine's database driver expects.
+- Engines can back up and restore their own data: `omzero services backup --id <id>` and `omzero services restore`.
+- New guide: [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md), with requirements, the objects the server creates, settings and how pods reach the database.
+
+### Domain, certificates and Google sign-in
+
+- A domain can be added, changed or removed after setup, without a restart. Use `omzero server domain check`, `set` and `remove`, the same operations over the API and MCP, or **Settings → Server** in the app. `check` is a read-only preflight of DNS and port 443 that says what to fix, and `set` refuses with the same advice until it passes.
+- Google sign-in can be turned on, changed or off after setup: `omzero server google set --client-id <id>` and `remove`.
+- Certificates: one per name, your own certificate with `omzero server certificate set --cert <pem> --key <pem>`, and your own ACME server with `[acme] directory` and `ca_root`.
+- The pinned self-signed certificate is kept across restarts, upgrades and address changes, so paired clients keep working. `omzero server certificate rotate-pinned` replaces it on purpose.
+- Services such as the ERP can get a host of their own, `<prefix>.<domain>`: `omzero server hostnames set`.
+- A CLI profile saved for the server's address follows the server to its domain once the domain has a trusted certificate.
+- Local root access: `sudo omzero …` on the server runs any server command without signing in, through a token only root can read. The audit log records these changes as `local_root`.
+
+### Identity: passkeys, passwords and recovery
+
+- Passkeys on servers with a domain, through Keycloak's own WebAuthn support. Add one after signing in with a password, then sign in with the passkey alone. The password can then be removed. Passkeys can be renamed and deleted, and the last way to sign in cannot be removed. Without a domain the API says why passkeys are off (`no_domain`).
+- The desktop and phone apps and the CLI hand passkey and Google sign-in to the system browser. They pick up the session when it is done, as in `omzero login --passkey` and `omzero login --google`.
+- People can change their password, set one on a passkey-only account, or remove it: **Settings → Security** in the app, `omzero account password`, `omzero account passkeys`.
+- Admins can reset someone's password to a temporary one, which must be changed at the next sign-in, and clear their passkeys. From a computer that is `omzero access user-password-reset`. On the server as root it is `sudo omzero admin reset-password <email>` and `sudo omzero admin clear-passkeys <email>`. An only admin who is locked out can get back in this way.
+- Access: group members are added with the shared people search, which also finds accounts without a People profile. Custom roles show the module permissions they grant.
+
+### App navigation and mentions
+
+- The sidebar puts Tasks, Chat and Docs first, with everything else under **More**. On a phone the tab bar has the same four entries. The first screen is the first of Tasks, Chat and Docs that is set up.
+- One people picker for every person chooser in the app, and one `@` mention input. Typing `@` in the Docs editor, Docs comments and task text offers people, and the text stores `@[Name](person:<id>)`.
+- `mentions.search` finds people, Docs pages and tasks the caller may see; modules add kinds of their own. `mentions.notify` tells the people a text mentions.
+- The plugin SDK (1.1.0) exports the people picker, the mention input and the mentions API.
+- Accessibility fixes in the shell, the pickers and the mention list, checked with axe in light and dark themes.
+
+### Meetings
+
+- New Meetings module on a bundled Jitsi Meet server, at `meet.<domain>`. It needs a domain. Setting a domain turns it on unless `--no-meetings` is given, and removing the domain turns it off.
+- Rooms with shareable links at `/meet/<room>`, live, scheduled and ended rooms, invites, guests, and calls inside the app. Room tokens name the caller and last one hour.
+- Chat's video call button opens a Meetings room.
+- `omzero meet enable`, `disable` and `status`. `status` checks UDP port 10000 and, with TURN, TCP port 3478, and names a port the firewall keeps closed with the command that opens it.
+- Permissions `meet:read`, `meet:write` and `meet:admin`; members can read, create and join meetings. A Meetings switch in **Settings → Server**.
+
+### Tasks
+
+- New Tasks module: projects of tasks on a board or a list, with comments, labels, links, start and due dates, assignees and mentions. It ships off.
+- The work is done by the Kaneo task engine, which the server runs as a service with its own database and login. People never see Kaneo's screens; the server checks permissions and calls the engine as the person who asked, so the history names the real person.
+- Every active person gets an engine account, kept in step with People. Changes come back from the engine as live updates, and mentions and assignments become notifications.
+- The server's database user needs `CREATEROLE` and `CREATEDB` to make the engine's database. Without them `omzero tasks admin-status` says which privilege is missing.
+
+### ERP
+
+- New ERP module on a bundled ERPNext 16 server: purchase orders, bills, invoices, payments and approvals, with suppliers, customers, items and reports.
+- Each person with an `erp:*` permission works in the ERP as themselves, so the books record who created, submitted or paid each document. ERPNext's own screens sign in through the server.
+- `omzero erp admin install` sets the books up in the background; there are no books until an admin runs it. Notices reach the owner when someone else submits or pays their document.
+- ERP backups and restores go through `omzero services backup --id erp` and `restore`.
+
+### Procurement
+
+- An add-on catalog: `GET /api/v1/services/catalog`, `omzero modules install <id>`, and an **Add-ons** group under **Settings → Modules**.
+- The Procurement add-on (`procure`) installs from the catalog: purchase requests with approvals, a default "Purchase request" type, and about 200 operations as MCP tools and `omzero procure` commands.
+- Add-on modules that ship as images run on K3s like the bundled services, with their variables in a Secret.
+
+### Docs
+
+- Docs is rebuilt. Pages are edited live by several people at once, with carets and names, offline edits that merge on reconnect, and the desktop and phone apps editing over the pinned certificate.
+- A personal space for everyone, `~name`, which only its owner sees.
+- Team spaces with uppercase keys, icons, home pages and archiving. A server admin can undo a deletion.
+- Access per space and per page: `view`, `comment`, `edit` and `admin` for everyone, people, departments, teams, groups and roles. Pages can be restricted and unrestricted, and people can ask for access.
+- Inline comments that stay on their text, replies, reactions, and mentions that notify once.
+- Automatic and named versions, with word diffs and restore.
+- Labels, backlinks, page links and includes, templates, and attachments up to 64 MiB.
+- Markdown, HTML, print and zip export. Watch notifications, and a page tree that stays current across tabs.
+- Search over titles and text with stemming, phrases and exclusions, typo-tolerant title matching when the database has `pg_trgm`, and filters by space, label, author and date. Pages you cannot open never show.
+- Agents edit pages block by block (`docs.page_ops`) or whole (`docs.page_content_put`), guarded by `base_rev`, and read pages as Markdown with block ids.
+- v0.1 Docs data converts on its own when v0.2.0 first starts, keeping page, comment and attachment ids. Space keys become uppercase, and the old keys still work. v0.1 attachment links keep working.
+- New guide: [Docs](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/modules/docs.md).
+
+### Agent surface: MCP and CLI
+
+- Every operation of every module is an MCP tool and an `omzero` command. New ones come from Tasks, Meetings, the ERP, Procurement and Docs, and from the server's domain, certificate, Google, hostname and runtime settings.
+- MCP tools carry hints: read-only for `GET`, destructive for `DELETE` and for operations marked `x-omz-destructive`, idempotent for `PUT`.
+- An empty body on an operation that takes none is ignored.
+- Docs has 80 operations. A test fails when a Docs route has no operation id, summary, description or correct hint, or when an operation is missing from the MCP guide.
+
+#### Docs API changes for raw HTTP callers
+
+Operation ids from v0.1 keep their meaning, so `omzero docs …` commands and MCP tools keep working. Some paths changed:
+
+| Operation | v0.1 | v0.2 |
+|-----------|------|------|
+| `docs.page_list` | `GET /spaces/{key}/pages` | `GET /spaces/{key}/tree` |
+| `docs.page_create` | `POST /spaces/{key}/pages` | `POST /pages`, with `space_key` in the body |
+| `docs.page_update` | `PUT /pages/{id}` (content) | `PATCH /pages/{id}` (title, icon, width, status). Content goes to `docs.page_content_put`, `PUT /pages/{id}/content`; a raw `PUT /pages/{id}` answers `405`. |
+| `docs.revisions_list` | `GET /pages/{id}/revisions` | `GET /pages/{id}/versions` |
+| `docs.revision_restore` | `POST /pages/{id}/revisions/{version}/restore` | `POST /pages/{id}/versions/{n}/restore` |
+| `docs.comment_resolve` | `PUT /pages/{id}/comments/{comment_id}` | `POST /comments/{id}/resolve` |
+| `docs.favorite_add`, `docs.favorite_remove` | `PUT`, `DELETE /pages/{id}/favorite` | `PUT`, `DELETE /pages/{id}/star` |
+| `docs.recent_list` | `GET /me/recent` | `GET /recent` |
+| `docs.favorites_list` | `GET /me/favorites` | `GET /starred` |
+| `docs.trash_restore` | `POST /trash/{id}/restore` | `POST /pages/{id}/restore` |
+| `docs.trash_purge` | `POST /trash/{id}/purge` | `DELETE /pages/{id}/forever` |
+| `docs.templates_list` | `GET /spaces/{key}/templates` | `GET /templates?space={key}` |
+| `docs.template_create` | `POST /spaces/{key}/templates` | `POST /templates` |
+| `docs.template_use` | `POST /templates/{id}/pages` | `POST /templates/{id}/use` |
+| `docs.attachment_get` | `GET /attachments/{id}` | `GET /attachments/{id}/content`. The old path still serves the file. |
+
+Paths are under `/api/v1/docs`.
+
+### Fixes from the v0.1.1 deployment report
+
+Running the bundled services on K3s:
+
+- Runtime interface in front of the containers, used by chat setup, upgrades and add-on modules: done, see Runtime and K3s.
+- Configured service URLs used everywhere, with a separate Keycloak health URL: done.
+- Configurable push bouncer listen address and public URL: done, `[bouncer] listen` and `url`.
+- Shipped manifests, and an installer that takes the cluster's credentials file and namespace: done, `deploy/k3s/`, `--k3s-config` and `--namespace`.
+- `ClusterIP` services, or restricted node ports: `ClusterIP` is the default; node ports only with `access = "node_port"`.
+- Pinned image versions rolled out on upgrade: done.
+- The server now makes the pod changes the report made by hand. These are one replica with `Recreate`, service links off, arguments instead of commands, readiness probes, the four Zulip containers in one pod with the hostname `omz-chat`, and passwords in Secrets. The command shim, the port forwards and the dummy interface are no longer needed.
+- `pg_hba.conf` access for the pod network is documented. So is K3s in an unprivileged LXC container: `nesting=1,keyctl=1`, `/dev/kmsg`, the open-file limit, `KubeletInUserNamespace` and the kube-proxy conntrack settings. See [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md) and [Upgrade to v0.2.0](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md).
+
+Everything else, by the report's numbering:
+
+1. Upgrades skip the bundled services: fixed. Each start brings the services to the images this release pins.
+2. No way to change or reset a password: fixed. People change their own; admins reset others' from the app, the CLI, MCP, or as root on the server.
+3. No way to add a domain or Google sign-in after setup: fixed, with `omzero server domain` and `omzero server google`.
+4. The backup docs disagree: fixed. The home page and the architecture page now name the same backup set: the database, `/etc/omegastar-zero`, `/var/lib/omegastar-zero`, the Vaultwarden data and the chat uploads.
+5. The browser install page is a dead end: fixed. It has a **Continue here** button.
+6. Wrong address on private networks: not changed in this release. Pass `--public-ip` to the installer, or set `OMZ_PUBLIC_IP`.
+7. Database encoding not checked: fixed. Setup refuses a database that is not UTF-8 with `database_not_utf8` and says how to create one.
+8. Passwords on the command line: fixed. Services read their secrets from K3s Secrets.
+9. The login must look like an email: documented. The install guide says it need not be a real mailbox and that setup sends no mail.
+10. Using your own certificate: documented, and `omzero server certificate set` loads one without a restart.
+11. Running in LXC: documented for K3s in [Upgrade to v0.2.0](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md).
+12. Chat search on an external PostgreSQL: documented in [Chat](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/modules/chat.md).
+13. Real memory use: not changed in this release. The requirement stays at 8 GB.

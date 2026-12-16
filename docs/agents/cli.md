@@ -355,3 +355,43 @@ Root on the VM runs every command without signing in, through local root access:
 ## Credentials the CLI sends
 
 The CLI sends the profile's API key, else its app session, else its setup token while setup is not finished. With local root access it sends `Authorization: Local <token>` instead. Each request goes over HTTPS; with a fingerprint in the profile, the CLI accepts only the certificate whose SHA-256 matches it.
+
+## Docs
+
+Every Docs operation is a command under `omzero docs`, made from its operation id: `docs.page_get` is `omzero docs page get <id>`, and `omzero docs page-get <id>` works too. Path parameters come first, in the order of the route. Query parameters are options, a JSON body goes in `--data` (text, or `@file`), and an upload takes `--file file=@path`. The commands appear once the Docs module is on. [MCP](mcp.md#docs) lists all 80 operations with their commands and tools.
+
+A worked sequence, run with a person's API key:
+
+```sh
+omzero docs me get                                   # your person, principals and personal space, e.g. ~ana
+omzero docs space create --data '{"key":"ENG","name":"Engineering"}'
+omzero docs page create --data '{"space_key":"~ana","title":"Notes","content":"# Hi\n\n@[Bo Li](person:0193…)","format":"markdown"}'
+omzero docs page get 0194… --format markdown        # blocks with <!-- b:ID --> markers, and content_rev
+omzero docs page ops 0194… --data '{"base_rev":3,"ops":[{"op":"replace","block_id":"b7Kq","markdown":"Updated"}]}'
+omzero docs page move 0194… --data '{"space_key":"ENG","parent_id":null}'
+omzero docs comment create 0194… --data '{"body":"Can you check this, @[Bo Li](person:0193…)?"}'
+omzero docs space access get ENG                     # grants and the etag to send back
+omzero docs space access update ENG --data '{"if_match":"…","grants":[{"principal":"everyone","level":"view"},{"principal":"team:0192…","level":"edit"},{"principal":"person:0193…","level":"admin"}]}'
+omzero docs search --q "release checklist" --limit 20
+```
+
+More that agents use often:
+
+```sh
+omzero docs page content put 0194… --data '{"base_rev":4,"format":"markdown","content":"# Notes\n\nAll new text"}'
+omzero docs page copy 0194… --data '{"space_key":"ENG","include_children":true,"dry_run":true}'
+omzero docs revisions list 0194…
+omzero docs revision diff 0194… 3
+omzero docs attachment upload 0194… --file file=@diagram.png
+omzero docs principals list --q bo --kinds person
+omzero docs page export 0194… --format markdown
+omzero docs trash list --space ENG
+```
+
+Notes:
+
+- `page ops` and `page content put` answer `409 docs_stale_rev` when someone changed the page after you read it. Read it again with `page get` and retry with the new `content_rev`. `page content put` on a page with content needs `base_rev`, or `"overwrite": true` to replace it blind.
+- `space access update` and `page access update` replace the whole grant list. Levels are `view`, `comment`, `edit` and `admin`. One admin grant must stay, and it must cover you.
+- `space delete ENG --confirm ENG` deletes a space. A server admin can bring it back with `space restore ENG`.
+- A raw `PUT /api/v1/docs/pages/{id}` answers `405`. Use `page content put` for content and `page update` (a `PATCH`) for the title, icon, width and status.
+- Lists answer `next_cursor`; pass it back as `--cursor` for the next page. `--json` prints the raw answer.
