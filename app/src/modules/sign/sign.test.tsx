@@ -309,6 +309,28 @@ describe("document detail", () => {
     expect(button("Delete")).not.toBeNull();
   });
 
+  it("copies every signing link at once, one line per person", async () => {
+    await render("/sign/documents/doc-nda");
+    await click(await until(() => byLabel("Copy all signing links"), "copy all"));
+    expect(copied).toEqual(["Ada Lovelace — https://sign.zero.example.com/sign/tok-11\nGrace Hopper — https://sign.zero.example.com/sign/tok-12"]);
+  });
+
+  it("renames a draft", async () => {
+    await render("/sign/documents/doc-supply");
+    await click(await until(() => button("Rename"), "rename"));
+    const box = await until(() => dialog(), "rename dialog");
+    await typeInto(input("Title", box), "Supply agreement 2027, v2");
+    await click(button("Rename", box) as HTMLElement);
+    await until(() => byText("h1", "Supply agreement 2027, v2"), "new title");
+    expect(calls(fake, "PATCH", /\/documents\/doc-supply$/)[0]?.body).toEqual({ title: "Supply agreement 2027, v2" });
+  });
+
+  it("says who waits for earlier signers and who gets a copy at the end", async () => {
+    await render("/sign/documents/doc-vendor");
+    await until(() => byText(".ui-status", "Gets a copy when complete"), "cc label");
+    expect(byText(".ui-status", "Waiting for earlier signers")).not.toBeNull();
+  });
+
   it("reminds email recipients", async () => {
     await render("/sign/documents/doc-vendor");
     await click(await until(() => button("Remind"), "remind"));
@@ -320,18 +342,22 @@ describe("document detail", () => {
     const host = await render("/sign/documents/doc-offer");
     await until(() => byText("h2", "Stored copies"), "stored");
     expect(byLabel("Download signed pdf")).not.toBeNull();
-    await until(() => byLabel("Share links"), "shares");
+    const list = await until(() => byLabel("Share links"), "shares");
+    expect(list.querySelector("li")?.textContent).toMatch(/Expires in 6 days \(/);
+    expect(byText(".sign-tag", "Revoked", list)).not.toBeNull();
     expect(await violations(host)).toEqual([]);
     await click(button("Create share link") as HTMLElement);
-    await until(() => (byLabel("Share links")?.querySelectorAll("li").length ?? 0) === 2, "two shares");
+    await until(() => (byLabel("Share links")?.querySelectorAll("li").length ?? 0) === 3, "three shares");
     expect(calls(fake, "POST", /\/doc-offer\/shares$/)[0]?.body).toEqual({ expires_in_days: 7 });
     const first = byLabel("Share links")?.querySelector("li");
     await click(first?.querySelector("button") as HTMLElement);
     expect(copied[0]).toMatch(/\/api\/v1\/sign\/shared\//);
     await click(button("Revoke", first as HTMLElement) as HTMLElement);
     await click(button("Revoke", dialog() as HTMLElement) as HTMLElement);
-    await until(() => (byLabel("Share links")?.querySelectorAll("li").length ?? 0) === 1, "one share left");
+    await until(() => (byLabel("Share links")?.querySelectorAll(".sign-tag").length ?? 0) === 2, "two revoked");
     expect(calls(fake, "DELETE", /\/shares\//)).toHaveLength(1);
+    const dead = [...(byLabel("Share links")?.querySelectorAll("li") ?? [])].filter((row) => row.querySelector(".sign-tag"));
+    expect(dead.every((row) => !row.querySelector("button"))).toBe(true);
   });
 });
 
@@ -481,6 +507,20 @@ describe("templates", () => {
     await click(button("Create draft", box) as HTMLElement);
     await until(() => window.location.pathname.endsWith("/edit"), "editor of the new draft");
     expect(calls(fake, "POST", /\/use$/)[0]?.body).toMatchObject({ recipients: [{ id: "201", name: "Lin Wu", email: "lin@example.org" }], send: false });
+  });
+
+  it("renames a template and edits it on its real PDF pages", async () => {
+    await render("/sign/templates/tpl-nda");
+    await click(await until(() => button("Rename"), "rename"));
+    const box = await until(() => dialog(), "rename dialog");
+    await typeInto(input("Title", box), "NDA, mutual");
+    await click(button("Rename", box) as HTMLElement);
+    await until(() => byText("h1", "NDA, mutual"), "renamed");
+    expect(calls(fake, "PATCH", /\/templates\/tpl-nda$/)[0]?.body).toEqual({ title: "NDA, mutual" });
+    await click(button("Edit fields") as HTMLElement);
+    await until(() => document.querySelectorAll("canvas").length === 2, "pdf pages");
+    expect(calls(fake, "GET", /\/templates\/tpl-nda\/file$/)).toHaveLength(1);
+    expect(fieldButton(/^Signature for Counterparty, page 2$/)).not.toBeNull();
   });
 
   it("lists templates", async () => {

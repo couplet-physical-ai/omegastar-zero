@@ -163,10 +163,19 @@ function seedDocuments(): SignDocument[] {
             id: "sh-1",
             url: `${SERVER}${ROOT}/shared/shr-abc`,
             created_at: minutesAgo(60 * 10),
-            expires_at: "2026-12-23T15:00:00Z",
+            expires_at: new Date(Date.now() + 6 * 86_400_000 + 60_000).toISOString(),
             revoked_at: null,
             created_by: YOU,
             views: 3,
+          },
+          {
+            id: "sh-0",
+            url: `${SERVER}${ROOT}/shared/shr-old`,
+            created_at: minutesAgo(60 * 18),
+            expires_at: new Date(Date.now() + 12 * 86_400_000).toISOString(),
+            revoked_at: minutesAgo(60 * 12),
+            created_by: YOU,
+            views: 1,
           },
         ],
       },
@@ -185,6 +194,7 @@ function seedDocuments(): SignDocument[] {
       [
         recipient("61", "Sam Lee", "sam@example.org", "sent", { order: 1 }),
         recipient("62", "Ben Ortiz", "ben@example.com", "waiting", { order: 2, role: "approver" }),
+        recipient("63", "Records Desk", "records@example.org", "waiting", { order: 3, role: "cc", signing_url: null }),
       ],
       [field("f-6", "61", "text", 1, 10, 30, { label: "Company" }), field("f-7", "62", "signature", 1, 10, 80)],
       { signing_order: "sequential", distribution: "email", source: "template", template_id: "tpl-nda", updated_at: minutesAgo(60 * 4), subject: "Please sign", message: null },
@@ -274,6 +284,7 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
     public_url: PUBLIC,
     hook_url: `${SERVER}${ROOT}/hooks`,
     people: 4,
+    smtp: null,
     certificate: options.installed === false ? null : SELF_SIGNED,
     problem: null,
   };
@@ -395,7 +406,7 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
     const sequential = doc.signing_order === "sequential";
     const first = Math.min(...doc.recipients.map((person) => person.order ?? 1));
     for (const person of doc.recipients) {
-      person.status = sequential && (person.order ?? 1) > first ? "waiting" : "sent";
+      person.status = person.role === "cc" || (sequential && (person.order ?? 1) > first) ? "waiting" : "sent";
       person.signing_url = person.role === "cc" ? null : `${PUBLIC}/sign/tok-${person.id}`;
     }
     log(doc, "DOCUMENT_SENT", `${YOU.name} sent the document`);
@@ -472,7 +483,7 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
       case "POST remind": {
         if (doc.status !== "pending") return fail(409, "sign_not_pending", "Only a document out for signature can be reminded.");
         if (doc.distribution === "link") return fail(409, "sign_link_only", "This document is shared by links, so nobody is emailed.");
-        const ids = (body.recipient_ids as string[] | undefined) ?? doc.recipients.filter((person) => person.status !== "signed").map((person) => person.id);
+        const ids = (body.recipient_ids as string[] | undefined) ?? doc.recipients.filter((person) => person.status !== "signed" && person.role !== "cc").map((person) => person.id);
         return ok({ reminded: ids });
       }
       case "POST void":
@@ -562,6 +573,11 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
         template.fields = next;
         return ok(template);
       }
+      case "GET file":
+        if (query.get("encoding") === "base64") {
+          return ok({ filename: `${template.title}.pdf`, content_type: "application/pdf", size: SAMPLE_PDF.length, sha256: "00", content_base64: btoa(String.fromCharCode(...SAMPLE_PDF)) });
+        }
+        return { status: 200, bytes: SAMPLE_PDF };
       case "POST use": {
         const given = (body.recipients as Array<{ id: string; name: string; email: string }>) ?? [];
         const people = template.recipients.map((person) => {
