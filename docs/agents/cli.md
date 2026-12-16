@@ -150,6 +150,19 @@ omzero server runtime logs zulip --container zulip-rabbitmq --lines 50
 omzero server runtime restart vaultwarden
 ```
 
+## Meetings
+
+The `omzero meet` commands come from the [Meetings](../modules/meet.md) operations like any other module's:
+
+```sh
+omzero meet rooms-create --data '{"title": "Weekly review", "starts_at": "2026-12-18T15:00:00Z"}'
+omzero meet rooms-list --status live
+omzero meet join weekly-review-3f9a1c
+omzero meet invite <id> --data '{"emails": ["ada@example.com"]}'
+```
+
+`join` prints your own link into the call, good for one hour; open it, do not share it. Admins turn meetings on and off with `omzero meet status`, `omzero meet enable [--data '{"turn": true}']` and `omzero meet disable`. Setting a domain with `omzero server domain set` turns meetings on as well, unless `--no-meetings` is given.
+
 ## Raw requests
 
 `omzero api` sends any method to any path with the profile's credentials:

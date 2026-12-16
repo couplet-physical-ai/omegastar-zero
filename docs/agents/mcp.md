@@ -57,6 +57,8 @@ An admin's agent can move a server to a domain, upload a certificate and turn on
 | `server_hostnames_set` | idempotent | Gives `{service}` a host: `{prefix, upstream, port?}`. |
 | `server_hostnames_remove` | destructive, idempotent | Takes it away. |
 
+`meetings` defaults to `true`: setting a domain also turns on [Meetings](../modules/meet.md), and removing it turns them off.
+
 A domain change follows the same steps as a person would take: check, read the advice, set, then poll `server_domain_show` until `status` is `active` and `apply.status` is `done`.
 
 ```json
@@ -67,6 +69,32 @@ A domain change follows the same steps as a person would take: check, read the a
 ```
 
 `server_domain_set` answers `409 domain_not_ready` with the advice as the message while the check fails; `skip_checks: true` overrides it, for a private network with an uploaded certificate.
+
+## Meetings
+
+The `meet_*` tools make video call rooms on the server's Jitsi Meet and hand out links into them ([Meetings](../modules/meet.md)):
+
+| Tool | Annotations | What it does |
+|------|-------------|--------------|
+| `meet_rooms_list` | read-only | Rooms with their link, `status` (`live`, `scheduled`, `open`, `ended`) and `participants`; filter with `status`. |
+| `meet_rooms_create` | | Makes a room from `{title, slug?, starts_at?, ends_at?, guests_allowed?, chat_channel?, chat_topic?}`. |
+| `meet_rooms_get` | read-only | One room by id. |
+| `meet_rooms_update` | | Changes `title`, `starts_at`, `ends_at` or `guests_allowed`. Whoever made the room, or an admin. |
+| `meet_rooms_delete` | destructive, idempotent | Deletes a room; its link stops working. |
+| `meet_join` | | A link into the call for the caller, good for one hour, by room id or room name. |
+| `meet_invite` | | Notifies `{people, emails}` who have an account; returns `link` and `share_with`, the addresses to send it to yourself. |
+| `meet_status` | read-only | On or off, health, calls now, and `advice` about UDP port 10000 and TURN. |
+| `meet_enable` | | Turns meetings on, optionally with `{turn, advertise_ips}`. Admins only. |
+| `meet_disable` | destructive | Turns meetings off. Admins only. |
+
+The link `meet_join` returns carries a token that names the caller, so the call shows who joined. Open it in the caller's own browser and keep it out of shared text. Send people the room's `link` instead, or call `meet_invite`.
+
+```json
+{"name": "meet_rooms_create", "arguments": {"body": {"title": "Incident review", "chat_channel": "ops", "chat_topic": "incidents"}}}
+{"name": "meet_join", "arguments": {"id": "incident-review-3f9a1c"}}
+```
+
+Without a domain, `meet_join` answers `409 no_domain` with the hint to set one up.
 
 ## Print a ready configuration
 
