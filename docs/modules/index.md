@@ -14,6 +14,7 @@ A module is one part of the system: a set of server operations under its own pat
 | [Tasks](tasks.md) | `tasks` | `/api/v1/tasks` | No |
 | [Notifications](notifications.md) | `notify` | `/api/v1/notify` | Yes |
 | [ERP](erp.md) | `erp` | `/api/v1/erp` | Yes, installed by an admin |
+| [Proxmox](proxmox.md) | `proxmox` | `/api/v1/proxmox` | No |
 | [Builder](builder.md) | `platform` | `/api/v1/platform`, `/api/v1/x/<slug>` | Yes |
 | MCP | `mcp` | `/mcp` | Yes |
 

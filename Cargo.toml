@@ -133,6 +133,7 @@ omz-tasks = { path = "crates/omz-tasks" }
 omz-runtime = { path = "crates/omz-runtime" }
 omz-meet = { path = "crates/omz-meet" }
 omz-erp = { path = "crates/omz-erp" }
+omz-proxmox = { path = "crates/omz-proxmox" }
 
 [patch.crates-io]
 yrs = { path = "vendor/yrs" }

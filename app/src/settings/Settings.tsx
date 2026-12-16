@@ -1,12 +1,17 @@
+import { lazy, Suspense } from "react";
+
 import { NotificationSettings } from "../notifications/NotificationSettings";
+import { isEnabled } from "../shell/nav";
 import { useRouter } from "../shell/router";
 import { useSession } from "../shell/session";
-import { PageHeader, Tabs } from "../ui";
+import { PageHeader, Spinner, Tabs } from "../ui";
 import { About } from "./About";
 import { ApiKeys } from "./ApiKeys";
 import { Modules } from "./Modules";
 import { Security } from "./Security";
 import { Server } from "./Server";
+
+const ProxmoxSettings = lazy(() => import("../modules/proxmox/settings"));
 
 const TABS = [
   { id: "keys", label: "My API keys", admin: false },
@@ -14,13 +19,14 @@ const TABS = [
   { id: "notifications", label: "Notifications", admin: false },
   { id: "modules", label: "Modules", admin: true },
   { id: "server", label: "Server", admin: true },
+  { id: "proxmox", label: "Proxmox", admin: true },
   { id: "about", label: "About", admin: false },
 ] as const;
 
 export default function Settings() {
   const { path, navigate } = useRouter();
-  const { isAdmin } = useSession();
-  const tabs = TABS.filter((tab) => isAdmin || !tab.admin);
+  const { isAdmin, modules } = useSession();
+  const tabs = TABS.filter((tab) => (isAdmin || !tab.admin) && (tab.id !== "proxmox" || isEnabled(modules, "proxmox")));
   const wanted = path.split("/")[2] ?? "";
   const tab = tabs.find((entry) => entry.id === wanted)?.id ?? "keys";
   return (
@@ -28,7 +34,13 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <Tabs tabs={tabs} value={tab} onChange={(id) => navigate(`/settings/${id}`)} label="Settings sections" />
       <div className="settings__panel" role="tabpanel">
-        {tab === "keys" ? <ApiKeys /> : tab === "security" ? <Security /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : tab === "about" ? <About /> : <Server />}
+        {tab === "keys" ? <ApiKeys /> : tab === "security" ? <Security /> : tab === "notifications" ? <NotificationSettings /> : tab === "modules" ? <Modules /> : tab === "about" ? <About /> : tab === "proxmox" ? (
+          <Suspense fallback={<Spinner />}>
+            <ProxmoxSettings />
+          </Suspense>
+        ) : (
+          <Server />
+        )}
       </div>
     </section>
   );

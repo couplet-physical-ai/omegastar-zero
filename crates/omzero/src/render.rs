@@ -57,6 +57,9 @@ fn fields<'a>(entries: impl Iterator<Item = (&'a String, &'a Value)>) -> String 
         .iter()
         .map(|(key, value)| match value {
             Value::Object(_) | Value::Array(_) => format!("{key:width$}  {value}"),
+            Value::String(text) if !text.contains(['\n', '\t']) => {
+                format!("{key:width$}  {text}")
+            }
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
                 format!("{key:width$}  {}", cell(value))
                     .trim_end()
@@ -140,7 +143,11 @@ mod tests {
                 json!({"id": 7, "long_name": "multi\nline", "tags": ["a"]}),
                 "id         7\nlong_name  multi line\ntags       [\"a\"]".to_owned(),
             ),
-            (json!({"n": long}), format!("n  {}…", "x".repeat(47))),
+            (json!({"n": long}), format!("n  {long}")),
+            (
+                json!({"n": format!("{long}\n")}),
+                format!("n  {}…", "x".repeat(47)),
+            ),
             (
                 json!({"n": "y".repeat(48)}),
                 format!("n  {}", "y".repeat(48)),

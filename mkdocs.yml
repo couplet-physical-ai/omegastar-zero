@@ -64,6 +64,7 @@ nav:
       - Notifications: modules/notifications.md
       - Tasks: modules/tasks.md
       - ERP: modules/erp.md
+      - Proxmox: modules/proxmox.md
       - Builder: modules/builder.md
   - Mobile:
       - iPhone app: mobile/ios.md

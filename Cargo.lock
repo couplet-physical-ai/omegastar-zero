@@ -3713,6 +3713,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "omz-proxmox"
+version = "0.2.0"
+dependencies = [
+ "aes-gcm",
+ "axum",
+ "axum-server",
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "futures-util",
+ "hex",
+ "hyper",
+ "mutants",
+ "omz-core",
+ "omz-identity",
+ "omz-notify",
+ "omz-profile",
+ "omz-setup",
+ "percent-encoding",
+ "rand_core 0.6.4",
+ "rcgen 0.14.12",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "utoipa",
+ "uuid",
+ "x509-parser",
+]
+
+[[package]]
 name = "omz-runtime"
 version = "0.2.0"
 dependencies = [
@@ -3748,6 +3787,7 @@ dependencies = [
  "omz-notify",
  "omz-people",
  "omz-platform",
+ "omz-proxmox",
  "omz-services",
  "omz-setup",
  "omz-tasks",

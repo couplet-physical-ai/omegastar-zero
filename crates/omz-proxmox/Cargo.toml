@@ -1,0 +1,48 @@
+[package]
+name = "omz-proxmox"
+version = "0.2.0"
+description = "Omegastar Zero Proxmox module: live and historical monitoring of Proxmox VE hosts through their own API"
+license = "Apache-2.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hyper.workspace = true
+omz-core.workspace = true
+omz-identity.workspace = true
+omz-notify.workspace = true
+omz-profile.workspace = true
+omz-setup.workspace = true
+percent-encoding.workspace = true
+rand_core.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+x509-parser.workspace = true
+
+[dev-dependencies]
+axum-server.workspace = true
+mutants.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true
