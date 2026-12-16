@@ -1,7 +1,24 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { api, ApiError } from "../api/client";
-import { Button, CopyField, Field, Input, Spinner, StatusDot } from "../ui";
+import { Button, CopyField, Form, FormField, formKey, Input, SecretField, Spinner, StatusDot, SubmitButton, TextField, useForm } from "../ui";
+import {
+  adminRules,
+  adminServerCodes,
+  type AdminValues,
+  databaseRules,
+  databaseServerCodes,
+  type DatabaseValues,
+  domainRules,
+  domainServerCodes,
+  type DomainValues,
+  MIN_ADMIN_PASSWORD,
+  ssoRules,
+  ssoServerCodes,
+  ssoServerFields,
+  type SsoValues,
+  withHint,
+} from "./rules";
 import type { SetupStep } from "./state";
 
 export const INSTALL_COMMAND =
@@ -21,24 +38,6 @@ export const errorText = (failure: unknown): string => {
   if (failure instanceof ApiError) return failure.hint ? `${failure.message}. ${failure.hint}` : failure.message;
   return failure instanceof Error ? failure.message : String(failure);
 };
-
-/** A form that posts to the server, shows its error inline and stays busy until the server moves on. */
-function useSubmit(send: () => Promise<unknown>) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (event?: FormEvent) => {
-    event?.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await send();
-    } catch (failure) {
-      setError(errorText(failure));
-      setBusy(false);
-    }
-  };
-  return { busy, error, submit };
-}
 
 export function DeployScreen({ onNext, onConnect }: { onNext: () => void; onConnect?: () => void }) {
   return (
@@ -68,117 +67,169 @@ export function DeployScreen({ onNext, onConnect }: { onNext: () => void; onConn
   );
 }
 
+/** A step's submit stays busy once the server took it, until the server's progress moves the wizard on. */
+function useSent() {
+  const [sent, setSent] = useState(false);
+  return { sent, done: () => setSent(true) };
+}
+
 export function DatabaseScreen() {
-  const [url, setUrl] = useState("");
-  const { busy, error, submit } = useSubmit(() => api.post("/api/setup/database", { url: url.trim() }));
+  const step = useSent();
+  const form = useForm({
+    // The connection string carries the database password, so it is a secret and this form keeps no draft.
+    formKey: null,
+    initial: { url: "" },
+    rules: databaseRules,
+    secret: ["url"],
+    serverCodes: databaseServerCodes,
+    onSubmit: async (values: DatabaseValues) => {
+      try {
+        await api.post("/api/setup/database", { url: values.url.trim() });
+      } catch (failure) {
+        throw withHint(failure);
+      }
+    },
+    onSuccess: step.done,
+  });
   return (
-    <form onSubmit={submit}>
+    <>
       <ScreenHead step="Database" title="Connect PostgreSQL">
         <p>
           Everything the server keeps lives in one PostgreSQL database you own, in the schemas <code>omz</code>, <code>keycloak</code>,{" "}
           <code>vault</code> and <code>zulip</code>. The user in the connection string needs to own the database.
         </p>
       </ScreenHead>
-      <Field label="Connection string" error={error || undefined} hint="PostgreSQL 14 or newer, reachable from the server.">
-        {(id) => (
-          <Input
-            id={id}
-            mono
-            autoFocus
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="postgres://user:password@db.example.com:5432/work"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-          />
-        )}
-      </Field>
-      <div className="wizard__actions">
-        <Button variant="primary" type="submit" busy={busy} disabled={!/^postgres(ql)?:\/\//.test(url.trim())}>
-          Connect
-        </Button>
-      </div>
-    </form>
+      <Form form={form} aria-label="Database">
+        <FormField name="url" label="Connection string" hint="PostgreSQL 14 or newer, reachable from the server." secret>
+          {(field) => (
+            <Input
+              id={field.id}
+              name={field.name}
+              mono
+              autoFocus
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="postgres://user:password@db.example.com:5432/work"
+              value={String(field.value ?? "")}
+              onChange={(event) => field.onChange(event.target.value)}
+              onBlur={field.onBlur}
+              aria-invalid={field.error ? true : undefined}
+              aria-describedby={field.describedBy}
+            />
+          )}
+        </FormField>
+        <div className="wizard__actions">
+          <SubmitButton busy={step.sent}>Connect</SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 
 export function DomainScreen({ onChosen }: { onChosen: (domain: string | null) => void }) {
-  const [domain, setDomain] = useState("");
-  const save = useSubmit(async () => {
-    const chosen = domain.trim().toLowerCase();
-    await api.post("/api/setup/domain", { domain: chosen });
-    onChosen(chosen);
+  const step = useSent();
+  const [skipping, setSkipping] = useState(false);
+  const form = useForm({
+    formKey: formKey("setup", "domain"),
+    initial: { domain: "" },
+    rules: domainRules,
+    serverCodes: domainServerCodes,
+    onSubmit: async (values: DomainValues) => {
+      const chosen = values.domain.trim().toLowerCase();
+      try {
+        await api.post("/api/setup/domain", { domain: chosen });
+      } catch (failure) {
+        throw withHint(failure);
+      }
+      return chosen;
+    },
+    onSuccess: (chosen) => {
+      step.done();
+      onChosen(chosen);
+    },
   });
-  const skip = useSubmit(async () => {
-    await api.post("/api/setup/domain", { domain: null });
-    onChosen(null);
-  });
-  const error = save.error || skip.error;
+  const skip = async () => {
+    setSkipping(true);
+    try {
+      await api.post("/api/setup/domain", { domain: null });
+      form.discard();
+      step.done();
+      onChosen(null);
+    } catch (failure) {
+      form.fail(failure);
+      setSkipping(false);
+    }
+  };
   return (
-    <form onSubmit={save.submit}>
+    <>
       <ScreenHead step="Domain" title="Give the server a domain">
         <p>
           Optional. With a domain, the server gets a certificate from Let's Encrypt and people can open it in any browser without a
           warning. Google sign-in needs one. Point the domain's DNS A record at the server first.
         </p>
       </ScreenHead>
-      <Field label="Domain" error={error || undefined}>
-        {(id) => (
-          <Input
-            id={id}
-            autoFocus
-            spellCheck={false}
-            placeholder="work.example.com"
-            value={domain}
-            onChange={(event) => setDomain(event.target.value)}
-          />
-        )}
-      </Field>
-      <div className="wizard__actions">
-        <Button onClick={() => void skip.submit()} busy={skip.busy} disabled={save.busy}>
-          Skip, use the address
-        </Button>
-        <Button variant="primary" type="submit" busy={save.busy} disabled={skip.busy || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain.trim())}>
-          Use this domain
-        </Button>
-      </div>
-    </form>
+      <Form form={form} aria-label="Domain">
+        <TextField name="domain" label="Domain" autoFocus autoComplete="off" placeholder="work.example.com" />
+        <div className="wizard__actions">
+          <Button onClick={() => void skip()} busy={skipping} disabled={form.submitting || step.sent}>
+            Skip, use the address
+          </Button>
+          <SubmitButton busy={step.sent && !skipping} disabled={skipping}>
+            Use this domain
+          </SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 
 export function SsoScreen({ domain }: { domain: string | null }) {
-  const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState("");
-  const save = useSubmit(() => api.post("/api/setup/sso", { google: { client_id: clientId.trim(), client_secret: secret.trim() } }));
-  const later = useSubmit(() => api.post("/api/setup/sso", { google: null }));
-  const error = save.error || later.error;
+  const step = useSent();
+  const [later, setLater] = useState(false);
+  const form = useForm({
+    formKey: formKey("setup", "sso"),
+    initial: { clientId: "", clientSecret: "" },
+    rules: ssoRules,
+    serverFields: ssoServerFields,
+    serverCodes: ssoServerCodes,
+    onSubmit: (values: SsoValues) => api.post("/api/setup/sso", { google: { client_id: values.clientId.trim(), client_secret: values.clientSecret.trim() } }),
+    onSuccess: step.done,
+  });
+  const skip = async () => {
+    setLater(true);
+    try {
+      await api.post("/api/setup/sso", { google: null });
+      form.discard();
+    } catch (failure) {
+      form.fail(failure);
+      setLater(false);
+    }
+  };
   const redirect = `https://${domain ?? "your-domain"}/kc/realms/omz/broker/google/endpoint`;
   return (
-    <form onSubmit={save.submit}>
+    <>
       <ScreenHead step="Sign-in" title="Google sign-in">
         <p>
           Create an OAuth client of type “Web application” in the Google Cloud console and add this authorized redirect URI. You
           can also do this later in Settings.
         </p>
       </ScreenHead>
-      <div className="stack">
-        <CopyField text={redirect} label="Redirect URI" />
-        <Field label="Client ID">
-          {(id) => <Input id={id} mono spellCheck={false} value={clientId} onChange={(event) => setClientId(event.target.value)} />}
-        </Field>
-        <Field label="Client secret" error={error || undefined}>
-          {(id) => <Input id={id} mono type="password" autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} />}
-        </Field>
-      </div>
-      <div className="wizard__actions">
-        <Button onClick={() => void later.submit()} busy={later.busy} disabled={save.busy}>
-          Later
-        </Button>
-        <Button variant="primary" type="submit" busy={save.busy} disabled={later.busy || !clientId.trim() || !secret.trim()}>
-          Turn on Google sign-in
-        </Button>
-      </div>
-    </form>
+      <Form form={form} aria-label="Google sign-in">
+        <div className="stack">
+          <CopyField text={redirect} label="Redirect URI" />
+          <TextField name="clientId" label="Client ID" mono autoComplete="off" />
+          <SecretField name="clientSecret" label="Client secret" autoComplete="off" />
+        </div>
+        <div className="wizard__actions">
+          <Button onClick={() => void skip()} busy={later} disabled={form.submitting || step.sent}>
+            Later
+          </Button>
+          <SubmitButton busy={step.sent} disabled={later}>
+            Turn on Google sign-in
+          </SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 
@@ -188,47 +239,33 @@ export interface AdminCreated {
 }
 
 export function AdminScreen({ onCreated }: { onCreated: (created: AdminCreated) => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const { busy, error, submit } = useSubmit(async () => {
-    const created = await api.post<AdminCreated>("/api/setup/admin", { name: name.trim(), email: email.trim(), password });
-    await onCreated(created);
+  const form = useForm({
+    formKey: formKey("setup", "admin"),
+    initial: { name: "", email: "", password: "" },
+    rules: adminRules,
+    secret: ["password"],
+    serverCodes: adminServerCodes,
+    onSubmit: async (values: AdminValues) => {
+      const created = await api.post<AdminCreated>("/api/setup/admin", { name: values.name.trim(), email: values.email.trim(), password: values.password });
+      await onCreated(created);
+    },
   });
-  const short = password.length > 0 && password.length < 8;
   return (
-    <form onSubmit={submit}>
+    <>
       <ScreenHead step="Admin" title="Create the first admin">
         <p>This account can do everything: invite people, turn modules on and off, and manage the server.</p>
       </ScreenHead>
-      <div className="stack">
-        <Field label="Name">
-          {(id) => <Input id={id} autoFocus autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} />}
-        </Field>
-        <Field label="Email">
-          {(id) => <Input id={id} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />}
-        </Field>
-        <Field
-          label="Password"
-          hint="At least 8 characters."
-          error={error || (short ? "Use at least 8 characters." : undefined)}
-        >
-          {(id) => (
-            <Input id={id} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          )}
-        </Field>
-      </div>
-      <div className="wizard__actions">
-        <Button
-          variant="primary"
-          type="submit"
-          busy={busy}
-          disabled={!name.trim() || !/^[^\s@]+@[^\s@]+$/.test(email.trim()) || password.length < 8}
-        >
-          Create admin
-        </Button>
-      </div>
-    </form>
+      <Form form={form} aria-label="First admin">
+        <div className="stack">
+          <TextField name="name" label="Name" autoFocus autoComplete="name" />
+          <TextField name="email" label="Email" type="email" autoComplete="email" />
+          <SecretField name="password" label="Password" hint={`At least ${MIN_ADMIN_PASSWORD} characters.`} />
+        </div>
+        <div className="wizard__actions">
+          <SubmitButton>Create admin</SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 
