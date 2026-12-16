@@ -79,6 +79,7 @@ mod tests {
         db: TestDb,
         router: Router,
         pool: PgPool,
+        state: AppState,
     }
 
     async fn app() -> Option<App> {
@@ -106,8 +107,13 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let router = (crate::spec().routes)(state);
-        Some(App { db, router, pool })
+        let router = (crate::spec().routes)(state.clone());
+        Some(App {
+            db,
+            router,
+            pool,
+            state,
+        })
     }
 
     fn actor(id: Uuid) -> Actor {
@@ -1141,6 +1147,53 @@ mod tests {
                 (json!(1), json!(0), json!(0))
             ]
         );
+        app.db.close().await;
+    }
+
+    #[tokio::test]
+    async fn tree_writes_wait_five_seconds_for_the_space_lock_then_answer_busy() {
+        let Some(app) = app().await else {
+            return;
+        };
+        let space = id(&app.space(ADA, "ENG", None).await);
+        let a = app.page(ADA, "ENG", "Alpha", None).await;
+        let mut tx = crate::db::begin(&app.state).await.unwrap();
+        crate::moves::lock::lock_spaces(&mut tx, &[space])
+            .await
+            .unwrap();
+        let settings: (String, String) = sqlx::query_as(
+            "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(settings, ("5s".to_owned(), "5s".to_owned()));
+        let started = std::time::Instant::now();
+        let (status, body) = app
+            .call(
+                ADA,
+                Method::POST,
+                &format!("/api/v1/docs/pages/{a}/move"),
+                Some(json!({"parent_id": null})),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::SERVICE_UNAVAILABLE, "docs_tree_busy")
+        );
+        assert!(
+            started.elapsed() >= std::time::Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
+        tx.rollback().await.unwrap();
+        app.ok(
+            ADA,
+            Method::POST,
+            &format!("/api/v1/docs/pages/{a}/move"),
+            Some(json!({"parent_id": null})),
+        )
+        .await;
         app.db.close().await;
     }
 }
