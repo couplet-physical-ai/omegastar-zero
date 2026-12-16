@@ -114,6 +114,43 @@ pub struct Operation {
     pub body: Option<RequestBody>,
     /// The `multipart/form-data` request body, which an operation may take instead of JSON.
     pub form: Option<Form>,
+    /// What calling it does, which MCP clients see as tool annotations.
+    pub effect: Effect,
+}
+
+/// What an operation does to the server.
+/// The method decides, unless the operation says otherwise with `x-omz-destructive: true`
+/// or `x-omz-read-only: true` (a `POST` that only reads, such as a search or a preflight check).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// Changes nothing: `GET`, or marked `x-omz-read-only`.
+    ReadOnly,
+    /// Deletes or replaces something: `DELETE`, or marked `x-omz-destructive`.
+    Destructive,
+    /// Sets a value; sending it twice is the same as once: `PUT`.
+    Idempotent,
+    /// Anything else, such as a `POST` that creates.
+    Write,
+}
+
+/// Extension that marks an operation [`Effect::Destructive`] whatever its method.
+pub const DESTRUCTIVE_EXTENSION: &str = "x-omz-destructive";
+/// Extension that marks an operation [`Effect::ReadOnly`] whatever its method.
+pub const READ_ONLY_EXTENSION: &str = "x-omz-read-only";
+
+fn effect(method: &str, op: &Value) -> Effect {
+    let marked = |key: &str| op.get(key).and_then(Value::as_bool) == Some(true);
+    if marked(DESTRUCTIVE_EXTENSION) {
+        Effect::Destructive
+    } else if marked(READ_ONLY_EXTENSION) || method == "get" {
+        Effect::ReadOnly
+    } else if method == "delete" {
+        Effect::Destructive
+    } else if method == "put" {
+        Effect::Idempotent
+    } else {
+        Effect::Write
+    }
 }
 
 /// An operation filled with arguments, ready to send.
@@ -192,6 +229,7 @@ fn operation(
         form: op
             .get("requestBody")
             .and_then(|raw| form(spec, &resolve(spec, raw))),
+        effect: effect(method, op),
     })
 }
 
