@@ -123,23 +123,38 @@ impl WaysIn {
 pub(crate) fn label(raw: &str) -> Result<String> {
     let label = raw.trim();
     if label.is_empty() || label.chars().count() > MAX_LABEL {
-        return Err(Error::BadRequest {
-            code: "invalid_label",
-            message: format!("a passkey name has 1 to {MAX_LABEL} characters"),
-        });
+        return Err(Error::field(
+            "invalid_label",
+            "label",
+            format!("Use 1 to {MAX_LABEL} characters"),
+        ));
     }
     Ok(label.to_owned())
 }
 
-/// A new password must not be blank; Keycloak's password policy checks the rest.
-pub(crate) fn check_new_password(password: &str) -> Result<()> {
+/// A new password, sent as the body field `field`, must not be blank; Keycloak's password policy checks the rest.
+pub(crate) fn check_new_password(field: &str, password: &str) -> Result<()> {
     if password.trim().is_empty() {
-        return Err(Error::BadRequest {
-            code: "invalid_password",
-            message: "the new password is empty".to_owned(),
-        });
+        return Err(Error::field(
+            "invalid_password",
+            field,
+            "A new password is required",
+        ));
     }
     Ok(())
+}
+
+/// Puts Keycloak's refusal of a password, such as one its policy does not allow, on the body field `field`.
+pub(crate) fn policy_refusal(field: &str, error: Error) -> Error {
+    if let Error::BadRequest {
+        code: "rejected",
+        message,
+    } = error
+    {
+        Error::field("rejected", field, message)
+    } else {
+        error
+    }
 }
 
 /// A password of 20 letters and digits, without ones that look alike, in groups of five.
@@ -288,7 +303,7 @@ mod tests {
 
     use super::{
         CredentialRep, MAX_LABEL, PASSKEY, PASSWORD, Passkey, WaysIn, check_new_password,
-        generate_password, label, only_password_change,
+        generate_password, label, only_password_change, policy_refusal,
     };
 
     fn credential(id: &str, kind: &str) -> CredentialRep {
@@ -371,7 +386,14 @@ mod tests {
     #[test]
     fn passkey_names_are_trimmed_and_bounded() {
         assert_eq!(label("  Work laptop ").unwrap(), "Work laptop");
-        assert!(label("   ").is_err());
+        let Err(Error::Invalid { code, fields, .. }) = label("   ") else {
+            panic!("a blank passkey name is an invalid field");
+        };
+        assert_eq!(code, "invalid_label");
+        assert_eq!(
+            fields.get("label").map(String::as_str),
+            Some("Use 1 to 100 characters")
+        );
         assert!(label(&"x".repeat(MAX_LABEL)).is_ok());
         assert!(label(&"é".repeat(MAX_LABEL)).is_ok());
         assert!(label(&"x".repeat(MAX_LABEL + 1)).is_err());
@@ -379,8 +401,38 @@ mod tests {
 
     #[test]
     fn new_passwords_are_not_blank() {
-        assert!(check_new_password(" \t").is_err());
-        assert!(check_new_password("a").is_ok());
+        let Err(Error::Invalid { code, fields, .. }) = check_new_password("new", " \t") else {
+            panic!("a blank password is an invalid field");
+        };
+        assert_eq!(code, "invalid_password");
+        assert_eq!(
+            fields.get("new").map(String::as_str),
+            Some("A new password is required")
+        );
+        assert!(check_new_password("new", "a").is_ok());
+    }
+
+    #[test]
+    fn a_password_keycloak_refuses_lands_on_its_field() {
+        let refused = policy_refusal(
+            "password",
+            Error::BadRequest {
+                code: "rejected",
+                message: "Password policy not met".to_owned(),
+            },
+        );
+        let Error::Invalid { code, fields, .. } = refused else {
+            panic!("a refused password is an invalid field");
+        };
+        assert_eq!(code, "rejected");
+        assert_eq!(
+            fields.get("password").map(String::as_str),
+            Some("Password policy not met")
+        );
+        assert!(matches!(
+            policy_refusal("password", Error::Unauthorized),
+            Error::Unauthorized
+        ));
     }
 
     #[test]

@@ -304,21 +304,30 @@ pub(crate) fn check_role(name: &str, granted: &[String], catalog: &[String]) -> 
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'));
-    if !well_formed || role_kind(name, catalog) != Some(RoleKind::Custom) {
-        return Err(Error::BadRequest {
-            code: "invalid_role_name",
-            message: format!("{name} cannot be a custom role name"),
-        });
+    if !well_formed {
+        return Err(Error::field(
+            "invalid_role_name",
+            "name",
+            "Use 1 to 63 lowercase letters, digits, -, _ or .",
+        ));
+    }
+    if role_kind(name, catalog) != Some(RoleKind::Custom) {
+        return Err(Error::field(
+            "invalid_role_name",
+            "name",
+            format!("{name} is a built-in role or permission"),
+        ));
     }
     check_permissions(granted, catalog)
 }
 
 fn check_permissions(granted: &[String], catalog: &[String]) -> Result<()> {
     if let Some(unknown) = granted.iter().find(|p| !catalog.contains(p)) {
-        return Err(Error::BadRequest {
-            code: "unknown_permission",
-            message: format!("unknown permission {unknown}"),
-        });
+        return Err(Error::field(
+            "unknown_permission",
+            "permissions",
+            format!("{unknown} is not a permission"),
+        ));
     }
     Ok(())
 }
@@ -326,10 +335,11 @@ fn check_permissions(granted: &[String], catalog: &[String]) -> Result<()> {
 /// Keycloak's own roles cannot be granted through the Access API.
 fn check_grantable(roles: &[String]) -> Result<()> {
     if let Some(internal) = roles.iter().find(|r| is_internal(r)) {
-        return Err(Error::BadRequest {
-            code: "invalid_role",
-            message: format!("{internal} cannot be granted"),
-        });
+        return Err(Error::field(
+            "invalid_role",
+            "roles",
+            format!("{internal} cannot be granted"),
+        ));
     }
     Ok(())
 }
@@ -597,11 +607,19 @@ pub(crate) async fn create_group(
 ) -> Result<(StatusCode, Json<KcGroup>)> {
     actor.require(ADMIN)?;
     let name = body.name.trim();
-    if name.is_empty() || name.contains('/') {
-        return Err(Error::BadRequest {
-            code: "invalid_group_name",
-            message: "a group name is not empty and has no /".to_owned(),
-        });
+    if name.is_empty() {
+        return Err(Error::field(
+            "invalid_group_name",
+            "name",
+            "A name is required",
+        ));
+    }
+    if name.contains('/') {
+        return Err(Error::field(
+            "invalid_group_name",
+            "name",
+            "A name cannot contain a slash",
+        ));
     }
     let kc = Keycloak::new(&state).await?;
     let id = kc.create_group(name, body.parent_id).await?;
@@ -893,17 +911,19 @@ mod tests {
             assert!(
                 matches!(
                     check_role(name, &[], &catalog),
-                    Err(Error::BadRequest {
+                    Err(Error::Invalid {
                         code: "invalid_role_name",
+                        fields,
                         ..
-                    })
+                    }) if fields.contains_key("name")
                 ),
                 "{name}"
             );
         }
         assert!(matches!(
             check_role("auditor", &strings(&["people:read", "chat:read"]), &catalog),
-            Err(Error::BadRequest { code: "unknown_permission", message }) if message.contains("chat:read")
+            Err(Error::Invalid { code: "unknown_permission", fields, .. })
+                if fields.get("permissions").is_some_and(|m| m.contains("chat:read"))
         ));
     }
 
