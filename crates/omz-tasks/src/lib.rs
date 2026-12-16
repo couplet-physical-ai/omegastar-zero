@@ -26,10 +26,10 @@ mod engine;
 mod hooks;
 mod kaneo;
 mod live;
-mod mentions;
 mod model;
 mod params;
 mod people;
+mod spans;
 
 use omz_core::config::Secret;
 use omz_core::{AppState, ModuleSpec, Result, settings};

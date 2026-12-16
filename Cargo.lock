@@ -3546,6 +3546,7 @@ dependencies = [
  "mutants",
  "omz-core",
  "omz-identity",
+ "omz-mentions",
  "omz-notify",
  "omz-runtime",
  "omz-services",

@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use omz_core::config::RuntimeKind;
 use omz_core::{AppState, Error, Result, settings};
 use omz_identity::PUBLIC_URL_SETTING;
+use omz_mentions::markup;
 use omz_notify::{Kind, Notification};
 use ring::hmac;
 use serde_json::{Value, json};
@@ -19,7 +20,7 @@ use uuid::Uuid;
 use crate::bridge::{self, Bridge};
 use crate::kaneo::Call;
 use crate::model::{Directory, Task, items, maybe_text, task_ref, text};
-use crate::{ID, mentions, people};
+use crate::{ID, people, spans};
 
 /// Where the engine sends events, under the server's root.
 pub(crate) const PATH: &str = "/api/v1/tasks/hooks/kaneo";
@@ -167,7 +168,7 @@ async fn take(state: &AppState, headers: &HeaderMap, body: &[u8]) -> Result<()> 
         .await
         .unwrap_or_default();
     let about = About::of(&event, &task, &text(&project, "slug"), &directory);
-    for (person, notification) in notices(&about, &directory) {
+    for (person, notification) in notices(&about) {
         omz_notify::send(state, person, notification).await;
     }
     Ok(())
@@ -175,8 +176,8 @@ async fn take(state: &AppState, headers: &HeaderMap, body: &[u8]) -> Result<()> 
 
 /// The people `new` mentions that `old` did not, both OMZ text.
 fn newly_mentioned(old: &str, new: &str) -> Vec<Uuid> {
-    let before = mentions::people(old);
-    mentions::people(new)
+    let before = markup::people(old);
+    markup::people(new)
         .into_iter()
         .filter(|person| !before.contains(person))
         .collect()
@@ -189,13 +190,6 @@ pub(crate) async fn mentioned_anew(state: &AppState, actor: Uuid, task: &Task, o
     if mentioned.is_empty() {
         return;
     }
-    let directory = match people::directory(state).await {
-        Ok(directory) => directory,
-        Err(error) => {
-            debug!(%error, "no directory to tell mentioned people with");
-            return;
-        }
-    };
     let about = About {
         event: "task.description_changed".to_owned(),
         task_id: task.id.clone(),
@@ -209,7 +203,7 @@ pub(crate) async fn mentioned_anew(state: &AppState, actor: Uuid, task: &Task, o
         text: task.description.clone(),
         mentioned,
     };
-    for (person, notification) in notices(&about, &directory) {
+    for (person, notification) in notices(&about) {
         omz_notify::send(state, person, notification).await;
     }
 }
@@ -244,7 +238,7 @@ impl About {
         let engine_text = maybe_text(data, "comment")
             .or_else(|| maybe_text(data, "description"))
             .unwrap_or_default();
-        let mentioned = mentions::engine_users(&engine_text)
+        let mentioned = spans::engine_users(&engine_text)
             .iter()
             .filter_map(|user| directory.person(user))
             .collect();
@@ -282,7 +276,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// Who hears about the event, and what they read.
-pub(crate) fn notices(about: &About, directory: &Directory) -> Vec<(Uuid, Notification)> {
+pub(crate) fn notices(about: &About) -> Vec<(Uuid, Notification)> {
     let who = &about.actor_name;
     let reference = &about.reference;
     let mut told: Vec<Uuid> = about.actor.into_iter().collect();
@@ -303,7 +297,7 @@ pub(crate) fn notices(about: &About, directory: &Directory) -> Vec<(Uuid, Notifi
     };
     if let Some(title) = mentioning {
         for person in &about.mentioned {
-            tell(*person, title.clone(), plain(&about.text, directory));
+            tell(*person, title.clone(), markup::plain(&about.text));
         }
     }
     let assigned = match about.event.as_str() {
@@ -317,7 +311,7 @@ pub(crate) fn notices(about: &About, directory: &Directory) -> Vec<(Uuid, Notifi
         )),
         "task.comment_created" => Some((
             format!("{who} commented on {reference}"),
-            plain(&about.text, directory),
+            markup::plain(&about.text),
         )),
         _ => None,
     };
@@ -325,11 +319,6 @@ pub(crate) fn notices(about: &About, directory: &Directory) -> Vec<(Uuid, Notifi
         tell(assignee, title, body);
     }
     out
-}
-
-/// Text for a banner: mentions as `@Name`.
-fn plain(text: &str, directory: &Directory) -> String {
-    mentions::to_omz(&directory.to_engine(text), |_| None)
 }
 
 fn notification(about: &About, title: String, body: String) -> Notification {
@@ -360,8 +349,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{About, newly_mentioned, notices, quoted, signed};
-    use crate::mentions::span;
     use crate::model::Directory;
+    use crate::spans::span;
 
     const ADA: Uuid = Uuid::from_u128(0xada);
     const BOB: Uuid = Uuid::from_u128(0xb0b);
@@ -475,7 +464,7 @@ mod tests {
             "LAU",
             &directory,
         );
-        let told = notices(&about, &directory);
+        let told = notices(&about);
         assert_eq!(told.len(), 1, "{told:?}");
         let (person, notice) = told.first().unwrap();
         assert_eq!(*person, BOB);
@@ -488,7 +477,7 @@ mod tests {
         assert_eq!(notice.data["task_ref"], "LAU-4");
         assert_eq!(notice.data["module"], "tasks");
         about.assignee = Some(CY);
-        let titles: Vec<(Uuid, String)> = notices(&about, &directory)
+        let titles: Vec<(Uuid, String)> = notices(&about)
             .into_iter()
             .map(|(person, notice)| (person, notice.title))
             .collect();
@@ -506,23 +495,19 @@ mod tests {
         ] {
             about.event = name.to_owned();
             about.mentioned.clear();
-            let told = notices(&about, &directory);
+            let told = notices(&about);
             let (person, notice) = told.first().unwrap();
             assert_eq!((*person, notice.title.as_str()), (CY, title));
             assert_eq!(notice.body, "Ship it");
         }
         about.event = "task.deleted".to_owned();
-        assert_eq!(notices(&about, &directory).len(), 0);
+        assert_eq!(notices(&about).len(), 0);
         about.event = "task.status_changed".to_owned();
         about.assignee = Some(ADA);
-        assert_eq!(
-            notices(&about, &directory).len(),
-            0,
-            "no notice for your own change"
-        );
+        assert_eq!(notices(&about).len(), 0, "no notice for your own change");
         about.title.clear();
         about.assignee = Some(BOB);
-        let told = notices(&about, &directory);
+        let told = notices(&about);
         assert_eq!(told.first().unwrap().1.subtitle, None);
     }
 }

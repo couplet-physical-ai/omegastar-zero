@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::mentions;
+use crate::spans;
 
 /// Who is who: OMZ people and the engine users made for them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -41,12 +41,12 @@ impl Directory {
 
     /// Engine text as OMZ text.
     pub(crate) fn to_omz(&self, text: &str) -> String {
-        mentions::to_omz(text, |user| self.person(user))
+        spans::to_omz(text, |user| self.person(user))
     }
 
     /// OMZ text as engine text.
     pub(crate) fn to_engine(&self, text: &str) -> String {
-        mentions::to_engine(text, |person| self.user(person).map(str::to_owned))
+        spans::to_engine(text, |person| self.user(person).map(str::to_owned))
     }
 
     fn person_at(&self, value: &Value, field: &str) -> Option<Uuid> {

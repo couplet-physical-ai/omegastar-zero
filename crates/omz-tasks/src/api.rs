@@ -11,6 +11,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use omz_core::page::{DEFAULT_LIMIT, MAX_LIMIT, decode_cursor, encode_cursor};
 use omz_core::{Actor, AppState, Error, ListQuery, Result, settings};
+use omz_mentions::markup;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{OpenApi, ToSchema};
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use crate::bridge::{self, Bridge};
 use crate::engine::{ENDPOINT_SETTING, Endpoint};
+use crate::hooks;
 use crate::kaneo::{Call, Kaneo};
 use crate::live::{self, Change};
 use crate::model::{
@@ -26,7 +28,6 @@ use crate::model::{
 };
 use crate::params::{PageQuery, ProjectsQuery, SearchQuery, SortOrder, TaskSort, TasksQuery};
 use crate::people::{self, Role, Synced};
-use crate::{hooks, mentions};
 use omz_runtime::images::KANEO as IMAGE;
 
 pub(crate) const READ: &str = "tasks:read";
@@ -305,7 +306,7 @@ impl Caller {
 
     /// `text` for the engine: each mentioned person gets an engine account first.
     async fn engine_text(&self, state: &AppState, omz: &str) -> Result<String> {
-        for person in mentions::people(omz) {
+        for person in markup::people(omz) {
             if let Err(error) = people::ensure(state, &self.bridge, person).await {
                 tracing::debug!(%error, %person, "a mentioned person has no engine account");
             }
