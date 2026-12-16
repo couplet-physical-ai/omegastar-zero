@@ -161,6 +161,24 @@ pub(crate) async fn department_id(state: &AppState, name: &str) -> Result<Uuid> 
     Ok(group.id)
 }
 
+/// Checks that `id` is a department, for a person created with `department_id`.
+pub(crate) async fn known_department(state: &AppState, id: Uuid) -> Result<Uuid> {
+    let kc = Keycloak::new(state).await?;
+    let group = match group_by_id(&kc, GroupTable::Department, id).await {
+        Err(Error::NotFound { .. }) => {
+            return Err(Error::BadRequest {
+                code: "unknown_department",
+                message: format!("department_id {id} is not a department"),
+            });
+        }
+        found => found?,
+    };
+    let mut tx = state.db()?.pool().begin().await?;
+    store::ensure_group(&mut tx, GroupTable::Department, group.id, &group.name).await?;
+    tx.commit().await?;
+    Ok(group.id)
+}
+
 pub(crate) async fn change_department(
     state: &AppState,
     person_id: Uuid,

@@ -33,9 +33,10 @@ pub async fn create_person(state: &AppState, new: &NewPerson) -> Result<PersonRe
 }
 
 async fn validate_memberships(state: &AppState, person: &NewPerson) -> Result<Option<Uuid>> {
-    let department_id = match person.department.as_deref() {
-        Some(name) => Some(groups::department_id(state, name).await?),
-        None => None,
+    let department_id = match (person.department_id, person.department.as_deref()) {
+        (Some(id), _) => Some(groups::known_department(state, id).await?),
+        (None, Some(name)) => Some(groups::department_id(state, name).await?),
+        (None, None) => None,
     };
     if let Some(manager_id) = person.manager_id {
         let manager = store::find_person(state.db()?.pool(), manager_id).await?;

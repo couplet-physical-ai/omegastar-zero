@@ -838,6 +838,42 @@ mod tests {
             .status(),
             StatusCode::NOT_FOUND
         );
+        let unknown = send_json(
+            router,
+            actor,
+            "POST",
+            "/api/v1/people",
+            json!({
+                "name": "Unknown Department",
+                "email": "unknown-department@example.org",
+                "department": "Engineering",
+                "department_id": Uuid::from_u128(0x998),
+            }),
+        )
+        .await;
+        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            json_body(unknown).await["error"]["code"],
+            "unknown_department"
+        );
+        // A blank department is no department: the request gets as far as the missing team.
+        assert_eq!(
+            send_json(
+                router,
+                actor,
+                "POST",
+                "/api/v1/people",
+                json!({
+                    "name": "No Department",
+                    "email": "no-department@example.org",
+                    "department": "",
+                    "team_ids": [missing_team],
+                }),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     async fn check_person_creation(
