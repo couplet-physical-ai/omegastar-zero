@@ -154,8 +154,8 @@ COUNTED = {
 def _count(doctype: str, filters) -> int | None:
     if not frappe.has_permission(doctype, "read"):
         return None
-    rows = frappe.get_list(doctype, filters=filters, fields=["count(name) as n"], limit_page_length=1)
-    return int(rows[0].n) if rows else 0
+    # Frappe 16 refuses SQL functions written as field strings; counting the names works on every version.
+    return len(frappe.get_list(doctype, filters=filters, pluck="name", limit_page_length=0))
 
 
 @frappe.whitelist(methods=["GET", "POST"])
@@ -541,9 +541,13 @@ def run_report(name: str, from_date=None, to_date=None, filters=None):
     extra = frappe.parse_json(filters) if isinstance(filters, str) else dict(filters or {})
     used = report_filters(name, company, year[0], from_date, to_date, extra)
     out = run(name, filters=used, ignore_prepared_report=True)
+    result = out.get("result") or []
+    if out.get("add_total_row") and result:
+        # Frappe's own total row, unlabelled when the first column is a date; Omegastar Zero sums the rows itself.
+        result = result[:-1]
     return {
         "columns": out.get("columns") or [],
-        "result": out.get("result") or [],
+        "result": result,
         "currency": frappe.db.get_value("Company", company, "default_currency"),
         "filters": used,
     }

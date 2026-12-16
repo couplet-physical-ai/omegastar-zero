@@ -1,5 +1,5 @@
 # The ERP image: ERPNext with the OMZ Bridge app and the start script. Build from this directory:
-#   podman build -t ghcr.io/couplet-physical-ai/omz-erp:16.63.0-1 -f Containerfile .
+#   podman build -t ghcr.io/couplet-physical-ai/omz-erp:16.63.0-2 -f Containerfile .
 FROM docker.io/frappe/erpnext:v16.63.0
 USER root
 # The websocket origin check compares the browser's Origin with its Host; keep the browser's Origin.
