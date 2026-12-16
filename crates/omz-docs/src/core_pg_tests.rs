@@ -1504,4 +1504,107 @@ mod tests {
         assert_eq!(trash["items"], json!([]));
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn templates_check_their_fields_filter_by_category_and_refuse_to_widen_a_page() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        app.space(BOB, "OPS", None).await;
+        let tpl = "/api/v1/docs/templates";
+        let create = |body: Value| {
+            let app = &app;
+            async move { app.call(ADA, Method::POST, tpl, Some(body)).await }
+        };
+        for bad in [
+            json!({"space_key": "ENG", "name": " "}),
+            json!({"space_key": "ENG", "name": "n".repeat(201)}),
+            json!({"space_key": "ENG", "name": "ok", "category": "c".repeat(65)}),
+            json!({"space_key": "ENG", "name": "ok", "description": "d".repeat(2001)}),
+            json!({"space_key": "ENG", "name": "ok", "icon": "i".repeat(65)}),
+            json!({"space_key": "ENG", "name": "ok", "markdown": "x", "content": {"type": "doc"}}),
+        ] {
+            let (status, body) = create(bad.clone()).await;
+            assert_eq!(
+                (status, code(&body)),
+                (StatusCode::BAD_REQUEST, "docs_template_invalid"),
+                "{bad}"
+            );
+        }
+        let (status, _) = create(
+            json!({"space_key": "ENG", "name": "n".repeat(200), "category": "c".repeat(64),
+            "description": "d".repeat(2000), "icon": "i".repeat(64)}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) =
+            create(json!({"space_key": "ENG", "name": "Retro", "category": "meetings"})).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let meetings = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("{tpl}?space=ENG&category=meetings"),
+                None,
+            )
+            .await;
+        assert_eq!(titles_named(&meetings), ["Retro"]);
+        let paged = app
+            .ok(ADA, Method::GET, &format!("{tpl}?space=ENG&limit=1"), None)
+            .await;
+        assert_eq!(paged["items"].as_array().map(Vec::len), Some(1));
+        assert!(paged["next_cursor"].is_string());
+        let secret = app.page(ADA, "ENG", "Secret", None).await;
+        app.restrict(
+            secret,
+            &[(person(ADA), Level::Admin), (person(BOB), Level::Edit)],
+        )
+        .await;
+        let from = json!({"space_key": "ENG", "name": "From page", "from_page_id": secret});
+        let (status, body) = create(
+            json!({"space_key": "ENG", "name": "Dry", "from_page_id": secret, "dry_run": true}),
+        )
+        .await;
+        assert_eq!((status, body), (StatusCode::OK, json!({"widens": true})));
+        let (status, body) = create(from.clone()).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_template_widens")
+        );
+        let mut widen = from;
+        widen["widen"] = json!(true);
+        let (status, made) = create(widen).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let read = app
+            .ok(ADA, Method::GET, &format!("{tpl}/{}", id(&made)), None)
+            .await;
+        assert!(
+            read["content"].to_string().contains("body of Secret"),
+            "{read}"
+        );
+        let open = app.page(ADA, "ENG", "Open", None).await;
+        let (status, _) =
+            create(json!({"space_key": "ENG", "name": "Open", "from_page_id": open})).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) = app
+            .call(
+                BOB,
+                Method::POST,
+                &format!("{tpl}/{}/use", id(&made)),
+                Some(json!({"space_key": "OPS"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let used = app
+            .ok(
+                ADA,
+                Method::POST,
+                &format!("{tpl}/{}/use", id(&made)),
+                Some(json!({"space_key": "OPS", "title": "Mine"})),
+            )
+            .await;
+        assert_eq!(used["title"], json!("Mine"));
+        app.db.close().await;
+    }
 }
