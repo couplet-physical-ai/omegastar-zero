@@ -1,7 +1,8 @@
 // The page's versions, newest first: who made each and when, and what kind it is. Picking one shows it over the
 // body (VersionView), where it can be compared with the page now or restored. Edit access can name the current one.
 
-import { memo, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { formKey, useForm } from "../../../../../ui";
 import { Button } from "../../../host/ui";
 import { routeMissing, useDocsQuery } from "../../../data/hooks";
 import { paths } from "../../../data/client";
@@ -11,6 +12,8 @@ import { atLeast, type ListOut, type Page, type Version } from "../../../data/ty
 import type { DocServices } from "../../../shell/editorApi";
 import { Ago, Skeleton } from "../../../shell/ui";
 import { nameVersion } from "./writes";
+import { withWords } from "../../../host/connect";
+import { versionLabel } from "../../../rules";
 import { useStoring } from "./storing";
 import { VersionView } from "./VersionView";
 import { kindWord, RailError, versionAuthor, versionTitle } from "./words";
@@ -78,32 +81,7 @@ const VersionRow = memo(function VersionRow({ v, on, onPick }: { v: Version; on:
 
 function NameVersion({ pageId, cut }: { pageId: string; cut: boolean }) {
   const [naming, setNaming] = useState(false);
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!label.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const v = await nameVersion(pageId, label);
-      setSaved(`Saved as “${versionTitle(v)}”`);
-      setNaming(false);
-      setLabel("");
-    } catch (x) {
-      setError(sayError(x, "Couldn't name the version."));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const key = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    setNaming(false);
-  };
   if (!naming) {
     return (
       <div className="dx-name-version">
@@ -112,14 +90,41 @@ function NameVersion({ pageId, cut }: { pageId: string; cut: boolean }) {
       </div>
     );
   }
+  return <NameForm pageId={pageId} onClose={() => setNaming(false)} onSaved={(v) => (setSaved(`Saved as “${versionTitle(v)}”`), setNaming(false))} />;
+}
+
+function NameForm({ pageId, onClose, onSaved }: { pageId: string; onClose(): void; onSaved(v: Version): void }) {
+  const form = useForm({
+    formKey: formKey("docs", "version-name", pageId),
+    initial: { label: "" },
+    rules: { label: versionLabel },
+    serverFields: { label: "label" },
+    onSubmit: async ({ label }: { label: string }) => {
+      try {
+        return await nameVersion(pageId, label);
+      } catch (x) {
+        throw withWords(x, sayError(x, "Couldn't name the version."));
+      }
+    },
+    onSuccess: onSaved,
+  });
+  const input = form.input("label");
+  const cancel = () => (form.discard(), onClose());
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    onClose();
+  };
   return (
-    <form className="dx-name-form" onSubmit={(e) => void save(e)} onKeyDown={key}>
-      <input className="field" autoFocus value={label} maxLength={120} placeholder="What's in this version?" aria-label="Version name" onChange={(e) => setLabel(e.target.value)} />
+    <form {...form.formProps} className="dx-name-form" onKeyDown={key}>
+      <input className="field" autoFocus placeholder="What's in this version?" aria-label="Version name" {...input} />
+      {form.errors.label && <p className="dx-rail-note dx-bad ui-field__error" id={`${input.id}-error`}>{form.errors.label}</p>}
       <div className="dx-name-actions">
-        <Button size="sm" variant="primary" type="submit" pending={busy} disabled={!label.trim()}>Save</Button>
-        <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit" pending={form.submitting} disabled={!input.value.trim()}>Save</Button>
+        <Button size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
       </div>
-      {error && <p className="dx-rail-note dx-bad" role="alert">{error}</p>}
+      {form.message && <p className="dx-rail-note dx-bad" role="alert">{form.message}</p>}
     </form>
   );
 }

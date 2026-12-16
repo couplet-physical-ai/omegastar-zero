@@ -51,6 +51,7 @@ function Rail({ id, tab, ...extra }: { id: string; tab: RailTab } & Extra) {
 const para = (id: string, text: string) => ({ type: "paragraph", attrs: { blockId: id }, content: [{ type: "text", text }] });
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   setDocsTransport(s);
   fx = installPageRoutes(s);
@@ -309,6 +310,26 @@ describe("History", () => {
     await screen.findByText("Saved as “Signed off”");
     expect(s.calls).toContain(`POST /pages/${p.id}/versions`);
     await screen.findByRole("button", { name: /Signed off/ });
+  });
+
+  it("a refused version name stays typed with the reason under it, and comes back after the form closes", async () => {
+    const p = s.addPage("ENG", "Runbook");
+    render(<Rail id={p.id} tab="history" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Name this version" }));
+    let box = screen.getByRole("textbox", { name: "Version name" }) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "Signed off" } });
+    s.failNext = { match: /^POST \/pages\/.*\/versions$/, error: new ConnectError({ status: 400, code: "docs_label_invalid", message: "label is too long", hint: "", fields: { label: "Label is 1 to 200 characters" } }) };
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Label is 1 to 200 characters.");
+    expect(box.value).toBe("Signed off");
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Name this version" }));
+    box = screen.getByRole("textbox", { name: "Version name" }) as HTMLInputElement;
+    expect(box.value).toBe("Signed off");
+    fireEvent.change(box, { target: { value: "x".repeat(201) } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(s.calls.filter((c) => c === `POST /pages/${p.id}/versions`)).toHaveLength(1);
   });
 
   it("a page over the read limits: naming and restoring are off, and say why", async () => {
