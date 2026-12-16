@@ -1,5 +1,6 @@
 //! The parsed storage body: a flat arena of elements (no recursion to build, walk or drop it).
 
+use std::slice;
 #[derive(Debug, Default)]
 pub(super) struct El {
     /// Lowercased tag name with its prefix (`ac:structured-macro`, `ri:page`, `p`).
@@ -103,7 +104,7 @@ impl Dom {
     /// All descendant text, `br` as a newline, muted elements skipped. Iterative: safe at any depth.
     pub(super) fn text(&self, i: usize) -> String {
         let mut out = String::new();
-        let mut stack: Vec<std::slice::Iter<'_, Kid>> = vec![self.kids(i).iter()];
+        let mut stack: Vec<slice::Iter<'_, Kid>> = vec![self.kids(i).iter()];
         while let Some(top) = stack.last_mut() {
             let Some(kid) = top.next() else {
                 stack.pop();
@@ -117,12 +118,7 @@ impl Dom {
         out
     }
 
-    fn descend<'a>(
-        &'a self,
-        j: usize,
-        out: &mut String,
-        stack: &mut Vec<std::slice::Iter<'a, Kid>>,
-    ) {
+    fn descend<'a>(&'a self, j: usize, out: &mut String, stack: &mut Vec<slice::Iter<'a, Kid>>) {
         let name = self.name(j);
         if name == "br" {
             out.push('\n');

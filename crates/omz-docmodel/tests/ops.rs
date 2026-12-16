@@ -3,6 +3,7 @@ use omz_docmodel::{
     BlockOp, ChangeKind, Doc, FRAGMENT, OpError, apply_ops, diff, read_y, validate, write_y,
 };
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use yrs::types::xml::XmlFragment;
 use yrs::{Doc as YDoc, ReadTxn, Transact, Xml, XmlElementPrelim, XmlFragmentRef, XmlTextPrelim};
 
@@ -329,7 +330,7 @@ mod tests {
         let md = "x".repeat(omz_docmodel::MAX_TEXT + 1);
         let r = omz_docmodel::apply_to_doc(
             &doc,
-            &Default::default(),
+            &HashMap::default(),
             &ops(json!([{"op": "append", "markdown": md}])),
         );
         match r {

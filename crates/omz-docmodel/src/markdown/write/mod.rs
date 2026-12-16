@@ -17,14 +17,14 @@ use crate::model::{Doc, Node};
 use inline::Ctx;
 use serde_json::Value;
 
-pub(super) fn render(doc: &Doc, opts: &MarkdownOpts) -> String {
+pub(super) fn render(doc: &Doc, opts: &MarkdownOpts<'_>) -> String {
     let mut s = chunks(doc, opts).join("\n\n");
     s.push('\n');
     s
 }
 
 /// Each top-level block's markdown: `render` joins them with blank lines.
-pub(super) fn chunks(doc: &Doc, opts: &MarkdownOpts) -> Vec<String> {
+pub(super) fn chunks(doc: &Doc, opts: &MarkdownOpts<'_>) -> Vec<String> {
     let w = Writer {
         ids: opts.block_ids,
         page_title: opts.page_title,

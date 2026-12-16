@@ -1,5 +1,8 @@
 //! `ProseMirror` content expressions (`block+`, `paragraph block*`, `column{2,3}`, `(a | b)*`) compiled to an NFA.
 
+use std::collections::HashSet;
+use std::collections::VecDeque;
+use std::mem;
 const MAX_REPEAT: usize = 64;
 const MAX_FILL_STEPS: usize = 256;
 
@@ -111,8 +114,8 @@ impl ContentExpr {
         st: &MatchState,
         fillable: &dyn Fn(usize) -> bool,
     ) -> Option<Vec<usize>> {
-        let mut queue = std::collections::VecDeque::from([(st.clone(), Vec::new())]);
-        let mut seen = std::collections::HashSet::from([st.clone()]);
+        let mut queue = VecDeque::from([(st.clone(), Vec::new())]);
+        let mut seen = HashSet::from([st.clone()]);
         let mut steps = 0;
         while let Some((cur, path)) = queue.pop_front() {
             if self.accepts(&cur) {
@@ -203,7 +206,7 @@ fn tokenize(src: &str) -> Vec<String> {
             continue;
         }
         if !word.is_empty() {
-            out.push(std::mem::take(&mut word));
+            out.push(mem::take(&mut word));
         }
         if !c.is_whitespace() {
             out.push(c.to_string());

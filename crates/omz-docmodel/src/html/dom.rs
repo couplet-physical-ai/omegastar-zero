@@ -8,6 +8,7 @@ use html5ever::tokenizer::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem;
 
 /// Most open elements; deeper start tags are unwrapped (their content lands in the deepest open element).
 pub(super) const MAX_OPEN: usize = 160;
@@ -74,7 +75,7 @@ impl Builder {
         if matches!(token, Token::ParseError(_) | Token::EOFToken) {
             return TokenSinkResult::Continue;
         }
-        let strip = std::mem::take(&mut self.strip_lf);
+        let strip = mem::take(&mut self.strip_lf);
         match token {
             Token::TagToken(tag) => self.tag(tag),
             Token::CharacterTokens(t) => {

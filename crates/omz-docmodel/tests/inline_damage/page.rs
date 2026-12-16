@@ -6,7 +6,9 @@ use omz_docmodel::{
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::mem;
 use std::sync::Arc;
+use yrs::branch::Branch;
 use yrs::types::Delta;
 use yrs::types::text::YChange;
 use yrs::types::xml::{XmlDeltaPrelim, XmlFragment, XmlIn, XmlOut};
@@ -48,7 +50,7 @@ fn content(n: &Value) -> &[Value] {
 }
 
 /// Elements named by type with their non-null attrs; each run of text nodes one `XmlText` (marks as formatting).
-pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
+pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &F, nodes: &[Value]) {
     let mut run: Vec<Delta<In>> = Vec::new();
     for n in nodes {
         if n["type"] == "text" {
@@ -92,9 +94,9 @@ fn text(n: &Value) -> Delta<In> {
     Delta::Inserted(In::Any(Any::from(n["text"].as_str().unwrap_or(""))), attrs)
 }
 
-fn flush<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, run: &mut Vec<Delta<In>>) {
+fn flush<F: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &F, run: &mut Vec<Delta<In>>) {
     if !run.is_empty() {
-        let delta = std::mem::take(run);
+        let delta = mem::take(run);
         parent.push_back(
             txn,
             XmlIn::Text(XmlDeltaPrelim {
@@ -143,7 +145,7 @@ fn walk<T: ReadTxn, F: XmlFragment>(
 }
 
 pub(crate) fn item_of(e: &XmlElementRef) -> ID {
-    let branch: &yrs::branch::Branch = e.as_ref();
+    let branch: &Branch = e.as_ref();
     match branch.id() {
         yrs::BranchID::Nested(id) => id,
         yrs::BranchID::Root(_) => panic!("an element is never a root"),
@@ -265,6 +267,8 @@ pub(crate) fn without(doc: &Doc, id: &str) -> Doc {
 fn drop_node(n: &mut Value, id: &str) {
     if let Some(kids) = n.get_mut("content").and_then(Value::as_array_mut) {
         kids.retain(|c| n_id(c) != Some(id));
-        kids.iter_mut().for_each(|c| drop_node(c, id));
+        for c in kids.iter_mut() {
+            drop_node(c, id);
+        }
     }
 }

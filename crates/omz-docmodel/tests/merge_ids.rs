@@ -10,6 +10,7 @@ use yrs::{Doc as YDoc, Transact};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn md(d: &Doc) -> String {
         to_markdown_with(
@@ -161,7 +162,7 @@ mod tests {
                     .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
         }));
         assert_eq!(
-            got.iter().collect::<std::collections::HashSet<_>>().len(),
+            got.iter().collect::<HashSet<_>>().len(),
             got.len(),
             "{got:?}"
         );

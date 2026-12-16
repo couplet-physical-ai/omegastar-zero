@@ -136,7 +136,7 @@ impl<'a> Tree<'a> {
 }
 
 /// The part of a node a side changes as one: kind and attrs for a container, everything for a leaf.
-pub(super) fn own_eq(a: &Entry, b: &Entry) -> bool {
+pub(super) fn own_eq(a: &Entry<'_>, b: &Entry<'_>) -> bool {
     match (a.leaf, b.leaf) {
         (true, true) => a.node == b.node,
         (false, false) => {

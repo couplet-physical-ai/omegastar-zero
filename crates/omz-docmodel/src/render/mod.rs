@@ -21,17 +21,17 @@ pub struct PageRender {
 impl PageRender {
     /// `to_html` with `div.os-unknown` / `span.os-unknown` placeholders and a `div.os-cut` where the read stopped.
     pub fn html(&self, opts: &HtmlOpts) -> String {
-        crate::html::to_html(&self.doc, opts)
+        super::html::to_html(&self.doc, opts)
     }
 
     /// `to_markdown_with` with `<!-- os-unknown -->` and `<!-- os-cut: … -->` comment markers.
     pub fn markdown(&self, opts: &MarkdownOpts<'_>) -> String {
-        crate::markdown::to_markdown_with(&self.doc, opts)
+        super::markdown::to_markdown_with(&self.doc, opts)
     }
 
     /// `to_text`: nothing for unknown elements, one `[os-cut: …]` line where the read stopped.
     pub fn text(&self) -> String {
-        crate::text::to_text(&self.doc)
+        super::text::to_text(&self.doc)
     }
 
     /// True when the page budget stopped the read (`damage.cut`).

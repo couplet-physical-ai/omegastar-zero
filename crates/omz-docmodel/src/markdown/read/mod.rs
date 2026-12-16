@@ -16,6 +16,8 @@ use pulldown_cmark::{Alignment, BlockQuoteKind, Event, LinkType, Parser, Tag, Ta
 use serde_json::Value;
 use std::ops::Range;
 
+use crate::attrs;
+use crate::urls;
 pub(crate) use budget::fit;
 pub(super) use nodes::{alias_out, hidden, label_attr};
 
@@ -133,7 +135,7 @@ impl<'p> Builder<'p> {
         }
     }
 
-    fn event(&mut self, ev: Event, r: Range<usize>) {
+    fn event(&mut self, ev: Event<'_>, r: Range<usize>) {
         match ev {
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
@@ -146,7 +148,7 @@ impl<'p> Builder<'p> {
         }
     }
 
-    fn other(&mut self, ev: Event) {
+    fn other(&mut self, ev: Event<'_>) {
         match ev {
             Event::SoftBreak => self.inline_mut().soft_break(),
             Event::HardBreak => self.inline_mut().hard_break(),
@@ -160,7 +162,7 @@ impl<'p> Builder<'p> {
         }
     }
 
-    fn start(&mut self, tag: Tag) {
+    fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => self.open_text(TextKind::Para),
             Tag::Heading { level, .. } => self.open_text(TextKind::Heading(level as u8)),
@@ -176,7 +178,7 @@ impl<'p> Builder<'p> {
         }
     }
 
-    fn start_more(&mut self, tag: Tag) {
+    fn start_more(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Table(aligns) => self.push(FrameKind::Table(aligns)),
             Tag::TableHead => self.push(FrameKind::Row(true)),
@@ -257,8 +259,8 @@ impl<'p> Builder<'p> {
         } else {
             href
         };
-        let href = crate::urls::as_written(&href).to_string();
-        let ok = crate::attrs::url_ok_for("link", "href", &href);
+        let href = urls::as_written(&href).to_string();
+        let ok = attrs::url_ok_for("link", "href", &href);
         if !ok && !href.is_empty() {
             self.budget.refuse("link", &href);
         }

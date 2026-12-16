@@ -3,6 +3,7 @@
 use super::super::syntax;
 use super::{Item, Kind, options, unescape, unescape_kind};
 use pulldown_cmark::{Event, Parser, Tag};
+use std::mem;
 
 /// The rewritten text, its sentinel table and offset map.
 pub(super) struct Rewritten {
@@ -203,7 +204,7 @@ impl Rewriter {
             return self.sentinel(content, Kind::Carrier(carrier), true, abs + content.len());
         }
         self.sentinel(comment, Kind::Carrier(carrier), false, abs + len);
-        let line = std::mem::replace(&mut self.ranges, Ranges::after_comment(rest, abs + len));
+        let line = mem::replace(&mut self.ranges, Ranges::after_comment(rest, abs + len));
         self.inline(rest, abs + len);
         self.ranges = line;
     }

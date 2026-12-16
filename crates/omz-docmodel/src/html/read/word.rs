@@ -56,7 +56,7 @@ pub(super) fn group(blocks: Vec<Node>, depth: usize) -> Vec<Node> {
     for mut b in blocks {
         let tag = b.attrs.remove(TAG);
         if let Some((t, max)) = tag.zip(fits) {
-            push_item(&mut stack, &mut out, b, &t, max)
+            push_item(&mut stack, &mut out, b, &t, max);
         } else {
             close_all(&mut stack, &mut out);
             out.push(b);

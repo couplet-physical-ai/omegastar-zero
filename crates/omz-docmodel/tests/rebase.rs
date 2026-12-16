@@ -43,11 +43,12 @@ mod ydoc;
 use omz_docmodel::{MarkdownOpts, from_markdown_onto, rebase_onto, to_markdown_with};
 use proptest::prelude::*;
 use serde_json::Value;
+use std::env;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -56,6 +57,7 @@ fn cases(default: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// Pinned 3 for markdown: mine read back from the agent's markdown, onto an unchanged page, is that merge itself.
     fn markdown_two_way(seed: u64) -> Result<(), String> {
@@ -123,7 +125,7 @@ mod tests {
             let c = prop::disjoint(seed.wrapping_mul(7919).wrapping_add(11))
                 .unwrap_or_else(|e| panic!("{e}"));
             let case: Value = c.page.case();
-            std::fs::write(
+            fs::write(
                 dir.join(format!("rebase-{seed}.rust.json")),
                 case.to_string(),
             )
@@ -141,6 +143,6 @@ mod tests {
             serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
         assert_eq!(parsed["checked"].as_u64(), Some(n));
         eprintln!("y-tiptap accepted {n} rebased Yjs states");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

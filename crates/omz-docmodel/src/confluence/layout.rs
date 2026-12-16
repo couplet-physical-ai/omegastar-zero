@@ -4,6 +4,7 @@ use super::macros::{body_el, param};
 use super::textblocks::non_empty;
 use crate::model::Node;
 use serde_json::{Value, json};
+use std::ops;
 
 /// `ac:layout-section ac:type` → column widths (percent); unknown types get equal (null) widths.
 const SECTION_WIDTHS: &[(&str, &[f64])] = &[
@@ -111,7 +112,7 @@ fn columns_or_flat(
 }
 
 /// `n` (> 3) cells as rows of two or three, as even as possible.
-fn rows(n: usize) -> Vec<std::ops::Range<usize>> {
+fn rows(n: usize) -> Vec<ops::Range<usize>> {
     let count = n.div_ceil(3);
     let mut out = Vec::with_capacity(count);
     let mut start = 0;

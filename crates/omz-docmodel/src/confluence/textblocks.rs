@@ -3,6 +3,7 @@ use super::cx::{Cx, Fl, Item, node, para};
 use super::flow::visible;
 use crate::model::Node;
 use serde_json::Value;
+use std::slice;
 
 /// `p`: a paragraph (text-align kept); blocks inside it are lifted out around it.
 pub(super) fn paragraph(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
@@ -66,7 +67,7 @@ fn textblock(cx: &mut Cx<'_>, el: usize, fl: &Fl, proto: &Node) -> Vec<Item> {
 fn lift_images(items: Vec<Item>) -> (Vec<Item>, Vec<Node>) {
     let texty = items
         .iter()
-        .any(|i| matches!(i, Item::Inline(n) if visible(std::slice::from_ref(n))));
+        .any(|i| matches!(i, Item::Inline(n) if visible(slice::from_ref(n))));
     if !texty {
         return (items, Vec::new());
     }

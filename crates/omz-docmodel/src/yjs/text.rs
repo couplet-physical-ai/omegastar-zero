@@ -53,7 +53,7 @@ pub(super) fn has_unread<T: ReadTxn>(
 /// Brings the inline children of `el` (a `kind` element at `depth`, read from the budget `inner`) to `new`, editing
 /// only what differs.
 pub(super) fn update_inline(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     owners: &Owners,
     at: (&XmlElementRef, Budget),
     kd: (&str, usize),
@@ -65,7 +65,7 @@ pub(super) fn update_inline(
 /// `update_inline` with `hint`: the unit offsets in `new` of the source's markers, one per unknown element in
 /// order; they place those elements (a hint of another length is ignored).
 pub(super) fn update_inline_hinted(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     owners: &Owners,
     (el, inner): (&XmlElementRef, Budget),
     (kind, depth): (&str, usize),
@@ -265,7 +265,7 @@ fn equal(old: &(&Seg, &[Piece<'_>]), new: &NewSeg<'_>) -> bool {
 /// Equal leading and trailing segments stay; a middle of the same shape is edited in place, any other middle is
 /// replaced (only readable text runs and atoms: a window never holds an opaque child).
 fn update_window(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     el: &XmlElementRef,
     ys: usize,
     old: &[(&Seg, &[Piece<'_>])],
@@ -309,7 +309,7 @@ fn same_shape(om: &[(&Seg, &[Piece<'_>])], nm: &[NewSeg<'_>]) -> bool {
         })
 }
 
-fn edit_seg(txn: &mut TransactionMut, old: &(&Seg, &[Piece<'_>]), new: &NewSeg<'_>) {
+fn edit_seg(txn: &mut TransactionMut<'_>, old: &(&Seg, &[Piece<'_>]), new: &NewSeg<'_>) {
     match (&old.0.y, new) {
         (XmlOut::Text(xt), NewSeg::Text(run)) => splice(txn, xt, old.1, run),
         (XmlOut::Element(e), NewSeg::Atom(n)) => {
@@ -323,7 +323,7 @@ fn edit_seg(txn: &mut TransactionMut, old: &(&Seg, &[Piece<'_>]), new: &NewSeg<'
 }
 
 /// Replaces only the differing middle of one `XmlText`, keeping the marks of every other character.
-fn splice(txn: &mut TransactionMut, xt: &XmlTextRef, old: &[Piece<'_>], new: &[Piece<'_>]) {
+fn splice(txn: &mut TransactionMut<'_>, xt: &XmlTextRef, old: &[Piece<'_>], new: &[Piece<'_>]) {
     let (ot, nt) = (total(old), total(new));
     let p = common_prefix(old, new);
     let s = common_suffix(old, new, ot.min(nt) - p);
@@ -342,7 +342,7 @@ fn splice(txn: &mut TransactionMut, xt: &XmlTextRef, old: &[Piece<'_>], new: &[P
     }
 }
 
-fn insert_pieces(txn: &mut TransactionMut, el: &XmlElementRef, at: u32, run: &[Piece<'_>]) {
+fn insert_pieces(txn: &mut TransactionMut<'_>, el: &XmlElementRef, at: u32, run: &[Piece<'_>]) {
     let xt = el.insert(txn, at.min(el.len(txn)), XmlTextPrelim::new(""));
     for piece in run {
         if let Piece::Text(text, marks) = piece {

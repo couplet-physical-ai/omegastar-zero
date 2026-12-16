@@ -3,6 +3,7 @@
 use crate::model::Node;
 use crate::schema::schema;
 use std::collections::HashMap;
+use std::ptr;
 
 pub(super) struct Entry<'a> {
     pub node: &'a Node,
@@ -187,7 +188,7 @@ impl<'a> Index<'a> {
     pub(super) fn untouched(&self, i: usize, n: &Node) -> bool {
         self.get(i)
             .and_then(|e| e.canon)
-            .is_some_and(|k| std::ptr::eq(k, n) || same_content(k, n))
+            .is_some_and(|k| ptr::eq(k, n) || same_content(k, n))
     }
 }
 

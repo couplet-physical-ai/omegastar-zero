@@ -1,15 +1,16 @@
 //! Long seed soaks for document properties, and a JSON shrinker that turns a failing seed into a minimal case.
 #![allow(dead_code)]
 use serde_json::{Map, Value};
+use std::env;
+use std::panic;
+use std::panic::AssertUnwindSafe;
+use std::time::Instant;
 
 /// A property check on a JSON document: `None` when it holds, else the loss (first line: the JSON path).
 pub(crate) type Check<'a> = &'a dyn Fn(&Value) -> Option<String>;
 
 fn env(k: &str, d: u64) -> u64 {
-    std::env::var(k)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(d)
+    env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
 }
 
 /// The `i`-th soak seed from `start` (splitmix64).
@@ -26,11 +27,11 @@ pub(crate) fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
         env("DM_SOAK_SECS", 1080),
         env("DM_SOAK_START", 1),
     );
-    let t = std::time::Instant::now();
+    let t = Instant::now();
     let (mut ran, mut bad) = (0u64, 0u64);
     for i in (0..n).take_while(|_| t.elapsed().as_secs() < secs) {
         let s = seed(start, i);
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lost(s)));
+        let r = panic::catch_unwind(AssertUnwindSafe(|| lost(s)));
         ran += 1;
         let line = match r {
             Ok(None) => continue,
@@ -45,8 +46,8 @@ pub(crate) fn run(lost: &dyn Fn(u64) -> Option<String>) -> u64 {
 }
 
 /// For each seed in `DM_SEEDS` (comma-separated): the loss, then the smallest document that still fails alike.
-pub(crate) fn shrink_seeds(doc: &dyn Fn(u64) -> Value, check: Check) {
-    let seeds = std::env::var("DM_SEEDS").unwrap_or_default();
+pub(crate) fn shrink_seeds(doc: &dyn Fn(u64) -> Value, check: Check<'_>) {
+    let seeds = env::var("DM_SEEDS").unwrap_or_default();
     for s in seeds
         .split(',')
         .filter_map(|s| s.trim().parse::<u64>().ok())
@@ -71,7 +72,7 @@ fn kind(lost: &str) -> &str {
 }
 
 /// Greedily removes nodes, marks, attrs and characters from `v` while `check` still fails with the same kind.
-pub(crate) fn shrink(mut v: Value, check: Check, lost: &str) -> Value {
+pub(crate) fn shrink(mut v: Value, check: Check<'_>, lost: &str) -> Value {
     let want = kind(lost).to_string();
     while let Some(c) = candidates(&v)
         .into_iter()

@@ -22,7 +22,7 @@ use yrs::{ID, ReadTxn, TransactionMut, XmlElementRef, XmlFragmentRef};
 /// product: `write_y_checked` must return the same `Written` and leave the same Yjs state.
 #[doc(hidden)]
 pub fn write_y_checked_by_reading(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     next: &Doc,
     source: WriteSource<'_>,

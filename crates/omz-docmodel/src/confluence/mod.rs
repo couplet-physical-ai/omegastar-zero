@@ -32,6 +32,7 @@ use std::collections::BTreeSet;
 
 pub(crate) use resolve::is_placeholder;
 pub use resolve::{has_placeholders, resolve_refs};
+use serde::de;
 
 /// The page being converted: its space, its Confluence content id and the site (`https://x.atlassian.net`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -192,7 +193,7 @@ pub fn from_confluence_storage(xhtml: &str, ctx: &ConfluenceCtx) -> Imported {
 pub fn from_confluence(xhtml: &str, view: Option<&str>, ctx: &ConfluenceCtx) -> Imported {
     let mut nul = 0;
     let body = if xhtml.contains('\0') {
-        crate::repair::strip_nul(xhtml, &mut nul).into()
+        super::repair::strip_nul(xhtml, &mut nul).into()
     } else {
         Cow::from(xhtml)
     };
@@ -225,7 +226,7 @@ pub fn from_confluence(xhtml: &str, view: Option<&str>, ctx: &ConfluenceCtx) -> 
 
 fn de_doc<'de, D: Deserializer<'de>>(d: D) -> Result<Doc, D::Error> {
     let v = Value::deserialize(d)?;
-    crate::validate::validate(v).map_err(serde::de::Error::custom)
+    super::validate::validate(v).map_err(de::Error::custom)
 }
 
 /// Every `name` a `lossy` or `invalid` note can carry (stable codes; `tests/confluence.rs` enforces the list).

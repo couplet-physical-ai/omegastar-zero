@@ -3,6 +3,7 @@
 use super::marker::{CUT, UNKNOWN, UNKNOWN_INLINE};
 use crate::model::Node;
 use serde_json::{Map, Value};
+use std::mem;
 
 const BLOCK: char = 'b';
 const CUT_TAG: char = 'c';
@@ -77,7 +78,7 @@ impl Standins {
     }
 
     fn swap_kids(&self, n: &mut Node, tally: &mut Tally) {
-        let kids = std::mem::take(&mut n.content);
+        let kids = mem::take(&mut n.content);
         n.content = kids
             .into_iter()
             .filter_map(|k| self.swap_one(k, tally))

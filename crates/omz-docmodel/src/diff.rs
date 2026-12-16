@@ -2,6 +2,7 @@
 use crate::model::{Doc, Node};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::ops;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,7 +41,7 @@ pub fn diff(a: &Doc, b: &Doc) -> Vec<BlockChange> {
         .enumerate()
         .filter_map(|(i, o)| o.block_id().and_then(|id| in_new.get(id)).map(|&j| (i, j)))
         .collect();
-    let steady = crate::yjs::longest_increasing(&pairs);
+    let steady = super::yjs::longest_increasing(&pairs);
     let matched_new: HashMap<usize, usize> = pairs.iter().map(|&(i, j)| (j, i)).collect();
     let steady_old: HashSet<usize> = steady.iter().map(|p| p.0).collect();
     let steady_by_new: HashMap<usize, usize> = steady.iter().map(|&(i, j)| (j, i)).collect();
@@ -90,7 +91,7 @@ fn push_removed(
     out: &mut Vec<BlockChange>,
     old: &[Node],
     matched_old: &HashSet<usize>,
-    range: std::ops::Range<usize>,
+    range: ops::Range<usize>,
 ) {
     for i in range.filter(|i| !matched_old.contains(i)) {
         out.push(BlockChange {

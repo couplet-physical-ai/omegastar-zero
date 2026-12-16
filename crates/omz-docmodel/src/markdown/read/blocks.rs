@@ -3,6 +3,7 @@ use super::nodes::paragraph;
 use crate::model::Node;
 use pulldown_cmark::{Alignment, BlockQuoteKind};
 use serde_json::{Map, Value};
+use std::mem;
 
 /// A paragraph's inline nodes as blocks: a lone `$$…$$` is a math block, images split it into blocks.
 pub(super) fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
@@ -24,7 +25,7 @@ pub(super) fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
             run.push(n);
             continue;
         }
-        push_run(&mut out, std::mem::take(&mut run));
+        push_run(&mut out, mem::take(&mut run));
         out.push(n);
     }
     push_run(&mut out, run);

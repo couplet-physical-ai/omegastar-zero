@@ -30,6 +30,9 @@ macro_rules! seeds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::test_runner::FailurePersistence;
+    use proptest::test_runner::FileFailurePersistence;
+    use std::mem;
 
     const FIXTURE: &str = include_str!("../../../contract/docs/schema/fixtures/every-node.json");
     const DELIMITED: [&str; 3] = ["bold", "italic", "strike"];
@@ -113,11 +116,7 @@ mod tests {
         }
         if n.content.iter().any(Node::is_text) {
             for kind in DELIMITED.iter().chain(&DELIMITED) {
-                n.content = hoist(
-                    hoist(std::mem::take(&mut n.content), kind, true),
-                    kind,
-                    false,
-                );
+                n.content = hoist(hoist(mem::take(&mut n.content), kind, true), kind, false);
             }
         }
         let pipe = in_pipe_table || (n.kind == "table" && simple_table(n));
@@ -383,10 +382,8 @@ mod tests {
     }
 
     /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown.txt`.
-    fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-        let file = proptest::test_runner::FileFailurePersistence::Direct(
-            "proptest-regressions/markdown.txt",
-        );
+    fn persisted() -> Option<Box<dyn FailurePersistence>> {
+        let file = FileFailurePersistence::Direct("proptest-regressions/markdown.txt");
         Some(Box::new(file))
     }
 

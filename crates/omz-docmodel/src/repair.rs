@@ -23,6 +23,7 @@ use tally::Found;
 pub(crate) use clean::clean_attrs;
 pub use full::repair_full;
 pub(crate) use parts::default_attrs;
+use std::mem;
 pub(crate) use tally::{Fixes, strip_nul};
 
 /// Repairs `root` into a valid document and fills ids.
@@ -155,16 +156,16 @@ impl<'a> Repairer<'a> {
     /// A known non-text node: attrs and marks cleaned, content fitted; its changes count only when it is kept.
     fn element(&self, mut n: Node, spec: &NodeSpec, depth: usize) -> Vec<Node> {
         let mut found = Found::default();
-        n.attrs = clean_attrs_noted(&spec.attrs, std::mem::take(&mut n.attrs), &mut found);
+        n.attrs = clean_attrs_noted(&spec.attrs, mem::take(&mut n.attrs), &mut found);
         n.marks = if spec.inline {
-            self.clean_marks(std::mem::take(&mut n.marks), &mut found)
+            self.clean_marks(mem::take(&mut n.marks), &mut found)
         } else {
             Vec::new()
         };
         n.text = None;
         let own = n.block_id().map(String::from);
         let entered = self.fixes.borrow_mut().enter(own.as_deref());
-        let content = self.content(spec, std::mem::take(&mut n.content), depth);
+        let content = self.content(spec, mem::take(&mut n.content), depth);
         self.fixes.borrow_mut().leave(entered);
         let Some(content) = content else {
             return Vec::new();

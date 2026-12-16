@@ -13,6 +13,7 @@ use crate::validate::MAX_DEPTH;
 use cut::{Ctx, Cut};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::mem;
 use yrs::types::text::YChange;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Any, ID, Out, ReadTxn, Text, Xml, XmlElementRef, XmlTextRef};
@@ -237,7 +238,7 @@ impl<'a, T: ReadTxn> Reader<'a, T> {
             return Vec::new();
         }
         let pushed = id.map(|id| self.stack.push(id)).is_some();
-        let ctx = std::mem::replace(&mut self.ctx, Ctx::of(kind));
+        let ctx = mem::replace(&mut self.ctx, Ctx::of(kind));
         let content = self.children(el, depth + 1);
         self.ctx = ctx;
         if pushed {

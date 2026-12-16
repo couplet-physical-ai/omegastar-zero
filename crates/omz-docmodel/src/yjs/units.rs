@@ -1,6 +1,7 @@
 //! Inline content as a stream of units (a character with its marks, or one inline atom), compared and sliced by
 //! byte offsets: no per-character allocation, so a multi-megabyte paragraph costs a few copies of its text.
 use crate::model::{Mark, Node};
+use std::iter;
 use yrs::OffsetKind;
 
 /// A run of text with one set of marks, or an inline atom.
@@ -170,10 +171,7 @@ fn sub<'a>(p: &Piece<'a>, lo: usize, hi: usize) -> Piece<'a> {
 
 /// `s` from character `lo` to character `hi`.
 pub(super) fn char_range(s: &str, lo: usize, hi: usize) -> &str {
-    let mut idx = s
-        .char_indices()
-        .map(|(i, _)| i)
-        .chain(std::iter::once(s.len()));
+    let mut idx = s.char_indices().map(|(i, _)| i).chain(iter::once(s.len()));
     let a = idx.nth(lo).unwrap_or(s.len());
     let b = if hi > lo {
         idx.nth(hi - lo - 1).unwrap_or(s.len())

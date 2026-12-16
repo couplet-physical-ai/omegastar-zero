@@ -1,8 +1,8 @@
 //! The docs-editor reviewer's probe, stored straight into Yjs by a hostile client: CSS in `textAlign` and a column
 //! width, quotes in a code language and a panel kind, huge spans, `constructor` / `__proto__` elements.
 use omz_docmodel::{
-    BlockOp, FRAGMENT, HtmlOpts, apply_ops, read_full, render_html, render_markdown, to_html,
-    validate,
+    BlockOp, FRAGMENT, HtmlOpts, MarkdownOpts, apply_ops, read_full, render_html, render_markdown,
+    to_html, validate,
 };
 use serde_json::{Value, json};
 use yrs::{
@@ -11,7 +11,7 @@ use yrs::{
 };
 
 fn el<P: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     parent: &P,
     tag: &str,
     attrs: &[(&str, Value)],
@@ -25,7 +25,7 @@ fn el<P: XmlFragment>(
 }
 
 fn para<P: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     parent: &P,
     attrs: &[(&str, Value)],
     text: &str,
@@ -196,7 +196,7 @@ fn reviewer_probe_is_reset_counted_and_never_rendered() {
     let outputs = [
         to_html(&read.doc, &opts),
         render_html(&txn, &frag, &opts),
-        render_markdown(&txn, &frag, &Default::default()),
+        render_markdown(&txn, &frag, &MarkdownOpts::default()),
     ];
     for out in outputs {
         let hit = PAYLOAD.iter().find(|p| out.contains(**p));

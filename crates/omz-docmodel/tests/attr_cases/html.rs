@@ -6,6 +6,8 @@ use proptest::prelude::*;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::env;
+use std::fs;
 use std::sync::OnceLock;
 
 /// Every style value the writer can produce (`src/html/write/{blocks,code,embed,image,table,views}.rs`).
@@ -36,8 +38,8 @@ fn literal_tokens() -> &'static BTreeSet<String> {
     static SET: OnceLock<BTreeSet<String>> = OnceLock::new();
     SET.get_or_init(|| {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/html/write");
-        let files = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
-        let src: String = files.filter_map(Result::ok).filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect();
+        let files = fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir}: {e}"));
+        let src: String = files.filter_map(Result::ok).filter_map(|f| fs::read_to_string(f.path()).ok()).collect();
         let token = re(r"\b(os-[a-z0-9-]*[a-z0-9]|is-[a-z]+|has-[a-z]+|tableWrapper|ProseMirror-trailingBreak)\b");
         let literal = re(r#""((?:[^"\\]|\\.)*)""#);
         let lits = literal.captures_iter(&src).filter_map(|c| c.get(1).map(|m| m.as_str().to_string()));
@@ -166,7 +168,7 @@ fn set(v: &mut Value, values: Vec<(String, Option<Value>)>) {
 }
 
 fn cases() -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(256)

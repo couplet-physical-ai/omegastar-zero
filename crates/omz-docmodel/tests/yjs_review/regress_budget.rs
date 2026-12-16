@@ -7,6 +7,8 @@ use omz_docmodel::{
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::env;
+use std::iter;
 use std::sync::Arc;
 use std::time::Instant;
 use yrs::types::xml::{XmlDeltaPrelim, XmlFragment, XmlIn, XmlOut};
@@ -196,14 +198,14 @@ fn edit_around_the_cut(y: &YDoc, f: &XmlFragmentRef, kept: &HashMap<String, Stri
 
 /// Forty text runs, bold and plain in turn: 42 nodes per list item, so 250 000 nodes take few Yjs elements.
 fn runs(i: usize) -> Vec<(String, bool)> {
-    std::iter::once((format!("item {i} "), false))
+    iter::once((format!("item {i} "), false))
         .chain((0..39).map(|k| (format!("w{k} "), k % 2 == 0)))
         .collect()
 }
 
 /// The whole edit set on the 250 000-node page only for a long run (`DOCMODEL_CASES` set): each step reads it again.
 fn long_run() -> bool {
-    std::env::var("DOCMODEL_CASES").is_ok()
+    env::var("DOCMODEL_CASES").is_ok()
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Collects blocks and the inline run between them; runs become textblocks with browser-like whitespace rules.
 use crate::model::{Mark, Node};
 use serde_json::Map;
+use std::mem;
 
 pub(super) enum Item {
     Text {
@@ -78,7 +79,7 @@ impl Flow {
 
     /// Ends the inline run: it becomes one textblock unless it is empty (or blank outside a real textblock).
     pub(super) fn flush(&mut self) {
-        let mut run = std::mem::take(&mut self.run);
+        let mut run = mem::take(&mut self.run);
         trim_end(&mut run);
         if matches!(run.last(), Some(Item::Node(n)) if n.kind == "hardBreak") {
             run.pop();

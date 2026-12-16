@@ -1,6 +1,7 @@
 //! The inline HTML tags the dialect reads as marks: `<u>`, `<sub>`, `<sup>`, `<mark>`, `<span data-color>`,
 //! `<strong>`/`<b>`, `<em>`/`<i>`, `<s>`/`<del>` and `<br>`; every other tag is literal text.
 use crate::model::Mark;
+use crate::schema;
 use serde_json::Value;
 
 /// Inline HTML the dialect understands.
@@ -55,7 +56,7 @@ fn colored(kind: &'static str, color: Option<String>) -> Option<Mark> {
 
 /// `c` is in the mark's colour enum.
 pub(super) fn color_ok(mark: &str, c: &str) -> bool {
-    let spec = crate::schema::schema()
+    let spec = schema::schema()
         .mark(mark)
         .and_then(|(_, m)| m.attr("color"));
     spec.is_some_and(|a| a.values.iter().any(|v| v == c))

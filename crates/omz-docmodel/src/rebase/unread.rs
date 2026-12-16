@@ -29,7 +29,7 @@ pub(super) fn new_holders(base: &Damage, current: &Damage) -> Vec<String> {
 }
 
 /// A holder inside a leaf (a table cell paragraph) is changed through that leaf, and named by it.
-pub(super) fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
+pub(super) fn check(b: &Tree<'_>, m: &Side<'_>, fresh: &[String], out: &mut Conflicts) {
     for h in fresh {
         let Some(bi) = b.id(h).or_else(|| b.inner(h)) else {
             continue;
@@ -41,7 +41,7 @@ pub(super) fn check(b: &Tree, m: &Side, fresh: &[String], out: &mut Conflicts) {
 }
 
 /// Deleted, moved, own content or child list changed.
-fn changed_by_agent(b: &Tree, m: &Side, bi: usize) -> bool {
+fn changed_by_agent(b: &Tree<'_>, m: &Side<'_>, bi: usize) -> bool {
     let Some(mi) = m.t.id(b.id_of(bi)) else {
         return true;
     };

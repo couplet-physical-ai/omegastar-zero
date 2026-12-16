@@ -85,7 +85,7 @@ pub(crate) fn run(seed: u64, edit: usize) -> Result<(), String> {
     let ops = random_ops(&pg.read.doc, &mut rng);
     let next = match edit {
         0 => return ops_case(&pg, &ops, false).map_err(|e| format!("{tag}: {e}")),
-        1 => apply_to_doc(&pg.read.doc, &Default::default(), &ops)
+        1 => apply_to_doc(&pg.read.doc, &HashMap::default(), &ops)
             .map_or_else(|_| pg.read.doc.clone(), |r| r.0),
         2 => from_markdown_onto(&pg.read.doc, &touch(&md(&pg.read.doc))),
         _ => from_html_onto(
@@ -174,7 +174,7 @@ fn plant(y: &YDoc, f: &XmlFragmentRef, rng: &mut Rng) -> Vec<Planted> {
 }
 
 fn plant_block<F: XmlFragment>(
-    txn: &mut yrs::TransactionMut,
+    txn: &mut yrs::TransactionMut<'_>,
     host: &F,
     rng: &mut Rng,
     n: usize,
@@ -195,7 +195,7 @@ fn plant_block<F: XmlFragment>(
 }
 
 fn plant_inline(
-    txn: &mut yrs::TransactionMut,
+    txn: &mut yrs::TransactionMut<'_>,
     host: &XmlElementRef,
     rng: &mut Rng,
 ) -> XmlElementRef {

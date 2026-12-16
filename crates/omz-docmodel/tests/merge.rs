@@ -45,6 +45,7 @@ fn page() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yrs::branch::Branch;
 
     fn load() -> (YDoc, XmlFragmentRef, Doc) {
         let doc = validate(page()).unwrap_or_else(|e| panic!("{e}"));
@@ -70,12 +71,12 @@ mod tests {
     fn collect<T: ReadTxn>(txn: &T, n: &XmlOut, ids: &mut Vec<String>) {
         match n {
             XmlOut::Element(e) => {
-                let b: &yrs::branch::Branch = e.as_ref();
+                let b: &Branch = e.as_ref();
                 ids.push(format!("{:?}", b.id()));
                 e.children(txn).for_each(|c| collect(txn, &c, ids));
             }
             XmlOut::Text(t) => {
-                let b: &yrs::branch::Branch = t.as_ref();
+                let b: &Branch = t.as_ref();
                 ids.push(format!(
                     "{:?}{:?}",
                     b.id(),

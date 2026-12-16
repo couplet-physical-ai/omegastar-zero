@@ -5,7 +5,8 @@ use super::edits::{Op, new_child};
 use super::inventory::{Block, Inventory};
 use crate::docgen::Rng;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default, Clone)]
 pub(crate) struct Touch {
@@ -63,7 +64,7 @@ pub(crate) struct Gen {
     pub inv: Inventory,
     pub r: Rng,
     /// Base children removed (deleted or moved away) per parent key, by either side.
-    removed: std::collections::HashMap<String, usize>,
+    removed: collections::HashMap<String, usize>,
 }
 
 impl Gen {
@@ -71,7 +72,7 @@ impl Gen {
         Gen {
             inv,
             r: Rng::new(seed),
-            removed: Default::default(),
+            removed: HashMap::default(),
         }
     }
 

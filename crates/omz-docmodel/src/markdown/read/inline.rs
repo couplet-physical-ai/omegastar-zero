@@ -4,8 +4,14 @@ use super::super::syntax::{Carrier, Dir};
 use super::budget::Budget;
 use super::nodes;
 use super::tags::{Tag, tag};
+use crate::attrs;
 use crate::model::{Mark, Node};
+use crate::norm;
+use crate::render::marker;
+use crate::text;
+use crate::urls;
 use serde_json::{Map, Value};
+use std::mem;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TextKind {
@@ -129,7 +135,7 @@ impl<'p> Inline<'p> {
             img.alt.push_str(&self.pre.restore(s));
             return;
         }
-        if crate::render::marker::is_md_marker(s) {
+        if marker::is_md_marker(s) {
             return;
         }
         self.flush();
@@ -183,7 +189,7 @@ impl<'p> Inline<'p> {
     fn finish_image(&mut self) {
         let Some(img) = self.image.take() else { return };
         let (src, title) = (self.pre.restore(&img.src), self.pre.restore(&img.title));
-        let src = crate::urls::as_written(&src).to_string();
+        let src = urls::as_written(&src).to_string();
         if self.refused_image(&src, &img.alt) {
             return;
         }
@@ -198,12 +204,12 @@ impl<'p> Inline<'p> {
 
     /// A source the rule refuses (noted) leaves the alt text, else a placeholder; never the URL as text.
     fn refused_image(&mut self, src: &str, alt: &str) -> bool {
-        if src.is_empty() || crate::attrs::url_ok_for("image", "src", src) {
+        if src.is_empty() || attrs::url_ok_for("image", "src", src) {
             return false;
         }
         self.budget.refuse("image", src);
         let text = if alt.trim().is_empty() {
-            crate::urls::removed_image(src)
+            urls::removed_image(src)
         } else {
             alt.to_string()
         };
@@ -217,7 +223,7 @@ impl<'p> Inline<'p> {
             self.budget.spend(1);
             return self.nodes.push(n);
         }
-        let text = crate::text::inline_text(&n);
+        let text = text::inline_text(&n);
         match self.nodes.last_mut() {
             Some(last) if last.is_text() && last.marks.is_empty() => {
                 last.text.get_or_insert_default().push_str(&text);
@@ -240,7 +246,7 @@ impl<'p> Inline<'p> {
         if self.buf.is_empty() {
             return;
         }
-        let buf = std::mem::take(&mut self.buf);
+        let buf = mem::take(&mut self.buf);
         for piece in self.pre.pieces(&buf) {
             match piece {
                 Piece::Text(t) => self.push(Node::text(t, self.marks_now())),
@@ -270,7 +276,7 @@ impl<'p> Inline<'p> {
     pub(super) fn finish(mut self) -> (Vec<Node>, Option<Carrier>) {
         self.finish_image();
         self.flush();
-        (crate::norm::merge_text(self.nodes), self.carrier)
+        (norm::merge_text(self.nodes), self.carrier)
     }
 }
 

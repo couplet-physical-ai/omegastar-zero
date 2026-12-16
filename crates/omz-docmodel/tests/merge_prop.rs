@@ -13,6 +13,7 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::env;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use yrs::types::xml::XmlFragment;
 use yrs::{
@@ -159,7 +160,7 @@ fn check_blocks(current: &Doc, a: &Agent, result: &Doc) -> Result<(), String> {
 /// Cases per property run (`DOCMODEL_CASES` raises it for a soak).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -675,7 +676,7 @@ mod tests {
                 });
             }
             "level" => {
-                tb["attrs"]["level"] = json!(tb["attrs"]["level"].as_u64().unwrap_or(1) % 6 + 1)
+                tb["attrs"]["level"] = json!(tb["attrs"]["level"].as_u64().unwrap_or(1) % 6 + 1);
             }
             "bold" => {
                 let i = plain_word(tb).unwrap_or(0);

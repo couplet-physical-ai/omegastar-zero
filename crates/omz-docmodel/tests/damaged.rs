@@ -13,7 +13,7 @@ use yrs::{
 
 #[cfg(test)]
 fn para(
-    txn: &mut yrs::TransactionMut,
+    txn: &mut yrs::TransactionMut<'_>,
     frag: &XmlFragmentRef,
     id: &str,
     text: &str,

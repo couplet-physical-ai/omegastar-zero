@@ -2,6 +2,7 @@
 //! a value the client would refuse makes y-prosemirror delete the element, so the server never writes one.
 use crate::schema::{AttrSpec, AttrType};
 use serde_json::{Map, Value};
+use std::ops;
 
 /// The outcome of checking one attribute value.
 #[derive(Debug, PartialEq)]
@@ -82,7 +83,7 @@ pub(crate) fn attr_ok(owner: &str, attr: &str, value: &Value) -> bool {
 }
 
 fn spec_of(owner: &str, attr: &str) -> Option<&'static AttrSpec> {
-    let s = crate::schema::schema();
+    let s = super::schema::schema();
     s.node(owner)
         .and_then(|(_, n)| n.attr(attr))
         .or_else(|| s.mark(owner).and_then(|(_, m)| m.attr(attr)))
@@ -103,7 +104,7 @@ fn owner_of(what: &str) -> (&'static str, &'static str) {
 pub(crate) fn refusal(what: &str, url: &str) -> String {
     let (owner, attr) = owner_of(what);
     let why = spec_of(owner, attr).map_or("not a URL attr", |a| reason(a, url));
-    crate::urls::cap(format!("{what} {}: {why}", crate::urls::target(url)))
+    super::urls::cap(format!("{what} {}: {why}", super::urls::target(url)))
 }
 
 /// Why [`url_ok`] refuses `s` for `spec`.
@@ -124,7 +125,7 @@ fn reason(spec: &AttrSpec, s: &str) -> &'static str {
     if has_userinfo(s) {
         return "a user name or password in the URL";
     }
-    if crate::urls::scheme(s).is_some() {
+    if super::urls::scheme(s).is_some() {
         "a scheme that is not allowed"
     } else {
         "no scheme"
@@ -159,7 +160,7 @@ pub fn url_allowed(value: &str, schemes: &[String], relative: bool) -> bool {
     if relative && same_origin(value) {
         return true;
     }
-    crate::urls::scheme(value).is_some_and(|sc| schemes.contains(&sc)) && !has_userinfo(value)
+    super::urls::scheme(value).is_some_and(|sc| schemes.contains(&sc)) && !has_userinfo(value)
 }
 
 /// Schemes whose authority WHATWG finds after any number of slashes (`https:host`, `https:///host`).
@@ -168,7 +169,7 @@ const SPECIAL: &[&str] = &["http", "https", "ws", "wss", "ftp", "file"];
 /// The authority as the WHATWG URL parser finds it: after `scheme:` and the slashes (`//` for other schemes), up
 /// to the first `/`, `?` or `#`. Never the path, query or fragment: `https://host/@user` has no userinfo.
 fn authority(value: &str) -> Option<&str> {
-    let sc = crate::urls::scheme(value)?;
+    let sc = super::urls::scheme(value)?;
     let rest = value.get(sc.len() + 1..)?;
     let rest = if SPECIAL.contains(&sc.as_str()) {
         rest.trim_start_matches('/')
@@ -334,11 +335,11 @@ pub(crate) fn is_date(s: &str) -> bool {
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
     }
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let digits = |r: ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
     if !(digits(0..4) && digits(5..7) && digits(8..10)) {
         return false;
     }
-    let num = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
+    let num = |r: ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
     (1..=12).contains(&num(5..7)) && (1..=31).contains(&num(8..10))
 }
 

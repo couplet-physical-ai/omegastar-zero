@@ -4,6 +4,7 @@ use super::links::{card_ok, link_mark, page_key, page_kind, pct_decode, safe_lin
 use super::macros::{body_el, param, param_el, params, unknown, unmapped};
 use super::{PageKey, RefKind};
 use crate::model::{Mark, Node};
+use crate::urls;
 use serde_json::{Value, json};
 
 const CHILDREN_NOTED: &[&str] = &[
@@ -133,7 +134,7 @@ fn include_with(cx: &mut Cx<'_>, el: usize, fl: &Fl, names: &[&str], what: Inclu
 fn jira_base(cx: &Cx<'_>) -> Option<String> {
     let b = cx.ctx.site_base.trim().trim_end_matches('/');
     let b = b.strip_suffix("/wiki").unwrap_or(b);
-    matches!(crate::urls::scheme(b).as_deref(), Some("http" | "https")).then(|| b.to_string())
+    matches!(urls::scheme(b).as_deref(), Some("http" | "https")).then(|| b.to_string())
 }
 
 fn is_issue_key(k: &str) -> bool {

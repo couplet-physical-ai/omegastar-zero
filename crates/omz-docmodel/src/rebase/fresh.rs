@@ -6,8 +6,9 @@ use crate::model::{Doc, Node};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::iter;
 
-pub(super) fn fresh_ids<'d>(b: &Tree, mine: &'d Doc, c: &Tree) -> Cow<'d, Doc> {
+pub(super) fn fresh_ids<'d>(b: &Tree<'_>, mine: &'d Doc, c: &Tree<'_>) -> Cow<'d, Doc> {
     let mut all = HashSet::new();
     let mut clash = HashSet::new();
     collect(
@@ -42,7 +43,7 @@ fn collect<'n>(
 
 fn rename(n: &mut Node, clash: &HashSet<&str>, taken: &mut impl FnMut(&str) -> bool) {
     if n.block_id().is_some_and(|id| clash.contains(id)) {
-        let id = std::iter::repeat_with(new_block_id)
+        let id = iter::repeat_with(new_block_id)
             .find(|id| !taken(id))
             .unwrap_or_default();
         n.attrs.insert("blockId".into(), Value::String(id));

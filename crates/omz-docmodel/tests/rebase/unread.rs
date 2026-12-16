@@ -5,6 +5,7 @@ use super::hand::{doc, ed, p, text};
 use super::ydoc::Page;
 use omz_docmodel::{ConflictKind, PageRead, read_full, rebase_onto, rebase_read};
 use serde_json::json;
+use yrs::branch::Branch;
 use yrs::types::xml::XmlFragment;
 use yrs::{GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlOut};
 
@@ -27,7 +28,7 @@ fn walk<T: ReadTxn>(txn: &T, n: &XmlOut, out: &mut Vec<String>) {
         e.tag().as_ref(),
         "futureInline" | "futureBlock" | "entityLink" | "linkCard"
     ) {
-        let b: &yrs::branch::Branch = e.as_ref();
+        let b: &Branch = e.as_ref();
         out.push(format!("{:?} {}", b.id(), e.get_string(txn)));
     }
     e.children(txn).for_each(|c| walk(txn, &c, out));

@@ -12,6 +12,7 @@ use super::kids::{Kids, Old, read_kids};
 use super::read::Owners;
 use super::text::unread_kids;
 use super::write::{Pre, write_y_tracked};
+use crate::markdown;
 use crate::model::{Doc, Node};
 use crate::render::marker::MD_UNKNOWN;
 use crate::schema::schema;
@@ -20,6 +21,7 @@ pub use by_reading::write_y_checked_by_reading;
 use error::dedup;
 pub use error::{UnreadBlock, UnreadInline};
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use written::is_inline;
 pub use written::{AttrReplaced, Kept, KeptWhy, Written};
 use yrs::types::xml::XmlOut;
@@ -52,7 +54,7 @@ pub fn check_unread_inline(
 /// The server's whole-page write: `check_unread_inline`, then `write_y` placing marked unknown inline elements at
 /// their markers (one page read for both). Refused: nothing written; else `Written`, from what the write did.
 pub fn write_y_checked(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     next: &Doc,
     source: WriteSource<'_>,
@@ -118,7 +120,7 @@ impl Marks {
 }
 
 fn markdown(md: &str) -> Marks {
-    tokens::count(md, MD_UNKNOWN, crate::markdown::parse_raw)
+    tokens::count(md, MD_UNKNOWN, markdown::parse_raw)
 }
 
 /// Per block id, the unit offsets in `next` where the source put its markers: they place unknown inline elements.
@@ -348,7 +350,7 @@ fn add(out: &mut Vec<UnreadBlock>, mut new: UnreadBlock) {
         return;
     }
     if let Some(b) = out.iter_mut().find(|b| b.block_id == new.block_id) {
-        let all = std::mem::take(&mut b.placeholders)
+        let all = mem::take(&mut b.placeholders)
             .into_iter()
             .chain(new.placeholders)
             .collect();

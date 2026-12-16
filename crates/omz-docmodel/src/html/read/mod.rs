@@ -14,8 +14,10 @@ mod word;
 
 use super::arena::{Dom, El, ROOT};
 use super::style::{self, Style};
+use crate::attrs;
 use crate::model::{Mark, Node};
 use crate::schema::schema;
+use crate::urls;
 use crate::validate::{MAX_DEPTH, MAX_NODES, MAX_TEXT};
 use flow::Flow;
 use serde_json::Map;
@@ -186,9 +188,9 @@ impl Reader<'_> {
 
     /// Notes a URL the read refused for a `link`, `image`, `card` or `embed` (scheme, host and reason only).
     fn refuse(&mut self, what: &str, url: &str) {
-        let url = crate::urls::as_written_pasted(url);
+        let url = urls::as_written_pasted(url);
         if !url.is_empty() {
-            self.refused.push(crate::attrs::refusal(what, url));
+            self.refused.push(attrs::refusal(what, url));
         }
     }
 

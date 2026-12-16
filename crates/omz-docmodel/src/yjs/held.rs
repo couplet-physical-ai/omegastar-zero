@@ -8,6 +8,7 @@ use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
+use std::iter;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{ReadTxn, Xml, XmlElementRef};
 
@@ -76,7 +77,7 @@ pub(super) fn without_held(node: &Node, held: &HashSet<String>) -> Node {
 
 fn reissue(n: &mut Node, held: &HashSet<String>) {
     if n.block_id().is_some_and(|id| held.contains(id)) {
-        let fresh = std::iter::repeat_with(new_block_id)
+        let fresh = iter::repeat_with(new_block_id)
             .find(|id| !held.contains(id))
             .unwrap_or_default();
         n.attrs.insert("blockId".into(), Value::String(fresh));

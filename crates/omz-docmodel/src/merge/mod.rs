@@ -16,6 +16,7 @@ use crate::schema::schema;
 use index::Index;
 use pair::Pairing;
 use plan::Build;
+use std::collections::HashSet;
 
 /// `from_markdown`, keeping every block of `current` that the markdown leaves unchanged (see the module rules).
 /// Use it for markdown write-backs of an existing page (PUT content, MCP page writes).
@@ -54,10 +55,10 @@ pub fn from_markdown_onto(current: &Doc, markdown: &str) -> Doc {
 /// `from_html`, keeping every block of `current` that the HTML leaves unchanged (`data-block-id`), as
 /// `from_markdown_onto` does for markdown. Use it for HTML write-backs of an existing page.
 pub fn from_html_onto(current: &Doc, html: &str) -> Doc {
-    let canon = crate::html::parse_raw(&to_html(current, &HtmlOpts::default()));
+    let canon = super::html::parse_raw(&to_html(current, &HtmlOpts::default()));
     merge(
         &Index::new(current.root(), &canon),
-        &crate::html::parse_raw(html),
+        &super::html::parse_raw(html),
         current,
     )
 }
@@ -70,7 +71,7 @@ pub fn keep_unchanged(old: &Doc, canon: &Doc, new: Doc) -> Doc {
 
 /// Copied current blocks are valid as stored; only the others are repaired, then ids are filled page-wide: random,
 /// unique on the page and never one `current` holds (a deleted block's id must not come back on another block).
-fn merge(ix: &Index, new: &Node, current: &Doc) -> Doc {
+fn merge(ix: &Index<'_>, new: &Node, current: &Doc) -> Doc {
     let pairing = Pairing::new(ix);
     let plan = plan::plan(&pairing, new);
     let mut content = Vec::new();
@@ -88,7 +89,7 @@ fn merge(ix: &Index, new: &Node, current: &Doc) -> Doc {
     let mut ids = IdFiller::default();
     ids.avoid = all_ids(current.root());
     ids.fill(schema(), &mut root);
-    let out = crate::markdown::fit(Doc(root));
+    let out = super::markdown::fit(Doc(root));
     if same_but_ids(out.root(), current.root()) {
         current.clone()
     } else {
@@ -113,8 +114,8 @@ fn same_but_ids(a: &Node, b: &Node) -> bool {
 }
 
 /// Every block id in `root`, iteratively.
-fn all_ids(root: &Node) -> std::collections::HashSet<String> {
-    let mut out = std::collections::HashSet::new();
+fn all_ids(root: &Node) -> HashSet<String> {
+    let mut out = HashSet::new();
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
         out.extend(n.block_id().map(String::from));

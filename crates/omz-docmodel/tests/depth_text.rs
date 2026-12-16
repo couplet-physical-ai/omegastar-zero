@@ -8,6 +8,8 @@ use omz_docmodel::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::env;
+use std::iter;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{
     Doc as YDoc, GetString, ReadTxn, Transact, Xml, XmlElementPrelim, XmlFragmentRef, XmlTextPrelim,
@@ -21,7 +23,7 @@ const KINDS: [&str; 5] = ["blockquote", "panel", "bulletList", "taskList", "expa
 fn step(kind: &str, n: usize, tok: &str, inner: Option<Value>) -> (Value, usize) {
     let p = json!({"type": "paragraph", "attrs": {"blockId": format!("p{n:08}x")},
                    "content": [{"type": "text", "text": tok}]});
-    let content: Vec<Value> = std::iter::once(p).chain(inner).collect();
+    let content: Vec<Value> = iter::once(p).chain(inner).collect();
     let id = |k: &str| json!(format!("{k}{n:07}x"));
     match kind {
         "bulletList" | "taskList" => {
@@ -71,13 +73,13 @@ fn page(kinds: &[usize], target: usize) -> (Value, Vec<(String, usize)>) {
         inner = Some(step(kind, n, &tok, inner).0);
     }
     let top = json!({"type": "paragraph", "attrs": {"blockId": "toppara01x"}, "content": [{"type": "text", "text": "top"}]});
-    let content: Vec<Value> = std::iter::once(top).chain(inner).collect();
+    let content: Vec<Value> = iter::once(top).chain(inner).collect();
     (json!({"type": "doc", "content": content}), toks)
 }
 
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -104,7 +106,7 @@ mod tests {
         (y, f)
     }
 
-    fn fill(txn: &mut yrs::TransactionMut, el: &yrs::XmlElementRef, v: &Value) {
+    fn fill(txn: &mut yrs::TransactionMut<'_>, el: &yrs::XmlElementRef, v: &Value) {
         for (k, a) in v["attrs"].as_object().into_iter().flatten() {
             let s = a.as_str().map_or_else(|| a.to_string(), String::from);
             el.insert_attribute(txn, k.as_str(), s);

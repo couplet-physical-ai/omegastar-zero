@@ -7,6 +7,8 @@ use crate::yjs::kids::{Kid, Kids, Old};
 use crate::yjs::read::{Owners, Reader};
 use crate::yjs::values::out_to_json;
 use std::collections::HashSet;
+use std::iter;
+use yrs::types::text::Diff;
 use yrs::types::text::YChange;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Any, Array, Map, Out, ReadTxn, Text, Xml, XmlElementRef, XmlFragmentRef};
@@ -81,7 +83,7 @@ fn any_kids(a: &Any) -> Box<dyn Iterator<Item = Any> + '_> {
     match a {
         Any::Array(xs) => Box::new(xs.iter().cloned()),
         Any::Map(m) => Box::new(m.values().cloned()),
-        _ => Box::new(std::iter::empty()),
+        _ => Box::new(iter::empty()),
     }
 }
 
@@ -110,7 +112,7 @@ fn attrs<T: ReadTxn, X: Xml>(txn: &T, x: &X) -> Vec<Out> {
 }
 
 /// A text's embedded values and its formatting values (strings hold nothing).
-fn embeds(diff: Vec<yrs::types::text::Diff<YChange>>) -> Vec<Out> {
+fn embeds(diff: Vec<Diff<YChange>>) -> Vec<Out> {
     let mut out = Vec::new();
     for d in diff {
         if !matches!(d.insert, Out::Any(Any::String(_))) {

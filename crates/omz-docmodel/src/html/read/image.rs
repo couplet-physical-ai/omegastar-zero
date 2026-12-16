@@ -4,11 +4,13 @@ use super::blocks::{find, find_by};
 use super::flow::{Flow, collapse};
 use super::own::{complete, data_attrs, fit};
 use super::{Ctx, Reader, foreign};
+use crate::attrs;
 use crate::html::arena::{Dom, El};
 use crate::html::write::image::pending_label;
 use crate::model::Node;
 use crate::urls::{as_written_pasted, removed_image};
 use serde_json::{Map, Value};
+use std::iter;
 
 type Attrs = Map<String, Value>;
 
@@ -71,7 +73,7 @@ fn take_src(img: El<'_>, attrs: &mut Attrs) -> Option<String> {
 
 /// The image `src` rule (`url_ok`), on the URL as written.
 fn src_ok(s: &str) -> bool {
-    crate::attrs::url_ok_for("image", "src", s)
+    attrs::url_ok_for("image", "src", s)
 }
 
 /// The alt text, else a placeholder naming at most the host: the refused URL never becomes text.
@@ -201,7 +203,7 @@ fn refused_figure(r: &mut Reader<'_>, el: El<'_>, attrs: &Attrs, bad: &str, flow
             .map(|c| c.id)
             .map(|id| r.raw_text(id)),
     };
-    let texts = std::iter::once(alt_or(attrs, bad)).chain(caption.filter(|c| !c.is_empty()));
+    let texts = iter::once(alt_or(attrs, bad)).chain(caption.filter(|c| !c.is_empty()));
     for text in texts {
         let para = r.node("paragraph", Map::new(), vec![Node::text(&text, Vec::new())]);
         flow.block(para);

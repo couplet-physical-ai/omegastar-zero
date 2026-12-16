@@ -6,6 +6,7 @@ use omz_docmodel::{
     from_markdown_onto, read_full, render_page, to_markdown_with, validate, write_y_checked,
 };
 use serde_json::{Value, json};
+use std::env;
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
 const STEPS: usize = 3;
@@ -333,7 +334,7 @@ fn remove_marker(s: &mut String, format: usize, rng: &mut Rng) {
 #[test]
 #[ignore = "a debug printer for one seed (DD_SEED=…, --nocapture); no assertion"]
 fn debug_seed() {
-    let seed: u64 = std::env::var("DD_SEED")
+    let seed: u64 = env::var("DD_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);

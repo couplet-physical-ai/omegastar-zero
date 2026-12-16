@@ -3,6 +3,7 @@
 use omz_docmodel::{
     ConfluenceCtx, Imported, Node, NoteKind, RefKind, from_confluence_storage, to_text, validate,
 };
+use std::fs;
 
 pub(crate) const DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -20,7 +21,7 @@ pub(crate) fn ctx() -> ConfluenceCtx {
 
 /// Every `NN-name.xhtml` fixture as (file stem, body), in order.
 pub(crate) fn fixtures() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = std::fs::read_dir(DIR)
+    let mut out: Vec<(String, String)> = fs::read_dir(DIR)
         .unwrap_or_else(|e| panic!("fixtures dir: {e}"))
         .filter_map(Result::ok)
         .map(|e| e.path())
@@ -29,7 +30,7 @@ pub(crate) fn fixtures() -> Vec<(String, String)> {
             let stem = p
                 .file_stem()
                 .map_or_default(|s| s.to_string_lossy().into_owned());
-            let body = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            let body = fs::read_to_string(&p).unwrap_or_else(|e| panic!("{stem}: {e}"));
             (stem, body)
         })
         .collect();

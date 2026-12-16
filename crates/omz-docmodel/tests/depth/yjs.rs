@@ -8,6 +8,7 @@ use omz_docmodel::{
 };
 use serde_json::{Value, json};
 use yrs::types::xml::XmlFragment;
+use yrs::types::xml::XmlOut;
 use yrs::{Doc as YDoc, ReadTxn, Text, Transact, XmlElementPrelim, XmlFragmentRef, XmlTextPrelim};
 
 fn ops(v: Value) -> Vec<BlockOp> {
@@ -191,7 +192,7 @@ fn embedded_in_text() -> (YDoc, XmlFragmentRef) {
     let mut t = y.transact_mut();
     para(&mut t, &f, "toppara001", "top");
     let p = para(&mut t, &f, "embedpara1", "text");
-    let Some(yrs::types::xml::XmlOut::Text(xt)) = p.first_child() else {
+    let Some(XmlOut::Text(xt)) = p.first_child() else {
         panic!("no text run")
     };
     let mut el = xt.insert_embed(&mut t, 2, XmlElementPrelim::empty("blockquote"));

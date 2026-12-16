@@ -5,6 +5,8 @@ use super::unread::{Page, TEXT_HOSTS, check_planted};
 use omz_docmodel::{Doc, Node, PageRead, read_full, validate};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::env;
+use std::sync::OnceLock;
 use yrs::Transact;
 
 /// Rule 1 after a write of `expected`: planted elements unchanged (unless a holder was `deleted`), still reported,
@@ -68,7 +70,7 @@ fn compare(pg: &Page, after: &PageRead, expected: &Doc) -> Result<(), String> {
 
 /// The documents in full when a seed is being debugged (`EBH_SEED`).
 fn debug_dump(pg: &Page, after: &Doc, expected: &Doc) -> String {
-    if std::env::var("EBH_SEED").is_err() {
+    if env::var("EBH_SEED").is_err() {
         return String::new();
     }
     let (b, a, e) = (pg.read.doc.to_json(), after.to_json(), expected.to_json());
@@ -138,7 +140,7 @@ fn bare_child(n: &Node) -> Option<Node> {
 
 /// True when the schema gives `kind` a content expression (a container or a textblock, not an atom).
 fn has_content(kind: &str) -> bool {
-    static KINDS: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+    static KINDS: OnceLock<HashSet<String>> = OnceLock::new();
     let kinds = KINDS.get_or_init(|| {
         let s: Value = serde_json::from_str(omz_docmodel::SCHEMA_JSON).unwrap_or_default();
         let nodes = s["nodes"].as_array().cloned().unwrap_or_default();

@@ -10,6 +10,7 @@ use omz_docmodel::{
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
+use std::env;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,7 @@ fn depth(n: &Node) -> usize {
 /// Cases per property run (`DOCMODEL_CASES` raises it for a soak).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -36,6 +37,10 @@ fn cases(default: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::collection;
+    use proptest::option;
+    use proptest::sample;
+    use std::mem;
 
     const FIXTURE: &str = include_str!("../../../contract/docs/schema/fixtures/every-node.json");
 
@@ -69,7 +74,7 @@ mod tests {
                 .for_each(|(_, a)| _ = attrs.remove(*a));
         }
         if let Some(kids) = v.get_mut("content").and_then(Value::as_array_mut) {
-            let taken = std::mem::take(kids);
+            let taken = mem::take(kids);
             *kids = taken.into_iter().map(|c| without_lossy(c, lossy)).collect();
         }
         v
@@ -703,7 +708,7 @@ mod tests {
     }
 
     fn text() -> impl Strategy<Value = String> {
-        proptest::collection::vec(proptest::sample::select(PIECES), 1..5).prop_map(|v| v.concat())
+        collection::vec(sample::select(PIECES), 1..5).prop_map(|v| v.concat())
     }
 
     fn marks() -> impl Strategy<Value = Vec<Mark>> {
@@ -721,7 +726,7 @@ mod tests {
             mark("highlight", json!({"color": "blue"})),
             mark("subscript", json!({})),
         ];
-        proptest::sample::subsequence(all, 0..=3)
+        sample::subsequence(all, 0..=3)
     }
 
     fn atom() -> impl Strategy<Value = Node> {
@@ -731,13 +736,13 @@ mod tests {
                 json!({"id": person.then_some(PERSON), "label": has.then_some(l)}),
                 vec![]
             )),
-            (text(), proptest::sample::select(TONES)).prop_map(|(t, tone)| el(
+            (text(), sample::select(TONES)).prop_map(|(t, tone)| el(
                 "status",
                 json!({"text": t, "tone": tone}),
                 vec![]
             )),
             Just(el("date", json!({"date": "2026-11-13"}), vec![])),
-            proptest::sample::select(&["🚀", "😀", "é", "▫"][..]).prop_map(|c| el(
+            sample::select(&["🚀", "😀", "é", "▫"][..]).prop_map(|c| el(
                 "emoji",
                 json!({"char": c, "name": "x"}),
                 vec![]
@@ -766,8 +771,8 @@ mod tests {
     }
 
     fn paragraph() -> impl Strategy<Value = Node> {
-        let content = proptest::collection::vec(inline(), 0..5);
-        (content, proptest::sample::select(ALIGNS), 0..3u8).prop_map(|(c, align, indent)| {
+        let content = collection::vec(inline(), 0..5);
+        (content, sample::select(ALIGNS), 0..3u8).prop_map(|(c, align, indent)| {
             el(
                 "paragraph",
                 json!({"textAlign": align, "indent": indent}),
@@ -779,7 +784,7 @@ mod tests {
     fn leaf() -> impl Strategy<Value = Node> {
         prop_oneof![
             4 => paragraph(),
-            1 => (proptest::collection::vec(inline(), 0..4), 1..=6u8).prop_map(|(c, l)| el("heading", json!({"level": l}), c)),
+            1 => (collection::vec(inline(), 0..4), 1..=6u8).prop_map(|(c, l)| el("heading", json!({"level": l}), c)),
             1 => (text(), any::<bool>(), 0..3u8, any::<bool>()).prop_map(|(t, l, title, wrap)| code(&t, l, title, wrap)),
             1 => Just(el("horizontalRule", json!({}), vec![])),
             1 => (text(), any::<bool>()).prop_map(|(t, ext)| image(&t, ext)),
@@ -790,7 +795,7 @@ mod tests {
             1 => Just(el("include", json!({"pageId": PAGE}), vec![])),
             1 => text().prop_map(|t| el("mathBlock", json!({}), vec![Node::text(&t, vec![])])),
             1 => text().prop_map(|t| el("diagram", json!({}), vec![Node::text(&t, vec![])])),
-            1 => proptest::collection::vec(proptest::collection::vec(inline(), 0..3), 1..3).prop_map(decisions),
+            1 => collection::vec(collection::vec(inline(), 0..3), 1..3).prop_map(decisions),
         ]
     }
 
@@ -843,19 +848,18 @@ mod tests {
 
     fn block() -> impl Strategy<Value = Node> {
         leaf().prop_recursive(3, 24, 3, |inner| {
-            let blocks = proptest::collection::vec(inner, 1..3);
+            let blocks = collection::vec(inner, 1..3);
             prop_oneof![
                 blocks.clone().prop_map(|b| el("blockquote", json!({}), b)),
-                (blocks.clone(), proptest::sample::select(KINDS)).prop_map(|(b, k)| el(
+                (blocks.clone(), sample::select(KINDS)).prop_map(|(b, k)| el(
                     "panel",
                     json!({"kind": k}),
                     b
                 )),
                 (blocks.clone(), text()).prop_map(|(b, t)| el("expand", json!({"title": t}), b)),
-                (proptest::collection::vec(blocks.clone(), 1..3), 0..3u8)
+                (collection::vec(blocks.clone(), 1..3), 0..3u8)
                     .prop_map(|(items, kind)| list(items, kind)),
-                proptest::collection::vec(proptest::collection::vec(blocks, 1..3), 1..3)
-                    .prop_map(table),
+                collection::vec(collection::vec(blocks, 1..3), 1..3).prop_map(table),
             ]
         })
     }
@@ -896,25 +900,19 @@ mod tests {
     }
 
     fn columns() -> impl Strategy<Value = Node> {
-        proptest::collection::vec(proptest::collection::vec(paragraph(), 1..3), 2..4).prop_map(
-            |cols| {
-                let cols = cols
-                    .into_iter()
-                    .map(|c| el("column", json!({"width": 33.3}), c));
-                el("columns", json!({}), cols.collect())
-            },
-        )
+        collection::vec(collection::vec(paragraph(), 1..3), 2..4).prop_map(|cols| {
+            let cols = cols
+                .into_iter()
+                .map(|c| el("column", json!({"width": 33.3}), c));
+            el("columns", json!({}), cols.collect())
+        })
     }
 
     fn doc_blocks() -> impl Strategy<Value = Vec<Node>> {
-        (
-            proptest::collection::vec(block(), 1..5),
-            proptest::option::of(columns()),
-        )
-            .prop_map(|(mut b, cols)| {
-                b.extend(cols);
-                b
-            })
+        (collection::vec(block(), 1..5), option::of(columns())).prop_map(|(mut b, cols)| {
+            b.extend(cols);
+            b
+        })
     }
 
     proptest! {
@@ -944,7 +942,7 @@ mod tests {
         }
 
         #[test]
-        fn tag_soup_parses_to_a_valid_bounded_doc(tokens in proptest::collection::vec(proptest::sample::select(SOUP), 0..160)) {
+        fn tag_soup_parses_to_a_valid_bounded_doc(tokens in collection::vec(sample::select(SOUP), 0..160)) {
             let doc = valid(&from_html(&tokens.concat()));
             prop_assert!(depth(doc.root()) <= MAX_DEPTH);
             prop_assert!(audit(&html(&doc), false).is_ok());

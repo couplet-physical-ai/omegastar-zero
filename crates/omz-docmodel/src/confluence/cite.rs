@@ -6,6 +6,7 @@ use super::lists::first_para;
 use super::macros::{body_el, is_true, param};
 use super::math::anchor_link;
 use crate::model::{Mark, Node};
+use crate::urls;
 use serde_json::{Value, json};
 
 /// Anchor names of captions and bibliography entries (kept apart from headings and `anchor` macros).
@@ -108,7 +109,7 @@ pub(super) fn cite(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     }
     let url = ["addedLink", "addLinkExternal"].iter().find_map(|p| {
         let u = param(cx, el, p)?;
-        let u = crate::urls::as_written_pasted(&u).to_string();
+        let u = urls::as_written_pasted(&u).to_string();
         safe_link(&u).then_some(u)
     });
     match url {

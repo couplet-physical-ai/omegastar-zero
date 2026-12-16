@@ -1,7 +1,10 @@
 //! The walk: element dispatch, text, and grouping of mixed inline/block items into blocks.
 use super::cx::{Cx, Fl, Item, Target, para};
 use super::dom::Kid;
+use crate::model::Mark;
 use crate::model::Node;
+use std::mem;
+use std::ops;
 
 pub(super) type Handler = fn(&mut Cx<'_>, usize, &Fl) -> Vec<Item>;
 
@@ -33,7 +36,7 @@ const DROP: &[&str] = &[
 ];
 
 /// Top-level DOM child spans: the notes it produced and the items it produced.
-pub(super) type Spans = Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>;
+pub(super) type Spans = Vec<(ops::Range<usize>, ops::Range<usize>)>;
 
 /// Where a grouping happens, which decides where an anchor macro outside any text binds.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,7 +99,7 @@ impl Cx<'_> {
             return h(self, el, &fl);
         }
         if let Some(kind) = super::tables::mark_tag(name) {
-            return self.items(el, &fl.with_mark(crate::model::Mark::new(kind)));
+            return self.items(el, &fl.with_mark(Mark::new(kind)));
         }
         if DROP.contains(&name) || name.starts_with("ri:") {
             return Vec::new();
@@ -180,10 +183,12 @@ impl Cx<'_> {
     }
 
     fn flush(&mut self, g: &mut Grouper, proto: &Node, mode: Mode) {
-        let run = clean_run(std::mem::take(&mut g.run));
-        let in_run = std::mem::take(&mut g.in_run);
+        let run = clean_run(mem::take(&mut g.run));
+        let in_run = mem::take(&mut g.in_run);
         if !visible(&run) {
-            in_run.into_iter().for_each(|t| self.target(g, t, mode));
+            for t in in_run.into_iter() {
+                self.target(g, t, mode);
+            }
             return;
         }
         let mut block = proto.clone();
@@ -196,7 +201,7 @@ impl Cx<'_> {
     fn push_block(&mut self, g: &mut Grouper, mut block: Node, at: usize) {
         if !g.pending.is_empty() {
             let id = self.ensure_id(&mut block);
-            for t in std::mem::take(&mut g.pending) {
+            for t in mem::take(&mut g.pending) {
                 self.bind(t, &id);
             }
         }
@@ -205,7 +210,7 @@ impl Cx<'_> {
 
     /// Targets after the last block bind to it; with no block at all they go back to the caller.
     fn leftover(&mut self, g: &mut Grouper) -> Vec<Target> {
-        let pending = std::mem::take(&mut g.pending);
+        let pending = mem::take(&mut g.pending);
         let Some((last, _)) = g.out.last_mut().filter(|_| !pending.is_empty()) else {
             return pending;
         };

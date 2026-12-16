@@ -45,6 +45,8 @@ fn check(input: &str) -> Imported {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::collection;
+    use proptest::sample;
 
     const FRAGS: &[&str] = &[
         "<p>",
@@ -157,7 +159,7 @@ mod tests {
 
     fn fragment() -> impl Strategy<Value = String> {
         prop_oneof![
-            3 => proptest::sample::select(FRAGS).prop_map(String::from),
+            3 => sample::select(FRAGS).prop_map(String::from),
             1 => "[a-zA-Z0-9 é\u{1F680}\u{202E}=;:#/-]{0,12}",
         ]
     }
@@ -165,7 +167,7 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig { cases: 256, .. ProptestConfig::default() })]
         #[test]
-        fn random_storage_never_breaks(parts in proptest::collection::vec(fragment(), 0..60)) {
+        fn random_storage_never_breaks(parts in collection::vec(fragment(), 0..60)) {
             check(&parts.concat());
         }
     }

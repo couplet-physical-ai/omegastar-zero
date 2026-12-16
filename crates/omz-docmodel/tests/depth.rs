@@ -14,7 +14,9 @@ mod free;
 mod yjs;
 
 use omz_docmodel::{Doc, FRAGMENT, MAX_DEPTH, Node};
+use std::panic;
 use std::sync::Arc;
+use std::thread::Builder;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{
     Any, Doc as YDoc, ReadTxn, Transact, Xml, XmlElementPrelim, XmlElementRef, XmlFragmentRef,
@@ -31,11 +33,11 @@ pub const DEEP: usize = 10_000;
 /// Runs `f` on a thread with a `STACK`-sized stack; a stack overflow aborts the test process.
 #[cfg(test)]
 pub fn small<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    let h = std::thread::Builder::new()
+    let h = Builder::new()
         .stack_size(STACK)
         .spawn(f)
         .unwrap_or_else(|e| panic!("spawn: {e}"));
-    h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+    h.join().unwrap_or_else(|e| panic::resume_unwind(e))
 }
 
 /// Node levels of a tree (doc = 1, text counts), without recursion.
@@ -89,7 +91,7 @@ pub fn chain(levels: usize, tags: &[&str]) -> (YDoc, XmlFragmentRef, XmlElementR
 
 #[cfg(test)]
 pub fn push<F: XmlFragment>(
-    t: &mut yrs::TransactionMut,
+    t: &mut yrs::TransactionMut<'_>,
     parent: &F,
     tag: &str,
     i: usize,
@@ -101,7 +103,7 @@ pub fn push<F: XmlFragment>(
 
 #[cfg(test)]
 pub fn para<F: XmlFragment>(
-    t: &mut yrs::TransactionMut,
+    t: &mut yrs::TransactionMut<'_>,
     parent: &F,
     id: &str,
     text: &str,

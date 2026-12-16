@@ -14,6 +14,7 @@ mod node;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const JS_FIXTURES: [(&str, &str); 2] = [
         (
@@ -113,9 +114,8 @@ mod tests {
         assert!(doc.find_block("hr1aaaaaaa").is_none());
         let Some(work) = node::workdir() else { return };
         let dir = node::batch_dir("interop");
-        let write = |name: &str, v: &Value| {
-            std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string())
-        };
+        let write =
+            |name: &str, v: &Value| fs::write(dir.join(format!("{name}.rust.json")), v.to_string());
         write("edited-by-rust", &edited).unwrap_or_else(|e| panic!("{e}"));
         write("written-from-scratch", &written_from_scratch()).unwrap_or_else(|e| panic!("{e}"));
         let out = node::run(&work, "check", &dir, 120);
@@ -129,6 +129,6 @@ mod tests {
             serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
         assert_eq!(parsed["checked"], json!(2));
         eprintln!("{report}");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

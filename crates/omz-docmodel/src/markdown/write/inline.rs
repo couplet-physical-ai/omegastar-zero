@@ -177,7 +177,7 @@ struct Edge<'m> {
 }
 
 impl Writer<'_> {
-    fn seq(&mut self, items: &[Tree], edge: Edge) -> String {
+    fn seq(&mut self, items: &[Tree<'_>], edge: Edge<'_>) -> String {
         let last = items.len().saturating_sub(1);
         let mut parts = Vec::with_capacity(items.len());
         for (k, t) in items.iter().enumerate() {
@@ -186,7 +186,7 @@ impl Writer<'_> {
         assemble(&parts, edge)
     }
 
-    fn part<'a>(&mut self, t: &Tree<'a>, start: bool, end: bool, edge: Edge) -> Part<'a> {
+    fn part<'a>(&mut self, t: &Tree<'a>, start: bool, end: bool, edge: Edge<'_>) -> Part<'a> {
         match t {
             Tree::Leaf(n) => Part::Text(self.leaf(n, start, end, edge.link)),
             Tree::Code(text) => Part::Text(code_span(text)),
@@ -225,7 +225,7 @@ impl Writer<'_> {
 }
 
 /// Joins parts; a span's neighbours outside the sequence count as punctuation (`!`) unless at a line edge.
-fn assemble(parts: &[Part], edge: Edge) -> String {
+fn assemble(parts: &[Part<'_>], edge: Edge<'_>) -> String {
     let mut out = String::new();
     for (k, p) in parts.iter().enumerate() {
         match p {
@@ -264,7 +264,7 @@ fn assemble(parts: &[Part], edge: Edge) -> String {
     out
 }
 
-fn next_char(after: Option<&Part>, line_end: bool) -> Option<char> {
+fn next_char(after: Option<&Part<'_>>, line_end: bool) -> Option<char> {
     match after {
         Some(Part::Text(s)) => s.chars().next(),
         Some(Part::Span(..)) => Some('!'),

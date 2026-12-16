@@ -2,6 +2,7 @@
 use crate::render::marker::MD_UNKNOWN;
 use serde::Serialize;
 use std::collections::HashSet;
+use std::error;
 use std::fmt;
 
 /// A whole-page write that removed the placeholder of inline content the server cannot read from an edited block.
@@ -72,7 +73,7 @@ impl fmt::Display for UnreadInline {
     }
 }
 
-impl std::error::Error for UnreadInline {}
+impl error::Error for UnreadInline {}
 
 fn what(b: &UnreadBlock) -> String {
     let removed =

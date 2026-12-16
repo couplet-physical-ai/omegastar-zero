@@ -6,6 +6,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use omz_docmodel::{Doc, FRAGMENT, read_y, write_y};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use yrs::branch::Branch;
 use yrs::types::xml::XmlFragment;
 use yrs::{Doc as YDoc, GetString, ReadTxn, StateVector, Transact, Xml, XmlFragmentRef, XmlOut};
 
@@ -59,11 +60,11 @@ impl Page {
 
 fn walk<T: ReadTxn>(txn: &T, n: &XmlOut, out: &mut HashMap<String, String>) {
     let XmlOut::Element(e) = n else { return };
-    let b: &yrs::branch::Branch = e.as_ref();
+    let b: &Branch = e.as_ref();
     let mut sig = format!("{:?}", b.id());
     for c in e.children(txn) {
         if let XmlOut::Text(t) = &c {
-            let tb: &yrs::branch::Branch = t.as_ref();
+            let tb: &Branch = t.as_ref();
             sig.push_str(&format!("|{:?}{:?}", tb.id(), t.get_string(txn)));
         }
         walk(txn, &c, out);

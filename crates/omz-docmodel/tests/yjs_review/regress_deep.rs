@@ -9,14 +9,14 @@ use yrs::{
     XmlFragmentRef, XmlTextPrelim,
 };
 
-fn ypara<F: XmlFragment>(txn: &mut yrs::TransactionMut, parent: &F, id: &str, text: &str) {
+fn ypara<F: XmlFragment>(txn: &mut yrs::TransactionMut<'_>, parent: &F, id: &str, text: &str) {
     let p = parent.push_back(txn, XmlElementPrelim::empty("paragraph"));
     p.insert_attribute(txn, "blockId", id);
     p.push_back(txn, XmlTextPrelim::new(text));
 }
 
 fn push<F: XmlFragment>(
-    txn: &mut yrs::TransactionMut,
+    txn: &mut yrs::TransactionMut<'_>,
     parent: &F,
     tag: &str,
     id: String,

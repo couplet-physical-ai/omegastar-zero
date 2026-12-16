@@ -62,6 +62,7 @@ pub fn room_of(attrs: &[(&str, &str)]) -> (YDoc, XmlFragmentRef) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice;
     const BEA: &str = "0190a8f2-7c1d-7a3b-9c2e-0123456789cd";
     const CAL: &str = "0190a8f2-7c1d-7a3b-9c2e-0123456789ef";
 
@@ -363,7 +364,7 @@ mod tests {
         for op in ops {
             let op: BlockOp = serde_json::from_value(op).unwrap_or_else(|e| panic!("{e}"));
             let (y, frag) = room_with(UPPER);
-            let r = apply_ops(&mut y.transact_mut(), &frag, std::slice::from_ref(&op));
+            let r = apply_ops(&mut y.transact_mut(), &frag, slice::from_ref(&op));
             assert!(r.is_ok(), "{op:?}: {r:?}");
         }
     }

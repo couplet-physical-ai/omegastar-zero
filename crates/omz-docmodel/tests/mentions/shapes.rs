@@ -7,6 +7,7 @@ use omz_docmodel::{
     resolve_refs, to_html, to_markdown, to_text, validate, write_y,
 };
 use serde_json::{Map, Value, json};
+use std::fs;
 use std::path::{Path, PathBuf};
 use yrs::{Doc as YDoc, Transact};
 
@@ -112,7 +113,7 @@ fn from_room(id: Option<&str>, email: Option<&str>) -> Kept {
     let read = read_full(&y.transact(), &frag);
     let out = kept(&read.doc, "yjs");
     if out.is_some() {
-        assert!(read.damage.is_empty(), "{:?}", read.damage)
+        assert!(read.damage.is_empty(), "{:?}", read.damage);
     } else {
         assert_eq!(to_text(&read.doc), "hi @Ana there");
         assert!(
@@ -260,7 +261,7 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d)
+        for e in fs::read_dir(&d)
             .unwrap_or_else(|e| panic!("{}: {e}", d.display()))
             .flatten()
         {
@@ -283,8 +284,7 @@ fn only_schema_rs_reads_the_required_flags() {
     let flag =
         regex::Regex::new(r"\.required\b|required_without").unwrap_or_else(|e| panic!("{e}"));
     let files = rust_files(&src);
-    let read =
-        |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let read = |p: &Path| fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     let schema = src.join("schema.rs");
     assert!(
         flag.is_match(&read(&schema)),

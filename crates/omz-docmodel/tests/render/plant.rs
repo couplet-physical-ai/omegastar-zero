@@ -2,6 +2,7 @@
 use omz_docmodel::FRAGMENT;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::mem;
 use std::sync::Arc;
 use yrs::types::Delta;
 use yrs::types::xml::{XmlDeltaPrelim, XmlFragment, XmlIn};
@@ -24,7 +25,7 @@ fn content(n: &Value) -> &[Value] {
 
 /// Elements named by type with their non-null attrs; each run of text nodes one `XmlText` whose formatting
 /// attributes are the marks (`{bold: {}}`).
-pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, nodes: &[Value]) {
+pub(crate) fn plant<F: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &F, nodes: &[Value]) {
     let mut run: Vec<Delta<In>> = Vec::new();
     for n in nodes {
         if n["type"] == "text" {
@@ -68,9 +69,9 @@ fn text(n: &Value) -> Delta<In> {
     Delta::Inserted(In::Any(Any::from(n["text"].as_str().unwrap_or(""))), attrs)
 }
 
-fn flush<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, run: &mut Vec<Delta<In>>) {
+fn flush<F: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &F, run: &mut Vec<Delta<In>>) {
     if !run.is_empty() {
-        let delta = std::mem::take(run);
+        let delta = mem::take(run);
         parent.push_back(
             txn,
             XmlIn::Text(XmlDeltaPrelim {

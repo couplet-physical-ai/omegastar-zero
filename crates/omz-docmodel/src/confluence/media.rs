@@ -6,6 +6,7 @@ use super::links::{
 use super::macros::{fallback, macro_name, param, param_el, unknown};
 use super::{PageKey, RefKind};
 use crate::model::{Mark, Node};
+use crate::urls;
 use serde_json::{Value, json};
 
 const LAYOUT_ALIGN: &[(&str, &str)] = &[
@@ -104,7 +105,7 @@ pub(super) fn ac_image(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     {
         return vec![Item::Block(image_att(cx, kind, &alt, &extra))];
     }
-    let url = crate::urls::as_written_pasted(
+    let url = urls::as_written_pasted(
         d.child(el, "ri:url")
             .and_then(|t| d.attr(t, "ri:value"))
             .unwrap_or(""),
@@ -119,7 +120,7 @@ pub(super) fn img(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let extra = [("width", int_in(d.attr(el, "width"), 16.0, 4000.0))];
     url_image(
         cx,
-        crate::urls::as_written_pasted(d.attr(el, "src").unwrap_or("")),
+        urls::as_written_pasted(d.attr(el, "src").unwrap_or("")),
         &alt,
         &extra,
         fl,
@@ -127,7 +128,7 @@ pub(super) fn img(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 }
 
 fn url_image(cx: &mut Cx<'_>, url: &str, alt: &str, extra: &[(&str, Value)], fl: &Fl) -> Vec<Item> {
-    if crate::urls::scheme(url).as_deref() == Some("https") && url_fits("image", "src", url) {
+    if urls::scheme(url).as_deref() == Some("https") && url_fits("image", "src", url) {
         let mut attrs = vec![("src", json!(url)), ("alt", json!(cut16(alt, 1000)))];
         attrs.extend_from_slice(extra);
         return vec![Item::Block(node("image", &attrs, Vec::new()))];
@@ -149,7 +150,7 @@ fn url_image(cx: &mut Cx<'_>, url: &str, alt: &str, extra: &[(&str, Value)], fl:
         "an image with an unusable URL became its alt text or a placeholder",
     );
     let shown = if alt.is_empty() {
-        crate::urls::removed_image(url)
+        urls::removed_image(url)
     } else {
         alt.to_string()
     };
@@ -218,7 +219,7 @@ pub(super) fn iframe(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 fn embed_or_card(cx: &mut Cx<'_>, el: usize, fl: &Fl, url_param: &str, note: &str) -> Vec<Item> {
     let url = param(cx, el, url_param).unwrap_or_default();
     let height = int_in(param(cx, el, "height").as_deref(), 120.0, 2000.0);
-    let url = crate::urls::as_written_pasted(&url);
+    let url = urls::as_written_pasted(&url);
     if let Some(out) = url_block(cx, url, height, note) {
         return out;
     }
@@ -254,13 +255,13 @@ fn refused_embed(cx: &mut Cx<'_>, url: &str) -> Vec<Item> {
         "embed.unsafe",
         "an embed with an unusable URL became a placeholder",
     );
-    let shown = crate::urls::removed_link(url);
+    let shown = urls::removed_link(url);
     vec![Item::Block(para(vec![Node::text(&shown, Vec::new())]))]
 }
 
 /// A raw HTML `iframe` (pasted content).
 pub(super) fn iframe_el(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
-    let url = crate::urls::as_written_pasted(cx.dom.attr(el, "src").unwrap_or("")).to_string();
+    let url = urls::as_written_pasted(cx.dom.attr(el, "src").unwrap_or("")).to_string();
     match url_block(cx, &url, Value::Null, "iframe") {
         Some(out) => out,
         None if url.is_empty() => Vec::new(),

@@ -2,9 +2,13 @@
 use super::cx::{Cx, Fl, Item, Target, atom, text};
 use super::flow::collapse;
 use super::{PageKey, RefKind};
+use crate::attrs;
 use crate::attrs::Check;
 use crate::model::{Mark, Node};
+use crate::schema;
+use crate::urls;
 use serde_json::{Value, json};
+use std::str;
 
 type RiHandler = fn(&mut Cx<'_>, usize, usize, &Fl, Option<String>) -> Vec<Item>;
 
@@ -36,29 +40,25 @@ pub(super) fn link_mark(href: &str) -> Mark {
 
 /// True when `url` is valid as is for `owner.attr` (node or mark) and not on the placeholder host.
 pub(super) fn url_fits(owner: &str, attr: &str, url: &str) -> bool {
-    let s = crate::schema::schema();
+    let s = schema::schema();
     let spec = s
         .node(owner)
         .and_then(|(_, n)| n.attr(attr))
         .or_else(|| s.mark(owner).and_then(|(_, m)| m.attr(attr)));
-    let ok = spec.is_some_and(|sp| {
-        matches!(
-            crate::attrs::check(sp, Value::String(url.into())),
-            Check::Ok(_)
-        )
-    });
+    let ok =
+        spec.is_some_and(|sp| matches!(attrs::check(sp, Value::String(url.into())), Check::Ok(_)));
     ok && !reserved(url)
 }
 
 /// An absolute link URL: a relative one (`/wiki/…`) is relative to Confluence, so it would point into Docs.
 pub(super) fn safe_link(url: &str) -> bool {
-    crate::urls::scheme(url).is_some() && url_fits("link", "href", url)
+    urls::scheme(url).is_some() && url_fits("link", "href", url)
 }
 
 /// The provider when `url` makes a valid `embed`.
 pub(super) fn embed_for(url: &str) -> Option<&'static str> {
     if url_fits("embed", "url", url) {
-        crate::urls::embed_provider(url)
+        urls::embed_provider(url)
     } else {
         None
     }
@@ -66,14 +66,13 @@ pub(super) fn embed_for(url: &str) -> Option<&'static str> {
 
 /// True when `url` makes a valid web `linkCard`.
 pub(super) fn card_ok(url: &str) -> bool {
-    matches!(crate::urls::scheme(url).as_deref(), Some("http" | "https"))
+    matches!(urls::scheme(url).as_deref(), Some("http" | "https"))
         && url_fits("linkCard", "url", url)
 }
 
 /// URLs on `unresolved.invalid` are placeholders; input must never smuggle one in.
 pub(super) fn reserved(url: &str) -> bool {
-    crate::urls::host(url)
-        .is_some_and(|h| h == "unresolved.invalid" || h.ends_with(".unresolved.invalid"))
+    urls::host(url).is_some_and(|h| h == "unresolved.invalid" || h.ends_with(".unresolved.invalid"))
 }
 
 /// `a href`: external link mark, wiki URL ref, same-page anchor ref, smart-link card, or text when unsafe.
@@ -81,7 +80,7 @@ pub(super) fn a(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let href = cx
         .dom
         .attr(el, "href")
-        .map_or("", crate::urls::as_written_pasted)
+        .map_or("", urls::as_written_pasted)
         .to_string();
     if href.is_empty() {
         return named_anchor(cx, el, fl);
@@ -109,8 +108,7 @@ pub(super) fn a(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
 fn on_site(cx: &Cx<'_>, href: String) -> String {
     let site = cx.ctx.site_base.trim().trim_end_matches('/');
     let site = site.strip_suffix("/wiki").unwrap_or(site);
-    let absolute =
-        crate::urls::scheme(&href).is_some() || href.starts_with('#') || href.starts_with("//");
+    let absolute = urls::scheme(&href).is_some() || href.starts_with('#') || href.starts_with("//");
     let rooted = href.starts_with('/');
     if site.is_empty() || absolute || (rooted && !cx.in_view) {
         return href;
@@ -154,13 +152,10 @@ fn refused_link(cx: &mut Cx<'_>, el: usize, fl: &Fl, href: &str) -> Vec<Item> {
     };
     if let Some((name, detail)) = card {
         cx.lossy(name, detail);
-        let title = crate::urls::safe_title(&collapse(&cx.dom.text(el)), href);
-        return vec![text(
-            &title.unwrap_or_else(|| crate::urls::removed_link(href)),
-            fl,
-        )];
+        let title = urls::safe_title(&collapse(&cx.dom.text(el)), href);
+        return vec![text(&title.unwrap_or_else(|| urls::removed_link(href)), fl)];
     }
-    let (name, why) = if crate::urls::scheme(href).is_none() {
+    let (name, why) = if urls::scheme(href).is_none() {
         ("link.relative", "relative")
     } else {
         ("link.unsafe", "unsafe")
@@ -450,7 +445,7 @@ fn space_link(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) 
 }
 
 fn url_link(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) -> Vec<Item> {
-    let url = crate::urls::as_written_pasted(cx.dom.attr(t, "ri:value").unwrap_or("")).to_string();
+    let url = urls::as_written_pasted(cx.dom.attr(t, "ri:value").unwrap_or("")).to_string();
     if !safe_link(&url) {
         if !url.is_empty() {
             cx.lossy(
@@ -467,7 +462,7 @@ fn url_link(cx: &mut Cx<'_>, el: usize, t: usize, fl: &Fl, _: Option<String>) ->
 pub(super) fn wiki_url(href: &str, site_base: &str) -> Option<String> {
     let base = site_base.trim().trim_end_matches('/');
     let base = base.strip_suffix("/wiki").unwrap_or(base);
-    let base_host = crate::urls::host(base)?;
+    let base_host = urls::host(base)?;
     let abs = if href.starts_with("/wiki/") {
         format!("{base}{href}")
     } else {
@@ -475,7 +470,7 @@ pub(super) fn wiki_url(href: &str, site_base: &str) -> Option<String> {
     };
     let rest = abs.split_once("://")?.1;
     let path = rest.find('/').and_then(|i| rest.get(i..)).unwrap_or("");
-    let same_host = crate::urls::host(&abs).is_some_and(|h| h == base_host);
+    let same_host = urls::host(&abs).is_some_and(|h| h == base_host);
     (same_host && WIKI_PATHS.iter().any(|p| path.starts_with(p))).then_some(abs)
 }
 
@@ -487,7 +482,7 @@ pub(super) fn pct_decode(s: &str) -> String {
     while i < b.len() {
         let hex = b
             .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| str::from_utf8(h).ok())
             .and_then(|h| u8::from_str_radix(h, 16).ok());
         match (b.get(i), hex) {
             (Some(b'%'), Some(v)) => {

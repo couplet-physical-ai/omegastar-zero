@@ -1,6 +1,7 @@
 //! Time bounds measured as the calling thread's CPU time (Linux `/proc/thread-self/schedstat`), so they hold on a
 //! loaded or niced box; wall time where that file does not exist.
 #![allow(dead_code)]
+use std::fs;
 use std::time::{Duration, Instant};
 
 pub(crate) struct Clock {
@@ -9,7 +10,7 @@ pub(crate) struct Clock {
 }
 
 fn thread_ns() -> Option<u64> {
-    let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let s = fs::read_to_string("/proc/thread-self/schedstat").ok()?;
     s.split_whitespace().next()?.parse().ok()
 }
 

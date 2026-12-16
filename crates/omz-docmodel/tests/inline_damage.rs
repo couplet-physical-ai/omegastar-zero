@@ -17,11 +17,12 @@ mod page;
 mod prop;
 
 use proptest::prelude::*;
+use std::env;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)

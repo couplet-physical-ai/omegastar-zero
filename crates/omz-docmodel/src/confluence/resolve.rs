@@ -2,10 +2,13 @@
 use super::cx::node;
 use super::{Resolution, ResolveError, SourceRef};
 use crate::attrs::{Check, check_given};
+use crate::mentions;
 use crate::model::{Doc, Mark, Node};
+use crate::repair;
 use crate::schema::{AttrSpec, schema};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::mem;
 
 const UUID_PREFIX: &str = "00000000-0000-8000-8000-";
 const EMAIL_PREFIX: &str = "cfref-";
@@ -125,12 +128,12 @@ pub fn resolve_refs(
         current: None,
     };
     let mut root = doc.root().clone();
-    root.content = r.nodes(std::mem::take(&mut root.content));
+    root.content = r.nodes(mem::take(&mut root.content));
     if let Some(e) = r.error {
         Err(e)
     } else {
-        crate::mentions::strip_attrs(&mut root);
-        Ok(crate::repair::repair_with(root, true))
+        mentions::strip_attrs(&mut root);
+        Ok(repair::repair_with(root, true))
     }
 }
 
@@ -172,8 +175,8 @@ impl<F: Fn(&SourceRef) -> Resolution> Resolver<'_, F> {
     }
 
     fn node(&mut self, mut n: Node) -> Vec<Node> {
-        n.content = self.nodes(std::mem::take(&mut n.content));
-        n.marks = std::mem::take(&mut n.marks)
+        n.content = self.nodes(mem::take(&mut n.content));
+        n.marks = mem::take(&mut n.marks)
             .into_iter()
             .filter_map(|m| self.mark(m))
             .collect();

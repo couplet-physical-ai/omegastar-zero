@@ -11,11 +11,12 @@ use markdown_inert::{docs, oracle};
 use omz_docmodel::{Doc, MarkdownOpts, from_markdown, to_markdown, to_markdown_with, validate};
 use proptest::prelude::*;
 use serde_json::Value;
+use std::env;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -157,6 +158,8 @@ fn check(d: &Doc) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::test_runner::FailurePersistence;
+    use proptest::test_runner::FileFailurePersistence;
 
     const PAYLOADS: &[&str] = &[
         "<script>alert(1)</script>",
@@ -234,10 +237,8 @@ mod tests {
     }
 
     /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_inert.txt`.
-    fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-        let file = proptest::test_runner::FileFailurePersistence::Direct(
-            "proptest-regressions/markdown_inert.txt",
-        );
+    fn persisted() -> Option<Box<dyn FailurePersistence>> {
+        let file = FileFailurePersistence::Direct("proptest-regressions/markdown_inert.txt");
         Some(Box::new(file))
     }
 

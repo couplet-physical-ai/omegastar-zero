@@ -1,6 +1,7 @@
 //! Real `span.os-unknown` placeholders of an HTML body per enclosing `data-block-id`. Only a start tag counts (text
 //! cannot fake one), never inside `pre`/`code`, raw-text elements or the subtrees the HTML reader drops.
 use super::Marks;
+use crate::html;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
@@ -39,7 +40,7 @@ const SPAN: &str = "<span class=\"os-unknown\">Content this version cannot show<
 /// written exactly as `render_html` writes them.
 pub(super) fn count(html: &str) -> Marks {
     let mut marks = tags(html);
-    let at = super::tokens::count(html, SPAN, crate::html::parse_raw);
+    let at = super::tokens::count(html, SPAN, html::parse_raw);
     (marks.at, marks.len) = (at.at, at.len);
     marks
 }

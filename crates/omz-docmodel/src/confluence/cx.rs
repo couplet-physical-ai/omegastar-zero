@@ -3,10 +3,12 @@ use super::dom::Dom;
 use super::numbers::Numbers;
 use super::rendered::Rendered;
 use super::{ConfluenceCtx, ImportNote, NoteKind, RefKind, SourceAnchor, SourceExcerpt, SourceRef};
+use crate::ids;
 use crate::model::{Mark, Node};
 use crate::schema::schema;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
+use std::mem;
 
 /// Output nesting levels before content is flattened to text (validate allows 48 with the doc and text).
 pub(super) const OUT_MAX: usize = 36;
@@ -161,8 +163,8 @@ impl<'a> Cx<'a> {
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let saved = (
-            std::mem::replace(&mut self.dom, dom),
-            std::mem::replace(&mut self.in_view, view),
+            mem::replace(&mut self.dom, dom),
+            mem::replace(&mut self.in_view, view),
         );
         let out = f(self);
         (self.dom, self.in_view) = saved;
@@ -230,7 +232,7 @@ impl<'a> Cx<'a> {
     fn fresh_id(&mut self) -> String {
         loop {
             self.counter = self.counter.wrapping_add(1);
-            let id = crate::ids::derived_block_id(self.seed, self.counter);
+            let id = ids::derived_block_id(self.seed, self.counter);
             if self.used.insert(id.clone()) {
                 return id;
             }
@@ -267,7 +269,7 @@ impl<'a> Cx<'a> {
             return;
         }
         let id = self.ensure_id(node);
-        for t in std::mem::take(&mut self.orphans) {
+        for t in mem::take(&mut self.orphans) {
             self.bind(t, &id);
         }
     }

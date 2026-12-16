@@ -3,11 +3,13 @@
 use crate::ids::derived_block_id;
 use crate::model::Mark;
 use serde_json::{Map, Value};
+use yrs::branch::Branch;
+use yrs::types::Attrs;
 use yrs::{Any, ID, Out, XmlElementRef};
 
 /// The element's Yjs item id (root types have none: they read as client 0, clock 0).
 pub(super) fn item_id(el: &XmlElementRef) -> ID {
-    let branch: &yrs::branch::Branch = el.as_ref();
+    let branch: &Branch = el.as_ref();
     match branch.id() {
         yrs::BranchID::Nested(id) => id,
         yrs::BranchID::Root(_) => ID::new(yrs::ClientID::new(0), 0),
@@ -21,7 +23,7 @@ pub(super) fn item_block_id(el: &XmlElementRef) -> String {
 }
 
 /// Text formatting attributes → marks. `name--hash` keys (overlapping marks) map back to `name`.
-pub(super) fn marks_of(attrs: yrs::types::Attrs) -> Vec<Mark> {
+pub(super) fn marks_of(attrs: Attrs) -> Vec<Mark> {
     let mut marks: Vec<Mark> = attrs
         .into_iter()
         .filter(|(k, _)| k.as_ref() != "ychange")

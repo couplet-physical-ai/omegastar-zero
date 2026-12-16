@@ -1,8 +1,10 @@
 //! Schema nodes from directives, block-id comments, list items and table rows.
 use super::super::syntax::{Carrier, Dir};
+use crate::attrs;
 use crate::model::Node;
 use crate::repair::clean_attrs;
 use crate::schema::{AttrSpec, AttrType, schema};
+use crate::urls;
 use serde_json::{Map, Value};
 
 /// Attrs markdown cannot show, carried by the block-id comment (`align` is `textAlign`).
@@ -72,7 +74,7 @@ pub(super) fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
             .map(|x| x.trim().parse::<i64>().ok().map(Value::from))
             .collect::<Option<_>>()
             .map(Value::Array),
-        AttrType::Url => Some(Value::String(crate::urls::as_written(v).to_string())),
+        AttrType::Url => Some(Value::String(urls::as_written(v).to_string())),
         _ => Some(Value::String(v.to_string())),
     }
 }
@@ -89,7 +91,7 @@ pub(super) fn refused_leaf(dir: &Dir, budget: &super::budget::Budget) -> Option<
         .attrs
         .iter()
         .find(|(k, _)| is_url(k))
-        .map(|(_, v)| crate::urls::as_written(v))?;
+        .map(|(_, v)| urls::as_written(v))?;
     let what = match dir.kind {
         "image" => "image",
         "embed" => "embed",
@@ -100,7 +102,7 @@ pub(super) fn refused_leaf(dir: &Dir, budget: &super::budget::Budget) -> Option<
     } else {
         ("linkCard", "url")
     };
-    let fits = |o: &str, a: &str| crate::attrs::url_ok_for(o, a, url);
+    let fits = |o: &str, a: &str| attrs::url_ok_for(o, a, url);
     if url.is_empty() || fits(owner, attr) || fits(dir.kind, "url") {
         return None;
     }
@@ -122,12 +124,12 @@ fn leaf_text(dir: &Dir, what: &str, url: &str) -> String {
         .label
         .clone()
         .or(alt)
-        .and_then(|t| crate::urls::safe_title(&t, url));
+        .and_then(|t| urls::safe_title(&t, url));
     let placeholder = || {
         if what == "image" {
-            crate::urls::removed_image(url)
+            urls::removed_image(url)
         } else {
-            crate::urls::removed_link(url)
+            urls::removed_link(url)
         }
     };
     own.unwrap_or_else(placeholder)

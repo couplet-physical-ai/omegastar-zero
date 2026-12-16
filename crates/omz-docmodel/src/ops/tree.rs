@@ -3,8 +3,10 @@
 use super::{BlockOp, OpError};
 use crate::attrs::{Check, check_given};
 use crate::ids::IdFiller;
+use crate::markdown;
 use crate::model::{Node, SchemaError, SchemaErrorCode};
 use crate::schema::{NodeSpec, schema};
+use crate::validate;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -76,7 +78,7 @@ fn insert_near(
     root: &mut Node,
     (aliases, held): Ids<'_>,
     id: &str,
-    src: Source,
+    src: Source<'_>,
     after: usize,
     index: usize,
 ) -> Result<Vec<String>, OpError> {
@@ -90,7 +92,7 @@ fn replace(
     root: &mut Node,
     (aliases, held): Ids<'_>,
     id: &str,
-    src: Source,
+    src: Source<'_>,
     index: usize,
 ) -> Result<Vec<String>, OpError> {
     let path = locate(root, aliases, id, index)?;
@@ -208,16 +210,14 @@ fn given_value(spec: &NodeSpec, k: &str, v: &Value, index: usize) -> Result<Valu
 fn content(
     root: &Node,
     held: &HashSet<String>,
-    src: Source,
+    src: Source<'_>,
     index: usize,
     inherit: Option<&Node>,
 ) -> Result<Vec<Node>, OpError> {
     let mut nodes = match src {
-        (Some(b), None) => {
-            crate::validate::validate_blocks(b.clone(), &format!("/ops/{index}/blocks"))
-                .map_err(|e| OpError::InvalidContent { index, error: e })?
-        }
-        (None, Some(md)) => crate::markdown::from_markdown(md).into_node().content,
+        (Some(b), None) => validate::validate_blocks(b.clone(), &format!("/ops/{index}/blocks"))
+            .map_err(|e| OpError::InvalidContent { index, error: e })?,
+        (None, Some(md)) => markdown::from_markdown(md).into_node().content,
         _ => {
             return Err(OpError::NotAllowed {
                 index,

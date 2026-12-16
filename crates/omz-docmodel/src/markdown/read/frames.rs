@@ -4,9 +4,12 @@ use super::super::syntax::Carrier;
 use super::inline::TextKind;
 use super::{Builder, Frame, FrameKind, blocks, budget, nodes};
 use crate::model::Node;
+use crate::render::marker;
 use crate::validate::MAX_DEPTH;
 use pulldown_cmark::{Alignment, CodeBlockKind};
 use serde_json::Map;
+use std::iter;
+use std::ops;
 
 impl Builder<'_> {
     pub(super) fn close_text(&mut self) {
@@ -45,7 +48,7 @@ impl Builder<'_> {
         blocks::cell(head, align, nodes)
     }
 
-    pub(super) fn open_code(&mut self, kind: CodeBlockKind) {
+    pub(super) fn open_code(&mut self, kind: CodeBlockKind<'_>) {
         self.close_implicit();
         let info = match kind {
             CodeBlockKind::Fenced(info) => Some(self.pre.restore(&info)),
@@ -64,7 +67,7 @@ impl Builder<'_> {
 
     pub(super) fn close_html(&mut self) {
         let Some(html) = self.html.take() else { return };
-        if crate::render::marker::is_md_marker(&html) {
+        if marker::is_md_marker(&html) {
             return;
         }
         let pre = self.pre;
@@ -127,9 +130,9 @@ impl Builder<'_> {
     fn put(&mut self, mut blocks: Vec<Node>, own: Option<Carrier>, counted: bool) {
         if self.budget.over() && !counted {
             self.spans = None;
-            blocks
-                .iter()
-                .for_each(|b| budget::spill(b, &mut self.overflow));
+            for b in blocks.iter() {
+                budget::spill(b, &mut self.overflow);
+            }
             return;
         }
         self.budget.spend(blocks.len());
@@ -198,11 +201,11 @@ impl Builder<'_> {
         let r = self.root_from..self.at.max(self.root_from);
         self.root_from = r.end;
         if let Some(v) = &mut self.spans {
-            v.extend(std::iter::repeat_n(r, n));
+            v.extend(iter::repeat_n(r, n));
         }
     }
 
-    pub(super) fn finish(mut self) -> (Node, Option<Vec<std::ops::Range<usize>>>) {
+    pub(super) fn finish(mut self) -> (Node, Option<Vec<ops::Range<usize>>>) {
         self.close_text();
         while self.frames.len() > 1 {
             self.pop();

@@ -4,8 +4,10 @@ use super::blocks::{find, find_by};
 use super::flow::{Flow, collapse};
 use super::own::{Attrs, complete, data_attrs, fit, kind, link};
 use super::{Ctx, Reader};
+use crate::attrs;
 use crate::html::arena::{Dom, El};
 use crate::model::Node;
+use crate::urls;
 use serde_json::Value;
 
 pub(super) fn block(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
@@ -42,7 +44,9 @@ fn fallback(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let ctx = if let Some(m) = href.and_then(link) {
         ctx.clone().with_mark(m)
     } else {
-        href.into_iter().for_each(|h| r.refuse("link", h));
+        for h in href.into_iter() {
+            r.refuse("link", h);
+        }
         ctx.clone()
     };
     r.walk_children(el.id, &ctx, flow);
@@ -71,7 +75,7 @@ fn with_extras(r: &mut Reader<'_>, el: El<'_>, kind: &'static str) -> (&'static 
     let embeddable = attrs
         .get("url")
         .and_then(Value::as_str)
-        .and_then(crate::urls::embed_provider);
+        .and_then(urls::embed_provider);
     match (kind, embeddable) {
         ("embed", Some(p)) => {
             attrs.insert("provider".into(), p.into());
@@ -99,7 +103,7 @@ fn url_from_link(r: &mut Reader<'_>, el: El<'_>, attrs: &mut Attrs) {
     set_if_missing(
         attrs,
         "url",
-        href(r, el).map(|h| crate::urls::as_written_pasted(h).to_string()),
+        href(r, el).map(|h| urls::as_written_pasted(h).to_string()),
     );
 }
 
@@ -109,7 +113,7 @@ fn refused_url(kind: &str, attrs: &Attrs) -> Option<String> {
         .get("url")
         .and_then(Value::as_str)
         .filter(|_| matches!(kind, "embed" | "linkCard"))?;
-    (!crate::attrs::url_ok_for(kind, "url", url)).then(|| url.to_string())
+    (!attrs::url_ok_for(kind, "url", url)).then(|| url.to_string())
 }
 
 /// A card or embed whose URL is refused: a paragraph of its visible title or label, else a placeholder naming at
@@ -123,9 +127,8 @@ fn refused_card(r: &mut Reader<'_>, el: El<'_>, flow: &mut Flow, url: &str) {
         },
         url,
     );
-    let text =
-        label_of(r.dom, el).and_then(|id| crate::urls::safe_title(&collapse(&r.raw_text(id)), url));
-    let text = text.unwrap_or_else(|| crate::urls::removed_link(url));
+    let text = label_of(r.dom, el).and_then(|id| urls::safe_title(&collapse(&r.raw_text(id)), url));
+    let text = text.unwrap_or_else(|| urls::removed_link(url));
     let para = r.node(
         "paragraph",
         Attrs::new(),

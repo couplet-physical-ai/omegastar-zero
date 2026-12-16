@@ -72,7 +72,7 @@ impl<'a> Side<'a> {
 
     /// Children of `p` that also were children of its base node keep their place when on the longest run in
     /// base order; the others (from elsewhere, or reordered) are moved.
-    fn mark_moves(&mut self, b: &Tree, p: usize) {
+    fn mark_moves(&mut self, b: &Tree<'_>, p: usize) {
         let pb = self.base_of(p);
         let kids = self.t.kids(p).to_vec();
         let mut pairs = Vec::new();
@@ -95,7 +95,7 @@ impl<'a> Side<'a> {
         }
     }
 
-    fn subtree_changed(&self, b: &Tree, i: usize) -> bool {
+    fn subtree_changed(&self, b: &Tree<'_>, i: usize) -> bool {
         let Some(bi) = self.base_of(i) else {
             return true;
         };
@@ -105,7 +105,7 @@ impl<'a> Side<'a> {
     }
 }
 
-fn own_changed(t: &Tree, b: &Tree, i: usize, base: Option<usize>) -> bool {
+fn own_changed(t: &Tree<'_>, b: &Tree<'_>, i: usize, base: Option<usize>) -> bool {
     match (t.get(i), base.and_then(|x| b.get(x))) {
         (Some(e), Some(be)) => !own_eq(e, be),
         _ => true,

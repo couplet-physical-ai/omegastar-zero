@@ -49,6 +49,7 @@ fn rows() -> Vec<(Case, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     /// A peer's page: one paragraph whose text "x" carries a link with `href` exactly as given.
     fn peer_page(href: &str) -> (YDoc, yrs::XmlFragmentRef) {
@@ -58,10 +59,7 @@ mod tests {
             let mut txn = y.transact_mut();
             let p = frag.push_back(&mut txn, XmlElementPrelim::empty("paragraph"));
             let t = p.push_back(&mut txn, XmlTextPrelim::new(""));
-            let mark = Any::from(std::collections::HashMap::from([(
-                "href".to_string(),
-                Any::from(href),
-            )]));
+            let mark = Any::from(HashMap::from([("href".to_string(), Any::from(href))]));
             let fmt: Attrs = Attrs::from([("link".into(), mark)]);
             t.insert_with_attributes(&mut txn, 0, "x", fmt);
         }

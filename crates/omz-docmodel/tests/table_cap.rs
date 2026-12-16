@@ -32,6 +32,7 @@ fn page(d: &Doc) -> (YDoc, XmlFragmentRef) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yrs::types::xml::XmlOut;
 
     const BIG: &str = "tablebig1";
     const PARA: &str = "paraone1";
@@ -94,7 +95,7 @@ mod tests {
             panic!("no element {i}")
         };
         let id = format!("{:?}", out.as_ref().id());
-        let yrs::types::xml::XmlOut::Element(el) = out else {
+        let XmlOut::Element(el) = out else {
             panic!("element {i} is not an element")
         };
         (id, el.get_string(&txn))

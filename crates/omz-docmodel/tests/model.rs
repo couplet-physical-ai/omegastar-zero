@@ -10,6 +10,7 @@ use yrs::{Doc as YDoc, Transact, Xml, XmlElementPrelim, XmlTextPrelim};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     const FIXTURE: &str = include_str!("../../../contract/docs/schema/fixtures/every-node.json");
 
@@ -41,12 +42,12 @@ mod tests {
 
     #[test]
     fn fixture_covers_every_node_and_mark() {
-        let mut nodes = std::collections::BTreeSet::new();
-        let mut marks = std::collections::BTreeSet::new();
+        let mut nodes = BTreeSet::new();
+        let mut marks = BTreeSet::new();
         fn walk(
             n: &omz_docmodel::Node,
-            nodes: &mut std::collections::BTreeSet<String>,
-            marks: &mut std::collections::BTreeSet<String>,
+            nodes: &mut BTreeSet<String>,
+            marks: &mut BTreeSet<String>,
         ) {
             nodes.insert(n.kind.clone());
             marks.extend(n.marks.iter().map(|m| m.kind.clone()));
@@ -54,10 +55,8 @@ mod tests {
         }
         walk(fixture().root(), &mut nodes, &mut marks);
         let s = doc_schema();
-        let all_nodes: std::collections::BTreeSet<String> =
-            s.node_names().map(String::from).collect();
-        let all_marks: std::collections::BTreeSet<String> =
-            s.mark_names().map(String::from).collect();
+        let all_nodes: BTreeSet<String> = s.node_names().map(String::from).collect();
+        let all_marks: BTreeSet<String> = s.mark_names().map(String::from).collect();
         assert_eq!(nodes, all_nodes);
         assert_eq!(marks, all_marks);
     }

@@ -8,6 +8,7 @@ use omz_docmodel::{
     write_y,
 };
 use serde_json::{Value, json};
+use std::env;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{
     Doc as YDoc, ReadTxn, StateVector, Transact, Xml, XmlElementPrelim, XmlElementRef,
@@ -340,7 +341,7 @@ fn ops_keep_unread_content_on_replace_and_remove_it_on_delete() {
 }
 
 fn bare_page(
-    build: impl FnOnce(&mut yrs::TransactionMut, &XmlFragmentRef),
+    build: impl FnOnce(&mut yrs::TransactionMut<'_>, &XmlFragmentRef),
 ) -> (YDoc, XmlFragmentRef) {
     let y = YDoc::new();
     let f = y.get_or_insert_xml_fragment(FRAGMENT);
@@ -349,7 +350,7 @@ fn bare_page(
 }
 
 fn element<F: XmlFragment>(
-    txn: &mut yrs::TransactionMut,
+    txn: &mut yrs::TransactionMut<'_>,
     parent: &F,
     tag: &str,
     id: &str,
@@ -362,8 +363,8 @@ fn element<F: XmlFragment>(
 /// Replays one structural case with the documents dumped: `EBH_SEED=<seed> EBH_EDIT=<edit>`.
 #[test]
 fn debug_seed() {
-    if let Ok(seed) = std::env::var("EBH_SEED") {
-        let edit = std::env::var("EBH_EDIT")
+    if let Ok(seed) = env::var("EBH_SEED") {
+        let edit = env::var("EBH_EDIT")
             .ok()
             .and_then(|e| e.parse().ok())
             .unwrap_or(1);

@@ -95,7 +95,7 @@ pub(crate) fn inert(md: &str, a: &Allowed) -> Result<(), String> {
 }
 
 fn event(
-    ev: &Event,
+    ev: &Event<'_>,
     (md, r): (&str, Range<usize>),
     a: &Allowed,
     (spans, in_code): (&[Range<usize>], bool),

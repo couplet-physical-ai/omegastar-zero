@@ -40,8 +40,10 @@ use omz_docmodel::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::env;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use yrs::branch::Branch;
 use yrs::types::text::YChange;
 use yrs::types::xml::XmlOut;
 use yrs::updates::decoder::Decode;
@@ -54,7 +56,7 @@ use yrs::{
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -115,7 +117,7 @@ impl Snapshot {
 }
 
 #[cfg(test)]
-fn item<B: AsRef<yrs::branch::Branch>>(x: &B) -> String {
+fn item<B: AsRef<Branch>>(x: &B) -> String {
     format!("{:?}", x.as_ref().id())
 }
 
@@ -178,7 +180,7 @@ fn ydoc(utf16: bool) -> (YDoc, XmlFragmentRef) {
 
 #[cfg(test)]
 fn el<P: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     parent: &P,
     tag: &str,
     attrs: &[(&str, Value)],
@@ -192,7 +194,7 @@ fn el<P: XmlFragment>(
 
 #[cfg(test)]
 fn para<P: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     parent: &P,
     attrs: &[(&str, Value)],
     text: &str,
@@ -205,6 +207,7 @@ fn para<P: XmlFragment>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yrs::types::Attrs;
 
     /// Where a whole-page write came from (what `WriteSource` borrows).
     enum Src {
@@ -1068,7 +1071,7 @@ mod tests {
         y
     }
 
-    fn columns(t: &mut TransactionMut, f: &XmlFragmentRef) {
+    fn columns(t: &mut TransactionMut<'_>, f: &XmlFragmentRef) {
         let cols = el(t, f, "columns", &[("blockId", json!("cprobe0001"))]);
         let c1 = el(
             t,
@@ -1082,7 +1085,7 @@ mod tests {
     }
 
     /// A table of one row of three cells, the first `bad` with spans below their minimum (read as clamped).
-    fn table(t: &mut TransactionMut, f: &XmlFragmentRef, id: &str, bad: usize) {
+    fn table(t: &mut TransactionMut<'_>, f: &XmlFragmentRef, id: &str, bad: usize) {
         let table = el(t, f, "table", &[("blockId", json!(id))]);
         let row = el(t, &table, "tableRow", &[]);
         for i in 0..3 {
@@ -1097,7 +1100,7 @@ mod tests {
     }
 
     /// A paragraph whose first fix is its status atom's (`tone`), then its own `textAlign`, holding a dead link.
-    fn inline_fixes(t: &mut TransactionMut, f: &XmlFragmentRef) {
+    fn inline_fixes(t: &mut TransactionMut<'_>, f: &XmlFragmentRef) {
         let p = para(
             t,
             f,
@@ -1113,7 +1116,7 @@ mod tests {
             "status",
             &[("text", json!("ok")), ("tone", json!("evil"))],
         );
-        let mut attrs = yrs::types::Attrs::new();
+        let mut attrs = Attrs::new();
         attrs.insert(
             "link".into(),
             Any::from_json(r#"{"href":"javascript:alert(1)"}"#).unwrap_or(Any::Null),
@@ -1252,8 +1255,7 @@ mod tests {
         let keys = ["k1", "k2", "k3", "k4", "k5", "k6", "k7"];
         let value = |k: &str| Any::String(Arc::from(format!("{k}{v}")));
         let map: HashMap<String, Any> = keys.iter().map(|k| (k.to_string(), value(k))).collect();
-        let mut formats: yrs::types::Attrs =
-            keys.iter().map(|k| (Arc::from(*k), value(k))).collect();
+        let mut formats: Attrs = keys.iter().map(|k| (Arc::from(*k), value(k))).collect();
         formats.insert("link".into(), Any::Map(Arc::new(map)));
         let mut txn = c.transact_mut();
         let p = el(&mut txn, &f, "paragraph", &[]);
@@ -1525,7 +1527,7 @@ mod tests {
             ],
             "inner ",
         );
-        let mut formats = yrs::types::Attrs::new();
+        let mut formats = Attrs::new();
         formats.insert("bold".into(), Any::Bool(true));
         formats.insert(
             "link".into(),

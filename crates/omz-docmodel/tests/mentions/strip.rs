@@ -8,6 +8,7 @@ use omz_docmodel::{
     to_markdown, to_text, validate, write_y,
 };
 use serde_json::{Map, Value, json};
+use std::sync::OnceLock;
 use yrs::{Doc as YDoc, Transact};
 
 const BEA: &str = "0190a8f2-7c1d-7a3b-9c2e-0123456789cd";
@@ -44,7 +45,7 @@ pub(crate) fn no_email_attr(d: &Doc) -> bool {
 
 /// An address (`x@y.z`) anywhere in `s`: what no mention may put into any output.
 fn shows_address(s: &str) -> bool {
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         regex::Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap_or_else(|e| panic!("{e}"))
     });

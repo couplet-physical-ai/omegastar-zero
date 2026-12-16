@@ -1,6 +1,7 @@
 //! Code blocks as the editor's `CodeBlockView`: head (title, language label, the emptied actions span), body
 //! (`pre > code > div`) and one line-number span per line.
 use super::{W, inline};
+use crate::attrs;
 use crate::model::Node;
 use serde_json::Value;
 
@@ -53,7 +54,7 @@ pub(super) fn code_block(w: &mut W<'_>, n: &Node) {
 /// The language only when it passes the schema pattern again: it becomes one `language-…` class token, never a
 /// selector, URL or path.
 fn checked_language(n: &Node) -> Option<&str> {
-    let ok = |v: &&Value| crate::attrs::attr_ok("codeBlock", "language", v);
+    let ok = |v: &&Value| attrs::attr_ok("codeBlock", "language", v);
     n.attrs.get("language").filter(ok).and_then(Value::as_str)
 }
 

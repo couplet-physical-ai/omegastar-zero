@@ -7,6 +7,7 @@ use crate::html::tags::kebab;
 use crate::model::{Mark, Node};
 use crate::repair::clean_attrs;
 use crate::schema::{AttrSpec, AttrType, schema};
+use crate::urls;
 use serde_json::{Map, Number, Value};
 
 pub(super) type Attrs = Map<String, Value>;
@@ -135,7 +136,7 @@ fn mark(el: El<'_>, kind: &str) -> Option<Mark> {
 
 /// A link mark when `href` (without surrounding ASCII whitespace) passes the schema's URL rule.
 pub(super) fn link(href: &str) -> Option<Mark> {
-    let href = crate::urls::as_written_pasted(href);
+    let href = urls::as_written_pasted(href);
     let (_, spec) = schema().mark("link")?;
     let mut given = Map::new();
     given.insert("href".into(), Value::String(href.to_string()));
@@ -174,9 +175,7 @@ fn parse_value(kind: AttrType, raw: &str) -> Option<Value> {
             .map(Value::Number),
         AttrType::Boolean => raw.parse::<bool>().ok().map(Value::Bool),
         AttrType::IntegerArray => int_list(raw),
-        AttrType::Url => Some(Value::String(
-            crate::urls::as_written_pasted(raw).to_string(),
-        )),
+        AttrType::Url => Some(Value::String(urls::as_written_pasted(raw).to_string())),
         _ => Some(Value::String(raw.to_string())),
     }
 }

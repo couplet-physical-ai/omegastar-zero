@@ -161,19 +161,19 @@ impl OpError {
 
 /// Applies `ops` in order to the page fragment, all or nothing.
 pub fn apply_ops(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     ops: &[BlockOp],
 ) -> Result<Applied, OpError> {
     let read = read_full(&*txn, frag);
     guard::check(&read, ops)?;
-    let held = crate::yjs::held_ids(&*txn, frag);
+    let held = super::yjs::held_ids(&*txn, frag);
     let (next, applied) = apply_holding(&read.doc, &read.aliases, &held, ops)?;
     if next == read.doc {
         return Ok(applied);
     }
     let deleted = deleted_ids(ops, &read.aliases);
-    if let Some(id) = crate::yjs::too_deep_to_delete(&*txn, frag, &deleted) {
+    if let Some(id) = super::yjs::too_deep_to_delete(&*txn, frag, &deleted) {
         return Err(too_deep(ops, &read.aliases, id));
     }
     let keeps = |holders: &HashSet<String>| holders::keeps(&read, &next, holders, ops);
@@ -206,7 +206,7 @@ fn too_deep(ops: &[BlockOp], aliases: &HashMap<String, String>, block_id: String
     OpError::TooDeep {
         index,
         block_id,
-        limit: crate::yjs::MAX_YJS_DELETE_DEPTH,
+        limit: super::yjs::MAX_YJS_DELETE_DEPTH,
     }
 }
 
@@ -235,7 +235,7 @@ fn apply_holding(
         applied.block_ids.extend(ids);
         applied.applied += 1;
     }
-    Ok((crate::repair::repair(root), applied))
+    Ok((super::repair::repair(root), applied))
 }
 
 /// The page stays within `validate`'s limits and the Yjs reader's depth (blocks above `MAX_DEPTH` but its filler):
@@ -272,7 +272,7 @@ fn within_limits(root: &Node, index: usize) -> Result<(), OpError> {
 
 /// No op makes a table hold more than `MAX_TABLE_CELLS` and more than the largest table with its id before the ops.
 fn within_table_cap(root: &Node, before: &Node, index: usize) -> Result<(), OpError> {
-    let Some(g) = crate::text::grown_table(root, Some(before)) else {
+    let Some(g) = super::text::grown_table(root, Some(before)) else {
         return Ok(());
     };
     Err(OpError::TableTooLarge {
@@ -285,7 +285,7 @@ fn within_table_cap(root: &Node, before: &Node, index: usize) -> Result<(), OpEr
 /// What may sit at `MAX_DEPTH`: text, an inline node, or the empty paragraph repair fills in (the reader reads no
 /// other block there, so it would come back as unread content).
 fn fits_last_level(n: &Node) -> bool {
-    let inline = crate::schema::schema()
+    let inline = super::schema::schema()
         .node(&n.kind)
         .is_some_and(|(_, s)| s.inline);
     n.is_text() || inline || (n.kind == "paragraph" && n.content.is_empty())

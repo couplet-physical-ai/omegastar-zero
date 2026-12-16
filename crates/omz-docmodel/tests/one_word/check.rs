@@ -2,6 +2,7 @@
 //! element and text run keeps its item; characters are tracked by the item a sticky index (a comment anchor) holds.
 use crate::pages::TOKEN;
 use std::collections::HashSet;
+use yrs::branch::Branch;
 use yrs::types::text::YChange;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{
@@ -84,7 +85,7 @@ fn walk<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F, at: &At<'_>, utf16: boo
     }
 }
 
-fn item_of(b: &impl AsRef<yrs::branch::Branch>) -> String {
+fn item_of(b: &impl AsRef<Branch>) -> String {
     format!("{:?}", b.as_ref().id())
 }
 

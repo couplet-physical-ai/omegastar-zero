@@ -25,6 +25,9 @@ fn page(n: usize) -> Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
+    use std::fs;
+    use std::thread;
 
     const CASE_ENV: &str = "DOCMODEL_BUDGET_CASE";
     const TEST: &str = "tests::hostile_markdown_stays_within_time_and_memory";
@@ -100,7 +103,7 @@ mod tests {
     }
 
     fn proc_kb(key: &str) -> u64 {
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         let line = status
             .lines()
             .find(|l| l.starts_with(key))
@@ -143,7 +146,7 @@ mod tests {
 
     /// Parent side: the child's report for `name`, killed past `limit`.
     fn child(name: &str, limit: Duration) -> Vec<u64> {
-        let exe = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+        let exe = env::current_exe().unwrap_or_else(|e| panic!("{e}"));
         let mut c = Command::new(exe)
             .args(["--exact", TEST, "--nocapture", "--test-threads", "1"])
             .env(CASE_ENV, name)
@@ -157,7 +160,7 @@ mod tests {
                 let _ = c.kill();
                 panic!("{name}: still running after {limit:?}");
             }
-            std::thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
         }
         let out = c.wait_with_output().unwrap_or_else(|e| panic!("{e}"));
         let text = String::from_utf8_lossy(&out.stdout);
@@ -178,7 +181,7 @@ mod tests {
 
     #[test]
     fn hostile_markdown_stays_within_time_and_memory() {
-        if let Ok(name) = std::env::var(CASE_ENV) {
+        if let Ok(name) = env::var(CASE_ENV) {
             return run_case(&name);
         }
         for &(name, secs, mb) in CASES {

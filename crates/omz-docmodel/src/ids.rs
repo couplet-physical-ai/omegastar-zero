@@ -2,13 +2,14 @@
 use crate::model::Node;
 use crate::schema::Schema;
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::HashSet;
 
 const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 const ID_LEN: usize = 10;
 
 thread_local! {
-    static SEEDED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static SEEDED: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Tests only: this thread's fresh ids come from a splitmix64 stream seeded with `seed` (`None`: the CSPRNG again),

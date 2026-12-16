@@ -3,6 +3,7 @@ use super::{DEEP, assert_bounded, chain, depth, nested_any, para, small};
 use omz_docmodel::{FRAGMENT, Node, read_full, render_page, repair, repair_full};
 use serde_json::{Map, json};
 use std::collections::HashMap;
+use std::mem;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Doc as YDoc, In, Text, Transact, Xml, XmlFragmentRef};
 
@@ -103,6 +104,6 @@ fn a_10000_nested_attr_value_reads_and_its_read_drops() {
         assert_eq!(read.doc.blocks()[1].plain_text(), "vw");
         drop(read);
         // yrs frees such a value with its own recursive drop (the server's rooms refuse it at 128): leaked here.
-        std::mem::forget(y);
+        mem::forget(y);
     });
 }

@@ -10,6 +10,7 @@ use omz_docmodel::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::mem;
 use yrs::Transact;
 
 pub(crate) const EDITS: usize = 4;
@@ -164,7 +165,9 @@ fn without(v: &Value, p: &At, t: &At) -> Value {
 
 fn reversed(v: &Value, p: &At) -> Value {
     let mut out = node(v, &p.path);
-    kids_mut(&mut out).into_iter().for_each(|k| k.reverse());
+    for k in kids_mut(&mut out).into_iter() {
+        k.reverse();
+    }
     out
 }
 
@@ -245,9 +248,9 @@ fn node_mut<'a>(v: &'a mut Value, path: &[usize]) -> &'a mut Value {
 
 fn reorder(v: &mut Value, at: &Option<&At>) {
     let Some(at) = at else { return };
-    kids_mut(node_mut(v, &at.path))
-        .into_iter()
-        .for_each(|k| k.reverse());
+    for k in kids_mut(node_mut(v, &at.path)).into_iter() {
+        k.reverse();
+    }
 }
 
 fn remove(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
@@ -273,9 +276,9 @@ fn columns(v: &mut Value, at: &Option<&At>, rng: &mut Rng) {
     let text = json!([{"type": "text", "text": "new cell"}]);
     let cell = json!({"type": "tableCell", "content": [{"type": "paragraph", "content": text}]});
     for row in kids.iter_mut() {
-        kids_mut(row)
-            .into_iter()
-            .for_each(|cells| resize(cells, grow, cell.clone(), 1));
+        for cells in kids_mut(row).into_iter() {
+            resize(cells, grow, cell.clone(), 1);
+        }
     }
 }
 
@@ -337,7 +340,7 @@ fn move_block(v: &mut Value, all: &[At], at: &Option<&At>, rng: &mut Rng) {
     let Some(dest) = to.get(rng.below(to.len())) else {
         return;
     };
-    let block = std::mem::take(node_mut(v, &at.path));
+    let block = mem::take(node_mut(v, &at.path));
     if let Some(kids) = kids_mut(node_mut(v, &dest.path)) {
         let k = rng.below(kids.len() + 1);
         kids.insert(k, block);

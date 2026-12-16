@@ -4,6 +4,7 @@ use super::OpError;
 use crate::model::{Mark, Node};
 use crate::norm::merge_text;
 use crate::schema::schema;
+use std::mem;
 
 const ATOM: char = '\u{FFFC}';
 
@@ -82,7 +83,7 @@ fn replace_inline(node: &mut Node, find: &str, replace: &str) -> bool {
     let marks = first
         .and_then(|k| node.content.get(k))
         .map_or_default(|n| n.marks.clone());
-    let old = std::mem::take(&mut node.content);
+    let old = mem::take(&mut node.content);
     node.content = merge_text(splice(old, &spans, (b, e), (replace, marks)));
     true
 }

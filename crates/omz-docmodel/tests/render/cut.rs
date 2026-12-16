@@ -7,6 +7,7 @@ use omz_docmodel::{
     write_y,
 };
 use serde_json::{Map, Value, json};
+use std::iter;
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
 const MD_CUT: &str = "<!-- os-cut: the page continues beyond the server's read limits -->";
@@ -38,7 +39,7 @@ fn long_list(
         .map(|i| item(i, format!("item {i} {filler}")))
         .collect();
     let list = json!({"type": kind, "attrs": {"blockId": list_id}, "content": items});
-    json!({"type": "doc", "content": std::iter::once(list).chain(after.iter().cloned()).collect::<Vec<_>>()})
+    json!({"type": "doc", "content": iter::once(list).chain(after.iter().cloned()).collect::<Vec<_>>()})
 }
 
 /// How many items of list `id` the plain read shows.

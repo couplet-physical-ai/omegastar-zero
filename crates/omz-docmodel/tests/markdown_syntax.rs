@@ -4,6 +4,7 @@ use omz_docmodel::{
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use std::env;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -19,7 +20,7 @@ fn depth(n: &Node) -> usize {
 /// Cases per property run (`DOCMODEL_CASES` raises it for a soak).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -28,6 +29,8 @@ fn cases(default: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::test_runner::FailurePersistence;
+    use proptest::test_runner::FileFailurePersistence;
 
     fn with_ids() -> MarkdownOpts<'static> {
         MarkdownOpts {
@@ -670,10 +673,8 @@ mod tests {
     }
 
     /// Replays a random red on every later run: its seed lands in `proptest-regressions/markdown_syntax.txt`.
-    fn persisted() -> Option<Box<dyn proptest::test_runner::FailurePersistence>> {
-        let file = proptest::test_runner::FileFailurePersistence::Direct(
-            "proptest-regressions/markdown_syntax.txt",
-        );
+    fn persisted() -> Option<Box<dyn FailurePersistence>> {
+        let file = FileFailurePersistence::Direct("proptest-regressions/markdown_syntax.txt");
         Some(Box::new(file))
     }
 

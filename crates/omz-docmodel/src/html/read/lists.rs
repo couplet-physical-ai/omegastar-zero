@@ -104,7 +104,7 @@ fn stray(r: &mut Reader<'_>, id: usize, ctx: &Ctx, kind: Kind, out: &mut Vec<Nod
         return;
     }
     if let Some(last) = out.last_mut().filter(|_| kind != Kind::Decision) {
-        last.content.extend(blocks)
+        last.content.extend(blocks);
     } else {
         let node = r.node(kind.names().1, Map::new(), shape(kind, blocks));
         out.push(node);

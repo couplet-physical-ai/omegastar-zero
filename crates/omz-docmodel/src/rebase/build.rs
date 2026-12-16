@@ -10,6 +10,7 @@ use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 pub(super) struct Build<'r, 'a> {
     pub m: &'r Side<'a>,
@@ -142,7 +143,7 @@ impl<'r, 'a> Build<'r, 'a> {
                 continue;
             }
             let id = m.t.id_of(k);
-            let done = std::mem::replace(
+            let done = mem::replace(
                 &mut run,
                 Run {
                     left: Some(id),
@@ -189,7 +190,7 @@ impl<'a> Placed<'a> {
 }
 
 /// A leaf placed deeper than it was whose content would pass `MAX_DEPTH` there.
-fn too_deep(e: &Entry, depth: usize) -> bool {
+fn too_deep(e: &Entry<'_>, depth: usize) -> bool {
     depth > e.depth && depth + height(e.node, MAX_DEPTH) > MAX_DEPTH + 1
 }
 

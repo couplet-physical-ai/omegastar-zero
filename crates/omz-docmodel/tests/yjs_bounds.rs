@@ -5,6 +5,7 @@ mod cpu_time;
 
 use omz_docmodel::{BlockOp, Doc, FRAGMENT, apply_ops, apply_to_doc, read_y, validate, write_y};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::time::Duration;
 use yrs::{Doc as YDoc, Transact, XmlFragmentRef};
 
@@ -31,9 +32,10 @@ fn ydoc() -> (YDoc, XmlFragmentRef) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn rss_kb(key: &str) -> Option<usize> {
-        let s = std::fs::read_to_string("/proc/self/status").ok()?;
+        let s = fs::read_to_string("/proc/self/status").ok()?;
         s.lines()
             .find(|l| l.starts_with(key))?
             .split_whitespace()
@@ -50,7 +52,7 @@ mod tests {
 
     /// Runs `f`; returns its result, the time it took and the peak resident memory it added (MB, when measurable).
     fn measure<T>(label: &str, f: impl FnOnce() -> T) -> (T, Bounded, Option<f64>) {
-        let reset = std::fs::write("/proc/self/clear_refs", "5").is_ok();
+        let reset = fs::write("/proc/self/clear_refs", "5").is_ok();
         let base = rss_kb("VmRSS:");
         let t = cpu_time::Clock::start();
         let out = f();
@@ -109,7 +111,7 @@ mod tests {
             );
             let label = format!("BlockNotFound on {n} blocks");
             let (r, took, _) =
-                measure(&label, || apply_to_doc(&doc, &Default::default(), &missing));
+                measure(&label, || apply_to_doc(&doc, &HashMap::default(), &missing));
             assert!(r.is_err());
             assert_time(&label, took, 1.0);
         }
@@ -128,7 +130,7 @@ mod tests {
             );
             let label = format!("apply_to_doc replace_text {mb} MB paragraph");
             let (r, took, peak) =
-                measure(&label, || apply_to_doc(&doc, &Default::default(), &edit));
+                measure(&label, || apply_to_doc(&doc, &HashMap::default(), &edit));
             r.unwrap_or_else(|e| panic!("{e}"));
             assert_time(&label, took, 2.0 * mb as f64);
             assert_peak(&label, peak, 12.0 * mb as f64);

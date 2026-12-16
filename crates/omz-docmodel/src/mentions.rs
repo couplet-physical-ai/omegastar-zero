@@ -3,6 +3,8 @@
 use crate::model::{Doc, Mark, Node};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::mem;
+use std::sync::OnceLock;
 
 /// schema.json's pattern for `mention.id` (a bare lowercase uuid, as People serves person ids).
 pub const PERSON_ID_PATTERN: &str =
@@ -10,11 +12,11 @@ pub const PERSON_ID_PATTERN: &str =
 
 /// A bare person uuid outside the importer's placeholder range, the only `id` a mention keeps; anything else is no id.
 pub(crate) fn is_person_id(s: &str) -> bool {
-    static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    static RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
     let re = RE
         .get_or_init(|| regex::Regex::new(PERSON_ID_PATTERN).ok())
         .as_ref();
-    re.is_some_and(|re| re.is_match(s)) && !crate::confluence::is_placeholder(s)
+    re.is_some_and(|re| re.is_match(s)) && !super::confluence::is_placeholder(s)
 }
 
 /// The mention's person id, when it has one.
@@ -83,7 +85,7 @@ fn normalize(n: &mut Node, people: &People) -> bool {
         .iter()
         .any(|c| c.marks.iter().any(|m| mailto(m).is_some()))
     {
-        let (content, links) = mailto_runs(std::mem::take(&mut n.content), people);
+        let (content, links) = mailto_runs(mem::take(&mut n.content), people);
         n.content = content;
         changed |= links;
     }
@@ -95,7 +97,7 @@ fn normalize(n: &mut Node, people: &People) -> bool {
 
 /// Nulls every `stripOnWrite` attr holding a value (null is the stored default, as repair fills it).
 fn strip_own(n: &mut Node) -> bool {
-    let Some((_, spec)) = crate::schema::schema().node(&n.kind) else {
+    let Some((_, spec)) = super::schema::schema().node(&n.kind) else {
         return false;
     };
     let mut changed = false;
@@ -112,7 +114,7 @@ fn strip_own(n: &mut Node) -> bool {
 fn mention(n: &mut Node, people: &People) -> bool {
     let mut changed = false;
     if n.attr_str("id")
-        .is_some_and(crate::confluence::is_placeholder)
+        .is_some_and(super::confluence::is_placeholder)
     {
         n.attrs.insert("id".into(), Value::Null);
         changed = true;
@@ -193,7 +195,7 @@ fn address(s: &str) -> String {
 fn is_address(a: &str) -> bool {
     let parts: Vec<&str> = a.split('@').collect();
     matches!(parts.as_slice(), [l, d] if !l.is_empty() && !d.is_empty())
-        && !crate::confluence::is_placeholder(a)
+        && !super::confluence::is_placeholder(a)
 }
 
 /// The label shows an address (any token holding one, with or without an email beside it) or is this mention's
@@ -242,7 +244,7 @@ fn rename(n: &mut Node, names: &HashMap<String, String>, max: usize) -> bool {
 
 /// `mention.label`'s `maxLength` (UTF-16 units).
 fn label_max() -> usize {
-    let spec = crate::schema::schema()
+    let spec = super::schema::schema()
         .node("mention")
         .and_then(|(_, m)| m.attr("label"));
     spec.and_then(|a| a.max_length).unwrap_or(200)

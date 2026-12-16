@@ -101,7 +101,9 @@ mod tests {
     #[test]
     fn nothing_of_an_unknown_node_leaks_into_any_format() {
         let (y, f) = unknown_page();
-        outputs(&y, &f).iter().for_each(|out| assert_no_leak(out));
+        for out in outputs(&y, &f).iter() {
+            assert_no_leak(out);
+        }
         let text = render_text(&y.transact(), &f);
         assert!(
             !text.contains(PLACEHOLDER),

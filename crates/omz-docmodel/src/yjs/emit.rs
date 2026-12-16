@@ -4,6 +4,7 @@ use crate::model::{Mark, Node};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+use yrs::types::Attrs;
 use yrs::types::xml::XmlFragment;
 use yrs::{Any, In, Text, TransactionMut, Xml, XmlElementPrelim, XmlElementRef, XmlTextPrelim};
 
@@ -12,7 +13,7 @@ pub(super) const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Inserts `node` as an element at `index` of `parent` (clamped to the parent's length).
 pub(super) fn insert_node<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     parent: &F,
     index: u32,
     node: &Node,
@@ -28,7 +29,7 @@ pub(super) fn insert_node<F: XmlFragment>(
 
 /// Inserts `content` (text nodes grouped into one `XmlText` per run, other nodes as elements) at `index`.
 pub(super) fn insert_children<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     el: &F,
     index: u32,
     content: &[Node],
@@ -68,7 +69,7 @@ fn groups(content: &[Node]) -> Vec<Group<'_>> {
 
 /// One `XmlText` at `index` holding the text nodes of `run`, each with its marks.
 pub(super) fn insert_run<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     el: &F,
     index: u32,
     run: &[Node],
@@ -87,7 +88,7 @@ pub(super) fn insert_run<F: XmlFragment>(
 
 /// Sets one attribute; null removes it (y-prosemirror never stores null). A stored value too deep for yrs to
 /// delete (`write::deep`) stays.
-pub(super) fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v: &Value) {
+pub(super) fn set_attr(txn: &mut TransactionMut<'_>, el: &XmlElementRef, k: &str, v: &Value) {
     let old = el.get_attribute(txn, k);
     if old
         .clone()
@@ -107,7 +108,7 @@ pub(super) fn set_attr(txn: &mut TransactionMut, el: &XmlElementRef, k: &str, v:
 }
 
 /// Marks as text formatting attributes: `{bold: {}}`, `{link: {href}}`.
-pub(super) fn mark_attrs(marks: &[Mark]) -> yrs::types::Attrs {
+pub(super) fn mark_attrs(marks: &[Mark]) -> Attrs {
     marks
         .iter()
         .map(|m| {

@@ -41,12 +41,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use std::env;
+use std::fs;
 use yrs::{ReadTxn, StateVector, Transact};
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
 #[cfg(test)]
 fn cases(default: u32) -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
@@ -87,7 +89,7 @@ pub fn accept_states(batch: &str, states: Vec<(String, Value)>) {
     let Some(work) = node::workdir() else { return };
     let dir = node::batch_dir(batch);
     for (name, v) in &states {
-        std::fs::write(dir.join(format!("{name}.rust.json")), v.to_string())
+        fs::write(dir.join(format!("{name}.rust.json")), v.to_string())
             .unwrap_or_else(|e| panic!("{e}"));
     }
     let out = node::run(&work, "accept", &dir, 600);
@@ -100,7 +102,7 @@ pub fn accept_states(batch: &str, states: Vec<(String, Value)>) {
     let parsed: Value = serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
     assert_eq!(parsed["checked"].as_u64(), Some(states.len() as u64));
     eprintln!("y-tiptap accepted {} Yjs states ({batch})", states.len());
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(test)]

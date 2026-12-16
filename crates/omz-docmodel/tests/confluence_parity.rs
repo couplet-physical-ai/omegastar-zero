@@ -13,6 +13,7 @@ use util::{DIR, all, attr, ctx, has_note, of, s};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn conv(body: &str, view: Option<&str>) -> Imported {
         let imp = from_confluence(body, view, &ctx());
@@ -316,8 +317,7 @@ mod tests {
     }
 
     fn fixture(name: &str) -> String {
-        std::fs::read_to_string(format!("{DIR}/view/{name}"))
-            .unwrap_or_else(|e| panic!("{name}: {e}"))
+        fs::read_to_string(format!("{DIR}/view/{name}")).unwrap_or_else(|e| panic!("{name}: {e}"))
     }
 
     #[test]

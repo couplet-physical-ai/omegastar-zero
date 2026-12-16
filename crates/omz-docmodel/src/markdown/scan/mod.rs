@@ -6,6 +6,7 @@ mod rewrite;
 pub(super) use guard::MAX_COLS;
 
 use super::syntax::{Carrier, Dir};
+use crate::validate::MAX_TEXT;
 use pulldown_cmark::Options;
 use std::borrow::Cow;
 
@@ -14,7 +15,7 @@ const MARKER: char = '\u{10FFFD}';
 /// How a `MARKER` of the input is written: item 0, whose source is the character itself.
 const ESCAPED: &str = "\u{10FFFD}0\u{10FFFD}";
 /// Inputs are cut here: twice the text a document may hold leaves room for markup.
-const MAX_INPUT: usize = 2 * crate::validate::MAX_TEXT;
+const MAX_INPUT: usize = 2 * MAX_TEXT;
 
 /// The pulldown-cmark extensions of the dialect.
 pub(super) fn options() -> Options {

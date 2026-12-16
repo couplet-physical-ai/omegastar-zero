@@ -27,7 +27,7 @@ pub(super) struct Plan {
     used: Vec<bool>,
 }
 
-pub(super) fn plan(p: &Pairing, new: &Node) -> Plan {
+pub(super) fn plan(p: &Pairing<'_, '_>, new: &Node) -> Plan {
     let mut w = Walk {
         p,
         count: 0,
@@ -49,7 +49,7 @@ pub(super) fn plan(p: &Pairing, new: &Node) -> Plan {
 }
 
 impl Plan {
-    fn grant(&mut self, p: &Pairing, cl: Claim) {
+    fn grant(&mut self, p: &Pairing<'_, '_>, cl: Claim) {
         if self.used.get(cl.c) != Some(&false) {
             if !cl.edited {
                 self.lost.insert(cl.ni);

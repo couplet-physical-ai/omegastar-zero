@@ -30,6 +30,7 @@ pub use inline_guard::{
     check_unread_inline, write_y_checked, write_y_checked_by_reading,
 };
 pub(crate) use lis::longest_increasing;
+use std::slice;
 pub use write::deep::MAX_YJS_DELETE_DEPTH;
 pub(crate) use write::deep::too_deep_to_delete;
 pub use write::write_y;
@@ -73,7 +74,7 @@ pub fn read_full(txn: &impl ReadTxn, frag: &XmlFragmentRef) -> PageRead {
     let owners = Owners::scan(txn, frag);
     settle(|start| {
         let (doc, reader) = read_page(txn, frag, &owners, start, None);
-        let size = budget::size(std::slice::from_ref(doc.root()));
+        let size = budget::size(slice::from_ref(doc.root()));
         let used = reader.budget.used();
         (
             PageRead {
@@ -98,7 +99,7 @@ pub(crate) fn read_marked(
     settle(|start| {
         let (doc, reader) = read_page(txn, frag, &owners, start, Some(standins));
         let (root, markers) = standins.swap(doc.into_node(), reader.damage.cut.is_some());
-        let size = budget::size(std::slice::from_ref(&root)).saturating_sub(markers);
+        let size = budget::size(slice::from_ref(&root)).saturating_sub(markers);
         let used = reader.budget.used();
         ((root, reader.damage), size, used)
     })
@@ -117,13 +118,13 @@ fn read_page<'a, T: ReadTxn>(
     reader.finish();
     let (doc, fixes) = repair_counted(Node::element("doc", Map::new(), content), true);
     reader.damage.add_fixes(fixes);
-    reader.damage.oversized_tables = crate::text::oversized_tables(doc.root());
+    reader.damage.oversized_tables = super::text::oversized_tables(doc.root());
     (doc, reader)
 }
 
 /// Stores the id each block reads onto every block whose stored `blockId` differs; returns how many. A concurrent
 /// id from the editor plugin wins or loses last-writer-wins; the derived id stays resolvable as an alias.
-pub fn ensure_block_ids(txn: &mut TransactionMut, frag: &XmlFragmentRef) -> usize {
+pub fn ensure_block_ids(txn: &mut TransactionMut<'_>, frag: &XmlFragmentRef) -> usize {
     let mut todo: Vec<(XmlElementRef, String)> = Vec::new();
     {
         let owners = Owners::scan(&*txn, frag);
@@ -143,12 +144,12 @@ fn collect_missing<T: ReadTxn, F: XmlFragment>(
     todo: &mut Vec<(XmlElementRef, String)>,
     depth: usize,
 ) {
-    if depth > crate::validate::MAX_DEPTH {
+    if depth > super::validate::MAX_DEPTH {
         return;
     }
     for child in parent.children(txn) {
         let XmlOut::Element(el) = child else { continue };
-        if crate::schema::schema().has_block_id(el.tag()) {
+        if super::schema::schema().has_block_id(el.tag()) {
             let stored = el.get_attribute(txn, "blockId");
             let fits = stored
                 .clone()

@@ -57,7 +57,9 @@ mod tests {
     const DATA: &str = "node attrs the view does not show";
 
     fn extras(el: &mut El, pairs: &[(&str, &str)]) {
-        pairs.iter().for_each(|(k, v)| extra_attr(el, k, v));
+        for (k, v) in pairs.iter() {
+            extra_attr(el, k, v);
+        }
     }
 
     /// Every row the fixture exercises; anything else that differs fails the comparison.

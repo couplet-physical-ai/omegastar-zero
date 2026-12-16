@@ -1,7 +1,10 @@
 //! What one read may create, so any input gives a document `validate` accepts without building more first:
 //! nodes (past the budget, content degrades to plain text), link and image attribute bytes, and text.
+use crate::attrs;
 use crate::model::{Doc, Node};
+use crate::repair;
 use crate::schema::schema;
+use crate::text;
 use crate::validate::{MAX_NODES, MAX_TEXT};
 use std::cell::Cell;
 
@@ -35,7 +38,7 @@ impl Budget {
     /// Notes a URL refused for a `link`, `image`, `card` or `embed` (scheme, host and reason only).
     pub(super) fn refuse(&self, what: &str, url: &str) {
         let mut all = self.refused.take();
-        all.push(crate::attrs::refusal(what, url));
+        all.push(attrs::refusal(what, url));
         self.refused.set(all);
     }
 
@@ -60,7 +63,7 @@ pub(super) fn spill(n: &Node, out: &mut String) {
         return;
     }
     if schema().node(&n.kind).is_some_and(|(_, s)| s.inline) {
-        out.push_str(&crate::text::inline_text(n));
+        out.push_str(&text::inline_text(n));
         return;
     }
     n.content.iter().for_each(|c| spill(c, out));
@@ -92,7 +95,7 @@ pub(crate) fn fit(doc: Doc) -> Doc {
     let mut root = doc.into_node();
     let mut left = NODE_BUDGET;
     cut(&mut root, &mut left);
-    crate::repair::repair_with(root, true)
+    repair::repair_with(root, true)
 }
 
 fn count(n: &Node) -> usize {

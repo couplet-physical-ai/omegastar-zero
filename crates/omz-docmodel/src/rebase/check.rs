@@ -142,7 +142,7 @@ impl<'r, 'a> Check<'r, 'a> {
 }
 
 /// Current's node `ci` stays where current has it: new in current, or a node the agent kept and did not move.
-pub(super) fn in_current_place(m: &Side, c: &Side, ci: usize) -> bool {
+pub(super) fn in_current_place(m: &Side<'_>, c: &Side<'_>, ci: usize) -> bool {
     c.base_of(ci).is_none() || m.t.id(c.t.id_of(ci)).is_some_and(|mi| m.stays(mi))
 }
 

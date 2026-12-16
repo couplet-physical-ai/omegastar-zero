@@ -17,6 +17,7 @@ use crate::model::{Doc, Node};
 use crate::schema::schema;
 use keep::Keeper;
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use track::Track;
 pub(super) use track::{Fixed, Reduced, fix_of};
 use yrs::types::xml::{XmlFragment, XmlOut};
@@ -24,14 +25,14 @@ use yrs::{ID, ReadTxn, TransactionMut, XmlElementRef, XmlFragmentRef};
 
 /// Makes the fragment hold `doc`, touching only what differs. A block holding content the reader could not read
 /// that `doc` drops, retypes or moves stays where it is, reduced to that content.
-pub fn write_y(txn: &mut TransactionMut, frag: &XmlFragmentRef, doc: &Doc) {
+pub fn write_y(txn: &mut TransactionMut<'_>, frag: &XmlFragmentRef, doc: &Doc) {
     write_y_hinted(txn, frag, doc, None);
 }
 
 /// `write_y` placing unknown inline elements where the written source had its markers (`write_y_checked`); returns
 /// the items of the elements it reduced (kept in place, not paired with `doc`).
 pub(crate) fn write_y_hinted(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     doc: &Doc,
     hints: Option<&Hints>,
@@ -66,7 +67,7 @@ pub(super) struct Wrote {
 
 /// `write_y_hinted` from `pre` (read before the write, nothing written since), noting what it did.
 pub(super) fn write_y_tracked(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     doc: &Doc,
     hints: &Hints,
@@ -170,7 +171,7 @@ impl<'a> Cx<'a> {
 /// `write_y` for block ops: the blocks with read ids in `deleted` are removed whole (`held`: see `held_ids`), and
 /// `veto`, when given, may refuse the write once it knows which blocks hold unread content.
 pub(crate) fn write_y_replacing<E>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     doc: &Doc,
     (deleted, held): (&HashSet<String>, HashSet<String>),
@@ -180,7 +181,7 @@ pub(crate) fn write_y_replacing<E>(
 }
 
 fn write_with<E>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     doc: &Doc,
     ((deleted, held), hints): ((&HashSet<String>, HashSet<String>), Option<&Hints>),
@@ -193,7 +194,7 @@ fn write_with<E>(
 
 /// Writes `doc` over the page's top-level children `kids` (as read before anything is written).
 fn run<'a, E>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     frag: &XmlFragmentRef,
     (doc, kids): (&Doc, &Kids),
     mut cx: Cx<'a>,
@@ -222,7 +223,7 @@ pub(super) fn root_kids<T: ReadTxn>(txn: &T, owners: &Owners, frag: &XmlFragment
 /// Brings the children (at `depth`) of `parent` from `kids` to `new`; unpaired holders stay, reduced, and so do
 /// children too tall for yrs to delete (`deep`).
 fn reconcile<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     parent: &F,
     kids: &Kids,
@@ -289,7 +290,7 @@ fn fill_gaps(kids: &Kids, new: &[Node], anchors: &[(usize, usize)]) -> Vec<Optio
     let mut from = (0, 0);
     for &(i, j) in anchors
         .iter()
-        .chain(std::iter::once(&(kids.kids.len(), new.len())))
+        .chain(iter::once(&(kids.kids.len(), new.len())))
     {
         for (a, b) in longest_increasing(&gap_pairs(kids, (from.0, i), new, (from.1, j))) {
             pair[a] = Some(b);
@@ -370,7 +371,7 @@ fn gap_pairs(
 /// Brings one element (at `depth`) from `old` to `new` (same kind): changed attrs, then children, read from `inner`
 /// (where the page read stood at its first child), so the read stops where `read_y` stopped.
 fn update_element(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     (el, inner): (&XmlElementRef, Budget),
     (old, new): (&Node, &Node),
@@ -399,7 +400,7 @@ fn update_element(
 
 /// Brings the children of `el` (a `new.kind` at `depth`, read from `inner`) to `new`'s content.
 fn update_content(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     (el, inner): (&XmlElementRef, Budget),
     new: &Node,

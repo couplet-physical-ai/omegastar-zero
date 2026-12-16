@@ -5,6 +5,7 @@ use crate::model::Node;
 use crate::validate::MAX_DEPTH;
 use crate::yjs::{Damage, PageRead};
 use std::collections::HashMap;
+use std::slice;
 
 /// Input nesting `repair` never reads: known nodes stop at `MAX_DEPTH`, unknown ones unwrap until `2 * MAX_DEPTH`.
 const MAX_INPUT_DEPTH: usize = 2 * MAX_DEPTH + 1;
@@ -42,7 +43,7 @@ pub(super) fn prune(root: &mut Node) -> Option<String> {
 
 /// The first node in document order below `MAX_INPUT_DEPTH`, found with a heap stack of (siblings, next index).
 fn first_cut(root: &Node) -> Option<String> {
-    let mut stack: Vec<(&[Node], usize)> = vec![(std::slice::from_ref(root), 0)];
+    let mut stack: Vec<(&[Node], usize)> = vec![(slice::from_ref(root), 0)];
     loop {
         let level = stack.len();
         let (kids, at) = stack.last_mut()?;

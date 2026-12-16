@@ -1,6 +1,7 @@
 //! An edited textblock keeps its stored inline nodes outside the one window where the agent's read differs from
 //! the page read back (canon), when the canon holds the stored text and atoms in order (marks may differ).
 use crate::model::{Mark, Node};
+use std::str;
 
 /// One character with its marks, or one inline atom.
 #[derive(Clone, Copy)]
@@ -12,7 +13,7 @@ enum Unit<'a> {
 /// The units of one inline node, from either end.
 #[derive(Clone)]
 enum Units<'a> {
-    Text(std::str::Chars<'a>, &'a [Mark]),
+    Text(str::Chars<'a>, &'a [Mark]),
     Atom(Option<&'a Node>),
 }
 

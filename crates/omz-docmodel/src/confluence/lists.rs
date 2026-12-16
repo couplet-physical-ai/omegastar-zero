@@ -4,6 +4,7 @@ use super::dom::Kid;
 use super::flow::collapse;
 use crate::model::Node;
 use serde_json::{Value, json};
+use std::mem;
 
 const OL_TYPES: &[&str] = &["1", "a", "A", "i", "I"];
 
@@ -95,7 +96,7 @@ fn absorb(cx: &mut Cx<'_>, out: &mut Vec<Node>, stray: &mut Vec<Item>, spec: &Sp
     if stray.is_empty() {
         return;
     }
-    let blocks = cx.group(std::mem::take(stray), &para(Vec::new()));
+    let blocks = cx.group(mem::take(stray), &para(Vec::new()));
     if blocks.is_empty() {
         return;
     }

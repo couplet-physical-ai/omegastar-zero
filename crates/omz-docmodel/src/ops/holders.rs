@@ -2,6 +2,7 @@
 //! batch whose result drops, retypes, reparents or reorders a block holding some (a holder) is refused.
 use super::{BlockOp, OpError};
 use crate::model::{Doc, Node};
+use crate::yjs::UnknownElement;
 use crate::yjs::{PageRead, UnreadBlock, WriteSource, check_unread_inline};
 use std::collections::{HashMap, HashSet};
 use yrs::{ReadTxn, XmlFragmentRef};
@@ -89,8 +90,7 @@ fn inline_reason(read: &PageRead, b: &UnreadBlock) -> String {
         ));
     }
     if b.ambiguous {
-        let here =
-            |u: &&crate::yjs::UnknownElement| u.in_block.as_deref() == Some(b.block_id.as_str());
+        let here = |u: &&UnknownElement| u.in_block.as_deref() == Some(b.block_id.as_str());
         let tags: Vec<String> = read
             .damage
             .unknown

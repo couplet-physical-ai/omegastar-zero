@@ -1,8 +1,10 @@
 //! Inline content: marks stay open across adjacent nodes that share them (like `ProseMirror`'s serializer), inline
 //! atoms are `span.node-<type>.os-node` views (the editor's `views/inline.tsx`).
 use super::{W, doc_url_ok, value_text};
+use crate::mentions;
 use crate::model::{Mark, Node};
 use serde_json::Value;
+use std::ops;
 
 /// `ProseMirror`'s break after a textblock that is empty or ends in a non-text node or a newline.
 pub(super) const TRAILING_BREAK: &str = "<br class=\"ProseMirror-trailingBreak\">";
@@ -196,7 +198,7 @@ fn entity_href(w: &mut W<'_>, url: &str) {
 /// `span.os-mention` with `@Label` (else "someone" / "unknown user"); no address, even from old content.
 fn mention(w: &mut W<'_>, n: &Node) {
     let label = n.attr_str("label").filter(|s| !s.is_empty());
-    let label = label.unwrap_or(if crate::mentions::person_id(n).is_some() {
+    let label = label.unwrap_or(if mentions::person_id(n).is_some() {
         "someone"
     } else {
         "unknown user"
@@ -233,7 +235,7 @@ fn format_date(d: &str) -> String {
 
 /// `YYYY-MM-DD` with a real month and day.
 fn parse_date(d: &str) -> Option<(u32, usize, u32)> {
-    let num = |r: std::ops::Range<usize>| {
+    let num = |r: ops::Range<usize>| {
         d.get(r)
             .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))?
             .parse()

@@ -93,7 +93,7 @@ pub struct Doc(pub(crate) Node);
 impl Doc {
     /// An empty document: one empty paragraph with a fresh block id.
     pub fn empty() -> Doc {
-        crate::repair::repair(Node::element("doc", Map::new(), Vec::new()))
+        super::repair::repair(Node::element("doc", Map::new(), Vec::new()))
     }
 
     pub fn root(&self) -> &Node {

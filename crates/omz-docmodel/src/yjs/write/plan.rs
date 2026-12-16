@@ -74,7 +74,7 @@ fn recreated(kids: &Kids, left: &[bool], (a, b): (usize, usize), span: &[Node]) 
 
 /// Applies a plan back to front, so every index still counts only untouched children; deletions go in ranges.
 pub(super) fn execute<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     parent: &F,
     plan: &Plan<'_>,
@@ -105,7 +105,7 @@ pub(super) fn execute<F: XmlFragment>(
 
 /// Inserts a new block; one carrying an id an unread element holds gets a fresh id (ids stay unique).
 fn insert_new<F: XmlFragment>(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     parent: &F,
     at: u32,
@@ -119,7 +119,7 @@ fn insert_new<F: XmlFragment>(
     cx.keep.inserted(el);
 }
 
-fn flush<F: XmlFragment>(txn: &mut TransactionMut, parent: &F, range: Option<(u32, u32)>) {
+fn flush<F: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &F, range: Option<(u32, u32)>) {
     if let Some((at, len)) = range.filter(|&(at, len)| at.saturating_add(len) <= parent.len(txn)) {
         parent.remove_range(txn, at, len);
     }

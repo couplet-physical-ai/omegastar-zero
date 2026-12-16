@@ -4,7 +4,10 @@ use super::tally::Found;
 use crate::model::Node;
 use crate::norm::{fixup, merge_text};
 use crate::schema::{NodeSpec, Schema, schema};
+use crate::text;
+use crate::urls;
 use serde_json::{Map, Value};
+use std::mem;
 
 /// A child that fits nowhere: block containers give up their children, textblocks their text.
 pub(super) fn unwrap_or_text(n: Node, s: &Schema) -> Vec<Node> {
@@ -63,10 +66,10 @@ pub(crate) fn default_attrs(spec: &NodeSpec) -> Map<String, Value> {
 pub(super) fn embed_or_card(mut n: Node, found: &mut Found) -> Vec<Node> {
     let s = schema();
     let raw = n.attr_str("url").unwrap_or("").to_string();
-    if crate::urls::embed_provider(&raw).is_some()
+    if urls::embed_provider(&raw).is_some()
         && let Some((_, spec)) = s.node("embed")
     {
-        n.attrs = clean_attrs_noted(&spec.attrs, std::mem::take(&mut n.attrs), found);
+        n.attrs = clean_attrs_noted(&spec.attrs, mem::take(&mut n.attrs), found);
         n.content.clear();
         fixup(&mut n);
         return vec![n];
@@ -96,7 +99,7 @@ pub(super) fn required_fallback(spec: &NodeSpec, n: Node) -> Vec<Node> {
     if !spec.inline {
         return Vec::new();
     }
-    let text = crate::text::inline_text(&n);
+    let text = text::inline_text(&n);
     if text.is_empty() {
         Vec::new()
     } else {

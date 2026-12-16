@@ -36,31 +36,32 @@ pub fn from_markdown(md: &str) -> Doc {
 }
 
 /// `from_markdown` plus what the read refused (`ReadNotes`): a refused URL leaves its text, alt or label.
-pub fn from_markdown_noted(md: &str) -> (Doc, crate::urls::ReadNotes) {
+pub fn from_markdown_noted(md: &str) -> (Doc, super::urls::ReadNotes) {
     let (raw, notes) = parse_raw_noted(md);
     (fit(repair(raw)), notes)
 }
 
 /// `parse_raw` plus the read's `ReadNotes`.
-pub(crate) fn parse_raw_noted(md: &str) -> (crate::model::Node, crate::urls::ReadNotes) {
+pub(crate) fn parse_raw_noted(md: &str) -> (super::model::Node, super::urls::ReadNotes) {
     let (raw, refused_urls) = read::parse_noted(md);
-    (raw, crate::urls::ReadNotes { refused_urls })
+    (raw, super::urls::ReadNotes { refused_urls })
 }
 
 pub(crate) use read::fit;
+use std::ops;
 
 /// The unrepaired tree (ids as written), for callers that settle ids themselves before `repair`.
-pub(crate) fn parse_raw(md: &str) -> crate::model::Node {
+pub(crate) fn parse_raw(md: &str) -> super::model::Node {
     read::parse(md)
 }
 
 /// `parse_raw` plus each top-level block's byte range in `md`, when the reader can tell.
-pub(crate) fn parse_spans(md: &str) -> (crate::model::Node, Option<Vec<std::ops::Range<usize>>>) {
+pub(crate) fn parse_spans(md: &str) -> (super::model::Node, Option<Vec<ops::Range<usize>>>) {
     read::parse_spans(md)
 }
 
 /// Each top-level block's markdown, as `to_markdown_with` writes it (joined by blank lines).
-pub(crate) fn chunks(doc: &Doc, opts: &MarkdownOpts) -> Vec<String> {
+pub(crate) fn chunks(doc: &Doc, opts: &MarkdownOpts<'_>) -> Vec<String> {
     write::chunks(doc, opts)
 }
 
@@ -70,6 +71,6 @@ pub fn to_markdown(doc: &Doc) -> String {
 }
 
 /// Markdown with options.
-pub fn to_markdown_with(doc: &Doc, opts: &MarkdownOpts) -> String {
+pub fn to_markdown_with(doc: &Doc, opts: &MarkdownOpts<'_>) -> String {
     write::render(doc, opts)
 }

@@ -242,7 +242,7 @@ fn atom_text(n: &Node) -> String {
 /// and old content may still carry one).
 fn mention_name(n: &Node) -> &str {
     let label = n.attr_str("label").filter(|l| !l.trim().is_empty());
-    let none = if crate::mentions::person_id(n).is_some() {
+    let none = if super::mentions::person_id(n).is_some() {
         "someone"
     } else {
         "unknown user"
@@ -322,7 +322,7 @@ struct Collector {
 impl Collector {
     /// Adds `v` once; empty values and import placeholders are not references.
     fn push(&mut self, list: usize, v: Option<&str>) {
-        let Some(v) = v.filter(|v| !v.is_empty() && !crate::confluence::is_placeholder(v)) else {
+        let Some(v) = v.filter(|v| !v.is_empty() && !super::confluence::is_placeholder(v)) else {
             return;
         };
         let (Some(out), Some(seen)) = (self.lists.get_mut(list), self.seen.get_mut(list)) else {
@@ -360,7 +360,7 @@ impl Collector {
 
     /// Its person id; the address only when it has none (an address beside an id is inert).
     fn mention(&mut self, n: &Node) {
-        match crate::mentions::person_id(n) {
+        match super::mentions::person_id(n) {
             Some(id) => self.push(MENTIONS, Some(id)),
             None => self.push(MENTION_EMAILS, n.attr_str("email")),
         }

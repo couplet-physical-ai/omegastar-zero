@@ -5,6 +5,8 @@ use super::edits::edited;
 use super::inventory::{Block, Inventory};
 use super::ydoc::Page;
 use crate::docgen;
+use std::collections::HashMap;
+
 use omz_docmodel::{
     ConflictKind, Doc, MarkdownOpts, from_markdown_onto, rebase_onto, to_markdown_with,
 };
@@ -197,12 +199,13 @@ fn op_kind(op: &super::edits::Op) -> &'static str {
 
 /// The generator reaches every edit kind on both sides and every overlap kind (else the properties prove little).
 pub(crate) fn coverage(seeds: u64) -> Result<(), String> {
-    let mut seen: std::collections::HashMap<String, usize> = Default::default();
+    let mut seen: HashMap<String, usize> = HashMap::default();
     for seed in 0..seeds {
         let c = case(seed, 4);
         for (side, ops) in [("agent", &c.agent.ops), ("typist", &c.typist.ops)] {
-            ops.iter()
-                .for_each(|op| *seen.entry(format!("{side} {}", op_kind(op))).or_default() += 1);
+            for op in ops.iter() {
+                *seen.entry(format!("{side} {}", op_kind(op))).or_default() += 1;
+            }
         }
         for (_, k) in overlap(seed)? {
             *seen.entry(format!("{k:?}")).or_default() += 1;

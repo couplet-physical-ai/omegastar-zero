@@ -13,6 +13,7 @@ mod views;
 
 use super::HtmlOpts;
 use super::tags::kebab;
+use crate::attrs;
 use crate::attrs::url_allowed;
 use crate::model::{Doc, Node};
 use crate::schema::schema;
@@ -184,7 +185,7 @@ impl W<'_> {
 
 /// A URL from the document re-checked by the rule of attr `attr` of node or mark `kind`.
 fn doc_url_ok(kind: &str, attr: &str, url: &str) -> bool {
-    crate::attrs::url_ok_for(kind, attr, url)
+    attrs::url_ok_for(kind, attr, url)
 }
 
 /// An http(s)/omegastar URL or a same-site path or fragment, built from options (pages, files, entities).

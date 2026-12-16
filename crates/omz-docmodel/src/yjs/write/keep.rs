@@ -1,15 +1,19 @@
 //! Holders: read blocks with content the reader could not read inside, at any depth. A write never removes such
 //! content: a holder the new document drops, retypes or moves stays in place, reduced to it (README).
 use super::{Cx, reconcile, textlike};
+use crate::ids;
 use crate::model::Node;
 use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
 use crate::yjs::budget::Budget;
 use crate::yjs::kids::{Kids, Old, read_kids};
+use crate::yjs::read;
 use crate::yjs::read::{Owners, Reader};
 use crate::yjs::text::{has_unread, update_inline};
 use crate::yjs::values::{item_id, out_to_json};
 use std::collections::{HashMap, HashSet};
+use std::iter;
+use std::mem;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{ID, ReadTxn, TransactionMut, Xml, XmlElementRef};
 
@@ -99,7 +103,7 @@ impl Keeper {
         let holds = if schema().node(&tag).is_none() {
             true
         } else if depth >= MAX_DEPTH {
-            !crate::yjs::read::fits_at_limit(txn, el)
+            !read::fits_at_limit(txn, el)
         } else if textlike(&tag) {
             has_unread(txn, owners, (el, inner), (&tag, depth))
         } else {
@@ -119,12 +123,12 @@ impl Keeper {
 
     /// The elements the write inserted (each with what it holds).
     pub(crate) fn take_inserted(&mut self) -> Vec<XmlElementRef> {
-        std::mem::take(&mut self.inserted)
+        mem::take(&mut self.inserted)
     }
 
     /// Gives a fresh id to every inserted element carrying the id of a holder kept in place (a moved or retyped
     /// copy of it), so ids stay unique and the holder keeps its own.
-    pub(crate) fn reissue(&mut self, txn: &mut TransactionMut, held: &HashSet<String>) {
+    pub(crate) fn reissue(&mut self, txn: &mut TransactionMut<'_>, held: &HashSet<String>) {
         if self.kept.is_empty() {
             return;
         }
@@ -137,7 +141,7 @@ impl Keeper {
                 .is_some_and(|id| self.kept.contains(id))
             {
                 let taken = |id: &String| self.kept.contains(id) || held.contains(id);
-                let fresh = std::iter::repeat_with(crate::ids::new_block_id).find(|id| !taken(id));
+                let fresh = iter::repeat_with(ids::new_block_id).find(|id| !taken(id));
                 el.insert_attribute(txn, "blockId", fresh.unwrap_or_default());
             }
             stack.extend(el.children(&*txn).filter_map(|c| {
@@ -218,7 +222,7 @@ pub(super) fn reduced<T: ReadTxn>(
 /// Reduces the holder `el` (at `depth`) to what the reader could not read: its readable content goes as the new
 /// document says (nothing of it is left), unread children and holders below stay. Its ids are noted as kept.
 pub(super) fn reduce(
-    txn: &mut TransactionMut,
+    txn: &mut TransactionMut<'_>,
     cx: &mut Cx<'_>,
     (el, inner): (&XmlElementRef, Budget),
     depth: usize,

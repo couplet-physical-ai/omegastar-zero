@@ -2,6 +2,7 @@
 use super::NoteKind;
 use super::colors;
 use super::cx::{Cx, Fl, Item, atom, cut16, text};
+use crate::attrs;
 use crate::model::Mark;
 use serde_json::{Value, json};
 
@@ -92,7 +93,7 @@ fn colour(cx: &mut Cx<'_>, fl: &Fl, css: &str, mark: &str) -> Fl {
 /// `<time datetime>` → `date`; without a valid date the element is dropped (its text, if any, kept).
 pub(super) fn time(cx: &mut Cx<'_>, el: usize, fl: &Fl) -> Vec<Item> {
     let dt = cx.dom.attr(el, "datetime").map_or("", str::trim);
-    if let Some(d) = dt.get(..10).filter(|d| crate::attrs::is_date(d)) {
+    if let Some(d) = dt.get(..10).filter(|d| attrs::is_date(d)) {
         vec![Item::Inline(atom("date", &[("date", json!(d))], fl))]
     } else {
         cx.invalid("time", "a date without a valid datetime was dropped");

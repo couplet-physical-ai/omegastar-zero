@@ -1,9 +1,10 @@
 //! Property: arbitrary Yjs content (known and unknown elements, any attrs, text with U+0000 and controls, any
 //! formatting) reads into a document whose every derived string is storable and round-trips through `serde_json`.
 use super::{doc_storable, storable, storable_json};
-use omz_docmodel::{FRAGMENT, HtmlOpts, read_full, render_page};
+use omz_docmodel::{FRAGMENT, HtmlOpts, MarkdownOpts, read_full, render_page};
 use proptest::prelude::*;
 use serde_json::{Value, json};
+use std::env;
 use yrs::types::Attrs;
 use yrs::{
     Any, Doc as YDoc, Text, Transact, TransactionMut, Xml, XmlElementPrelim, XmlFragment,
@@ -145,14 +146,16 @@ fn any_of(v: &Value) -> Any {
     Any::from_json(&v.to_string()).unwrap_or(Any::Null)
 }
 
-fn build<P: XmlFragment>(txn: &mut TransactionMut, parent: &P, node: &Y) {
+fn build<P: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &P, node: &Y) {
     match node {
         Y::El(tag, attrs, kids) => {
             let e = parent.push_back(txn, XmlElementPrelim::empty(tag.as_str()));
             for (k, v) in attrs {
                 e.insert_attribute(txn, k.as_str(), any_of(v));
             }
-            kids.iter().for_each(|k| build(txn, &e, k));
+            for k in kids.iter() {
+                build(txn, &e, k);
+            }
         }
         Y::Text(runs) => {
             let t = parent.push_back(txn, XmlTextPrelim::new(""));
@@ -169,7 +172,7 @@ fn build<P: XmlFragment>(txn: &mut TransactionMut, parent: &P, node: &Y) {
 }
 
 fn cases() -> u32 {
-    std::env::var("DOCMODEL_CASES")
+    env::var("DOCMODEL_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(128)
@@ -184,14 +187,14 @@ proptest! {
         let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
         {
             let mut txn = doc.transact_mut();
-            planted.iter().for_each(|n| build(&mut txn, &frag, n));
+            for n in planted.iter() { build(&mut txn, &frag, n); }
         }
         let txn = doc.transact();
         let read = read_full(&txn, &frag);
         prop_assert!(doc_storable(&read.doc).is_ok(), "{:?}: {:?}", doc_storable(&read.doc), read.doc.to_json());
         prop_assert!(storable_json(&serde_json::to_value(&read.damage).unwrap_or_default()).is_ok(), "{:?}", read.damage);
         let page = render_page(&txn, &frag);
-        let outs = [page.text(), page.markdown(&Default::default()), page.html(&HtmlOpts::default())];
+        let outs = [page.text(), page.markdown(&MarkdownOpts::default()), page.html(&HtmlOpts::default())];
         prop_assert!(outs.iter().all(|s| storable(s)), "U+0000 in a render: {outs:?}");
     }
 }

@@ -9,6 +9,7 @@ use omz_docmodel::{
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use yrs::branch::Branch;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{Doc as YDoc, OffsetKind, Options, ReadTxn, Transact, Xml, XmlFragmentRef};
 
@@ -62,9 +63,8 @@ pub(crate) fn run(seed: u64, edit: usize) -> Result<Option<Case>, String> {
     let (y, frag, d0) = start(seed)?;
     let before = items(&y, &frag);
     let mut rng = Rng::new(seed ^ 0x5eed);
-    let expected = match edit_doc(&y, &frag, &d0, edit, &mut rng)? {
-        Some(d) => d,
-        None => return Ok(None),
+    let Some(expected) = edit_doc(&y, &frag, &d0, edit, &mut rng)? else {
+        return Ok(None);
     };
     let after = read_y(&y.transact(), &frag);
     let tag = format!("seed {seed} edit {}", EDITS[edit]);
@@ -233,7 +233,9 @@ pub(crate) fn canon_json(mut v: Value, known: &HashSet<String>) -> Value {
             *id = Value::String(format!("fresh{n}"));
         }
         if let Some(Value::Array(kids)) = v.get_mut("content") {
-            kids.iter_mut().for_each(|k| walk(k, known, n));
+            for k in kids.iter_mut() {
+                walk(k, known, n);
+            }
         }
     }
     walk(&mut v, known, &mut 0);
@@ -256,6 +258,6 @@ pub(crate) fn diff(want: &Doc, got: &Doc) -> String {
 
 /// The element's Yjs item id, as text.
 pub(crate) fn item_of(e: &yrs::XmlElementRef) -> String {
-    let b: &yrs::branch::Branch = e.as_ref();
+    let b: &Branch = e.as_ref();
     format!("{:?}", b.id())
 }

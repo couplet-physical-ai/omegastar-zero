@@ -5,7 +5,10 @@ use super::flow::Spans;
 use super::resolve::{format_ph, parse_ph, ph_kind, visit_ph};
 use super::{Imported, NoteKind, RefKind, SourceAnchor, SourceRef};
 use crate::model::Node;
+use crate::repair;
 use std::collections::{HashMap, HashSet};
+use std::iter;
+use std::mem;
 use std::ops::Range;
 
 /// Nodes kept (validate refuses more than 250 000; repair may add a few wrappers).
@@ -35,10 +38,10 @@ pub(super) fn finish(mut cx: Cx<'_>, mut blocks: Vec<(Node, usize)>, spans: &Spa
         );
     }
     width_note(&mut cx);
-    let mut doc = crate::repair::repair_with(root, true);
-    let refs = renumber(&mut doc.0, std::mem::take(&mut cx.refs));
+    let mut doc = repair::repair_with(root, true);
+    let refs = renumber(&mut doc.0, mem::take(&mut cx.refs));
     let ids = block_ids(doc.root());
-    let mut notes = std::mem::take(&mut cx.notes);
+    let mut notes = mem::take(&mut cx.notes);
     notes
         .iter_mut()
         .filter(|n| n.block_id.as_ref().is_some_and(|b| !ids.contains(b)))
@@ -224,7 +227,7 @@ fn match_anchor(frag: &str, keys: &HashMap<String, &str>) -> Option<String> {
     if frag.len() > 512 {
         return None;
     }
-    let candidates = std::iter::once(frag).chain(
+    let candidates = iter::once(frag).chain(
         frag.match_indices('-')
             .filter_map(|(i, _)| frag.get(i + 1..)),
     );

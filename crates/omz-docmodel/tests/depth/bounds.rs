@@ -7,7 +7,9 @@ use omz_docmodel::{
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::mem;
 use yrs::types::xml::XmlFragment;
+use yrs::types::xml::XmlOut;
 use yrs::{Doc as YDoc, In, Map, MapPrelim, ReadTxn, Text, Transact, Xml, XmlFragmentRef};
 
 fn delete(y: &YDoc, f: &XmlFragmentRef, id: &str) -> Result<(), OpError> {
@@ -106,7 +108,7 @@ fn hostile_values() -> (YDoc, XmlFragmentRef) {
     para(&mut t, &f, "toppara001", "top");
     let p = para(&mut t, &f, "valuedpara", "v");
     p.insert_attribute(&mut t, "x", In::Any(nested_any(DEEP)));
-    if let Some(yrs::types::xml::XmlOut::Text(xt)) = p.first_child() {
+    if let Some(XmlOut::Text(xt)) = p.first_child() {
         let attrs = HashMap::from([("bold".into(), nested_any(DEEP))]);
         xt.insert_with_attributes(&mut t, 1, "w", attrs);
     }
@@ -143,6 +145,6 @@ fn values_10000_deep_read_and_are_never_deleted_or_overwritten() {
             delete(&y, &f, &derived),
             Err(OpError::TooDeep { .. })
         ));
-        std::mem::forget(y);
+        mem::forget(y);
     });
 }
