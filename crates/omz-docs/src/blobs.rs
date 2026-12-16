@@ -219,3 +219,23 @@ fn missing(id: Uuid) -> Error {
         hint: "Restore the docs file store (the database, or docs-blobs with the fs store) from backup.",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{path_of, sha256};
+
+    #[test]
+    fn content_addresses_are_sha256_split_by_their_first_byte() {
+        let sum = sha256(b"abc");
+        assert_eq!(
+            hex::encode(sum),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            path_of(Path::new("/d"), &sum),
+            Path::new("/d/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+    }
+}

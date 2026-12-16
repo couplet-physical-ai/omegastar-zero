@@ -560,3 +560,232 @@ fn kinds(raw: Option<&str>) -> Result<Vec<String>> {
         None => Ok(wanted),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use omz_core::Error;
+    use omz_identity::kc::KcGroup;
+    use uuid::Uuid;
+
+    use super::{
+        DEFAULT_KINDS, Directory, Principal, PrincipalQuery, UnitKind, kinds, like_escape,
+        normalize, normalize_keys, page, person_key, person_of, unit_key, unit_of, well_formed,
+    };
+
+    const ID: &str = "018f0000-0000-7000-8000-0000000000aa";
+    const ID_UPPER: &str = "018F0000-0000-7000-8000-0000000000AA";
+    const ID_SIMPLE: &str = "018f00000000700080000000000000aa";
+
+    #[test]
+    fn keys_normalize_to_one_stored_form() {
+        let long_role = format!("role:{}", "r".repeat(255));
+        let too_long = format!("role:{}", "r".repeat(256));
+        let cases: Vec<(String, Option<String>)> = vec![
+            ("everyone".into(), Some("everyone".into())),
+            (" Everyone ".into(), Some("everyone".into())),
+            (format!("person:{ID_UPPER}"), Some(format!("person:{ID}"))),
+            (format!("Person:{ID_SIMPLE}"), Some(format!("person:{ID}"))),
+            (format!("DEPARTMENT:{ID}"), Some(format!("department:{ID}"))),
+            (format!("team:{ID}"), Some(format!("team:{ID}"))),
+            (format!("group:{ID}"), Some(format!("group:{ID}"))),
+            ("role:Docs:Write".into(), Some("role:docs:write".into())),
+            (long_role.clone(), Some(long_role)),
+            (too_long, None),
+            ("role:".into(), None),
+            ("role:a b".into(), None),
+            (format!("agent:{ID}"), None),
+            (format!("everyone:{ID}"), None),
+            ("person:not-an-id".into(), None),
+            ("ada@example.org".into(), None),
+            (String::new(), None),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(normalize(&raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn only_stored_forms_are_well_formed() {
+        let cases = [
+            ("everyone".to_owned(), true),
+            ("Everyone".to_owned(), false),
+            (format!("person:{ID}"), true),
+            (format!("person:{ID_UPPER}"), false),
+            ("role:docs".to_owned(), true),
+            ("role:Docs".to_owned(), false),
+            ("garbage".to_owned(), false),
+        ];
+        for (key, want) in cases {
+            assert_eq!(well_formed(&key), want, "{key}");
+        }
+    }
+
+    #[test]
+    fn person_and_unit_keys_round_trip() {
+        let id = Uuid::parse_str(ID).unwrap();
+        assert_eq!(person_key(id), format!("person:{ID}"));
+        assert_eq!(person_of(&person_key(id)), Some(id));
+        for kind in [UnitKind::Department, UnitKind::Team, UnitKind::Group] {
+            assert_eq!(UnitKind::parse(kind.name()), Some(kind));
+            assert_eq!(unit_of(&unit_key(kind, id)), Some((kind, id)));
+            assert_eq!(person_of(&unit_key(kind, id)), None);
+        }
+        assert_eq!(
+            [UnitKind::Department, UnitKind::Team, UnitKind::Group]
+                .map(|kind| (kind.name(), kind.rank())),
+            [("department", 2), ("team", 3), ("group", 4)]
+        );
+        for key in [
+            format!("person:{ID}"),
+            "team:bad".to_owned(),
+            "nocolon".to_owned(),
+        ] {
+            assert_eq!(unit_of(&key), None, "{key}");
+        }
+        assert_eq!(person_of("person:bad"), None);
+        assert_eq!(UnitKind::parse("person"), None);
+    }
+
+    #[test]
+    fn normalize_keys_names_every_bad_key_once() {
+        let raw = [format!("person:{ID_UPPER}"), "everyone".to_owned()];
+        assert_eq!(
+            normalize_keys(&raw).unwrap(),
+            [format!("person:{ID}"), "everyone".to_owned()]
+        );
+        let bad = [
+            "x".to_owned(),
+            "everyone".to_owned(),
+            "a@b".to_owned(),
+            "x".to_owned(),
+        ];
+        let error = normalize_keys(&bad).unwrap_err();
+        assert_eq!(error.body().error.code, "docs_principal_form");
+        assert!(error.to_string().ends_with(": a@b, x"), "{error}");
+    }
+
+    fn group(id: u128, name: &str, path: &str) -> KcGroup {
+        KcGroup {
+            id: Uuid::from_u128(id),
+            name: name.to_owned(),
+            path: path.to_owned(),
+            parent_id: None,
+        }
+    }
+
+    #[test]
+    fn the_directory_holds_teams_and_other_groups_but_no_departments() {
+        let directory = Directory::from_groups(vec![
+            group(1, "teams", "/teams"),
+            group(2, "Platform", "/teams/platform"),
+            group(3, "departments", "/departments"),
+            group(4, "Engineering", "/departments/engineering"),
+            group(5, "On call", "/oncall"),
+            group(6, "Night", "/oncall/night"),
+            group(7, "Teamsters", "/teamsters"),
+        ]);
+        let units: Vec<(u128, UnitKind, &str)> = directory
+            .units
+            .iter()
+            .map(|unit| (unit.id.as_u128(), unit.kind, unit.name.as_str()))
+            .collect();
+        assert_eq!(
+            units,
+            [
+                (2, UnitKind::Team, "Platform"),
+                (5, UnitKind::Group, "On call"),
+                (6, UnitKind::Group, "Night"),
+                (7, UnitKind::Group, "Teamsters"),
+            ]
+        );
+        assert_eq!(
+            directory
+                .unit(Uuid::from_u128(6))
+                .map(|unit| unit.path.as_str()),
+            Some("/oncall/night")
+        );
+        assert_eq!(directory.unit(Uuid::from_u128(4)), None);
+        let cases = [
+            (unit_key(UnitKind::Team, Uuid::from_u128(2)), false),
+            (unit_key(UnitKind::Group, Uuid::from_u128(5)), false),
+            (unit_key(UnitKind::Group, Uuid::from_u128(2)), true),
+            (unit_key(UnitKind::Team, Uuid::from_u128(5)), true),
+            (unit_key(UnitKind::Team, Uuid::from_u128(9)), true),
+            (unit_key(UnitKind::Department, Uuid::from_u128(9)), false),
+            (person_key(Uuid::from_u128(9)), false),
+            ("everyone".to_owned(), false),
+        ];
+        for (key, missing) in cases {
+            assert_eq!(directory.missing(&key), missing, "{key}");
+        }
+    }
+
+    #[test]
+    fn like_patterns_match_wildcards_literally() {
+        assert_eq!(like_escape(r"50%_a\b"), r"50\%\_a\\b");
+        assert_eq!(like_escape("plain"), "plain");
+    }
+
+    #[test]
+    fn kinds_default_to_all_but_roles_and_refuse_unknown_ones() {
+        let defaults: Vec<String> = DEFAULT_KINDS
+            .iter()
+            .map(|kind| (*kind).to_owned())
+            .collect();
+        for raw in [None, Some(""), Some(" , ")] {
+            assert_eq!(kinds(raw).unwrap(), defaults, "{raw:?}");
+        }
+        assert_eq!(kinds(Some(" Person , ROLE ")).unwrap(), ["person", "role"]);
+        let Err(Error::BadRequest { code, message }) = kinds(Some("person,agent")) else {
+            panic!("an unknown kind must be refused");
+        };
+        assert_eq!(code, "docs_unknown_kind");
+        assert!(message.starts_with("unknown kind `agent`"), "{message}");
+    }
+
+    fn principal(n: u8) -> Principal {
+        Principal {
+            principal: format!("role:r{n}"),
+            kind: "role".to_owned(),
+            id: None,
+            label: format!("r{n}"),
+            sublabel: None,
+            avatar_url: None,
+            member_count: None,
+            rank: 5,
+        }
+    }
+
+    #[test]
+    fn pages_follow_the_cursor_to_the_end() {
+        let all: Vec<Principal> = (0..5).map(principal).collect();
+        let mut query = PrincipalQuery {
+            limit: Some(2),
+            ..PrincipalQuery::default()
+        };
+        let mut seen = Vec::new();
+        let mut pages = 0;
+        loop {
+            let found = page(all.clone(), &query).unwrap();
+            pages += 1;
+            assert!(found.items.len() <= 2);
+            seen.extend(found.items.into_iter().map(|item| item.label));
+            match found.next_cursor {
+                Some(cursor) => query.cursor = Some(cursor),
+                None => break,
+            }
+        }
+        assert_eq!(pages, 3);
+        assert_eq!(seen, ["r0", "r1", "r2", "r3", "r4"]);
+        let exact = PrincipalQuery {
+            limit: Some(5),
+            ..PrincipalQuery::default()
+        };
+        assert_eq!(page(all.clone(), &exact).unwrap().next_cursor, None);
+        let broken = PrincipalQuery {
+            cursor: Some("not a cursor".to_owned()),
+            ..PrincipalQuery::default()
+        };
+        assert!(page(all, &broken).is_err());
+    }
+}

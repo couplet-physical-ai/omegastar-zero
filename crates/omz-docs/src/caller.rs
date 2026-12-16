@@ -280,12 +280,17 @@ impl PrincipalCache {
             return Ok(None);
         };
         let loaded = Arc::new(loaded);
+        self.put(person, Arc::clone(&loaded));
+        Ok(Some(loaded))
+    }
+
+    // Expired entries are dropped once the map is big, so people who stopped calling do not pile up.
+    fn put(&self, person: Uuid, principals: Arc<Principals>) {
         let mut map = self.lock();
         if map.len() >= CACHE_SWEEP_AT {
             map.retain(|_, (at, _)| at.elapsed() < PRINCIPALS_TTL);
         }
-        map.insert(person, (Instant::now(), Arc::clone(&loaded)));
-        Ok(Some(loaded))
+        map.insert(person, (Instant::now(), principals));
     }
 
     fn fresh(&self, person: Uuid, max_age: Duration) -> Option<Arc<Principals>> {
@@ -327,4 +332,112 @@ async fn load(state: &AppState, person: Uuid) -> Result<Option<Principals>> {
         name,
         keys,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use omz_core::Actor;
+    use uuid::Uuid;
+
+    use super::{CACHE_SWEEP_AT, Level, PRINCIPALS_TTL, PrincipalCache, Principals, role_keys};
+
+    #[test]
+    fn levels_have_their_code_rank_name_and_wire_form() {
+        let cases = [
+            (Level::View, 1, "view"),
+            (Level::Comment, 2, "comment"),
+            (Level::Edit, 3, "edit"),
+            (Level::Admin, 4, "admin"),
+        ];
+        for (level, code, name) in cases {
+            assert_eq!(level.code(), code);
+            assert_eq!(level.rank(), i16::from(code));
+            assert_eq!(Level::from_rank(i16::from(code)), Some(level));
+            assert_eq!(level.name(), name);
+            assert_eq!(serde_json::to_value(level).unwrap(), name);
+        }
+        for rank in [-1, 0, 5] {
+            assert_eq!(Level::from_rank(rank), None, "{rank}");
+        }
+        assert!(
+            Level::View < Level::Comment
+                && Level::Comment < Level::Edit
+                && Level::Edit < Level::Admin
+        );
+    }
+
+    #[test]
+    fn role_keys_come_from_user_roles_and_key_scopes() {
+        let user = Actor::User {
+            id: Uuid::nil(),
+            email: String::new(),
+            roles: vec![
+                "Docs:Write".to_owned(),
+                "a b".to_owned(),
+                "admin".to_owned(),
+            ],
+        };
+        let key = Actor::ApiKey {
+            key_id: Uuid::nil(),
+            owner: Uuid::nil(),
+            scopes: vec!["docs:read".to_owned()],
+        };
+        let cases = [
+            (user, vec!["role:docs:write", "role:admin"]),
+            (key, vec!["role:docs:read"]),
+            (Actor::Anonymous, vec![]),
+            (Actor::Setup, vec![]),
+        ];
+        for (actor, want) in cases {
+            assert_eq!(role_keys(&actor), want, "{actor:?}");
+        }
+    }
+
+    fn principals() -> Arc<Principals> {
+        Arc::new(Principals {
+            person_id: Uuid::nil(),
+            email: "ada@example.org".to_owned(),
+            name: "Ada".to_owned(),
+            keys: vec!["everyone".to_owned()],
+        })
+    }
+
+    #[test]
+    fn cached_principals_are_reused_until_they_are_older_than_asked() {
+        let cache = PrincipalCache::default();
+        let person = Uuid::from_u128(1);
+        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), None);
+        cache.put(person, principals());
+        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), Some(principals()));
+        assert_eq!(cache.fresh(person, Duration::ZERO), None);
+        let old = Instant::now().checked_sub(PRINCIPALS_TTL * 2).unwrap();
+        cache.lock().insert(person, (old, principals()));
+        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), None);
+        cache.clear();
+        assert!(cache.lock().is_empty());
+    }
+
+    #[test]
+    fn a_full_cache_drops_expired_entries_and_keeps_fresh_ones() {
+        let cache = PrincipalCache::default();
+        let old = Instant::now().checked_sub(PRINCIPALS_TTL * 2).unwrap();
+        let stale = u128::try_from(CACHE_SWEEP_AT - 1).unwrap();
+        for id in 0..stale {
+            cache
+                .lock()
+                .insert(Uuid::from_u128(id), (old, principals()));
+        }
+        cache.put(Uuid::from_u128(u128::MAX), principals());
+        assert_eq!(cache.lock().len(), CACHE_SWEEP_AT);
+        cache.put(Uuid::from_u128(u128::MAX - 1), principals());
+        let mut left: Vec<Uuid> = cache.lock().keys().copied().collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [Uuid::from_u128(u128::MAX - 1), Uuid::from_u128(u128::MAX)]
+        );
+    }
 }

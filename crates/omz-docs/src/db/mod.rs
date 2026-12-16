@@ -3,6 +3,8 @@
 
 pub mod acl;
 pub mod grants;
+#[cfg(test)]
+mod pg_tests;
 
 use omz_core::{AppState, Result, audit};
 use serde::{Deserialize, Deserializer};
@@ -69,4 +71,37 @@ pub fn nullable<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<Uuid>>, D::Error> {
     Option::<Uuid>::deserialize(deserializer).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+    use uuid::Uuid;
+
+    use super::nullable;
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    #[expect(clippy::option_option, reason = "the shape nullable fills")]
+    struct Patch {
+        #[serde(default, deserialize_with = "nullable")]
+        parent: Option<Option<Uuid>>,
+    }
+
+    #[test]
+    fn nullable_fields_tell_omitted_from_null() {
+        let id = Uuid::from_u128(7);
+        let cases = [
+            ("{}".to_owned(), None),
+            (r#"{"parent":null}"#.to_owned(), Some(None)),
+            (format!(r#"{{"parent":"{id}"}}"#), Some(Some(id))),
+        ];
+        for (json, want) in cases {
+            assert_eq!(
+                serde_json::from_str::<Patch>(&json).unwrap(),
+                Patch { parent: want },
+                "{json}"
+            );
+        }
+        assert!(serde_json::from_str::<Patch>(r#"{"parent":"x"}"#).is_err());
+    }
 }

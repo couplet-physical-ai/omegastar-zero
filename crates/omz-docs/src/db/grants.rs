@@ -229,3 +229,62 @@ pub async fn list(conn: &mut PgConnection, state: &AppState, acl: Uuid) -> Resul
         })
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{GrantIn, normalize_all};
+    use crate::caller::Level;
+
+    const ID: &str = "018f0000-0000-7000-8000-0000000000aa";
+
+    fn grant(principal: &str, level: Level) -> GrantIn {
+        GrantIn {
+            principal: principal.to_owned(),
+            level,
+        }
+    }
+
+    #[test]
+    fn grants_keep_each_principal_once_at_its_highest_level() {
+        let grants = [
+            grant(&format!("person:{}", ID.to_uppercase()), Level::View),
+            grant("Everyone", Level::Comment),
+            grant(&format!("person:{ID}"), Level::Edit),
+            grant("everyone", Level::View),
+        ];
+        assert_eq!(
+            normalize_all(&grants).unwrap(),
+            [
+                (format!("person:{ID}"), Level::Edit),
+                ("everyone".to_owned(), Level::Comment)
+            ]
+        );
+        assert_eq!(normalize_all(&[]).unwrap(), []);
+    }
+
+    #[test]
+    fn grants_in_no_accepted_form_are_all_named() {
+        let grants = [
+            grant("everyone", Level::View),
+            grant("b@x", Level::Edit),
+            grant("a", Level::View),
+        ];
+        let error = normalize_all(&grants).unwrap_err();
+        assert_eq!(error.body().error.code, "docs_principal_form");
+        assert!(error.to_string().ends_with(": a, b@x"), "{error}");
+    }
+
+    #[test]
+    fn grants_in_refuse_unknown_fields() {
+        let ok: GrantIn =
+            serde_json::from_str(r#"{"principal":"everyone","level":"edit"}"#).unwrap();
+        assert_eq!(ok, grant("everyone", Level::Edit));
+        assert!(
+            serde_json::from_str::<GrantIn>(r#"{"principal":"everyone","level":"edit","x":1}"#)
+                .is_err()
+        );
+        assert!(
+            serde_json::from_str::<GrantIn>(r#"{"principal":"everyone","level":"owner"}"#).is_err()
+        );
+    }
+}

@@ -382,3 +382,140 @@ pub fn cache_headers(tag: &str) -> [(header::HeaderName, HeaderValue); 2] {
         ),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue, header};
+    use uuid::Uuid;
+
+    use super::{PageAccess, SpaceAccess, cache_headers, etag, not_modified};
+    use crate::caller::Level;
+
+    fn page(level: Level) -> PageAccess {
+        PageAccess {
+            page_id: Uuid::nil(),
+            space_id: Uuid::nil(),
+            space_key: "ENG".to_owned(),
+            parent_id: None,
+            acl_id: Uuid::nil(),
+            own_acl: false,
+            trashed: false,
+            archived: false,
+            level,
+            break_glass: false,
+            sees_all: false,
+        }
+    }
+
+    fn space(level: Option<Level>) -> SpaceAccess {
+        SpaceAccess {
+            space_id: Uuid::nil(),
+            key: "ENG".to_owned(),
+            acl_id: Uuid::nil(),
+            kind: "team".to_owned(),
+            archived: false,
+            level,
+            sees_all: false,
+        }
+    }
+
+    fn code(result: Result<(), omz_core::Error>) -> String {
+        result.map_or_else(|error| error.body().error.code, |()| "ok".to_owned())
+    }
+
+    #[test]
+    fn a_level_allows_what_it_reaches_and_an_archive_only_reading_or_admins() {
+        let cases = [
+            (Level::View, false, Level::View, "ok"),
+            (Level::View, false, Level::Comment, "docs_level_required"),
+            (Level::Comment, false, Level::Comment, "ok"),
+            (Level::Edit, false, Level::Admin, "docs_level_required"),
+            (Level::Admin, false, Level::Admin, "ok"),
+            (Level::View, true, Level::View, "ok"),
+            (Level::Edit, true, Level::View, "ok"),
+            (Level::Edit, true, Level::Comment, "docs_archived"),
+            (Level::Edit, true, Level::Edit, "docs_archived"),
+            (Level::Comment, true, Level::Edit, "docs_level_required"),
+            (Level::Admin, true, Level::Edit, "ok"),
+            (Level::Admin, true, Level::Admin, "ok"),
+        ];
+        for (level, archived, needed, want) in cases {
+            let on_page = PageAccess {
+                archived,
+                ..page(level)
+            };
+            let on_space = SpaceAccess {
+                archived,
+                ..space(Some(level))
+            };
+            let on_page = code(on_page.require(needed).map(|_| ()));
+            let on_space = code(on_space.require(needed).map(|_| ()));
+            assert_eq!(
+                [on_page, on_space],
+                [want; 2],
+                "{level:?} archived={archived} needs {needed:?}"
+            );
+        }
+        assert_eq!(
+            code(space(None).require(Level::View).map(|_| ())),
+            "docs_level_required"
+        );
+    }
+
+    #[test]
+    fn etags_hash_every_part_with_its_length() {
+        let tag = etag(&[b"ab", b"c"]);
+        assert_eq!(tag.len(), 34);
+        assert!(tag.starts_with('"') && tag.ends_with('"'));
+        assert!(tag.trim_matches('"').bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(tag, etag(&[b"ab", b"c"]));
+        assert_ne!(tag, etag(&[b"a", b"bc"]));
+        assert_ne!(tag, etag(&[b"abc"]));
+        assert_eq!(etag(&[]), "\"e3b0c44298fc1c149afbf4c8996fb924\"");
+    }
+
+    #[test]
+    fn if_none_match_names_the_tag_weakly_strongly_or_with_a_star() {
+        let tag = "\"abc\"";
+        let cases: [(Option<&str>, bool); 7] = [
+            (None, false),
+            (Some("\"abc\""), true),
+            (Some("W/\"abc\""), true),
+            (Some("\"x\", \"abc\""), true),
+            (Some("*"), true),
+            (Some("\"abd\""), false),
+            (Some(""), false),
+        ];
+        for (header_value, want) in cases {
+            let mut headers = HeaderMap::new();
+            if let Some(value) = header_value {
+                headers.insert(header::IF_NONE_MATCH, HeaderValue::from_str(value).unwrap());
+            }
+            assert_eq!(not_modified(&headers, tag), want, "{header_value:?}");
+        }
+        let mut opaque = HeaderMap::new();
+        opaque.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_bytes(b"\"abc\"\xff").unwrap(),
+        );
+        assert!(!not_modified(&opaque, tag));
+    }
+
+    #[test]
+    fn cache_headers_carry_the_tag_and_ask_for_revalidation() {
+        let [(etag_name, etag_value), (cache_name, cache_value)] = cache_headers("\"abc\"");
+        assert_eq!(
+            (etag_name, etag_value),
+            (header::ETAG, HeaderValue::from_static("\"abc\""))
+        );
+        assert_eq!(
+            (cache_name, cache_value),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-cache")
+            )
+        );
+        let [(_, fallback), _] = cache_headers("bad\ntag");
+        assert_eq!(fallback, "\"0\"");
+    }
+}
