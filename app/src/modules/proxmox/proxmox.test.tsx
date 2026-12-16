@@ -128,7 +128,7 @@ describe("overview", () => {
     const send = push;
     await act(async () => send({ type: "node", data: { ...hot, cpu: 0.12 } }));
     await until(() => meter("CPU of pve-prod-04")?.getAttribute("aria-valuenow") === "12", "the live CPU");
-    await act(async () => send({ type: "alert_cleared", data: { id: "a-lab-03-offline" } }));
+    await act(async () => send({ type: "alert_cleared", data: { id: "node_offline:node:lab/lab-03" } }));
     await until(() => document.querySelectorAll(".pve-alert").length === 5, "the cleared alert");
     expect(await violations(host)).toEqual([]);
   });
@@ -159,7 +159,7 @@ describe("adding the first host", () => {
     const create = await until(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Create enroll command")), "the button");
     await act(async () => create.click());
     const command = await until(() => host.querySelector(".pve-command__text"), "the command");
-    expect(command.textContent).toMatch(/^curl -fsSL .*enroll\.sh \| bash -s -- \S+$/);
+    expect(command.textContent).toMatch(/^curl -fsSLk? .*enroll\.sh \| bash -s -- \S+$/);
     expect(host.textContent).toContain("Waiting for the host to run it");
     fake.enroll();
     await until(() => host.textContent?.includes("Added pve-a1"), "the added host", 5000);
