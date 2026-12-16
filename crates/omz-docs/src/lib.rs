@@ -18,6 +18,7 @@ mod notices;
 mod pg_tests;
 pub mod principals;
 mod store;
+pub mod unfurl;
 pub mod versions;
 
 pub use hub::{Docs, start};
@@ -51,7 +52,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(m3::attachments::routes(state.clone()))
         .merge(m3::export::routes(state.clone()))
         .merge(m3::events::routes(state.clone()))
-        .merge(health::routes(state))
+        .merge(health::routes(state.clone()))
+        .merge(unfurl::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -65,6 +67,7 @@ fn openapi() -> OpenApiDoc {
     doc.merge(m3::export::Operations::openapi());
     doc.merge(m3::events::Operations::openapi());
     doc.merge(health::Operations::openapi());
+    doc.merge(unfurl::Operations::openapi());
     doc
 }
 
