@@ -1,6 +1,6 @@
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { FormStatus, formKey, useForm } from "../../ui";
+import { type FieldBinding, FieldError, FormStatus, formKey, useForm } from "../../ui";
 import { type Trigger, applyCompletion, findTrigger, matchUsers, mentionMarkup, uploadMarkdown, wrapSelection } from "./autocomplete";
 import { EmojiPicker } from "./EmojiPicker";
 import { type EmojiCatalog, type EmojiEntry, emojiChar, loadCatalog, searchEmoji } from "./emoji";
@@ -220,7 +220,7 @@ export function Composer(props: Props) {
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      <FormStatus form={form} summary="never" />
+      <FormStatus form={form} summary="never" restoredNote={false} />
       {options.length && trigger ? (
         <ul className="chat-autocomplete" role="listbox" aria-label={trigger.kind === "mention" ? "People" : "Emoji"}>
           {options.map((o, i) => (
@@ -329,17 +329,9 @@ export function Composer(props: Props) {
       <div className="chat-composer-foot">
         {form.errors.content || form.errors.topic ? (
           <span className="chat-error-text">
-            {form.errors.topic ? (
-              <span className="ui-field__error" id={`${topicInput.id}-error`}>
-                {form.errors.topic}
-              </span>
-            ) : null}
+            <FieldError field={form.field("topic") as FieldBinding} />
             {form.errors.topic && form.errors.content ? " " : null}
-            {form.errors.content ? (
-              <span className="ui-field__error" id={`${contentInput.id}-error`}>
-                {form.errors.content}
-              </span>
-            ) : null}
+            <FieldError field={form.field("content") as FieldBinding} />
           </span>
         ) : (
           <span className="chat-typing">{props.typingText}</span>

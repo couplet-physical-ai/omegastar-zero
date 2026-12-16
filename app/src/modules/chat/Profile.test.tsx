@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { fakeApi, fieldError, invalid, render, settle, submit, type, unmount } from "../../ui/form/testing";
+import { fakeApi, fieldError, invalid, render, settle, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { EditProfile } from "./Profile";
 import type { ChatState } from "./reducer";
 
@@ -27,13 +27,15 @@ describe("Edit your profile", () => {
     const calls = fakeApi(({ method, path }) => {
       if (path === "/api/me") return { status: 200, body: { id: "p1" } };
       if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: { id: "p1", name: "Lin Wu", title: "Engineer", pronouns: "", timezone: "UTC" } };
-      if (method === "PATCH") return invalid("invalid_pronouns", "field is longer than allowed");
+      if (method === "PATCH") return invalid("invalid_pronouns", "pronouns were not accepted", { pronouns: "field is longer than allowed" });
       return undefined;
     });
     const page = <EditProfile state={state} rewrite={{}} onClose={noop} onStatus={() => Promise.resolve()} />;
     await render(page);
     await settle();
     expect(field("title").value).toBe("Engineer");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.querySelector("dialog .chat-photo-col .ui-field__mark")?.textContent).toBe("Optional");
     await type(field("pronouns"), "they/them");
     await submit(field("pronouns"));
     expect(fieldError(field("pronouns"))).toBe("Field is longer than allowed.");

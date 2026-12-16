@@ -53,6 +53,7 @@ describe("Edit a message", () => {
     await settle();
     const box = () => host.querySelector('textarea[name="content"]') as HTMLTextAreaElement;
     expect(box().value).toBe("old text");
+    expect(box().getAttribute("aria-required")).toBe("true");
     await type(box(), "new text");
     await submit(box());
     expect(fieldError(box())).toBe("Message too long.");
@@ -62,5 +63,17 @@ describe("Edit a message", () => {
     await submit(box());
     expect(box()).toBeNull();
     expect(storedDrafts()).toBe("");
+  });
+
+  it("asks for some text instead of saving an empty message", async () => {
+    const calls = fakeApi(() => ({ status: 200, body: { result: "success" } }));
+    const host = await render(<MessageItem message={MESSAGE} grouped={false} me={1} users={{}} realmEmoji={{}} rewrite={{}} inThread={false} actions={ACTIONS} />);
+    await click(host.querySelector('button[aria-label="Edit message"]'));
+    await settle();
+    const box = host.querySelector('textarea[name="content"]') as HTMLTextAreaElement;
+    await type(box, "  ");
+    await submit(box);
+    expect(fieldError(box)).toBe("Write the message, or delete it instead.");
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 });

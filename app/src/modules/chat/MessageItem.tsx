@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 
-import { FormStatus, formKey, useForm } from "../../ui";
+import { type FieldBinding, FieldError, FormStatus, formKey, useForm } from "../../ui";
 import { EmojiPicker } from "./EmojiPicker";
 import { RenderedHtml } from "./Rendered";
 import { parseNarrowHash, type View } from "./narrow";
@@ -211,8 +211,8 @@ function EditMessage({ id, initial, onSave, onDone }: { id: number; initial: str
       <FormStatus form={form} summary="never" />
       <textarea {...content} autoFocus rows={Math.min(10, form.values.content.split("\n").length + 1)} onKeyDown={onKeyDown} aria-label="Edit message" />
       {form.errors.content ? (
-        <p className="chat-error-text ui-field__error" id={`${content.id}-error`}>
-          {form.errors.content}
+        <p className="chat-error-text">
+          <FieldError field={form.field("content") as FieldBinding} />
         </p>
       ) : null}
       <div className="chat-msg-edit-actions">

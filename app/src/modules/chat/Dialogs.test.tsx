@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PermissionsProvider } from "../../ui";
-import { button, click, fakeApi, fieldError, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
-import { ChannelBrowser, NewChannel, type NewStream } from "./Dialogs";
+import { button, click, fakeApi, fieldError, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { ChannelBrowser, NewChannel, NewDm, type NewStream } from "./Dialogs";
 import type { ChatState } from "./reducer";
 import { refused } from "./testing";
 
@@ -28,6 +28,8 @@ describe("Create a channel", () => {
     });
     const created: NewStream[] = [];
     await render(<NewChannel initialText="" onCreated={(stream) => created.push(stream)} onClose={() => undefined} />);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(document.activeElement).toBe(nameField());
     await type(nameField(), "ops");
     await type(document.querySelector('dialog [name="description"]'), "Operations");
     await click(document.querySelector('dialog [name="isPrivate"]'));
@@ -69,5 +71,28 @@ describe("Create a channel", () => {
     await render(browser);
     await settle();
     expect(button(document.body, "Add new channel…")).toBeNull();
+  });
+});
+
+describe("New message", () => {
+  const state = {
+    me: 1,
+    users: {
+      1: { user_id: 1, full_name: "Lin Wu", email: "lin@example.org", is_bot: false },
+      2: { user_id: 2, full_name: "Ana Ruiz", email: "ana@example.org", is_bot: false },
+    },
+  } as unknown as ChatState;
+
+  it("marks the people field Required and opens the conversation with the people picked", async () => {
+    fakeApi(() => undefined);
+    const started: number[][] = [];
+    await render(<NewDm state={state} rewrite={{}} onClose={() => undefined} onStart={(ids) => started.push(ids)} />);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    const find = document.querySelector("dialog input.chat-bare") as HTMLInputElement;
+    expect(find.labels?.[0]?.querySelector(".ui-field__mark")?.textContent).toBe("Required");
+    expect(find.getAttribute("aria-required")).toBe("true");
+    await click([...document.querySelectorAll("dialog .chat-people-list button")].find((item) => item.textContent?.includes("Ana Ruiz")) ?? null);
+    await submit(find);
+    expect(started).toEqual([[2]]);
   });
 });

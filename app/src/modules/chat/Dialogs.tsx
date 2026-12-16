@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { CheckboxField, type CreateFormProps, type Creator, FormDialog, FormStatus, formKey, TextField, useCreateEntry, useForm } from "../../ui";
+import { CheckboxField, type CreateFormProps, type Creator, type FieldBinding, fieldAria, FieldError, FieldLabel, FormDialog, FormStatus, formKey, TextField, useCreateEntry, useForm } from "../../ui";
 import type { PersonRef } from "../../ui/peopleSearch";
 import { personCreator } from "../people/creators";
 import { matchUsers } from "./autocomplete";
@@ -127,7 +127,7 @@ export function NewChannel({ initialText, onCreated, onClose }: CreateFormProps<
   });
   return (
     <FormDialog form={form} title="Create a channel" submit="Create" onClose={onClose} className="chat-form">
-      <TextField name="name" label="Name" autoFocus placeholder="e.g. project-apollo" />
+      <TextField name="name" label="Name" placeholder="e.g. project-apollo" />
       <TextField name="description" label="Description" placeholder="What is this channel about?" />
       <CheckboxField name="isPrivate" label="Private channel" hint="Only invited people can see it." />
     </FormDialog>
@@ -165,11 +165,12 @@ export function NewDm({
     onSubmit: (values: NewDmValues) => onStart(values.people),
   });
   const picked = form.values.people;
-  const field = form.field("people");
+  // The shared field helpers take a binding of any value; this one holds chat user ids.
+  const field = form.field("people") as FieldBinding;
   const users = useMemo(() => Object.values(state.users), [state.users]);
   const create = useCreateEntry(personCreator, (person) => {
     void chatUserOf(person, users).then(
-      (id) => form.set("people", [...picked, id]),
+      (id) => form.patch((values) => ({ people: [...values.people, id] })),
       (error: unknown) => form.fail(chatFailure(error)),
     );
   });
@@ -188,29 +189,26 @@ export function NewDm({
     >
       <form {...form.formProps}>
         <FormStatus form={form} />
-        <div className="chat-picked">
-          {picked.map((id) => (
-            <button type="button" key={id} className="chat-chip" onClick={() => form.set("people", picked.filter((p) => p !== id))} aria-label={`Remove ${state.users[id]?.full_name}`}>
-              {state.users[id]?.full_name} <Icon name="close" size={10} />
-            </button>
-          ))}
-          <input
-            id={field.id}
-            className="ui-input chat-bare"
-            placeholder={picked.length ? "Add more people" : "Type a name"}
-            value={query}
-            autoFocus
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Find people"
-            aria-invalid={field.error ? true : undefined}
-            aria-describedby={field.describedBy}
-          />
+        <div className="ui-field">
+          <FieldLabel field={field}>Find people</FieldLabel>
+          <div className="chat-picked">
+            {picked.map((id) => (
+              <button type="button" key={id} className="chat-chip" onClick={() => form.set("people", picked.filter((p) => p !== id))} aria-label={`Remove ${state.users[id]?.full_name}`}>
+                {state.users[id]?.full_name} <Icon name="close" size={10} />
+              </button>
+            ))}
+            <input
+              id={field.id}
+              className="ui-input chat-bare"
+              placeholder={picked.length ? "Add more people" : "Type a name"}
+              value={query}
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              {...fieldAria(field)}
+            />
+          </div>
+          <FieldError field={field} />
         </div>
-        {field.error ? (
-          <p className="chat-error-text ui-field__error" id={`${field.id}-error`}>
-            {field.error}
-          </p>
-        ) : null}
         <ul className="chat-people-list">
           {matches.map((u) => (
             <li key={u.user_id}>
