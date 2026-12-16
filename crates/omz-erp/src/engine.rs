@@ -110,6 +110,17 @@ pub(crate) struct InstallRequest {
     pub(crate) company: Company,
 }
 
+fn check_company(company: &Company) -> Result<()> {
+    if company.name.trim().is_empty() {
+        return Err(Error::field(
+            "erp_invalid",
+            "company.name",
+            "A company name is required",
+        ));
+    }
+    Ok(())
+}
+
 /// Starts installing; the work runs in the background and `erp.admin_status` follows it.
 pub(crate) async fn install(state: &AppState, request: InstallRequest) -> Result<Engine> {
     let guard = claim()?;
@@ -117,12 +128,7 @@ pub(crate) async fn install(state: &AppState, request: InstallRequest) -> Result
     if current.phase == Phase::Installed {
         return Ok(current);
     }
-    if request.company.name.trim().is_empty() {
-        return Err(Error::BadRequest {
-            code: "erp_invalid",
-            message: "company.name is required".to_owned(),
-        });
-    }
+    check_company(&request.company)?;
     let secrets = match current.secrets.as_deref() {
         Some(_) => store::secrets(state, &current).await?,
         None => Secrets::generate()?,
@@ -355,7 +361,15 @@ async fn keep(
 fn core(error: ErpError) -> Error {
     match error {
         ErpError::Core(error) => error,
-        ErpError::Invalid { code, message, .. } => Error::BadRequest { code, message },
+        ErpError::Invalid {
+            code,
+            message,
+            fields,
+        } => Error::Invalid {
+            code,
+            message,
+            fields,
+        },
     }
 }
 
@@ -631,11 +645,35 @@ mod tests {
     use omz_setup::hostnames::Entry;
     use serde_json::json;
 
+    use omz_core::Error;
+
     use super::{
-        DEFAULT_UPSTREAM, ServiceKey, SiteConfig, backup_files, backup_ids, base_url, view_url,
+        DEFAULT_UPSTREAM, ServiceKey, SiteConfig, backup_files, backup_ids, base_url,
+        check_company, core, view_url,
     };
+    use crate::model::ErpError;
     use crate::sso::Sso;
     use crate::store::{Company, Engine};
+
+    #[test]
+    fn install_names_a_missing_company_name_and_keeps_erp_fields() {
+        let company = |name: &str| Company {
+            name: name.to_owned(),
+            abbr: None,
+            currency: None,
+            country: None,
+            timezone: None,
+        };
+        assert!(check_company(&company("Example Books")).is_ok());
+        let missing = check_company(&company(" ")).unwrap_err().body().error;
+        assert_eq!(missing.code, "erp_invalid");
+        assert_eq!(
+            missing.fields.get("company.name").map(String::as_str),
+            Some("A company name is required")
+        );
+        let named = core(ErpError::field("qty", "is required"));
+        assert!(matches!(&named, Error::Invalid { fields, .. } if fields.contains_key("qty")));
+    }
 
     #[test]
     fn the_erp_is_called_at_its_upstream() {
