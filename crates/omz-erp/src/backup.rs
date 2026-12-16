@@ -56,13 +56,13 @@ impl OwnBackup for Erp {
 
 #[cfg(test)]
 mod tests {
-    use omz_services::engines::{find, register};
+    use omz_services::engines::find;
 
-    use super::ERP;
+    use crate::register;
 
     #[test]
     fn the_erp_backs_up_its_own_data_under_its_module_id() {
-        register(&ERP);
+        register();
         let found = find("erp").unwrap();
         assert_eq!(found.id(), "erp");
         assert!(found.own_backup().is_some());

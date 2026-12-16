@@ -63,7 +63,7 @@ pub fn start(state: &AppState, setup: &Setup) {
 }
 
 /// Puts the ERP among the engines `services.backup` and `services.restore` know.
-fn register() {
+pub(crate) fn register() {
     engines::register(&backup::ERP);
 }
 
@@ -110,22 +110,10 @@ mod tests {
     use axum::Router;
     use omz_core::AppState;
 
-    use omz_services::engines;
-
     use super::{
         APPROVE, access, admin, approvals, documents, hooks, info, links, openapi, parties,
-        register, reports, spec,
+        reports, spec,
     };
-
-    #[test]
-    fn the_erp_backs_itself_up() {
-        register();
-        let Some(found) = engines::find("erp") else {
-            panic!("the ERP is not registered");
-        };
-        assert_eq!(found.id(), "erp");
-        assert!(found.own_backup().is_some());
-    }
 
     #[test]
     fn the_module_declares_its_approve_permission() {
