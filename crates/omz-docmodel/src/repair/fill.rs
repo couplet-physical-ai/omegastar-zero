@@ -19,14 +19,16 @@ fn fill_table(s: &Schema) -> Vec<Vec<bool>> {
     let base = fillable_types(s);
     let mut table = vec![vec![false; s.nodes.len()]; MAX_DEPTH + 2];
     for d in (1..=MAX_DEPTH).rev() {
-        let below = table[d + 1].clone();
+        let below = table.get(d + 1).cloned().unwrap_or_default();
         let row: Vec<bool> = s
             .nodes
             .iter()
-            .enumerate()
-            .map(|(t, spec)| base[t] && fits_at(spec, d, &below))
+            .zip(&base)
+            .map(|(spec, &b)| b && fits_at(spec, d, &below))
             .collect();
-        table[d] = row;
+        if let Some(slot) = table.get_mut(d) {
+            *slot = row;
+        }
     }
     table
 }
@@ -47,9 +49,12 @@ fn fillable_types(s: &Schema) -> Vec<bool> {
     let mut changed = true;
     while changed {
         changed = false;
-        for t in 0..s.nodes.len() {
-            if !f[t] && can_fill(&s.nodes[t], &f) {
-                f[t] = true;
+        for (t, spec) in s.nodes.iter().enumerate() {
+            if f.get(t) == Some(&false)
+                && can_fill(spec, &f)
+                && let Some(x) = f.get_mut(t)
+            {
+                *x = true;
                 changed = true;
             }
         }

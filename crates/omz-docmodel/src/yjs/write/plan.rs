@@ -29,7 +29,13 @@ pub(super) fn plan<'n>(
     new: &'n [Node],
 ) -> Plan<'n> {
     let n = kids.kids.len();
-    let gone = |k: usize| pair[k].is_none() && !matches!(kids.kids[k].old, Old::Keep);
+    let gone = |k: usize| {
+        pair.get(k).is_some_and(Option::is_none)
+            && kids
+                .kids
+                .get(k)
+                .is_some_and(|kid| !matches!(kid.old, Old::Keep))
+    };
     let delete: Vec<bool> = (0..n)
         .map(|k| gone(k) && !reduce.get(k).copied().unwrap_or(false))
         .collect();
@@ -51,7 +57,9 @@ pub(super) fn plan<'n>(
             (None, Some(_)) => ka,
             (None, None) => n,
         };
-        slots[slot].extend(span);
+        if let Some(s) = slots.get_mut(slot) {
+            s.extend(span);
+        }
         prev = next;
     }
     Plan { delete, slots }
@@ -64,7 +72,7 @@ fn recreated(kids: &Kids, left: &[bool], (a, b): (usize, usize), span: &[Node]) 
         return None;
     }
     (a..b).find(|&k| {
-        left[k]
+        left.get(k) == Some(&true)
             && kids
                 .node(k)
                 .and_then(Node::block_id)
@@ -82,13 +90,16 @@ pub(super) fn execute<F: XmlFragment>(
     let mut pending: Option<(u32, u32)> = None;
     for s in (0..plan.slots.len()).rev() {
         let at = u32::try_from(s).unwrap_or(u32::MAX);
-        if plan.slots.get(s).is_some_and(|v| !v.is_empty()) {
+        if let Some(slot) = plan.slots.get(s).filter(|v| !v.is_empty()) {
             flush(txn, parent, pending.take());
-            for node in plan.slots[s].iter().rev() {
+            for node in slot.iter().rev() {
                 insert_new(txn, cx, parent, at, node);
             }
         }
-        let Some(k) = s.checked_sub(1).filter(|&k| plan.delete[k]) else {
+        let Some(k) = s
+            .checked_sub(1)
+            .filter(|&k| plan.delete.get(k) == Some(&true))
+        else {
             continue;
         };
         let k = u32::try_from(k).unwrap_or(u32::MAX);

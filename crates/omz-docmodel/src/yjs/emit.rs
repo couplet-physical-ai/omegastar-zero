@@ -60,7 +60,7 @@ fn groups(content: &[Node]) -> Vec<Group<'_>> {
         if i > start {
             out.push(Group::Text(content.get(start..i).unwrap_or_default()));
         } else {
-            out.push(Group::Node(&content[i]));
+            out.extend(content.get(i).map(Group::Node));
             i += 1;
         }
     }

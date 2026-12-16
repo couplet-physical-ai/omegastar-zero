@@ -332,14 +332,14 @@ pub(crate) fn is_uuid(s: &str) -> bool {
 /// `YYYY-MM-DD` with month 01-12 and day 01-31.
 pub(crate) fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+    if b.len() != 10 || b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') {
         return false;
     }
-    let digits = |r: ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let digits = |r: ops::Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
     if !(digits(0..4) && digits(5..7) && digits(8..10)) {
         return false;
     }
-    let num = |r: ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
+    let num = |r: ops::Range<usize>| s.get(r).map_or(0, |d| d.parse::<u32>().unwrap_or(0));
     (1..=12).contains(&num(5..7)) && (1..=31).contains(&num(8..10))
 }
 

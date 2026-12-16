@@ -108,12 +108,12 @@ fn prefix(md: &str, plain: &Node) -> Option<String> {
 }
 
 fn body(mut i: u64, m: u32) -> String {
-    let mut out = vec![DIGITS[0]; m as usize];
-    for slot in out.iter_mut().rev() {
-        *slot = DIGITS[usize::try_from(i % 10).unwrap_or(0)];
+    let mut out: Vec<char> = Vec::new();
+    for _ in 0..m {
+        out.extend(DIGITS.get(usize::try_from(i % 10).unwrap_or(0)));
         i /= 10;
     }
-    out.into_iter().collect()
+    out.into_iter().rev().collect()
 }
 
 /// The bodies of length `m` written in `s` as `OPEN body SEP`.

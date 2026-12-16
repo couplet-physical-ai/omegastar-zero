@@ -185,9 +185,11 @@ impl NodeSpec {
 
     /// True when the content expression admits text or inline nodes.
     pub fn inline_content(&self, schema: &Schema) -> bool {
-        self.content
-            .as_ref()
-            .is_some_and(|c| c.allowed.iter().any(|&t| schema.nodes[t].inline))
+        self.content.as_ref().is_some_and(|c| {
+            c.allowed
+                .iter()
+                .any(|&t| schema.nodes.get(t).is_some_and(|n| n.inline))
+        })
     }
 
     pub fn allows_mark(&self, mark: usize) -> bool {
@@ -297,12 +299,15 @@ impl Schema {
 
     fn link_marks(&mut self, raw: &[RawMark]) -> Result<(), String> {
         for (i, m) in raw.iter().enumerate() {
-            self.marks[i].excludes = match &m.excludes {
+            let excludes = match &m.excludes {
                 None => vec![i],
                 Some(list) => self
                     .mark_list(list)
                     .ok_or_else(|| format!("mark {}: bad excludes", m.name))?,
             };
+            if let Some(spec) = self.marks.get_mut(i) {
+                spec.excludes = excludes;
+            }
         }
         Ok(())
     }
@@ -313,13 +318,18 @@ impl Schema {
                 let resolve = |name: &str| self.resolve(name);
                 let c = ContentExpr::compile(expr, &resolve)
                     .map_err(|e| format!("node {}: {e}", n.name))?;
-                self.nodes[i].content = Some(c);
+                if let Some(spec) = self.nodes.get_mut(i) {
+                    spec.content = Some(c);
+                }
             }
         }
         for (i, n) in raw.iter().enumerate() {
-            self.nodes[i].marks = self
+            let marks = self
                 .node_marks(i, n.marks.as_deref())
                 .ok_or_else(|| format!("node {}: bad marks", n.name))?;
+            if let Some(spec) = self.nodes.get_mut(i) {
+                spec.marks = marks;
+            }
         }
         Ok(())
     }
@@ -328,7 +338,7 @@ impl Schema {
         match spec {
             Some("_") => Some(None),
             Some(list) => self.mark_list(list).map(Some),
-            None if self.nodes[i].inline_content(self) => Some(None),
+            None if self.nodes.get(i).is_some_and(|n| n.inline_content(self)) => Some(None),
             None => Some(Some(Vec::new())),
         }
     }
@@ -359,11 +369,20 @@ impl Schema {
     }
 
     pub fn node(&self, name: &str) -> Option<(usize, &NodeSpec)> {
-        self.node_index.get(name).map(|&i| (i, &self.nodes[i]))
+        self.node_index
+            .get(name)
+            .and_then(|&i| self.nodes.get(i).map(|n| (i, n)))
+    }
+
+    /// The name of the top node type.
+    pub fn top_name(&self) -> &str {
+        self.nodes.get(self.top).map_or("", |n| n.name.as_str())
     }
 
     pub fn mark(&self, name: &str) -> Option<(usize, &MarkSpec)> {
-        self.mark_index.get(name).map(|&i| (i, &self.marks[i]))
+        self.mark_index
+            .get(name)
+            .and_then(|&i| self.marks.get(i).map(|m| (i, m)))
     }
 
     pub fn node_names(&self) -> impl Iterator<Item = &str> {

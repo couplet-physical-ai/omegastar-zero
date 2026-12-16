@@ -293,7 +293,9 @@ fn fill_gaps(kids: &Kids, new: &[Node], anchors: &[(usize, usize)]) -> Vec<Optio
         .chain(iter::once(&(kids.kids.len(), new.len())))
     {
         for (a, b) in longest_increasing(&gap_pairs(kids, (from.0, i), new, (from.1, j))) {
-            pair[a] = Some(b);
+            if let Some(p) = pair.get_mut(a) {
+                *p = Some(b);
+            }
         }
         if let Some(p) = pair.get_mut(i) {
             *p = Some(j);

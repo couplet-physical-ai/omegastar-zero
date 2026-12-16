@@ -49,7 +49,7 @@ impl ContentExpr {
         if p.pos != p.tokens.len() {
             return Err(format!(
                 "unexpected `{}` in content expression `{src}`",
-                p.tokens[p.pos]
+                p.tokens.get(p.pos).map_or("", String::as_str)
             ));
         }
         let mut b = Builder {
@@ -77,9 +77,9 @@ impl ContentExpr {
     pub fn step(&self, st: &MatchState, t: usize) -> Option<MatchState> {
         let mut next = Vec::new();
         for &s in &st.0 {
-            for e in &self.states[s] {
+            for e in self.edges(s) {
                 if let Edge::Term(term, to) = e
-                    && self.terms[*term].contains(&t)
+                    && self.term(*term).contains(&t)
                 {
                     next.push(*to);
                 }
@@ -143,9 +143,9 @@ impl ContentExpr {
     pub fn next_types(&self, st: &MatchState) -> Vec<usize> {
         let mut out = Vec::new();
         for &s in &st.0 {
-            for e in &self.states[s] {
+            for e in self.edges(s) {
                 if let Edge::Term(term, _) = e
-                    && let Some(&first) = self.terms[*term].first()
+                    && let Some(&first) = self.term(*term).first()
                     && !out.contains(&first)
                 {
                     out.push(first);
@@ -159,9 +159,9 @@ impl ContentExpr {
     pub fn allowed_types(&self, st: &MatchState) -> Vec<usize> {
         let mut out = Vec::new();
         for &s in &st.0 {
-            for e in &self.states[s] {
+            for e in self.edges(s) {
                 let Edge::Term(term, _) = e else { continue };
-                for &t in &self.terms[*term] {
+                for &t in self.term(*term) {
                     if !out.contains(&t) {
                         out.push(t);
                     }
@@ -176,17 +176,25 @@ impl ContentExpr {
         self.accepts(&self.start())
     }
 
+    fn edges(&self, s: usize) -> &[Edge] {
+        self.states.get(s).map_or(&[], Vec::as_slice)
+    }
+
+    fn term(&self, t: usize) -> &[usize] {
+        self.terms.get(t).map_or(&[], Vec::as_slice)
+    }
+
     fn closure(&self, seed: Vec<usize>) -> MatchState {
         let mut seen = vec![false; self.states.len()];
         let mut stack = seed;
         let mut out = Vec::new();
         while let Some(s) = stack.pop() {
-            if s >= seen.len() || seen[s] {
+            let Some(v) = seen.get_mut(s).filter(|v| !**v) else {
                 continue;
-            }
-            seen[s] = true;
+            };
+            *v = true;
             out.push(s);
-            for e in &self.states[s] {
+            for e in self.edges(s) {
                 if let Edge::Eps(to) = e {
                     stack.push(*to);
                 }
@@ -348,7 +356,9 @@ impl Builder<'_> {
     }
 
     fn eps(&mut self, from: usize, to: usize) {
-        self.states[from].push(Edge::Eps(to));
+        if let Some(edges) = self.states.get_mut(from) {
+            edges.push(Edge::Eps(to));
+        }
     }
 
     /// Builds `e` starting at state `from`; returns the end state.
@@ -375,7 +385,9 @@ impl Builder<'_> {
         let types = (self.resolve)(n).ok_or_else(|| format!("unknown node or group `{n}`"))?;
         self.terms.push(types);
         let to = self.node();
-        self.states[from].push(Edge::Term(self.terms.len() - 1, to));
+        if let Some(edges) = self.states.get_mut(from) {
+            edges.push(Edge::Term(self.terms.len() - 1, to));
+        }
         Ok(to)
     }
 

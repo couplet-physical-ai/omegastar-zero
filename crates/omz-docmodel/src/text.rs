@@ -106,11 +106,14 @@ pub(crate) fn table_cells(table: &Node) -> u64 {
     for (r, row) in table.content.iter().enumerate() {
         for cell in &row.content {
             let cols = span(cell, "colspan", 1000);
-            let end = r
-                .saturating_add(span(cell, "rowspan", 65_534) as usize)
-                .min(height);
-            diff[r] = diff[r].saturating_add(cols);
-            diff[end] = diff[end].saturating_sub(cols);
+            let rows = usize::try_from(span(cell, "rowspan", 65_534)).unwrap_or(usize::MAX);
+            let end = r.saturating_add(rows).min(height);
+            if let Some(d) = diff.get_mut(r) {
+                *d = d.saturating_add(cols);
+            }
+            if let Some(d) = diff.get_mut(end) {
+                *d = d.saturating_sub(cols);
+            }
         }
     }
     let mut run = 0i64;
@@ -126,7 +129,9 @@ fn span(cell: &Node, key: &str, max: u64) -> i64 {
         .get(key)
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(1)
-        .clamp(1, max) as i64
+        .clamp(1, max)
+        .try_into()
+        .unwrap_or(i64::MAX)
 }
 
 /// The first `Some` of `f` over every table under `root` in document order, given its child-index path (a heap

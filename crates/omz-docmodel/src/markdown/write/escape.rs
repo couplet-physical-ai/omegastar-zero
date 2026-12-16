@@ -55,8 +55,7 @@ pub(super) fn text(s: &str, at: Place, esc: &mut Esc) -> String {
         None
     };
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    while let Some(&c) = chars.get(i) {
         if i < lead || i == trail_at {
             out.push_str(if c == '\t' { "&#9;" } else { "&#32;" });
         } else if matches!(c, '*' | '_' | '~') {
@@ -88,7 +87,9 @@ fn plain(s: &str, at: Place) -> bool {
 }
 
 fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
-    let c = chars[i];
+    let Some(&c) = chars.get(i) else {
+        return false;
+    };
     let next = chars.get(i + 1).copied();
     match c {
         '\\' => next.is_none_or(|n| n.is_ascii_punctuation() || n.is_whitespace()),
@@ -146,7 +147,9 @@ pub(super) fn autolink_like(s: &str) -> bool {
 
 /// A `*`/`_`/`~` run: escaped as a whole when it could open or close emphasis (or starts a fence/rule).
 fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
-    let c = chars[i];
+    let Some(&c) = chars.get(i) else {
+        return chars.len();
+    };
     let end = chars
         .get(i..)
         .unwrap_or_default()

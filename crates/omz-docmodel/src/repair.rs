@@ -40,7 +40,7 @@ pub(crate) fn repair_with(root: Node, deterministic: bool) -> Doc {
 pub(crate) fn repair_counted(mut root: Node, deterministic: bool) -> (Doc, Fixes) {
     let cut = full::prune(&mut root);
     let s = schema();
-    let top = s.nodes[s.top].name.clone();
+    let top = s.top_name().to_owned();
     let content = if root.kind == top {
         root.content
     } else {
@@ -313,17 +313,18 @@ impl<'a> Repairer<'a> {
         if depth >= MAX_DEPTH {
             return None;
         }
-        let inline = self.s.nodes[t].inline;
+        let inline = self.s.nodes.get(t)?.inline;
         let w = expr
             .allowed_types(st)
             .into_iter()
             .find(|&w| self.wraps(w, t, depth))?;
-        let wspec = &self.s.nodes[w];
+        let wspec = self.s.nodes.get(w)?;
         let mut group = vec![first];
         while inline
-            && rest
-                .front()
-                .is_some_and(|n| self.type_of(&n.0).is_some_and(|x| self.s.nodes[x].inline))
+            && rest.front().is_some_and(|n| {
+                self.type_of(&n.0)
+                    .is_some_and(|x| self.s.nodes.get(x).is_some_and(|s| s.inline))
+            })
         {
             group.extend(rest.pop_front());
         }
@@ -343,7 +344,9 @@ impl<'a> Repairer<'a> {
 
     /// True when a `w` created at `depth` can take a first child of type `t`.
     fn wraps(&self, w: usize, t: usize, depth: usize) -> bool {
-        let wspec = &self.s.nodes[w];
+        let Some(wspec) = self.s.nodes.get(w) else {
+            return false;
+        };
         let takes = wspec
             .content
             .as_ref()
@@ -353,7 +356,9 @@ impl<'a> Repairer<'a> {
 
     /// A default node of type `t` at `depth` with its required content filled.
     fn create(&self, t: usize, depth: usize) -> Node {
-        let spec = &self.s.nodes[t];
+        let Some(spec) = self.s.nodes.get(t) else {
+            return Node::default();
+        };
         let mut n = Node {
             kind: spec.name.clone(),
             attrs: default_attrs(spec),

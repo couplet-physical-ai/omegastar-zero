@@ -66,7 +66,10 @@ pub(super) fn common_suffix(a: &[Piece<'_>], b: &[Piece<'_>], max: usize) -> usi
     let (mut i, mut j) = (a.len(), b.len());
     let (mut ea, mut eb, mut units) = (end(a, i), end(b, j), 0);
     while units < max && i > 0 && j > 0 {
-        let Some((na, nb, u)) = suffix_step(&a[i - 1], &b[j - 1], (ea, eb), max - units) else {
+        let (Some(pa), Some(pb)) = (a.get(i - 1), b.get(j - 1)) else {
+            break;
+        };
+        let Some((na, nb, u)) = suffix_step(pa, pb, (ea, eb), max - units) else {
             break;
         };
         (ea, eb, units) = (ea - na, eb - nb, units + u);
