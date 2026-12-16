@@ -98,7 +98,7 @@ function NameForm({ pageId, onClose, onSaved }: { pageId: string; onClose(): voi
     formKey: formKey("docs", "version-name", pageId),
     initial: { label: "" },
     rules: { label: versionLabel },
-    serverFields: { label: "label" },
+    serverCodes: { docs_version_label: "label" },
     onSubmit: async ({ label }: { label: string }) => {
       try {
         return await nameVersion(pageId, label);
