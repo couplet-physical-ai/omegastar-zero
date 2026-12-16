@@ -5,10 +5,13 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useId,
+  useRef,
+  useState,
 } from "react";
 
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./feedback";
+import { type Creator, useCreateEntry } from "./form/create";
 
 export const cx = (...names: Array<string | false | null | undefined>): string =>
   names.filter(Boolean).join(" ");
@@ -95,17 +98,50 @@ export interface SelectOption {
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> {
   options: readonly SelectOption[];
   onChange?: (value: string) => void;
+  /** Ends the list with "Add new …" for people who may create one: a small dialog creates it, then it is chosen. */
+  create?: Creator<SelectOption>;
+  /** Hears about an entity created from the list, so the page can keep it in its own options. */
+  onCreated?: (option: SelectOption) => void;
 }
 
-export function Select({ options, onChange, className, ...rest }: SelectProps) {
+/** The value of the "Add new …" entry; no real option uses it. */
+const CREATE_VALUE = "\u0000create";
+
+export function Select({ options, onChange, className, create, onCreated, ...rest }: SelectProps) {
+  const [added, setAdded] = useState<SelectOption[]>([]);
+  const last = useRef<string>(String(rest.value ?? rest.defaultValue ?? options[0]?.value ?? ""));
+  const entry = useCreateEntry(create, (option: SelectOption) => {
+    setAdded((was) => [...was.filter((other) => other.value !== option.value), option]);
+    last.current = option.value;
+    onCreated?.(option);
+    onChange?.(option.value);
+  });
+  const shown = [...options, ...added.filter((extra) => !options.some((option) => option.value === extra.value))];
   return (
-    <select className={cx("ui-select", className)} onChange={(event) => onChange?.(event.target.value)} {...rest}>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <select
+        className={cx("ui-select", className)}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === CREATE_VALUE) {
+            event.target.value = String(rest.value ?? last.current);
+            entry.start();
+            return;
+          }
+          last.current = value;
+          onChange?.(value);
+        }}
+        {...rest}
+      >
+        {shown.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+        {entry.allowed ? <option value={CREATE_VALUE}>{entry.label}</option> : null}
+      </select>
+      {entry.dialog}
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api/client";
+import { holds, PermissionsProvider } from "../ui/form/create";
 import type { ServerModule } from "./nav";
 
 export interface Me {
@@ -51,7 +52,12 @@ export function SessionProvider({
     () => ({ me, isAdmin: me.roles.includes("admin"), modules, reloadModules, signOut: onSignOut }),
     [me, modules, reloadModules, onSignOut],
   );
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  const can = useCallback((permission: string) => holds(me.permissions, me.roles, permission), [me]);
+  return (
+    <SessionContext.Provider value={value}>
+      <PermissionsProvider can={can}>{children}</PermissionsProvider>
+    </SessionContext.Provider>
+  );
 }
 
 /** The signed-in person and the server's modules; only inside the shell. */

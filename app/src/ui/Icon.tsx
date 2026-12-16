@@ -45,6 +45,7 @@ const paths = {
   mail: "M4 6h16v12H4zM4 7l8 6 8-6",
   video: "M4 7h11v10H4zM15 10.5l5-3v9l-5-3",
   star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+  alert: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5m0 3.5h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

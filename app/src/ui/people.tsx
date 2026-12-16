@@ -26,6 +26,7 @@ import {
 
 import { cx } from "./controls";
 import { Avatar, Kbd, Spinner } from "./feedback";
+import { type CreateEntry, type Creator, useCreateEntry } from "./form/create";
 import { Icon } from "./Icon";
 import {
   type Mention,
@@ -112,6 +113,8 @@ export interface PeopleMenuProps {
   onPick: (person: PersonRef) => void;
   className?: string;
   style?: CSSProperties;
+  /** The last row, "Add new person…", and what it does; its index is `results.people.length`. */
+  create?: { label: string; onSelect: () => void };
 }
 
 /** The option id of row `index` in the list `id`, for `aria-activedescendant`. */
@@ -121,7 +124,7 @@ export const optionId = (id: string, index: number) => `${id}-${index}`;
  * The list of people under a search field or at an `@`. Rows keep the focus where it is.
  * Near the bottom of a dialog or page, the list scrolls its container just enough to show itself whole.
  */
-export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style }: PeopleMenuProps) {
+export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style, create }: PeopleMenuProps) {
   const { people, loading, failed, recent } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -139,7 +142,7 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
         <span>{recent ? "Recent" : "People"}</span>
         {loading && people.length ? <Spinner size={11} label="Searching" /> : null}
       </div>
-      {people.length ? (
+      {people.length || create ? (
         <ul className="ui-people-menu__list" role="listbox" id={id} aria-label={recent ? "Recent people" : "Matching people"}>
           {people.map((person, index) => (
             <li
@@ -159,6 +162,22 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
               </span>
             </li>
           ))}
+          {create ? (
+            <li
+              id={optionId(id, people.length)}
+              role="option"
+              aria-selected={people.length === active}
+              className="ui-people-menu__option ui-people-menu__create"
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseMove={() => people.length !== active && onActive(people.length)}
+              onClick={create.onSelect}
+            >
+              <span className="ui-people-menu__create-mark" aria-hidden="true">
+                <Icon name="plus" size={14} />
+              </span>
+              <span className="ui-people-menu__name">{create.label}</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       {status ? (
@@ -258,18 +277,38 @@ interface ComboboxOptions {
   source?: PeopleSource;
   /** Keys the combobox leaves alone, such as Backspace in an empty picker. */
   onOtherKey?: (event: KeyboardEvent<HTMLInputElement>, query: string) => void;
+  /** Ends the list with "Add new person…". */
+  create?: CreateEntry;
 }
 
+/** The last row of a list that can create what it lists. */
+const CREATE_ROW = Symbol("create");
+
 /** The people search field's state and keys, shared by `PersonSearch` and `PeoplePicker`. */
-function usePeopleCombobox({ onPick, exclude, source, onOtherKey }: ComboboxOptions) {
+function usePeopleCombobox({ onPick, exclude, source, onOtherKey, create }: ComboboxOptions) {
   const box = useComboboxState();
   const results = usePeopleResults(box.query, { active: box.open, exclude, source });
-  const parts = comboboxParts(box, results.people, (person: PersonRef) => {
-    rememberPerson(person);
-    onPick(person);
+  const offer = create?.allowed ? create : undefined;
+  const rows: Array<PersonRef | typeof CREATE_ROW> = offer ? [...results.people, CREATE_ROW] : results.people;
+  const parts = comboboxParts(box, rows, (row) => {
+    if (row === CREATE_ROW) {
+      offer?.start(box.query.trim());
+      return;
+    }
+    rememberPerson(row);
+    onPick(row);
   }, onOtherKey);
   const menu = parts.expanded ? (
-    <PeopleMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} className="ui-people-menu--below" />
+    <PeopleMenu
+      id={box.listId}
+      query={box.query}
+      results={results}
+      active={parts.active}
+      onActive={parts.onActive}
+      onPick={parts.pick}
+      create={offer ? { label: offer.label, onSelect: () => parts.pick(CREATE_ROW) } : undefined}
+      className="ui-people-menu--below"
+    />
   ) : null;
   return { input: parts.input, menu, query: box.query };
 }
@@ -326,6 +365,12 @@ export interface PeoplePickerProps {
   principalSource?: PrincipalSource;
   /** A short note at the end of a principal's row, such as the access it already has. */
   note?: (principal: PrincipalRef) => ReactNode;
+  /** Ends the list with "Add new person…" for people who may create one; the new person is picked. People only. */
+  create?: Creator<PersonRef>;
+  /** The field has an error: sets `aria-invalid` on the search field. */
+  invalid?: boolean;
+  /** Ids of the hint and error, for the search field's `aria-describedby`. */
+  describedBy?: string;
 }
 
 const keyOf = (person: PersonRef, by: "id" | "email") => (by === "email" ? person.email.toLowerCase() : person.id);
@@ -361,19 +406,25 @@ export function PeoplePicker(props: PeoplePickerProps) {
   return props.kinds ? <PrincipalPicker {...props} kinds={props.kinds} /> : <PersonPicker {...props} />;
 }
 
-function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps) {
+function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, placeholder, exclude, source, disabled, emptyLabel = "Nobody", autoFocus, create, invalid, describedBy }: PeoplePickerProps) {
   const [known, setKnown] = useState<ReadonlyMap<string, PersonRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const chosen = new Set([...value, ...(exclude ?? [])]);
+  const pickPerson = (person: PersonRef) => {
+    const key = keyOf(person, by);
+    setKnown((was) => new Map(was).set(key, person));
+    if (!multiple) onChange([key]);
+    else if (!value.includes(key)) onChange([...value, key]);
+  };
+  const entry = useCreateEntry(create, (person) => {
+    rememberPerson(person);
+    pickPerson(person);
+  });
   const { input, menu } = usePeopleCombobox({
     exclude: multiple ? chosen : exclude,
     source,
-    onPick: (person) => {
-      const key = keyOf(person, by);
-      setKnown((was) => new Map(was).set(key, person));
-      if (!multiple) onChange([key]);
-      else if (!value.includes(key)) onChange([...value, key]);
-    },
+    create: entry,
+    onPick: pickPerson,
     onOtherKey: (event, query) => {
       if (event.key === "Backspace" && !query && value.length) {
         event.preventDefault();
@@ -402,9 +453,10 @@ function PersonPicker({ value, onChange, label, multiple = true, by = "id", id, 
       )}
       {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
       {disabled ? null : (
-        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} {...input} />
+        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} {...input} />
       )}
       {menu}
+      {entry.dialog}
     </div>
   );
 }
@@ -583,7 +635,7 @@ function PickedPrincipal({ value, known, onRemove, disabled }: { value: string; 
 }
 
 /** `PeoplePicker` with `kinds`: principals by key, the list grouped by kind. */
-function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
+function PrincipalPicker({ value, onChange, label, multiple = true, id, placeholder, exclude, kinds, principalSource, note, disabled, emptyLabel = "Nobody", autoFocus, invalid, describedBy }: PeoplePickerProps & { kinds: readonly PrincipalKind[] }) {
   const [known, setKnown] = useState<ReadonlyMap<string, PrincipalRef>>(() => new Map());
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useComboboxState();
@@ -636,7 +688,7 @@ function PrincipalPicker({ value, onChange, label, multiple = true, id, placehol
       )}
       {disabled && empty ? <span className="ui-people__empty">{emptyLabel}</span> : null}
       {disabled ? null : (
-        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} {...parts.input} />
+        <input ref={inputRef} id={id} type="text" className="ui-people__input" aria-label={label} placeholder={empty ? hint : multiple ? "Add more…" : "Change…"} autoFocus={autoFocus} aria-invalid={invalid || undefined} aria-describedby={describedBy} {...parts.input} />
       )}
       {expanded ? (
         <PrincipalMenu id={box.listId} query={box.query} results={results} active={parts.active} onActive={parts.onActive} onPick={parts.pick} note={note} className="ui-people-menu--below" />
