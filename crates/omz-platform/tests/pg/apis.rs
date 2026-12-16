@@ -722,7 +722,8 @@ async fn settings_are_typed_and_reset_to_defaults() {
             "layout.home",
             "apis.max_batch_ops",
             "plugins.url_hosts",
-            "plugins.max_bundle_mb"
+            "plugins.max_bundle_mb",
+            "docs.blob_store"
         ]
     );
     let set = app.ok(&admin, "PUT", key, Some(json!({"value": 2}))).await;
@@ -945,5 +946,30 @@ async fn queries_page_with_a_cursor_and_refuse_json_sorts() {
         Some(json!({"where": [], "sort": "-body"})),
     )
     .await;
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn the_docs_blob_store_takes_pg_or_fs() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    let store = "/api/v1/platform/settings/docs.blob_store";
+    let fs = app
+        .ok(&admin, "PUT", store, Some(json!({"value": "fs"})))
+        .await;
+    assert_eq!((&fs["value"], &fs["default"]), (&json!("fs"), &json!("pg")));
+    let s3 = app
+        .status(&admin, "PUT", store, Some(json!({"value": "s3"})))
+        .await;
+    assert_eq!(s3, StatusCode::BAD_REQUEST);
+    let stored: Option<Value> = sqlx::query_scalar("SELECT value FROM omz.settings WHERE key = $1")
+        .bind("platform.docs.blob_store")
+        .fetch_optional(app.state.db().unwrap().pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, Some(json!("fs")));
     temp.drop().await;
 }

@@ -24,7 +24,7 @@ struct Definition {
     default: fn() -> Value,
 }
 
-const DEFINITIONS: [Definition; 5] = [
+const DEFINITIONS: [Definition; 6] = [
     Definition {
         key: "workspace.name",
         description: "The name the app shows for this workspace.",
@@ -71,6 +71,15 @@ const DEFINITIONS: [Definition; 5] = [
             max: Some(200),
         },
         default: || json!(20),
+    },
+    Definition {
+        key: "docs.blob_store",
+        description: "Where Docs keeps new uploads: pg in the database, backed up with it; fs as files under \
+                      docs-blobs in the data directory, which then joins the backup set. Older files stay readable.",
+        kind: || FieldKind::Enum {
+            values: vec!["pg".to_owned(), "fs".to_owned()],
+        },
+        default: || json!("pg"),
     },
 ];
 
