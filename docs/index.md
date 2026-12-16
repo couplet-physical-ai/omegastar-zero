@@ -18,7 +18,7 @@ It starts as a blank slate with a directory of people, sign-in and roles, a pass
 | [Docs](modules/docs.md) | Spaces of pages with revisions, comments, templates and search. Off by default. |
 | [Builder](modules/builder.md) | Your own record types with generated APIs, the app's layout, and plugins. |
 
-Keycloak, Vaultwarden and Zulip run as containers next to the daemon. Each keeps its data in its own schema of your database, so a backup of that database is a backup of the whole system, apart from chat file uploads.
+Keycloak, Vaultwarden and Zulip run as containers next to the daemon. Each keeps most of its data in its own schema of your database. A full backup also needs `/etc/omegastar-zero`, `/var/lib/omegastar-zero`, the Vaultwarden data and the chat uploads; see [Architecture](architecture.md).
 
 ## Built for agents
 
