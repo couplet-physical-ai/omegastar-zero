@@ -2120,4 +2120,134 @@ mod tests {
         assert_eq!(made, 1);
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn pages_are_made_from_each_format_placed_among_siblings_and_read_by_section() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let pages = "/api/v1/docs/pages";
+        let make = |body: Value| {
+            let app = &app;
+            async move { app.call(ADA, Method::POST, pages, Some(body)).await }
+        };
+        let doc = json!({"type": "doc", "content": [
+            {"type": "heading", "attrs": {"level": 1, "blockId": "blk-h1"}, "content": [{"type": "text", "text": "One"}]},
+            {"type": "paragraph", "attrs": {"blockId": "blk-p1"}, "content": [{"type": "text", "text": "first"}]},
+            {"type": "heading", "attrs": {"level": 1, "blockId": "blk-h2"}, "content": [{"type": "text", "text": "Two"}]},
+            {"type": "paragraph", "attrs": {"blockId": "blk-p2"}, "content": [{"type": "text", "text": "second"}]}
+        ]});
+        let fixed = Uuid::now_v7();
+        let (status, j) = make(
+            json!({"id": fixed, "space_key": "ENG", "title": "Json", "format": "json",
+            "content": doc, "width": "wide", "icon": "x"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{j}");
+        assert_eq!(
+            (id(&j), j["width"].clone(), j["icon"].clone()),
+            (fixed, json!("wide"), json!("x"))
+        );
+        assert_eq!(j["outline"].as_array().map(Vec::len), Some(2));
+        let (status, body) = make(json!({"id": fixed, "space_key": "ENG", "title": "Again"})).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, "docs_id_taken")
+        );
+        let (status, h) = make(
+            json!({"space_key": "ENG", "title": "Html", "format": "html",
+            "content": "<h1>Head</h1><p>para</p>", "before_id": fixed}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{h}");
+        let (status, m) = make(
+            json!({"space_key": "ENG", "title": "Md", "format": "markdown",
+            "content": "# Md", "after_id": fixed}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{m}");
+        let tree = app
+            .ok(ADA, Method::GET, "/api/v1/docs/spaces/ENG/tree", None)
+            .await;
+        assert_eq!(top_titles(&tree), ["Overview", "Html", "Json", "Md"]);
+        for (bad, want) in [
+            (
+                json!({"space_key": "ENG", "format": "json", "content": {"type": "nope"}}),
+                "docs_invalid_content",
+            ),
+            (
+                json!({"space_key": "ENG", "width": "huge"}),
+                "docs_width_invalid",
+            ),
+            (
+                json!({"space_key": "ENG", "title": "t".repeat(501)}),
+                "docs_text_too_long",
+            ),
+        ] {
+            let (status, body) = make(bad.clone()).await;
+            assert_eq!(
+                (status, code(&body)),
+                (StatusCode::BAD_REQUEST, want),
+                "{bad}"
+            );
+        }
+        let (status, body) = make(json!({"space_key": "ENG", "format": "markdown",
+            "content": "x".repeat(4 * 1024 * 1024 + 1)}))
+        .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::PAYLOAD_TOO_LARGE, "docs_content_too_large")
+        );
+        let url = format!("{pages}/{fixed}");
+        let one = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("{url}?format=markdown&block=blk-h1"),
+                None,
+            )
+            .await;
+        let one = one["content"].as_str().unwrap();
+        assert!(one.contains("first") && !one.contains("second"), "{one}");
+        let text = app
+            .ok(ADA, Method::GET, &format!("{url}?format=text"), None)
+            .await;
+        assert_eq!(text["content"], json!("One\nfirst\nTwo\nsecond"));
+        let html = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("{url}?format=html&block=blk-p2"),
+                None,
+            )
+            .await;
+        let html = html["content"].as_str().unwrap();
+        assert!(html.contains("second") && !html.contains("first"), "{html}");
+        let none = app
+            .ok(ADA, Method::GET, &format!("{url}?format=none"), None)
+            .await;
+        assert_eq!(
+            (none["format"].clone(), none["content"].clone()),
+            (json!("none"), Value::Null)
+        );
+        let (status, _) = app
+            .call(ADA, Method::GET, &format!("{url}?block=nope"), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = app
+            .call(ADA, Method::GET, &format!("{url}?format=pdf"), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let read = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("{pages}/{}?format=markdown", id(&h)),
+                None,
+            )
+            .await;
+        assert!(read["content"].as_str().unwrap().contains("para"), "{read}");
+        app.db.close().await;
+    }
 }

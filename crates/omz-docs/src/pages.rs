@@ -2,7 +2,7 @@
 //! and the metadata patch.
 //! Content saves after creation go through `docs.page_content_put` and `docs.page_ops`.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::caller::{Caller, Level};
 use crate::db::{self, Tx, acl};
 use crate::error::{id_retired, id_taken, page_not_found};
-use crate::limits::{MAX_CONTENT_BYTES, MAX_TITLE};
+use crate::limits::{MAX_BODY_BYTES, MAX_CONTENT_BYTES, MAX_TITLE};
 use crate::me::SpaceRef;
 use crate::moves::lock::{begin_space, busy, fits_under};
 use crate::moves::{Placement, placement_in, slot};
@@ -687,6 +687,7 @@ pub(crate) fn routes(state: AppState) -> Router {
                 .put(page_put_moved)
                 .delete(trash::page_trash),
         )
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
 }
 
