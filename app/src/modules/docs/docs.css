@@ -177,8 +177,9 @@
   }
 }
 
-/* Words for screen readers only. */
-.docs-sr {
+/* Words for screen readers only (the ported views use sr-only; People has the same rule in its lazy CSS). */
+.docs-sr,
+.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
