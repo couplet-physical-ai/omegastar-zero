@@ -21,6 +21,8 @@ use tokio::sync::OnceCell;
 use tracing::warn;
 use url::Url;
 
+use crate::people;
+
 static ADDRESS: OnceCell<SocketAddr> = OnceCell::const_new();
 static UPSTREAM: RwLock<Option<Upstream>> = RwLock::new(None);
 
@@ -115,8 +117,46 @@ pub(crate) fn origin_for(
     })
 }
 
+/// The recipient token of a signing page path, `/sign/<token>` and the pages under it.
+pub(crate) fn signing_token(path: &str) -> Option<&str> {
+    path.strip_prefix("/sign/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|token| !token.is_empty())
+}
+
+/// Whether the document behind a recipient's token was voided: the engine still shows its page, but nothing on it
+/// can be signed, so the gate says so instead.
+#[cfg_attr(test, mutants::skip)]
+async fn voided(app: &AppState, token: &str) -> bool {
+    let Ok(engine_db) = people::pool(app).await else {
+        return false;
+    };
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT e.status::text FROM \"Recipient\" r JOIN \"Envelope\" e ON e.id = r.\"envelopeId\" WHERE r.token = $1",
+    )
+    .bind(token)
+    .fetch_optional(&engine_db)
+    .await
+    .ok()
+    .flatten();
+    status.as_deref() == Some("CANCELLED")
+}
+
+fn voided_page() -> Response {
+    (
+        StatusCode::GONE,
+        [(CONTENT_TYPE, "text/html; charset=utf-8")],
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
+         <title>Document voided</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;\
+         line-height:1.5;color:#1f2328;background:#fff}@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}</style>\
+         </head><body><main><h1>This document was voided</h1><p>The sender cancelled it, so it can no longer be signed. \
+         Ask them for a new link if you still need to sign.</p></main></body></html>",
+    )
+        .into_response()
+}
+
 /// Starts the gate once and answers its loopback address.
-pub(crate) async fn start(_app: AppState) -> Result<SocketAddr> {
+pub(crate) async fn start(app: AppState) -> Result<SocketAddr> {
     ADDRESS
         .get_or_try_init(|| async {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -132,7 +172,8 @@ pub(crate) async fn start(_app: AppState) -> Result<SocketAddr> {
                 .map_err(Error::HttpClient)?;
             let router = Router::new().fallback(move |request: Request| {
                 let client = client.clone();
-                async move { pass(&client, request).await }
+                let app = app.clone();
+                async move { pass(&app, &client, request).await }
             });
             tokio::spawn(async move {
                 if let Err(error) = axum::serve(listener, router).await {
@@ -171,9 +212,14 @@ fn passed(headers: &HeaderMap) -> impl Iterator<Item = (&HeaderName, &HeaderValu
 
 /// Sends `request` on to the engine and its answer back.
 #[cfg_attr(test, mutants::skip)]
-async fn pass(client: &Client, request: Request) -> Response {
+async fn pass(app: &AppState, client: &Client, request: Request) -> Response {
     if !open(request.uri().path()) {
         return closed();
+    }
+    if let Some(token) = signing_token(request.uri().path())
+        && voided(app, token).await
+    {
+        return voided_page();
     }
     let Some(upstream) = upstream() else {
         return unavailable("the signing engine is not running").into_response();
@@ -235,7 +281,15 @@ async fn forward(
 
 #[cfg(test)]
 mod tests {
-    use super::{open, origin_for};
+    use super::{open, origin_for, signing_token};
+
+    #[test]
+    fn signing_pages_name_their_recipient_token() {
+        assert_eq!(signing_token("/sign/abc"), Some("abc"));
+        assert_eq!(signing_token("/sign/abc/complete"), Some("abc"));
+        assert_eq!(signing_token("/sign/"), None);
+        assert_eq!(signing_token("/d/abc"), None);
+    }
 
     #[test]
     fn same_origin_pages_under_another_name_pass_as_the_canonical_origin() {
