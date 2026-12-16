@@ -1,0 +1,892 @@
+# What the server applies on K3s when Meetings turn on, in the namespace omz, rendered from the meet spec.
+# Values in angle brackets stand for the secrets the server makes under its data directory;
+# work.example.com stands for the server's domain and 192.0.2.10 for the address the video bridge advertises.
+# After changing the spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-meet manifests_in_deploy
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-meet-env"
+    },
+    "name": "omz-meet-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "meet-jicofo.JICOFO_AUTH_PASSWORD": "<meet-jicofo-password>",
+    "meet-jvb.JVB_AUTH_PASSWORD": "<meet-bridge-password>",
+    "meet-prosody.JICOFO_AUTH_PASSWORD": "<meet-jicofo-password>",
+    "meet-prosody.JVB_AUTH_PASSWORD": "<meet-bridge-password>",
+    "meet-prosody.JWT_APP_SECRET": "<meet-jwt-secret>",
+    "meet-prosody.TURN_CREDENTIALS": "<meet-turn-secret>",
+    "meet-turn.TURN_SECRET": "<meet-turn-secret>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-meet"
+    },
+    "name": "omz-meet",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 8000,
+        "protocol": "TCP",
+        "targetPort": 8000
+      },
+      {
+        "name": "colibri",
+        "port": 8080,
+        "protocol": "TCP",
+        "targetPort": 8080
+      },
+      {
+        "name": "jicofo",
+        "port": 8888,
+        "protocol": "TCP",
+        "targetPort": 8888
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-meet"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "5262caad3810d6c7d1fb3251396d9e948b17e390e9aaae6d341caed4157de707"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-meet"
+    },
+    "name": "omz-meet",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-meet"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "5262caad3810d6c7d1fb3251396d9e948b17e390e9aaae6d341caed4157de707"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-meet"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "TZ",
+                "value": "UTC"
+              },
+              {
+                "name": "PUBLIC_URL",
+                "value": "https://meet.work.example.com"
+              },
+              {
+                "name": "DISABLE_HTTPS",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_HTTP_REDIRECT",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_LETSENCRYPT",
+                "value": "0"
+              },
+              {
+                "name": "XMPP_SERVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "XMPP_BOSH_URL_BASE",
+                "value": "http://127.0.0.1:5280"
+              },
+              {
+                "name": "NGINX_RESOLVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "ENABLE_XMPP_WEBSOCKET",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_AUTH",
+                "value": "1"
+              },
+              {
+                "name": "AUTH_TYPE",
+                "value": "jwt"
+              },
+              {
+                "name": "JWT_APP_ID",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_ISSUERS",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_AUDIENCES",
+                "value": "jitsi"
+              },
+              {
+                "name": "ENABLE_GUESTS",
+                "value": "1"
+              },
+              {
+                "name": "TOKEN_AUTH_URL",
+                "value": "https://work.example.com/api/v1/meet/auth?room={room}"
+              },
+              {
+                "name": "JVB_PORT",
+                "value": "10000"
+              },
+              {
+                "name": "JVB_ADVERTISE_IPS",
+                "value": "192.0.2.10"
+              },
+              {
+                "name": "JVB_DISABLE_STUN",
+                "value": "1"
+              },
+              {
+                "name": "COLIBRI_REST_ENABLED",
+                "value": "1"
+              },
+              {
+                "name": "JICOFO_ENABLE_REST",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_PREJOIN_PAGE",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_WELCOME_PAGE",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_RECORDING",
+                "value": "0"
+              },
+              {
+                "name": "TURN_HOST",
+                "value": "meet.work.example.com"
+              },
+              {
+                "name": "TURN_PORT",
+                "value": "3478"
+              },
+              {
+                "name": "TURN_TRANSPORT",
+                "value": "tcp"
+              },
+              {
+                "name": "JWT_APP_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-prosody.JWT_APP_SECRET",
+                    "name": "omz-meet-env"
+                  }
+                }
+              },
+              {
+                "name": "JICOFO_AUTH_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-prosody.JICOFO_AUTH_PASSWORD",
+                    "name": "omz-meet-env"
+                  }
+                }
+              },
+              {
+                "name": "JVB_AUTH_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-prosody.JVB_AUTH_PASSWORD",
+                    "name": "omz-meet-env"
+                  }
+                }
+              },
+              {
+                "name": "TURN_CREDENTIALS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-prosody.TURN_CREDENTIALS",
+                    "name": "omz-meet-env"
+                  }
+                }
+              }
+            ],
+            "image": "ghcr.io/jitsi/prosody:stable-11509-2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "meet-prosody",
+            "resources": {
+              "limits": {
+                "memory": "256Mi"
+              },
+              "requests": {
+                "memory": "64Mi"
+              }
+            },
+            "securityContext": {
+              "readOnlyRootFilesystem": true
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run",
+                "name": "scratch-meet-prosody-0"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "scratch-meet-prosody-1"
+              },
+              {
+                "mountPath": "/config",
+                "name": "scratch-meet-prosody-2"
+              },
+              {
+                "mountPath": "/prosody-plugins-custom",
+                "name": "scratch-meet-prosody-3"
+              },
+              {
+                "mountPath": "/var/lib/prosody",
+                "name": "scratch-meet-prosody-4"
+              }
+            ]
+          },
+          {
+            "env": [
+              {
+                "name": "TZ",
+                "value": "UTC"
+              },
+              {
+                "name": "PUBLIC_URL",
+                "value": "https://meet.work.example.com"
+              },
+              {
+                "name": "DISABLE_HTTPS",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_HTTP_REDIRECT",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_LETSENCRYPT",
+                "value": "0"
+              },
+              {
+                "name": "XMPP_SERVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "XMPP_BOSH_URL_BASE",
+                "value": "http://127.0.0.1:5280"
+              },
+              {
+                "name": "NGINX_RESOLVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "ENABLE_XMPP_WEBSOCKET",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_AUTH",
+                "value": "1"
+              },
+              {
+                "name": "AUTH_TYPE",
+                "value": "jwt"
+              },
+              {
+                "name": "JWT_APP_ID",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_ISSUERS",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_AUDIENCES",
+                "value": "jitsi"
+              },
+              {
+                "name": "ENABLE_GUESTS",
+                "value": "1"
+              },
+              {
+                "name": "TOKEN_AUTH_URL",
+                "value": "https://work.example.com/api/v1/meet/auth?room={room}"
+              },
+              {
+                "name": "JVB_PORT",
+                "value": "10000"
+              },
+              {
+                "name": "JVB_ADVERTISE_IPS",
+                "value": "192.0.2.10"
+              },
+              {
+                "name": "JVB_DISABLE_STUN",
+                "value": "1"
+              },
+              {
+                "name": "COLIBRI_REST_ENABLED",
+                "value": "1"
+              },
+              {
+                "name": "JICOFO_ENABLE_REST",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_PREJOIN_PAGE",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_WELCOME_PAGE",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_RECORDING",
+                "value": "0"
+              },
+              {
+                "name": "TURN_HOST",
+                "value": "meet.work.example.com"
+              },
+              {
+                "name": "TURN_PORT",
+                "value": "3478"
+              },
+              {
+                "name": "TURN_TRANSPORT",
+                "value": "tcp"
+              },
+              {
+                "name": "JICOFO_AUTH_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-jicofo.JICOFO_AUTH_PASSWORD",
+                    "name": "omz-meet-env"
+                  }
+                }
+              }
+            ],
+            "image": "ghcr.io/jitsi/jicofo:stable-11509-2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "meet-jicofo",
+            "resources": {
+              "limits": {
+                "memory": "768Mi"
+              },
+              "requests": {
+                "memory": "192Mi"
+              }
+            },
+            "securityContext": {
+              "readOnlyRootFilesystem": true
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run",
+                "name": "scratch-meet-jicofo-0"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "scratch-meet-jicofo-1"
+              },
+              {
+                "mountPath": "/config",
+                "name": "scratch-meet-jicofo-2"
+              }
+            ]
+          },
+          {
+            "env": [
+              {
+                "name": "TZ",
+                "value": "UTC"
+              },
+              {
+                "name": "PUBLIC_URL",
+                "value": "https://meet.work.example.com"
+              },
+              {
+                "name": "DISABLE_HTTPS",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_HTTP_REDIRECT",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_LETSENCRYPT",
+                "value": "0"
+              },
+              {
+                "name": "XMPP_SERVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "XMPP_BOSH_URL_BASE",
+                "value": "http://127.0.0.1:5280"
+              },
+              {
+                "name": "NGINX_RESOLVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "ENABLE_XMPP_WEBSOCKET",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_AUTH",
+                "value": "1"
+              },
+              {
+                "name": "AUTH_TYPE",
+                "value": "jwt"
+              },
+              {
+                "name": "JWT_APP_ID",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_ISSUERS",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_AUDIENCES",
+                "value": "jitsi"
+              },
+              {
+                "name": "ENABLE_GUESTS",
+                "value": "1"
+              },
+              {
+                "name": "TOKEN_AUTH_URL",
+                "value": "https://work.example.com/api/v1/meet/auth?room={room}"
+              },
+              {
+                "name": "JVB_PORT",
+                "value": "10000"
+              },
+              {
+                "name": "JVB_ADVERTISE_IPS",
+                "value": "192.0.2.10"
+              },
+              {
+                "name": "JVB_DISABLE_STUN",
+                "value": "1"
+              },
+              {
+                "name": "COLIBRI_REST_ENABLED",
+                "value": "1"
+              },
+              {
+                "name": "JICOFO_ENABLE_REST",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_PREJOIN_PAGE",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_WELCOME_PAGE",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_RECORDING",
+                "value": "0"
+              },
+              {
+                "name": "TURN_HOST",
+                "value": "meet.work.example.com"
+              },
+              {
+                "name": "TURN_PORT",
+                "value": "3478"
+              },
+              {
+                "name": "TURN_TRANSPORT",
+                "value": "tcp"
+              },
+              {
+                "name": "JVB_AUTH_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-jvb.JVB_AUTH_PASSWORD",
+                    "name": "omz-meet-env"
+                  }
+                }
+              }
+            ],
+            "image": "ghcr.io/jitsi/jvb:stable-11509-2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "meet-jvb",
+            "ports": [
+              {
+                "containerPort": 10000,
+                "hostPort": 10000,
+                "protocol": "UDP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/about/health",
+                "port": 8080
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "1024Mi"
+              },
+              "requests": {
+                "memory": "256Mi"
+              }
+            },
+            "securityContext": {
+              "readOnlyRootFilesystem": true
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run",
+                "name": "scratch-meet-jvb-0"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "scratch-meet-jvb-1"
+              },
+              {
+                "mountPath": "/config",
+                "name": "scratch-meet-jvb-2"
+              }
+            ]
+          },
+          {
+            "env": [
+              {
+                "name": "TZ",
+                "value": "UTC"
+              },
+              {
+                "name": "PUBLIC_URL",
+                "value": "https://meet.work.example.com"
+              },
+              {
+                "name": "DISABLE_HTTPS",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_HTTP_REDIRECT",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_LETSENCRYPT",
+                "value": "0"
+              },
+              {
+                "name": "XMPP_SERVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "XMPP_BOSH_URL_BASE",
+                "value": "http://127.0.0.1:5280"
+              },
+              {
+                "name": "NGINX_RESOLVER",
+                "value": "127.0.0.1"
+              },
+              {
+                "name": "ENABLE_XMPP_WEBSOCKET",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_AUTH",
+                "value": "1"
+              },
+              {
+                "name": "AUTH_TYPE",
+                "value": "jwt"
+              },
+              {
+                "name": "JWT_APP_ID",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_ISSUERS",
+                "value": "omz"
+              },
+              {
+                "name": "JWT_ACCEPTED_AUDIENCES",
+                "value": "jitsi"
+              },
+              {
+                "name": "ENABLE_GUESTS",
+                "value": "1"
+              },
+              {
+                "name": "TOKEN_AUTH_URL",
+                "value": "https://work.example.com/api/v1/meet/auth?room={room}"
+              },
+              {
+                "name": "JVB_PORT",
+                "value": "10000"
+              },
+              {
+                "name": "JVB_ADVERTISE_IPS",
+                "value": "192.0.2.10"
+              },
+              {
+                "name": "JVB_DISABLE_STUN",
+                "value": "1"
+              },
+              {
+                "name": "COLIBRI_REST_ENABLED",
+                "value": "1"
+              },
+              {
+                "name": "JICOFO_ENABLE_REST",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_PREJOIN_PAGE",
+                "value": "0"
+              },
+              {
+                "name": "ENABLE_WELCOME_PAGE",
+                "value": "1"
+              },
+              {
+                "name": "ENABLE_RECORDING",
+                "value": "0"
+              },
+              {
+                "name": "TURN_HOST",
+                "value": "meet.work.example.com"
+              },
+              {
+                "name": "TURN_PORT",
+                "value": "3478"
+              },
+              {
+                "name": "TURN_TRANSPORT",
+                "value": "tcp"
+              }
+            ],
+            "image": "ghcr.io/jitsi/web:stable-11509-2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "meet-web",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/",
+                "port": 8000
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "256Mi"
+              },
+              "requests": {
+                "memory": "64Mi"
+              }
+            },
+            "securityContext": {
+              "readOnlyRootFilesystem": true
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run",
+                "name": "scratch-meet-web-0"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "scratch-meet-web-1"
+              },
+              {
+                "mountPath": "/config",
+                "name": "scratch-meet-web-2"
+              },
+              {
+                "mountPath": "/storage",
+                "name": "scratch-meet-web-3"
+              }
+            ]
+          },
+          {
+            "args": [
+              "-n",
+              "--listening-port=3478",
+              "--use-auth-secret",
+              "--static-auth-secret=$TURN_SECRET",
+              "--realm=meet.jitsi",
+              "--fingerprint",
+              "--no-tls",
+              "--no-dtls",
+              "--no-cli",
+              "--no-multicast-peers",
+              "--min-port=49160",
+              "--max-port=49200",
+              "--pidfile=/tmp/turnserver.pid",
+              "--log-file=stdout",
+              "--simple-log"
+            ],
+            "env": [
+              {
+                "name": "TURN_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "meet-turn.TURN_SECRET",
+                    "name": "omz-meet-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/coturn/coturn:4.7.0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "meet-turn",
+            "ports": [
+              {
+                "containerPort": 3478,
+                "hostPort": 3478,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {
+              "limits": {
+                "memory": "128Mi"
+              },
+              "requests": {
+                "memory": "32Mi"
+              }
+            },
+            "securityContext": {
+              "readOnlyRootFilesystem": true
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/run",
+                "name": "scratch-meet-turn-0"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "scratch-meet-turn-1"
+              }
+            ]
+          }
+        ],
+        "enableServiceLinks": false,
+        "hostname": "omz-meet",
+        "volumes": [
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-prosody-0"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-prosody-1"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-prosody-2"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-prosody-3"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-prosody-4"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jicofo-0"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jicofo-1"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jicofo-2"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jvb-0"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jvb-1"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-jvb-2"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-web-0"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-web-1"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-web-2"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-web-3"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-turn-0"
+          },
+          {
+            "emptyDir": {},
+            "name": "scratch-meet-turn-1"
+          }
+        ]
+      }
+    }
+  }
+}

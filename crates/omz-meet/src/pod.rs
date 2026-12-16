@@ -252,10 +252,85 @@ pub(crate) fn names() -> ServiceSpec {
 
 #[cfg(test)]
 mod tests {
-    use omz_runtime::{HostPort, Probe, Protocol};
+    use std::env::var_os;
+    use std::fs;
+    use std::path::Path;
+
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    use omz_core::config::{Access, K3S_CONFIG};
+    use omz_runtime::{HostPort, K3s, K3sSettings, Probe, Protocol};
+    use serde_json::Value;
 
     use super::{Plan, names, spec};
     use crate::secrets::Secrets;
+
+    const MANIFEST_HEADER: &str = "\
+# What the server applies on K3s when Meetings turn on, in the namespace omz, rendered from the meet spec.
+# Values in angle brackets stand for the secrets the server makes under its data directory;
+# work.example.com stands for the server's domain and 192.0.2.10 for the address the video bridge advertises.
+# After changing the spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-meet manifests_in_deploy
+";
+
+    /// Secrets as `stringData`, so the placeholders read as themselves.
+    fn readable(mut item: Value) -> Value {
+        if let Some(Value::Object(data)) = item.as_object_mut().and_then(|map| map.remove("data")) {
+            let plain: serde_json::Map<String, Value> = data
+                .into_iter()
+                .map(|(key, value)| {
+                    let bytes = STANDARD.decode(value.as_str().unwrap()).unwrap();
+                    (key, Value::String(String::from_utf8(bytes).unwrap()))
+                })
+                .collect();
+            item["stringData"] = Value::Object(plain);
+        }
+        item
+    }
+
+    /// `deploy/k3s/meet/omz-meet.yaml` is what the server applies; JSON documents are YAML too.
+    #[test]
+    fn the_manifests_in_deploy_are_what_the_server_applies() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/k3s/meet/omz-meet.yaml");
+        let cluster = K3s::new(K3sSettings {
+            program: "k3s".into(),
+            config: K3S_CONFIG.into(),
+            namespace: "omz".into(),
+            access: Access::ClusterIp,
+            node_address: [127, 0, 0, 1].into(),
+            storage_class: None,
+        });
+        let placeholders = Secrets {
+            jwt: "<meet-jwt-secret>".to_owned(),
+            jicofo: "<meet-jicofo-password>".to_owned(),
+            jvb: "<meet-bridge-password>".to_owned(),
+            turn: "<meet-turn-secret>".to_owned(),
+        };
+        let made = spec(
+            &Plan {
+                domain: "work.example.com".to_owned(),
+                advertise: vec!["192.0.2.10".parse().unwrap()],
+                turn: true,
+            },
+            &placeholders,
+        );
+        let mut rendered = MANIFEST_HEADER.to_owned();
+        for item in cluster.manifests(&made, &made.fingerprint()) {
+            rendered.push_str("---\n");
+            rendered.push_str(&serde_json::to_string_pretty(&readable(item)).unwrap());
+            rendered.push('\n');
+        }
+        if var_os("OMZ_WRITE_MANIFESTS").is_some() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, &rendered).unwrap();
+        }
+        let checked_in = fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            checked_in == rendered,
+            "{} is out of date: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-meet manifests_in_deploy",
+            path.display()
+        );
+    }
 
     fn secrets() -> Secrets {
         Secrets {
