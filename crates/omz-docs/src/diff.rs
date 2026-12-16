@@ -236,6 +236,8 @@ mod tests {
         assert_eq!(words(&long, "x"), runs(&[("-", &long), ("+", "x")]));
         assert_eq!(words("x", &long), runs(&[("-", "x"), ("+", &long)]));
         assert_eq!(words(&long, ""), runs(&[("-", &long)]));
+        assert_eq!(words(&long, "w"), runs(&[("-", &long), ("+", "w")]));
+        assert_eq!(words("w", &long), runs(&[("-", "w"), ("+", &long)]));
         assert_eq!(words(&edge, &edge), runs(&[("=", &edge)]));
     }
 
