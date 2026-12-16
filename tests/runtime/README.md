@@ -7,7 +7,7 @@
 - Keycloak, Vaultwarden and Zulip health at the configured URLs;
 - that Zulip reaches the push bouncer;
 - `server.runtime.show`;
-- that a restart of the daemon (and of `k3s.service`) recovers;
+- that the services recover when the daemon restarts, and on K3s when `k3s.service` restarts;
 - that a build with other pinned images rolls out and keeps the data.
 
 It needs sudo, `jq`, `curl`, `openssl`, a native PostgreSQL that `sudo -u postgres psql` reaches, and podman or a K3s node. It never uses containers for PostgreSQL.

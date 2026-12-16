@@ -1,7 +1,8 @@
-//! A namespace of a K3s cluster, driven through the `k3s` command: one Deployment (one replica, `Recreate`),
-//! Service, Secret and volume claims per service, applied server-side from manifests on standard input.
-//! On a K3s node the backend pulls images ahead with K3s's bundled `crictl`, so a rollout waits only for the
-//! old pod to stop.
+//! A namespace of a K3s cluster, driven through the `k3s` command.
+//! Each service gets a Deployment (one replica, `Recreate`), a Service, a Secret and volume claims,
+//! applied server-side from manifests on standard input.
+//! On a K3s node the backend pulls images ahead with K3s's bundled `crictl`,
+//! so a rollout waits only for the old pod to stop.
 
 use std::collections::BTreeMap;
 use std::future::{Future, ready};

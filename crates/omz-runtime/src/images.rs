@@ -1,6 +1,6 @@
-//! Every image a release runs, pinned in this one place. A release that changes a line here rolls the
-//! service out on upgrade: the daemon pulls the new image, recreates the service, waits for it to be healthy
-//! and keeps its data.
+//! Every image a release runs, pinned in this one place.
+//! A release that changes a line here rolls the service out on upgrade:
+//! the daemon pulls the new image, recreates the service, waits for it to be healthy and keeps its data.
 
 pub const KEYCLOAK: &str = "quay.io/keycloak/keycloak:26.8.2";
 pub const VAULTWARDEN: &str = "docker.io/vaultwarden/server:1.37.5";

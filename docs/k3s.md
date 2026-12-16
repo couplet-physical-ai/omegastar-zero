@@ -4,13 +4,13 @@ The server can run its bundled services, Keycloak, Vaultwarden and Zulip, on a [
 
 ## Requirements
 
-- **A K3s node** running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. A fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network.
+- A K3s node running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. A fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network.
 
   ```sh
   curl -sfL https://get.k3s.io | sh -
   ```
 
-- **A PostgreSQL database**, as for podman (see [Install](install.md#requirements)), that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. Either listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
+- A PostgreSQL database, as for podman (see [Install](install.md#requirements)), that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
 
   ```text
   # postgresql.conf
@@ -19,9 +19,9 @@ The server can run its bundled services, Keycloak, Vaultwarden and Zulip, on a [
   host  omz  omz  10.42.0.0/16  scram-sha-256
   ```
 
-  or put a relay in front of it, such as `systemd-socket-proxyd` on the `cni0` bridge address (`10.42.0.1` on a single node), which the pods and the daemon both reach: `tests/runtime/live.sh relay 10.42.0.1` sets one up.
+  The other is a relay in front of it, such as `systemd-socket-proxyd` on the `cni0` bridge address, `10.42.0.1` on a single node. The pods and the daemon both reach that address. `tests/runtime/live.sh relay 10.42.0.1` sets one up.
 
-- **Memory and disk** as for podman. The two volume claims ask for 5 GiB (Vaultwarden) and 20 GiB (chat uploads); `local-path` puts them under `/var/lib/rancher/k3s/storage`.
+- Memory and disk as for podman. The two volume claims ask for 5 GiB (Vaultwarden) and 20 GiB (chat uploads); `local-path` puts them under `/var/lib/rancher/k3s/storage`.
 
 ## Install
 
@@ -59,8 +59,8 @@ On the node, images are pulled with K3s's bundled `crictl` before a service is r
 
 After the database step, the daemon reads the Services and writes where they answer into `/etc/omegastar-zero/server.toml`: `[keycloak] url`, `[vault] url`, `[zulip] url` and `[runtime] keycloak_health_url`. Setup, the health checks and the proxies use those URLs. Delete one and restart the daemon to look it up again, for example after you deleted the namespace.
 
-- **On a node** (the default, `access = "cluster_ip"`), the daemon dials the Services' cluster IPs, which K3s routes on every node.
-- **Off the cluster** (`access = "node_port"`), it dials node ports on `node_address`. Node ports listen on every address of every node, and the services speak plain HTTP, so restrict them: start K3s with `--kube-proxy-arg=nodeport-addresses=<the daemon's network>`, or let only the daemon's address through a firewall.
+- With `access = "cluster_ip"`, the default, the daemon dials the Services' cluster IPs. K3s routes them on every node, so this suits a daemon on a node.
+- With `access = "node_port"`, for a daemon off the cluster, it dials node ports on `node_address`. Node ports listen on every address of every node, and the services speak plain HTTP. Restrict them: start K3s with `--kube-proxy-arg=nodeport-addresses=<the daemon's network>`, or let only the daemon's address through a firewall.
 
 ## How the services reach the daemon
 
@@ -104,9 +104,12 @@ sudo k3s kubectl -n omz get deployments,pods,services,pvc
 sudo k3s kubectl -n omz logs deployment/omz-chat -c zulip --tail=50
 ```
 
-- **Restarts.** K3s restarts failed pods. Restarting `k3s.service` leaves the pods running, and the daemon tries its start-up checks again for five minutes while the cluster comes back.
-- **Upgrades.** A release pins its images. When the daemon starts on a new release, it pulls the new images, replaces the services whose images or settings changed, and waits until every service is healthy. The others keep running. The data stays in the database and the volume claims.
-- **Backups.** The database, `/etc/omegastar-zero`, `/var/lib/omegastar-zero`, and the two volume claims. With `local-path` they are the directories `/var/lib/rancher/k3s/storage/pvc-…_<namespace>_omz-vault-data` and `…_omz-zulip-data`.
-- **Removal.** `sudo k3s kubectl delete namespace omz` removes the services and, with them, the volume claims and their data.
+| When | What happens |
+|------|--------------|
+| A pod fails | K3s restarts it. |
+| `k3s.service` restarts | The pods keep running. The daemon tries its start-up checks again for five minutes while the cluster comes back. |
+| A new release starts | It pulls the new pinned images and replaces the services whose images or settings changed. It waits until every service is healthy; the others keep running. The data stays in the database and the volume claims. |
+| Backups | Save the database, `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volume claims. With `local-path` they are the directories `/var/lib/rancher/k3s/storage/pvc-…_<namespace>_omz-vault-data` and `…_omz-zulip-data`. |
+| Removal | `sudo k3s kubectl delete namespace omz` removes the services and, with them, the volume claims and their data. |
 
 The objects the server applies are in [`deploy/k3s/omzero.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/omzero.yaml), with placeholders for the passwords, so you can review them. You do not apply them yourself: the server does, with the passwords it made during setup.

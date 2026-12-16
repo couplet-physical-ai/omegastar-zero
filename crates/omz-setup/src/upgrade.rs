@@ -13,13 +13,13 @@ use crate::machine::Setup;
 use crate::services::{self, Bundled, ServiceEnv, may_manage, wait_healthy};
 use crate::{SetupError, peers, runtime_api};
 
-/// How often the start-up reconcile is tried, and how long apart: the runtime may still be starting, as when
-/// K3s restarts with the server.
+/// How often the start-up reconcile is tried, and how long apart:
+/// the runtime may still be starting, as when K3s restarts with the server.
 const ATTEMPTS: u32 = 10;
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
-/// Runs in the background; a failure is logged and tried again a few times, then on the next start. The
-/// attempts show as one rollout, `start`, in `server.runtime.show`.
+/// Runs in the background; a failure is logged and tried again a few times, then on the next start.
+/// The attempts show as one rollout, `start`, in `server.runtime.show`.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(setup: Setup) {
     let recording =

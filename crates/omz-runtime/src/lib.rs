@@ -4,10 +4,11 @@
 //! environment, volumes, ports, readiness probe, memory limit and host aliases, grouped so they share one
 //! network. A [`Backend`] makes it so:
 //!
-//! - [`Podman`]: rootful podman on this machine. One container alone, several in a pod. Secrets reach the
-//!   container through a 0600 env file that is removed once the container exists.
-//! - [`K3s`]: a namespace of a K3s cluster through the `k3s` command. A Deployment (one replica,
-//!   `Recreate`), a Service, a Secret and volume claims per service, applied server-side from standard input.
+//! - [`Podman`]: rootful podman on this machine. One container alone, several in a pod.
+//!   Secrets reach the container through a 0600 env file that is removed once the container exists.
+//! - [`K3s`]: a namespace of a K3s cluster through the `k3s` command.
+//!   Each service gets a Deployment (one replica, `Recreate`), a Service, a Secret and volume claims,
+//!   applied server-side from standard input.
 //!
 //! Both label what they create with the spec's [fingerprint](ServiceSpec::fingerprint), so
 //! [`Policy::IfChanged`] replaces a service only when its spec, image or a secret changed.

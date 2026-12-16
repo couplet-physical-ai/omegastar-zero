@@ -46,8 +46,8 @@ pub(crate) struct Args {
     /// Print progress as plain lines instead of the full-screen view
     #[arg(long)]
     plain: bool,
-    /// Where the bundled services run: `podman` on this machine, or `k3s`, the K3s cluster this machine is a
-    /// node of [default: podman]
+    /// Where the bundled services run: `podman` on this machine,
+    /// or `k3s`, the K3s cluster this machine is a node of [default: podman]
     #[arg(long, value_parser = ["podman", "k3s"])]
     runtime: Option<String>,
     /// The K3s credentials file [default: /etc/rancher/k3s/k3s.yaml]

@@ -1,5 +1,6 @@
-//! Where the daemon reaches the bundled services on K3s. The first start creates their Services, reads back the
-//! cluster IPs or node ports and saves the URLs to `server.toml`, so later starts read them without the cluster.
+//! Where the daemon reaches the bundled services on K3s.
+//! The first start creates their Services, reads back the cluster IPs or node ports
+//! and saves the URLs to `server.toml`, so later starts read them without the cluster.
 //! URLs already in the file are kept: clear one to look it up again.
 //! A service that needs a host of its own goes into the service host registry with the address its runtime gives it.
 

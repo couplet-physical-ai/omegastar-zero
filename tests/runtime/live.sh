@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Live check of the bundled services on one runtime, podman or K3s: a fresh setup against a native PostgreSQL
-# database, sign-in, the chat realm, health, restarts and an image rollout that keeps the data.
+# Live check of the bundled services on one runtime, podman or K3s.
+# It sets the server up against a native PostgreSQL database, then checks sign-in, the chat realm and health.
+# It also checks restarts and an image rollout that keeps the data.
 #
-# Runs on the Linux machine itself, as a user with sudo, with podman or K3s installed and PostgreSQL running
-# natively (`sudo -u postgres psql` must work). Each runtime gets its own daemon, database, role and directory,
-# so podman and K3s can run side by side.
+# Runs on the Linux machine itself, as a user with sudo, with podman or K3s installed.
+# PostgreSQL runs natively: `sudo -u postgres psql` must work.
+# Each runtime gets its own daemon, database, role and directory, so podman and K3s can run side by side.
 #
-#   tests/runtime/live.sh relay <address>          # PostgreSQL on <address>:5432 for containers and pods
-#   tests/runtime/live.sh up <podman|k3s> [omzero] # database, daemon, setup until done
-#   tests/runtime/live.sh check <podman|k3s>       # sign-in, chat realm, health, server.runtime.show
-#   tests/runtime/live.sh restart <podman|k3s>     # restart the daemon (and k3s.service), then check
-#   tests/runtime/live.sh upgrade <podman|k3s> <omzero>  # a build with other pinned images: rollout keeps data
-#   tests/runtime/live.sh down <podman|k3s>        # remove the services, namespace, database and files
-#   tests/runtime/live.sh unrelay                  # remove the PostgreSQL relay
+#   tests/runtime/live.sh relay <address>
+#   tests/runtime/live.sh up <podman|k3s> [omzero]
+#   tests/runtime/live.sh check <podman|k3s>
+#   tests/runtime/live.sh restart <podman|k3s>
+#   tests/runtime/live.sh upgrade <podman|k3s> <omzero>
+#   tests/runtime/live.sh down <podman|k3s>
+#   tests/runtime/live.sh unrelay
+#
+# `relay` serves the native PostgreSQL on <address>:5432 to containers and pods, and `unrelay` removes it.
+# `up` runs setup until done.
+# `check` signs in, then reads the chat realm, the health of every service and server.runtime.show.
+# `restart` restarts the daemon, and k3s.service on K3s.
+# `upgrade` starts a build with other pinned images and proves that the rollout kept the data written before it.
+# `down` removes everything.
 #
 # See tests/runtime/README.md for the variables.
 set -euo pipefail

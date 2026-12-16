@@ -144,8 +144,8 @@ mod tests {
         );
     }
 
-    /// Answers 200 for the Keycloak and Vaultwarden probes, and `zulip` for Zulip's `/health` with
-    /// `Host: localhost`; 400 for another host, as Zulip does.
+    /// Answers 200 for the Keycloak and Vaultwarden probes,
+    /// and `zulip` for Zulip's `/health` with `Host: localhost`. Another host gets 400, as from Zulip.
     async fn services_stub(zulip: StatusCode) -> String {
         let stub = Router::new()
             .route("/kc/health/ready", get(|| async { "{}" }))

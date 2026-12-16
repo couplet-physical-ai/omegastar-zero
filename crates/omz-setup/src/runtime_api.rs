@@ -1,5 +1,6 @@
-//! The `server.runtime.*` operations: where the bundled services run (podman or K3s), their health, images and
-//! logs, and rolling them out again. Admins, agents over MCP and `omzero server runtime …` all use them.
+//! The `server.runtime.*` operations: where the bundled services run, on podman or K3s,
+//! their health, images and logs, and rolling them out again.
+//! Admins, agents over MCP and `omzero server runtime …` all use them.
 
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -432,7 +433,7 @@ mod tests {
         }
     }
 
-    /// A setup on K3s whose `k3s` executable is missing, so every runtime call fails the same way.
+    /// A setup on K3s whose `k3s` executable is missing, so every runtime call fails with `cannot run`.
     fn k3s_setup() -> (tempfile::TempDir, Setup) {
         let dir = tempfile::tempdir().unwrap();
         let mut config = config(&dir);

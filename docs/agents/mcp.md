@@ -24,7 +24,7 @@ The tool list follows the live API description. Turning a module off removes its
 
 Each call runs in-process through the server's normal routes, with the caller's `Authorization` header, so permissions and the audit log work exactly as they do for the app. A failed call returns a tool error whose text names the error code, the message and the hint.
 
-Admins' agents manage the bundled Keycloak, Vaultwarden and Zulip the same way on podman and on K3s: `server_runtime_show` for health, images and the last rollout, `server_runtime_logs` per container, `server_runtime_reconcile` to apply settings and pinned images, and `server_runtime_restart` for one service. The [CLI](cli.md#the-bundled-services) lists what each does.
+Admins' agents manage the bundled Keycloak, Vaultwarden and Zulip with the same tools on podman and on K3s. `server_runtime_show` gives health, images and the last rollout, and `server_runtime_logs` the lines of one container. `server_runtime_reconcile` applies the settings and pinned images, and `server_runtime_restart` replaces one service. The [CLI](cli.md#the-bundled-services) lists what each does.
 
 The MCP endpoint runs in stateless mode and answers with JSON. Anonymous requests get `401`. The `mcp` module can be turned off under **Settings → Modules**.
 

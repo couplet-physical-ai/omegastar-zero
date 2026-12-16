@@ -282,8 +282,8 @@ impl Config {
             .unwrap_or_else(|| KEYCLOAK_HEALTH_URL.to_owned())
     }
 
-    /// Where the push bouncer listens: `[bouncer] listen`, else the podman bridge gateway, or on K3s the
-    /// daemon's address (every address when that is unset).
+    /// Where the push bouncer listens: `[bouncer] listen`, else the podman bridge gateway,
+    /// or on K3s the daemon's address. Without one, every address.
     pub fn bouncer_listen(&self) -> SocketAddr {
         self.bouncer.listen.unwrap_or_else(|| {
             let ip = match self.runtime.kind {
