@@ -9,6 +9,7 @@ mod core_pg_tests;
 pub mod db;
 pub mod error;
 pub mod hub;
+pub mod import;
 pub mod limits;
 pub mod me;
 pub mod moves;
@@ -59,7 +60,8 @@ fn routes(state: AppState) -> axum::Router {
         .merge(moves::routes(state.clone()))
         .merge(copy::routes(state.clone()))
         .merge(trash::routes(state.clone()))
-        .merge(templates::routes(state))
+        .merge(templates::routes(state.clone()))
+        .merge(import::routes(state))
 }
 
 fn openapi() -> OpenApiDoc {
@@ -76,6 +78,7 @@ fn openapi() -> OpenApiDoc {
         copy::Operations::openapi(),
         trash::Operations::openapi(),
         templates::Operations::openapi(),
+        import::Operations::openapi(),
     ] {
         doc.merge(part);
     }
