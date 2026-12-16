@@ -74,7 +74,7 @@ pub async fn sweep(state: &AppState, grace: Duration) -> Result<Swept> {
 }
 
 // Files of the `fs` store (`<dir>/<first byte>/<sha256>`) older than `grace` that no `fs` file row names.
-async fn sweep_dir(conn: &mut PgConnection, dir: &Path, grace: Duration) -> Result<u64> {
+pub(super) async fn sweep_dir(conn: &mut PgConnection, dir: &Path, grace: Duration) -> Result<u64> {
     let Ok(mut shards) = fs::read_dir(dir).await else {
         return Ok(0);
     };

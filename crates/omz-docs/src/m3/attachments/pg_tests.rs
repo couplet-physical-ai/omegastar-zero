@@ -1,3 +1,4 @@
+use std::fs::{create_dir, write};
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
@@ -5,7 +6,7 @@ use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::orphan::{Swept, sweep};
+use super::orphan::{Swept, sweep, sweep_dir};
 use super::{MAX_UPLOAD_BYTES, Upload, insert};
 use crate::m3::search::fixture::{ANA, BO, CHEN, RW, TestDb, person, user};
 
@@ -436,4 +437,46 @@ async fn the_upload_form_is_multipart_in_the_spec() {
     let post = &spec["paths"]["/api/v1/docs/pages/{id}/attachments"]["post"];
     assert_eq!(post["operationId"], "docs.attachment_upload");
     assert!(post["requestBody"]["content"]["multipart/form-data"].is_object());
+}
+
+#[tokio::test]
+async fn the_disk_sweep_keeps_named_young_and_foreign_files() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (named, lonely) = ("aa".repeat(32), "bb".repeat(32));
+    let shard = dir.path().join("aa");
+    create_dir(&shard).unwrap();
+    for name in [named.as_str(), lonely.as_str(), "notes.txt"] {
+        write(shard.join(name), b"x").unwrap();
+    }
+    write(dir.path().join("stray"), b"x").unwrap();
+    db.exec(&format!(
+        "INSERT INTO omz.docs_files (sha256, size_bytes, content_type, store) \
+         VALUES ('\\x{named}', 1, 'a', 'fs'), ('\\x{lonely}', 1, 'a', 'pg')"
+    ))
+    .await;
+    let mut conn = db.pool().acquire().await.unwrap();
+    let hour = Duration::from_secs(3600);
+    assert_eq!(sweep_dir(&mut conn, dir.path(), hour).await.unwrap(), 0);
+    assert_eq!(
+        sweep_dir(&mut conn, dir.path(), Duration::ZERO)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(shard.join(&named).exists());
+    assert!(!shard.join(&lonely).exists());
+    assert!(shard.join("notes.txt").exists());
+    assert!(dir.path().join("stray").exists());
+    let missing = dir.path().join("missing");
+    assert_eq!(
+        sweep_dir(&mut conn, &missing, Duration::ZERO)
+            .await
+            .unwrap(),
+        0
+    );
+    drop(conn);
+    db.close().await;
 }
