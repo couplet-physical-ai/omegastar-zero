@@ -558,6 +558,7 @@ async fn bridge(downstream: OnUpgrade, upstream: OnUpgrade) {
 mod tests {
     use std::net::{IpAddr, SocketAddr};
     use std::slice;
+    use std::time::Duration;
 
     use axum::Router;
     use axum::body::{Body, to_bytes};
@@ -569,7 +570,9 @@ mod tests {
     use axum::routing::get;
     use omz_core::Error;
     use serde_json::{Value, json};
-    use tokio::net::TcpListener;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::time::timeout;
     use tower::ServiceExt;
 
     use super::{
@@ -866,6 +869,66 @@ mod tests {
         assert_eq!(body(failed).await["error"]["code"], "service_unreachable");
     }
 
+    /// An upstream that switches protocols, then answers `ping` with `pong`.
+    async fn switching() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_head(&mut stream).await;
+            let head =
+                "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: echo\r\n\r\n";
+            stream.write_all(head.as_bytes()).await.unwrap();
+            let mut ping = [0_u8; 4];
+            stream.read_exact(&mut ping).await.unwrap();
+            if &ping == b"ping" {
+                stream.write_all(b"pong").await.unwrap();
+            }
+        });
+        addr.to_string()
+    }
+
+    async fn read_head(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0_u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).await.unwrap();
+            head.extend_from_slice(&byte);
+        }
+        String::from_utf8(head).unwrap()
+    }
+
+    #[tokio::test]
+    async fn upgrades_are_bridged_to_the_service() {
+        let fx = fixture(&[]);
+        let mut chat = entry("chat", "chat", 7446);
+        chat.upstream = switching().await;
+        fx.setup.set_hostnames(vec![chat]);
+        let app = port_app(fx.setup.clone(), "chat".to_owned());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+        });
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let request =
+            "GET /socket HTTP/1.1\r\nHost: chat\r\nConnection: upgrade\r\nUpgrade: echo\r\n\r\n";
+        client.write_all(request.as_bytes()).await.unwrap();
+        let head = read_head(&mut client).await;
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        client.write_all(b"ping").await.unwrap();
+        let mut pong = [0_u8; 4];
+        timeout(Duration::from_secs(5), client.read_exact(&mut pong))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&pong, b"pong");
+    }
+
     #[tokio::test]
     async fn dedicated_ports_proxy_their_service_only() {
         let fx = fixture(&[]);
@@ -922,6 +985,15 @@ mod tests {
         assert_eq!(rest, slice::from_ref(&wiki));
         let (again, _) = super::delete(app, "erp").await.unwrap();
         assert!(!again);
-        assert_eq!(super::list(app).await.unwrap(), [wiki]);
+        assert_eq!(super::list(app).await.unwrap(), slice::from_ref(&wiki));
+        let crm = super::register(app, hostname("crm", "crm", Some(1024)))
+            .await
+            .unwrap();
+        assert_eq!(crm.port, 1024);
+        assert!(super::unregister(app, "crm").await.unwrap());
+        assert!(!super::unregister(app, "crm").await.unwrap());
+        assert_eq!(fx.setup.hostnames().entries(), Vec::<Entry>::new());
+        crate::load_hostnames(&fx.setup).await;
+        assert_eq!(fx.setup.hostnames().entries(), [wiki]);
     }
 }
