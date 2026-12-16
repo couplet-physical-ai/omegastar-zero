@@ -109,7 +109,7 @@ omzero x assets list --status in_use --sort -updated_at
 omzero x assets create --data @laptop.json
 ```
 
-Mentions work the same way. `omzero mentions search` finds people and Docs pages to mention, and its `markup` column is the text to write; `omzero mentions notify` tells the people a text mentions:
+Mentions are commands too. `omzero mentions search` finds people and Docs pages to mention, and its `markup` column is the text to write; `omzero mentions notify` tells the people a text mentions:
 
 ```sh
 omzero mentions search --q "ada l" --kinds person --limit 5

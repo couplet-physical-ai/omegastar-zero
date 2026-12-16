@@ -1,8 +1,8 @@
 /**
  * Mentions in text, as `contract/mentions.md` defines them: `@[Label](kind:id)`, such as
- * `@[Ada Lovelace](person:0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4)`. A mention shows as `@Label`; the
- * functions here turn stored text into what an input shows and back, and keep mentions in place
- * while someone edits around them.
+ * `@[Ada Lovelace](person:0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4)`. A mention shows as `@Label`.
+ * The functions here turn stored text into what an input shows and back,
+ * and keep mentions in place while someone edits around them.
  */
 
 /** What a mention points at. `person` is the one every module knows; others are listed in the contract. */
@@ -73,7 +73,7 @@ export function extractMentions(markup: string, kind?: MentionKind): Mention[] {
 /** Stored text as people read it, with `@Label` for each mention; for previews and notifications. */
 export const mentionsToPlainText = (markup: string): string => parseMentions(markup).text;
 
-/** Turns shown text and its mentions back into stored text. Mentions that no longer match the text are left as typed. */
+/** Turns shown text and its mentions back into stored text. A mention whose place does not read `@Label` stays plain text. */
 export function serializeMentions(text: string, mentions: readonly PlacedMention[]): string {
   let out = "";
   let last = 0;
@@ -86,10 +86,10 @@ export function serializeMentions(text: string, mentions: readonly PlacedMention
 }
 
 /**
- * Where mentions sit after the text changed from `before` to `after`. The edit is the part between
- * the longest common start and end; `caret`, where the caret is after the edit, settles which of
- * several equal characters changed. Mentions the edit touches turn back into plain text, mentions
- * after it move with it.
+ * Where mentions sit after the text changed from `before` to `after`.
+ * The edit is the part between the longest common start and end, and when several equal characters
+ * could have changed, `caret` (where the caret is after the edit) settles which.
+ * Mentions it touches turn plain; later ones move.
  */
 export function reconcileMentions(before: string, after: string, mentions: readonly PlacedMention[], caret?: number): PlacedMention[] {
   if (before === after) return [...mentions];
@@ -122,9 +122,10 @@ export interface MentionTrigger {
 export const MENTION_QUERY_MAX = 40;
 
 /**
- * The mention being typed just before `caret`: an `@` at the start of the text or after a space or
- * an opening bracket or quote, then up to 40 characters with no newline. One space may sit in the query
- * ("@ada lov"); two in a row end it. Inside an existing mention nothing triggers.
+ * The mention being typed just before `caret`.
+ * It starts at an `@` that opens the text or follows a space, an opening bracket or a quote.
+ * Up to 40 characters follow, with no newline. One space may sit in the query ("@ada lov");
+ * two in a row end it. Inside an existing mention nothing triggers.
  */
 export function findTrigger(text: string, caret: number, mentions: readonly PlacedMention[] = []): MentionTrigger | null {
   const from = Math.max(0, caret - MENTION_QUERY_MAX - 1);

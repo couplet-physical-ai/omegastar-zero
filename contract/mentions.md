@@ -1,6 +1,6 @@
 # Mentions
 
-How text names a person or an object, so every module stores, shows and notifies mentions the same way. The app's `MentionInput`, the Docs editor, the `mentions.*` operations and the plugin SDK all read and write this form.
+How text names a person or an object, in one form that every module stores, shows and notifies. The app's `MentionInput`, the Docs editor, the `mentions.*` operations and the plugin SDK all read and write this form.
 
 ## Markup
 
@@ -38,7 +38,7 @@ A reader that does not know a kind keeps the mention as text and shows it as `@L
 
 ## Rich text
 
-Docs pages are ProseMirror documents. A mention there is a text node `@Label` carrying a link mark whose `href` is `kind:id`:
+Docs pages are ProseMirror documents. A mention there is a text node `@Label` with a link mark whose `href` is `kind:id`:
 
 ```json
 {"type": "text", "text": "@Ada Lovelace", "marks": [{"type": "link", "attrs": {"href": "person:0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4"}}]}
@@ -50,9 +50,9 @@ The page's Markdown export writes that as `[@Ada Lovelace](person:0193a8c4-…)`
 
 The module that stores the text notifies, through omz-notify, the people it newly mentions, and nobody twice for one save:
 
-- **Docs pages**: people mentioned by id that the previous version did not mention, plus people named the older way, `@name` (the part of an email before `@`, or a whole email), outside mention links. Only people who may read the page's space.
-- **Docs comments**: every person the comment mentions by id or by `@name`, again only readers of the space.
-- **Anything else**: `POST /api/v1/mentions/notify` (below) tells the people a text mentions, as the caller.
+- A Docs page notifies the people it mentions by id who the previous version did not mention. It also notifies people named the older way, `@name`, outside mention links; `name` is the part of an email before `@`, or a whole email. Only people who may read the page's space hear of it.
+- A Docs comment notifies every person it mentions by id or by `@name`, again only readers of the space.
+- Any other module calls `POST /api/v1/mentions/notify` (below), which tells the people a text mentions, as the caller.
 
 The writer is never told about their own mention.
 
@@ -105,7 +105,7 @@ Chat has no mention objects here: chat messages live in the chat server, which h
 | `url` | App path the notification opens, starting with `/`. |
 | `title` | Optional. What the text is in: the notification reads "Ada mentioned you in Fix the login page", else "Ada mentioned you". |
 
-It needs `people:read` and a caller who is a person (`401` otherwise). The notification is of kind `module`, with the caller as its actor, the text as people read it (first 280 characters) as its body, and `{"sender": <caller id>, "mention": true}` as data.
+It needs `people:read` and a caller who is a person (`401` otherwise). The notification is of kind `module` and its actor is the caller. Its body is the text as people read it, cut at 280 characters, and its data is `{"sender": <caller id>, "mention": true}`.
 
 ```json
 {"notified": ["0193a8c4-…"], "skipped": []}

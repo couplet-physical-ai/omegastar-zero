@@ -8,8 +8,8 @@
  * - `PeopleMenu` is the list they share, also used by the Docs editor.
  * - `MentionText` shows stored text with each mention as a link.
  *
- * Keys: ↑ and ↓ move (and open the list), Enter or Tab picks, Escape closes, Backspace in an empty
- * picker removes the last chip. With nothing typed the list offers the people picked lately.
+ * Keys: ↑ and ↓ open the list and move through it, Enter or Tab picks, and Escape closes.
+ * Backspace in an empty picker removes the last chip. With nothing typed the list offers the people picked lately.
  */
 import {
   type CSSProperties,
@@ -111,8 +111,8 @@ export interface PeopleMenuProps {
 export const optionId = (id: string, index: number) => `${id}-${index}`;
 
 /**
- * The list of people under a search field or at an `@`. Rows keep the focus where it is. Near the
- * bottom of a dialog or page, the list scrolls its container just enough to show itself whole.
+ * The list of people under a search field or at an `@`. Rows keep the focus where it is.
+ * Near the bottom of a dialog or page, the list scrolls its container just enough to show itself whole.
  */
 export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style }: PeopleMenuProps) {
   const { people, loading, failed, recent } = results;

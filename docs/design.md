@@ -124,7 +124,7 @@ Menus drop 4px and fade in, dialogs scale from 97%, drawers slide 24px, phone sh
 
 ## Navigation
 
-The sidebar starts with the three places people spend the day: Tasks, Chat and Docs, in that order. Everything else sits under one More row below them: People, Connections, Access, Passwords, the Builder, plugin pages, the Builder's spaces and Settings. More opens a menu; while you are on one of its pages, the row is the current item and names that page in muted text. A module that is turned off leaves the sidebar, except Tasks, which stays and says it is not set up on this server. The first screen after sign-in is the first of Tasks, Chat and Docs that is on.
+The sidebar starts with the three places people spend the day: Tasks, Chat and Docs, in that order. Everything else sits under one More row below them: People, Connections, Access, Passwords, the Builder, plugin pages, the Builder's spaces and Settings. More opens a menu. On one of its pages, the row is the current item and names that page in muted text. A module that is turned off leaves the sidebar, except Tasks, which stays and says it is not set up on this server. Sign-in lands on the first of Tasks, Chat and Docs that is on.
 
 On a phone the bottom tab bar holds the same three and More, which opens a sheet with the rest. The command palette reaches every page from either.
 
