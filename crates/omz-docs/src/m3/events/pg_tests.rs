@@ -171,11 +171,19 @@ async fn frames_reach_only_streams_that_can_see_them() {
             tree_rev: 9,
         },
     );
+    let lost = |page: Uuid| {
+        Some((
+            "docs".to_owned(),
+            json!({"type":"access","page_id":page,"space_id":null,"my_level":null}),
+        ))
+    };
     assert_eq!(
-        next(&mut bo, WAIT).await.unwrap().1["tree_rev"],
-        9,
-        "a deleted frame with no viewers reaches nobody"
+        next(&mut bo, WAIT).await,
+        lost(page),
+        "a deleted frame with no viewers is one bare null to those told"
     );
+    assert_eq!(next(&mut bo, WAIT).await.unwrap().1["tree_rev"], 9);
+    assert_eq!(next(&mut ana, WAIT).await, lost(page));
     assert_eq!(next(&mut ana, WAIT).await.unwrap().1["tree_rev"], 9);
     assert_eq!(
         next(&mut chen, QUIET).await,
@@ -191,10 +199,16 @@ async fn frames_reach_only_streams_that_can_see_them() {
     publish(&db.state, page_event(page, eng.id));
     assert_eq!(next(&mut ana, WAIT).await.unwrap().1["type"], "page");
     assert_eq!(
-        next(&mut bo, QUIET).await,
-        None,
-        "inactive people hear nothing"
+        next(&mut bo, WAIT).await,
+        lost(page),
+        "inactive people hear only their loss"
     );
+    let space_lost = json!({"type":"access","page_id":null,"space_id":eng.id,"my_level":null});
+    assert_eq!(
+        next(&mut bo, WAIT).await,
+        Some(("docs".to_owned(), space_lost))
+    );
+    assert_eq!(next(&mut bo, QUIET).await, None);
     db.close().await;
 }
 

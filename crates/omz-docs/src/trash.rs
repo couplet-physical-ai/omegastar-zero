@@ -21,6 +21,7 @@ use crate::caller::{Caller, Level};
 use crate::db::acl::{self, PageAccess};
 use crate::db::{self, Tx};
 use crate::error::page_not_found;
+use crate::events;
 use crate::moves::lock::{self, BULK_TIMEOUT, Below, TREE_WRITE_TIMEOUT, begin_page, bound, busy};
 use crate::moves::{self, Placed, Placement, slot};
 use crate::page_reads::{self, PageSummary, Paged, PersonRef};
@@ -101,6 +102,7 @@ async fn commit_trash(state: &AppState, c: &Caller, id: Uuid) -> Result<Trashed>
     data.insert("pages".to_owned(), Value::from(ids.len()));
     db::audit(&mut tx, c, "docs.page_trashed", &format!("page:{id}"), data).await?;
     tx.commit().await?;
+    events::publish_tree(state, a.space_id, Some(id), "trashed").await;
     Ok(Trashed {
         id,
         deleted_at: at,
@@ -175,6 +177,7 @@ async fn commit_restore(
     )
     .await?;
     tx.commit().await?;
+    events::publish_tree(state, at.space_id, Some(ra.page_id), "restored").await;
     Ok((ra.page_id, access.pinned()))
 }
 
@@ -257,6 +260,7 @@ async fn commit_purge(state: &AppState, c: &Caller, id: Uuid) -> Result<()> {
     }
     a.require(Level::Admin)?;
     let all = lock::down(&mut tx, id, Below::All).await?.ids;
+    let viewers = purge_viewers(&mut tx, id).await?;
     let live: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM omz.docs_pages WHERE id = ANY($1) AND deleted_at IS NULL",
     )
@@ -284,7 +288,23 @@ async fn commit_purge(state: &AppState, c: &Caller, id: Uuid) -> Result<()> {
     data.insert("pages".to_owned(), Value::from(all.len()));
     db::audit(&mut tx, c, "docs.page_purged", &format!("page:{id}"), data).await?;
     tx.commit().await?;
+    events::publish_purged(state, a.space_id, id, viewers).await;
     Ok(())
+}
+
+// Who may hear the purge, read before the delete: a grant of view or more on the page's ACL, or a space admin.
+async fn purge_viewers(tx: &mut Tx, id: Uuid) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT g.principal FROM omz.docs_pages p \
+         JOIN omz.docs_spaces s ON s.id = p.space_id AND s.deleted_at IS NULL \
+         JOIN omz.docs_acl_grants g ON g.acl_id = p.acl_id OR (g.acl_id = s.acl_id AND g.level = $2) \
+         WHERE p.id = $1 AND g.level >= $3",
+    )
+    .bind(id)
+    .bind(Level::Admin.rank())
+    .bind(Level::View.rank())
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]

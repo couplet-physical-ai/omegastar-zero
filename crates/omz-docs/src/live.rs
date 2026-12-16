@@ -89,9 +89,9 @@ pub fn rooms(state: &AppState) -> Result<Arc<Rooms<DocsStore>>> {
         return Ok(Arc::clone(rooms));
     }
     let pool = state.db()?.pool().clone();
-    Ok(Arc::clone(
-        live.rooms.get_or_init(|| Rooms::new(DocsStore::new(pool))),
-    ))
+    Ok(Arc::clone(live.rooms.get_or_init(|| {
+        Rooms::new(DocsStore::new(pool).serving(state))
+    })))
 }
 
 /// The room of page `id`.
@@ -263,7 +263,7 @@ pub fn author(c: &Caller) -> Author {
     }
 }
 
-fn credential(headers: &HeaderMap) -> HeaderMap {
+pub(crate) fn credential(headers: &HeaderMap) -> HeaderMap {
     let mut out = HeaderMap::new();
     for name in AUTH_HEADERS {
         for v in headers.get_all(&name) {
@@ -348,7 +348,7 @@ async fn verdict(st: &AppState, p: &LivePeer, page: Uuid) -> Verdict {
 }
 
 #[expect(clippy::match_same_arms, reason = "arms kept apart to name each case")]
-fn same_principal(now: &Actor, then: &Actor) -> bool {
+pub(crate) fn same_principal(now: &Actor, then: &Actor) -> bool {
     match (now, then) {
         (Actor::User { id: a, .. }, Actor::User { id: b, .. }) => a == b,
         (Actor::ApiKey { key_id: a, .. }, Actor::ApiKey { key_id: b, .. }) => a == b,

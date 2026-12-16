@@ -38,6 +38,15 @@ impl Default for Counters {
     }
 }
 
+/// Counts `e` when it is a database acquire that timed out.
+pub fn note_pool_timeout(state: &AppState, e: &Error) {
+    if matches!(e, Error::Db(sqlx::Error::PoolTimedOut)) {
+        counters(state)
+            .pool_timeouts
+            .fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// The counters of `state`; the first call pins the start time, so the server calls it once at start.
 pub fn counters(state: &AppState) -> Arc<Counters> {
     state.extension(Counters::default)
@@ -108,9 +117,22 @@ mod tests {
     use axum::http::StatusCode;
     use chrono::Utc;
 
-    use super::{Health, counters, health};
+    use omz_core::auth::setup_authenticator;
+    use omz_core::{AppState, Config, Error};
+
+    use super::{Health, counters, health, note_pool_timeout};
     use crate::m3::events::streams;
     use crate::m3::search::fixture::{ANA, RW, TestDb, user};
+
+    #[test]
+    fn only_a_timed_out_acquire_counts_as_a_pool_timeout() {
+        let state =
+            AppState::new(Config::default(), vec![crate::spec()], setup_authenticator).unwrap();
+        note_pool_timeout(&state, &Error::Db(sqlx::Error::PoolTimedOut));
+        note_pool_timeout(&state, &Error::Db(sqlx::Error::RowNotFound));
+        note_pool_timeout(&state, &Error::NotReady);
+        assert_eq!(counters(&state).pool_timeouts.load(Ordering::Relaxed), 1);
+    }
 
     #[tokio::test]
     async fn docs_admins_read_the_counters() {

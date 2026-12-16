@@ -10,23 +10,28 @@ use omz_core::{AppState, Error, Result};
 pub use omz_docmodel::MAX_TABLE_CELLS;
 use omz_docmodel::{
     BlockChange, BlockOp, ChangeKind, Doc, FRAGMENT, OpError, SchemaError, SchemaErrorCode,
-    apply_ops as apply_block_ops, check_tables, diff, from_html, from_markdown, validate, write_y,
+    apply_ops as apply_block_ops, check_tables, diff, from_html, from_html_onto, from_markdown,
+    from_markdown_onto, validate, write_y,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 use uuid::Uuid;
-use yrs::WriteTxn as _;
 use yrs::sync::AwarenessUpdate;
 use yrs::sync::awareness::AwarenessUpdateEntry;
+use yrs::{StateVector, WriteTxn as _};
 
 use crate::caller::{Caller, Level};
+use crate::convert::off_runtime;
 use crate::db::acl;
 use crate::derive;
 use crate::error;
 use crate::landed;
 use crate::live::{self, author};
+use crate::revs::{self, Base};
 use crate::room::store::DocRoom;
-use crate::room::{SERVER_ORIGIN, Written};
+use crate::room::{SERVER_ORIGIN, Settled, Written};
+use crate::versions;
 use tokio::time;
 
 /// Largest content body (PUT content, ops).
@@ -36,7 +41,7 @@ pub const MAX_DIFF_WORK: usize = 100_000_000;
 /// How long an agent writer stays in a page's presence after a write.
 pub const AGENT_PRESENCE: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
     #[default]
@@ -64,12 +69,76 @@ impl Wrote {
 }
 
 /// What an ops batch did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct OpsWrote {
+    /// null while the write is not stored yet (202), or when its derive did not finish in time (it still lands)
     pub content_rev: Option<i64>,
     pub applied: usize,
+    /// Ids of the inserted top-level blocks, in order
     pub block_ids: Vec<String>,
+    /// false: applied and live but not stored yet (202); it is stored shortly, do not resend
     pub stored: bool,
+}
+
+impl OpsWrote {
+    /// 200 when stored, 202 when the store is still running.
+    pub fn status(&self) -> StatusCode {
+        Wrote {
+            content_rev: self.content_rev,
+            stored: self.stored,
+        }
+        .status()
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContentIn {
+    /// json (default), markdown or html
+    #[serde(default)]
+    pub format: Format,
+    /// `ProseMirror` doc JSON (format json) or a markdown or HTML string
+    #[schema(value_type = Object)]
+    pub content: Value,
+    /// The `content_rev` you read; required on a page with content unless `overwrite` (409 `docs_stale_rev` if moved)
+    pub base_rev: Option<i64>,
+    /// A deliberate blind replace in place of `base_rev`
+    #[serde(default)]
+    pub overwrite: bool,
+    /// Label for the snapshot taken before the write
+    pub version_label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ContentOut {
+    /// null while the write is not stored yet (202), or when its derive did not finish in time (it still lands)
+    pub content_rev: Option<i64>,
+    /// The snapshot taken before the write, if any
+    pub version: Option<i32>,
+    pub changed_blocks: usize,
+    /// false: applied and live but not stored yet (202); it is stored shortly, do not resend
+    pub stored: bool,
+}
+
+impl ContentOut {
+    /// 200 when stored, 202 when the store is still running.
+    pub fn status(&self) -> StatusCode {
+        Wrote {
+            content_rev: self.content_rev,
+            stored: self.stored,
+        }
+        .status()
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpsIn {
+    /// Block ops, applied all or none
+    #[schema(value_type = Vec<Object>)]
+    pub ops: Vec<BlockOp>,
+    /// Checked only when sent: 409 `docs_stale_rev` when the page moved past it
+    pub base_rev: Option<i64>,
 }
 
 pub fn invalid_content(e: &SchemaError) -> Error {
@@ -164,8 +233,8 @@ fn within_diff_bound(changes: &[BlockChange], old_blocks: usize) -> Result<()> {
     })
 }
 
-// The caller must edit the page now; its sockets are re-checked first so a lapsed right never sees the write.
-async fn editor(st: &AppState, c: &Caller, id: Uuid) -> Result<()> {
+/// The caller must edit the page now; its sockets are re-checked first so a lapsed right never sees the write.
+pub async fn editor(st: &AppState, c: &Caller, id: Uuid) -> Result<()> {
     c.write()?;
     acl::page(st, c, id).await?.require(Level::Edit)?;
     live::recheck(st, Some(&[id])).await;
@@ -177,30 +246,125 @@ pub async fn write_doc(st: &AppState, c: &Caller, id: Uuid, doc: Doc) -> Result<
     editor(st, c, id).await?;
     let room = live::room(st, id)?;
     let current = derive::read_doc(&room).await?;
-    check_tables(&doc, Some(&current)).map_err(|e| invalid_content(&e))?;
-    within_diff_bound(&diff(&current, &doc), current.blocks().len())?;
-    announce(&room, c);
-    let ((), written) = room
-        .transact_stored_blocking(SERVER_ORIGIN, author(c), move |txn| {
-            let frag = txn.get_or_insert_xml_fragment(FRAGMENT);
-            write_y(txn, &frag, &doc);
-        })
-        .await?;
-    landed(st, &room, c, written).await
+    ruled(&current, &doc)?;
+    replace(st, c, &room, (doc, None), Vec::new()).await
 }
 
-/// Applies block ops in one room transaction (all or nothing).
-pub async fn apply_ops(st: &AppState, c: &Caller, id: Uuid, ops: Vec<BlockOp>) -> Result<OpsWrote> {
+/// The seam behind `PUT /api/v1/docs/pages/{id}/content`: a minimal-diff full replace, the head snapshotted first.
+/// Nothing changed (`changed_blocks` 0) writes, snapshots and audits nothing.
+pub async fn put_content(st: &AppState, c: &Caller, id: Uuid, b: ContentIn) -> Result<ContentOut> {
     editor(st, c, id).await?;
+    landed::admit(id)?;
     let room = live::room(st, id)?;
-    let (applied, written) = room
-        .transact_stored_blocking(SERVER_ORIGIN, author(c), move |txn| {
-            let frag = txn.get_or_insert_xml_fragment(FRAGMENT);
-            apply_block_ops(txn, &frag, &ops).map_err(|e| op_failed(&e))
-        })
-        .await?;
+    let at = revs::settle(st, &room).await?;
+    let (at, doc, changed_blocks) = off_runtime(move || {
+        let doc = parse_onto(b.format, b.content, &at.doc)?;
+        let changed = ruled(&at.doc, &doc)?;
+        Ok::<_, Error>((at, doc, changed))
+    })
+    .await??;
+    let base = if b.overwrite {
+        Base::Overwrite
+    } else {
+        Base::Read(b.base_rev)
+    };
+    let expect = revs::expect_put(&at, base)?;
+    if changed_blocks == 0 {
+        return Ok(ContentOut {
+            content_rev: Some(at.rev),
+            version: None,
+            changed_blocks,
+            stored: true,
+        });
+    }
+    let label = b.version_label.as_deref();
+    let version = if revs::is_blank(&at.doc) && label.is_none() {
+        None
+    } else {
+        versions::before_write(st, c, id, label).await?
+    };
+    let counts = json!({"blocks": changed_blocks, "overwrite": b.overwrite});
+    let audits = vec![(REPLACED, counts)];
+    let wrote = replace(st, c, &room, (doc, expect), audits).await?;
+    Ok(ContentOut {
+        content_rev: wrote.content_rev,
+        version,
+        changed_blocks,
+        stored: wrote.stored,
+    })
+}
+
+/// The audit action of a whole-page write.
+pub const REPLACED: &str = "docs.page_content_replaced";
+
+/// The table rule, then the blocks `doc` changes from `current`.
+pub fn changes(current: &Doc, doc: &Doc) -> Result<Vec<BlockChange>> {
+    check_tables(doc, Some(current)).map_err(|e| invalid_content(&e))?;
+    Ok(diff(current, doc))
+}
+
+// The table rule, the diff and its bound: how many blocks `doc` changes.
+fn ruled(current: &Doc, doc: &Doc) -> Result<usize> {
+    let changes = changes(current, doc)?;
+    within_diff_bound(&changes, current.blocks().len())?;
+    Ok(changes.len())
+}
+
+/// A whole-page write's target: markdown and HTML land onto the current document.
+/// Blocks they leave alone stay as stored; JSON keeps such blocks through `write_y`.
+pub fn parse_onto(format: Format, content: Value, current: &Doc) -> Result<Doc> {
+    match format {
+        Format::Markdown => Ok(from_markdown_onto(current, &text(content)?)),
+        Format::Html => Ok(from_html_onto(current, &text(content)?)),
+        Format::Json => parse(format, content),
+    }
+}
+
+/// Writes `doc` while the room is still at `expect` (None: a blind replace), then derives; each audit row is written
+/// once the write is stored.
+pub async fn replace(
+    st: &AppState,
+    c: &Caller,
+    room: &Arc<DocRoom>,
+    (doc, expect): (Doc, Option<StateVector>),
+    audits: Vec<(&'static str, Value)>,
+) -> Result<Wrote> {
+    announce(room, c);
+    let ((), written) = revs::transact_if(room, author(c), expect, move |txn| {
+        let frag = txn.get_or_insert_xml_fragment(FRAGMENT);
+        write_y(txn, &frag, &doc);
+    })
+    .await?;
+    record(st, c, room, written, audits).await;
+    landed(st, room, c, written).await
+}
+
+/// The seam behind `POST /api/v1/docs/pages/{id}/ops`: block ops in one room transaction, all or none.
+pub async fn apply_ops(st: &AppState, c: &Caller, id: Uuid, b: OpsIn) -> Result<OpsWrote> {
+    editor(st, c, id).await?;
+    landed::admit(id)?;
+    let room = live::room(st, id)?;
+    let expect = match b.base_rev {
+        Some(base) => Some(revs::expect_ops(&revs::settle(st, &room).await?, base)?),
+        None => None,
+    };
+    let ops = b.ops;
+    let (applied, written) = revs::transact_if(&room, author(c), expect, move |txn| {
+        let frag = txn.get_or_insert_xml_fragment(FRAGMENT);
+        apply_block_ops(txn, &frag, &ops).map_err(|e| op_failed(&e))
+    })
+    .await?;
     let applied = applied?;
     announce(&room, c);
+    let counts = json!({"ops": applied.applied, "inserted": applied.block_ids.len()});
+    record(
+        st,
+        c,
+        &room,
+        written,
+        vec![("docs.page_ops_applied", counts)],
+    )
+    .await;
     let wrote = landed(st, &room, c, written).await?;
     Ok(OpsWrote {
         content_rev: wrote.content_rev,
@@ -208,6 +372,35 @@ pub async fn apply_ops(st: &AppState, c: &Caller, id: Uuid, ops: Vec<BlockOp>) -
         block_ids: applied.block_ids,
         stored: wrote.stored,
     })
+}
+
+// Audit rows of a write stored now are written now; a 202 write's once its store lands.
+async fn record(
+    st: &AppState,
+    c: &Caller,
+    room: &Arc<DocRoom>,
+    w: Written,
+    audits: Vec<(&'static str, Value)>,
+) {
+    if audits.is_empty() {
+        return;
+    }
+    if w.stored {
+        for (action, counts) in audits {
+            landed::audit(st, c, room.id, action, counts).await;
+        }
+        return;
+    }
+    let Some(ticket) = w.ticket else { return };
+    let (st, c, room) = (st.clone(), c.clone(), Arc::clone(room));
+    drop(tokio::spawn(async move {
+        if room.settled(ticket).await != Settled::Stored {
+            return;
+        }
+        for (action, counts) in audits {
+            landed::audit(&st, &c, room.id, action, counts).await;
+        }
+    }));
 }
 
 async fn landed(st: &AppState, room: &Arc<DocRoom>, c: &Caller, w: Written) -> Result<Wrote> {

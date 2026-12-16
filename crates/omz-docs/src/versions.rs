@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use omz_core::page::{ListQuery, Page};
@@ -24,8 +24,12 @@ use crate::diff::{BlockChange, changes, stored_doc};
 #[cfg(test)]
 mod pg_tests;
 mod query;
+mod restore;
+mod snapshot;
 
 pub use query::{DiffQuery, ReadFormat, VersionQuery, VersionsQuery};
+pub use restore::{RESTORED, Restored, restore};
+pub use snapshot::{Snap, before_write, named};
 
 /// Longest version label, in characters.
 pub const MAX_LABEL: usize = 200;
@@ -92,7 +96,13 @@ pub struct Diff {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(versions_get, version_create, version_get, version_diff),
+    paths(
+        versions_get,
+        version_create,
+        version_get,
+        version_diff,
+        restore::version_restore
+    ),
     components(schemas(
         Version,
         Versions,
@@ -101,7 +111,8 @@ pub struct Diff {
         DiffTo,
         Diff,
         BlockChange,
-        ReadFormat
+        ReadFormat,
+        Restored
     ))
 )]
 pub(crate) struct Operations;
@@ -116,6 +127,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route(
             "/api/v1/docs/pages/{id}/versions/{n}/diff",
             get(version_diff),
+        )
+        .route(
+            "/api/v1/docs/pages/{id}/versions/{n}/restore",
+            post(restore::version_restore),
         )
         .with_state(state)
 }
@@ -389,56 +404,4 @@ pub fn label(raw: &str) -> Result<String> {
         });
     }
     Ok(label.to_owned())
-}
-
-/// A `named` snapshot of the page's current content, title and Yjs state (its stored state and later updates).
-pub async fn named(state: &AppState, caller: &Caller, page: Uuid, label: &str) -> Result<Version> {
-    let mut tx = db::begin(state).await?;
-    let access = acl::page_for_update_in(&mut tx, caller, page).await?;
-    access.require(Level::Edit)?;
-    let parts: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT x.bytes FROM (SELECT 0 AS o, 0::bigint AS seq, state AS bytes FROM omz.docs_page_state WHERE page_id = $1 \
-           UNION ALL SELECT 1, u.seq, u.\"update\" FROM omz.docs_page_updates u \
-             WHERE u.page_id = $1 AND u.seq > coalesce((SELECT seq FROM omz.docs_page_state WHERE page_id = $1), 0)) x \
-         ORDER BY x.o, x.seq",
-    )
-    .bind(page)
-    .fetch_all(&mut *tx)
-    .await?;
-    let yjs = yrs::merge_updates_v1(parts.iter()).map_err(|error| Error::Domain {
-        status: StatusCode::CONFLICT,
-        code: "docs_state_unreadable",
-        message: format!("the page's stored Yjs state cannot be read: {error}"),
-        hint: "Edit the page once to store a fresh state, then save the version again.",
-    })?;
-    let version: Version = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "WITH n AS (INSERT INTO omz.docs_page_version_counters AS c (page_id, counter) \
-                    VALUES ($1, coalesce((SELECT max(number) FROM omz.docs_page_versions WHERE page_id = $1), 0) + 1) \
-                    ON CONFLICT (page_id) DO UPDATE SET counter = c.counter + 1 RETURNING counter), \
-         v AS (INSERT INTO omz.docs_page_versions AS v (page_id, number, kind, label, title, content_json, state, \
-                                                        content_rev, author_id, api_key_id, via_agent) \
-               SELECT p.id, n.counter, 'named', $2, p.title, p.content_json, $3, p.content_rev, $4, $5, $6 \
-               FROM omz.docs_pages p, n WHERE p.id = $1 RETURNING v.*) \
-         SELECT {VERSION_COLUMNS} FROM v"
-    )))
-    .bind(page)
-    .bind(label)
-    .bind(yjs)
-    .bind(caller.person_id())
-    .bind(caller.api_key_id())
-    .bind(caller.via_agent())
-    .fetch_one(&mut *tx)
-    .await?;
-    let mut data = Map::new();
-    data.insert("number".to_owned(), Value::from(version.number));
-    db::audit(
-        &mut tx,
-        caller,
-        "docs.version_named",
-        &format!("page:{page}"),
-        data,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(version)
 }

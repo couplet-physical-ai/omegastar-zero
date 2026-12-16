@@ -208,6 +208,10 @@ impl Caller {
     }
 
     /// The coarse gate of every docs read, before the access lists decide.
+    pub fn origin(&self) -> Origin {
+        self.origin
+    }
+
     pub fn read(&self) -> Result<&Self> {
         self.actor.require(READ)?;
         Ok(self)

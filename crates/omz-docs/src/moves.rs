@@ -20,6 +20,7 @@ use crate::caller::{Caller, Level};
 use crate::db::acl::{self, PageAccess, SpaceAccess};
 use crate::db::{self, Tx};
 use crate::error::{level_required, page_not_found};
+use crate::events;
 use crate::page_reads::{self, PageSummary};
 use lock::{BULK_TIMEOUT, Below, TREE_WRITE_TIMEOUT, begin_page, bound, busy, tree_busy};
 
@@ -254,14 +255,20 @@ async fn page_move(
     Json(b): Json<MoveIn>,
 ) -> Result<Json<Placed>> {
     caller.write()?;
-    let pinned = commit_move(&state, &caller, id, &b).await.map_err(busy)?;
+    let (pinned, from, to) = commit_move(&state, &caller, id, &b).await.map_err(busy)?;
+    events::publish_moved(&state, id, from, to).await;
     Ok(Json(Placed {
         page: page_reads::summary(&state, &caller, id).await?,
         access_pinned: pinned,
     }))
 }
 
-async fn commit_move(state: &AppState, caller: &Caller, id: Uuid, b: &MoveIn) -> Result<bool> {
+async fn commit_move(
+    state: &AppState,
+    caller: &Caller,
+    id: Uuid,
+    b: &MoveIn,
+) -> Result<(bool, Uuid, Uuid)> {
     let dest: Option<Uuid> = match b.space_key.as_deref() {
         Some(key) => {
             sqlx::query_scalar("SELECT id FROM omz.docs_spaces WHERE key = $1")
@@ -312,7 +319,7 @@ async fn commit_move(state: &AppState, caller: &Caller, id: Uuid, b: &MoveIn) ->
     )
     .await?;
     tx.commit().await?;
-    Ok(access.pinned())
+    Ok((access.pinned(), a.space_id, at.space_id))
 }
 
 async fn relocate(

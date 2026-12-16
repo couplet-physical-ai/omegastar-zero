@@ -3,11 +3,13 @@
 pub mod access;
 #[cfg(test)]
 mod access_pg_tests;
+pub mod after_derive;
 pub mod blobs;
 pub mod caller;
 pub mod catchup;
 pub mod config;
 pub mod content;
+pub mod content_routes;
 pub mod convert;
 pub mod copy;
 #[cfg(test)]
@@ -33,6 +35,7 @@ pub mod personal;
 pub mod principals;
 pub mod recent;
 pub mod resolve;
+pub mod revs;
 pub mod room;
 pub mod share;
 pub mod spaces;
@@ -82,6 +85,7 @@ fn routes(state: AppState) -> axum::Router {
         .merge(trash::routes(state.clone()))
         .merge(templates::routes(state.clone()))
         .merge(live::routes(state.clone()))
+        .merge(content_routes::routes(state.clone()))
         .merge(m3::routes(state.clone()))
         .merge(m3::replaces_v1(state.clone()))
         .merge(access::routes(state.clone()))
@@ -112,6 +116,7 @@ fn openapi() -> OpenApiDoc {
         copy::Operations::openapi(),
         trash::Operations::openapi(),
         templates::Operations::openapi(),
+        content_routes::Operations::openapi(),
         m3::Operations::openapi(),
         m3::search::Operations::openapi(),
         m3::labels::Operations::openapi(),
@@ -134,12 +139,15 @@ fn openapi() -> OpenApiDoc {
 }
 
 /// Operations that overwrite or delete, flagged `x-omz-destructive` for MCP hints.
-const DESTRUCTIVE: [&str; 5] = [
+const DESTRUCTIVE: &[&str] = &[
     "docs.space_delete",
     "docs.trash_purge",
     "docs.page_labels_set",
     "docs.page_access_update",
     "docs.space_access_update",
+    "docs.page_content_put",
+    "docs.page_ops",
+    "docs.revision_restore",
 ];
 
 fn mark_destructive(doc: &mut OpenApiDoc) {
@@ -199,7 +207,7 @@ mod tests {
         }
     }
 
-    const OPS: [&str; 42] = [
+    const OPS: &[&str] = &[
         "docs.me_get",
         "docs.spaces_list",
         "docs.space_create",
@@ -242,14 +250,21 @@ mod tests {
         "docs.comments_list",
         "docs.comment_create",
         "docs.comment_resolve",
+        "docs.page_content_put",
+        "docs.page_ops",
+        "docs.page_state",
+        "docs.revision_restore",
     ];
 
-    const PINNED_DESTRUCTIVE: [&str; 5] = [
+    const PINNED_DESTRUCTIVE: &[&str] = &[
         "docs.space_delete",
         "docs.trash_purge",
         "docs.page_labels_set",
         "docs.page_access_update",
         "docs.space_access_update",
+        "docs.page_content_put",
+        "docs.page_ops",
+        "docs.revision_restore",
     ];
 
     #[test]
@@ -264,7 +279,7 @@ mod tests {
                 }
             }
         }
-        for id in OPS {
+        for &id in OPS {
             let op = found.get(id).unwrap_or_else(|| panic!("{id} missing"));
             assert_eq!(op.tags.as_deref(), Some(&["docs".to_owned()][..]), "{id}");
             let description = op.description.as_deref().unwrap_or_default();

@@ -13,6 +13,7 @@ use crate::caller::{Caller, Level};
 use crate::db::acl::{self, PageAccess};
 use crate::db::{self, Tx};
 use crate::error::id_taken;
+use crate::events;
 use crate::m3::{anchors, comment_reads, mentions, notify};
 
 /// A stored comment as the writes need it, and the caller's access to its page.
@@ -158,6 +159,7 @@ pub async fn create(
     )
     .await?;
     tx.commit().await?;
+    events::publish_comment(state, page, id, place.thread, "created");
     notify::announce(state, caller.person_id(), &sent).await;
     comment_reads::one(state, caller, id).await
 }
@@ -261,6 +263,7 @@ pub async fn update(state: &AppState, caller: &Caller, id: Uuid, sent: &Value) -
     )
     .await?;
     tx.commit().await?;
+    events::publish_comment(state, at.page_id, id, at.thread_id, "updated");
     notify::announce(state, caller.person_id(), &sent).await;
     comment_reads::one(state, caller, id).await
 }
@@ -292,6 +295,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: Uuid) -> Result<()> {
     )
     .await?;
     tx.commit().await?;
+    events::publish_comment(state, at.page_id, id, at.thread_id, "deleted");
     Ok(())
 }
 
@@ -342,6 +346,10 @@ async fn settle(state: &AppState, caller: &Caller, id: Uuid, to: Thread) -> Resu
         audit(&mut tx, caller, action, id, (at.page_id, at.thread_id)).await?;
     }
     tx.commit().await?;
+    if done.rows_affected() > 0 {
+        let op = if on { "resolved" } else { "reopened" };
+        events::publish_comment(state, at.page_id, id, at.thread_id, op);
+    }
     comment_reads::one(state, caller, id).await
 }
 
