@@ -181,13 +181,81 @@ async fn admin_remove(State(state): State<AppState>, actor: Actor) -> ErpResult<
     status(&state).await.map(Json)
 }
 
+/// Addresses `erp.admin_reconfigure` saves first. A field left out stays; an empty one goes back to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, ToSchema)]
+pub(crate) struct Addresses {
+    /// Where people open the ERP. By default its host under the server's domain, or its own port.
+    pub(crate) url: Option<String>,
+    /// Where the ERP sends webhooks. By default the daemon's internal listener on podman; on K3s there is
+    /// no default, so set an address of the daemon the ERP's pods can reach.
+    pub(crate) hook_url: Option<String>,
+}
+
+/// The settings to write: a value to save, or `None` to go back to the default.
+pub(crate) fn address_changes(body: &Addresses) -> ErpResult<Vec<(&'static str, Option<String>)>> {
+    let mut check = Check::default();
+    let mut changes = Vec::new();
+    for (field, key, value) in [
+        ("url", store::URL_SETTING, &body.url),
+        ("hook_url", store::HOOK_URL_SETTING, &body.hook_url),
+    ] {
+        let Some(value) = value.as_deref().map(str::trim) else {
+            continue;
+        };
+        if value.is_empty() {
+            changes.push((key, None));
+        } else if url::Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "http" | "https")) {
+            changes.push((key, Some(value.trim_end_matches('/').to_owned())));
+        } else {
+            check.fail(field, "must be an http or https address");
+        }
+    }
+    check.finish()?;
+    Ok(changes)
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn save_addresses(
+    state: &AppState,
+    changes: &[(&'static str, Option<String>)],
+) -> ErpResult<()> {
+    let pool = state.db()?.pool();
+    for (key, value) in changes {
+        match value {
+            Some(value) => settings::set(pool, key, value).await?,
+            None => {
+                sqlx::query("DELETE FROM omz.settings WHERE key = $1")
+                    .bind(key)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[utoipa::path(post, path = "/api/v1/erp/admin/reconfigure", operation_id = "erp.admin_reconfigure", tag = "erp",
     summary = "Apply the address, sign-in, role map and webhooks to the ERP again",
-    responses((status = 200, description = "The ERP's state", body = Status)))]
-async fn admin_reconfigure(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Status>> {
+    description = "Saves url and hook_url first when given. On K3s, hook_url is needed for webhooks: the ERP's pods cannot reach the daemon's internal listener.",
+    request_body(content = Option<Addresses>, description = "Addresses to save first; none to keep them"),
+    responses((status = 200, description = "The ERP's state", body = Status), (status = 422, description = "An address is not http or https")))]
+async fn admin_reconfigure(
+    State(state): State<AppState>,
+    actor: Actor,
+    body: Option<Json<Addresses>>,
+) -> ErpResult<Json<Status>> {
     api::require(&actor, ADMIN)?;
+    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let changes = address_changes(&body)?;
+    save_addresses(&state, &changes).await?;
     engine::reconfigure(&state).await?;
-    note(&state, &actor, "erp.reconfigure", &json!({})).await?;
+    note(
+        &state,
+        &actor,
+        "erp.reconfigure",
+        &json!({"url": body.url, "hook_url": body.hook_url}),
+    )
+    .await?;
     status(&state).await.map(Json)
 }
 
@@ -455,9 +523,43 @@ mod tests {
     use omz_runtime::Health;
     use serde_json::json;
 
-    use super::{RoleMap, checked_map, process, status_of, to_disable};
+    use super::{Addresses, RoleMap, address_changes, checked_map, process, status_of, to_disable};
     use crate::model::ErpError;
     use crate::store::{Engine, Phase};
+
+    #[test]
+    fn addresses_are_saved_cleared_or_refused() {
+        let body = Addresses {
+            url: Some(" https://erp.example.test/ ".to_owned()),
+            hook_url: Some(String::new()),
+        };
+        assert_eq!(
+            address_changes(&body).unwrap(),
+            [
+                ("erp.url", Some("https://erp.example.test".to_owned())),
+                ("erp.hook_url", None)
+            ]
+        );
+        assert_eq!(address_changes(&Addresses::default()).unwrap(), []);
+        let hook = Addresses {
+            url: None,
+            hook_url: Some("http://10.42.0.1:7444".to_owned()),
+        };
+        assert_eq!(
+            address_changes(&hook).unwrap(),
+            [("erp.hook_url", Some("http://10.42.0.1:7444".to_owned()))]
+        );
+        for wrong in ["ftp://erp.example.test", "erp.example.test"] {
+            let body = Addresses {
+                url: Some(wrong.to_owned()),
+                hook_url: Some(wrong.to_owned()),
+            };
+            let Err(ErpError::Invalid { fields, .. }) = address_changes(&body) else {
+                panic!("{wrong} was taken");
+            };
+            assert_eq!(fields.keys().collect::<Vec<_>>(), ["hook_url", "url"]);
+        }
+    }
 
     #[test]
     fn status_reports_the_phase_and_the_processes() {
