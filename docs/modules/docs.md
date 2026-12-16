@@ -14,12 +14,12 @@ Docs is a wiki: team spaces and a personal space for each person, holding trees 
 
 - Pages form a tree in each space. They can be moved within a space or to another, reordered, and copied with their children (up to 500 pages).
 - The editor has headings, lists, task lists, tables, code blocks, callouts, quotes, images, files, embeds, math, diagrams, a table of contents, child page lists, links to other pages and link cards. Links to pages that no longer exist are marked.
-- **Live editing.** Everyone on a page sees the others' edits as they type, with their carets and names. Edits made offline merge on reconnect, and every edit the server acknowledged survives a restart. A person who loses access is disconnected within 30 seconds. The desktop and phone apps edit live too, over the server's pinned certificate. Live editing takes browser connections only from the server's own address or domain; see [Install](../install.md).
+- **Live editing.** Everyone on a page sees the others' edits as they type, with their carets and names. Edits made offline merge on reconnect, and every edit the server acknowledged survives a restart. A person who loses access is disconnected from the page. The desktop and phone apps edit live too, over the server's pinned certificate. Live editing takes browser connections only from the server's own address or domain; see [Install](../install.md).
 - **Versions.** The server saves versions on its own as people edit, and anyone who can edit may save a named one. Versions can be viewed, compared word by word with another version or the current page, and restored.
 - **Trash.** Deleting a page moves it and its subtree to the space's trash, where it can be restored or deleted forever.
 - **Export.** A page exports as Markdown, standalone HTML or print HTML, and a subtree exports as a zip.
 - **Labels and backlinks.** Pages carry labels, and each page lists the pages that link to it or include it.
-- **Attachments.** Files up to 64 MiB per upload: pasted or dropped images, covers and file blocks. Downloads check access to the page. Files no page uses any more are removed on their own.
+- **Attachments.** Files up to 64 MiB per upload: pasted or dropped images, covers and file blocks. Downloads check access to the page. Same bytes are stored once.
 - **Templates.** Templates are global or belong to one space. A page can be saved as a template, and new pages start from one.
 
 ## Access

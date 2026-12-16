@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::body::Body;
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use omz_core::auth::setup_authenticator;
 use omz_core::{AppState, Config};
@@ -340,7 +341,7 @@ fn filled(path: &str) -> String {
         .join("/")
 }
 
-async fn status(router: &axum::Router, method: &str, path: &str) -> (StatusCode, Vec<u8>) {
+async fn status(router: &Router, method: &str, path: &str) -> (StatusCode, Vec<u8>) {
     let request = Request::builder()
         .method(Method::from_bytes(method.as_bytes()).unwrap())
         .uri(filled(path))
@@ -348,7 +349,7 @@ async fn status(router: &axum::Router, method: &str, path: &str) -> (StatusCode,
         .unwrap();
     let response = router.clone().oneshot(request).await.unwrap();
     let code = response.status();
-    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+    let body = to_bytes(response.into_body(), 1 << 20)
         .await
         .unwrap()
         .to_vec();

@@ -1,6 +1,6 @@
 # Upgrade to v0.2.0
 
-This page takes a server from v0.1.1 to v0.2.0. In v0.2.0 the bundled services (Keycloak, Vaultwarden and Zulip) run on a single-node [K3s](k3s.md) cluster next to the daemon, and the upgrade sets that cluster up. Plan for about half an hour, most of it image downloads. People cannot sign in while the services restart.
+This page takes a server from v0.1.1 to v0.2.0. In v0.2.0 the bundled services (Keycloak, Vaultwarden and Zulip) run on a single-node [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md) cluster next to the daemon, and the upgrade sets that cluster up. Plan for about half an hour, most of it image downloads. People cannot sign in while the services restart.
 
 ## Before you start
 
@@ -30,7 +30,7 @@ listen_addresses = 'localhost,203.0.113.7'
 host  omz  omz  10.42.0.0/16  scram-sha-256
 ```
 
-[K3s](k3s.md#requirements) describes the other way, a relay on the pod bridge.
+[K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md#requirements) describes the other way, a relay on the pod bridge.
 
 **Open the ports Meetings need**, if you plan to turn them on: UDP port 10000 for audio and video, and TCP port 3478 when the TURN relay is on. Open them in the machine's firewall and in any router or cloud firewall in front of it. Port 7443, and 443 with a domain, stay as they were.
 
@@ -86,7 +86,7 @@ sudo omzero server runtime show      # kind k3s, the namespace, each service's h
 journalctl -u omegastar-zero -f
 ```
 
-A server whose K3s is already installed with other settings can say where it is: `--k3s-config <path>` for the credentials file and `--namespace <name>` for the namespace. [K3s](k3s.md) lists every setting.
+A server whose K3s is already installed with other settings can say where it is: `--k3s-config <path>` for the credentials file and `--namespace <name>` for the namespace. [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md) lists every setting.
 
 Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app offers the update under **Settings → About**.
 
@@ -94,12 +94,12 @@ Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` 
 
 ### Docs
 
-The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over, and pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A page block that does not fit the new editor becomes a note saying it could not be converted, and its page converts anyway.
+The v0.1 Docs data converts on its own in the background the first time v0.2.0 starts, whether or not the module is on. Every space, page, revision, comment, favorite, recent visit, template and attachment carries over. The work runs in batches and picks up where it stopped if the server restarts, and pages, comments and attachments keep their ids, so old links and notification links keep working. The daemon logs `docs: converted v0.1 data` with the counts, and the audit log has a `docs.v1_converted` entry. A block that the new editor cannot read is repaired, or kept as text in a warning panel, and its page converts anyway.
 
 - Space keys become capital letters and digits: `eng-docs` becomes `ENGDOCS`, with a number added if that key is taken. The old key still opens the space.
-- Spaces open to everyone give everyone edit access, as v0.1 did. In members-only spaces, read becomes `view` and write becomes `edit`, and the creator of the space becomes its admin.
+- Spaces open to everyone give everyone edit access, as v0.1 did. In members-only spaces, members and groups with read get `view`, and those with write get `edit`. The creator of each space becomes its admin.
 - v0.1 comments become page comments, and the text they quoted is kept with them.
-- The v0.1 tables stay in the database, renamed to `omz.docs_v1_*`, for the v0.2 releases. A later release drops them.
+- The v0.1 tables stay in the database, renamed to `omz.docs_v1_*`. v0.3 drops them.
 - The Docs module stays on or off as it was.
 
 Scripts that call the Docs API by operation id, through `omzero docs` or MCP, keep working: the v0.1 ids keep their meaning. Raw HTTP callers have new paths; the [changelog](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/CHANGELOG.md) lists them.
