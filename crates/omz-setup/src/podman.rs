@@ -1,4 +1,5 @@
-//! Rootful podman: the command line for containers, the API socket for pulls with byte progress.
+//! Rootful podman for the setup's image step: the API socket for pulls with byte progress, the command line
+//! when the socket is missing. Containers themselves go through `omz-runtime`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -80,24 +81,6 @@ pub(crate) async fn exists(kind: &str, name: &str) -> Result<bool, SetupError> {
             command: label(&args),
             output: tail(&out.stderr),
         }),
-    }
-}
-
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn running(container: &str) -> bool {
-    run(
-        &["inspect", "--format", "{{.State.Running}}", container],
-        SHORT,
-    )
-    .await
-    .is_ok_and(|state| state == "true")
-}
-
-#[cfg_attr(test, mutants::skip)]
-pub(crate) async fn logs(container: &str) -> String {
-    match output(&["logs", "--tail", "15", container], SHORT).await {
-        Ok(out) => tail(&[out.stdout, out.stderr].concat()),
-        Err(error) => error.chain(),
     }
 }
 

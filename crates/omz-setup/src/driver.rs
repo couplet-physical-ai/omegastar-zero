@@ -3,17 +3,16 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-use omz_core::{Error, settings};
+use omz_core::config::RuntimeKind;
+use omz_core::{Config, Error, settings};
+use omz_runtime::{Backend, ImageState, Policy, Runtime, images};
 use tracing::info;
 
 use crate::machine::{Setup, Start};
-use crate::podman::{PullProgress, exists, is_root, pull_api, pull_cli};
+use crate::podman::{PullProgress, exists, pull_api, pull_cli};
 use crate::registry::layer_sizes;
-use crate::serverfile::save_domain;
-use crate::services::{
-    IMAGES, KEYCLOAK, Recreate, Service, VAULTWARDEN, ZULIP, start_keycloak, start_vaultwarden,
-    start_zulip, wait_healthy,
-};
+use crate::serverfile::{KEYCLOAK_URL, VAULT_URL, ZULIP_URL, save_domain};
+use crate::services::{self, Bundled, may_manage, wait_healthy};
 use crate::state::{Status, StepId};
 use crate::{SetupError, peers};
 
@@ -111,11 +110,44 @@ fn short_name(reference: &str) -> &str {
 
 #[cfg_attr(test, mutants::skip)]
 async fn images(setup: Setup) -> Result<String, SetupError> {
-    if !is_root() {
-        return Err(SetupError::NotRoot);
+    let config = setup.app().config();
+    may_manage(config)?;
+    match config.runtime.kind {
+        RuntimeKind::Podman => podman_images(&setup).await,
+        RuntimeKind::K3s => k3s_images(&setup, &Runtime::from_config(config)).await,
     }
+}
+
+/// Pulls the images ahead on a K3s node; elsewhere the node pulls each when its pod starts.
+#[cfg_attr(test, mutants::skip)]
+async fn k3s_images(setup: &Setup, runtime: &Runtime) -> Result<String, SetupError> {
+    let mut pulled = 0;
+    let mut by_cluster = 0;
+    for (done, image) in images::BUNDLED.iter().enumerate() {
+        let count = u64::try_from(done).unwrap_or(0);
+        let detail = format!("{} on the K3s node", short_name(image));
+        setup.progress(StepId::Images, percent(count, 6), &detail);
+        match runtime.ensure_image(image).await? {
+            ImageState::Pulled => pulled += 1,
+            ImageState::ByCluster => by_cluster += 1,
+            ImageState::Present => {}
+        }
+    }
+    Ok(k3s_images_detail(pulled, by_cluster))
+}
+
+fn k3s_images_detail(pulled: usize, by_cluster: usize) -> String {
+    if by_cluster > 0 {
+        format!("{by_cluster} images left for the K3s node to pull")
+    } else {
+        format!("{pulled} images pulled on the K3s node")
+    }
+}
+
+#[cfg_attr(test, mutants::skip)]
+async fn podman_images(setup: &Setup) -> Result<String, SetupError> {
     let mut plans: Vec<(&str, HashMap<String, u64>)> = Vec::new();
-    for image in IMAGES {
+    for image in images::BUNDLED {
         if !exists("image", image).await? {
             plans.push((image, layer_sizes(image).await));
         }
@@ -130,7 +162,7 @@ async fn images(setup: Setup) -> Result<String, SetupError> {
         .sum();
     let mut finished = 0;
     for (image, sizes) in plans {
-        finished += pull(&setup, image, sizes, finished, total).await?;
+        finished += pull(setup, image, sizes, finished, total).await?;
     }
     Ok(format!("{count} images, {} MB", megabytes(total)))
 }
@@ -173,36 +205,36 @@ async fn pull(
     Ok(progress.total())
 }
 
+/// Starts `service` as `policy` says, reporting progress on `step`, and waits for its health check.
 #[cfg_attr(test, mutants::skip)]
 async fn start(
     setup: &Setup,
     step: StepId,
-    service: Service,
-    recreate: Recreate,
-) -> Result<(), SetupError> {
+    service: Bundled,
+    policy: Policy,
+) -> Result<String, SetupError> {
+    let config = setup.app().config();
+    may_manage(config)?;
     let mut env = setup.service_env()?;
-    if step == StepId::Zulip {
+    if service == Bundled::Zulip {
         env.push = peers::chat_push_env(setup.app()).await?;
     }
-    match step {
-        StepId::Keycloak => start_keycloak(&env, recreate).await.map(drop)?,
-        StepId::Vaultwarden => start_vaultwarden(&env, recreate).await.map(drop)?,
-        StepId::Zulip => start_zulip(&env, recreate).await.map(drop)?,
-        StepId::Images
-        | StepId::Database
-        | StepId::Identity
-        | StepId::Passwords
-        | StepId::Chat
-        | StepId::Domain
-        | StepId::Sso
-        | StepId::Admin => return Ok(()),
-    }
+    services::start(config, service, &env, policy).await?;
     setup.progress(step, 50, "waiting for the health check");
-    wait_healthy(setup.app().http(), service).await?;
-    if step == StepId::Zulip {
+    wait_healthy(setup.app().http(), config, service).await?;
+    if service == Bundled::Zulip {
         zulip_started(setup, &env.public.host).await?;
     }
-    Ok(())
+    Ok(format!("healthy at {}", service_url(config, service)))
+}
+
+/// Where the daemon reaches `service`.
+fn service_url(config: &Config, service: Bundled) -> &str {
+    match service {
+        Bundled::Keycloak => config.keycloak.url.as_deref().unwrap_or(KEYCLOAK_URL),
+        Bundled::Vaultwarden => config.vault.url.as_deref().unwrap_or(VAULT_URL),
+        Bundled::Zulip => config.zulip.url.as_deref().unwrap_or(ZULIP_URL),
+    }
 }
 
 /// Zulip's first migration sets the role's default `search_path`; undo it so the role's other users keep theirs.
@@ -219,26 +251,24 @@ pub(crate) async fn zulip_started(setup: &Setup, external_host: &str) -> Result<
 
 #[cfg_attr(test, mutants::skip)]
 async fn keycloak(setup: Setup) -> Result<String, SetupError> {
-    start(&setup, StepId::Keycloak, KEYCLOAK, Recreate::IfStopped).await?;
-    Ok("healthy on 127.0.0.1:8180".to_owned())
+    start(
+        &setup,
+        StepId::Keycloak,
+        Bundled::Keycloak,
+        Policy::IfStopped,
+    )
+    .await
 }
 
 #[cfg_attr(test, mutants::skip)]
 async fn vaultwarden(setup: Setup) -> Result<String, SetupError> {
-    start(
-        &setup,
-        StepId::Vaultwarden,
-        VAULTWARDEN,
-        Recreate::IfStopped,
-    )
-    .await?;
-    Ok("healthy on 127.0.0.1:8280".to_owned())
+    let step = StepId::Vaultwarden;
+    start(&setup, step, Bundled::Vaultwarden, Policy::IfStopped).await
 }
 
 #[cfg_attr(test, mutants::skip)]
 async fn zulip(setup: Setup) -> Result<String, SetupError> {
-    start(&setup, StepId::Zulip, ZULIP, Recreate::IfStopped).await?;
-    Ok("healthy on 127.0.0.1:8380".to_owned())
+    start(&setup, StepId::Zulip, Bundled::Zulip, Policy::IfStopped).await
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -273,16 +303,59 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
     let url = setup.public().base_url;
     peers::set_public_url(setup.app(), &url).await?;
     setup.progress(StepId::Domain, 30, "restarting Vaultwarden");
-    start(&setup, StepId::Vaultwarden, VAULTWARDEN, Recreate::Always).await?;
+    start(
+        &setup,
+        StepId::Domain,
+        Bundled::Vaultwarden,
+        Policy::IfChanged,
+    )
+    .await?;
     setup.progress(StepId::Domain, 60, "restarting Zulip");
-    start(&setup, StepId::Zulip, ZULIP, Recreate::Always).await?;
+    start(&setup, StepId::Domain, Bundled::Zulip, Policy::IfChanged).await?;
     Ok(format!("{url}; certificate requested from Let's Encrypt"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{megabytes, percent, runnable, short_name};
+    use omz_core::Config;
+
+    use super::{k3s_images_detail, megabytes, percent, runnable, service_url, short_name};
+    use crate::services::Bundled;
     use crate::state::{Status, StepId};
+
+    #[test]
+    fn step_details_name_where_the_services_are() {
+        let mut config = Config::default();
+        assert_eq!(
+            service_url(&config, Bundled::Keycloak),
+            "http://127.0.0.1:8180/kc"
+        );
+        assert_eq!(
+            service_url(&config, Bundled::Vaultwarden),
+            "http://127.0.0.1:8280/vault"
+        );
+        assert_eq!(
+            service_url(&config, Bundled::Zulip),
+            "http://127.0.0.1:8380"
+        );
+        config.keycloak.url = Some("http://10.43.0.6:8180/kc".to_owned());
+        config.vault.url = Some("http://10.43.0.7:8280/vault".to_owned());
+        config.zulip.url = Some("http://10.43.0.8".to_owned());
+        assert_eq!(
+            service_url(&config, Bundled::Keycloak),
+            "http://10.43.0.6:8180/kc"
+        );
+        assert_eq!(
+            service_url(&config, Bundled::Vaultwarden),
+            "http://10.43.0.7:8280/vault"
+        );
+        assert_eq!(service_url(&config, Bundled::Zulip), "http://10.43.0.8");
+        assert_eq!(k3s_images_detail(6, 0), "6 images pulled on the K3s node");
+        assert_eq!(
+            k3s_images_detail(0, 6),
+            "6 images left for the K3s node to pull"
+        );
+    }
 
     fn statuses(done: &[StepId]) -> impl Fn(StepId) -> Status {
         let done = done.to_vec();

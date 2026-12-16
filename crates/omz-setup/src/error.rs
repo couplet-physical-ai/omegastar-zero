@@ -86,6 +86,8 @@ pub enum SetupError {
     #[error("{message}")]
     Invalid { code: &'static str, message: String },
     #[error(transparent)]
+    Runtime(#[from] omz_runtime::RuntimeError),
+    #[error(transparent)]
     Core(#[from] Error),
 }
 
@@ -147,6 +149,7 @@ impl From<SetupError> for Error {
             | SetupError::Command { .. }
             | SetupError::Timeout { .. }
             | SetupError::NotRoot
+            | SetupError::Runtime(_)
             | SetupError::PodmanApi(_)
             | SetupError::Pull { .. }
             | SetupError::Unhealthy { .. }

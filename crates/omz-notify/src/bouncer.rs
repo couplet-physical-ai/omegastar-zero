@@ -1,7 +1,7 @@
 //! The push bouncer API Zulip calls when it decides a person should get a push.
 //! See the crate docs for why the daemon plays this part.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::extract::{Request, State};
@@ -27,10 +27,6 @@ use crate::model::{ChatTarget, Kind, Notification};
 use crate::store::{self, Selection};
 use crate::{crypto, send};
 
-/// Where the bouncer listens: the podman bridge gateway, which containers reach as `host.containers.internal`.
-pub const LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 88, 0, 1)), 7445);
-/// The bouncer's URL as the Zulip container sees it.
-pub const URL: &str = "http://host.containers.internal:7445";
 const CREDENTIALS_SETTING: &str = "notify.bouncer";
 const RETRY: Duration = Duration::from_secs(15);
 /// What `encodeURIComponent` leaves alone, so topic links match the app's own routes.
@@ -73,14 +69,22 @@ async fn credentials(state: &AppState) -> Result<Credentials> {
         .unwrap_or(made))
 }
 
-/// Environment for the Zulip container that makes the daemon its push bouncer.
+/// The host and port of a URL, which `no_proxy` matches.
+fn authority(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+/// Environment for the Zulip container that makes the daemon its push bouncer, at
+/// [`Config::bouncer_url`](omz_core::Config::bouncer_url).
 /// Zulip sends its outgoing requests through an egress proxy that refuses private addresses,
 /// so `no_proxy` lets the bouncer's host and port, and nothing else, skip it.
 pub async fn zulip_env(state: &AppState) -> Result<Vec<(&'static str, String)>> {
     let credentials = credentials(state).await?;
-    let bypass = URL.trim_start_matches("http://").to_owned();
+    let url = state.config().bouncer_url();
+    let bypass = authority(&url).to_owned();
     Ok(vec![
-        ("SETTING_ZULIP_SERVICES_URL", URL.to_owned()),
+        ("SETTING_ZULIP_SERVICES_URL", url),
         ("no_proxy", bypass.clone()),
         ("NO_PROXY", bypass),
         (
@@ -96,11 +100,12 @@ pub async fn zulip_env(state: &AppState) -> Result<Vec<(&'static str, String)>> 
     ])
 }
 
-/// Serves the bouncer on [`LISTEN`] for as long as the server runs.
-/// Tests cannot bind the bridge address, so they run [`serve_at`] on loopback instead.
+/// Serves the bouncer on [`Config::bouncer_listen`](omz_core::Config::bouncer_listen) for as long as the server
+/// runs. Tests cannot bind the bridge address, so they run [`serve_at`] on loopback instead.
 #[cfg_attr(test, mutants::skip)]
 pub async fn serve(state: AppState) {
-    serve_at(state, LISTEN).await;
+    let addr = state.config().bouncer_listen();
+    serve_at(state, addr).await;
 }
 
 /// Serves the bouncer on `addr`. The bridge appears only once a container runs, so binding is retried.
@@ -432,8 +437,18 @@ fn direct_message(zulip: &Value, alert: &Value, message: &Content<'_>) -> Notifi
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Message, Parsed, parse};
+    use super::{Message, Parsed, authority, parse};
     use crate::model::{ChatTarget, Kind, Notification};
+
+    #[test]
+    fn the_proxy_bypass_is_the_host_and_port() {
+        assert_eq!(
+            authority("http://host.containers.internal:7445"),
+            "host.containers.internal:7445"
+        );
+        assert_eq!(authority("http://192.0.2.5:7445/base"), "192.0.2.5:7445");
+        assert_eq!(authority("bouncer:9"), "bouncer:9");
+    }
 
     fn stream(subtitle: &str, topic: &str, extra: &Value) -> Value {
         let mut zulip = json!({

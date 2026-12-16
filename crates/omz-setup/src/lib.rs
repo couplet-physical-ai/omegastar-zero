@@ -5,6 +5,7 @@ pub mod client;
 mod database;
 pub mod domain;
 mod driver;
+mod endpoints;
 mod error;
 mod files;
 pub mod host;
@@ -114,6 +115,7 @@ pub async fn prepare_for(
     public: PublicIp,
 ) -> Result<(Config, Prepared), SetupError> {
     install_crypto_provider();
+    endpoints::resolve(&mut config, config_path).await?;
     serverfile::complete(&mut config, config_path)?;
     let hosts = host::detect(public).await;
     let names = tls::names(&hosts);
@@ -151,7 +153,7 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
-    services::revive().await;
+    services::revive(config).await;
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
     } else {

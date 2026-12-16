@@ -2,25 +2,23 @@
 //! and whenever the config changes: identity roles for modules added since, pinned images, the domain,
 //! public URLs, secrets and the push bouncer.
 
+use omz_runtime::{Applied, Policy};
 use tracing::{info, warn};
 
 use crate::driver::zulip_started;
 use crate::machine::Setup;
-use crate::podman::is_root;
-use crate::services::{
-    KEYCLOAK, Recreate, ServiceEnv, Started, VAULTWARDEN, ZULIP, start_keycloak, start_vaultwarden,
-    start_zulip, wait_healthy,
-};
+use crate::services::{self, Bundled, ServiceEnv, may_manage, wait_healthy};
 use crate::{SetupError, peers};
 
 /// Runs in the background; a failure is logged and retried on the next start.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(setup: Setup) {
     let done = async {
-        if is_root() {
+        let config = setup.app().config();
+        if may_manage(config).is_ok() {
             reconcile(&setup).await?;
         } else {
-            wait_healthy(setup.app().http(), KEYCLOAK).await?;
+            wait_healthy(setup.app().http(), config, Bundled::Keycloak).await?;
         }
         peers::identity_bootstrap(setup.app()).await?;
         Ok::<(), SetupError>(())
@@ -31,30 +29,30 @@ pub(crate) async fn run(setup: Setup) {
 }
 
 /// Applies the current config (domain, public URLs, secrets, pinned images, push bouncer) to every bundled service.
-/// Recreates only the services whose container differs, pulling new images first, and waits until each is healthy.
-/// Data lives in the database and named volumes, so it survives.
+/// Replaces only the services whose spec differs, pulling new images first, and waits until each is healthy.
+/// Data lives in the database and in named volumes or K3s volume claims, so it survives.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn reconcile(setup: &Setup) -> Result<(), SetupError> {
-    if !is_root() {
-        return Err(SetupError::NotRoot);
-    }
+    let config = setup.app().config();
+    may_manage(config)?;
     let env = service_env(setup).await?;
-    let zulip = start_all(&env).await?;
-    for service in [KEYCLOAK, VAULTWARDEN, ZULIP] {
-        wait_healthy(setup.app().http(), service).await?;
+    let zulip = start_all(setup, &env).await?;
+    for service in Bundled::ALL {
+        wait_healthy(setup.app().http(), config, service).await?;
     }
-    if zulip == Started::Created {
+    if zulip == Applied::Created {
         zulip_started(setup, &env.public.host).await?;
     }
     Ok(())
 }
 
-/// Starts or recreates each service as needed; answers what happened to the chat pod.
+/// Starts or replaces each service as needed; answers what happened to the chat pod.
 #[cfg_attr(test, mutants::skip)]
-async fn start_all(env: &ServiceEnv) -> Result<Started, SetupError> {
-    let keycloak = start_keycloak(env, Recreate::IfChanged).await?;
-    let vaultwarden = start_vaultwarden(env, Recreate::IfChanged).await?;
-    let zulip = start_zulip(env, Recreate::IfChanged).await?;
+async fn start_all(setup: &Setup, env: &ServiceEnv) -> Result<Applied, SetupError> {
+    let config = setup.app().config();
+    let keycloak = services::start(config, Bundled::Keycloak, env, Policy::IfChanged).await?;
+    let vaultwarden = services::start(config, Bundled::Vaultwarden, env, Policy::IfChanged).await?;
+    let zulip = services::start(config, Bundled::Zulip, env, Policy::IfChanged).await?;
     info!(
         ?keycloak,
         ?vaultwarden,
