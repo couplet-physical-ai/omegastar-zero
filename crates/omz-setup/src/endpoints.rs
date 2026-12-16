@@ -1,7 +1,8 @@
 //! Where the daemon reaches the bundled services on K3s.
 //! The first start creates their Services, reads back the cluster IPs or node ports
 //! and saves the URLs to `server.toml`, so later starts read them without the cluster.
-//! URLs already in the file are kept: clear one to look it up again.
+//! URLs already in the file are kept: clear one to look it up again. The loopback addresses v0.1.1 wrote, where
+//! nothing listens on K3s, are dropped and looked up again.
 //! A service that needs a host of its own goes into the service host registry with the address its runtime gives it.
 
 use std::net::IpAddr;
@@ -11,6 +12,7 @@ use omz_core::{AppState, Config};
 use omz_runtime::{Backend, Endpoint, Runtime, ServiceSpec};
 use toml::{Table, Value};
 use tracing::info;
+use url::Url;
 
 use crate::SetupError;
 use crate::files::{read_text, write_private};
@@ -25,6 +27,18 @@ type Entry = (&'static str, &'static str, String);
 /// and saves them to `path`.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn resolve(config: &mut Config, path: &Path) -> Result<(), SetupError> {
+    let dropped = drop_v011_urls(config);
+    let added = lookup(config).await?;
+    if added.is_empty() && dropped.is_empty() {
+        return Ok(());
+    }
+    apply(config, &added);
+    save(path, &dropped, &added)
+}
+
+/// The entries `config` lacks, from the machine's addresses and K3s.
+#[cfg_attr(test, mutants::skip)]
+async fn lookup(config: &Config) -> Result<Vec<Entry>, SetupError> {
     let mut added = Vec::new();
     if config.runtime.daemon_address.is_none() {
         let found = daemon_address(&host::detect(PublicIp::Skip).await);
@@ -37,14 +51,39 @@ pub(crate) async fn resolve(config: &mut Config, path: &Path) -> Result<(), Setu
             added.extend(missing(config, service, &endpoints));
         }
     }
-    if added.is_empty() {
-        return Ok(());
-    }
     for (section, key, value) in &added {
         info!(section, key, value, "found on K3s");
     }
-    apply(config, &added);
-    save(path, &added)
+    Ok(added)
+}
+
+/// The ports v0.1.1 published its containers on, on the loopback.
+const V011_PORTS: [u16; 3] = [8180, 8280, 8380];
+
+/// Whether `url` is where v0.1.1 reached a container: the loopback at one of [`V011_PORTS`].
+fn is_v011_loopback(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+            && url.port().is_some_and(|port| V011_PORTS.contains(&port))
+    })
+}
+
+/// Clears the service URLs v0.1.1 left in `config` and names their sections.
+fn drop_v011_urls(config: &mut Config) -> Vec<&'static str> {
+    let urls = [
+        ("keycloak", &mut config.keycloak.url),
+        ("vault", &mut config.vault.url),
+        ("zulip", &mut config.zulip.url),
+    ];
+    let mut dropped = Vec::new();
+    for (section, url) in urls {
+        if url.as_deref().is_some_and(is_v011_loopback) {
+            info!(section, "dropped the v0.1.1 loopback service URL");
+            *url = None;
+            dropped.push(section);
+        }
+    }
+    dropped
 }
 
 /// The machine's first address that is not the loopback, which pods reach the daemon at.
@@ -115,8 +154,9 @@ fn apply(config: &mut Config, entries: &[Entry]) {
     }
 }
 
-/// Adds `entries` to the TOML file at `path`, keeping everything else, mode 0600.
-fn save(path: &Path, entries: &[Entry]) -> Result<(), SetupError> {
+/// Removes the `url` of each `dropped` section from the TOML file at `path`, then adds `entries`,
+/// keeping everything else, mode 0600.
+fn save(path: &Path, dropped: &[&str], entries: &[Entry]) -> Result<(), SetupError> {
     let mut table: Table = if path.exists() {
         toml::from_str(&read_text(path)?).map_err(|source| SetupError::Toml {
             path: path.to_owned(),
@@ -125,6 +165,11 @@ fn save(path: &Path, entries: &[Entry]) -> Result<(), SetupError> {
     } else {
         Table::new()
     };
+    for section in dropped {
+        if let Some(inner) = table.get_mut(*section).and_then(Value::as_table_mut) {
+            inner.remove("url");
+        }
+    }
     for (section, key, value) in entries {
         let entry = table
             .entry(*section)
@@ -175,7 +220,9 @@ mod tests {
     use omz_core::Config;
     use omz_runtime::Endpoint;
 
-    use super::{apply, daemon_address, lacks_urls, missing, save, upstream};
+    use super::{
+        apply, daemon_address, drop_v011_urls, is_v011_loopback, lacks_urls, missing, save, upstream,
+    };
     use crate::services::Bundled;
 
     fn endpoint(name: &str, addr: &str) -> Endpoint {
@@ -295,7 +342,7 @@ mod tests {
             "listen = \"0.0.0.0:7443\"\n[runtime]\nnamespace = \"omz\"\n",
         )
         .unwrap();
-        save(&path, &entries[..5]).unwrap();
+        save(&path, &[], &entries[..5]).unwrap();
         let saved = Config::load_with(&path, |_| None).unwrap();
         assert_eq!(saved.listen.port(), 7443);
         assert_eq!(saved.keycloak.url, config.keycloak.url);
@@ -306,11 +353,69 @@ mod tests {
         );
         assert_eq!(saved.runtime.daemon_address, config.runtime.daemon_address);
         let fresh = dir.path().join("new.toml");
-        save(&fresh, &entries[2..3]).unwrap();
+        save(&fresh, &[], &entries[2..3]).unwrap();
         let made = Config::load_with(&fresh, |_| None).unwrap();
         assert_eq!(made.vault.url, config.vault.url);
         fs::write(&path, "not toml [").unwrap();
-        assert!(save(&path, &entries).is_err());
+        assert!(save(&path, &[], &entries).is_err());
+    }
+
+    #[test]
+    fn the_v011_loopback_urls_are_dropped_and_others_kept() {
+        for url in [
+            "http://127.0.0.1:8180/kc",
+            "http://127.0.0.1:8280/vault",
+            "http://127.0.0.1:8380",
+            "http://localhost:8180/kc",
+            "http://[::1]:8380/",
+        ] {
+            assert!(is_v011_loopback(url), "{url}");
+        }
+        for url in [
+            "http://10.43.0.6:8180/kc",
+            "http://127.0.0.1:30280/vault",
+            "http://127.0.0.1/kc",
+            "http://192.0.2.10:8380",
+            "not a url",
+        ] {
+            assert!(!is_v011_loopback(url), "{url}");
+        }
+        let mut config = Config::default();
+        config.keycloak.url = Some("http://127.0.0.1:8180/kc".to_owned());
+        config.vault.url = Some("http://10.43.0.7:8280/vault".to_owned());
+        config.zulip.url = Some("http://127.0.0.1:8380".to_owned());
+        assert_eq!(drop_v011_urls(&mut config), ["keycloak", "zulip"]);
+        assert_eq!(config.keycloak.url, None);
+        assert_eq!(
+            config.vault.url.as_deref(),
+            Some("http://10.43.0.7:8280/vault")
+        );
+        assert_eq!(config.zulip.url, None);
+        let none: [&str; 0] = [];
+        assert_eq!(drop_v011_urls(&mut config), none);
+    }
+
+    #[test]
+    fn a_dropped_url_leaves_the_file_unless_a_new_one_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.toml");
+        fs::write(
+            &path,
+            "[keycloak]\nurl = \"http://127.0.0.1:8180/kc\"\nadmin_user = \"admin\"\n\
+             [vault]\nurl = \"http://127.0.0.1:8280/vault\"\n\
+             [zulip]\nurl = \"http://127.0.0.1:8380\"\n",
+        )
+        .unwrap();
+        let found = [("keycloak", "url", "http://10.43.0.6:8180/kc".to_owned())];
+        save(&path, &["keycloak", "vault", "ghost"], &found).unwrap();
+        let saved = Config::load_with(&path, |_| None).unwrap();
+        assert_eq!(
+            saved.keycloak.url.as_deref(),
+            Some("http://10.43.0.6:8180/kc")
+        );
+        assert_eq!(saved.keycloak.admin_user.as_deref(), Some("admin"));
+        assert_eq!(saved.vault.url, None);
+        assert_eq!(saved.zulip.url.as_deref(), Some("http://127.0.0.1:8380"));
     }
 
     #[test]

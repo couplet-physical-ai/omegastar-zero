@@ -49,12 +49,6 @@ host  all  all  10.42.0.0/16  scram-sha-256
 internal_port = 7580
 ```
 
-**Clear the v0.1.1 service addresses.** v0.1.1 wrote where it reached its containers into `/etc/omegastar-zero/server.toml`: `url = "http://127.0.0.1:8180/kc"` under `[keycloak]`, `url = "http://127.0.0.1:8280/vault"` under `[vault]` and `url = "http://127.0.0.1:8380"` under `[zulip]`. Nothing listens there on K3s, and v0.2.0 keeps addresses that are already set, so the server would stay in `starting` for good. Delete those three `url` lines (keep the rest of the file); v0.2.0 then looks the addresses up on K3s and saves them:
-
-```sh
-sudo cp /etc/omegastar-zero/server.toml /root/server.toml.v0.1.1
-sudo sed -i -E '/^url = "http:\/\/127\.0\.0\.1:(8180|8280|8380)/d' /etc/omegastar-zero/server.toml
-```
 
 ## In an unprivileged LXC container
 
