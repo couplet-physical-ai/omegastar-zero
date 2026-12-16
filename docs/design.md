@@ -122,6 +122,12 @@ A raised card has three layers: its fill, a 1px `--hairline` border and an inset
 
 Menus drop 4px and fade in, dialogs scale from 97%, drawers slide 24px, phone sheets rise from the bottom. Skeletons shimmer only inside an `aria-busy` region. Under `prefers-reduced-motion` every duration is zero.
 
+## Navigation
+
+The sidebar starts with the three places people spend the day: Tasks, Chat and Docs, in that order. Everything else sits under one More row below them: People, Connections, Access, Passwords, the Builder, plugin pages, the Builder's spaces and Settings. More opens a menu; while you are on one of its pages, the row is the current item and names that page in muted text. A module that is turned off leaves the sidebar, except Tasks, which stays and says it is not set up on this server. The first screen after sign-in is the first of Tasks, Chat and Docs that is on.
+
+On a phone the bottom tab bar holds the same three and More, which opens a sheet with the rest. The command palette reaches every page from either.
+
 ## The page
 
 Every module page is built from the same three parts.
@@ -165,6 +171,11 @@ All of these are exported from `app/src/ui`.
 | `Skeleton`, `Spinner` | Placeholders while loading. |
 | `CopyField`, `CopyButton` | A value in mono with a copy action. |
 | `Icon` | 24px-grid line icons drawn with a 1.75 stroke in the current color. |
+| `PeoplePicker` | The one way to choose people. One person (`multiple={false}`) or several as chips with an avatar and a remove button. Typing searches the directory; an empty field offers the people picked lately. `by="email"` for lists keyed by email. |
+| `PersonSearch` | A search field that hands one picked person to the page and clears, for "add someone" rows. |
+| `MentionInput` | A textarea where `@` opens the same people menu at the caret. A picked person shows as `@Name` on the soft accent and is stored as `@[Name](person:<id>)`; Backspace removes a mention whole. |
+| `MentionText` | Stored text with each mention as an `@Name` link. |
+| `PeopleMenu` | The listbox the three above share: avatar, name, then title or email in muted text, and a footer with the keys. The Docs editor opens it for `@` too. |
 
 The shell adds `Logo` (the app mark) and the command palette (⌘K or Ctrl K, or the Search row in the sidebar).
 
@@ -179,6 +190,7 @@ The shell adds `Logo` (the app mark) and the command palette (⌘K or Ctrl K, or
 - Give an empty state a name for what is missing and at most one action.
 - Animate only real events. When nothing is happening, nothing moves.
 - On a phone keep the bottom tab bar with More, 22px page titles, tables as cards and 16px inputs, so iOS does not zoom.
+- Choose people with `PeoplePicker` and mention them with `MentionInput`. Never a select of names, a free email field or a picker of your own. Their menus are comboboxes: arrow keys move, Enter or Tab picks, Escape closes.
 
 ## The mark and the icons
 

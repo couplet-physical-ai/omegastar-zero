@@ -109,6 +109,14 @@ omzero x assets list --status in_use --sort -updated_at
 omzero x assets create --data @laptop.json
 ```
 
+Mentions work the same way. `omzero mentions search` finds people and Docs pages to mention, and its `markup` column is the text to write; `omzero mentions notify` tells the people a text mentions:
+
+```sh
+omzero mentions search --q "ada l" --kinds person --limit 5
+omzero mentions search --q plan --kinds doc --cursor <next_cursor>
+omzero mentions notify --data '{"text": "@[Ada Lovelace](person:0193a8c4-…) please review", "url": "/docs/pages/0193b0c4-…", "title": "Q1 plan"}'
+```
+
 Type a first word alone to list its commands:
 
 ```text

@@ -19,6 +19,17 @@ Both need an API key. Make one under **Settings → API keys**, or let `omzero l
 - Tools for `GET` operations are marked read-only.
 - Three fixed tools: `whoami` (your account, roles and permissions), `list_modules`, and `api_request`, which sends any method to any path for anything the other tools do not cover.
 
+## Mentioning people and pages
+
+`mentions_search` finds the people and Docs pages an agent can mention, as the caller may see them: `q` for the words, `kinds` (`person`, `doc`) to choose, and `limit` and `cursor` to page. It is read-only. Each result carries `markup`, the `@[Name](person:<id>)` text to put in a page, a comment or any other text, which the app shows as a link. `mentions_notify` then tells the people a text mentions, as the caller, with a link back to where the text is:
+
+```json
+{"name": "mentions_search", "arguments": {"q": "ada", "kinds": "person", "limit": 5}}
+{"name": "mentions_notify", "arguments": {"body": {"text": "@[Ada Lovelace](person:0193a8c4-…) please review", "url": "/docs/pages/0193b0c4-…", "title": "Q1 plan"}}}
+```
+
+Docs pages and comments notify the people they mention on their own, so `mentions_notify` is for text kept elsewhere. The markup and the rules are in [contract/mentions.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/mentions.md).
+
 The tool list follows the live API description. Turning a module off removes its tools, and creating a config API in the Builder adds its tools the next time the client lists them.
 
 Each call runs in-process through the server's normal routes, with the caller's `Authorization` header, so permissions and the audit log work exactly as they do for the app. A failed call returns a tool error whose text names the error code, the message and the hint.

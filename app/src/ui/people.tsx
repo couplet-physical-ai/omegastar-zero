@@ -559,11 +559,15 @@ export function mentionPath(mention: Mention): string | null {
   return null;
 }
 
-/**
- * Stored text as people read it: each mention is `@Name`, a link to the person or object.
- * `onOpen` takes plain clicks for in-app navigation; a click with a modifier key stays a browser link.
- */
-export function MentionText({ text, onOpen }: { text: string; onOpen?: (path: string) => void }) {
+export interface MentionTextProps {
+  /** Stored text, with mentions as `@[Label](kind:id)`. */
+  text: string;
+  /** Takes plain clicks for in-app navigation; a click with a modifier key stays a browser link. */
+  onOpen?: (path: string) => void;
+}
+
+/** Stored text as people read it: each mention is `@Name`, a link to the person or object. */
+export function MentionText({ text, onOpen }: MentionTextProps) {
   const { text: shown, mentions } = parseMentions(text);
   const parts: ReactNode[] = [];
   let last = 0;

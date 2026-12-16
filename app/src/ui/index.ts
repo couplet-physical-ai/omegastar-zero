@@ -12,7 +12,7 @@ export type { Column, Tab } from "./layout";
 export { Dialog, Drawer, Menu, Sheet } from "./overlays";
 export type { MenuEntry } from "./overlays";
 export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, mentionPath, menuKey, usePeopleResults } from "./people";
-export type { MentionInputProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps } from "./people";
+export type { MentionInputProps, MentionTextProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps } from "./people";
 export {
   extractMentions,
   findTrigger,
