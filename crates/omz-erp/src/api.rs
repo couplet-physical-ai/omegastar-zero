@@ -62,17 +62,21 @@ pub(crate) async fn context(
 
 /// The names Omegastar Zero knows for `emails`, by lowercase email.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn names(state: &AppState, emails: Vec<String>) -> ErpResult<HashMap<String, String>> {
+pub(crate) async fn names(
+    state: &AppState,
+    emails: Vec<String>,
+) -> ErpResult<HashMap<String, String>> {
     let mut wanted: Vec<String> = emails.iter().map(|e| e.to_ascii_lowercase()).collect();
     wanted.sort();
     wanted.dedup();
     if wanted.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query("SELECT lower(email), name FROM omz.people WHERE lower(email) = ANY($1)")
-        .bind(&wanted)
-        .fetch_all(state.db()?.pool())
-        .await?;
+    let rows =
+        sqlx::query("SELECT lower(email), name FROM omz.people WHERE lower(email) = ANY($1)")
+            .bind(&wanted)
+            .fetch_all(state.db()?.pool())
+            .await?;
     let mut found = HashMap::new();
     for row in rows {
         let email: String = row.try_get(0)?;
@@ -93,7 +97,8 @@ pub(crate) struct Query {
 
 impl Query {
     pub(crate) fn add(&mut self, field: &str, op: &str, value: Value) {
-        self.filters.push(json!([field, op, value]));
+        self.filters
+            .push(Value::Array(vec![json!(field), json!(op), value]));
     }
 
     /// Matches `q` against each of `fields`.
@@ -110,7 +115,9 @@ impl Query {
 
 /// `text` with the `LIKE` wildcards taken literally.
 pub(crate) fn like_escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    text.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 /// Rows of `kind` for one page, plus the offset they start at.
@@ -231,10 +238,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::{Query, currency, draft, kind, like_escape, require, require_approver, submitted};
-    use crate::{ADMIN, APPROVE, READ, WRITE};
     use crate::docs::Kind;
     use crate::model::ErpError;
     use crate::store::{Company, Engine};
+    use crate::{ADMIN, APPROVE, READ, WRITE};
 
     #[test]
     fn the_currency_is_the_company_one() {
@@ -254,11 +261,14 @@ mod tests {
     fn searches_match_every_field_literally() {
         let mut query = Query::default();
         query.search(Some(&"  ".to_owned()), &["name"]);
-        assert!(query.or_filters.is_empty());
+        assert_eq!(query.or_filters, Vec::<serde_json::Value>::new());
         query.search(Some(&"50%_off".to_owned()), &["name", "supplier_name"]);
         assert_eq!(
             query.or_filters,
-            [json!(["name", "like", r"%50\%\_off%"]), json!(["supplier_name", "like", r"%50\%\_off%"])]
+            [
+                json!(["name", "like", r"%50\%\_off%"]),
+                json!(["supplier_name", "like", r"%50\%\_off%"])
+            ]
         );
         query.add("docstatus", "=", json!(1));
         assert_eq!(query.filters, [json!(["docstatus", "=", 1])]);
@@ -269,11 +279,16 @@ mod tests {
     fn only_drafts_change_and_only_submitted_documents_post() {
         assert!(draft(Kind::Bill, &json!({"name": "B1", "docstatus": 0})).is_ok());
         assert!(draft(Kind::Bill, &json!({"name": "B1"})).is_ok());
-        let Err(ErpError::Core(Error::Conflict { code, message })) = draft(Kind::Bill, &json!({"name": "B1", "docstatus": 1})) else {
+        let Err(ErpError::Core(Error::Conflict { code, message })) =
+            draft(Kind::Bill, &json!({"name": "B1", "docstatus": 1}))
+        else {
             panic!("a submitted bill changed");
         };
         assert_eq!(code, "erp_not_draft");
-        assert!(message.starts_with("bill B1 is no longer a draft"), "{message}");
+        assert!(
+            message.starts_with("bill B1 is no longer a draft"),
+            "{message}"
+        );
         assert!(submitted(Kind::Bill, &json!({"docstatus": 1})).is_ok());
         assert!(submitted(Kind::Bill, &json!({"docstatus": 0})).is_err());
         assert!(submitted(Kind::Bill, &json!({"docstatus": 2})).is_err());
@@ -286,7 +301,13 @@ mod tests {
             email: "a@example.com".to_owned(),
             roles: roles.iter().map(|r| (*r).to_owned()).collect(),
         };
-        for roles in [&["erp:read"][..], &["erp:write"], &["erp:approve"], &["erp:admin"], &["admin"]] {
+        for roles in [
+            &["erp:read"][..],
+            &["erp:write"],
+            &["erp:approve"],
+            &["erp:admin"],
+            &["admin"],
+        ] {
             assert!(require(&actor(roles), READ).is_ok(), "{roles:?}");
         }
         assert!(require(&actor(&["chat:read"]), READ).is_err());
@@ -297,7 +318,10 @@ mod tests {
         assert!(require_approver(&actor(&["erp:write"])).is_ok());
         assert!(require_approver(&actor(&["erp:approve"])).is_ok());
         assert!(require_approver(&actor(&["erp:read"])).is_err());
-        assert!(matches!(require(&Actor::Anonymous, READ), Err(ErpError::Core(Error::Unauthorized))));
+        assert!(matches!(
+            require(&Actor::Anonymous, READ),
+            Err(ErpError::Core(Error::Unauthorized))
+        ));
     }
 
     #[test]

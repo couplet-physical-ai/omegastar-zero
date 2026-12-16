@@ -10,19 +10,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
+use url::form_urlencoded::byte_serialize;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::api::{self, names};
 use crate::docs::{Kind, Person};
+use crate::keys::with_session;
 use crate::model::{ErpError, ErpResult, Items};
 use crate::{READ, WRITE};
 
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/erp/{doctype}/{id}/links", get(links_list).post(links_create))
-        .route("/api/v1/erp/{doctype}/{id}/links/{link}", delete(links_delete))
+        .route(
+            "/api/v1/erp/{doctype}/{id}/links",
+            get(links_list).post(links_create),
+        )
+        .route(
+            "/api/v1/erp/{doctype}/{id}/links/{link}",
+            delete(links_delete),
+        )
 }
 
 #[derive(OpenApi)]
@@ -57,7 +64,7 @@ pub(crate) struct LinkWrite {
 }
 
 fn encode(segment: &str) -> String {
-    url::form_urlencoded::byte_serialize(segment.as_bytes())
+    byte_serialize(segment.as_bytes())
         .collect::<String>()
         .replace('+', "%20")
 }
@@ -112,9 +119,13 @@ fn link(row: &PgRow) -> Result<Link, sqlx::Error> {
         id: row.try_get(0)?,
         url: target_url(&kind, &target),
         detail: Some(detail(&kind).to_owned()),
-        title: title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| target.clone()),
+        title: title
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| target.clone()),
         created_by: email.map(|email| Person {
-            name: name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| email.clone()),
+            name: name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| email.clone()),
             email,
         }),
         created_at: created_at.to_rfc3339_opts(SecondsFormat::Secs, true),
@@ -126,7 +137,7 @@ fn link(row: &PgRow) -> Result<Link, sqlx::Error> {
 /// The document must exist and the caller must see it in the books.
 #[cfg_attr(test, mutants::skip)]
 async fn visible(state: &AppState, actor: &Actor, kind: Kind, id: &str) -> ErpResult<()> {
-    crate::keys::with_session(state, actor, |session| {
+    with_session(state, actor, |session| {
         let id = id.to_owned();
         async move {
             session.frappe.get(kind.doctype(), &id).await?;
@@ -192,7 +203,10 @@ async fn links_create(
     let kind = api::kind(&doctype)?;
     let (target_kind, target) = checked(&body)?;
     visible(&state, &actor, kind, &id).await?;
-    let mut title = body.title.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    let mut title = body
+        .title
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty());
     if title.is_none() && target_kind == "doc" {
         title = page_title(&state, &target).await?;
     }
@@ -239,7 +253,10 @@ async fn links_create(
     {
         let known = names(&state, vec![email.clone()]).await?;
         found.created_by = Some(Person {
-            name: known.get(&email.to_ascii_lowercase()).cloned().unwrap_or_else(|| email.clone()),
+            name: known
+                .get(&email.to_ascii_lowercase())
+                .cloned()
+                .unwrap_or_else(|| email.clone()),
             email: email.clone(),
         });
     }
@@ -258,12 +275,13 @@ async fn links_delete(
     api::require(&actor, WRITE)?;
     let kind = api::kind(&doctype)?;
     let mut tx = state.db()?.pool().begin().await?;
-    let gone = sqlx::query("DELETE FROM omz.erp_links WHERE id = $1 AND doctype = $2 AND docname = $3")
-        .bind(link_id)
-        .bind(kind.doctype())
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+    let gone =
+        sqlx::query("DELETE FROM omz.erp_links WHERE id = $1 AND doctype = $2 AND docname = $3")
+            .bind(link_id)
+            .bind(kind.doctype())
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
     if gone.rows_affected() == 0 {
         return Err(ErpError::Core(Error::NotFound { what: "link" }));
     }
@@ -301,15 +319,29 @@ mod tests {
 
     #[test]
     fn targets_open_their_app_pages() {
-        assert_eq!(target_url("doc", "0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d"), "/docs/pages/0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d");
+        assert_eq!(
+            target_url("doc", "0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d"),
+            "/docs/pages/0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d"
+        );
         assert_eq!(target_url("task", "T 1"), "/tasks/T%201");
-        assert_eq!(target_url("chat", "stream/procurement/topic/Calder supply"), "/chat/stream/procurement/topic/Calder%20supply");
+        assert_eq!(
+            target_url("chat", "stream/procurement/topic/Calder supply"),
+            "/chat/stream/procurement/topic/Calder%20supply"
+        );
     }
 
     #[test]
     fn links_need_a_known_kind_and_a_fitting_target() {
-        assert_eq!(checked(&body(" doc ", "0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d")).unwrap().0, "doc");
-        assert_eq!(checked(&body("chat", "/stream/p/topic/C/")).unwrap().1, "stream/p/topic/C");
+        assert_eq!(
+            checked(&body(" doc ", "0193b0c4-1f2e-7a3b-8c4d-9e0f1a2b3c4d"))
+                .unwrap()
+                .0,
+            "doc"
+        );
+        assert_eq!(
+            checked(&body("chat", "/stream/p/topic/C/")).unwrap().1,
+            "stream/p/topic/C"
+        );
         assert_eq!(checked(&body("task", "T-1")).unwrap().1, "T-1");
         assert_eq!(refused("email", "x"), "kind");
         assert_eq!(refused("chat", " / "), "target");

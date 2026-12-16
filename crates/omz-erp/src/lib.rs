@@ -1,5 +1,5 @@
 //! ERP: purchase orders, bills, invoices, payments, approvals, suppliers, items and reports.
-//! ERPNext keeps the books as a separate service; every call reaches it as the caller, with their own key.
+//! `ERPNext` keeps the books as a separate service; every call reaches it as the caller, with their own key.
 
 mod admin;
 mod api;

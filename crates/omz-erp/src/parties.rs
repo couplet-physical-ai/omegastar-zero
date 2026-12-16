@@ -54,9 +54,18 @@ const ITEM_FIELDS: [&str; 11] = [
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/erp/suppliers", get(suppliers_list).post(suppliers_create))
-        .route("/api/v1/erp/suppliers/{id}", get(suppliers_get).patch(suppliers_update))
-        .route("/api/v1/erp/customers", get(customers_list).post(customers_create))
+        .route(
+            "/api/v1/erp/suppliers",
+            get(suppliers_list).post(suppliers_create),
+        )
+        .route(
+            "/api/v1/erp/suppliers/{id}",
+            get(suppliers_get).patch(suppliers_update),
+        )
+        .route(
+            "/api/v1/erp/customers",
+            get(customers_list).post(customers_create),
+        )
         .route("/api/v1/erp/customers/{id}", get(customers_get))
         .route("/api/v1/erp/items", get(items_list).post(items_create))
         .route("/api/v1/erp/items/{id}", get(items_get).patch(items_update))
@@ -127,7 +136,10 @@ async fn outstanding(session: &Session, kind: Kind, rows: &[Value]) -> ErpResult
 }
 
 fn owed(totals: &Value, row: &Value) -> Value {
-    totals.get(text(row, "name")).cloned().unwrap_or_else(|| json!(0))
+    totals
+        .get(text(row, "name"))
+        .cloned()
+        .unwrap_or_else(|| json!(0))
 }
 
 #[utoipa::path(get, path = "/api/v1/erp/suppliers", operation_id = "erp.suppliers_list", tag = "erp",
@@ -145,11 +157,24 @@ async fn suppliers_list(
         async move {
             let paging = query.paging();
             let filters = query.filters("supplier_name", "supplier_group");
-            let found = api::rows(&session, Kind::Supplier, &SUPPLIER_FIELDS, filters, "supplier_name asc", &paging).await?;
+            let found = api::rows(
+                &session,
+                Kind::Supplier,
+                &SUPPLIER_FIELDS,
+                filters,
+                "supplier_name asc",
+                &paging,
+            )
+            .await?;
             let totals = outstanding(&session, Kind::Supplier, &found.1).await?;
-            api::page(&state, &session, Kind::Supplier, found, &paging, |ctx, row| {
-                docs::supplier(ctx, row, &owed(&totals, row))
-            })
+            api::page(
+                &state,
+                &session,
+                Kind::Supplier,
+                found,
+                &paging,
+                |ctx, row| docs::supplier(ctx, row, &owed(&totals, row)),
+            )
             .await
         }
     })
@@ -201,7 +226,10 @@ async fn suppliers_create(
     with_session(&state, &actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
-            let made = session.frappe.insert(Kind::Supplier.doctype(), &doc).await?;
+            let made = session
+                .frappe
+                .insert(Kind::Supplier.doctype(), &doc)
+                .await?;
             supplier_view(&state, &session, made).await
         }
     })
@@ -225,7 +253,10 @@ async fn suppliers_update(
     with_session(&state, &actor, |session| {
         let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
         async move {
-            let changed = session.frappe.update(Kind::Supplier.doctype(), &id, &doc).await?;
+            let changed = session
+                .frappe
+                .update(Kind::Supplier.doctype(), &id, &doc)
+                .await?;
             supplier_view(&state, &session, changed).await
         }
     })
@@ -264,11 +295,24 @@ async fn customers_list(
             };
             let mut filters = Filters::default();
             filters.search(query.q.as_ref(), &["name", "customer_name"]);
-            let found = api::rows(&session, Kind::Customer, &CUSTOMER_FIELDS, filters, "customer_name asc", &paging).await?;
+            let found = api::rows(
+                &session,
+                Kind::Customer,
+                &CUSTOMER_FIELDS,
+                filters,
+                "customer_name asc",
+                &paging,
+            )
+            .await?;
             let totals = outstanding(&session, Kind::Customer, &found.1).await?;
-            api::page(&state, &session, Kind::Customer, found, &paging, |ctx, row| {
-                docs::customer(ctx, row, &owed(&totals, row))
-            })
+            api::page(
+                &state,
+                &session,
+                Kind::Customer,
+                found,
+                &paging,
+                |ctx, row| docs::customer(ctx, row, &owed(&totals, row)),
+            )
             .await
         }
     })
@@ -320,7 +364,10 @@ async fn customers_create(
     with_session(&state, &actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
-            let made = session.frappe.insert(Kind::Customer.doctype(), &doc).await?;
+            let made = session
+                .frappe
+                .insert(Kind::Customer.doctype(), &doc)
+                .await?;
             customer_view(&state, &session, made).await
         }
     })
@@ -343,7 +390,15 @@ async fn items_list(
         async move {
             let paging = query.paging();
             let filters = query.filters("item_name", "item_group");
-            let found = api::rows(&session, Kind::Item, &ITEM_FIELDS, filters, "item_name asc", &paging).await?;
+            let found = api::rows(
+                &session,
+                Kind::Item,
+                &ITEM_FIELDS,
+                filters,
+                "item_name asc",
+                &paging,
+            )
+            .await?;
             api::page(&state, &session, Kind::Item, found, &paging, docs::item).await
         }
     })
@@ -410,7 +465,10 @@ async fn items_update(
     with_session(&state, &actor, |session| {
         let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
         async move {
-            let changed = session.frappe.update(Kind::Item.doctype(), &id, &doc).await?;
+            let changed = session
+                .frappe
+                .update(Kind::Item.doctype(), &id, &doc)
+                .await?;
             api::one(&state, &session, Kind::Item, changed, docs::item).await
         }
     })
@@ -434,9 +492,17 @@ mod tests {
         };
         assert_eq!(query.paging().limit(), 5);
         let filters = query.filters("supplier_name", "supplier_group");
-        assert_eq!(filters.filters, [json!(["supplier_group", "=", "Raw Material"])]);
+        assert_eq!(
+            filters.filters,
+            [json!(["supplier_group", "=", "Raw Material"])]
+        );
         assert_eq!(filters.or_filters.len(), 2);
-        assert!(GroupQuery::default().filters("item_name", "item_group").filters.is_empty());
+        assert_eq!(
+            GroupQuery::default()
+                .filters("item_name", "item_group")
+                .filters,
+            Vec::<serde_json::Value>::new()
+        );
     }
 
     #[test]

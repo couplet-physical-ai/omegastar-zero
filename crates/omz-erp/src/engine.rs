@@ -15,11 +15,12 @@ use omz_setup::hostnames::{self, Entry};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, MutexGuard};
+use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::frappe::Frappe;
 use crate::model::{ErpError, ErpResult};
-use crate::service::{JOB_DIR, JobOutput, Place, failed};
+use crate::service::{JOB_DIR, JobOutput, Place, failed, tail_lines};
 use crate::sso::{self, Sso};
 use crate::store::{self, Company, Engine, Phase, Secrets};
 use crate::{crypto, keys};
@@ -171,7 +172,10 @@ async fn run_install(state: &AppState, secrets: Secrets) -> Result<()> {
     .await?;
     place.wait_ready().await?;
     step(state, "creating the books").await?;
-    finished("create the site", place.job("new-site", &["new-site"], NEW_SITE_LIMIT).await?)?;
+    finished(
+        "create the site",
+        &place.job("new-site", &["new-site"], NEW_SITE_LIMIT).await?,
+    )?;
     step(state, "configuring sign-in, roles and the company").await?;
     configure(state, &place, true).await?;
     store::update(state, |engine| {
@@ -185,11 +189,11 @@ async fn run_install(state: &AppState, secrets: Secrets) -> Result<()> {
     Ok(())
 }
 
-fn finished(what: &str, output: JobOutput) -> Result<()> {
+fn finished(what: &str, output: &JobOutput) -> Result<()> {
     if output.success {
         Ok(())
     } else {
-        Err(failed(what, &crate::service::tail_lines(&output.log)))
+        Err(failed(what, &tail_lines(&output.log)))
     }
 }
 
@@ -251,7 +255,8 @@ pub(crate) async fn configure(state: &AppState, place: &Place, issue_key: bool) 
     };
     secrets.sso = Some(sso_secret);
     let hook = hook_url(state, place).await?;
-    let role_map: Option<Value> = settings::get(state.db()?.pool(), store::ROLE_MAP_SETTING).await?;
+    let role_map: Option<Value> =
+        settings::get(state.db()?.pool(), store::ROLE_MAP_SETTING).await?;
     let config = site_config(
         engine.company.as_ref(),
         url.as_deref(),
@@ -263,10 +268,14 @@ pub(crate) async fn configure(state: &AppState, place: &Place, issue_key: bool) 
     let answer = if issue_key {
         let input = format!("{JOB_DIR}/configure-in.json");
         let output = format!("{JOB_DIR}/configure-out.json");
-        place.put_file(&input, config.to_string().as_bytes()).await?;
+        place
+            .put_file(&input, config.to_string().as_bytes())
+            .await?;
         finished(
             "configure the site",
-            place.job("configure", &["configure", &input, &output], STEP_LIMIT).await?,
+            &place
+                .job("configure", &["configure", &input, &output], STEP_LIMIT)
+                .await?,
         )?;
         place.take_file(&output).await?
     } else {
@@ -372,7 +381,10 @@ pub(crate) async fn backup(state: &AppState) -> Result<String> {
     let _guard = claim()?;
     keys::running(state).await.map_err(core)?;
     let place = Place::new(state.config());
-    finished("back up", place.job("backup", &["backup"], BACKUP_LIMIT).await?)?;
+    finished(
+        "back up",
+        &place.job("backup", &["backup"], BACKUP_LIMIT).await?,
+    )?;
     let listed = place.exec(&["omz-erp", "backups"], None).await?;
     backup_ids(&listed)
         .into_iter()
@@ -396,7 +408,10 @@ pub(crate) fn backup_ids(listing: &str) -> Vec<String> {
         .lines()
         .filter_map(|line| line.trim().strip_suffix("-database.sql.gz"))
         .filter_map(|stem| {
-            let id: String = stem.chars().take_while(|c| c.is_ascii_digit() || *c == '_').collect();
+            let id: String = stem
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '_')
+                .collect();
             (id.len() >= 15).then_some(id)
         })
         .collect();
@@ -418,8 +433,14 @@ pub(crate) async fn restore(state: &AppState, id: &str) -> Result<()> {
         });
     }
     let place = Place::new(state.config());
-    finished("restore", place.job("restore", &["restore", id], BACKUP_LIMIT).await?)?;
-    finished("migrate", place.job("migrate", &["migrate"], BACKUP_LIMIT).await?)?;
+    finished(
+        "restore",
+        &place.job("restore", &["restore", id], BACKUP_LIMIT).await?,
+    )?;
+    finished(
+        "migrate",
+        &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
+    )?;
     configure(state, &place, true).await?;
     sqlx::query("DELETE FROM omz.erp_keys")
         .execute(state.db()?.pool())
@@ -468,7 +489,7 @@ async fn register_access(state: &AppState) {
             Ok(()) => return,
             Err(error) => warn!(%error, "cannot register the ERP permissions yet"),
         }
-        tokio::time::sleep(Duration::from_secs(30)).await;
+        sleep(Duration::from_secs(30)).await;
     }
 }
 
@@ -478,7 +499,8 @@ async fn revive(state: &AppState) -> Result<()> {
     if engine.phase == Phase::Installing {
         store::update(state, |engine| {
             engine.phase = Phase::Failed;
-            engine.error = Some("the server stopped during the installation; install again".to_owned());
+            engine.error =
+                Some("the server stopped during the installation; install again".to_owned());
         })
         .await?;
         return Ok(());
@@ -493,7 +515,10 @@ async fn revive(state: &AppState) -> Result<()> {
     if engine.image.as_deref() != Some(images::ERP) {
         info!(image = images::ERP, "the ERP image changed; migrating");
         place.wait_ready().await?;
-        finished("migrate", place.job("migrate", &["migrate"], BACKUP_LIMIT).await?)?;
+        finished(
+            "migrate",
+            &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
+        )?;
         store::update(state, |engine| engine.image = Some(images::ERP.to_owned())).await?;
     }
     Ok(())
@@ -525,7 +550,10 @@ mod tests {
             port: 7447,
         };
         let address = "192.0.2.4".parse().unwrap();
-        assert_eq!(view_url(&entry, Some("example.com"), address), "https://erp.example.com");
+        assert_eq!(
+            view_url(&entry, Some("example.com"), address),
+            "https://erp.example.com"
+        );
         assert_eq!(view_url(&entry, None, address), "https://192.0.2.4:7447");
     }
 
@@ -534,7 +562,7 @@ mod tests {
         let listing = "20261216_101500-erp_local-database.sql.gz\n20261216_101500-erp_local-files.tar\n\
                        20261215_090000-erp_local-database.sql.gz\nnotes.txt\n12-database.sql.gz\n";
         assert_eq!(backup_ids(listing), ["20261215_090000", "20261216_101500"]);
-        assert!(backup_ids("").is_empty());
+        assert_eq!(backup_ids(""), Vec::<String>::new());
     }
 
     #[test]
@@ -553,7 +581,14 @@ mod tests {
             authorize_url: "a".to_owned(),
         };
         let map = json!({"erp:read": ["OMZ Reader"]});
-        let config = site_config(Some(&company), Some("https://erp.example.com"), Some(&sso), Some(("http://h", "k")), Some(&map), true);
+        let config = site_config(
+            Some(&company),
+            Some("https://erp.example.com"),
+            Some(&sso),
+            Some(("http://h", "k")),
+            Some(&map),
+            true,
+        );
         assert_eq!(config["company"]["name"], "Example Works");
         assert_eq!(config["host_name"], "https://erp.example.com");
         assert_eq!(config["sso"]["client_id"], "omz-erp");

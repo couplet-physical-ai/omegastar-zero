@@ -1,6 +1,8 @@
 //! What the ERP is and what the caller may do in it, search across the books, and a document's comments and
 //! files.
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
@@ -11,7 +13,7 @@ use serde_json::{Value, json};
 use utoipa::{OpenApi, ToSchema};
 
 use crate::api::{self, Query as Filters};
-use crate::docs::{Context, Kind, KINDS, Person, time};
+use crate::docs::{Context, KINDS, Kind, Person, time};
 use crate::keys::with_session;
 use crate::model::{ErpError, ErpResult, Items, Paging, optional, text};
 use crate::store::{self, Engine, Phase};
@@ -21,7 +23,10 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/erp/info", get(info))
         .route("/api/v1/erp/search", get(search))
-        .route("/api/v1/erp/{doctype}/{id}/comments", get(comments_list).post(comments_create))
+        .route(
+            "/api/v1/erp/{doctype}/{id}/comments",
+            get(comments_list).post(comments_create),
+        )
         .route("/api/v1/erp/{doctype}/{id}/files", get(files_list))
 }
 
@@ -29,14 +34,9 @@ pub(crate) fn routes() -> Router<AppState> {
 #[openapi(paths(info, search, comments_list, comments_create, files_list))]
 pub(crate) struct InfoApi;
 
-/// What the caller's ERP roles allow, so the app shows only the actions that will work.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
-pub(crate) struct Can {
-    pub(crate) purchase: bool,
-    pub(crate) accounts: bool,
-    pub(crate) approve: bool,
-    pub(crate) admin: bool,
-}
+/// What the caller's ERP roles allow, so the app shows only the actions that will work: `purchase`,
+/// `accounts`, `approve` and `admin`, each true or false.
+pub(crate) type Can = BTreeMap<String, bool>;
 
 /// The ERP and the caller.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -55,6 +55,7 @@ pub(crate) struct Info {
     pub(crate) roles: Vec<String>,
     /// The caller's `erp:*` permissions in Omegastar Zero.
     pub(crate) permissions: Vec<String>,
+    #[schema(value_type = Object)]
     pub(crate) can: Can,
     /// How many documents of each type the caller can see.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,12 +66,21 @@ pub(crate) struct Info {
 /// What `roles` in the ERP allow, plus `erp:admin` in Omegastar Zero.
 pub(crate) fn can(roles: &[String], admin: bool) -> Can {
     let has = |wanted: &[&str]| roles.iter().any(|role| wanted.contains(&role.as_str()));
-    Can {
-        purchase: has(&["Purchase User", "Purchase Manager"]),
-        accounts: has(&["Accounts User", "Accounts Manager"]),
-        approve: has(&["Purchase Manager", "Accounts Manager", "Sales Manager"]),
-        admin: admin || has(&["System Manager"]),
-    }
+    BTreeMap::from([
+        (
+            "purchase".to_owned(),
+            has(&["Purchase User", "Purchase Manager"]),
+        ),
+        (
+            "accounts".to_owned(),
+            has(&["Accounts User", "Accounts Manager"]),
+        ),
+        (
+            "approve".to_owned(),
+            has(&["Purchase Manager", "Accounts Manager", "Sales Manager"]),
+        ),
+        ("admin".to_owned(), admin || has(&["System Manager"])),
+    ])
 }
 
 fn permissions(actor: &Actor) -> Vec<String> {
@@ -110,26 +120,35 @@ pub(crate) fn not_ready(engine: &Engine, actor: &Actor) -> ErpResult<Option<Info
         user: None,
         roles: Vec::new(),
         permissions: permissions(actor),
-        can: Can {
-            admin: actor.can(ADMIN),
-            ..Can::default()
-        },
+        can: can(&[], actor.can(ADMIN)),
         counts: None,
     }))
 }
 
 /// The ready answer from what the bridge reports.
-pub(crate) fn ready(engine: &Engine, actor: &Actor, found: &Value, email: &str, name: Option<String>) -> Info {
+pub(crate) fn ready(
+    engine: &Engine,
+    actor: &Actor,
+    found: &Value,
+    email: &str,
+    name: Option<String>,
+) -> Info {
     let roles: Vec<String> = found
         .get("roles")
         .and_then(Value::as_array)
-        .map(|r| r.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     Info {
         configured: true,
         status: "ready".to_owned(),
         detail: None,
-        company: optional(found, "company").or_else(|| engine.company.as_ref().map(|c| c.name.clone())),
+        company: optional(found, "company")
+            .or_else(|| engine.company.as_ref().map(|c| c.name.clone())),
         currency: optional(found, "currency").or_else(|| Some(api::currency(engine))),
         desk_url: engine.url.clone(),
         user: Some(Person {
@@ -157,10 +176,15 @@ async fn info(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Inf
     with_session(&state, &actor, |session| {
         let (state, actor) = (state.clone(), actor.clone());
         async move {
-            let found = session.frappe.call("omz_bridge.api.info", &json!({})).await?;
+            let found = session
+                .frappe
+                .call("omz_bridge.api.info", &json!({}))
+                .await?;
             let email = match &actor {
                 Actor::User { email, .. } => email.clone(),
-                Actor::ApiKey { .. } | Actor::Anonymous | Actor::Setup | Actor::LocalRoot => session.user.clone(),
+                Actor::ApiKey { .. } | Actor::Anonymous | Actor::Setup | Actor::LocalRoot => {
+                    session.user.clone()
+                }
             };
             let known = api::names(&state, vec![email.clone()]).await?;
             let name = known.get(&email.to_ascii_lowercase()).cloned();
@@ -213,8 +237,9 @@ pub(crate) fn search_types(types: Option<&str>) -> ErpResult<Vec<Kind>> {
     types
         .split(',')
         .map(|slug| {
-            Kind::from_slug(slug.trim())
-                .ok_or_else(|| ErpError::field("types", &format!("{} is not a document type", slug.trim())))
+            Kind::from_slug(slug.trim()).ok_or_else(|| {
+                ErpError::field("types", &format!("{} is not a document type", slug.trim()))
+            })
         })
         .collect()
 }
@@ -262,13 +287,20 @@ async fn search(
                     limit: Some(limit),
                     cursor: None,
                 };
-                let rows = match api::rows(&session, kind, &fields, filters, "modified desc", &paging).await {
-                    Ok((_, rows)) => rows,
-                    Err(ErpError::Core(Error::Forbidden { .. })) => continue,
-                    Err(other) => return Err(other),
-                };
+                let rows =
+                    match api::rows(&session, kind, &fields, filters, "modified desc", &paging)
+                        .await
+                    {
+                        Ok((_, rows)) => rows,
+                        Err(ErpError::Core(Error::Forbidden { .. })) => continue,
+                        Err(other) => return Err(other),
+                    };
                 let ctx = api::context(&state, &session.engine, kind, &[]).await?;
-                found.extend(rows.iter().take(usize::try_from(limit).unwrap_or(10)).map(|row| hit(&ctx, kind, row)));
+                found.extend(
+                    rows.iter()
+                        .take(usize::try_from(limit).unwrap_or(10))
+                        .map(|row| hit(&ctx, kind, row)),
+                );
             }
             Ok(Items {
                 items: found,
@@ -346,7 +378,16 @@ async fn comments_list(
     actor: Actor,
     Path((doctype, id)): Path<(String, String)>,
 ) -> ErpResult<Json<Items<Comment>>> {
-    with_rows(&state, &actor, &doctype, &id, "omz_bridge.api.comments", comment).await.map(Json)
+    with_rows(
+        &state,
+        &actor,
+        &doctype,
+        &id,
+        "omz_bridge.api.comments",
+        comment,
+    )
+    .await
+    .map(Json)
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -376,10 +417,14 @@ async fn comments_create(
         async move {
             let row = session
                 .frappe
-                .call("omz_bridge.api.comment", &json!({"doctype": kind.doctype(), "name": id, "content": content}))
+                .call(
+                    "omz_bridge.api.comment",
+                    &json!({"doctype": kind.doctype(), "name": id, "content": content}),
+                )
                 .await?;
             let mut ctx = api::context(&state, &session.engine, kind, &[]).await?;
-            ctx.names.extend(api::names(&state, vec![text(&row, "comment_email")]).await?);
+            ctx.names
+                .extend(api::names(&state, vec![text(&row, "comment_email")]).await?);
             Ok(comment(&ctx, &row))
         }
     })
@@ -424,7 +469,9 @@ async fn files_list(
     actor: Actor,
     Path((doctype, id)): Path<(String, String)>,
 ) -> ErpResult<Json<Items<File>>> {
-    with_rows(&state, &actor, &doctype, &id, "omz_bridge.api.files", file).await.map(Json)
+    with_rows(&state, &actor, &doctype, &id, "omz_bridge.api.files", file)
+        .await
+        .map(Json)
 }
 
 #[cfg(test)]
@@ -460,19 +507,22 @@ mod tests {
     #[test]
     fn erp_roles_decide_what_the_app_offers() {
         let roles = |r: &[&str]| r.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert_eq!(can(&roles(&["Purchase User", "OMZ Reader"]), false).purchase, true);
+        assert!(can(&roles(&["Purchase User", "OMZ Reader"]), false)["purchase"]);
         let clerk = can(&roles(&["Accounts User"]), false);
-        assert!(clerk.accounts && !clerk.purchase && !clerk.approve && !clerk.admin);
-        assert!(can(&roles(&["Accounts Manager"]), false).approve);
-        assert!(can(&roles(&["Sales Manager"]), false).approve);
-        assert!(can(&roles(&["System Manager"]), false).admin);
-        assert!(can(&[], true).admin);
+        assert!(clerk["accounts"] && !clerk["purchase"] && !clerk["approve"] && !clerk["admin"]);
+        assert!(can(&roles(&["Accounts Manager"]), false)["approve"]);
+        assert!(can(&roles(&["Sales Manager"]), false)["approve"]);
+        assert!(can(&roles(&["System Manager"]), false)["admin"]);
+        assert!(can(&[], true)["admin"]);
     }
 
     #[test]
     fn info_says_why_the_erp_is_not_ready() {
         let mut engine = Engine::default();
-        assert!(matches!(not_ready(&engine, &actor(&["erp:read"])), Err(ErpError::Core(_))));
+        assert!(matches!(
+            not_ready(&engine, &actor(&["erp:read"])),
+            Err(ErpError::Core(_))
+        ));
         engine.phase = Phase::Installing;
         engine.step = Some("creating the books".to_owned());
         let waiting = not_ready(&engine, &actor(&["erp:read"])).unwrap().unwrap();
@@ -483,8 +533,11 @@ mod tests {
         engine.phase = Phase::Failed;
         engine.error = Some("boom".to_owned());
         let failed = not_ready(&engine, &actor(&["admin"])).unwrap().unwrap();
-        assert_eq!((failed.status.as_str(), failed.detail.as_deref()), ("error", Some("boom")));
-        assert!(failed.can.admin);
+        assert_eq!(
+            (failed.status.as_str(), failed.detail.as_deref()),
+            ("error", Some("boom"))
+        );
+        assert!(failed.can["admin"]);
         engine.phase = Phase::Installed;
         let off = not_ready(&engine, &actor(&["erp:read"])).unwrap().unwrap();
         assert!(off.detail.unwrap().contains("turned the ERP off"));
@@ -494,21 +547,38 @@ mod tests {
 
     #[test]
     fn ready_info_comes_from_the_bridge() {
-        let mut engine = Engine::default();
-        engine.url = Some("https://erp.example.com".to_owned());
+        let engine = Engine {
+            url: Some("https://erp.example.com".to_owned()),
+            ..Engine::default()
+        };
         let found = json!({"user": "ada@example.com", "full_name": "Ada L", "roles": ["Accounts User", "Purchase User", 4],
             "company": "Example Works", "currency": "USD", "counts": {"bills": 4}});
-        let info = ready(&engine, &actor(&["erp:write", "erp:read"]), &found, "ada@example.com", Some("Ada Lovelace".to_owned()));
+        let info = ready(
+            &engine,
+            &actor(&["erp:write", "erp:read"]),
+            &found,
+            "ada@example.com",
+            Some("Ada Lovelace".to_owned()),
+        );
         assert!(info.configured);
         assert_eq!(info.status, "ready");
         assert_eq!(info.company.as_deref(), Some("Example Works"));
         assert_eq!(info.desk_url.as_deref(), Some("https://erp.example.com"));
-        assert_eq!(info.user.as_ref().map(|u| u.name.as_str()), Some("Ada Lovelace"));
+        assert_eq!(
+            info.user.as_ref().map(|u| u.name.as_str()),
+            Some("Ada Lovelace")
+        );
         assert_eq!(info.roles, ["Accounts User", "Purchase User"]);
         assert_eq!(info.permissions, ["erp:read", "erp:write"]);
-        assert!(info.can.purchase && info.can.accounts && !info.can.approve);
+        assert!(info.can["purchase"] && info.can["accounts"] && !info.can["approve"]);
         assert_eq!(info.counts, Some(json!({"bills": 4})));
-        let bare = ready(&engine, &actor(&["erp:read"]), &json!({"full_name": "Ada L"}), "ada@example.com", None);
+        let bare = ready(
+            &engine,
+            &actor(&["erp:read"]),
+            &json!({"full_name": "Ada L"}),
+            "ada@example.com",
+            None,
+        );
         assert_eq!(bare.user.map(|u| u.name), Some("Ada L".to_owned()));
         assert_eq!(bare.currency.as_deref(), Some("USD"));
         assert!(bare.counts.is_none());
@@ -517,26 +587,48 @@ mod tests {
     #[test]
     fn searches_cover_the_named_types() {
         assert_eq!(search_types(None).unwrap().len(), 7);
-        assert_eq!(search_types(Some(" bill, supplier ")).unwrap(), [Kind::Bill, Kind::Supplier]);
+        assert_eq!(
+            search_types(Some(" bill, supplier ")).unwrap(),
+            [Kind::Bill, Kind::Supplier]
+        );
         assert!(search_types(Some("bill,ledger")).is_err());
-        let found = hit(&ctx(), Kind::Bill, &json!({"name": "B1", "supplier_name": "Mesa", "status": "Unpaid"}));
+        let found = hit(
+            &ctx(),
+            Kind::Bill,
+            &json!({"name": "B1", "supplier_name": "Mesa", "status": "Unpaid"}),
+        );
         assert_eq!(found.title, "Mesa");
         assert_eq!(found.url, "/erp/bills/B1");
-        assert_eq!(found.desk_url, "https://erp.example.com/app/purchase-invoice/B1");
+        assert_eq!(
+            found.desk_url,
+            "https://erp.example.com/app/purchase-invoice/B1"
+        );
         assert_eq!(hit(&ctx(), Kind::Item, &json!({"name": "X"})).title, "X");
     }
 
     #[test]
     fn comments_and_files_read_back() {
-        let found = comment(&ctx(), &json!({"name": "c1", "content": "<p>ok</p>", "comment_email": "ada@example.com",
-            "comment_by": "Ada", "creation": "2026-12-16 09:30:00"}));
+        let found = comment(
+            &ctx(),
+            &json!({"name": "c1", "content": "<p>ok</p>", "comment_email": "ada@example.com",
+            "comment_by": "Ada", "creation": "2026-12-16 09:30:00"}),
+        );
         assert_eq!(found.author.name, "Ada Lovelace");
         assert_eq!(found.created_at, "2026-12-16T09:30:00Z");
-        let stranger = comment(&ctx(), &json!({"comment_email": "x@example.com", "comment_by": "Xavier"}));
+        let stranger = comment(
+            &ctx(),
+            &json!({"comment_email": "x@example.com", "comment_by": "Xavier"}),
+        );
         assert_eq!(stranger.author.name, "Xavier");
-        let attached = file(&ctx(), &json!({"name": "f1", "file_name": "quote.pdf", "file_url": "/private/files/quote.pdf",
-            "file_size": 2048, "is_private": 1, "creation": "2026-12-16 09:30:00"}));
-        assert_eq!(attached.url, "https://erp.example.com/private/files/quote.pdf");
+        let attached = file(
+            &ctx(),
+            &json!({"name": "f1", "file_name": "quote.pdf", "file_url": "/private/files/quote.pdf",
+            "file_size": 2048, "is_private": 1, "creation": "2026-12-16 09:30:00"}),
+        );
+        assert_eq!(
+            attached.url,
+            "https://erp.example.com/private/files/quote.pdf"
+        );
         assert!(attached.private);
         assert_eq!(attached.size, 2048);
         let public = file(&Context::default(), &json!({"file_url": "/files/a.png"}));

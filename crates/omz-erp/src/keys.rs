@@ -1,10 +1,10 @@
-//! Each person reaches the ERP with their own ERPNext user and key, made on first use through the bridge
+//! Each person reaches the ERP with their own `ERPNext` user and key, made on first use through the bridge
 //! and kept encrypted. The OMZ service key only provisions people; it never makes a person's call.
 
 use axum::http::StatusCode;
 use omz_core::{Actor, AppState, Error};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -12,6 +12,9 @@ use crate::frappe::Frappe;
 use crate::model::{ErpError, ErpResult};
 use crate::store::{self, Engine, Phase};
 use crate::{crypto, engine};
+
+/// A stored key: the ERP user, the sealed key, the permissions and the roles it was issued for.
+type Stored = (String, Vec<u8>, Vec<String>, Vec<String>);
 
 /// The caller as the ERP knows them.
 #[derive(Debug, Clone)]
@@ -131,8 +134,13 @@ pub(crate) async fn session(state: &AppState, actor: &Actor) -> ErpResult<Sessio
     .bind(caller.person)
     .fetch_optional(state.db()?.pool())
     .await?;
-    let stored: Option<(String, Vec<u8>, Vec<String>, Vec<String>)> = match row {
-        Some(row) => Some((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?, row.try_get(3)?)),
+    let stored: Option<Stored> = match row {
+        Some(row) => Some((
+            row.try_get(0)?,
+            row.try_get(1)?,
+            row.try_get(2)?,
+            row.try_get(3)?,
+        )),
         None => None,
     };
     let have = stored.as_ref().map(|s| s.2.as_slice());
@@ -216,7 +224,11 @@ pub(crate) async fn forget(state: &AppState, person: Uuid) -> ErpResult<Option<S
 
 /// Runs `call` with the caller's session; a key the ERP refuses is issued again once.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) async fn with_session<T, F, Fut>(state: &AppState, actor: &Actor, call: F) -> ErpResult<T>
+pub(crate) async fn with_session<T, F, Fut>(
+    state: &AppState,
+    actor: &Actor,
+    call: F,
+) -> ErpResult<T>
 where
     F: Fn(Session) -> Fut,
     Fut: Future<Output = ErpResult<T>>,
@@ -224,7 +236,10 @@ where
     let session = session(state, actor).await?;
     let person = session.person;
     match call(session).await {
-        Err(ErpError::Core(Error::Domain { code: "erp_key_refused", .. })) => {
+        Err(ErpError::Core(Error::Domain {
+            code: "erp_key_refused",
+            ..
+        })) => {
             forget(state, person).await?;
             call(session_again(state, actor).await?).await
         }
@@ -251,9 +266,19 @@ mod tests {
 
     #[test]
     fn only_erp_permissions_and_admin_matter() {
-        let roles = strings(&["member", "erp:write", "chat:read", "erp:read", "erp:write", "admin"]);
-        assert_eq!(relevant(&roles), strings(&["admin", "erp:read", "erp:write"]));
-        assert!(relevant(&strings(&["member"])).is_empty());
+        let roles = strings(&[
+            "member",
+            "erp:write",
+            "chat:read",
+            "erp:read",
+            "erp:write",
+            "admin",
+        ]);
+        assert_eq!(
+            relevant(&roles),
+            strings(&["admin", "erp:read", "erp:write"])
+        );
+        assert_eq!(relevant(&strings(&["member"])), Vec::<String>::new());
     }
 
     #[test]
@@ -278,11 +303,17 @@ mod tests {
         assert_eq!(key.email, None);
         assert_eq!(key.permissions, strings(&["erp:approve"]));
         assert!(!key.complete);
-        assert!(matches!(caller(&Actor::Anonymous), Err(ErpError::Core(Error::Unauthorized))));
+        assert!(matches!(
+            caller(&Actor::Anonymous),
+            Err(ErpError::Core(Error::Unauthorized))
+        ));
         for actor in [Actor::LocalRoot, Actor::Setup] {
             assert!(matches!(
                 caller(&actor),
-                Err(ErpError::Core(Error::Domain { code: "erp_needs_person", .. }))
+                Err(ErpError::Core(Error::Domain {
+                    code: "erp_needs_person",
+                    ..
+                }))
             ));
         }
     }
@@ -300,7 +331,10 @@ mod tests {
     fn keys_are_issued_again_when_permissions_change() {
         let stored = strings(&["erp:read", "erp:write"]);
         assert!(stale(&who(&["erp:read"], true), None));
-        assert!(!stale(&who(&["erp:read", "erp:write"], true), Some(&stored)));
+        assert!(!stale(
+            &who(&["erp:read", "erp:write"], true),
+            Some(&stored)
+        ));
         assert!(stale(&who(&["erp:read"], true), Some(&stored)));
         assert!(!stale(&who(&["erp:read"], false), Some(&stored)));
         assert!(stale(&who(&["erp:approve"], false), Some(&stored)));
@@ -310,11 +344,17 @@ mod tests {
     #[test]
     fn api_keys_add_to_what_is_stored() {
         let stored = strings(&["erp:read", "erp:write"]);
-        assert_eq!(merged(&who(&["erp:read"], true), Some(&stored)), strings(&["erp:read"]));
+        assert_eq!(
+            merged(&who(&["erp:read"], true), Some(&stored)),
+            strings(&["erp:read"])
+        );
         assert_eq!(
             merged(&who(&["erp:approve"], false), Some(&stored)),
             strings(&["erp:approve", "erp:read", "erp:write"])
         );
-        assert_eq!(merged(&who(&["erp:read", "erp:read"], false), None), strings(&["erp:read"]));
+        assert_eq!(
+            merged(&who(&["erp:read", "erp:read"], false), None),
+            strings(&["erp:read"])
+        );
     }
 }

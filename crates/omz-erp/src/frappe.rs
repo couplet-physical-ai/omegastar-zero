@@ -1,4 +1,4 @@
-//! A small client for ERPNext's REST API, which maps its errors onto the server's.
+//! A small client for `ERPNext`'s REST API, which maps its errors onto the server's.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,7 +25,9 @@ pub(crate) struct Frappe {
 
 impl fmt::Debug for Frappe {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Frappe").field("base", &self.base.as_str()).finish_non_exhaustive()
+        f.debug_struct("Frappe")
+            .field("base", &self.base.as_str())
+            .finish_non_exhaustive()
     }
 }
 
@@ -76,26 +78,32 @@ impl Frappe {
         answer(response).await
     }
 
-    /// `POST /api/method/<method>` with `args` as JSON; ERPNext's `message`.
+    /// `POST /api/method/<method>` with `args` as JSON; `ERPNext`'s `message`.
     pub(crate) async fn call(&self, method: &str, args: &Value) -> ErpResult<Value> {
         let url = self.url(&["api", "method", method])?;
-        let body = self.send(self.request(Method::POST, url).json(args)).await?;
+        let body = self
+            .send(self.request(Method::POST, url).json(args))
+            .await?;
         Ok(body.get("message").cloned().unwrap_or(Value::Null))
     }
 
     pub(crate) async fn get(&self, doctype: &str, name: &str) -> ErpResult<Value> {
         let url = self.url(&["api", "resource", doctype, name])?;
-        data(self.send(self.request(Method::GET, url)).await?)
+        Ok(data(self.send(self.request(Method::GET, url)).await?))
     }
 
     pub(crate) async fn insert(&self, doctype: &str, doc: &Value) -> ErpResult<Value> {
         let url = self.url(&["api", "resource", doctype])?;
-        data(self.send(self.request(Method::POST, url).json(doc)).await?)
+        Ok(data(
+            self.send(self.request(Method::POST, url).json(doc)).await?,
+        ))
     }
 
     pub(crate) async fn update(&self, doctype: &str, name: &str, doc: &Value) -> ErpResult<Value> {
         let url = self.url(&["api", "resource", doctype, name])?;
-        data(self.send(self.request(Method::PUT, url).json(doc)).await?)
+        Ok(data(
+            self.send(self.request(Method::PUT, url).json(doc)).await?,
+        ))
     }
 
     /// One page of `doctype` through `frappe.client.get_list`.
@@ -103,23 +111,31 @@ impl Frappe {
         let found = self.call("frappe.client.get_list", &query.args()).await?;
         Ok(match found {
             Value::Array(rows) => rows,
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
-                Vec::new()
-            }
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::String(_)
+            | Value::Object(_) => Vec::new(),
         })
     }
 
     /// Cancels a submitted document, then reads it back.
     pub(crate) async fn cancel(&self, doctype: &str, name: &str) -> ErpResult<Value> {
-        self.call("frappe.client.cancel", &json!({"doctype": doctype, "name": name}))
-            .await?;
+        self.call(
+            "frappe.client.cancel",
+            &json!({"doctype": doctype, "name": name}),
+        )
+        .await?;
         self.get(doctype, name).await
     }
 
     /// Submits a draft through the bridge, as the caller.
     pub(crate) async fn submit(&self, doctype: &str, name: &str) -> ErpResult<Value> {
-        self.call("omz_bridge.api.submit", &json!({"doctype": doctype, "name": name}))
-            .await
+        self.call(
+            "omz_bridge.api.submit",
+            &json!({"doctype": doctype, "name": name}),
+        )
+        .await
     }
 }
 
@@ -160,8 +176,8 @@ impl ListCall<'_> {
     }
 }
 
-fn data(body: Value) -> ErpResult<Value> {
-    Ok(body.get("data").cloned().unwrap_or(Value::Null))
+fn data(mut body: Value) -> Value {
+    body.get_mut("data").map_or(Value::Null, Value::take)
 }
 
 #[cfg_attr(test, mutants::skip)]
@@ -175,16 +191,22 @@ async fn answer(response: Response) -> ErpResult<Value> {
     Err(failure(status, &body))
 }
 
-/// The server error for an ERPNext failure with `status` and JSON `body`.
+/// The server error for an `ERPNext` failure with `status` and JSON `body`.
 pub(crate) fn failure(status: StatusCode, body: &Value) -> ErpError {
     let message = message(body);
-    let kind = body.get("exc_type").and_then(Value::as_str).unwrap_or_default();
+    let kind = body
+        .get("exc_type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     match kind {
         "MandatoryError" => return invalid(message, mandatory_fields(body)),
         "TimestampMismatchError" => {
             return ErpError::Core(Error::Conflict {
                 code: "erp_conflict",
-                message: or(message, "someone changed the document meanwhile; read it again"),
+                message: or(
+                    message,
+                    "someone changed the document meanwhile; read it again",
+                ),
             });
         }
         "DuplicateEntryError" | "UniqueValidationError" => {
@@ -213,7 +235,9 @@ pub(crate) fn failure(status: StatusCode, body: &Value) -> ErpError {
             code: "erp_conflict",
             message: or(message, "the record changed meanwhile"),
         },
-        400 | 417 | 422 => return invalid(or(message, "the ERP rejected the request"), BTreeMap::new()),
+        400 | 417 | 422 => {
+            return invalid(or(message, "the ERP rejected the request"), BTreeMap::new());
+        }
         _ => upstream(&or(message, "the ERP failed")),
     };
     ErpError::Core(error)
@@ -242,10 +266,14 @@ fn invalid(message: String, fields: BTreeMap<String, String>) -> ErpError {
 }
 
 fn or(message: String, fallback: &str) -> String {
-    if message.is_empty() { fallback.to_owned() } else { message }
+    if message.is_empty() {
+        fallback.to_owned()
+    } else {
+        message
+    }
 }
 
-/// The people-facing message of an ERPNext error: its first server message, else the exception text.
+/// The people-facing message of an `ERPNext` error: its first server message, else the exception text.
 pub(crate) fn message(body: &Value) -> String {
     let server = body
         .get("_server_messages")
@@ -254,19 +282,30 @@ pub(crate) fn message(body: &Value) -> String {
         .unwrap_or_default();
     let first = server.iter().find_map(|raw| {
         let parsed: Value = serde_json::from_str(raw).ok()?;
-        parsed.get("message").and_then(Value::as_str).map(strip_tags)
+        parsed
+            .get("message")
+            .and_then(Value::as_str)
+            .map(strip_tags)
     });
     if let Some(found) = first.filter(|m| !m.is_empty()) {
         return found;
     }
-    let exception = body.get("exception").and_then(Value::as_str).unwrap_or_default();
-    let text = exception.split_once(": ").map_or(exception, |(_, rest)| rest);
+    let exception = body
+        .get("exception")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let text = exception
+        .split_once(": ")
+        .map_or(exception, |(_, rest)| rest);
     strip_tags(text)
 }
 
 /// `[Purchase Order, new-1]: schedule_date, supplier` as `{schedule_date: required, supplier: required}`.
 fn mandatory_fields(body: &Value) -> BTreeMap<String, String> {
-    let exception = body.get("exception").and_then(Value::as_str).unwrap_or_default();
+    let exception = body
+        .get("exception")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let Some((_, list)) = exception.rsplit_once("]: ") else {
         return BTreeMap::new();
     };
@@ -304,6 +343,7 @@ pub(crate) fn unavailable(message: &str) -> ErpError {
 mod tests {
     use axum::http::StatusCode;
     use omz_core::Error;
+    use omz_core::crypto::install_crypto_provider;
     use serde_json::{Value, json};
 
     use super::{Frappe, ListCall, failure, message, strip_tags};
@@ -311,9 +351,15 @@ mod tests {
 
     #[test]
     fn urls_encode_each_segment() {
+        install_crypto_provider();
         let frappe = Frappe::new("http://127.0.0.1:8480/", "k:s").unwrap();
-        let url = frappe.url(&["api", "resource", "Purchase Order", "PO/1"]).unwrap();
-        assert_eq!(url.as_str(), "http://127.0.0.1:8480/api/resource/Purchase%20Order/PO%2F1");
+        let url = frappe
+            .url(&["api", "resource", "Purchase Order", "PO/1"])
+            .unwrap();
+        assert_eq!(
+            url.as_str(),
+            "http://127.0.0.1:8480/api/resource/Purchase%20Order/PO%2F1"
+        );
         assert!(format!("{frappe:?}").contains("127.0.0.1:8480"));
         assert!(!format!("{frappe:?}").contains("k:s"));
         assert!(Frappe::new("not a url", "k:s").is_err());
@@ -351,7 +397,10 @@ mod tests {
 
     #[test]
     fn messages_come_from_server_messages_then_the_exception() {
-        assert_eq!(message(&server_messages("Row <b>1</b>: rate   is wrong")), "Row 1: rate is wrong");
+        assert_eq!(
+            message(&server_messages("Row <b>1</b>: rate   is wrong")),
+            "Row 1: rate is wrong"
+        );
         let exception = json!({"exception": "frappe.exceptions.ValidationError: Bad <i>thing</i>"});
         assert_eq!(message(&exception), "Bad thing");
         assert_eq!(message(&json!({"exception": "plain"})), "plain");
@@ -374,37 +423,87 @@ mod tests {
         let forbidden = core(failure(StatusCode::FORBIDDEN, &body));
         assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
         assert_eq!(forbidden.to_string(), "Not permitted");
-        assert!(matches!(forbidden, Error::Domain { code: "forbidden", .. }));
+        assert!(matches!(
+            forbidden,
+            Error::Domain {
+                code: "forbidden",
+                ..
+            }
+        ));
         let refused = core(failure(StatusCode::UNAUTHORIZED, &Value::Null));
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-        assert!(matches!(refused, Error::Domain { code: "erp_key_refused", .. }));
-        assert!(matches!(core(failure(StatusCode::NOT_FOUND, &Value::Null)), Error::NotFound { .. }));
+        assert!(matches!(
+            refused,
+            Error::Domain {
+                code: "erp_key_refused",
+                ..
+            }
+        ));
+        assert!(matches!(
+            core(failure(StatusCode::NOT_FOUND, &Value::Null)),
+            Error::NotFound { .. }
+        ));
         let conflict = core(failure(StatusCode::CONFLICT, &Value::Null));
         assert_eq!(conflict.to_string(), "the record changed meanwhile");
         let broken = core(failure(StatusCode::INTERNAL_SERVER_ERROR, &Value::Null));
         assert_eq!(broken.status(), StatusCode::BAD_GATEWAY);
         assert_eq!(broken.to_string(), "the ERP failed");
-        assert!(matches!(broken, Error::Domain { code: "upstream_error", .. }));
+        assert!(matches!(
+            broken,
+            Error::Domain {
+                code: "upstream_error",
+                ..
+            }
+        ));
         let bare = core(failure(StatusCode::FORBIDDEN, &Value::Null));
         assert_eq!(bare.to_string(), "your ERP role does not allow this");
-        for status in [StatusCode::BAD_REQUEST, StatusCode::EXPECTATION_FAILED, StatusCode::UNPROCESSABLE_ENTITY] {
-            let ErpError::Invalid { code, message, fields } = failure(status, &body) else {
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::EXPECTATION_FAILED,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ] {
+            let ErpError::Invalid {
+                code,
+                message,
+                fields,
+            } = failure(status, &body)
+            else {
                 panic!("{status} is a validation error");
             };
             assert_eq!(code, "erp_invalid");
             assert_eq!(message, "Not permitted");
             assert!(fields.is_empty());
         }
-        let ErpError::Invalid { message, .. } = failure(StatusCode::EXPECTATION_FAILED, &Value::Null) else {
+        let ErpError::Invalid { message, .. } =
+            failure(StatusCode::EXPECTATION_FAILED, &Value::Null)
+        else {
             panic!("a validation error");
         };
         assert_eq!(message, "the ERP rejected the request");
         let stale = json!({"exc_type": "TimestampMismatchError"});
-        assert!(matches!(core(failure(StatusCode::EXPECTATION_FAILED, &stale)), Error::Conflict { code: "erp_conflict", .. }));
+        assert!(matches!(
+            core(failure(StatusCode::EXPECTATION_FAILED, &stale)),
+            Error::Conflict {
+                code: "erp_conflict",
+                ..
+            }
+        ));
         let duplicate = json!({"exc_type": "DuplicateEntryError"});
-        assert!(matches!(core(failure(StatusCode::CONFLICT, &duplicate)), Error::Conflict { code: "already_exists", .. }));
+        assert!(matches!(
+            core(failure(StatusCode::CONFLICT, &duplicate)),
+            Error::Conflict {
+                code: "already_exists",
+                ..
+            }
+        ));
         let unique = json!({"exc_type": "UniqueValidationError"});
-        assert!(matches!(core(failure(StatusCode::EXPECTATION_FAILED, &unique)), Error::Conflict { code: "already_exists", .. }));
+        assert!(matches!(
+            core(failure(StatusCode::EXPECTATION_FAILED, &unique)),
+            Error::Conflict {
+                code: "already_exists",
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -413,12 +512,19 @@ mod tests {
             "exc_type": "MandatoryError",
             "exception": "frappe.exceptions.MandatoryError: [Purchase Order, new-1]: schedule_date, supplier",
         });
-        let ErpError::Invalid { code, fields, .. } = failure(StatusCode::EXPECTATION_FAILED, &body) else {
+        let ErpError::Invalid { code, fields, .. } = failure(StatusCode::EXPECTATION_FAILED, &body)
+        else {
             panic!("a validation error");
         };
         assert_eq!(code, "erp_invalid");
-        assert_eq!(fields.get("required_by").map(String::as_str), Some("is required"));
-        assert_eq!(fields.get("supplier").map(String::as_str), Some("is required"));
+        assert_eq!(
+            fields.get("required_by").map(String::as_str),
+            Some("is required")
+        );
+        assert_eq!(
+            fields.get("supplier").map(String::as_str),
+            Some("is required")
+        );
         assert_eq!(fields.len(), 2);
         let odd = json!({"exc_type": "MandatoryError", "exception": "MandatoryError: no list"});
         let ErpError::Invalid { fields, .. } = failure(StatusCode::EXPECTATION_FAILED, &odd) else {
@@ -426,7 +532,8 @@ mod tests {
         };
         assert!(fields.is_empty());
         let junk = json!({"exc_type": "MandatoryError", "exception": "x]: a b, "});
-        let ErpError::Invalid { fields, .. } = failure(StatusCode::EXPECTATION_FAILED, &junk) else {
+        let ErpError::Invalid { fields, .. } = failure(StatusCode::EXPECTATION_FAILED, &junk)
+        else {
             panic!("a validation error");
         };
         assert!(fields.is_empty());

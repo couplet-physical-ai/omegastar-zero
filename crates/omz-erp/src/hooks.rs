@@ -19,7 +19,7 @@ use crate::model::{ErpError, ErpResult, Money, text};
 use crate::store::{self, Phase};
 use crate::{crypto, engine};
 
-/// The header ERPNext signs webhook bodies in.
+/// The header `ERPNext` signs webhook bodies in.
 pub(crate) const SIGNATURE: &str = "x-frappe-webhook-signature";
 pub(crate) const HOOKS_PATH: &str = "/api/v1/erp/hooks";
 
@@ -34,7 +34,7 @@ pub(crate) struct HooksApi;
 
 /// One webhook body, as `setup.py` writes them.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-pub(crate) struct Event {
+pub(crate) struct Hook {
     pub(crate) event: String,
     pub(crate) doctype: String,
     pub(crate) name: String,
@@ -74,7 +74,7 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// What `event` tells the owner of the document, unless they did it themselves.
-pub(crate) fn notice(event: &Event, actor_name: &str) -> Option<Notice> {
+pub(crate) fn notice(event: &Hook, actor_name: &str) -> Option<Notice> {
     let kind = Kind::from_doctype(&event.doctype)?;
     let owner = event.owner.as_deref()?;
     let actor = event.modified_by.as_deref().unwrap_or_default();
@@ -99,18 +99,30 @@ pub(crate) fn notice(event: &Event, actor_name: &str) -> Option<Notice> {
 }
 
 /// What a payment tells the owner of each document it settles; `owners` gives each document's owner.
-pub(crate) fn paid_notices(event: &Event, actor_name: &str, owners: &[(Reference, String)]) -> Vec<Notice> {
+pub(crate) fn paid_notices(
+    event: &Hook,
+    actor_name: &str,
+    owners: &[(Reference, String)],
+) -> Vec<Notice> {
     let actor = event.modified_by.as_deref().unwrap_or_default();
     owners
         .iter()
         .filter(|(_, owner)| !same(owner, actor))
         .filter_map(|(reference, owner)| {
             let kind = Kind::from_doctype(&reference.doctype)?;
-            let verb = if kind == Kind::Invoice { "recorded a payment of" } else { "paid" };
+            let verb = if kind == Kind::Invoice {
+                "recorded a payment of"
+            } else {
+                "paid"
+            };
             Some(Notice {
                 to: owner.clone(),
                 title: format!("{actor_name} {verb} {} {}", kind.label(), reference.name),
-                body: format!("Payment {} to {}", event.name, event.party.as_deref().unwrap_or_default()),
+                body: format!(
+                    "Payment {} to {}",
+                    event.name,
+                    event.party.as_deref().unwrap_or_default()
+                ),
                 url: kind.app_path(&reference.name),
                 kind,
                 id: reference.name.clone(),
@@ -130,7 +142,7 @@ fn unsigned() -> ErpError {
 
 /// Records the event; false when it was already recorded.
 #[cfg_attr(test, mutants::skip)]
-async fn record(state: &AppState, event: &Event, body: &Value) -> ErpResult<bool> {
+async fn record(state: &AppState, event: &Hook, body: &Value) -> ErpResult<bool> {
     let done = sqlx::query(
         "INSERT INTO omz.erp_events (id, event, doctype, docname, actor_email, data) VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT (event, doctype, docname) DO NOTHING",
@@ -159,7 +171,9 @@ async fn owners(state: &AppState, references: &[Reference]) -> Vec<(Reference, S
     for reference in references {
         match service.get(&reference.doctype, &reference.name).await {
             Ok(doc) => found.push((reference.clone(), text(&doc, "owner"))),
-            Err(error) => warn!(?error, doc = %reference.name, "the paid document could not be read"),
+            Err(error) => {
+                warn!(?error, doc = %reference.name, "the paid document could not be read")
+            }
         }
     }
     found
@@ -171,7 +185,8 @@ async fn deliver(state: &AppState, notices: Vec<Notice>, actor: Option<Uuid>) {
         let Some(person) = person_by_email(state, &notice.to).await else {
             continue;
         };
-        let mut message = Notification::new(NotifyKind::Module, notice.title, notice.body, notice.url);
+        let mut message =
+            Notification::new(NotifyKind::Module, notice.title, notice.body, notice.url);
         message.actor = actor;
         message.thread = Some(format!("erp:{}:{}", notice.kind.slug(), notice.id));
         message.data = json!({"module": "erp", "doctype": notice.kind.slug(), "id": notice.id});
@@ -180,7 +195,11 @@ async fn deliver(state: &AppState, notices: Vec<Notice>, actor: Option<Uuid>) {
 }
 
 #[cfg_attr(test, mutants::skip)]
-async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> ErpResult<(StatusCode, Json<Value>)> {
+async fn receive(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ErpResult<(StatusCode, Json<Value>)> {
     let engine = store::load(&state).await?;
     if engine.phase != Phase::Installed {
         return Err(ErpError::Core(store::not_installed()));
@@ -194,7 +213,7 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
         return Err(unsigned());
     }
     let raw: Value = serde_json::from_slice(&body)?;
-    let event: Event = serde_json::from_value(raw.clone())?;
+    let event: Hook = serde_json::from_value(raw.clone())?;
     if !record(&state, &event, &raw).await? {
         return Ok((StatusCode::OK, Json(json!({"recorded": false}))));
     }
@@ -205,7 +224,11 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
         None => actor_email,
     };
     let notices = if event.doctype == Kind::Payment.doctype() {
-        paid_notices(&event, &actor_name, &owners(&state, &event.references).await)
+        paid_notices(
+            &event,
+            &actor_name,
+            &owners(&state, &event.references).await,
+        )
     } else {
         notice(&event, &actor_name).into_iter().collect()
     };
@@ -217,10 +240,10 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Bytes)
 mod tests {
     use serde_json::json;
 
-    use super::{Event, Reference, notice, paid_notices};
+    use super::{Hook, Reference, notice, paid_notices};
     use crate::docs::Kind;
 
-    fn event(doctype: &str, owner: &str, by: &str) -> Event {
+    fn event(doctype: &str, owner: &str, by: &str) -> Hook {
         serde_json::from_value(json!({"event": "erp.bill.submitted", "doctype": doctype, "name": "ACC-PINV-2026-00004",
             "owner": owner, "modified_by": by, "party": "Mesa Logistics", "total": 4350, "currency": "USD"}))
         .unwrap()
@@ -228,27 +251,69 @@ mod tests {
 
     #[test]
     fn owners_hear_when_someone_else_submits() {
-        let found = notice(&event("Purchase Invoice", "ada@example.com", "bob@example.com"), "Bob Ross").unwrap();
+        let found = notice(
+            &event("Purchase Invoice", "ada@example.com", "bob@example.com"),
+            "Bob Ross",
+        )
+        .unwrap();
         assert_eq!(found.to, "ada@example.com");
         assert_eq!(found.title, "Bob Ross submitted bill ACC-PINV-2026-00004");
         assert_eq!(found.body, "Mesa Logistics, 4350.00 USD");
         assert_eq!(found.url, "/erp/bills/ACC-PINV-2026-00004");
         assert_eq!(found.kind, Kind::Bill);
-        let po = notice(&event("Purchase Order", "ada@example.com", "bob@example.com"), "Bob").unwrap();
-        assert!(po.title.starts_with("Bob placed purchase order"), "{}", po.title);
-        assert!(notice(&event("Purchase Invoice", "Ada@example.com", "ada@example.com"), "Ada").is_none());
-        assert!(notice(&event("Payment Entry", "ada@example.com", "bob@example.com"), "Bob").is_none());
-        assert!(notice(&event("Journal Entry", "ada@example.com", "bob@example.com"), "Bob").is_none());
+        let po = notice(
+            &event("Purchase Order", "ada@example.com", "bob@example.com"),
+            "Bob",
+        )
+        .unwrap();
+        assert!(
+            po.title.starts_with("Bob placed purchase order"),
+            "{}",
+            po.title
+        );
+        assert!(
+            notice(
+                &event("Purchase Invoice", "Ada@example.com", "ada@example.com"),
+                "Ada"
+            )
+            .is_none()
+        );
+        assert!(
+            notice(
+                &event("Payment Entry", "ada@example.com", "bob@example.com"),
+                "Bob"
+            )
+            .is_none()
+        );
+        assert!(
+            notice(
+                &event("Journal Entry", "ada@example.com", "bob@example.com"),
+                "Bob"
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn payments_tell_the_owners_of_what_they_settle() {
         let mut paid = event("Payment Entry", "bob@example.com", "bob@example.com");
         paid.name = "ACC-PAY-2026-00002".to_owned();
-        let bill = Reference { doctype: "Purchase Invoice".to_owned(), name: "B1".to_owned() };
-        let invoice = Reference { doctype: "Sales Invoice".to_owned(), name: "I1".to_owned() };
-        let own = Reference { doctype: "Purchase Invoice".to_owned(), name: "B2".to_owned() };
-        let odd = Reference { doctype: "Journal Entry".to_owned(), name: "J1".to_owned() };
+        let bill = Reference {
+            doctype: "Purchase Invoice".to_owned(),
+            name: "B1".to_owned(),
+        };
+        let invoice = Reference {
+            doctype: "Sales Invoice".to_owned(),
+            name: "I1".to_owned(),
+        };
+        let own = Reference {
+            doctype: "Purchase Invoice".to_owned(),
+            name: "B2".to_owned(),
+        };
+        let odd = Reference {
+            doctype: "Journal Entry".to_owned(),
+            name: "J1".to_owned(),
+        };
         let found = paid_notices(
             &paid,
             "Bob",
@@ -261,7 +326,10 @@ mod tests {
         );
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].title, "Bob paid bill B1");
-        assert_eq!(found[0].body, "Payment ACC-PAY-2026-00002 to Mesa Logistics");
+        assert_eq!(
+            found[0].body,
+            "Payment ACC-PAY-2026-00002 to Mesa Logistics"
+        );
         assert_eq!(found[1].title, "Bob recorded a payment of invoice I1");
         assert_eq!(found[1].url, "/erp/invoices/I1");
     }

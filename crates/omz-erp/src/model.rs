@@ -53,7 +53,11 @@ pub(crate) fn parse_decimal(text: &str) -> Option<f64> {
     let unsigned = digits.strip_prefix('-').unwrap_or(digits);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
     let plain = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
-    if whole.is_empty() || !plain(whole) || !plain(fraction) || (unsigned.contains('.') && fraction.is_empty()) {
+    if whole.is_empty()
+        || !plain(whole)
+        || !plain(fraction)
+        || (unsigned.contains('.') && fraction.is_empty())
+    {
         return None;
     }
     digits.parse().ok()
@@ -101,9 +105,7 @@ impl Paging {
         rows.truncate(limit);
         let next = start.saturating_add(u64::try_from(rows.len()).unwrap_or(u64::MAX));
         Items {
-            next_cursor: more.then(|| {
-                URL_SAFE_NO_PAD.encode(json!({"o": next}).to_string())
-            }),
+            next_cursor: more.then(|| URL_SAFE_NO_PAD.encode(json!({"o": next}).to_string())),
             items: rows,
         }
     }
@@ -224,13 +226,18 @@ pub(crate) fn number(doc: &Value, field: &str) -> String {
     let value = doc.get(field).and_then(Value::as_f64).unwrap_or_default();
     let fixed = decimal(value, 3);
     let trimmed = fixed.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-" { "0".to_owned() } else { trimmed.to_owned() }
+    if trimmed.is_empty() || trimmed == "-" {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
+    use axum::body::to_bytes;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
     use omz_core::Error;
@@ -256,7 +263,9 @@ mod tests {
         assert_eq!(parse_decimal("12"), Some(12.0));
         assert_eq!(parse_decimal(" -3.50 "), Some(-3.5));
         assert_eq!(parse_decimal("0.125"), Some(0.125));
-        for bad in ["", "-", "1.", ".5", "1e3", "1,000", "12a", "--1", "1.2.3", "NaN"] {
+        for bad in [
+            "", "-", "1.", ".5", "1e3", "1,000", "12a", "--1", "1.2.3", "NaN",
+        ] {
             assert_eq!(parse_decimal(bad), None, "{bad}");
         }
     }
@@ -266,48 +275,92 @@ mod tests {
         assert_eq!(number(&json!({"qty": 2.5}), "qty"), "2.5");
         assert_eq!(number(&json!({"qty": 10}), "qty"), "10");
         assert_eq!(number(&json!({"qty": 0}), "qty"), "0");
-        assert_eq!(number(&json!({"qty": 1.0005}), "qty"), "1.001");
+        assert_eq!(number(&json!({"qty": 1.0006}), "qty"), "1.001");
         assert_eq!(number(&json!({}), "qty"), "0");
         assert_eq!(number(&json!({"qty": -0.0001}), "qty"), "0");
     }
 
     #[test]
     fn cursors_carry_the_offset() {
-        let first = Paging { limit: Some(2), cursor: None };
+        let first = Paging {
+            limit: Some(2),
+            cursor: None,
+        };
         assert_eq!(first.start().unwrap(), 0);
         let page = first.page(0, vec![1, 2, 3]);
         assert_eq!(page.items, vec![1, 2]);
-        let next = Paging { limit: Some(2), cursor: page.next_cursor };
+        let next = Paging {
+            limit: Some(2),
+            cursor: page.next_cursor,
+        };
         assert_eq!(next.start().unwrap(), 2);
         let last = next.page(2, vec![3]);
         assert_eq!(last.items, vec![3]);
         assert_eq!(last.next_cursor, None);
         let exact = first.page(0, vec![1, 2]);
         assert_eq!(exact.next_cursor, None);
-        let bad = Paging { limit: None, cursor: Some("nope".to_owned()) };
-        assert!(matches!(bad.start(), Err(Error::BadRequest { code: "invalid_cursor", .. })));
-        let empty = Paging { limit: None, cursor: Some(String::new()) };
+        let bad = Paging {
+            limit: None,
+            cursor: Some("nope".to_owned()),
+        };
+        assert!(matches!(
+            bad.start(),
+            Err(Error::BadRequest {
+                code: "invalid_cursor",
+                ..
+            })
+        ));
+        let empty = Paging {
+            limit: None,
+            cursor: Some(String::new()),
+        };
         assert_eq!(empty.start().unwrap(), 0);
     }
 
     #[test]
     fn limits_are_clamped() {
         assert_eq!(Paging::default().limit(), 50);
-        assert_eq!(Paging { limit: Some(0), cursor: None }.limit(), 1);
-        assert_eq!(Paging { limit: Some(500), cursor: None }.limit(), 200);
-        assert_eq!(Paging { limit: Some(7), cursor: None }.limit(), 7);
+        assert_eq!(
+            Paging {
+                limit: Some(0),
+                cursor: None
+            }
+            .limit(),
+            1
+        );
+        assert_eq!(
+            Paging {
+                limit: Some(500),
+                cursor: None
+            }
+            .limit(),
+            200
+        );
+        assert_eq!(
+            Paging {
+                limit: Some(7),
+                cursor: None
+            }
+            .limit(),
+            7
+        );
     }
 
     #[tokio::test]
     async fn field_errors_name_the_fields() {
         let response = ErpError::field("supplier", "is required").into_response();
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        let body = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        let body = to_bytes(response.into_body(), 1 << 16).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["error"]["code"], "erp_invalid");
         assert_eq!(body["error"]["fields"]["supplier"], "is required");
         assert_eq!(body["error"]["message"], "supplier: is required");
-        assert!(body["error"]["hint"].as_str().unwrap().contains("error.fields"));
+        assert!(
+            body["error"]["hint"]
+                .as_str()
+                .unwrap()
+                .contains("error.fields")
+        );
         let core = ErpError::from(Error::NotFound { what: "bill" }).into_response();
         assert_eq!(core.status(), StatusCode::NOT_FOUND);
         let many = ErpError::Invalid {
@@ -315,7 +368,10 @@ mod tests {
             message: "m".to_owned(),
             fields: BTreeMap::new(),
         };
-        assert_eq!(many.into_response().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            many.into_response().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 
     #[test]

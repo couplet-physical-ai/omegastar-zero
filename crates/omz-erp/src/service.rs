@@ -1,4 +1,4 @@
-//! The ERP as one service of the server's runtime: MariaDB, two Redis and the five ERPNext processes in one pod,
+//! The ERP as one service of the server's runtime: MariaDB, two Redis and the five `ERPNext` processes in one pod,
 //! talking over the pod's loopback. Podman runs the pod on the host network bound to the loopback; K3s runs it as
 //! a Deployment with volume claims. One-off steps (create the site, configure it, back it up, restore it) run in
 //! the backend container, detached, and are followed until they end.
@@ -82,7 +82,7 @@ impl Place {
             .ensure(&self.spec(secrets), Policy::IfChanged)
             .await
             .map(drop)
-            .map_err(runtime_error)
+            .map_err(|error| runtime_error(&error))
     }
 
     /// Stops every process and keeps the data.
@@ -91,7 +91,7 @@ impl Place {
         self.runtime
             .stop(&self.spec(secrets))
             .await
-            .map_err(runtime_error)
+            .map_err(|error| runtime_error(&error))
     }
 
     /// Removes the processes; the volumes and their data stay.
@@ -100,7 +100,7 @@ impl Place {
         self.runtime
             .remove(&self.spec(secrets))
             .await
-            .map_err(runtime_error)
+            .map_err(|error| runtime_error(&error))
     }
 
     #[cfg_attr(test, mutants::skip)]
@@ -118,7 +118,7 @@ impl Place {
             .runtime
             .exec(target(BACKEND), argv, input)
             .await
-            .map_err(runtime_error)?;
+            .map_err(|error| runtime_error(&error))?;
         checked(&out, argv.first().copied().unwrap_or("command"))
     }
 
@@ -148,9 +148,9 @@ impl Place {
     /// `limit` passes. The step id names its log and exit status files.
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn job(&self, id: &str, args: &[&str], limit: Duration) -> Result<JobOutput> {
-        let mut argv = vec!["omz-erp", "job", id];
-        argv.extend_from_slice(args);
-        self.exec(&argv, None).await?;
+        let mut command = vec!["omz-erp", "job", id];
+        command.extend_from_slice(args);
+        self.exec(&command, None).await?;
         let deadline = Instant::now() + limit;
         loop {
             sleep(POLL).await;
@@ -204,7 +204,7 @@ fn checked(out: &Output, what: &str) -> Result<String> {
     Err(failed(what, &tail_lines(&String::from_utf8_lossy(&all))))
 }
 
-/// The configuration every ERPNext process reads.
+/// The configuration every `ERPNext` process reads.
 pub(crate) fn env() -> Vec<(String, String)> {
     [
         ("OMZ_ERP_SITE", SITE.to_owned()),
@@ -223,9 +223,18 @@ pub(crate) fn env() -> Vec<(String, String)> {
 
 fn secret_env(secrets: &Secrets) -> Vec<(String, Secret)> {
     vec![
-        ("OMZ_ERP_DB_ROOT_PASSWORD".to_owned(), Secret::new(secrets.db_root.clone())),
-        ("OMZ_ERP_REDIS_PASSWORD".to_owned(), Secret::new(secrets.redis.clone())),
-        ("OMZ_ERP_ADMIN_PASSWORD".to_owned(), Secret::new(secrets.admin.clone())),
+        (
+            "OMZ_ERP_DB_ROOT_PASSWORD".to_owned(),
+            Secret::new(secrets.db_root.clone()),
+        ),
+        (
+            "OMZ_ERP_REDIS_PASSWORD".to_owned(),
+            Secret::new(secrets.redis.clone()),
+        ),
+        (
+            "OMZ_ERP_ADMIN_PASSWORD".to_owned(),
+            Secret::new(secrets.admin.clone()),
+        ),
     ]
 }
 
@@ -367,7 +376,7 @@ fn slow(what: &str) -> Error {
     }
 }
 
-fn runtime_error(error: RuntimeError) -> Error {
+fn runtime_error(error: &RuntimeError) -> Error {
     tracing::warn!(error = %error.chain(), "the ERP runtime failed");
     failed("finish a runtime step", &error.chain())
 }
@@ -377,7 +386,9 @@ mod tests {
     use omz_core::config::RuntimeKind;
     use omz_runtime::{Probe, images};
 
-    use super::{HTTP_PORT, PROCESSES, SERVICE, env, failed, job_output, redis_script, spec, tail_lines};
+    use super::{
+        HTTP_PORT, PROCESSES, SERVICE, env, failed, job_output, redis_script, spec, tail_lines,
+    };
     use crate::store::Secrets;
 
     fn secrets() -> Secrets {
@@ -399,35 +410,68 @@ mod tests {
         let names: Vec<&str> = found.containers.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names.len(), PROCESSES.len());
         for process in PROCESSES {
-            assert!(names.contains(&format!("erp-{process}").as_str()), "{process}");
+            assert!(
+                names.contains(&format!("erp-{process}").as_str()),
+                "{process}"
+            );
         }
         let db = &found.containers[0];
         assert_eq!(db.image, images::ERP_MARIADB);
         assert!(db.args.contains(&"--bind-address=127.0.0.1".to_owned()));
         assert_eq!(db.readiness, Some(Probe::Tcp { port: 8483 }));
         assert_eq!(db.secret_env[0].1.expose(), "root-pw");
-        let front = found.containers.iter().find(|c| c.name == "erp-frontend").unwrap();
+        let front = found
+            .containers
+            .iter()
+            .find(|c| c.name == "erp-frontend")
+            .unwrap();
         assert_eq!(front.image, images::ERP);
         assert_eq!(front.args, ["omz-erp", "frontend"]);
         assert_eq!(front.readiness, Some(Probe::Tcp { port: HTTP_PORT }));
-        assert!(front.env.contains(&("OMZ_ERP_LISTEN".to_owned(), "127.0.0.1".to_owned())));
-        assert!(front.secret_env.iter().all(|(key, _)| key.starts_with("OMZ_ERP_")));
+        assert!(
+            front
+                .env
+                .contains(&("OMZ_ERP_LISTEN".to_owned(), "127.0.0.1".to_owned()))
+        );
+        assert!(
+            front
+                .secret_env
+                .iter()
+                .all(|(key, _)| key.starts_with("OMZ_ERP_"))
+        );
         assert_eq!(found.ports[0].port, HTTP_PORT);
         assert_eq!(found.volumes.len(), 4);
         let text = serde_json::to_string(&found).unwrap();
-        assert!(!text.contains("root-pw") && !text.contains("redis-pw"), "{text}");
+        assert!(
+            !text.contains("root-pw") && !text.contains("redis-pw"),
+            "{text}"
+        );
         let k3s = spec(&secrets(), RuntimeKind::K3s);
-        let front = k3s.containers.iter().find(|c| c.name == "erp-frontend").unwrap();
-        assert!(front.env.contains(&("OMZ_ERP_LISTEN".to_owned(), "0.0.0.0".to_owned())));
+        let front = k3s
+            .containers
+            .iter()
+            .find(|c| c.name == "erp-frontend")
+            .unwrap();
+        assert!(
+            front
+                .env
+                .contains(&("OMZ_ERP_LISTEN".to_owned(), "0.0.0.0".to_owned()))
+        );
         assert_ne!(k3s.fingerprint(), found.fingerprint());
     }
 
     #[test]
     fn redis_keeps_the_queue_and_not_the_cache() {
         let queue = redis_script(8485, true);
-        assert!(queue.contains("appendonly yes") && queue.contains("port 8485"), "{queue}");
+        assert!(
+            queue.contains("appendonly yes") && queue.contains("port 8485"),
+            "{queue}"
+        );
         let cache = redis_script(8484, false);
-        assert!(cache.contains("appendonly no") && cache.contains("maxmemory"), "{cache}");
+        assert!(
+            cache.contains("appendonly no") && cache.contains("maxmemory"),
+            "{cache}"
+        );
         assert!(env().contains(&("OMZ_ERP_DB_PORT".to_owned(), "8483".to_owned())));
     }
 
@@ -448,6 +492,9 @@ mod tests {
         assert_eq!(tail_lines("a\nb\nc\nd\ne\nf\n"), "b\nc\nd\ne\nf");
         assert_eq!(tail_lines(""), "");
         assert_eq!(failed("start", "").to_string(), "the ERP could not start");
-        assert_eq!(failed("start", "boom").to_string(), "the ERP could not start: boom");
+        assert_eq!(
+            failed("start", "boom").to_string(),
+            "the ERP could not start: boom"
+        );
     }
 }

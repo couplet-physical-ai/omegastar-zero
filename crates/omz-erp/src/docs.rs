@@ -1,15 +1,16 @@
-//! ERP documents as the API shows them, read from ERPNext's JSON.
+//! ERP documents as the API shows them, read from `ERPNext`'s JSON.
 
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
+use url::form_urlencoded::byte_serialize;
 use utoipa::ToSchema;
 
 use crate::model::{Money, flag, number, optional, state, text};
 
-/// The document types the API names, with ERPNext's name for each.
+/// The document types the API names, with `ERPNext`'s name for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
@@ -98,7 +99,7 @@ impl Kind {
 
     /// The app page of document `id`.
     pub(crate) fn app_path(self, id: &str) -> String {
-        let encoded: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        let encoded: String = byte_serialize(id.as_bytes()).collect();
         format!("/erp/{}/{}", self.collection(), encoded.replace('+', "%20"))
     }
 }
@@ -125,7 +126,11 @@ impl Context {
         let key = email.to_ascii_lowercase();
         Person {
             email: email.to_owned(),
-            name: self.names.get(&key).cloned().unwrap_or_else(|| email.to_owned()),
+            name: self
+                .names
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| email.to_owned()),
         }
     }
 
@@ -142,7 +147,11 @@ impl Context {
     }
 
     fn money(&self, doc: &Value, field: &str, currency: &str) -> Money {
-        let currency = if currency.is_empty() { self.currency.as_str() } else { currency };
+        let currency = if currency.is_empty() {
+            self.currency.as_str()
+        } else {
+            currency
+        };
         Money::of(doc.get(field).unwrap_or(&Value::Null), currency)
     }
 
@@ -241,7 +250,9 @@ fn lines(ctx: &Context, doc: &Value, currency: &str) -> Vec<Line> {
 }
 
 pub(crate) fn rows<'a>(doc: &'a Value, field: &str) -> &'a [Value] {
-    doc.get(field).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    doc.get(field)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
@@ -315,7 +326,8 @@ pub(crate) struct Item {
     pub(crate) group: Option<String>,
     pub(crate) uom: Option<String>,
     pub(crate) description: Option<String>,
-    pub(crate) is_stock_item: bool,
+    #[serde(rename = "is_stock_item")]
+    pub(crate) stocked: bool,
     pub(crate) rate: Money,
     pub(crate) disabled: bool,
     pub(crate) modified: String,
@@ -326,7 +338,11 @@ pub(crate) struct Item {
 fn price_field(doc: &Value) -> &'static str {
     ["standard_rate", "valuation_rate", "last_purchase_rate"]
         .into_iter()
-        .find(|field| doc.get(*field).and_then(Value::as_f64).is_some_and(|v| v != 0.0))
+        .find(|field| {
+            doc.get(*field)
+                .and_then(Value::as_f64)
+                .is_some_and(|v| v != 0.0)
+        })
         .unwrap_or("standard_rate")
 }
 
@@ -338,7 +354,7 @@ pub(crate) fn item(ctx: &Context, doc: &Value) -> Item {
         name,
         group: optional(doc, "item_group"),
         uom: optional(doc, "stock_uom"),
-        is_stock_item: flag(doc, "is_stock_item"),
+        stocked: flag(doc, "is_stock_item"),
         rate: ctx.money(doc, price_field(doc), ""),
         disabled: flag(doc, "disabled"),
         modified: time(&text(doc, "modified")),
@@ -389,8 +405,10 @@ pub(crate) struct Bill {
     pub(crate) supplier: String,
     pub(crate) supplier_name: String,
     /// The supplier's own invoice number.
-    pub(crate) bill_no: Option<String>,
-    pub(crate) bill_date: Option<String>,
+    #[serde(rename = "bill_no")]
+    pub(crate) number: Option<String>,
+    #[serde(rename = "bill_date")]
+    pub(crate) date: Option<String>,
     pub(crate) posting_date: Option<String>,
     pub(crate) due_date: Option<String>,
     pub(crate) purchase_order: Option<String>,
@@ -419,8 +437,8 @@ pub(crate) fn bill(ctx: &Context, doc: &Value) -> Bill {
         common: ctx.common(Kind::Bill, doc),
         supplier: text(doc, "supplier"),
         supplier_name: optional(doc, "supplier_name").unwrap_or_else(|| text(doc, "supplier")),
-        bill_no: optional(doc, "bill_no"),
-        bill_date: optional(doc, "bill_date"),
+        number: optional(doc, "bill_no"),
+        date: optional(doc, "bill_date"),
         posting_date: optional(doc, "posting_date"),
         due_date: optional(doc, "due_date"),
         purchase_order: distinct(doc, "purchase_order").into_iter().next(),
@@ -501,7 +519,8 @@ pub(crate) fn payment(ctx: &Context, doc: &Value) -> Payment {
         .map(|row| {
             let doctype = text(row, "reference_doctype");
             Settled {
-                doctype: Kind::from_doctype(&doctype).map_or(doctype, |kind| kind.slug().to_owned()),
+                doctype: Kind::from_doctype(&doctype)
+                    .map_or(doctype, |kind| kind.slug().to_owned()),
                 id: text(row, "reference_name"),
                 allocated: ctx.money(row, "allocated_amount", &currency),
             }
@@ -544,7 +563,8 @@ mod tests {
             desk: Some("https://erp.example.com".to_owned()),
             ..Context::default()
         };
-        ctx.names.insert("ada@example.com".to_owned(), "Ada Lovelace".to_owned());
+        ctx.names
+            .insert("ada@example.com".to_owned(), "Ada Lovelace".to_owned());
         ctx.submitters.insert(
             ("Purchase Order".to_owned(), "PO-1".to_owned()),
             "bob@example.com".to_owned(),
@@ -557,13 +577,16 @@ mod tests {
         for kind in KINDS {
             assert_eq!(Kind::from_slug(kind.slug()), Some(kind));
             assert_eq!(Kind::from_doctype(kind.doctype()), Some(kind));
-            assert!(!kind.label().is_empty());
+            assert_ne!(kind.label(), "");
         }
         assert_eq!(Kind::from_slug("ledger"), None);
         assert_eq!(Kind::from_doctype("Journal Entry"), None);
         assert_eq!(Kind::Bill.route(), "purchase-invoice");
         assert_eq!(Kind::PurchaseOrder.label(), "purchase order");
-        assert_eq!(serde_json::to_value(Kind::PurchaseOrder).unwrap(), "purchase_order");
+        assert_eq!(
+            serde_json::to_value(Kind::PurchaseOrder).unwrap(),
+            "purchase_order"
+        );
     }
 
     #[test]
@@ -580,7 +603,10 @@ mod tests {
     #[test]
     fn desk_links_and_people() {
         let ctx = ctx();
-        assert_eq!(ctx.desk_url(Kind::PurchaseOrder, "PO/1"), "https://erp.example.com/app/purchase-order/PO%2F1");
+        assert_eq!(
+            ctx.desk_url(Kind::PurchaseOrder, "PO/1"),
+            "https://erp.example.com/app/purchase-order/PO%2F1"
+        );
         assert_eq!(ctx.person("ADA@example.com").name, "Ada Lovelace");
         assert_eq!(ctx.person("x@example.com").name, "x@example.com");
         let none = Context::default();
@@ -604,7 +630,10 @@ mod tests {
         assert_eq!(found.common.id, "PO-1");
         assert_eq!(found.common.state, "submitted");
         assert_eq!(found.common.owner.name, "Ada Lovelace");
-        assert_eq!(found.common.submitted_by.as_ref().unwrap().email, "bob@example.com");
+        assert_eq!(
+            found.common.submitted_by.as_ref().unwrap().email,
+            "bob@example.com"
+        );
         assert_eq!(found.common.modified, "2026-12-16T10:00:00Z");
         assert_eq!(found.total.amount, "22680.00");
         assert_eq!(found.notes.as_deref(), Some("rush"));
@@ -614,7 +643,10 @@ mod tests {
         assert_eq!(lines[0].rate.amount, "1890.00");
         let body = serde_json::to_value(purchase_order(&ctx(), &po())).unwrap();
         assert_eq!(body["id"], "PO-1");
-        assert_eq!(body["desk_url"], "https://erp.example.com/app/purchase-order/PO-1");
+        assert_eq!(
+            body["desk_url"],
+            "https://erp.example.com/app/purchase-order/PO-1"
+        );
         let mut draft = po();
         draft["docstatus"] = json!(0);
         draft.as_object_mut().unwrap().remove("items");
@@ -623,7 +655,14 @@ mod tests {
         assert!(serde_json::to_value(listed).unwrap().get("lines").is_none());
         let mut other = po();
         other["name"] = json!("PO-2");
-        assert_eq!(purchase_order(&ctx(), &other).common.submitted_by.unwrap().email, "carol@example.com");
+        assert_eq!(
+            purchase_order(&ctx(), &other)
+                .common
+                .submitted_by
+                .unwrap()
+                .email,
+            "carol@example.com"
+        );
     }
 
     #[test]
@@ -641,7 +680,10 @@ mod tests {
         assert_eq!(found.receipts, ["PR-1", "PR-2"]);
         assert_eq!(found.outstanding.amount, "40.00");
         assert_eq!(found.outstanding.currency, "EUR");
-        let sale = invoice(&ctx(), &json!({"name": "SINV-1", "customer": "Acme", "po_no": "PO-77", "grand_total": 5}));
+        let sale = invoice(
+            &ctx(),
+            &json!({"name": "SINV-1", "customer": "Acme", "po_no": "PO-77", "grand_total": 5}),
+        );
         assert_eq!(sale.customer_ref.as_deref(), Some("PO-77"));
         assert_eq!(sale.total.currency, "USD");
         assert!(sale.lines.is_none());
@@ -664,7 +706,10 @@ mod tests {
         assert_eq!(found.references[1].doctype, "Journal Entry");
         let body = serde_json::to_value(&found).unwrap();
         assert_eq!(body["type"], "pay");
-        let received = payment(&ctx(), &json!({"payment_type": "Receive", "received_amount": 7, "paid_to_account_currency": "EUR"}));
+        let received = payment(
+            &ctx(),
+            &json!({"payment_type": "Receive", "received_amount": 7, "paid_to_account_currency": "EUR"}),
+        );
         assert_eq!(received.kind, "receive");
         assert_eq!(received.amount.amount, "7.00");
         assert_eq!(received.amount.currency, "EUR");
@@ -673,23 +718,40 @@ mod tests {
     #[test]
     fn masters() {
         let ctx = ctx();
-        let found = supplier(&ctx, &json!({"name": "Calder", "supplier_group": "Raw Material", "disabled": 1, "email_id": "ap@c.example"}), &json!(12.5));
+        let found = supplier(
+            &ctx,
+            &json!({"name": "Calder", "supplier_group": "Raw Material", "disabled": 1, "email_id": "ap@c.example"}),
+            &json!(12.5),
+        );
         assert_eq!(found.name, "Calder");
         assert!(found.disabled);
         assert_eq!(found.outstanding.amount, "12.50");
         assert_eq!(found.email.as_deref(), Some("ap@c.example"));
-        let buyer = customer(&ctx, &json!({"name": "C-1", "customer_name": "Acme"}), &Value::Null);
+        let buyer = customer(
+            &ctx,
+            &json!({"name": "C-1", "customer_name": "Acme"}),
+            &Value::Null,
+        );
         assert_eq!(buyer.name, "Acme");
         assert_eq!(buyer.outstanding.amount, "0.00");
-        let thing = item(&ctx, &json!({"name": "MEDIA", "item_name": "Media", "description": "Media", "standard_rate": 3, "is_stock_item": 1}));
+        let thing = item(
+            &ctx,
+            &json!({"name": "MEDIA", "item_name": "Media", "description": "Media", "standard_rate": 3, "is_stock_item": 1}),
+        );
         assert_eq!(thing.description, None);
-        assert!(thing.is_stock_item);
+        assert!(thing.stocked);
         assert_eq!(thing.rate.amount, "3.00");
-        let bought = item(&ctx, &json!({"name": "B", "standard_rate": 0, "valuation_rate": 0, "last_purchase_rate": 7.5}));
+        let bought = item(
+            &ctx,
+            &json!({"name": "B", "standard_rate": 0, "valuation_rate": 0, "last_purchase_rate": 7.5}),
+        );
         assert_eq!(bought.rate.amount, "7.50");
         let valued = item(&ctx, &json!({"name": "V", "valuation_rate": 2}));
         assert_eq!(valued.rate.amount, "2.00");
         assert_eq!(item(&ctx, &json!({"name": "N"})).rate.amount, "0.00");
-        assert_eq!(emails(&json!({"owner": "a@x", "modified_by": "b@x"})), ["a@x", "b@x"]);
+        assert_eq!(
+            emails(&json!({"owner": "a@x", "modified_by": "b@x"})),
+            ["a@x", "b@x"]
+        );
     }
 }

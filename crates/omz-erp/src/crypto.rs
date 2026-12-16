@@ -140,7 +140,10 @@ mod tests {
 
     #[test]
     fn keys_must_be_32_bytes_of_base64() {
-        assert_eq!(decode_key(&STANDARD.encode([3_u8; 32])).unwrap(), [3_u8; 32]);
+        assert_eq!(
+            decode_key(&STANDARD.encode([3_u8; 32])).unwrap(),
+            [3_u8; 32]
+        );
         assert!(decode_key(&STANDARD.encode([3_u8; 31])).is_err());
         assert!(decode_key("***").is_err());
     }
@@ -150,7 +153,10 @@ mod tests {
         let (one, two) = (token().unwrap(), token().unwrap());
         assert_ne!(one, two);
         assert_eq!(one.len(), 43);
-        assert!(one.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+        assert!(
+            one.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        );
         assert_ne!(random::<16>().unwrap(), random::<16>().unwrap());
     }
 

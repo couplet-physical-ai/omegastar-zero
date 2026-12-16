@@ -8,25 +8,61 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::{OpenApi, ToSchema};
 
+use crate::READ;
 use crate::api;
 use crate::keys::with_session;
 use crate::model::{ErpError, ErpResult, Items, decimal, snake, text};
 use crate::writes::Check;
-use crate::READ;
 
 /// Each allowed report: its name, what it shows and the filters it takes.
 pub(crate) const REPORTS: [(&str, &str, &[&str]); 8] = [
-    ("General Ledger", "Every posting by account and date", &["from", "to", "account", "supplier", "customer"]),
-    ("Trial Balance", "Opening balance, debits, credits and closing balance of every account", &["from", "to"]),
-    ("Profit and Loss Statement", "Income and expenses over the period", &["from", "to"]),
-    ("Balance Sheet", "Assets, liabilities and equity at the end of the period", &["from", "to"]),
-    ("Cash Flow", "Cash in and out by operating, investing and financing activities", &["from", "to"]),
-    ("Accounts Payable", "What is owed to each supplier, by age", &["to", "supplier"]),
-    ("Accounts Receivable", "What each customer owes, by age", &["to", "customer"]),
-    ("Purchase Register", "Every bill with its totals and taxes", &["from", "to", "supplier"]),
+    (
+        "General Ledger",
+        "Every posting by account and date",
+        &["from", "to", "account", "supplier", "customer"],
+    ),
+    (
+        "Trial Balance",
+        "Opening balance, debits, credits and closing balance of every account",
+        &["from", "to"],
+    ),
+    (
+        "Profit and Loss Statement",
+        "Income and expenses over the period",
+        &["from", "to"],
+    ),
+    (
+        "Balance Sheet",
+        "Assets, liabilities and equity at the end of the period",
+        &["from", "to"],
+    ),
+    (
+        "Cash Flow",
+        "Cash in and out by operating, investing and financing activities",
+        &["from", "to"],
+    ),
+    (
+        "Accounts Payable",
+        "What is owed to each supplier, by age",
+        &["to", "supplier"],
+    ),
+    (
+        "Accounts Receivable",
+        "What each customer owes, by age",
+        &["to", "customer"],
+    ),
+    (
+        "Purchase Register",
+        "Every bill with its totals and taxes",
+        &["from", "to", "supplier"],
+    ),
 ];
 /// Reports listing documents, whose money columns add up.
-const SUMMED: [&str; 3] = ["Accounts Payable", "Accounts Receivable", "Purchase Register"];
+const SUMMED: [&str; 3] = [
+    "Accounts Payable",
+    "Accounts Receivable",
+    "Purchase Register",
+];
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -102,7 +138,9 @@ pub(crate) struct ReportResult {
 }
 
 /// The allowed report `name` names, matched without regard to case, spaces or underscores.
-pub(crate) fn find(name: &str) -> Option<&'static (&'static str, &'static str, &'static [&'static str])> {
+pub(crate) fn find(
+    name: &str,
+) -> Option<&'static (&'static str, &'static str, &'static [&'static str])> {
     let wanted = snake(name.trim());
     REPORTS.iter().find(|(known, _, _)| snake(known) == wanted)
 }
@@ -120,7 +158,10 @@ pub(crate) fn run_args(name: &str, filters: &[&str], body: &RunReport) -> ErpRes
     let mut extra = Map::new();
     for (key, value) in &body.filters {
         if !filters.contains(&key.as_str()) || key == "from" || key == "to" {
-            check.fail(&format!("filters.{key}"), &format!("{name} takes {}", filters.join(", ")));
+            check.fail(
+                &format!("filters.{key}"),
+                &format!("{name} takes {}", filters.join(", ")),
+            );
         } else if let Some(text) = value.as_str().map(str::trim).filter(|t| !t.is_empty()) {
             extra.insert(key.clone(), json!(text));
         } else {
@@ -161,7 +202,9 @@ pub(crate) fn columns(raw: &[Value]) -> Vec<Column> {
                 (label, fieldtype, key)
             } else {
                 let label = text(column, "label");
-                let key = Some(text(column, "fieldname")).filter(|k| !k.is_empty()).unwrap_or_else(|| snake(&label));
+                let key = Some(text(column, "fieldname"))
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or_else(|| snake(&label));
                 (label, text(column, "fieldtype"), key)
             };
             (!key.is_empty()).then(|| Column {
@@ -177,7 +220,10 @@ fn cell(kind: &str, value: &Value) -> Value {
     match (kind, value) {
         (_, Value::Null) => Value::Null,
         ("money", Value::Number(n)) => json!(decimal(n.as_f64().unwrap_or(0.0), 2)),
-        ("money", Value::String(s)) => s.trim().parse::<f64>().map_or_else(|_| json!(s), |n| json!(decimal(n, 2))),
+        ("money", Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .map_or_else(|_| json!(s), |n| json!(decimal(n, 2))),
         (_, Value::String(s)) => json!(s.trim_matches('\'')),
         (_, other) => other.clone(),
     }
@@ -194,7 +240,10 @@ pub(crate) fn rows(columns: &[Column], raw: &[Value]) -> Vec<Map<String, Value>>
                     Value::Object(map) => map.get(&column.key),
                     Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => None,
                 };
-                out.insert(column.key.clone(), cell(&column.kind, value.unwrap_or(&Value::Null)));
+                out.insert(
+                    column.key.clone(),
+                    cell(&column.kind, value.unwrap_or(&Value::Null)),
+                );
             }
             if let Some(indent) = row.get("indent") {
                 out.insert("indent".to_owned(), indent.clone());
@@ -229,11 +278,28 @@ pub(crate) fn totals(columns: &[Column], rows: &[Map<String, Value>]) -> Map<Str
 
 pub(crate) fn result(name: &str, answer: &Value, fallback_currency: &str) -> ReportResult {
     let empty = Vec::new();
-    let found = columns(answer.get("columns").and_then(Value::as_array).unwrap_or(&empty));
-    let rows = rows(&found, answer.get("result").and_then(Value::as_array).unwrap_or(&empty));
-    let totals = if SUMMED.contains(&name) { totals(&found, &rows) } else { Map::new() };
+    let found = columns(
+        answer
+            .get("columns")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty),
+    );
+    let rows = rows(
+        &found,
+        answer
+            .get("result")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty),
+    );
+    let totals = if SUMMED.contains(&name) {
+        totals(&found, &rows)
+    } else {
+        Map::new()
+    };
     ReportResult {
-        currency: Some(text(answer, "currency")).filter(|c| !c.is_empty()).unwrap_or_else(|| fallback_currency.to_owned()),
+        currency: Some(text(answer, "currency"))
+            .filter(|c| !c.is_empty())
+            .unwrap_or_else(|| fallback_currency.to_owned()),
         columns: found,
         rows,
         totals,
@@ -260,7 +326,10 @@ async fn reports_run(
     with_session(&state, &actor, |session| {
         let args = args.clone();
         async move {
-            let answer = session.frappe.call("omz_bridge.api.run_report", &args).await?;
+            let answer = session
+                .frappe
+                .call("omz_bridge.api.run_report", &args)
+                .await?;
             Ok(result(name, &answer, &api::currency(&session.engine)))
         }
     })
@@ -281,8 +350,14 @@ mod tests {
         assert_eq!(all.len(), 8);
         assert_eq!(all[5].name, "Accounts Payable");
         assert_eq!(all[5].filters, ["to", "supplier"]);
-        assert_eq!(find("accounts payable").map(|r| r.0), Some("Accounts Payable"));
-        assert_eq!(find("profit_and_loss_statement").map(|r| r.0), Some("Profit and Loss Statement"));
+        assert_eq!(
+            find("accounts payable").map(|r| r.0),
+            Some("Accounts Payable")
+        );
+        assert_eq!(
+            find("profit_and_loss_statement").map(|r| r.0),
+            Some("Profit and Loss Statement")
+        );
         assert!(find("Stock Ledger").is_none());
     }
 
@@ -294,7 +369,10 @@ mod tests {
             filters: Map::from_iter([("supplier".to_owned(), json!(" Mesa "))]),
         };
         let args = run_args("Accounts Payable", &["to", "supplier"], &body).unwrap();
-        assert_eq!(args, json!({"name": "Accounts Payable", "from_date": "2026-01-01", "to_date": "2026-12-31", "filters": {"supplier": "Mesa"}}));
+        assert_eq!(
+            args,
+            json!({"name": "Accounts Payable", "from_date": "2026-01-01", "to_date": "2026-12-31", "filters": {"supplier": "Mesa"}})
+        );
         let wrong = RunReport {
             from: Some("2026-12-31".to_owned()),
             to: Some("2026-01-01".to_owned()),
@@ -304,7 +382,9 @@ mod tests {
                 ("supplier".to_owned(), json!(3)),
             ]),
         };
-        let Err(ErpError::Invalid { fields, .. }) = run_args("Accounts Payable", &["to", "supplier"], &wrong) else {
+        let Err(ErpError::Invalid { fields, .. }) =
+            run_args("Accounts Payable", &["to", "supplier"], &wrong)
+        else {
             panic!("accepted");
         };
         assert_eq!(fields.get("to").map(String::as_str), Some("is before from"));
@@ -324,8 +404,20 @@ mod tests {
             json!({"label": "Remarks", "fieldtype": "Small Text"}),
             json!({"fieldtype": "Data"}),
         ]);
-        let kinds: Vec<(&str, &str)> = found.iter().map(|c| (c.key.as_str(), c.kind.as_str())).collect();
-        assert_eq!(kinds, [("party", "link"), ("outstanding", "money"), ("posting_date", "date"), ("age_days", "number"), ("remarks", "text")]);
+        let kinds: Vec<(&str, &str)> = found
+            .iter()
+            .map(|c| (c.key.as_str(), c.kind.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("party", "link"),
+                ("outstanding", "money"),
+                ("posting_date", "date"),
+                ("age_days", "number"),
+                ("remarks", "text")
+            ]
+        );
         assert_eq!(found[2].label, "Posting Date");
     }
 
@@ -336,12 +428,15 @@ mod tests {
             json!({"fieldname": "outstanding", "label": "Outstanding", "fieldtype": "Currency"}),
             json!({"fieldname": "age", "label": "Age", "fieldtype": "Int"}),
         ]);
-        let table = rows(&found, &[
-            json!({"party": "Mesa Logistics", "outstanding": 4350, "age": 3, "indent": 1}),
-            json!(["'Calder'", "22680.5", null]),
-            json!({"party": "Total", "outstanding": 27030.5}),
-            json!("junk"),
-        ]);
+        let table = rows(
+            &found,
+            &[
+                json!({"party": "Mesa Logistics", "outstanding": 4350, "age": 3, "indent": 1}),
+                json!(["'Calder'", "22680.5", null]),
+                json!({"party": "Total", "outstanding": 27030.5}),
+                json!("junk"),
+            ],
+        );
         assert_eq!(table.len(), 3);
         assert_eq!(table[0]["outstanding"], "4350.00");
         assert_eq!(table[0]["age"], 3);
@@ -349,7 +444,10 @@ mod tests {
         assert_eq!(table[1]["party"], "Calder");
         assert_eq!(table[1]["outstanding"], "22680.50");
         assert!(table[1]["age"].is_null());
-        assert_eq!(totals(&found, &table), Map::from_iter([("outstanding".to_owned(), json!("27030.50"))]));
+        assert_eq!(
+            totals(&found, &table),
+            Map::from_iter([("outstanding".to_owned(), json!("27030.50"))])
+        );
     }
 
     #[test]

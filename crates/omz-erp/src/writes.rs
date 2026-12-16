@@ -1,4 +1,4 @@
-//! Request bodies, checked and turned into ERPNext documents. Field errors use the body's own names.
+//! Request bodies, checked and turned into `ERPNext` documents. Field errors use the body's own names.
 
 use std::collections::BTreeMap;
 
@@ -127,10 +127,16 @@ pub(crate) struct Check {
 
 impl Check {
     pub(crate) fn fail(&mut self, field: &str, message: &str) {
-        self.fields.entry(field.to_owned()).or_insert_with(|| message.to_owned());
+        self.fields
+            .entry(field.to_owned())
+            .or_insert_with(|| message.to_owned());
     }
 
-    pub(crate) fn required<'a>(&mut self, field: &str, value: Option<&'a String>) -> Option<&'a str> {
+    pub(crate) fn required<'a>(
+        &mut self,
+        field: &str,
+        value: Option<&'a String>,
+    ) -> Option<&'a str> {
         let found = value.map(|v| v.trim()).filter(|v| !v.is_empty());
         if found.is_none() {
             self.fail(field, "is required");
@@ -150,7 +156,10 @@ impl Check {
         let text = value?;
         let parsed = parse_decimal(text).filter(|v| *v >= 0.0);
         if parsed.is_none() {
-            self.fail(field, "must be a decimal string such as \"1250.00\", zero or more");
+            self.fail(
+                field,
+                "must be a decimal string such as \"1250.00\", zero or more",
+            );
         }
         parsed
     }
@@ -193,7 +202,11 @@ fn bit(value: Option<bool>) -> Option<Value> {
 }
 
 /// The ERP's lines for `lines`, each with `rate` when the body gave one; field errors go to `check`.
-pub(crate) fn lines(check: &mut Check, lines: &[LineWrite], extra: &Map<String, Value>) -> Vec<Value> {
+pub(crate) fn lines(
+    check: &mut Check,
+    lines: &[LineWrite],
+    extra: &Map<String, Value>,
+) -> Vec<Value> {
     if lines.is_empty() {
         check.fail("lines", "needs at least one line");
     }
@@ -278,14 +291,19 @@ pub(crate) fn item(body: &ItemWrite, creating: bool) -> ErpResult<Value> {
     put(&mut doc, "standard_rate", rate.map(|r| json!(r)));
     put(&mut doc, "disabled", bit(body.disabled));
     if creating {
-        doc.entry("item_group").or_insert_with(|| json!("All Item Groups"));
+        doc.entry("item_group")
+            .or_insert_with(|| json!("All Item Groups"));
         doc.entry("stock_uom").or_insert_with(|| json!("Nos"));
         doc.entry("is_stock_item").or_insert_with(|| json!(1));
     }
     Ok(Value::Object(doc))
 }
 
-pub(crate) fn purchase_order(body: &PurchaseOrderWrite, creating: bool, today: &str) -> ErpResult<Value> {
+pub(crate) fn purchase_order(
+    body: &PurchaseOrderWrite,
+    creating: bool,
+    today: &str,
+) -> ErpResult<Value> {
     let mut check = Check::default();
     let mut doc = Map::new();
     if creating {
@@ -304,8 +322,15 @@ pub(crate) fn purchase_order(body: &PurchaseOrderWrite, creating: bool, today: &
     put(&mut doc, "remarks", string(body.notes.as_ref()));
     if let Some(given) = &body.lines {
         let mut extra = Map::new();
-        put(&mut extra, "schedule_date", string(body.required_by.as_ref()));
-        doc.insert("items".to_owned(), Value::Array(lines(&mut check, given, &extra)));
+        put(
+            &mut extra,
+            "schedule_date",
+            string(body.required_by.as_ref()),
+        );
+        doc.insert(
+            "items".to_owned(),
+            Value::Array(lines(&mut check, given, &extra)),
+        );
     }
     check.finish()?;
     Ok(Value::Object(doc))
@@ -322,10 +347,20 @@ pub(crate) fn bill(body: &BillWrite, creating: bool) -> ErpResult<Value> {
         }
     }
     if body.from_po.is_some() && (body.supplier.is_some() || body.lines.is_some()) {
-        check.fail("from_po", "takes the supplier and lines from the purchase order; leave supplier and lines out");
+        check.fail(
+            "from_po",
+            "takes the supplier and lines from the purchase order; leave supplier and lines out",
+        );
     }
     if !creating && (body.from_po.is_some() || body.supplier.is_some()) {
-        check.fail(if body.from_po.is_some() { "from_po" } else { "supplier" }, "cannot change on a draft bill");
+        check.fail(
+            if body.from_po.is_some() {
+                "from_po"
+            } else {
+                "supplier"
+            },
+            "cannot change on a draft bill",
+        );
     }
     check.date("bill_date", body.bill_date.as_ref());
     check.date("due_date", body.due_date.as_ref());
@@ -334,7 +369,10 @@ pub(crate) fn bill(body: &BillWrite, creating: bool) -> ErpResult<Value> {
     put(&mut doc, "bill_date", string(body.bill_date.as_ref()));
     put(&mut doc, "due_date", string(body.due_date.as_ref()));
     if let Some(given) = &body.lines {
-        doc.insert("items".to_owned(), Value::Array(lines(&mut check, given, &Map::new())));
+        doc.insert(
+            "items".to_owned(),
+            Value::Array(lines(&mut check, given, &Map::new())),
+        );
     }
     check.finish()?;
     Ok(Value::Object(doc))
@@ -359,7 +397,10 @@ pub(crate) fn invoice(body: &InvoiceWrite, creating: bool) -> ErpResult<Value> {
     }
     put(&mut doc, "due_date", string(body.due_date.as_ref()));
     if let Some(given) = &body.lines {
-        doc.insert("items".to_owned(), Value::Array(lines(&mut check, given, &Map::new())));
+        doc.insert(
+            "items".to_owned(),
+            Value::Array(lines(&mut check, given, &Map::new())),
+        );
     }
     check.finish()?;
     Ok(Value::Object(doc))
@@ -404,13 +445,16 @@ pub(crate) fn receipt(body: &ReceiveWrite, name: &str) -> ErpResult<Value> {
             .collect::<Vec<_>>()
     });
     if lines.as_ref().is_some_and(Vec::is_empty) {
-        check.fail("lines", "leave it out to receive everything, or name at least one line");
+        check.fail(
+            "lines",
+            "leave it out to receive everything, or name at least one line",
+        );
     }
     check.finish()?;
     Ok(json!({"name": name, "lines": lines}))
 }
 
-/// The body's name for an ERPNext field, so validation errors name what the caller sent.
+/// The body's name for an `ERPNext` field, so validation errors name what the caller sent.
 pub(crate) fn field_name(field: &str) -> &str {
     match field {
         "supplier_name" | "customer_name" | "item_name" => "name",
@@ -445,9 +489,13 @@ mod tests {
 
     fn fields(result: Result<serde_json::Value, ErpError>) -> Vec<String> {
         match result {
-            Err(ErpError::Invalid { code, fields, message }) => {
+            Err(ErpError::Invalid {
+                code,
+                fields,
+                message,
+            }) => {
                 assert_eq!(code, "erp_invalid");
-                assert!(!message.is_empty());
+                assert_ne!(message, "");
                 fields.into_keys().collect()
             }
             Err(ErpError::Core(error)) => panic!("unexpected {error}"),
@@ -477,14 +525,24 @@ mod tests {
     fn lines_name_the_failing_field() {
         let mut check = Check::default();
         let extra = Map::from_iter([("schedule_date".to_owned(), json!("2026-12-20"))]);
-        let rows = lines(&mut check, &[line("A", 2.0, Some("10.5")), line(" ", 0.0, Some("x"))], &extra);
-        assert_eq!(rows[0], json!({"item_code": "A", "qty": 2.0, "rate": 10.5, "schedule_date": "2026-12-20"}));
+        let rows = lines(
+            &mut check,
+            &[line("A", 2.0, Some("10.5")), line(" ", 0.0, Some("x"))],
+            &extra,
+        );
+        assert_eq!(
+            rows[0],
+            json!({"item_code": "A", "qty": 2.0, "rate": 10.5, "schedule_date": "2026-12-20"})
+        );
         assert_eq!(rows.len(), 2);
         let mut found = fields(check.finish().map(|()| json!(null)));
         found.sort();
         assert_eq!(found, ["lines.1.item", "lines.1.qty", "lines.1.rate"]);
         let mut empty = Check::default();
-        assert!(lines(&mut empty, &[], &Map::new()).is_empty());
+        assert_eq!(
+            lines(&mut empty, &[], &Map::new()),
+            Vec::<serde_json::Value>::new()
+        );
         assert_eq!(fields(empty.finish().map(|()| json!(null))), ["lines"]);
         let mut fine = Check::default();
         let row = lines(&mut fine, &[line("B", 1.0, None)], &Map::new());
@@ -492,34 +550,107 @@ mod tests {
         assert!(fine.finish().is_ok());
         let mut negative = Check::default();
         lines(&mut negative, &[line("B", -1.0, Some("-3"))], &Map::new());
-        assert_eq!(fields(negative.finish().map(|()| json!(null))), ["lines.0.qty", "lines.0.rate"]);
+        assert_eq!(
+            fields(negative.finish().map(|()| json!(null))),
+            ["lines.0.qty", "lines.0.rate"]
+        );
     }
 
     #[test]
     fn suppliers_customers_and_items() {
         assert_eq!(fields(supplier(&SupplierWrite::default(), true)), ["name"]);
-        let made = supplier(&SupplierWrite { name: Some(" Calder ".to_owned()), email: Some("a@b".to_owned()), disabled: Some(true), ..SupplierWrite::default() }, true).unwrap();
-        assert_eq!(made, json!({"supplier_name": "Calder", "email_id": "a@b", "disabled": 1, "supplier_group": "All Supplier Groups"}));
-        let patch = supplier(&SupplierWrite { phone: Some("1".to_owned()), ..SupplierWrite::default() }, false).unwrap();
+        let made = supplier(
+            &SupplierWrite {
+                name: Some(" Calder ".to_owned()),
+                email: Some("a@b".to_owned()),
+                disabled: Some(true),
+                ..SupplierWrite::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            made,
+            json!({"supplier_name": "Calder", "email_id": "a@b", "disabled": 1, "supplier_group": "All Supplier Groups"})
+        );
+        let patch = supplier(
+            &SupplierWrite {
+                phone: Some("1".to_owned()),
+                ..SupplierWrite::default()
+            },
+            false,
+        )
+        .unwrap();
         assert_eq!(patch, json!({"mobile_no": "1"}));
         assert_eq!(fields(customer(&CustomerWrite::default())), ["name"]);
-        let buyer = customer(&CustomerWrite { name: Some("Acme".to_owned()), group: Some("Commercial".to_owned()), ..CustomerWrite::default() }).unwrap();
+        let buyer = customer(&CustomerWrite {
+            name: Some("Acme".to_owned()),
+            group: Some("Commercial".to_owned()),
+            ..CustomerWrite::default()
+        })
+        .unwrap();
         assert_eq!(buyer["customer_group"], "Commercial");
         assert_eq!(buyer["customer_type"], "Company");
-        let plain = customer(&CustomerWrite { name: Some("Acme".to_owned()), ..CustomerWrite::default() }).unwrap();
+        let plain = customer(&CustomerWrite {
+            name: Some("Acme".to_owned()),
+            ..CustomerWrite::default()
+        })
+        .unwrap();
         assert_eq!(plain["customer_group"], "All Customer Groups");
         assert_eq!(fields(item(&ItemWrite::default(), true)), ["code"]);
-        let thing = item(&ItemWrite { code: Some("MEDIA".to_owned()), rate: Some("1890".to_owned()), ..ItemWrite::default() }, true).unwrap();
-        assert_eq!(thing, json!({"item_code": "MEDIA", "item_name": "MEDIA", "standard_rate": 1890.0, "item_group": "All Item Groups", "stock_uom": "Nos", "is_stock_item": 1}));
-        assert_eq!(fields(item(&ItemWrite { code: Some("X".to_owned()), ..ItemWrite::default() }, false)), ["code"]);
-        assert_eq!(fields(item(&ItemWrite { code: Some("X".to_owned()), rate: Some("a".to_owned()), ..ItemWrite::default() }, true)), ["rate"]);
-        let renamed = item(&ItemWrite { name: Some("New".to_owned()), is_stock_item: Some(false), ..ItemWrite::default() }, false).unwrap();
+        let thing = item(
+            &ItemWrite {
+                code: Some("MEDIA".to_owned()),
+                rate: Some("1890".to_owned()),
+                ..ItemWrite::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            thing,
+            json!({"item_code": "MEDIA", "item_name": "MEDIA", "standard_rate": 1890.0, "item_group": "All Item Groups", "stock_uom": "Nos", "is_stock_item": 1})
+        );
+        assert_eq!(
+            fields(item(
+                &ItemWrite {
+                    code: Some("X".to_owned()),
+                    ..ItemWrite::default()
+                },
+                false
+            )),
+            ["code"]
+        );
+        assert_eq!(
+            fields(item(
+                &ItemWrite {
+                    code: Some("X".to_owned()),
+                    rate: Some("a".to_owned()),
+                    ..ItemWrite::default()
+                },
+                true
+            )),
+            ["rate"]
+        );
+        let renamed = item(
+            &ItemWrite {
+                name: Some("New".to_owned()),
+                is_stock_item: Some(false),
+                ..ItemWrite::default()
+            },
+            false,
+        )
+        .unwrap();
         assert_eq!(renamed, json!({"item_name": "New", "is_stock_item": 0}));
     }
 
     #[test]
     fn purchase_orders_need_supplier_date_and_lines() {
-        let mut missing = fields(purchase_order(&PurchaseOrderWrite::default(), true, "2026-12-16"));
+        let mut missing = fields(purchase_order(
+            &PurchaseOrderWrite::default(),
+            true,
+            "2026-12-16",
+        ));
         missing.sort();
         assert_eq!(missing, ["lines", "required_by", "supplier"]);
         let body = PurchaseOrderWrite {
@@ -534,28 +665,79 @@ mod tests {
         assert_eq!(doc["schedule_date"], "2026-12-20");
         assert_eq!(doc["remarks"], "rush");
         assert_eq!(doc["items"][0]["schedule_date"], "2026-12-20");
-        let patch = purchase_order(&PurchaseOrderWrite { notes: Some("n".to_owned()), ..PurchaseOrderWrite::default() }, false, "x").unwrap();
+        let patch = purchase_order(
+            &PurchaseOrderWrite {
+                notes: Some("n".to_owned()),
+                ..PurchaseOrderWrite::default()
+            },
+            false,
+            "x",
+        )
+        .unwrap();
         assert_eq!(patch, json!({"remarks": "n"}));
-        let bad = PurchaseOrderWrite { date: Some("tomorrow".to_owned()), ..PurchaseOrderWrite::default() };
+        let bad = PurchaseOrderWrite {
+            date: Some("tomorrow".to_owned()),
+            ..PurchaseOrderWrite::default()
+        };
         assert_eq!(fields(purchase_order(&bad, false, "x")), ["date"]);
     }
 
     #[test]
     fn bills_come_from_an_order_or_lines() {
-        let from = BillWrite { from_po: Some("PO-1".to_owned()), bill_no: Some("INV-9".to_owned()), ..BillWrite::default() };
+        let from = BillWrite {
+            from_po: Some("PO-1".to_owned()),
+            bill_no: Some("INV-9".to_owned()),
+            ..BillWrite::default()
+        };
         assert_eq!(bill(&from, true).unwrap(), json!({"bill_no": "INV-9"}));
         let mut missing = fields(bill(&BillWrite::default(), true));
         missing.sort();
         assert_eq!(missing, ["lines", "supplier"]);
-        let both = BillWrite { from_po: Some("PO-1".to_owned()), supplier: Some("S".to_owned()), ..BillWrite::default() };
+        let both = BillWrite {
+            from_po: Some("PO-1".to_owned()),
+            supplier: Some("S".to_owned()),
+            ..BillWrite::default()
+        };
         assert_eq!(fields(bill(&both, true)), ["from_po"]);
-        let lines_bill = BillWrite { supplier: Some("S".to_owned()), lines: Some(vec![line("A", 1.0, Some("5"))]), due_date: Some("2027-01-01".to_owned()), ..BillWrite::default() };
+        let lines_bill = BillWrite {
+            supplier: Some("S".to_owned()),
+            lines: Some(vec![line("A", 1.0, Some("5"))]),
+            due_date: Some("2027-01-01".to_owned()),
+            ..BillWrite::default()
+        };
         let doc = bill(&lines_bill, true).unwrap();
         assert_eq!(doc["supplier"], "S");
         assert_eq!(doc["items"][0]["rate"], 5.0);
-        assert_eq!(fields(bill(&BillWrite { supplier: Some("S".to_owned()), ..BillWrite::default() }, false)), ["supplier"]);
-        assert_eq!(fields(bill(&BillWrite { from_po: Some("P".to_owned()), ..BillWrite::default() }, false)), ["from_po"]);
-        assert_eq!(fields(bill(&BillWrite { due_date: Some("soon".to_owned()), ..BillWrite::default() }, false)), ["due_date"]);
+        assert_eq!(
+            fields(bill(
+                &BillWrite {
+                    supplier: Some("S".to_owned()),
+                    ..BillWrite::default()
+                },
+                false
+            )),
+            ["supplier"]
+        );
+        assert_eq!(
+            fields(bill(
+                &BillWrite {
+                    from_po: Some("P".to_owned()),
+                    ..BillWrite::default()
+                },
+                false
+            )),
+            ["from_po"]
+        );
+        assert_eq!(
+            fields(bill(
+                &BillWrite {
+                    due_date: Some("soon".to_owned()),
+                    ..BillWrite::default()
+                },
+                false
+            )),
+            ["due_date"]
+        );
     }
 
     #[test]
@@ -573,23 +755,85 @@ mod tests {
         let doc = invoice(&body, true).unwrap();
         assert_eq!(doc["po_no"], "PO-77");
         assert_eq!(doc["set_posting_time"], 1);
-        assert_eq!(fields(invoice(&InvoiceWrite { posting_date: Some("x".to_owned()), ..InvoiceWrite::default() }, false)), ["posting_date"]);
+        assert_eq!(
+            fields(invoice(
+                &InvoiceWrite {
+                    posting_date: Some("x".to_owned()),
+                    ..InvoiceWrite::default()
+                },
+                false
+            )),
+            ["posting_date"]
+        );
     }
 
     #[test]
     fn payments_and_receipts() {
-        let args = payment(&PaymentWrite { amount: Some("22680".to_owned()), reference: Some("WIRE-1".to_owned()), ..PaymentWrite::default() }, "PINV-1").unwrap();
+        let args = payment(
+            &PaymentWrite {
+                amount: Some("22680".to_owned()),
+                reference: Some("WIRE-1".to_owned()),
+                ..PaymentWrite::default()
+            },
+            "PINV-1",
+        )
+        .unwrap();
         assert_eq!(args["amount"], "22680.00");
         assert_eq!(args["reference_no"], "WIRE-1");
         assert_eq!(args["name"], "PINV-1");
-        assert_eq!(payment(&PaymentWrite::default(), "P").unwrap()["amount"], json!(null));
-        assert_eq!(fields(payment(&PaymentWrite { amount: Some("0".to_owned()), ..PaymentWrite::default() }, "P")), ["amount"]);
-        assert_eq!(fields(payment(&PaymentWrite { date: Some("x".to_owned()), ..PaymentWrite::default() }, "P")), ["date"]);
-        assert_eq!(receipt(&ReceiveWrite::default(), "PO-1").unwrap(), json!({"name": "PO-1", "lines": null}));
-        let some = ReceiveWrite { lines: Some(vec![ReceiptLine { item: "A".to_owned(), qty: 2.0 }]) };
-        assert_eq!(receipt(&some, "PO-1").unwrap()["lines"], json!([{"item_code": "A", "qty": 2.0}]));
-        assert_eq!(fields(receipt(&ReceiveWrite { lines: Some(Vec::new()) }, "PO-1")), ["lines"]);
-        let bad = ReceiveWrite { lines: Some(vec![ReceiptLine { item: String::new(), qty: 0.0 }]) };
+        assert_eq!(
+            payment(&PaymentWrite::default(), "P").unwrap()["amount"],
+            json!(null)
+        );
+        assert_eq!(
+            fields(payment(
+                &PaymentWrite {
+                    amount: Some("0".to_owned()),
+                    ..PaymentWrite::default()
+                },
+                "P"
+            )),
+            ["amount"]
+        );
+        assert_eq!(
+            fields(payment(
+                &PaymentWrite {
+                    date: Some("x".to_owned()),
+                    ..PaymentWrite::default()
+                },
+                "P"
+            )),
+            ["date"]
+        );
+        assert_eq!(
+            receipt(&ReceiveWrite::default(), "PO-1").unwrap(),
+            json!({"name": "PO-1", "lines": null})
+        );
+        let some = ReceiveWrite {
+            lines: Some(vec![ReceiptLine {
+                item: "A".to_owned(),
+                qty: 2.0,
+            }]),
+        };
+        assert_eq!(
+            receipt(&some, "PO-1").unwrap()["lines"],
+            json!([{"item_code": "A", "qty": 2.0}])
+        );
+        assert_eq!(
+            fields(receipt(
+                &ReceiveWrite {
+                    lines: Some(Vec::new())
+                },
+                "PO-1"
+            )),
+            ["lines"]
+        );
+        let bad = ReceiveWrite {
+            lines: Some(vec![ReceiptLine {
+                item: String::new(),
+                qty: 0.0,
+            }]),
+        };
         let mut found = fields(receipt(&bad, "PO-1"));
         found.sort();
         assert_eq!(found, ["lines.0.item", "lines.0.qty"]);

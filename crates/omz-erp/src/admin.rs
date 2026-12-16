@@ -15,6 +15,7 @@ use sqlx::Row;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
+use crate::ADMIN;
 use crate::api;
 use crate::engine::{self, InstallRequest};
 use crate::keys;
@@ -22,7 +23,6 @@ use crate::model::{ErpError, ErpResult, Items};
 use crate::service::{PROCESSES, Place};
 use crate::store::{self, Company, Engine, Phase};
 use crate::writes::Check;
-use crate::ADMIN;
 
 const MAX_LOG_LINES: u32 = 2000;
 /// The bridge's own user inside the ERP, which the user sync leaves alone.
@@ -36,9 +36,18 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/erp/admin/disable", post(admin_disable))
         .route("/api/v1/erp/admin/reconfigure", post(admin_reconfigure))
         .route("/api/v1/erp/admin/logs", get(admin_logs))
-        .route("/api/v1/erp/admin/backups", get(admin_backups).post(admin_backup))
-        .route("/api/v1/erp/admin/backups/{id}/restore", post(admin_restore))
-        .route("/api/v1/erp/admin/role-map", get(admin_role_map_get).put(admin_role_map_set))
+        .route(
+            "/api/v1/erp/admin/backups",
+            get(admin_backups).post(admin_backup),
+        )
+        .route(
+            "/api/v1/erp/admin/backups/{id}/restore",
+            post(admin_restore),
+        )
+        .route(
+            "/api/v1/erp/admin/role-map",
+            get(admin_role_map_get).put(admin_role_map_set),
+        )
         .route("/api/v1/erp/admin/keys", get(admin_keys_list))
         .route("/api/v1/erp/admin/keys/{person}", delete(admin_keys_revoke))
         .route("/api/v1/erp/admin/users/sync", post(admin_users_sync))
@@ -208,7 +217,10 @@ pub(crate) struct Logs {
 }
 
 pub(crate) fn process(wanted: Option<&str>) -> ErpResult<&'static str> {
-    let wanted = wanted.map(str::trim).filter(|w| !w.is_empty()).unwrap_or("backend");
+    let wanted = wanted
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .unwrap_or("backend");
     PROCESSES
         .into_iter()
         .find(|known| *known == wanted)
@@ -219,7 +231,11 @@ pub(crate) fn process(wanted: Option<&str>) -> ErpResult<&'static str> {
     summary = "Read the last lines of one of the ERP's processes",
     params(LogQuery),
     responses((status = 200, description = "The lines", body = Logs)))]
-async fn admin_logs(State(state): State<AppState>, actor: Actor, Query(query): Query<LogQuery>) -> ErpResult<Json<Logs>> {
+async fn admin_logs(
+    State(state): State<AppState>,
+    actor: Actor,
+    Query(query): Query<LogQuery>,
+) -> ErpResult<Json<Logs>> {
     api::require(&actor, ADMIN)?;
     let process = process(query.process.as_deref())?;
     let lines = query.lines.unwrap_or(200).clamp(1, MAX_LOG_LINES);
@@ -232,7 +248,7 @@ async fn admin_logs(State(state): State<AppState>, actor: Actor, Query(query): Q
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct Backup {
-    /// The time stamp erp.admin_restore takes.
+    /// The time stamp `erp.admin_restore` takes.
     pub(crate) id: String,
 }
 
@@ -249,7 +265,10 @@ async fn admin_backup(State(state): State<AppState>, actor: Actor) -> ErpResult<
 #[utoipa::path(get, path = "/api/v1/erp/admin/backups", operation_id = "erp.admin_backups", tag = "erp",
     summary = "List the backups, newest first",
     responses((status = 200, description = "The backups", body = Items<Backup>)))]
-async fn admin_backups(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Items<Backup>>> {
+async fn admin_backups(
+    State(state): State<AppState>,
+    actor: Actor,
+) -> ErpResult<Json<Items<Backup>>> {
     api::require(&actor, ADMIN)?;
     let ids = engine::backups(&state).await?;
     Ok(Json(Items {
@@ -263,7 +282,11 @@ async fn admin_backups(State(state): State<AppState>, actor: Actor) -> ErpResult
     params(("id" = String, Path, description = "The backup's id")),
     extensions(("x-omz-destructive" = json!(true))),
     responses((status = 200, description = "The ERP's state", body = Status)))]
-async fn admin_restore(State(state): State<AppState>, actor: Actor, Path(id): Path<String>) -> ErpResult<Json<Status>> {
+async fn admin_restore(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<Json<Status>> {
     api::require(&actor, ADMIN)?;
     engine::restore(&state, &id).await?;
     note(&state, &actor, "erp.restore", &json!({"backup": id})).await?;
@@ -285,9 +308,18 @@ pub(crate) fn checked_map(map: &RoleMap) -> ErpResult<()> {
     let mut check = Check::default();
     for (permission, roles) in &map.roles {
         if !MAPPED.contains(&permission.as_str()) {
-            check.fail(&format!("roles.{permission}"), &format!("map one of {}", MAPPED.join(", ")));
-        } else if roles.iter().any(|role| PROTECTED.contains(&role.as_str()) || role.trim().is_empty()) {
-            check.fail(&format!("roles.{permission}"), "Administrator, Guest, All and empty names cannot be given");
+            check.fail(
+                &format!("roles.{permission}"),
+                &format!("map one of {}", MAPPED.join(", ")),
+            );
+        } else if roles
+            .iter()
+            .any(|role| PROTECTED.contains(&role.as_str()) || role.trim().is_empty())
+        {
+            check.fail(
+                &format!("roles.{permission}"),
+                "Administrator, Guest, All and empty names cannot be given",
+            );
         }
     }
     check.finish()
@@ -296,7 +328,10 @@ pub(crate) fn checked_map(map: &RoleMap) -> ErpResult<()> {
 #[utoipa::path(get, path = "/api/v1/erp/admin/role-map", operation_id = "erp.admin_role_map_get", tag = "erp",
     summary = "Show which ERP roles each erp permission gives",
     responses((status = 200, description = "The role map", body = RoleMap)))]
-async fn admin_role_map_get(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<RoleMap>> {
+async fn admin_role_map_get(
+    State(state): State<AppState>,
+    actor: Actor,
+) -> ErpResult<Json<RoleMap>> {
     api::require(&actor, ADMIN)?;
     let engine = keys::running(&state).await?;
     let service = engine::service(&state, &engine).await?;
@@ -311,7 +346,11 @@ async fn admin_role_map_get(State(state): State<AppState>, actor: Actor) -> ErpR
     request_body = RoleMap,
     extensions(("x-omz-destructive" = json!(true))),
     responses((status = 200, description = "The role map", body = RoleMap)))]
-async fn admin_role_map_set(State(state): State<AppState>, actor: Actor, Json(body): Json<RoleMap>) -> ErpResult<Json<RoleMap>> {
+async fn admin_role_map_set(
+    State(state): State<AppState>,
+    actor: Actor,
+    Json(body): Json<RoleMap>,
+) -> ErpResult<Json<RoleMap>> {
     api::require(&actor, ADMIN)?;
     checked_map(&body)?;
     keys::running(&state).await?;
@@ -320,7 +359,13 @@ async fn admin_role_map_set(State(state): State<AppState>, actor: Actor, Json(bo
     sqlx::query("UPDATE omz.erp_keys SET permissions = '{}'")
         .execute(state.db()?.pool())
         .await?;
-    note(&state, &actor, "erp.role_map_set", &json!({"roles": body.roles})).await?;
+    note(
+        &state,
+        &actor,
+        "erp.role_map_set",
+        &json!({"roles": body.roles}),
+    )
+    .await?;
     Ok(Json(body))
 }
 
@@ -340,7 +385,10 @@ pub(crate) struct Key {
 #[utoipa::path(get, path = "/api/v1/erp/admin/keys", operation_id = "erp.admin_keys_list", tag = "erp",
     summary = "List who has an ERP key, with their permissions and ERP roles",
     responses((status = 200, description = "The keys", body = Items<Key>)))]
-async fn admin_keys_list(State(state): State<AppState>, actor: Actor) -> ErpResult<Json<Items<Key>>> {
+async fn admin_keys_list(
+    State(state): State<AppState>,
+    actor: Actor,
+) -> ErpResult<Json<Items<Key>>> {
     api::require(&actor, ADMIN)?;
     let rows = sqlx::query(
         "SELECT k.person_id, p.email, p.name, k.erp_user, k.permissions, k.roles, k.updated_at \
@@ -370,7 +418,11 @@ async fn admin_keys_list(State(state): State<AppState>, actor: Actor) -> ErpResu
     summary = "Revoke a person's ERP key; their next call issues a new one if they still hold an erp permission",
     params(("person" = Uuid, Path, description = "The person's id")),
     responses((status = 204, description = "Revoked"), (status = 404, description = "The person has no ERP key")))]
-async fn admin_keys_revoke(State(state): State<AppState>, actor: Actor, Path(person): Path<Uuid>) -> ErpResult<StatusCode> {
+async fn admin_keys_revoke(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(person): Path<Uuid>,
+) -> ErpResult<StatusCode> {
     api::require(&actor, ADMIN)?;
     let engine = keys::running(&state).await?;
     let Some(user) = keys::forget(&state, person).await? else {
@@ -380,7 +432,13 @@ async fn admin_keys_revoke(State(state): State<AppState>, actor: Actor, Path(per
         .await?
         .call("omz_bridge.api.revoke", &json!({"email": user}))
         .await?;
-    note(&state, &actor, "erp.key_revoked", &json!({"person": person, "user": user})).await?;
+    note(
+        &state,
+        &actor,
+        "erp.key_revoked",
+        &json!({"person": person, "user": user}),
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -396,7 +454,11 @@ pub(crate) struct Synced {
 pub(crate) fn to_disable(users: &[Value], active: &[String]) -> Vec<String> {
     users
         .iter()
-        .filter(|user| user.get("enabled").and_then(Value::as_bool).unwrap_or(false))
+        .filter(|user| {
+            user.get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        })
         .filter_map(|user| user.get("user").and_then(Value::as_str))
         .filter(|email| !active.iter().any(|a| a.eq_ignore_ascii_case(email)))
         .filter(|email| !email.eq_ignore_ascii_case(SERVICE_USER))
@@ -420,14 +482,23 @@ async fn admin_users_sync(State(state): State<AppState>, actor: Actor) -> ErpRes
     let disabled = to_disable(&users, &active);
     for email in &disabled {
         service
-            .call("omz_bridge.api.set_enabled", &json!({"email": email, "enabled": 0}))
+            .call(
+                "omz_bridge.api.set_enabled",
+                &json!({"email": email, "enabled": 0}),
+            )
             .await?;
         sqlx::query("DELETE FROM omz.erp_keys WHERE lower(erp_user) = lower($1)")
             .bind(email)
             .execute(state.db()?.pool())
             .await?;
     }
-    note(&state, &actor, "erp.users_synced", &json!({"disabled": disabled})).await?;
+    note(
+        &state,
+        &actor,
+        "erp.users_synced",
+        &json!({"disabled": disabled}),
+    )
+    .await?;
     Ok(Json(Synced {
         kept: users.len().saturating_sub(disabled.len()),
         disabled,
@@ -447,14 +518,20 @@ mod tests {
 
     #[test]
     fn status_reports_the_phase_and_the_processes() {
-        let mut engine = Engine::default();
-        engine.phase = Phase::Installing;
-        engine.step = Some("creating the books".to_owned());
+        let engine = Engine {
+            phase: Phase::Installing,
+            step: Some("creating the books".to_owned()),
+            ..Engine::default()
+        };
         let found = status_of(&engine, Health::Starting, 3);
         assert_eq!(found.health, "starting");
         assert_eq!(found.step.as_deref(), Some("creating the books"));
         assert_eq!(found.people, 3);
-        for (health, word) in [(Health::Missing, "missing"), (Health::Stopped, "stopped"), (Health::Ready, "ready")] {
+        for (health, word) in [
+            (Health::Missing, "missing"),
+            (Health::Stopped, "stopped"),
+            (Health::Ready, "ready"),
+        ] {
             assert_eq!(status_of(&engine, health, 0).health, word);
         }
     }
@@ -472,7 +549,10 @@ mod tests {
     #[test]
     fn role_maps_name_erp_permissions_and_ordinary_roles() {
         let map = |key: &str, roles: &[&str]| RoleMap {
-            roles: BTreeMap::from([(key.to_owned(), roles.iter().map(|r| (*r).to_owned()).collect())]),
+            roles: BTreeMap::from([(
+                key.to_owned(),
+                roles.iter().map(|r| (*r).to_owned()).collect(),
+            )]),
         };
         assert!(checked_map(&map("erp:write", &["Purchase User"])).is_ok());
         assert!(checked_map(&map("admin", &["System Manager"])).is_ok());

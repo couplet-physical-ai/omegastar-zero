@@ -1,5 +1,5 @@
 //! Sign-in to the ERP's own pages through Omegastar Zero: a confidential Keycloak client whose tokens carry the
-//! person's permissions in the `omz_roles` claim, which the bridge maps onto ERPNext roles at every sign-in.
+//! person's permissions in the `omz_roles` claim, which the bridge maps onto `ERPNext` roles at every sign-in.
 
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, Result, settings};
@@ -20,7 +20,7 @@ const MAPPER: &str = "omz roles";
 pub(crate) struct Sso {
     pub(crate) client_id: String,
     pub(crate) client_secret: String,
-    /// Where the ERP's server reaches Keycloak's OpenID endpoints.
+    /// Where the ERP's server reaches Keycloak's `OpenID` endpoints.
     pub(crate) base_url: String,
     /// Where browsers go to sign in.
     pub(crate) authorize_url: String,
@@ -100,7 +100,10 @@ pub(crate) fn oidc_base(keycloak: &str, realm: &str) -> String {
 
 /// The public Keycloak address: the server's public URL with `/kc`, else the configured one.
 pub(crate) fn public_keycloak(public_url: Option<&str>, configured: &str) -> String {
-    match public_url.map(|url| url.trim_end_matches('/')).filter(|url| !url.is_empty()) {
+    match public_url
+        .map(|url| url.trim_end_matches('/'))
+        .filter(|url| !url.is_empty())
+    {
         Some(url) => format!("{url}/kc"),
         None => configured.trim_end_matches('/').to_owned(),
     }
@@ -109,33 +112,42 @@ pub(crate) fn public_keycloak(public_url: Option<&str>, configured: &str) -> Str
 /// Creates or updates the client and its claim mapper; returns what the ERP needs to use it.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn ensure(state: &AppState, erp_url: &str, secret: &str) -> Result<Sso> {
-    let configured = state.config().keycloak.url.clone().ok_or_else(|| Error::Domain {
-        status: StatusCode::SERVICE_UNAVAILABLE,
-        code: "not_ready",
-        message: "no Keycloak URL is configured".to_owned(),
-        hint: "Set [keycloak] url in server.toml.",
-    })?;
+    let configured = state
+        .config()
+        .keycloak
+        .url
+        .clone()
+        .ok_or_else(|| Error::Domain {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "not_ready",
+            message: "no Keycloak URL is configured".to_owned(),
+            hint: "Set [keycloak] url in server.toml.",
+        })?;
     let kc = Keycloak::new(state).await?;
     let rep = client_rep(erp_url, secret);
-    let id = match client_id(&kc).await? {
-        Some(id) => {
-            kc.send(kc.request(Method::PUT, kc.url(&["clients", &id])?).json(&rep), "client")
-                .await?;
-            ensure_mapper(&kc, &id).await?;
-            id
-        }
-        None => {
-            let response = kc
-                .send(kc.request(Method::POST, kc.url(&["clients"])?).json(&rep), "client")
-                .await?;
-            let created = response
-                .headers()
-                .get(LOCATION)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|location| location.rsplit('/').next())
-                .map(str::to_owned);
-            created.unwrap_or_default()
-        }
+    let id = if let Some(id) = client_id(&kc).await? {
+        kc.send(
+            kc.request(Method::PUT, kc.url(&["clients", &id])?)
+                .json(&rep),
+            "client",
+        )
+        .await?;
+        ensure_mapper(&kc, &id).await?;
+        id
+    } else {
+        let response = kc
+            .send(
+                kc.request(Method::POST, kc.url(&["clients"])?).json(&rep),
+                "client",
+            )
+            .await?;
+        let created = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| location.rsplit('/').next())
+            .map(str::to_owned);
+        created.unwrap_or_default()
     };
     tracing::info!(client = %id, "the ERP sign-in client is set");
     let public = settings::get::<String>(state.db()?.pool(), PUBLIC_URL_SETTING).await?;
@@ -155,8 +167,11 @@ pub(crate) async fn ensure(state: &AppState, erp_url: &str, secret: &str) -> Res
 pub(crate) async fn remove(state: &AppState) -> Result<()> {
     let kc = Keycloak::new(state).await?;
     if let Some(id) = client_id(&kc).await? {
-        kc.send(kc.request(Method::DELETE, kc.url(&["clients", &id])?), "client")
-            .await?;
+        kc.send(
+            kc.request(Method::DELETE, kc.url(&["clients", &id])?),
+            "client",
+        )
+        .await?;
     }
     Ok(())
 }
@@ -203,7 +218,11 @@ mod tests {
         assert_eq!(rep["publicClient"], false);
         assert_eq!(rep["secret"], "s3cret");
         assert_eq!(rep["directAccessGrantsEnabled"], false);
-        assert!(rep["attributes"].get("pkce.code.challenge.method").is_none());
+        assert!(
+            rep["attributes"]
+                .get("pkce.code.challenge.method")
+                .is_none()
+        );
         assert_eq!(
             rep["redirectUris"][0],
             "https://erp.example.com/api/method/frappe.integrations.oauth2_logins.custom/omz"
@@ -217,9 +236,18 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert_eq!(redirect_uri("https://h"), "https://h/api/method/frappe.integrations.oauth2_logins.custom/omz");
-        assert_eq!(oidc_base("http://127.0.0.1:8180/kc/", "omz"), "http://127.0.0.1:8180/kc/realms/omz/protocol/openid-connect");
-        assert_eq!(public_keycloak(Some("https://omz.example.com/"), "http://x/kc"), "https://omz.example.com/kc");
+        assert_eq!(
+            redirect_uri("https://h"),
+            "https://h/api/method/frappe.integrations.oauth2_logins.custom/omz"
+        );
+        assert_eq!(
+            oidc_base("http://127.0.0.1:8180/kc/", "omz"),
+            "http://127.0.0.1:8180/kc/realms/omz/protocol/openid-connect"
+        );
+        assert_eq!(
+            public_keycloak(Some("https://omz.example.com/"), "http://x/kc"),
+            "https://omz.example.com/kc"
+        );
         assert_eq!(public_keycloak(Some(""), "http://x/kc/"), "http://x/kc");
         assert_eq!(public_keycloak(None, "http://x/kc"), "http://x/kc");
     }

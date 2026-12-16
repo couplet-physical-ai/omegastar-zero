@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::{OpenApi, ToSchema};
 
+use crate::READ;
 use crate::api;
 use crate::docs::{Context, Kind, Person, time};
 use crate::keys::with_session;
 use crate::model::{ErpError, ErpResult, Items, Money, Paging, optional, text};
-use crate::READ;
 
 /// The document types approvals cover.
 pub(crate) const APPROVABLE: [Kind; 3] = [Kind::PurchaseOrder, Kind::Bill, Kind::Invoice];
@@ -61,7 +61,13 @@ pub(crate) fn approval(ctx: &Context, row: &Value) -> Approval {
         actions: row
             .get("actions")
             .and_then(Value::as_array)
-            .map(|actions| actions.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .map(|actions| {
+                actions
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default(),
         requested_by: ctx.person(&text(row, "owner")),
         modified: time(&text(row, "modified")),
@@ -132,17 +138,20 @@ pub(crate) fn approvable(slug: &str) -> ErpResult<Kind> {
     if APPROVABLE.contains(&kind) {
         Ok(kind)
     } else {
-        Err(ErpError::field("doctype", "approvals cover purchase_order, bill and invoice"))
+        Err(ErpError::field(
+            "doctype",
+            "approvals cover purchase_order, bill and invoice",
+        ))
     }
 }
 
 /// A refusal without a field names `action`, the body's only required field.
 fn about_action(error: ErpError) -> ErpError {
     match error {
-        ErpError::Invalid { fields, message, .. } if fields.is_empty() => {
-            ErpError::field("action", &message)
-        }
-        other => other,
+        ErpError::Invalid {
+            fields, message, ..
+        } if fields.is_empty() => ErpError::field("action", &message),
+        other @ (ErpError::Core(_) | ErpError::Invalid { .. }) => other,
     }
 }
 
@@ -210,8 +219,14 @@ mod tests {
         assert_eq!(found.actions, ["Approve", "Reject"]);
         assert_eq!(found.requested_by.name, "Ada Lovelace");
         assert_eq!(found.modified, "2026-12-16T09:30:00Z");
-        assert_eq!(found.desk_url, "https://erp.example.com/app/purchase-invoice/ACC-PINV-2026-00004");
-        let odd = approval(&ctx, &json!({"doctype": "Journal Entry", "name": "J1", "total": 1, "currency": "EUR"}));
+        assert_eq!(
+            found.desk_url,
+            "https://erp.example.com/app/purchase-invoice/ACC-PINV-2026-00004"
+        );
+        let odd = approval(
+            &ctx,
+            &json!({"doctype": "Journal Entry", "name": "J1", "total": 1, "currency": "EUR"}),
+        );
         assert_eq!(odd.doctype, "Journal Entry");
         assert_eq!(odd.title, "J1");
         assert_eq!(odd.total.currency, "EUR");
@@ -221,22 +236,38 @@ mod tests {
     #[test]
     fn only_orders_bills_and_invoices_have_approvals() {
         assert_eq!(approvable("bill").ok(), Some(Kind::Bill));
-        assert!(matches!(approvable("supplier"), Err(ErpError::Invalid { .. })));
-        assert!(matches!(approvable("nope"), Err(ErpError::Core(Error::NotFound { .. }))));
+        assert!(matches!(
+            approvable("supplier"),
+            Err(ErpError::Invalid { .. })
+        ));
+        assert!(matches!(
+            approvable("nope"),
+            Err(ErpError::Core(Error::NotFound { .. }))
+        ));
     }
 
     #[test]
     fn refusals_name_the_action() {
-        let plain = ErpError::Invalid { code: "erp_invalid", message: "Ship is not an action".to_owned(), fields: BTreeMap::new() };
+        let plain = ErpError::Invalid {
+            code: "erp_invalid",
+            message: "Ship is not an action".to_owned(),
+            fields: BTreeMap::new(),
+        };
         let ErpError::Invalid { fields, .. } = about_action(plain) else {
             panic!("changed kind");
         };
-        assert_eq!(fields.get("action").map(String::as_str), Some("Ship is not an action"));
+        assert_eq!(
+            fields.get("action").map(String::as_str),
+            Some("Ship is not an action")
+        );
         let named = ErpError::field("qty", "bad");
         let ErpError::Invalid { fields, .. } = about_action(named) else {
             panic!("changed kind");
         };
         assert!(fields.contains_key("qty"));
-        assert!(matches!(about_action(ErpError::Core(Error::Unauthorized)), ErpError::Core(Error::Unauthorized)));
+        assert!(matches!(
+            about_action(ErpError::Core(Error::Unauthorized)),
+            ErpError::Core(Error::Unauthorized)
+        ));
     }
 }

@@ -1,5 +1,6 @@
 //! The ERP engine's state, kept in `omz.settings` with its secrets encrypted.
 
+use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use chrono::{DateTime, Utc};
@@ -14,7 +15,7 @@ pub(crate) const ENGINE_SETTING: &str = "erp.engine";
 pub(crate) const URL_SETTING: &str = "erp.url";
 /// Where the ERP sends its webhooks; the daemon's internal listener on podman when unset.
 pub(crate) const HOOK_URL_SETTING: &str = "erp.hook_url";
-/// The ERP role map: Omegastar Zero permission to ERPNext roles.
+/// The ERP role map: Omegastar Zero permission to `ERPNext` roles.
 pub(crate) const ROLE_MAP_SETTING: &str = "erp.role_map";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -37,7 +38,7 @@ pub(crate) struct Company {
     pub(crate) abbr: Option<String>,
     /// ISO 4217 code, `USD` when absent.
     pub(crate) currency: Option<String>,
-    /// Country name as ERPNext knows it, `United States` when absent.
+    /// Country name as `ERPNext` knows it, `United States` when absent.
     pub(crate) country: Option<String>,
     /// IANA time zone, `UTC` when absent.
     pub(crate) timezone: Option<String>,
@@ -50,7 +51,7 @@ pub(crate) struct Secrets {
     pub redis: String,
     pub admin: String,
     pub hook: String,
-    /// `api_key:api_secret` of the OMZ service account inside ERPNext.
+    /// `api_key:api_secret` of the OMZ service account inside `ERPNext`.
     pub service_key: Option<String>,
     /// The Keycloak client secret of the ERP sign-in.
     pub sso: Option<String>,
@@ -115,16 +116,14 @@ pub(crate) async fn seal(state: &AppState, secrets: &Secrets) -> Result<String> 
 
 pub(crate) async fn secrets(state: &AppState, engine: &Engine) -> Result<Secrets> {
     let encoded = engine.secrets.as_deref().ok_or_else(not_installed)?;
-    let sealed = STANDARD
-        .decode(encoded)
-        .map_err(|_bad| not_installed())?;
+    let sealed = STANDARD.decode(encoded).map_err(|_bad| not_installed())?;
     let plain = crypto::decrypt(state, &sealed).await?;
     Ok(serde_json::from_slice(&plain)?)
 }
 
 pub(crate) fn not_installed() -> Error {
     Error::Domain {
-        status: axum::http::StatusCode::CONFLICT,
+        status: StatusCode::CONFLICT,
         code: "erp_not_installed",
         message: "the ERP is not installed".to_owned(),
         hint: "An admin installs it with erp.install (omzero erp install).",
