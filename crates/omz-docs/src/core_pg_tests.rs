@@ -1353,4 +1353,88 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         app.db.close().await;
     }
+
+    fn keys(list: &Value) -> Vec<String> {
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["key"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn space_lists_filter_page_and_show_spaces_seen_through_one_page() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ALP", None).await;
+        app.space(ADA, "BET", None).await;
+        app.space(
+            ADA,
+            "SEC",
+            Some(json!([{"principal": person(ADA), "level": "admin"}])),
+        )
+        .await;
+        let shared = app.page(ADA, "SEC", "Shared", None).await;
+        app.page(ADA, "SEC", "Hidden", None).await;
+        app.restrict(
+            shared,
+            &[(person(ADA), Level::Admin), (person(BOB), Level::View)],
+        )
+        .await;
+        app.ok(
+            ADA,
+            Method::PATCH,
+            "/api/v1/docs/spaces/BET",
+            Some(json!({"archived": true})),
+        )
+        .await;
+        app.ok(ADA, Method::PUT, "/api/v1/docs/spaces/ALP/star", None)
+            .await;
+        let list = |who, q: &str| {
+            let uri = format!("/api/v1/docs/spaces{q}");
+            let app = &app;
+            async move { app.ok(who, Method::GET, &uri, None).await }
+        };
+        assert_eq!(keys(&list(ADA, "").await), ["SEC", "ALP"]);
+        assert_eq!(
+            keys(&list(ADA, "?include_archived=true").await),
+            ["SEC", "BET", "ALP"]
+        );
+        assert_eq!(keys(&list(ADA, "?q=space%20a").await), ["ALP"]);
+        assert_eq!(keys(&list(ADA, "?q=se").await), ["SEC"]);
+        assert_eq!(keys(&list(ADA, "?starred=true").await), ["ALP"]);
+        assert_eq!(
+            keys(&list(ADA, "?kind=team&include_archived=true").await),
+            ["SEC", "BET", "ALP"]
+        );
+        let first = list(ADA, "?limit=1").await;
+        assert_eq!(keys(&first), ["SEC"]);
+        let cursor = first["next_cursor"].as_str().unwrap().to_owned();
+        let second = list(ADA, &format!("?limit=1&cursor={cursor}")).await;
+        assert_eq!(keys(&second), ["ALP"]);
+        assert_eq!(second["next_cursor"], Value::Null);
+        let bob = list(BOB, "").await;
+        assert_eq!(keys(&bob), ["SEC", "ALP"]);
+        let sec = bob["items"].get(0).unwrap();
+        assert_eq!(
+            (sec["partial"].clone(), sec["my_level"].clone()),
+            (json!(true), Value::Null)
+        );
+        assert_eq!(sec["page_count"], json!(1));
+        let alp = bob["items"].get(1).unwrap();
+        assert_eq!(
+            (alp["partial"].clone(), alp["my_level"].clone()),
+            (json!(false), json!("edit"))
+        );
+        assert_eq!(alp["starred"], json!(false));
+        let (status, _) = app
+            .call(CAROL, Method::GET, "/api/v1/docs/spaces/SEC", None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        app.ok(ADA, Method::GET, "/api/v1/docs/me", None).await;
+        assert_eq!(keys(&list(ADA, "?kind=personal").await), ["~ada"]);
+        app.db.close().await;
+    }
 }
