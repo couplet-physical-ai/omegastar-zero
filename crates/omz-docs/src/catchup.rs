@@ -96,7 +96,7 @@ pub async fn drain(st: &AppState, wait: Duration) -> Caught {
             };
         }
     };
-    let total = stale.len();
+    let mut left = stale.len();
     let mut caught = Caught::default();
     let pages = stale.into_iter().map(|id| rooms.get(id));
     let mut runs = stream::iter(pages)
@@ -105,11 +105,12 @@ pub async fn drain(st: &AppState, wait: Duration) -> Caught {
     let ran = time::timeout(wait, async {
         while let Some(o) = runs.next().await {
             caught.add(o);
+            left -= 1;
         }
     })
     .await;
+    caught.skipped = left;
     if ran.is_err() {
-        caught.skipped = total.saturating_sub(caught.derived + caught.unchanged + caught.failed);
         tracing::warn!(
             left = caught.skipped,
             "derives left at stop; the boot sweep derives them"

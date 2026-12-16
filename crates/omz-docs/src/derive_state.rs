@@ -1,5 +1,4 @@
 //! What derives share in one process: the derive permits, the spawned derive tasks and the failing pages.
-//! It also holds a test gate between commit and push.
 //! The shutdown drain waits for the tasks; the sweeper retries the failing pages.
 
 use std::collections::HashMap;
@@ -37,7 +36,6 @@ pub struct DeriveState {
     longest_wait_ms: AtomicU64,
     tasks: Arc<Tasks>,
     failing: Mutex<HashMap<Uuid, Streak>>,
-    gate: Mutex<Option<Arc<Semaphore>>>,
 }
 
 impl Default for DeriveState {
@@ -50,7 +48,6 @@ impl Default for DeriveState {
             longest_wait_ms: AtomicU64::new(0),
             tasks: Arc::default(),
             failing: Mutex::default(),
-            gate: Mutex::default(),
         }
     }
 }
@@ -184,18 +181,6 @@ impl DeriveState {
     /// Forgets failing pages that were derived elsewhere or deleted since.
     pub fn keep_failing(&self, stale: &[Uuid]) {
         lock(&self.failing).retain(|page, _| stale.contains(page));
-    }
-
-    /// Test seam: while `gate` has no permit, every derive waits between its commit and its push.
-    pub fn gate_after_commit(&self, gate: Option<Arc<Semaphore>>) {
-        *lock(&self.gate) = gate;
-    }
-
-    pub async fn pass_commit_gate(&self) {
-        let gate = lock(&self.gate).clone();
-        if let Some(g) = gate {
-            drop(g.acquire().await);
-        }
     }
 }
 
