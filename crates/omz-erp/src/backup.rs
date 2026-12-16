@@ -1,5 +1,6 @@
-//! The ERP as an engine of the `services.*` admin operations: `services.logs` reads the backend's log, and
-//! `services.backup` and `services.restore` keep the books (MariaDB) and their files as one archive.
+//! The ERP as an engine of the `services.*` admin operations.
+//! `services.logs` reads the backend's log, and `services.backup` and `services.restore` keep the books
+//! (MariaDB) and their files as one archive.
 
 use std::path::Path;
 

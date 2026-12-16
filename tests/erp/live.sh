@@ -2,15 +2,15 @@
 # Live check of the ERP module on a server that tests/runtime/live.sh set up on podman.
 # It installs the ERP through omzero, then runs purchase-to-pay as two people:
 # Ada buys over MCP (`omzero mcp`), Bob pays and approves over the CLI (`omzero erp ...`).
-# It also checks that the books name the real person behind each change,
-# that someone with no ERP role is refused, that a webhook reaches the owner as a notice,
-# the bridge's outstanding amounts and report runner, and services.backup and services.restore.
+# It also checks that the books name the real person behind each change.
+# Someone with no ERP role is refused, and a webhook reaches the owner as a notice.
+# Then the bridge's outstanding amounts and report runner, and services.backup and services.restore.
 #
-#   tests/erp/live.sh install    # erp.admin_install, then wait until installed
-#   tests/erp/live.sh people     # Ada, Bob and Carol with their roles and CLI profiles
-#   tests/erp/live.sh p2p        # purchase-to-pay, approvals, refusal, notice, reports
-#   tests/erp/live.sh backup     # services.backup, a change, services.restore, the change is gone
-#   tests/erp/live.sh down       # erp.admin_remove and the ERP's volumes
+#   tests/erp/live.sh install    # erp.admin_install until installed.
+#   tests/erp/live.sh people     # Ada, Bob and Carol with their roles and CLI profiles.
+#   tests/erp/live.sh p2p        # purchase-to-pay, approvals, refusal, notice, reports.
+#   tests/erp/live.sh backup     # services.backup, a change, services.restore: the change is gone.
+#   tests/erp/live.sh down       # erp.admin_remove and the ERP's volumes.
 #
 # Uses the same variables as tests/runtime/live.sh (OMZ_LIVE_NAME, OMZ_LIVE_PORT, XDG_STATE_HOME, ...).
 set -euo pipefail

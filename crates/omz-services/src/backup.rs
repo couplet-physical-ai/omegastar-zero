@@ -1,5 +1,5 @@
-//! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive under
-//! `<data_dir>/backups/<id>/`. An installed service module's data is its schema in the server's
+//! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive
+//! under `<data_dir>/backups/<id>/`. An installed service module's data is its schema in the server's
 //! database; a built-in engine's is its own database (see [`crate::engines`]), unless the engine
 //! backs up its data itself through [`crate::engines::OwnBackup`].
 

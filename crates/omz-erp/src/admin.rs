@@ -1,5 +1,5 @@
-//! Running the ERP: install, turn on and off, status, logs, the role map and people's keys. Backups are
-//! `services.backup` and `services.restore` of the module `erp`.
+//! Running the ERP: install, turn on and off, status, logs, the role map and people's keys.
+//! Backups are `services.backup` and `services.restore` of the module `erp`.
 
 use std::collections::BTreeMap;
 
@@ -186,8 +186,8 @@ async fn admin_remove(State(state): State<AppState>, actor: Actor) -> ErpResult<
 pub(crate) struct Addresses {
     /// Where people open the ERP. By default its host under the server's domain, or its own port.
     pub(crate) url: Option<String>,
-    /// Where the ERP sends webhooks. By default the daemon's internal listener on podman; on K3s there is
-    /// no default, so set an address of the daemon the ERP's pods can reach.
+    /// Where the ERP sends webhooks. By default the daemon's internal listener on podman.
+    /// On K3s there is no default, so set an address of the daemon the ERP's pods can reach.
     pub(crate) hook_url: Option<String>,
 }
 
@@ -523,9 +523,16 @@ mod tests {
     use omz_runtime::Health;
     use serde_json::json;
 
-    use super::{Addresses, RoleMap, address_changes, checked_map, process, status_of, to_disable};
+    use super::{
+        Addresses, RoleMap, address_changes, checked_map, process, routes, status_of, to_disable,
+    };
     use crate::model::ErpError;
     use crate::store::{Engine, Phase};
+
+    #[test]
+    fn the_admin_operations_have_routes() {
+        assert!(routes().has_routes());
+    }
 
     #[test]
     fn addresses_are_saved_cleared_or_refused() {

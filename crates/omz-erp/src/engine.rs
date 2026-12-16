@@ -491,8 +491,9 @@ pub(crate) fn backup_files(listing: &str, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// Replaces the books and their files with the archive `file`, which [`archive`] wrote, migrates, configures
-/// the site again with a new service key and forgets every person's key, which the restored books may not hold.
+/// Replaces the books and their files with the archive `file`, which [`archive`] wrote.
+/// Then migrates, configures the site again with a new service key, and forgets every person's key,
+/// since the restored books may not hold it.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn restore(state: &AppState, file: &FsPath) -> Result<()> {
     let _guard = claim()?;

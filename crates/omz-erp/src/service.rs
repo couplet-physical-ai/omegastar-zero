@@ -332,8 +332,9 @@ fn redis(secrets: &Secrets, name: &str, port: u16, keep: Keep) -> Container {
     container
 }
 
-/// The ERP service. Every process listens on the pod's loopback; only the web front faces out: on the host's
-/// loopback with podman, on the pod address with K3s, where the cluster Service reaches it.
+/// The ERP service. Every process listens on the pod's loopback, and only the web front faces out.
+/// With podman it is on the host's loopback. With K3s it is on the pod address, where the cluster Service
+/// reaches it.
 pub(crate) fn spec(secrets: &Secrets, kind: RuntimeKind) -> ServiceSpec {
     let mut containers = vec![
         database(secrets),

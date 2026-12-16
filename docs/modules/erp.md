@@ -6,17 +6,19 @@ The ERP covers the books: purchase orders, bills, invoices, payments and approva
 
 ## How it works
 
-The server runs ERPNext as one service, `omz-erp`, made of MariaDB, two Redis instances and the ERPNext processes (backend, websocket, worker, scheduler and the web front end). Nothing else uses MariaDB. On podman it is one pod on the host's loopback. On K3s it is a Deployment with one replica, the `Recreate` strategy and volume claims for the database and the site files, so only one MariaDB process ever writes a volume.
+The server runs ERPNext as one service, `omz-erp`, made of MariaDB, two Redis instances and the ERPNext processes (backend, websocket, worker, scheduler and the web front end). Nothing else uses MariaDB. On podman it is one pod on the host's loopback. On K3s it is a Deployment with one replica and volume claims for the database and the site files. Its `Recreate` strategy stops the old pod before the new one starts, so only one MariaDB ever writes the volume.
 
-The image adds the OMZ Bridge app (`addons/erp/omz_bridge`), a small Frappe app under its own licence. It configures the site, runs reports and answers the few questions ERPNext's REST API does not, such as what a supplier is still owed.
+The image adds the OMZ Bridge (`addons/erp/omz_bridge`), a small Frappe app under its own licence. It sets the site up, runs reports, and answers what ERPNext's REST API cannot, such as a supplier's balance.
 
-Every person who holds an `erp:*` permission gets an ERP user and their own ERP API key on their first call. The daemon keeps the key encrypted and calls the ERP as that person. The books therefore record the real person as the owner, submitter or payer of every document, and ERPNext's own role checks apply. People who open ERPNext sign in through the server's Keycloak.
+Every person who holds an `erp:*` permission gets an ERP user and their own ERP API key on their first call. The daemon keeps the key encrypted and calls the ERP as that person. The books therefore record the real person as the owner, submitter or payer of every document, and ERPNext's own role checks apply.
 
-The ERP sends a webhook when someone submits a purchase order, a bill or an invoice, or a payment. The daemon checks its signature and tells the document's owner when someone else submitted or paid it, as an ERP notice in [Notifications](notifications.md).
+People who open ERPNext sign in through the server's Keycloak.
+
+When someone submits or pays another person's document, a webhook from the ERP gets the owner a notice in [Notifications](notifications.md).
 
 ## Install
 
-The module is on by default, but there are no books until an admin installs them. Until then `erp.info` answers `404 erp_not_installed`, and the app shows the setup steps instead of the ERP pages.
+The module is on by default, but there are no books until an admin installs them. Until then `erp.info` answers `404 erp_not_installed` and the app shows the setup steps.
 
 ```sh
 omzero erp admin install --data '{"company": {"name": "Calder Works", "abbr": "CW", "currency": "USD", "country": "United States"}}'
@@ -37,7 +39,7 @@ Installation runs in the background: it pulls the image, starts the processes, c
 
 ### Webhooks on K3s
 
-On podman, the ERP sends its webhooks to the daemon's internal listener on the loopback. On K3s the ERP's pods cannot reach that listener, so `hook_url` is required there. Without it the ERP sends no webhooks and nobody gets ERP notices. Set it to the daemon's `/api/v1/erp/hooks` at an address the pods reach, with a certificate they trust:
+On podman, the ERP sends its webhooks to the daemon's internal listener on the loopback. The ERP's pods on K3s cannot reach that listener, so there `hook_url` is required; without it, no webhooks and no ERP notices. Point it at the daemon's `/api/v1/erp/hooks`, at an address the pods reach and with a certificate they trust:
 
 ```sh
 omzero erp admin reconfigure --data '{"hook_url": "https://omz.example.com/api/v1/erp/hooks"}'

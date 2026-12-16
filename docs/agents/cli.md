@@ -152,7 +152,7 @@ omzero server runtime restart vaultwarden
 
 ## ERP
 
-`omzero erp …` works the books as the caller: the ERP records whoever owns the profile's key as the owner, submitter or payer, and refuses what their `erp:*` permissions and ERPNext roles do not allow. The [ERP module](../modules/erp.md) explains how it runs.
+`omzero erp …` works the books as the caller. The ERP records whoever owns the profile's key as the owner, submitter or payer. It refuses what their `erp:*` permissions and ERPNext roles do not allow. The [ERP module](../modules/erp.md) explains how it runs.
 
 ```sh
 omzero erp info                                   # the company, your ERP user and roles, what you may do
