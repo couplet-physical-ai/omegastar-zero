@@ -97,7 +97,7 @@ On a server with a domain, sign in with a passkey instead of a password. `omzero
 omzero login https://work.example.com --passkey
 ```
 
-`--google` works the same way. Without a browser on this machine, open the printed link on any device; the CLI waits up to ten minutes. After an admin reset, your password is temporary: `login` asks for a new one, or takes it from `--new-password` or `OMZ_NEW_PASSWORD`.
+`--google` signs in with Google in the browser instead. Without a browser on this machine, open the printed link on any device; the CLI waits up to ten minutes. After an admin reset, your password is temporary: `login` asks for a new one, or takes it from `--new-password` or `OMZ_NEW_PASSWORD`.
 
 ```sh
 OMZ_PASSWORD='temporary one' OMZ_NEW_PASSWORD='my own' omzero login https://work.example.com --email ada@example.com
@@ -115,7 +115,7 @@ omzero account password                              # change it, or set one on 
 omzero account password --remove                     # passkeys only from now on
 ```
 
-`account password` asks for the current and the new password; scripts pass `--current` and `--new`. Setting a first password needs a profile signed in with a passkey session, not only an API key.
+`account password` asks for the current and the new password; scripts pass `--current` and `--new`. It sends the profile's app session, because only a session may set the first password of a passkey-only account; an API key alone gets `session_required`.
 
 Admins reset someone else's access with the generated commands, by person id:
 

@@ -26,6 +26,32 @@ Each call runs in-process through the server's normal routes, with the caller's 
 
 The MCP endpoint runs in stateless mode and answers with JSON. Anonymous requests get `401`. The `mcp` module can be turned off under **Settings → Modules**.
 
+## Passwords, passkeys and recovery
+
+Agents manage sign-in methods with these tools. Only creating a passkey and signing in with one need a browser: `me_passkey_register` and `auth_handoff_create` answer a link for the person to open.
+
+| Tool | Hint | What it does |
+|------|------|--------------|
+| `me_security` | read-only | Your password, passkeys, linked accounts, and whether this server offers passkeys. |
+| `me_passkeys_list` | read-only | Your passkeys, paged with `limit` and `cursor`. |
+| `me_passkey_rename` | | Renames a passkey: `{"id": "…", "body": {"label": "Work laptop"}}`. |
+| `me_passkey_delete` | destructive | Deletes a passkey; `last_credential` when it is the last way in. |
+| `me_passkey_register` | | A link that adds a passkey in the browser. |
+| `me_password_set` | destructive | Changes your password, with `current`. |
+| `me_password_remove` | destructive | Passkeys only from now on; needs a passkey. |
+| `access_user_security` | read-only | How someone signs in. Needs `access:read`. |
+| `access_user_password_reset` | destructive | A temporary password for someone locked out, shown once. Needs `access:admin`. |
+| `access_user_passkeys_clear` | destructive | Removes someone's passkeys, as after a lost device. Needs `access:admin`. |
+
+An API key cannot give a passkey-only account its first password (`session_required`), so a leaked key cannot add a way in. Clients that honour the hints ask before the destructive calls.
+
+```sh
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"me_passkeys_list","arguments":{"limit":10}}}' | omzero mcp
+echo '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"access_user_password_reset","arguments":{"id":"0193…","body":{"temporary":true}}}}' | omzero mcp
+```
+
+The second answers `{"password": "…", "temporary": true}`. The person signs in with that password and chooses a new one.
+
 ## Print a ready configuration
 
 ```sh
