@@ -1,7 +1,7 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 use std::{fmt, iter};
 
@@ -27,6 +27,17 @@ pub enum Mode {
 #[derive(Debug, Clone)]
 pub struct AppState {
     inner: Arc<Inner>,
+}
+
+/// A handle on an [`AppState`] that does not keep it alive ([`AppState::downgrade`]).
+#[derive(Debug, Clone)]
+pub struct WeakAppState(Weak<Inner>);
+
+impl WeakAppState {
+    /// The state, while something else still holds it.
+    pub fn upgrade(&self) -> Option<AppState> {
+        self.0.upgrade().map(|inner| AppState { inner })
+    }
 }
 
 #[derive(Debug)]
@@ -134,6 +145,11 @@ impl AppState {
         self.inner.authenticator
     }
 
+    /// A handle for values the state itself holds, so they never keep it alive.
+    pub fn downgrade(&self) -> WeakAppState {
+        WeakAppState(Arc::downgrade(&self.inner))
+    }
+
     /// The state's one value of type `T`, made by `init` on first use; every clone of the state shares it.
     /// A module keeps what its routes and background tasks share here. `init` must not call `extension`.
     pub fn extension<T: Any + Send + Sync>(&self, init: impl FnOnce() -> T) -> Arc<T> {
@@ -229,6 +245,19 @@ mod tests {
             spec("docs", ModuleState::Disabled),
         ];
         AppState::new(config, specs, setup_authenticator).unwrap()
+    }
+
+    #[test]
+    fn a_weak_handle_finds_the_state_only_while_it_lives() {
+        let state = state();
+        let weak = state.downgrade();
+        let found = weak.upgrade().unwrap();
+        assert!(Arc::ptr_eq(
+            &found.extension(|| 7_u8),
+            &state.extension(|| 8_u8)
+        ));
+        drop((found, state));
+        assert!(weak.upgrade().is_none());
     }
 
     #[test]

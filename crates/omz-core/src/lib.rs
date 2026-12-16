@@ -24,7 +24,7 @@ pub use error::{Error, Result};
 pub use module::{ModuleSpec, ModuleState};
 pub use page::{ListQuery, Page};
 pub use person::PersonRef;
-pub use state::{AppState, Mode};
+pub use state::{AppState, Mode, WeakAppState};
 
 use sqlx::migrate::Migrator;
 
