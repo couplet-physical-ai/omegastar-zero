@@ -3,12 +3,14 @@
 
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
-import { Button, Dialog, Field } from "../../host/ui";
-import { asConnectError } from "../../host/connect";
+import { formKey, SelectField, useForm } from "../../../../ui";
+import { Field, FormDialog } from "../../host/ui";
+import { asConnectError, withWords } from "../../host/connect";
 import { sayError } from "../../data/codeWords";
 import { cache, docs } from "../../data/store";
 import type { DocSpace, Template } from "../../data/types";
-import { focusFirstField, submitOnEnter } from "../home/kit";
+import { templateRules, type TemplateValues } from "../../rules";
+import { spaceCreator } from "../../shell/sidebar/CreateSpaceDialog";
 
 const STARTER = "## Summary\n\n## Details\n\n## Next steps\n";
 
@@ -38,75 +40,73 @@ export function CreateTemplate({ scopes, initialScope, categories, onClose, onCr
   scopes: { value: string; label: string }[]; initialScope: string; categories: string[]; onClose(): void; onCreated(t: Template): void;
   from?: TemplateSource;
 }) {
-  const [scope, setScope] = useState(scopes.some((s) => s.value === initialScope) ? initialScope : (scopes[0]?.value ?? ""));
-  const asked = useWidens(from, scope);
   const [refusedWide, setRefusedWide] = useState(false);
+  const form = useForm({
+    formKey: formKey("docs", "template", "new", from?.id),
+    initial: {
+      name: from?.title.trim() ?? "",
+      description: "",
+      category: "",
+      icon: "",
+      scope: scopes.some((s) => s.value === initialScope) ? initialScope : (scopes[0]?.value ?? ""),
+      markdown: STARTER,
+    },
+    rules: templateRules,
+    onSubmit: async (v: TemplateValues): Promise<Template | null> => {
+      const wide = refusedWide || asked === true;
+      const body = from ? { from_page_id: from.id, ...(wide && from.admin ? { widen: true } : {}) } : { markdown: v.markdown };
+      try {
+        const t = await docs().createTemplate({ space_key: v.scope || null, name: v.name.trim(), description: v.description.trim(), category: v.category.trim() || "General", ...(v.icon.trim() ? { icon: v.icon.trim() } : {}), ...body });
+        cache.invalidate(/^\/templates/);
+        return t;
+      } catch (e) {
+        // The server's own check that it widens: the note below says so and the button asks again, with nothing lost.
+        if (asConnectError(e).code === "docs_template_widens") return (setRefusedWide(true), null);
+        throw withWords(e, sayError(e, "The template wasn't saved. Try again."));
+      }
+    },
+    onSuccess: (t) => t && onCreated(t),
+  });
+  const { scope } = form.values;
+  const asked = useWidens(from, scope);
   // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- dependencies chosen on purpose, as in the Folio source; resets local state when its input changes, as in the Folio source
   useEffect(() => setRefusedWide(false), [scope]);
   const widens = asked === true || refusedWide;
   const blocked = widens && !from?.admin;
   const reach = scope ? `everyone who can see ${scopes.find((s) => s.value === scope)?.label.replace(/ only$/, "") ?? scope}` : "everyone in your organization";
-  const [name, setName] = useState(from?.title.trim() ?? "");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
-  const [icon, setIcon] = useState("");
-  const [markdown, setMarkdown] = useState(STARTER);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const go = async () => {
-    if (!name.trim()) return setError("Give the template a name.");
-    setBusy(true);
-    setError(null);
-    try {
-      const body = from ? { from_page_id: from.id, ...(widens && from.admin ? { widen: true } : {}) } : { markdown };
-      const t = await docs().createTemplate({ space_key: scope || null, name: name.trim(), description: description.trim(), category: category.trim() || "General", ...(icon.trim() ? { icon: icon.trim() } : {}), ...body });
-      cache.invalidate(/^\/templates/);
-      onCreated(t);
-    } catch (e) {
-      setBusy(false);
-      if (asConnectError(e).code === "docs_template_widens") return setRefusedWide(true);
-      setError(sayError(e, "The template wasn't saved. Try again."));
-    }
-  };
-  const footer = (
-    <>
-      <Button onClick={onClose} disabled={busy}>Cancel</Button>
-      {!blocked && <Button variant="primary" pending={busy} onClick={() => void go()}>{widens ? "Publish anyway" : "Create template"}</Button>}
-    </>
-  );
   return (
-    <Dialog open title={from ? "Save as template" : "Create a template"} onClose={onClose} footer={footer} className="dv-dialog-wide">
-      <form className="dv-form" ref={focusFirstField} onSubmit={(e) => (e.preventDefault(), void go())} onKeyDown={(e) => submitOnEnter(e, () => void go())}>
-        <Field label="Name" value={name} onChange={setName} required placeholder="Incident review" maxLength={120} />
-        <Field label="Description" value={description} onChange={setDescription} placeholder="What it's for, in a line." maxLength={300} />
-        <div className="dv-form-pair">
-          <div className="osui-field">
-            <label className="osui-label" htmlFor="dv-tpl-cat">Category</label>
-            <input id="dv-tpl-cat" className="osui-input" list="dv-tpl-cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="General" maxLength={60} />
-            <datalist id="dv-tpl-cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
-          </div>
-          <Field label="Icon" value={icon} onChange={(v) => setIcon(v.slice(0, 8))} placeholder="📝" maxLength={8} />
-        </div>
-        {scopes.length > 1 && <Field label="For" type="select" required value={scope} onChange={setScope} options={scopes} />}
-        {from ? (
-          <p className="dv-form-hint">The template starts as this page's content as it is now.</p>
-        ) : (
-          <Field label="Body" type="textarea" rows={10} value={markdown} onChange={setMarkdown} hint="Markdown. {{date}}, {{me}} and {{space}} are filled in when someone uses it." />
-        )}
-        {widens && (
-          <p className="dv-form-warn" role="status">
-            <AlertCircle size={14} aria-hidden />
-            <span>
-              {blocked
-                ? `A template here would make this page's text readable by ${reach}, including people the page doesn't show it to, so it can't be saved there. Pick a space whose readers can already see the page, or ask an admin of the page.`
-                : `This page's text becomes readable by ${reach}, including people the page doesn't show it to.`}
-            </span>
-          </p>
-        )}
-        {error && <p className="dv-form-error" role="alert">{error}</p>}
-      </form>
-    </Dialog>
+    <FormDialog
+      form={form}
+      title={from ? "Save as template" : "Create a template"}
+      submit={blocked ? null : widens ? "Publish anyway" : "Create template"}
+      onClose={onClose}
+      className="dv-dialog-wide"
+      formClassName="dv-form"
+    >
+      <Field name="name" label="Name" placeholder="Incident review" autoFocus />
+      <Field name="description" label="Description" placeholder="What it's for, in a line." />
+      <div className="dv-form-pair">
+        <Field name="category" label="Category" placeholder="General" list="dv-tpl-cats" />
+        <datalist id="dv-tpl-cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+        <Field name="icon" label="Icon" clean={(v) => v.slice(0, 8)} placeholder="📝" />
+      </div>
+      {scopes.length > 1 && <SelectField name="scope" label="For" options={scopes} create={spaceCreator} />}
+      {from ? (
+        <p className="dv-form-hint">The template starts as this page's content as it is now.</p>
+      ) : (
+        <Field name="markdown" label="Body" type="textarea" rows={10} hint="Markdown. {{date}}, {{me}} and {{space}} are filled in when someone uses it." />
+      )}
+      {widens && (
+        <p className="dv-form-warn" role="status">
+          <AlertCircle size={14} aria-hidden />
+          <span>
+            {blocked
+              ? `A template here would make this page's text readable by ${reach}, including people the page doesn't show it to, so it can't be saved there. Pick a space whose readers can already see the page, or ask an admin of the page.`
+              : `This page's text becomes readable by ${reach}, including people the page doesn't show it to.`}
+          </span>
+        </p>
+      )}
+    </FormDialog>
   );
 }
 

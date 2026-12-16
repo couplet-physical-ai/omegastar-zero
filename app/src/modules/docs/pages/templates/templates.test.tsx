@@ -15,6 +15,7 @@ let v: ViewState;
 let specs: FakeMeta;
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   v = installViewRoutes(s);
   s.addSpace("ENG", "Engineering");
@@ -77,11 +78,12 @@ describe("Docs templates", () => {
     render(<DocsTemplatesPage {...props} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Meeting notes/ }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Meeting notes" })).getByRole("button", { name: "Use template" }));
-    const dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
+    let dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "Audit-less sync" } });
     s.unauditedNext = /^POST \/templates\/.+\/use$/;
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create page" })));
-    await within(dialog).findByText("The page was made. It's in the space's page tree.");
+    await screen.findByText("The page was made. It's in the space's page tree.");
+    dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
     expect(within(dialog).queryByRole("button", { name: /Create page|Try again|Retry/ })).toBeNull();
     expect(within(dialog).queryByLabelText(/^Title/)).toBeNull();
     expect(dialog.textContent).not.toMatch(/Try again/);
