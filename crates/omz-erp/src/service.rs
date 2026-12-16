@@ -70,15 +70,11 @@ impl Place {
         }
     }
 
-    pub(crate) fn spec(&self, secrets: &Secrets) -> ServiceSpec {
-        spec(secrets)
-    }
-
     /// Starts the service, or keeps it when it already runs with the same spec.
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn up(&self, secrets: &Secrets) -> Result<()> {
         self.runtime
-            .ensure(&self.spec(secrets), Policy::IfChanged)
+            .ensure(&spec(secrets), Policy::IfChanged)
             .await
             .map(drop)
             .map_err(|error| runtime_error(&error))
@@ -88,7 +84,7 @@ impl Place {
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn down(&self, secrets: &Secrets) -> Result<()> {
         self.runtime
-            .stop(&self.spec(secrets))
+            .stop(&spec(secrets))
             .await
             .map_err(|error| runtime_error(&error))
     }
@@ -97,7 +93,7 @@ impl Place {
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn remove(&self, secrets: &Secrets) -> Result<()> {
         self.runtime
-            .remove(&self.spec(secrets))
+            .remove(&spec(secrets))
             .await
             .map_err(|error| runtime_error(&error))
     }
@@ -105,7 +101,7 @@ impl Place {
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn health(&self, secrets: &Secrets) -> Health {
         self.runtime
-            .health(&self.spec(secrets))
+            .health(&spec(secrets))
             .await
             .unwrap_or(Health::Missing)
     }

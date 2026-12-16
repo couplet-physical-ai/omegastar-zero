@@ -62,17 +62,16 @@ pub(crate) fn approval(ctx: &Context, row: &Value) -> Approval {
         actions: row
             .get("actions")
             .and_then(Value::as_array)
-            .map(|actions| {
+            .map_or_default(|actions| {
                 actions
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         requested_by: ctx.person(&text(row, "owner")),
         modified: time(&text(row, "modified")),
-        desk_url: kind.map(|kind| ctx.desk_url(kind, &id)).unwrap_or_default(),
+        desk_url: kind.map_or_default(|kind| ctx.desk_url(kind, &id)),
         id,
     }
 }

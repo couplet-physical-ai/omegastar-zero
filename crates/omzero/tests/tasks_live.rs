@@ -401,14 +401,8 @@ mod tests {
                 .unwrap();
         }
         let port = listener.local_addr().unwrap().port();
-        let url = format!("http://127.0.0.1:{port}");
-        settings::set(
-            &pool,
-            "tasks.hook_url",
-            &format!("http://{daemon}:{port}/api/v1/tasks/hooks/kaneo"),
-        )
-        .await
-        .unwrap();
+        let hook = format!("http://{daemon}:{port}/api/v1/tasks/hooks/kaneo");
+        settings::set(&pool, "tasks.hook_url", &hook).await.unwrap();
         omz_tasks::adopt(
             &state,
             omz_tasks::Adopted {
@@ -426,7 +420,7 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
         let live = Live {
-            url,
+            url: format!("http://127.0.0.1:{port}"),
             pool,
             home: tempfile::tempdir().unwrap(),
         };

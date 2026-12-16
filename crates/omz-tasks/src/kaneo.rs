@@ -76,7 +76,7 @@ impl Call {
 impl Call {
     /// `METHOD path body`, for tests.
     pub(crate) fn line(&self) -> String {
-        let body = self.body.as_ref().map(Value::to_string).unwrap_or_default();
+        let body = self.body.as_ref().map_or_default(Value::to_string);
         format!("{} {} {body}", self.method, self.path.join("/"))
     }
 

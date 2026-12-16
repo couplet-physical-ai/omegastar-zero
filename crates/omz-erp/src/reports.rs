@@ -178,8 +178,7 @@ fn split_column(spec: &str) -> (String, String) {
     let label = parts.next().unwrap_or_default().to_owned();
     let fieldtype = parts
         .next()
-        .map(|t| t.split('/').next().unwrap_or_default().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|t| t.split('/').next().unwrap_or_default().to_owned());
     (label, fieldtype)
 }
 

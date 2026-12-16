@@ -276,8 +276,7 @@ fn certificate_line(cert: &Value) -> String {
     let names: Vec<&str> = cert
         .get("names")
         .and_then(Value::as_array)
-        .map(|names| names.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|names| names.iter().filter_map(Value::as_str).collect());
     let until = text(cert, "/not_after").get(..10).unwrap_or_default();
     format!(
         "{} ({}), until {until}, for {}",
@@ -297,7 +296,7 @@ fn hostname_line(host: &Value) -> String {
         text(host, "/service"),
         text(host, "/url"),
         text(host, "/upstream"),
-        host.get("port").map(Value::to_string).unwrap_or_default()
+        host.get("port").map_or_default(Value::to_string)
     )
 }
 
@@ -371,14 +370,13 @@ pub(crate) fn check_summary(check: &Value) -> String {
         check
             .get(key)
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
                     .collect::<Vec<_>>()
                     .join(", ")
             })
-            .unwrap_or_default()
     };
     let mut lines = vec![
         format!(

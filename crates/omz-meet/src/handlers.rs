@@ -186,8 +186,7 @@ async fn caller(state: &AppState, actor: &Actor) -> Result<Caller> {
         Actor::ApiKey { .. } | Actor::Anonymous | Actor::Setup | Actor::LocalRoot => state
             .membership(id)
             .await
-            .map(|membership| membership.email)
-            .unwrap_or_default(),
+            .map_or_default(|membership| membership.email),
     };
     let name = omz_notify::name_of(state, id).await;
     Ok(Caller { id, name, email })
@@ -609,7 +608,7 @@ async fn enable(
     body: Option<Json<EnableRequest>>,
 ) -> Result<Json<MeetStatus>> {
     actor.require(ADMIN)?;
-    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let body = body.map_or_default(|Json(body)| body);
     let mut kept = service::saved(&state).await?;
     if let Some(turn) = body.turn {
         kept.turn = turn;

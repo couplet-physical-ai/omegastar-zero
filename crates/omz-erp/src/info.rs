@@ -154,13 +154,12 @@ pub(crate) fn ready(
     let roles: Vec<String> = found
         .get("roles")
         .and_then(Value::as_array)
-        .map(|r| {
+        .map_or_default(|r| {
             r.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Info {
         configured: true,
         status: "ready".to_owned(),

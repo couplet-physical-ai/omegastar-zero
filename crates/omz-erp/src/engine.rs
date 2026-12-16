@@ -22,7 +22,7 @@ use tracing::{info, warn};
 
 use crate::frappe::Frappe;
 use crate::model::{ErpError, ErpResult};
-use crate::service::{JOB_DIR, JobOutput, Place, backups_dir, failed, tail_lines};
+use crate::service::{JOB_DIR, JobOutput, Place, backups_dir, failed, spec, tail_lines};
 use crate::sso::{self, Sso};
 use crate::store::{self, Company, Engine, Phase, Secrets};
 use crate::{crypto, keys};
@@ -30,8 +30,8 @@ use crate::{crypto, keys};
 /// The service host registry's name for the ERP, and its host prefix.
 pub(crate) const HOST: &str = "erp";
 const DEFAULT_UPSTREAM: &str = "127.0.0.1:8580";
-const NEW_SITE_LIMIT: Duration = Duration::from_secs(1800);
-const STEP_LIMIT: Duration = Duration::from_secs(900);
+const NEW_SITE_LIMIT: Duration = Duration::from_mins(30);
+const STEP_LIMIT: Duration = Duration::from_mins(15);
 const BACKUP_LIMIT: Duration = Duration::from_secs(3600);
 
 static SETUP: OnceLock<Setup> = OnceLock::new();
@@ -190,7 +190,7 @@ async fn start_at_address(state: &AppState, place: &Place, secrets: &Secrets) ->
     step(state, "starting the ERP").await?;
     place.up(secrets).await?;
     step(state, "giving the ERP its address").await?;
-    let entry = serve_on_host(state, HOST, HOST, &place.spec(secrets), "http")
+    let entry = serve_on_host(state, HOST, HOST, &spec(secrets), "http")
         .await
         .map_err(|error| failed("get an address", &error.to_string()))?;
     store::update(state, |engine| {

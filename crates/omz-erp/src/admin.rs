@@ -245,7 +245,7 @@ async fn admin_reconfigure(
     body: Option<Json<Addresses>>,
 ) -> ErpResult<Json<Status>> {
     api::require(&actor, ADMIN)?;
-    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let body = body.map_or_default(|Json(body)| body);
     let changes = address_changes(&body)?;
     save_addresses(&state, &changes).await?;
     engine::reconfigure(&state).await?;

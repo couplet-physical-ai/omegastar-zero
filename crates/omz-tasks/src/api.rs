@@ -190,10 +190,9 @@ impl Caller {
         let tasks = answer
             .get("data")
             .and_then(|data| data.get("columns"))
-            .map(items)
-            .unwrap_or_default()
+            .map_or_default(items)
             .iter()
-            .flat_map(|column| column.get("tasks").map(items).unwrap_or_default())
+            .flat_map(|column| column.get("tasks").map_or_default(items))
             .cloned()
             .collect();
         let pages = answer
@@ -1145,8 +1144,7 @@ pub(crate) async fn find(
     let found = caller.run(state, &call).await?;
     Ok(found
         .get("results")
-        .map(items)
-        .unwrap_or_default()
+        .map_or_default(items)
         .iter()
         .map(model::hit)
         .collect())

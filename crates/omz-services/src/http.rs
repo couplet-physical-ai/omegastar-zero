@@ -123,7 +123,7 @@ pub(crate) async fn list(State(state): State<AppState>, actor: Actor) -> Result<
     actor.require(READ)?;
     let rows = store::all(state.db()?.pool()).await?;
     Ok(Json(ServiceList {
-        items: rows.into_iter().map(|row| ServiceView::new(row)).collect(),
+        items: rows.into_iter().map(ServiceView::new).collect(),
         next_cursor: None,
     }))
 }

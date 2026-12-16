@@ -224,7 +224,7 @@ fn int(value: &Value, field: &str) -> i64 {
 
 /// The items of a JSON array, or none.
 pub(crate) fn items(value: &Value) -> &[Value] {
-    value.as_array().map(Vec::as_slice).unwrap_or_default()
+    value.as_array().map_or_default(Vec::as_slice)
 }
 
 /// `<KEY>-<number>`.
@@ -315,12 +315,10 @@ pub(crate) fn task(value: &Value, project_key: &str, directory: &Directory) -> T
         due_date: day(value, "dueDate"),
         labels: value
             .get("labels")
-            .map(|labels| items(labels).iter().map(label).collect())
-            .unwrap_or_default(),
+            .map_or_default(|labels| items(labels).iter().map(label).collect()),
         links: value
             .get("externalLinks")
-            .map(|links| items(links).iter().map(link).collect())
-            .unwrap_or_default(),
+            .map_or_default(|links| items(links).iter().map(link).collect()),
         position: value
             .get("position")
             .and_then(Value::as_f64)

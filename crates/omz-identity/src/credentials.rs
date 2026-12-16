@@ -249,13 +249,12 @@ impl Keycloak {
         Ok(rep
             .get("requiredActions")
             .and_then(Value::as_array)
-            .map(|actions| {
+            .map_or_default(|actions| {
                 actions
                     .iter()
                     .filter_map(|a| a.as_str().map(str::to_owned))
                     .collect()
-            })
-            .unwrap_or_default())
+            }))
     }
 
     /// The id of the user whose email is exactly `email`, ignoring case.
