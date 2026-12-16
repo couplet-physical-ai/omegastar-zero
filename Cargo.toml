@@ -86,6 +86,7 @@ ring = "0.17.14"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider"] }
 rmcp = { version = "3.10.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 rustls-acme = { version = "0.15.4", default-features = false, features = ["ring", "tls12", "webpki-roots"] }
+rustls-platform-verifier = "0.7.1"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
@@ -94,6 +95,7 @@ sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.17"
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "signal", "net", "fs", "time", "sync"] }
 toml = "1.1.2"
 mutants = "0.0.4"

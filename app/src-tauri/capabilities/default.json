@@ -11,6 +11,9 @@
     "allow-omz-request",
     "allow-omz-stream",
     "allow-omz-stream-cancel",
+    "allow-docs-ws-open",
+    "allow-docs-ws-send",
+    "allow-docs-ws-close",
     "native:default"
   ]
 }

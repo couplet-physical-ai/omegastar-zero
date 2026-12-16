@@ -7,6 +7,9 @@ const COMMANDS: &[&str] = &[
     "omz_request",
     "omz_stream",
     "omz_stream_cancel",
+    "docs_ws_open",
+    "docs_ws_send",
+    "docs_ws_close",
 ];
 
 fn main() -> anyhow::Result<()> {

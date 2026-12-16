@@ -72,6 +72,7 @@ pub(crate) struct ResponseOut {
 pub(crate) struct Server {
     url: String,
     session: Option<Secret>,
+    fingerprint: Option<String>,
     client: Client,
 }
 
@@ -97,8 +98,18 @@ impl Server {
         Ok(Self {
             url: profile.url.trim_end_matches('/').to_owned(),
             session: profile.session.clone(),
+            fingerprint: profile.fingerprint.clone(),
             client: pinned_client(profile.fingerprint.as_deref())?,
         })
+    }
+
+    /// What a WebSocket to this server needs: the base URL, the session and the pinned fingerprint.
+    pub(crate) fn socket_parts(&self) -> (&str, Option<&Secret>, Option<&str>) {
+        (
+            &self.url,
+            self.session.as_ref(),
+            self.fingerprint.as_deref(),
+        )
     }
 
     /// A request to `path` on this server; the session goes along unless `headers` carry their own authorization.
