@@ -1,16 +1,16 @@
 # K3s
 
-The server can run its bundled services, Keycloak, Vaultwarden and Zulip, on a [K3s](https://k3s.io) cluster instead of podman. The daemon itself stays a systemd service on a K3s node. It manages one namespace with the `k3s` executable and keeps everything else as it is on podman: the same setup, the same database, the same commands.
+The server runs its bundled services, Keycloak, Vaultwarden and Zulip, on a [K3s](https://k3s.io) cluster, and setup always uses it. The daemon itself is a systemd service on a K3s node. It manages one namespace with the `k3s` executable.
 
 ## Requirements
 
-- A K3s node running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. A fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network.
+- A machine running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. The installer installs K3s when `k3s` is missing, with K3s's own script; a fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network.
 
   ```sh
   curl -sfL https://get.k3s.io | sh -
   ```
 
-- A PostgreSQL database, as for podman (see [Install](install.md#requirements)), that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
+- A PostgreSQL database (see [Install](install.md#requirements)) that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
 
   ```text
   # postgresql.conf
@@ -21,24 +21,23 @@ The server can run its bundled services, Keycloak, Vaultwarden and Zulip, on a [
 
   The other is a relay in front of it, such as `systemd-socket-proxyd` on the `cni0` bridge address, `10.42.0.1` on a single node. The pods and the daemon both reach that address. `tests/runtime/live.sh relay 10.42.0.1` sets one up.
 
-- Memory and disk as for podman. The two volume claims ask for 5 GiB (Vaultwarden) and 20 GiB (chat uploads); `local-path` puts them under `/var/lib/rancher/k3s/storage`.
+- Memory and disk as in [Install](install.md#requirements). The two volume claims ask for 5 GiB (Vaultwarden) and 20 GiB (chat uploads); `local-path` puts them under `/var/lib/rancher/k3s/storage`.
 
 ## Install
 
-Run the installer on the node with `--runtime k3s`:
+Run the installer on the node:
 
 ```sh
 sudo -i
-npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install --runtime k3s
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
 ```
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--runtime k3s` | `podman` | Run the bundled services on K3s. |
 | `--k3s-config <path>` | `/etc/rancher/k3s/k3s.yaml` | The cluster's credentials file. |
 | `--namespace <name>` | `omz` | The namespace of the services. The server creates it. |
 
-The installer checks that `k3s` runs, skips podman, writes the options to `/etc/omegastar-zero/env` (`OMZ_RUNTIME`, `OMZ_K3S_CONFIG`, `OMZ_NAMESPACE`) and starts the daemon after `k3s.service`. Setup then goes on as in [Install](install.md#3-pair): pairing, the database, the domain, single sign-on and the first admin.
+The installer installs K3s when `k3s` does not run, writes the options given to `/etc/omegastar-zero/env` (`OMZ_K3S_CONFIG`, `OMZ_NAMESPACE`) and starts the daemon after `k3s.service`. Setup then goes on as in [Install](install.md#3-pair): pairing, the database, the domain, single sign-on and the first admin.
 
 ## What the server creates
 
@@ -51,7 +50,7 @@ Everything lives in the namespace and carries the label `omzero.io/managed-by=om
 | Secret | `omz-keycloak-env`, `omz-vaultwarden-env`, `omz-chat-env` | The services' passwords and keys, read by the pods as environment variables. They never appear on a command line. |
 | PersistentVolumeClaim | `omz-vault-data` (5 GiB), `omz-zulip-data` (20 GiB) | `ReadWriteOnce`, on the default storage class (`local-path`) or `storage_class`. |
 
-The `omz-chat` pod holds Zulip with its Redis, Memcached and RabbitMQ, with the hostname `omz-chat`, as the podman pod does. The server applies the objects with server-side apply under the field manager `omzero`, and stores a fingerprint of each service's settings and images in the annotation `omzero.io/spec`. A service is replaced only when its fingerprint changes.
+The `omz-chat` pod holds Zulip with its Redis, Memcached and RabbitMQ, with the hostname `omz-chat`. The server applies the objects with server-side apply under the field manager `omzero`, and stores a fingerprint of each service's settings and images in the annotation `omzero.io/spec`. A service is replaced only when its fingerprint changes.
 
 On the node, images are pulled with K3s's bundled `crictl` before a service is replaced, so a failed pull leaves the running service alone. Where `crictl` cannot run, K3s pulls them when it starts the pods.
 
@@ -79,7 +78,7 @@ After the database step, the daemon reads the Services and writes where they ans
 
 ## How the services reach the daemon
 
-Zulip sends push notifications through the daemon's push bouncer. The chat pod resolves `host.containers.internal` to the daemon's address, as podman does, and the bouncer listens on that address on port 7445. Zulip trusts `X-Forwarded-For` only from `127.0.0.1`, the pod network and the daemon's address (`LOADBALANCER_IPS`).
+Zulip sends push notifications through the daemon's push bouncer. The chat pod resolves `host.containers.internal` to the daemon's address, and the bouncer listens on that address on port 7445. Zulip trusts `X-Forwarded-For` only from `127.0.0.1`, the pod network and the daemon's address (`LOADBALANCER_IPS`).
 
 The daemon's address is the node's first IPv4 address that is not on the loopback or a container bridge, such as `cni0` or `flannel.1`. The daemon saves it as `[runtime] daemon_address`; set it yourself when the node has several.
 
@@ -93,7 +92,7 @@ A [service module](build/service.md) with an image runs in the namespace too. A 
 | Service | `omz-svc-<id>` | The port `http`, as `ClusterIP` or `NodePort` like the bundled services. |
 | Secret | `omz-svc-<id>-env` | Every variable the module gets, its token and database password among them. |
 
-The server proxies to the Service's address and posts events there. The pod listens on `0.0.0.0` and reaches the server at `http://host.containers.internal:7480`. That name resolves to `daemon_address`. On K3s the server serves port 7480 (`[services] internal_port`) on that address as well as on the loopback, in plain HTTP. Let only the pod network reach it, for example with a firewall rule.
+The server proxies to the Service's address and posts events there. The pod listens on `0.0.0.0` and reaches the server at `http://host.containers.internal:7480`. That name resolves to `daemon_address`. The server serves port 7480 (`[services] internal_port`) on that address as well as on the loopback, in plain HTTP. Let only the pod network reach it, for example with a firewall rule.
 
 The module's `DATABASE_URL` uses the host of the server's own connection string, so the pods must reach the database there (see [Requirements](#requirements)).
 
@@ -107,7 +106,6 @@ The `[runtime]` table of `server.toml`:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `kind` | `"podman"` | `"podman"` or `"k3s"`. Also `OMZ_RUNTIME`. |
 | `k3s_config` | `"/etc/rancher/k3s/k3s.yaml"` | The cluster's credentials file. Also `OMZ_K3S_CONFIG`. |
 | `namespace` | `"omz"` | Also `OMZ_NAMESPACE`. |
 | `access` | `"cluster_ip"` | `"cluster_ip"` or `"node_port"`. |
@@ -124,7 +122,7 @@ The `[bouncer]` table sets `listen` (the address the bouncer serves on) and `url
 
 ## Run it
 
-The commands are the same as on podman; see the [CLI](agents/cli.md#the-bundled-services):
+The [CLI](agents/cli.md#the-bundled-services) manages the services:
 
 ```sh
 omzero server runtime show        # kind, namespace, health, images, last rollout

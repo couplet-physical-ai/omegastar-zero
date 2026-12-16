@@ -6,7 +6,7 @@ You give the server a manifest, `omz-module.json`. The server then:
 
 - creates a database schema for the module, owned by a PostgreSQL role of its own;
 - generates the secrets the manifest asks for, and keeps them encrypted;
-- runs the module as a podman container or a systemd unit, restarts it and starts it at boot;
+- runs the module as a K3s Deployment or a systemd unit, restarts it and starts it at boot;
 - puts the module's API behind its own sign-in and tells the module who is calling with a signed token;
 - merges the module's operations into `/api/openapi.json`, so they become MCP tools and `omzero` commands;
 - adds the module's permissions to Access and its pages to the app;
@@ -48,7 +48,7 @@ The [Hello service example](https://github.com/couplet-physical-ai/omegastar-zer
 | `name` | yes | Shown in Settings, Access and the app; 1 to 80 characters. |
 | `version` | yes | Any version text; a new one in `update` redeploys the module and its UI. |
 | `description` | no | One line for admins. |
-| `runtime.image` | one of these two | An OCI image run with podman, such as `ghcr.io/example/procure:0.1.0` or `localhost/procure:0.1.0` for an image built on the server. |
+| `runtime.image` | one of these two | An OCI image run on K3s, such as `ghcr.io/example/procure:0.1.0` or `localhost/procure:0.1.0` for an image imported on the server. |
 | `runtime.binary` | one of these two | A single executable run by systemd: an `https://` URL, or an absolute path on the server. |
 | `runtime.sha256` | no | The SHA-256 the downloaded binary must have. |
 | `runtime.port` | no | The port the module would like. It gets it when it is free, otherwise another one from 17500 to 17999. It is always passed as `PORT`. |
@@ -136,9 +136,7 @@ node-postgres reads `require` as `verify-full`, and libpq refuses `no-verify`, s
 
 ### Runtime
 
-An image runs as `podman run --name omz-svc-<id> --network host --restart always --env-file …`, so it reaches `127.0.0.1` like the server and starts again at boot. The server runs it through the same runtime layer as its bundled services and the Tasks engine; on K3s it becomes a Deployment. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to `podman logs` or the journal, and `omzero modules logs` reads both.
-
-On a [K3s](../k3s.md#service-modules) server, an image runs as a Deployment `omz-svc-<id>` in the server's namespace instead. A binary still runs as a systemd unit.
+An image runs as a Deployment `omz-svc-<id>` in the server's [K3s](../k3s.md#service-modules) namespace. The server runs it through the same runtime layer as its bundled services and the Tasks engine. The pod reaches the server at `http://host.containers.internal:7480`. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to the pod's log or the journal, and `omzero modules logs` reads both.
 
 ## Requests through the server
 

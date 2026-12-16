@@ -8,10 +8,7 @@ The work is done by a task engine, [Kaneo](https://github.com/usekaneo/kaneo) 2.
 
 ## Turning it on
 
-Turning the module on starts the engine. The server makes the engine's database (`omz_tasks`, with a login of its own) and its secrets, then has the runtime start the service `omz-tasks`:
-
-- On podman, one container on the host network, listening on `127.0.0.1:8480` only.
-- On K3s, a Deployment, a Service and a Secret named `omz-tasks` in the server's namespace. [`deploy/k3s/tasks/tasks.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/tasks/tasks.yaml) shows what the server applies, with the secrets as placeholders.
+Turning the module on starts the engine. The server makes the engine's database (`omz_tasks`, with a login of its own) and its secrets, then applies a Deployment, a Service and a Secret named `omz-tasks` in the server's K3s namespace. [`deploy/k3s/tasks/tasks.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/tasks/tasks.yaml) shows what the server applies, with the secrets as placeholders.
 
 The server's database user needs `CREATEROLE` and `CREATEDB` to make that database and login. Without them the engine never starts, task calls answer `503 tasks_not_set_up`, and `omzero tasks admin-status` says which one is missing in `problem` (`engine_database_unavailable`), as the server log does. Grant both, for example `ALTER ROLE omz CREATEROLE CREATEDB`, and the server tries again within a minute.
 
@@ -72,13 +69,12 @@ The MCP tools have the same names with underscores, such as `tasks_create`, `tas
 
 ## Testing it
 
-`crates/omzero/tests/tasks_live.rs` runs against a real engine, which it starts through the runtime on podman beside any engine already running. A member and a `tasks:admin` work over the CLI and `omzero mcp`. The test checks that each change is recorded as the person who made it. The member gets no admin operations. A mention in a comment must reach the mentioned person through the engine's webhook. It makes two databases and removes them and the container when it ends:
+`crates/omzero/tests/tasks_live.rs` runs against a real engine, which it starts through the runtime on K3s beside any engine already running. It runs as root on a K3s node. A member and a `tasks:admin` work over the CLI and `omzero mcp`. The test checks that each change is recorded as the person who made it. The member gets no admin operations. A mention in a comment must reach the mentioned person through the engine's webhook. It makes two databases and removes them and the engine when it ends:
 
 ```sh
-OMZ_TEST_DATABASE_URL=postgres://… OMZ_TEST_TASKS_ENGINE=podman \
-  OMZ_TEST_TASKS_NAME=omz-test-tasks OMZ_TEST_TASKS_PORT=17645 \
-  OMZ_TEST_TASKS_PODMAN=/usr/local/bin/sudo-podman OMZ_TEST_TASKS_DB=omz_t_tasks \
+OMZ_TEST_DATABASE_URL=postgres://…@10.42.0.1:5432/… OMZ_TEST_TASKS_DAEMON_ADDRESS=10.42.0.1 \
+  OMZ_TEST_TASKS_NAME=omz-test-tasks OMZ_TEST_TASKS_PORT=17645 OMZ_TEST_TASKS_DB=omz_t_tasks \
   cargo nextest run -p omzero --test tasks_live
 ```
 
-`OMZ_TEST_TASKS_PODMAN` names the podman program, such as a two-line script that runs `sudo podman "$@"` for rootful podman. With `OMZ_TEST_TASKS_UI_PORT` set too, `hold_the_web_app_for_a_browser_run` serves `app/dist` on that port beside a second engine, for a browser run. The browser signs in as the member with the cookie `omz_session=member`, or as the admin with `omz_session=admin`. The server stops when the file `OMZ_TEST_TASKS_UI_STOP` appears. That server has no Keycloak, so the people picker and author names do not resolve there.
+The database URL names an address the engine's pod reaches, and `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its webhooks. With `OMZ_TEST_TASKS_UI_PORT` set too, `hold_the_web_app_for_a_browser_run` serves `app/dist` on that port beside a second engine, for a browser run. The browser signs in as the member with the cookie `omz_session=member`, or as the admin with `omz_session=admin`. The server stops when the file `OMZ_TEST_TASKS_UI_STOP` appears. That server has no Keycloak, so the people picker and author names do not resolve there.

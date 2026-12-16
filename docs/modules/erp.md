@@ -6,7 +6,7 @@ The ERP covers the books: purchase orders, bills, invoices, payments and approva
 
 ## How it works
 
-The server runs ERPNext as one service, `omz-erp`, made of MariaDB, two Redis instances and the ERPNext processes (backend, websocket, worker, scheduler and the web front end). Nothing else uses MariaDB. On podman it is one pod on the host's loopback. On K3s it is a Deployment with one replica and volume claims for the database and the site files. Its `Recreate` strategy stops the old pod before the new one starts, so only one MariaDB ever writes the volume.
+The server runs ERPNext as one service, `omz-erp`, made of MariaDB, two Redis instances and the ERPNext processes (backend, websocket, worker, scheduler and the web front end). Nothing else uses MariaDB. On K3s it is a Deployment with one replica and volume claims for the database and the site files. Its `Recreate` strategy stops the old pod before the new one starts, so only one MariaDB ever writes the volume.
 
 The image adds the OMZ Bridge (`addons/erp/omz_bridge`), a small Frappe app under its own licence. It sets the site up, runs reports, and answers what ERPNext's REST API cannot, such as a supplier's balance.
 
@@ -39,7 +39,7 @@ Installation runs in the background: it pulls the image, starts the processes, c
 
 ### Webhooks
 
-The ERP sends its webhooks to the daemon's internal listener. On podman that is the loopback. On K3s it is the daemon's address (`[runtime] daemon_address`, which setup finds) at `[services] internal_port`, where the server also listens for the pods. `hook_url` overrides the default, for an ERP that reaches the server another way. Point it at the daemon's `/api/v1/erp/hooks`, with a certificate the ERP trusts:
+The ERP sends its webhooks to the daemon's internal listener: the daemon's address (`[runtime] daemon_address`, which setup finds) at `[services] internal_port`, where the server also listens for the pods. `hook_url` overrides the default, for an ERP that reaches the server another way. Point it at the daemon's `/api/v1/erp/hooks`, with a certificate the ERP trusts:
 
 ```sh
 omzero erp admin reconfigure --data '{"hook_url": "https://omz.example.com/api/v1/erp/hooks"}'

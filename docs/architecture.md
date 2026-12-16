@@ -17,7 +17,7 @@
 
 ## The daemon
 
-`omzero serve` is an [axum](https://github.com/tokio-rs/axum) server. It reads `/etc/omegastar-zero/server.toml`, then `OMZ_*` environment variables (`OMZ_LISTEN`, `OMZ_DATABASE_URL`, `OMZ_DOMAIN`, `OMZ_DATA_DIR`, `OMZ_WEB_DIR` and others). systemd runs it as `omegastar-zero.service` with `Restart=always`.
+`omzero serve` is an [axum](https://github.com/tokio-rs/axum) server. It reads `/etc/omegastar-zero/server.toml`, then `OMZ_*` environment variables (`OMZ_LISTEN`, `OMZ_DATABASE_URL`, `OMZ_DOMAIN`, `OMZ_DATA_DIR`, `OMZ_WEB_DIR` and others). A domain set to an IP address, with or without a port, counts as no domain: the server keeps its pinned certificate and asks Let's Encrypt for nothing. systemd runs it as `omegastar-zero.service` with `Restart=always`.
 
 Every request goes through one authentication layer, which turns a session, an API key or the setup token into an **actor**: anonymous, a user with roles, an API key with scopes, or the setup client. Handlers take the actor and check a permission such as `people:write` before they act. Admins hold every permission.
 
@@ -54,38 +54,36 @@ Only a few things live on the VM's disk:
 | Path | Holds |
 |------|-------|
 | `/etc/omegastar-zero/server.toml` | Listen address, database URL, domain, and the admin credentials of the bundled services. Mode 0600. |
-| `/etc/omegastar-zero/env` | `OMZ_PUBLIC_IP`, when the installer was given one, and on K3s `OMZ_RUNTIME`, `OMZ_K3S_CONFIG` and `OMZ_NAMESPACE`. |
+| `/etc/omegastar-zero/env` | `OMZ_PUBLIC_IP`, `OMZ_K3S_CONFIG` and `OMZ_NAMESPACE`, when the installer was given them. |
 | `/var/lib/omegastar-zero/tls/` | The self-signed certificate and key. |
 | `/var/lib/omegastar-zero/acme/` | The Let's Encrypt account and certificates. |
 | `/var/lib/omegastar-zero/secrets.json` | Passwords of the local cache containers and Zulip's secret key. |
 | `/var/lib/omegastar-zero/setup.json` | Setup progress, until the database exists. |
 | `/var/lib/omegastar-zero/pairing.txt` | The pairing code, while setup runs. |
-| podman volume `omz-zulip-data` | Chat uploads. |
-| podman volume `omz-vault-data` | Vaultwarden's local files. |
-| K3s volume claims `omz-zulip-data`, `omz-vault-data` | The same, on K3s, in the server's namespace. |
+| K3s volume claim `omz-zulip-data` | Chat uploads, in the server's namespace. |
+| K3s volume claim `omz-vault-data` | Vaultwarden's local files, in the server's namespace. |
 
-A backup is a dump of the database plus `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volumes or volume claims.
+A backup is a dump of the database plus `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volume claims.
 
 ## Bundled services
 
-Setup runs three services, on rootful podman by default or on [K3s](k3s.md) with `[runtime] kind = "k3s"`:
+Setup runs three services on [K3s](k3s.md):
 
-| Service | Image | Podman | K3s |
-|---------|-------|--------|-----|
-| Keycloak | `quay.io/keycloak/keycloak` 26.x | container `omz-keycloak`, `127.0.0.1:8180` under `/kc`, health on `9180` | Deployment and Service `omz-keycloak` |
-| Vaultwarden | `docker.io/vaultwarden/server` | container `omz-vaultwarden`, `127.0.0.1:8280` under `/vault` | Deployment and Service `omz-vaultwarden` |
-| Zulip, with Redis, Memcached and RabbitMQ | `docker.io/zulip/docker-zulip` 11.x | pod `omz-chat`, `127.0.0.1:8380` | Deployment and Service `omz-chat`, one pod |
+| Service | Image | K3s |
+|---------|-------|-----|
+| Keycloak | `quay.io/keycloak/keycloak` 26.x | Deployment and Service `omz-keycloak`, port 8180 under `/kc`, health on 9180 |
+| Vaultwarden | `docker.io/vaultwarden/server` | Deployment and Service `omz-vaultwarden`, port 8280 under `/vault` |
+| Zulip, with Redis, Memcached and RabbitMQ | `docker.io/zulip/docker-zulip` 11.x | Deployment and Service `omz-chat`, one pod |
 
-Each service is described once, as a spec in `omz-setup`'s `services.rs`. A spec lists images, arguments, plain and secret environment, volumes, ports, the readiness probe and the memory limit. It also names host aliases and the containers that share a pod and its hostname. The `omz-runtime` crate carries a spec out on either runtime through one interface: ensure (create, or replace when the spec's fingerprint changed), stop, remove, exec, logs, health and image pulls. Chat setup, upgrades and the `server.runtime.*` operations use it, so they do not know which runtime runs.
+Each service is described once, as a spec in `omz-setup`'s `services.rs`. A spec lists images, arguments, plain and secret environment, volumes, ports, the readiness probe and the memory limit. It also names host aliases and the containers that share a pod and its hostname. The `omz-runtime` crate carries a spec out on K3s through one interface: ensure (create, or replace when the spec's fingerprint changed), stop, remove, exec, logs, health and image pulls. Chat setup, upgrades and the `server.runtime.*` operations use it.
 
-- On podman, containers run with `--restart always` and ports published on `127.0.0.1`. `podman-restart.service` brings them back after a reboot, and the daemon starts any that stopped. Secrets go in a 0600 environment file that exists only while the container is created. The fingerprint is the label `omzero.spec`.
-- On K3s, each service gets a Deployment (one replica, strategy `Recreate`, service links off), a Service, a Secret and volume claims on `local-path`. They live in the server's namespace, applied with `k3s kubectl` server-side apply. The fingerprint is the annotation `omzero.io/spec`. The daemon finds the Services' cluster IPs, or restricted node ports, once and keeps them as the configured service URLs.
+Each service gets a Deployment (one replica, strategy `Recreate`, service links off), a Service, a Secret and volume claims on `local-path`. They live in the server's namespace, applied with `k3s kubectl` server-side apply. The fingerprint is the annotation `omzero.io/spec`. The daemon finds the Services' cluster IPs, or restricted node ports, once and keeps them as the configured service URLs.
 
 The images are pinned in `omz-runtime`'s `images.rs`. When the daemon starts, and whenever the config changes, it rebuilds the specs and pulls any new image first. It then replaces the services whose fingerprint changed and waits until every one is healthy. Data stays in the database and the volumes. `server.runtime.show` reports the last of these rollouts.
 
-Health checks use the configured URLs: `[keycloak] url`, `[vault] url` and `[zulip] url`, and `[runtime] keycloak_health_url` for Keycloak's management port. Zulip reaches the push bouncer at `host.containers.internal:7445`, which is the podman bridge gateway on podman and the daemon's node address on K3s; `[bouncer] listen` and `[bouncer] url` override both.
+Health checks use the configured URLs: `[keycloak] url`, `[vault] url` and `[zulip] url`, and `[runtime] keycloak_health_url` for Keycloak's management port. Zulip reaches the push bouncer at `host.containers.internal:7445`, which resolves to the daemon's node address; `[bouncer] listen` and `[bouncer] url` override it.
 
-Service modules and engines reach the daemon over plain HTTP at `http://127.0.0.1:7480`, its internal listener; on K3s the daemon serves that port on `daemon_address` too. `[services] internal_port` moves it, for example when a second server runs on the same machine for a test:
+Service modules and engines reach the daemon over plain HTTP at port 7480, its internal listener, which the daemon serves on the loopback and on `daemon_address`. `[services] internal_port` moves it, for example when a second server runs on the same machine for a test:
 
 ```toml
 [services]

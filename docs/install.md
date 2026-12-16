@@ -67,12 +67,12 @@ npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/dow
 
 The installer asks for confirmation; pass `--yes` to skip the question. It then:
 
-1. installs podman with `apt-get` when it is missing, and enables `podman.socket` and `podman-restart.service`;
+1. installs single-node [K3s](k3s.md) with its own script (`curl -sfL https://get.k3s.io | sh -`) when `k3s` is missing;
 2. copies the binary to `/usr/local/bin/omzero`;
 3. writes `/etc/omegastar-zero/server.toml` with a fresh setup token and creates the data directory `/var/lib/omegastar-zero`;
 4. writes and starts the systemd unit `omegastar-zero.service`.
 
-To run the bundled services on a K3s cluster instead of podman, add `--runtime k3s`; see [K3s](k3s.md).
+The bundled services run on K3s. On a node whose K3s is set up with other settings, `--k3s-config <path>` and `--namespace <name>` say where it is; see [K3s](k3s.md).
 
 The daemon starts in setup mode and begins pulling the service images at once. The installer stays in the foreground and prints each step as it changes, followed by a pairing code and a browser link:
 
@@ -289,15 +289,13 @@ On the VM, as root:
 
 ```sh
 systemctl disable --now omegastar-zero.service
-podman rm -f omz-keycloak omz-vaultwarden omz-zulip omz-zulip-redis omz-zulip-memcached omz-zulip-rabbitmq
-podman pod rm -f omz-chat
-podman volume rm omz-vault-data omz-zulip-data
+k3s kubectl delete namespace omz --wait=true
 rm -f /etc/systemd/system/omegastar-zero.service /usr/local/bin/omzero
 rm -rf /etc/omegastar-zero /var/lib/omegastar-zero
 systemctl daemon-reload
 ```
 
-The volume `omz-zulip-data` holds chat uploads, and `/var/lib/omegastar-zero` holds the TLS material and the local secrets of the bundled services. Everything else lives in your database. To remove it too:
+Deleting the namespace removes the services and their volume claims: `omz-zulip-data` holds chat uploads, and `omz-vault-data` Vaultwarden's files. `/var/lib/omegastar-zero` holds the TLS material and the local secrets of the bundled services. Everything else lives in your database. To remove it too:
 
 ```sql
 DROP SCHEMA omz, keycloak, vault, zulip CASCADE;
@@ -307,7 +305,7 @@ On your computer, `omzero profile remove <name>` forgets the server, and `~/.con
 
 ## Troubleshooting
 
-**Where are the logs?** `journalctl -u omegastar-zero -f` for the daemon, `podman logs omz-keycloak` (or another container name) for a service, and `sudo omzero status` for a summary.
+**Where are the logs?** `journalctl -u omegastar-zero -f` for the daemon, `omzero server runtime logs keycloak` (or `sudo k3s kubectl -n omz logs deployment/omz-keycloak`) for a service, and `sudo omzero status` for a summary.
 
 **The installer says the system is not supported.** Use Ubuntu 24.04 on x86_64. ARM VMs do not work.
 

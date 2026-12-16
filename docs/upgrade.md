@@ -1,6 +1,6 @@
 # Upgrade to v0.2.0
 
-This page takes a server from v0.1.1 to v0.2.0. In v0.2.0 the bundled services (Keycloak, Vaultwarden and Zulip) run on a single-node [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md) cluster next to the daemon, and the upgrade sets that cluster up. Plan for about half an hour, most of it image downloads. People cannot sign in while the services restart.
+This page takes a server from v0.1.1 to v0.2.0. In v0.2.0 the bundled services (Keycloak, Vaultwarden and Zulip) run on a single-node [K3s](k3s.md) cluster next to the daemon, and the upgrade sets that cluster up. Plan for about half an hour, most of it image downloads. People cannot sign in while the services restart.
 
 ## Before you start
 
@@ -11,7 +11,14 @@ pg_dump --format=custom --file=omz-v0.1.1.dump 'postgres://omz:…@db.example.co
 sudo tar -czf omz-v0.1.1-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
 ```
 
-**TODO (release): the exact steps that save the v0.1.1 Vaultwarden data and chat uploads, and carry them into v0.2.0, go here.**
+**Save the Vaultwarden data and the chat uploads.** Vaultwarden's attachments, Sends and signing key, and Zulip's uploads and generated settings, live in two volumes on the v0.1.1 machine, outside the database. v0.2.0 starts with new, empty volume claims, so save them now and put them back after the upgrade:
+
+```sh
+sudo tar -C /var/lib/containers/storage/volumes/omz-vault-data/_data -czf omz-v0.1.1-vault.tgz .
+sudo tar -C /var/lib/containers/storage/volumes/omz-zulip-data/_data -czf omz-v0.1.1-chat.tgz .
+```
+
+**Remove the v0.1.1 services** once both archives are saved. v0.2.0 does not touch them, and left running they would serve Keycloak and Zulip a second time on the same database. Run the three lines of the [v0.1.1 uninstall steps](https://github.com/couplet-physical-ai/omegastar-zero/blob/v0.1.1/docs/install.md#uninstall) that remove the containers, the pod `omz-chat` and the volumes `omz-vault-data` and `omz-zulip-data`. Keep the daemon, `/etc/omegastar-zero` and `/var/lib/omegastar-zero`: the upgrade uses them.
 
 **Check the database user.** Tasks and the service modules make a database and a login of their own, so the server's database user now needs `CREATEROLE` and `CREATEDB`:
 
@@ -30,7 +37,7 @@ listen_addresses = 'localhost,203.0.113.7'
 host  omz  omz  10.42.0.0/16  scram-sha-256
 ```
 
-[K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md#requirements) describes the other way, a relay on the pod bridge.
+[K3s](k3s.md#requirements) describes the other way, a relay on the pod bridge.
 
 **Open the ports Meetings need**, if you plan to turn them on: UDP port 10000 for audio and video, and TCP port 3478 when the TURN relay is on. Open them in the machine's firewall and in any router or cloud firewall in front of it. Port 7443, and 443 with a domain, stay as they were.
 
@@ -86,7 +93,18 @@ sudo omzero server runtime show      # kind k3s, the namespace, each service's h
 journalctl -u omegastar-zero -f
 ```
 
-A server whose K3s is already installed with other settings can say where it is: `--k3s-config <path>` for the credentials file and `--namespace <name>` for the namespace. [K3s](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/k3s.md) lists every setting.
+When `sudo omzero server runtime show` reports every service ready, put the saved files into the new volume claims and restart the two services:
+
+```sh
+sudo k3s kubectl -n omz exec -i deployment/omz-vaultwarden -c vaultwarden -- tar -xzf - -C /data < omz-v0.1.1-vault.tgz
+sudo k3s kubectl -n omz exec -i deployment/omz-chat -c zulip -- tar -xzf - -C /data < omz-v0.1.1-chat.tgz
+sudo omzero server runtime restart vaultwarden
+sudo omzero server runtime restart zulip
+```
+
+The images are the ones v0.1.1 pinned, so the files fit as they are. Until this step, attachments and uploaded files do not open, and people signed in to Vaultwarden are asked to sign in again.
+
+A server whose K3s is already installed with other settings can say where it is: `--k3s-config <path>` for the credentials file and `--namespace <name>` for the namespace. [K3s](k3s.md) lists every setting.
 
 Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app offers the update under **Settings → About**.
 
@@ -135,7 +153,7 @@ Nothing new runs until an admin turns it on:
 
 v0.2.0 changes the database schema, and v0.1.1 refuses to start on a database with migrations it does not know. Going back therefore means restoring the backup from before the upgrade:
 
-1. Stop the daemon: `systemctl stop omegastar-zero`.
+1. Stop the daemon and remove the v0.2.0 services: `systemctl stop omegastar-zero`, then `sudo k3s kubectl delete namespace omz`.
 2. Restore the database from the dump:
 
    ```sh
@@ -143,6 +161,6 @@ v0.2.0 changes the database schema, and v0.1.1 refuses to start on a database wi
    ```
 
 3. Put back the files: `sudo tar -xzf omz-v0.1.1-files.tgz -C /`.
-4. Install v0.1.1 with its own installer, `https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.1.1/omegastar-zero.tgz`, and put back the Vaultwarden data and chat uploads you saved.
+4. Install v0.1.1 with its own installer, `https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.1.1/omegastar-zero.tgz`, and put back the files you saved: `sudo tar -xzf omz-v0.1.1-vault.tgz -C /var/lib/containers/storage/volumes/omz-vault-data/_data` and the same for `omz-v0.1.1-chat.tgz` in `omz-zulip-data`. Then reboot the machine, so the services start again with those files.
 
 Anything people wrote after the upgrade is lost by a rollback. To keep it, stay on v0.2.0 and fix forward.

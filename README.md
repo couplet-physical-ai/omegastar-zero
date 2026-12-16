@@ -19,7 +19,7 @@ You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of fre
    sudo npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install
    ```
 
-   It installs podman, the `omzero` binary, `/etc/omegastar-zero/server.toml` and the `omegastar-zero.service` unit, then starts the daemon in setup mode. The terminal shows each step, a pairing code and a browser link of the form `https://<vm-address>:7443/install#t=…`.
+   It installs K3s when the VM has none, the `omzero` binary, `/etc/omegastar-zero/server.toml` and the `omegastar-zero.service` unit, then starts the daemon in setup mode. The terminal shows each step, a pairing code and a browser link of the form `https://<vm-address>:7443/install#t=…`.
 2. Paste the pairing code into the desktop app from the [releases page](https://github.com/couplet-physical-ai/omegastar-zero/releases), or open the browser link. The app pins the server's certificate and shows setup progress.
 3. Enter your PostgreSQL connection string. The server creates its schemas, runs its migrations and starts Keycloak, Vaultwarden and Zulip on that database.
 4. Optionally set a domain, which brings a public certificate and allows Google sign-in.

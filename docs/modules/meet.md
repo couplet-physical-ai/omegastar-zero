@@ -29,7 +29,7 @@ Audio and video travel on UDP port 10000, straight to the server, so open it in 
 
 ## How it works
 
-The meetings service is one pod: Prosody for signaling, Jicofo to run the calls, the video bridge, and the Jitsi web front end. TURN adds a fifth container. It keeps no data of its own. Its passwords and its token secret are in the server's data directory under `meet/`. On K3s the server applies the objects in [`deploy/k3s/meet/omz-meet.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/meet/omz-meet.yaml); on Podman it runs the same containers as a pod.
+The meetings service is one pod: Prosody for signaling, Jicofo to run the calls, the video bridge, and the Jitsi web front end. TURN adds a fifth container. It keeps no data of its own. Its passwords and its token secret are in the server's data directory under `meet/`. The server applies the K3s objects in [`deploy/k3s/meet/omz-meet.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/meet/omz-meet.yaml).
 
 Jitsi only lets in people with a room token. The server makes one when a signed-in person joins: it names them, holds for one hour and works for one room. Whoever made the room joins as moderator, and so do admins. Everyone else joins as a member. Guests can only join a call that a signed-in person has started.
 
