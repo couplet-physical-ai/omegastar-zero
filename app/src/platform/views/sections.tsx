@@ -4,8 +4,9 @@ import { useCallback } from "react";
 
 import { ApiError } from "../../api/client";
 import { EmptyState, Spinner, useToast } from "../../ui";
-import { createRecord, getApi, getRecord } from "../api";
+import { createRecord, getRecord } from "../api";
 import { fieldLabel, formatCell } from "../fields";
+import { useApiSpec } from "../specs";
 import type { ApiSpec, LayoutNode } from "../types";
 import { useAsync } from "../useAsync";
 import { RecordForm } from "./RecordForm";
@@ -18,26 +19,7 @@ export const VIEW_TITLES: Record<NoCodeView, string> = { "os.table": "Table", "o
 
 export const isNoCodeView = (c: string | undefined): c is NoCodeView => (NOCODE_VIEWS as readonly string[]).includes(c ?? "");
 
-const specs = new Map<string, Promise<ApiSpec>>();
-
-/** A config API's spec, fetched once per slug per window. */
-export function loadSpec(slug: string): Promise<ApiSpec> {
-  let p = specs.get(slug);
-  if (!p) {
-    p = getApi(slug).then((d) => d.spec);
-    p.catch(() => specs.delete(slug));
-    specs.set(slug, p);
-  }
-  return p;
-}
-
-/** Forgets cached specs, after the builder saved one. */
-export const forgetSpecs = (): void => specs.clear();
-
-export function useApiSpec(slug: string | undefined) {
-  const load = useCallback(() => loadSpec(slug ?? ""), [slug]);
-  return useAsync(slug ? `spec:${slug}` : null, load);
-}
+export { forgetSpecs, loadSpec, useApiSpec } from "../specs";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 const names = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined);
@@ -71,6 +53,7 @@ function CreateForm({ slug, spec, fields, submitLabel }: { slug: string; spec: A
   const toast = useToast();
   return (
     <RecordForm
+      slug={slug}
       collection={spec}
       record={null}
       fields={fields}
