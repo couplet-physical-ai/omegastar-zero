@@ -58,9 +58,9 @@ fn groups(content: &[Node]) -> Vec<Group<'_>> {
             i += 1;
         }
         if i > start {
-            out.push(Group::Text(&content[start..i]));
+            out.push(Group::Text(content.get(start..i).unwrap_or_default()));
         } else {
-            out.push(Group::Node(&content[i]));
+            out.extend(content.get(i).map(Group::Node));
             i += 1;
         }
     }
@@ -142,6 +142,8 @@ pub(super) fn json_to_any(v: &Value) -> Option<Any> {
                 .collect();
             Some(Any::Map(Arc::new(map?)))
         }
-        _ => serde_json::from_value::<Any>(v.clone()).ok(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            serde_json::from_value::<Any>(v.clone()).ok()
+        }
     }
 }

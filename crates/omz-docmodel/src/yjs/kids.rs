@@ -123,6 +123,6 @@ fn old_of(fate: Fate, read: &[Node], tag: Option<String>) -> Old {
 fn element_tag(y: &XmlOut) -> Option<String> {
     match y {
         XmlOut::Element(e) => Some(e.tag().to_string()),
-        _ => None,
+        XmlOut::Fragment(_) | XmlOut::Text(_) => None,
     }
 }

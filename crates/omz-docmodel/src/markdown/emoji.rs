@@ -84,6 +84,6 @@ pub(super) fn char_for(name: &str) -> Option<&'static str> {
 /// The known shortcode `name` when `s` (the text after a `:`) starts with `name:`.
 pub(super) fn shortcode_at(s: &str) -> Option<(&str, &'static str)> {
     let (end, _) = s.char_indices().take(40).find(|(_, c)| *c == ':')?;
-    let name = &s[..end];
+    let name = s.get(..end).unwrap_or_default();
     char_for(name).map(|c| (name, c))
 }

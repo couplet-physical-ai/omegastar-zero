@@ -33,8 +33,8 @@ pub(super) fn normalize(nodes: &[Node]) -> Vec<Node> {
     }
     for _ in 0..2 {
         for mark in DELIMITED {
-            out = hoist(out, mark, true);
-            out = hoist(out, mark, false);
+            out = hoist(out, mark, Side::Leading);
+            out = hoist(out, mark, Side::Trailing);
         }
     }
     merge_text(out)
@@ -64,10 +64,15 @@ pub(super) fn has(n: &Node, kind: &str) -> bool {
     n.marks.iter().any(|m| m.kind == kind)
 }
 
+flag! {
+    /// Which end of a run.
+    enum Side { Leading, Trailing }
+}
+
 /// Moves whitespace at the start (or end) of every run of `kind` out of the run.
-fn hoist(nodes: Vec<Node>, kind: &str, leading: bool) -> Vec<Node> {
+fn hoist(nodes: Vec<Node>, kind: &str, leading: Side) -> Vec<Node> {
     let mut nodes = nodes;
-    if !leading {
+    if leading == Side::Trailing {
         nodes.reverse();
     }
     let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
@@ -80,24 +85,24 @@ fn hoist(nodes: Vec<Node>, kind: &str, leading: bool) -> Vec<Node> {
         in_run = has(&n, kind) && keep;
         out.extend(keep.then_some(n));
     }
-    if !leading {
+    if leading == Side::Trailing {
         out.reverse();
     }
     out
 }
 
 /// Cuts the leading (or trailing) whitespace off a text node and returns it without mark `kind`.
-fn peel(n: &mut Node, kind: &str, leading: bool) -> Option<Node> {
+fn peel(n: &mut Node, kind: &str, leading: Side) -> Option<Node> {
     let t = n.text.take().unwrap_or_default();
-    let core = if leading {
+    let core = if leading == Side::Leading {
         t.trim_start()
     } else {
         t.trim_end()
     };
-    let ws = if leading {
-        &t[..t.len() - core.len()]
+    let ws = if leading == Side::Leading {
+        t.get(..t.len() - core.len()).unwrap_or_default()
     } else {
-        &t[core.len()..]
+        t.get(core.len()..).unwrap_or_default()
     };
     let marks: Vec<Mark> = n.marks.iter().filter(|m| m.kind != kind).cloned().collect();
     let cut = (!ws.is_empty()).then(|| Node::text(ws, marks));

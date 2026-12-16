@@ -895,3 +895,4 @@ impl std::fmt::Debug for BranchID {
         }
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

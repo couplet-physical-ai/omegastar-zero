@@ -70,8 +70,9 @@ pub struct Applied {
 }
 
 /// Why a batch was refused (nothing was written). `index` is the failing op.
-#[derive(Clone, Debug, PartialEq, thiserror::Error, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
+#[derive(thiserror::Error)]
 pub enum OpError {
     #[error("op {index}: no block with id `{block_id}`")]
     BlockNotFound {
@@ -194,7 +195,12 @@ fn deleted_ids(ops: &[BlockOp], aliases: &HashMap<String, String>) -> HashSet<St
     ops.iter()
         .filter_map(|op| match op {
             BlockOp::Delete { block_id } => Some(aliases.get(block_id).unwrap_or(block_id).clone()),
-            _ => None,
+            BlockOp::Append { .. }
+            | BlockOp::InsertAfter { .. }
+            | BlockOp::InsertBefore { .. }
+            | BlockOp::Replace { .. }
+            | BlockOp::SetAttrs { .. }
+            | BlockOp::ReplaceText { .. } => None,
         })
         .collect()
 }

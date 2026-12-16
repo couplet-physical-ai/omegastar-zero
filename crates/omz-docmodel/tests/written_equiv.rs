@@ -145,7 +145,14 @@ fn pieces<T: ReadTxn>(txn: &T, s: &mut Snapshot, t: &yrs::XmlTextRef) -> String 
 fn value<T: ReadTxn>(txn: &T, s: &mut Snapshot, v: Out) -> String {
     match v {
         Out::Any(a) => canon(s, &a),
-        other => other.to_string(txn),
+        other @ Out::YText(_)
+        | other @ Out::YArray(_)
+        | other @ Out::YMap(_)
+        | other @ Out::YXmlElement(_)
+        | other @ Out::YXmlFragment(_)
+        | other @ Out::YXmlText(_)
+        | other @ Out::YDoc(_)
+        | other @ Out::UndefinedRef(_) => other.to_string(txn),
     }
 }
 
@@ -159,7 +166,12 @@ fn canon(s: &mut Snapshot, a: &Any) -> String {
             format!("{kv:?}")
         }
         Any::Array(xs) => format!("{:?}", xs.iter().map(|x| canon(s, x)).collect::<Vec<_>>()),
-        other => format!("{other:?}"),
+        other @ Any::Null
+        | other @ Any::Undefined
+        | other @ Any::Bool(_)
+        | other @ Any::Number(_)
+        | other @ Any::String(_)
+        | other @ Any::Buffer(_) => format!("{other:?}"),
     }
 }
 

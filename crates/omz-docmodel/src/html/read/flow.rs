@@ -21,6 +21,11 @@ pub(super) struct Flow {
     run: Vec<Item>,
 }
 
+flag! {
+    /// Whether whitespace is kept as written or folds like a browser's.
+    pub(super) enum Whitespace { Keep, Collapse }
+}
+
 impl Flow {
     pub(super) fn container() -> Flow {
         Flow {
@@ -41,12 +46,12 @@ impl Flow {
     }
 
     /// Adds text; collapsible whitespace (`keep == false`) folds like a browser's.
-    pub(super) fn text(&mut self, raw: &str, marks: &[Mark], keep: bool) {
-        if keep {
+    pub(super) fn text(&mut self, raw: &str, marks: &[Mark], keep: Whitespace) {
+        if keep == Whitespace::Keep {
             self.run.push(Item::Text {
                 text: raw.to_string(),
                 marks: marks.to_vec(),
-                keep,
+                keep: keep == Whitespace::Keep,
             });
             return;
         }
@@ -58,7 +63,7 @@ impl Flow {
             self.run.push(Item::Text {
                 text,
                 marks: marks.to_vec(),
-                keep,
+                keep: keep == Whitespace::Keep,
             });
         }
     }

@@ -110,13 +110,18 @@ fn replace(
     result
 }
 
+flag! {
+    /// What the op's new blocks came as.
+    enum Given { Markdown, Json }
+}
+
 /// A replacement of the same kind keeps the old block's id (deep links, comments) unless JSON gave its own.
-fn inherit_id(blocks: &mut [Node], old: &Node, from_markdown: bool) {
+fn inherit_id(blocks: &mut [Node], old: &Node, from_markdown: Given) {
     let Some(first) = blocks.first_mut() else {
         return;
     };
     if first.kind == old.kind
-        && (from_markdown || first.block_id().is_none())
+        && (from_markdown == Given::Markdown || first.block_id().is_none())
         && let Some(id) = old.block_id()
     {
         first
@@ -226,7 +231,7 @@ fn content(
         }
     };
     if let Some(old) = inherit {
-        inherit_id(&mut nodes, old, src.1.is_some());
+        inherit_id(&mut nodes, old, Given::from(src.1.is_some()));
     }
     let mut filler = IdFiller::with_existing(all_ids(root).into_iter().chain(held.iter().cloned()));
     for n in &mut nodes {
@@ -373,17 +378,18 @@ fn invalid(index: usize, code: SchemaErrorCode, message: String) -> OpError {
 /// Levenshtein distance on bytes (ids are ASCII), capped for long inputs.
 fn distance(a: &str, b: &str) -> usize {
     let (a, b) = (
-        &a.as_bytes()[..a.len().min(64)],
-        &b.as_bytes()[..b.len().min(64)],
+        a.as_bytes().get(..a.len().min(64)).unwrap_or_default(),
+        b.as_bytes().get(..b.len().min(64)).unwrap_or_default(),
     );
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let sub = prev[j] + usize::from(ca != cb);
-            cur.push(sub.min(prev[j + 1] + 1).min(cur[j] + 1));
+        let mut left = i + 1;
+        for ((cb, &diag), &up) in b.iter().zip(&prev).zip(prev.iter().skip(1)) {
+            left = (diag + usize::from(ca != cb)).min(up + 1).min(left + 1);
+            cur.push(left);
         }
         prev = cur;
     }
-    prev[b.len()]
+    prev.last().copied().unwrap_or(0)
 }

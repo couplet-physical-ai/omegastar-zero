@@ -2,6 +2,7 @@
 use super::cx::{Cx, Fl, Item, Target, atom, cut16, node, opt_str, para};
 use super::flow::Handler;
 use super::{NoteKind, cite, code, layout, math, media, nav, rendered};
+use crate::confluence::textblocks::LineNumbers;
 use crate::model::{Mark, Node};
 use serde_json::{Value, json};
 
@@ -195,7 +196,7 @@ pub(super) fn unknown(cx: &mut Cx<'_>, el: usize, fl: &Fl, name: &str) -> Vec<It
         out.push(Item::Block(super::textblocks::code_block(
             Value::Null,
             Value::Null,
-            false,
+            LineNumbers::Hidden,
             &t,
         )));
         return out;
@@ -320,8 +321,12 @@ pub(super) fn panel_kind(css: &str) -> (&'static str, bool) {
     let Some((token, exact)) = super::colors::bg_token(css) else {
         return ("note", false);
     };
-    match PANEL_COLOURS.iter().position(|(t, _)| *t == token) {
-        Some(i) => (PANEL_COLOURS[i].1, exact && i < 6),
+    match PANEL_COLOURS
+        .iter()
+        .enumerate()
+        .find(|(_, (t, _))| *t == token)
+    {
+        Some((i, &(_, kind))) => (kind, exact && i < 6),
         None => ("note", false),
     }
 }

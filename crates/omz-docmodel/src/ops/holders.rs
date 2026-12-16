@@ -157,7 +157,12 @@ fn replaced<'a>(op: &'a BlockOp, aliases: &'a HashMap<String, String>) -> Option
         BlockOp::Replace { block_id, .. } => {
             Some(aliases.get(block_id).unwrap_or(block_id).as_str())
         }
-        _ => None,
+        BlockOp::Append { .. }
+        | BlockOp::InsertAfter { .. }
+        | BlockOp::InsertBefore { .. }
+        | BlockOp::Delete { .. }
+        | BlockOp::SetAttrs { .. }
+        | BlockOp::ReplaceText { .. } => None,
     }
 }
 

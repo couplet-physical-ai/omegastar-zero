@@ -18,8 +18,8 @@ use tracing::info;
 use crate::manifest::{MANIFEST_FILE, Manifest};
 
 const SHORT: Duration = Duration::from_secs(60);
-const PULL: Duration = Duration::from_secs(1800);
-const DOWNLOAD: Duration = Duration::from_secs(900);
+const PULL: Duration = Duration::from_mins(30);
+const DOWNLOAD: Duration = Duration::from_mins(15);
 /// Where single binaries live: readable by the units' dynamic users, unlike the server's data directory.
 const BINARIES: &str = "/usr/local/lib/omz-services";
 const UNITS: &str = "/etc/systemd/system";

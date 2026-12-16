@@ -5,6 +5,7 @@ use super::links::{
 };
 use super::macros::{fallback, macro_name, param, param_el, unknown};
 use super::{PageKey, RefKind};
+use crate::attrs::float_to_u64;
 use crate::model::{Mark, Node};
 use crate::urls;
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ fn int_in(v: Option<&str>, min: f64, max: f64) -> Value {
         .and_then(|s| s.trim().trim_end_matches("px").parse::<f64>().ok())
         .map(f64::round);
     n.filter(|n| (min..=max).contains(n))
-        .map_or(Value::Null, |n| json!(n as u64))
+        .map_or(Value::Null, |n| json!(float_to_u64(n)))
 }
 
 fn attachment(filename: &str, owner: Option<PageKey>) -> RefKind {
@@ -41,7 +42,10 @@ fn attachment(filename: &str, owner: Option<PageKey>) -> RefKind {
 fn filename_of(kind: &RefKind) -> &str {
     match kind {
         RefKind::Attachment { filename, .. } => filename,
-        _ => "",
+        RefKind::Page { .. }
+        | RefKind::User { .. }
+        | RefKind::Space { .. }
+        | RefKind::WikiUrl { .. } => "",
     }
 }
 

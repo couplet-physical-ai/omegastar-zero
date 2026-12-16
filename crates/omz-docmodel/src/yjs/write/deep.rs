@@ -59,7 +59,14 @@ fn within<T: ReadTxn>(txn: &T, root: Out) -> bool {
         }
         match v {
             Out::Any(a) => stack.extend(any_kids(&a).map(|k| (level, nesting + 1, Out::Any(k)))),
-            other => stack.extend(
+            other @ (Out::YText(_)
+            | Out::YArray(_)
+            | Out::YMap(_)
+            | Out::YXmlElement(_)
+            | Out::YXmlFragment(_)
+            | Out::YXmlText(_)
+            | Out::YDoc(_)
+            | Out::UndefinedRef(_)) => stack.extend(
                 inner(txn, &other)
                     .into_iter()
                     .map(|k| (step(&k, level), 0, k)),
@@ -83,7 +90,12 @@ fn any_kids(a: &Any) -> Box<dyn Iterator<Item = Any> + '_> {
     match a {
         Any::Array(xs) => Box::new(xs.iter().cloned()),
         Any::Map(m) => Box::new(m.values().cloned()),
-        _ => Box::new(iter::empty()),
+        Any::Null
+        | Any::Undefined
+        | Any::Bool(_)
+        | Any::Number(_)
+        | Any::String(_)
+        | Any::Buffer(_) => Box::new(iter::empty()),
     }
 }
 
@@ -103,7 +115,7 @@ fn inner<T: ReadTxn>(txn: &T, v: &Out) -> Vec<Out> {
         Out::YText(t) => embeds(t.diff(txn, YChange::identity)),
         Out::YArray(a) => a.iter(txn).collect(),
         Out::YMap(m) => m.iter(txn).map(|(_, v)| v).collect(),
-        _ => Vec::new(),
+        Out::Any(_) | Out::YDoc(_) | Out::UndefinedRef(_) => Vec::new(),
     }
 }
 

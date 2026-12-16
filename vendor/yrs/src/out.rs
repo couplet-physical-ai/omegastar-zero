@@ -234,3 +234,4 @@ impl std::fmt::Display for Out {
         }
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

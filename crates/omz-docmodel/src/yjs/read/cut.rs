@@ -2,6 +2,7 @@
 //! children being read sit in, and, for render reads, the stand-ins where markers go.
 use super::{RawKid, Reader};
 use crate::model::Node;
+use crate::render::ReadKind;
 use crate::schema::schema;
 use crate::validate::MAX_DEPTH;
 use crate::yjs::budget::Budget;
@@ -94,14 +95,19 @@ fn paragraph_table() -> Vec<bool> {
         .collect()
 }
 
+flag! {
+    /// Where the budget cut came: before this child, or in it.
+    pub(super) enum CutAt { Earlier, Here }
+}
+
 impl<T: ReadTxn> Reader<'_, T> {
     /// Notes Yjs child `i` as left out by the budget when the cut came in it (`!was`) or nothing better is noted.
-    pub(super) fn leave(&mut self, child: &XmlOut, i: usize, was: bool) {
+    pub(super) fn leave(&mut self, child: &XmlOut, i: usize, was: CutAt) {
         let Some(block) = left_kind(child) else {
             return;
         };
         let weaker = self.cut.left.as_ref().is_none_or(|l| block && !l.block);
-        if !was || weaker {
+        if was == CutAt::Here || weaker {
             let mut path = self.path.clone();
             path.push(i);
             let holder = self.stack.last().cloned();
@@ -132,7 +138,7 @@ impl<T: ReadTxn> Reader<'_, T> {
         };
         let node = match (self.ctx.inline, self.ctx.code) {
             (true, false) => s.inline(),
-            _ if self.ctx.blocks && depth < MAX_DEPTH => s.block(false),
+            _ if self.ctx.blocks && depth < MAX_DEPTH => s.block(ReadKind::Whole),
             _ => return RawKid::Skip,
         };
         RawKid::Element(node, Budget::spent())
@@ -145,7 +151,7 @@ impl<T: ReadTxn> Reader<'_, T> {
             .render
             .filter(|_| !self.cut.marked && self.ctx.blocks && depth < MAX_DEPTH)?;
         self.cut.marked = true;
-        Some(RawKid::Element(s.block(true), Budget::spent()))
+        Some(RawKid::Element(s.block(ReadKind::Cut), Budget::spent()))
     }
 
     /// False for a stand-in: whether a container the cut ran through is kept ignores them.

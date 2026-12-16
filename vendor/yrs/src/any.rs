@@ -1083,3 +1083,4 @@ mod test {
         assert_eq!(hex(Number::Float(f64::NEG_INFINITY)), "7cff800000");
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

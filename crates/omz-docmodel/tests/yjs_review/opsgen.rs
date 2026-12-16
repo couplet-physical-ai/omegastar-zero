@@ -185,7 +185,12 @@ fn check_one(before: &Doc, after: &Doc, op: &BlockOp) -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Ok(()),
+        BlockOp::Append { .. }
+        | BlockOp::InsertAfter { .. }
+        | BlockOp::InsertBefore { .. }
+        | BlockOp::Replace { .. }
+        | BlockOp::Delete { .. }
+        | BlockOp::ReplaceText { .. } => Ok(()),
     }
 }
 

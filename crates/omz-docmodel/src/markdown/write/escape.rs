@@ -55,12 +55,11 @@ pub(super) fn text(s: &str, at: Place, esc: &mut Esc) -> String {
         None
     };
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    while let Some(&c) = chars.get(i) {
         if i < lead || i == trail_at {
             out.push_str(if c == '\t' { "&#9;" } else { "&#32;" });
         } else if matches!(c, '*' | '_' | '~') {
-            i = run(&chars, i, Some(i) == line_start, &mut out);
+            i = run(&chars, i, Force::from(Some(i) == line_start), &mut out);
             continue;
         } else {
             let forced = Some(i) == line_start || Some(i) == heading_hash;
@@ -84,22 +83,23 @@ fn plain(s: &str, at: Place) -> bool {
     let lead = (at.ws_start && b.first() == Some(&b' '))
         || (at.block_start && !b.first().is_some_and(u8::is_ascii_alphabetic));
     let www = b.windows(4).any(|w| w.eq_ignore_ascii_case(b"www."));
-    safe && !lead && !www && !(at.ws_end && b.last() == Some(&b' '))
+    !(!safe || lead || www || at.ws_end && b.last() == Some(&b' '))
 }
 
 fn needs(chars: &[char], i: usize, at: Place, esc: &Esc) -> bool {
-    let c = chars[i];
+    let Some(&c) = chars.get(i) else {
+        return false;
+    };
     let next = chars.get(i + 1).copied();
     match c {
         '\\' => next.is_none_or(|n| n.is_ascii_punctuation() || n.is_whitespace()),
-        '`' => true,
-        '[' => true,
+        '`' | '[' => true,
         ']' => at.link,
         '<' => next.is_some_and(tag_start),
         '&' => entity_like(chars.get(i + 1..).unwrap_or_default()),
         '$' => esc.dollar,
         '{' => i == 0,
-        ':' => colon(chars, i, at.block_start) || scheme_colon(chars, i),
+        ':' => colon(chars, i, Position::from(at.block_start)) || scheme_colon(chars, i),
         '.' => www_dot(chars, i),
         _ => false,
     }
@@ -145,10 +145,19 @@ pub(super) fn autolink_like(s: &str) -> bool {
     (0..chars.len()).any(|i| www_dot(&chars, i) || scheme_colon(&chars, i))
 }
 
+flag! {
+    /// Whether a delimiter run is escaped whatever its neighbours.
+    enum Force { Always, IfDelimiting }
+}
+
 /// A `*`/`_`/`~` run: escaped as a whole when it could open or close emphasis (or starts a fence/rule).
-fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
-    let c = chars[i];
-    let end = chars[i..]
+fn run(chars: &[char], i: usize, force: Force, out: &mut String) -> usize {
+    let Some(&c) = chars.get(i) else {
+        return chars.len();
+    };
+    let end = chars
+        .get(i..)
+        .unwrap_or_default()
         .iter()
         .position(|&x| x != c)
         .map_or(chars.len(), |p| i + p);
@@ -159,7 +168,8 @@ fn run(chars: &[char], i: usize, force: bool, out: &mut String) -> usize {
         .unwrap_or(BOUNDARY);
     let next = chars.get(end).copied().unwrap_or(BOUNDARY);
     let len = end - i;
-    let delim = force || (!(c == '~' && len > 2) && may_delimit(c, len, prev, next));
+    let delim =
+        force == Force::Always || (!(c == '~' && len > 2) && may_delimit(c, len, prev, next));
     for _ in i..end {
         if delim {
             out.push('\\');
@@ -175,8 +185,13 @@ fn unsure(c: char) -> bool {
     !c.is_ascii() && !c.is_alphanumeric() && !c.is_whitespace()
 }
 
-fn punct_with(c: char, guess: bool) -> bool {
-    c.is_ascii_punctuation() || (unsure(c) && guess)
+flag! {
+    /// How an uncertain character is classified.
+    enum Unsure { Punctuation, Plain }
+}
+
+fn punct_with(c: char, guess: Unsure) -> bool {
+    c.is_ascii_punctuation() || (unsure(c) && guess == Unsure::Punctuation)
 }
 
 /// Each side's uncertain character classified on its own: a symbol next to a format character (U+200B) differs.
@@ -187,10 +202,10 @@ fn opens(c: char, len: usize, prev: char, next: char, (gp, gn): (bool, bool)) ->
     if next.is_whitespace() {
         return false;
     }
-    if (c == '*' && !punct_with(next, gn)) || (c == '~' && len > 1) {
+    if (c == '*' && !punct_with(next, Unsure::from(gn))) || (c == '~' && len > 1) {
         return true;
     }
-    prev.is_whitespace() || punct_with(prev, gp)
+    prev.is_whitespace() || punct_with(prev, Unsure::from(gp))
 }
 
 /// pulldown-cmark's `delim_run_can_close`.
@@ -198,10 +213,10 @@ fn closes(c: char, len: usize, prev: char, next: char, (gp, gn): (bool, bool)) -
     if prev.is_whitespace() {
         return false;
     }
-    if (c == '*' || (c == '~' && len > 1)) && !punct_with(prev, gp) {
+    if (c == '*' || (c == '~' && len > 1)) && !punct_with(prev, Unsure::from(gp)) {
         return true;
     }
-    next.is_whitespace() || punct_with(next, gn)
+    next.is_whitespace() || punct_with(next, Unsure::from(gn))
 }
 
 /// The run can open under any classification (for escaping: when in doubt, escape).
@@ -238,8 +253,13 @@ pub(super) fn entity_like(rest: &[char]) -> bool {
     closed && ok
 }
 
+flag! {
+    /// Where a character sits.
+    enum Position { BlockStart, Within }
+}
+
 /// A `:` that would start a directive, a `::` line or a known `:shortcode:`.
-fn colon(chars: &[char], i: usize, line: bool) -> bool {
+fn colon(chars: &[char], i: usize, line: Position) -> bool {
     let rest: String = chars
         .get(i + 1..)
         .unwrap_or_default()
@@ -247,14 +267,19 @@ fn colon(chars: &[char], i: usize, line: bool) -> bool {
         .take(48)
         .collect();
     if rest.starts_with(':') {
-        return i == 0 && line;
+        return i == 0 && line == Position::BlockStart;
     }
     let name_len = rest
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
         .count();
-    let named = syntax::INLINES.iter().any(|(n, _)| *n == &rest[..name_len]);
-    let opens = rest[name_len..].starts_with(['[', '{']);
+    let named = syntax::INLINES
+        .iter()
+        .any(|(n, _)| *n == rest.get(..name_len).unwrap_or_default());
+    let opens = rest
+        .get(name_len..)
+        .unwrap_or_default()
+        .starts_with(['[', '{']);
     (named && opens) || emoji::shortcode_at(&rest).is_some()
 }
 
@@ -265,14 +290,27 @@ pub(super) fn unglue(out: &mut String, next: char) {
         return;
     }
     let tail = out.floor_char_boundary(out.len().saturating_sub(65));
-    let Some(p) = out[tail..].rfind(':').map(|p| p + tail) else {
+    let Some(p) = out
+        .get(tail..)
+        .unwrap_or_default()
+        .rfind(':')
+        .map(|p| p + tail)
+    else {
         return;
     };
-    let name = &out[p + 1..];
+    let name = out.get(p + 1..).unwrap_or_default();
     if name.is_empty() {
         return;
     }
-    let escaped = out[..p].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
+    let escaped = out
+        .get(..p)
+        .unwrap_or_default()
+        .bytes()
+        .rev()
+        .take_while(|&b| b == b'\\')
+        .count()
+        % 2
+        == 1;
     let hit = match next {
         ':' => emoji::shortcode_at(&format!("{name}:")).is_some_and(|(n, _)| n == name),
         '[' | '{' => syntax::INLINES.iter().any(|(n, _)| *n == name),

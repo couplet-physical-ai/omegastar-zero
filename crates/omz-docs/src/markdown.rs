@@ -39,14 +39,13 @@ pub(crate) fn to_markdown(document: &Value) -> String {
     document
         .get("content")
         .and_then(Value::as_array)
-        .map(|blocks| {
+        .map_or_default(|blocks| {
             blocks
                 .iter()
                 .map(render_block)
                 .collect::<Vec<_>>()
                 .join("\n\n")
         })
-        .unwrap_or_default()
 }
 
 pub(crate) fn plain_text(document: &Value) -> String {
@@ -299,19 +298,19 @@ fn inline(text: &str) -> Vec<Value> {
             ("_", "italic"),
             ("`", "code"),
         ] {
-            if let Some(inner) = rest.strip_prefix(delimiter) {
-                if let Some(end) = find_closing(inner, delimiter) {
-                    let (value, tail) = inner.split_at(end);
-                    let tail = tail.strip_prefix(delimiter).unwrap_or_default();
-                    if mark == "code" {
-                        nodes.push(json!({"type":"text","text":value,"marks":[{"type":mark}]}));
-                    } else {
-                        nodes.extend(with_mark(inline(value), &json!({"type":mark})));
-                    }
-                    rest = tail;
-                    matched = true;
-                    break;
+            if let Some(inner) = rest.strip_prefix(delimiter)
+                && let Some(end) = find_closing(inner, delimiter)
+            {
+                let (value, tail) = inner.split_at(end);
+                let tail = tail.strip_prefix(delimiter).unwrap_or_default();
+                if mark == "code" {
+                    nodes.push(json!({"type":"text","text":value,"marks":[{"type":mark}]}));
+                } else {
+                    nodes.extend(with_mark(inline(value), &json!({"type":mark})));
                 }
+                rest = tail;
+                matched = true;
+                break;
             }
         }
         if matched {
@@ -407,20 +406,17 @@ fn parse_link(text: &str) -> Option<Link<'_>> {
 }
 
 fn push_text(nodes: &mut Vec<Value>, ch: char, marks: &[Value]) {
-    if let Some(last) = nodes.last_mut() {
-        if last
+    if let Some(last) = nodes.last_mut()
+        && last
             .get("marks")
             .and_then(Value::as_array)
             .is_none_or(Vec::is_empty)
-            && marks.is_empty()
-        {
-            if let Some(text) = last.get("text").and_then(Value::as_str).map(str::to_owned) {
-                if let Some(object) = last.as_object_mut() {
-                    object.insert("text".to_owned(), json!(format!("{text}{ch}")));
-                    return;
-                }
-            }
-        }
+        && marks.is_empty()
+        && let Some(text) = last.get("text").and_then(Value::as_str).map(str::to_owned)
+        && let Some(object) = last.as_object_mut()
+    {
+        object.insert("text".to_owned(), json!(format!("{text}{ch}")));
+        return;
     }
     nodes.push(json!({"type":"text","text":ch.to_string()}));
 }
@@ -461,21 +457,20 @@ fn render_children(block: &Value) -> String {
     block
         .get("content")
         .and_then(Value::as_array)
-        .map(|children| {
+        .map_or_default(|children| {
             children
                 .iter()
                 .map(render_block)
                 .collect::<Vec<_>>()
                 .join("\n\n")
         })
-        .unwrap_or_default()
 }
 
 fn render_list(block: &Value, kind: &str) -> String {
     block
         .get("content")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .enumerate()
@@ -495,20 +490,18 @@ fn render_list(block: &Value, kind: &str) -> String {
                     let content = item
                         .get("content")
                         .and_then(Value::as_array)
-                        .map(|children| {
+                        .map_or_default(|children| {
                             children
                                 .iter()
                                 .map(render_block)
                                 .collect::<Vec<_>>()
                                 .join("\n")
-                        })
-                        .unwrap_or_default();
+                        });
                     format!("{marker}{}", content.replace('\n', "\n  "))
                 })
                 .collect::<Vec<_>>()
                 .join("\n")
         })
-        .unwrap_or_default()
 }
 
 fn render_table(block: &Value) -> String {
@@ -522,13 +515,12 @@ fn render_table(block: &Value) -> String {
         .map(|row| {
             row.get("content")
                 .and_then(Value::as_array)
-                .map(|cells| {
+                .map_or_default(|cells| {
                     format!(
                         "| {} |",
                         cells.iter().map(cell_text).collect::<Vec<_>>().join(" | ")
                     )
                 })
-                .unwrap_or_default()
         })
         .collect::<Vec<_>>();
     let Some(header) = rendered.first() else {
@@ -550,22 +542,20 @@ fn render_table(block: &Value) -> String {
 fn cell_text(cell: &Value) -> String {
     cell.get("content")
         .and_then(Value::as_array)
-        .map(|blocks| {
+        .map_or_default(|blocks| {
             blocks
                 .iter()
                 .map(render_inline)
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .unwrap_or_default()
 }
 
 fn render_inline(block: &Value) -> String {
     block
         .get("content")
         .and_then(Value::as_array)
-        .map(|nodes| nodes.iter().map(render_node).collect::<String>())
-        .unwrap_or_default()
+        .map_or_default(|nodes| nodes.iter().map(render_node).collect::<String>())
 }
 
 fn render_node(node: &Value) -> String {
@@ -615,13 +605,12 @@ fn block_text(block: &Value) -> String {
     block
         .get("content")
         .and_then(Value::as_array)
-        .map(|nodes| {
+        .map_or_default(|nodes| {
             nodes
                 .iter()
                 .map(|node| node.get("text").and_then(Value::as_str).unwrap_or_default())
                 .collect::<String>()
         })
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

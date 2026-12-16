@@ -5,7 +5,8 @@ use serde_json::Value;
 use std::cell::Cell;
 use std::collections::HashSet;
 
-const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+/// Ids are base-36 digits, `[0-9a-z]`.
+const RADIX: u32 = 36;
 const ID_LEN: usize = 10;
 
 thread_local! {
@@ -41,7 +42,7 @@ pub fn new_block_id() -> String {
     bytes
         .iter()
         .take(ID_LEN)
-        .map(|b| char::from(ALPHABET[usize::from(*b) % ALPHABET.len()]))
+        .filter_map(|b| char::from_digit(u32::from(*b) % RADIX, RADIX))
         .collect()
 }
 
@@ -54,7 +55,10 @@ pub(crate) fn derived_block_id(client: u64, clock: u32) -> String {
     }
     let mut out = String::with_capacity(ID_LEN);
     for _ in 0..ID_LEN {
-        out.push(char::from(ALPHABET[(h % 36) as usize]));
+        out.extend(char::from_digit(
+            u32::try_from(h % u64::from(RADIX)).unwrap_or(0),
+            RADIX,
+        ));
         h /= 36;
         h ^= h.rotate_left(29).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }

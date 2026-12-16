@@ -16,7 +16,7 @@ impl<T: ReadTxn> Reader<'_, T> {
         if let Some(left) = self.cut.left.take() {
             let id = match &left.y {
                 XmlOut::Element(el) if left.block => self.past_limits(el),
-                _ => None,
+                XmlOut::Element(_) | XmlOut::Fragment(_) | XmlOut::Text(_) => None,
             };
             let handle = id.unwrap_or_else(|| path_handle(&tag_of(&left.y), &left.path));
             if let Some(holder) = left.holder {
@@ -140,6 +140,6 @@ impl<T: ReadTxn> Reader<'_, T> {
 fn tag_of(y: &XmlOut) -> String {
     match y {
         XmlOut::Element(el) => el.tag().to_string(),
-        _ => "#text".to_string(),
+        XmlOut::Fragment(_) | XmlOut::Text(_) => "#text".to_string(),
     }
 }

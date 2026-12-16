@@ -75,7 +75,9 @@ pub(super) fn typed(spec: &AttrSpec, v: &str) -> Option<Value> {
             .collect::<Option<_>>()
             .map(Value::Array),
         AttrType::Url => Some(Value::String(urls::as_written(v).to_string())),
-        _ => Some(Value::String(v.to_string())),
+        AttrType::String | AttrType::Enum | AttrType::Uuid | AttrType::Date => {
+            Some(Value::String(v.to_string()))
+        }
     }
 }
 
@@ -272,7 +274,7 @@ pub(super) fn decisions(blocks: Vec<Node>) -> Vec<Node> {
         if b.content.iter().any(is_item) {
             out.extend(b.content.into_iter().filter(is_item).map(decision));
         } else if !is_item(&b) {
-            out.push(decision_of(None, true, b));
+            out.push(decision_of(None, Decision::Decided, b));
         }
     }
     out
@@ -282,15 +284,27 @@ fn decision(item: Node) -> Node {
     let decided = item.attrs.get("checked") != Some(&Value::Bool(false));
     let id = item.block_id().map(String::from);
     let first = item.content.into_iter().next().unwrap_or_default();
-    decision_of(id, decided, first)
+    decision_of(id, Decision::from(decided), first)
 }
 
-fn decision_of(id: Option<String>, decided: bool, block: Node) -> Node {
+flag! {
+    /// A decision item's state.
+    enum Decision { Decided, Undecided }
+}
+
+fn decision_of(id: Option<String>, decided: Decision, block: Node) -> Node {
     let mut attrs = Map::new();
     attrs.extend(id.map(|i| ("blockId".to_string(), Value::String(i))));
     attrs.insert(
         "state".into(),
-        Value::String(if decided { "decided" } else { "undecided" }.into()),
+        Value::String(
+            if decided == Decision::Decided {
+                "decided"
+            } else {
+                "undecided"
+            }
+            .into(),
+        ),
     );
     let content = if block.kind == "paragraph" {
         block.content

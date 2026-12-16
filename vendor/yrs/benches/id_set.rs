@@ -263,3 +263,4 @@ criterion_group! {
     targets = bench_insert_one_then_squash, bench_insert_five_then_squash, bench_merge, bench_exclude, bench_intersect,
 }
 criterion_main!(id_set_benches);
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

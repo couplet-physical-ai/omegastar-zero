@@ -5,6 +5,10 @@ use crate::schema::schema;
 use crate::validate::MAX_TABLE_CELLS;
 use std::collections::{HashMap, HashSet};
 
+#[expect(
+    clippy::as_conversions,
+    reason = "TryFrom is not const; a usize always fits a u64"
+)]
 const CAP: u64 = MAX_TABLE_CELLS as u64;
 
 /// Refuses a body PostgreSQL cannot store: `text` and `jsonb` reject U+0000. The server checks raw markdown and
@@ -106,11 +110,14 @@ pub(crate) fn table_cells(table: &Node) -> u64 {
     for (r, row) in table.content.iter().enumerate() {
         for cell in &row.content {
             let cols = span(cell, "colspan", 1000);
-            let end = r
-                .saturating_add(span(cell, "rowspan", 65_534) as usize)
-                .min(height);
-            diff[r] = diff[r].saturating_add(cols);
-            diff[end] = diff[end].saturating_sub(cols);
+            let rows = usize::try_from(span(cell, "rowspan", 65_534)).unwrap_or(usize::MAX);
+            let end = r.saturating_add(rows).min(height);
+            if let Some(d) = diff.get_mut(r) {
+                *d = d.saturating_add(cols);
+            }
+            if let Some(d) = diff.get_mut(end) {
+                *d = d.saturating_sub(cols);
+            }
         }
     }
     let mut run = 0i64;
@@ -118,7 +125,10 @@ pub(crate) fn table_cells(table: &Node) -> u64 {
         run = run.saturating_add(*d);
         run
     });
-    (height as u64).saturating_mul(width.max().unwrap_or(0).max(0) as u64)
+    let width = u64::try_from(width.max().unwrap_or(0)).unwrap_or(0);
+    u64::try_from(height)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(width)
 }
 
 fn span(cell: &Node, key: &str, max: u64) -> i64 {
@@ -126,7 +136,9 @@ fn span(cell: &Node, key: &str, max: u64) -> i64 {
         .get(key)
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(1)
-        .clamp(1, max) as i64
+        .clamp(1, max)
+        .try_into()
+        .unwrap_or(i64::MAX)
 }
 
 /// The first `Some` of `f` over every table under `root` in document order, given its child-index path (a heap
@@ -264,7 +276,8 @@ fn collect_headings(node: &Node, out: &mut Vec<Heading>) {
             .get("level")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(1)
-            .clamp(1, 6) as u8;
+            .clamp(1, 6);
+        let level = u8::try_from(level).unwrap_or(1);
         let text: String = node.content.iter().map(inline_text).collect();
         let id = node.block_id().map(String::from);
         out.push(Heading {
@@ -319,6 +332,11 @@ struct Collector {
     seen: [HashSet<String>; 7],
 }
 
+flag! {
+    /// What a file node is.
+    enum FileKind { Image, Attachment }
+}
+
 impl Collector {
     /// Adds `v` once; empty values and import placeholders are not references.
     fn push(&mut self, list: usize, v: Option<&str>) {
@@ -342,8 +360,8 @@ impl Collector {
         }
         match n.kind.as_str() {
             "linkCard" | "embed" => self.push(LINKS, n.attr_str("url")),
-            "image" => self.files(n, true),
-            "file" => self.files(n, false),
+            "image" => self.files(n, FileKind::Image),
+            "file" => self.files(n, FileKind::Attachment),
             "pageLink" | "include" | "childPages" => self.push(PAGE_IDS, n.attr_str("pageId")),
             "mention" => self.mention(n),
             "entityLink" => {
@@ -366,10 +384,10 @@ impl Collector {
         }
     }
 
-    fn files(&mut self, n: &Node, image: bool) {
+    fn files(&mut self, n: &Node, image: FileKind) {
         self.push(BLOB_IDS, n.attr_str("blobId"));
         self.push(ATTACHMENT_IDS, n.attr_str("attachmentId"));
-        if image {
+        if image == FileKind::Image {
             self.push(LINKS, n.attr_str("src"));
         }
     }

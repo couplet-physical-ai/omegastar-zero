@@ -2,6 +2,7 @@
 use super::cx::{Cx, Fl, Item, cut16, node, opt_str};
 use super::macros::{body_el, is_true, macro_name, param, plain_body, unmapped};
 use super::textblocks::code_block;
+use crate::confluence::textblocks::LineNumbers;
 use serde_json::{Value, json};
 
 pub(super) fn code(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
@@ -18,7 +19,7 @@ pub(super) fn code(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     let block = code_block(
         lang,
         opt_str(title.clone()),
-        is_true(param(cx, el, "linenumbers")),
+        LineNumbers::from(is_true(param(cx, el, "linenumbers"))),
         &text,
     );
     if !is_true(param(cx, el, "collapse")) {
@@ -39,7 +40,7 @@ pub(super) fn noformat(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     vec![Item::Block(code_block(
         Value::Null,
         Value::Null,
-        false,
+        LineNumbers::Hidden,
         &text,
     ))]
 }
@@ -54,7 +55,12 @@ pub(super) fn plain_code(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
         Value::Null
     };
     let text = plain_body(cx, el).unwrap_or_default();
-    vec![Item::Block(code_block(lang, Value::Null, false, &text))]
+    vec![Item::Block(code_block(
+        lang,
+        Value::Null,
+        LineNumbers::Hidden,
+        &text,
+    ))]
 }
 
 /// `html` is never executed or embedded: its source becomes an `html` code block.
@@ -64,7 +70,7 @@ pub(super) fn html(cx: &mut Cx<'_>, el: usize, _fl: &Fl) -> Vec<Item> {
     vec![Item::Block(code_block(
         json!("html"),
         Value::Null,
-        false,
+        LineNumbers::Hidden,
         &text,
     ))]
 }

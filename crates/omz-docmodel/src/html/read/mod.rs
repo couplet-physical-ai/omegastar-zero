@@ -15,12 +15,18 @@ mod word;
 use super::arena::{Dom, El, ROOT};
 use super::style::{self, Style};
 use crate::attrs;
+use crate::html::read::flow::Whitespace;
 use crate::model::{Mark, Node};
 use crate::schema::schema;
 use crate::urls;
 use crate::validate::{MAX_DEPTH, MAX_NODES, MAX_TEXT};
 use flow::Flow;
 use serde_json::Map;
+
+flag! {
+    /// Who wrote the HTML: our writer, or something pasted.
+    enum Origin { Ours, Foreign }
+}
 
 /// Deepest node this reader creates: `MAX_DEPTH`, as the writer emits (each container checks room for its leaves).
 const LIMIT: usize = MAX_DEPTH;
@@ -157,7 +163,7 @@ impl Reader<'_> {
         }
         if let Some(t) = dom.text(id) {
             let t = self.take_text(t);
-            flow.text(t, &ctx.marks, ctx.preserve);
+            flow.text(t, &ctx.marks, Whitespace::from(ctx.preserve));
         } else if let Some(el) = dom.el(id) {
             self.element(el, ctx, flow);
         }
@@ -210,7 +216,7 @@ impl Reader<'_> {
         let cut = t.floor_char_boundary(room.min(t.len()));
         self.text += cut;
         self.nodes += 1;
-        &t[..cut]
+        t.get(..cut).unwrap_or_default()
     }
 
     /// Descendant text as written (`<br>` = newline, `ProseMirror`'s trailing break = nothing), for code and atoms.

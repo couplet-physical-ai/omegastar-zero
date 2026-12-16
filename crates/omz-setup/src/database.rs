@@ -103,8 +103,7 @@ impl Dsn {
         let ssl = self
             .sslmode
             .as_ref()
-            .map(|mode| format!("&sslmode={mode}"))
-            .unwrap_or_default();
+            .map_or_default(|mode| format!("&sslmode={mode}"));
         format!(
             "postgresql://{}:{}@{}:{}/{}?options=-c%20search_path%3Dvault{ssl}",
             encode(&self.user),

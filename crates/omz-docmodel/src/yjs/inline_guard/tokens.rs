@@ -47,8 +47,12 @@ pub(super) fn count(md: &str, marker: &str, parse: fn(&str) -> Node) -> Marks {
         marks.failed = true;
         return marks;
     };
-    let without = parse(&tagged(md, (marker, &prefix), false));
-    let a = spots(&parse(&tagged(md, (marker, &prefix), true)), &prefix, n);
+    let without = parse(&tagged(md, (marker, &prefix), Marker::Drop));
+    let a = spots(
+        &parse(&tagged(md, (marker, &prefix), Marker::Keep)),
+        &prefix,
+        n,
+    );
     let b = spots(&without, &prefix, n);
     let (Some(a), Some(b)) = (a, b) else {
         marks.failed = true;
@@ -108,21 +112,22 @@ fn prefix(md: &str, plain: &Node) -> Option<String> {
 }
 
 fn body(mut i: u64, m: u32) -> String {
-    let mut out = vec![DIGITS[0]; m as usize];
-    for slot in out.iter_mut().rev() {
-        *slot = DIGITS[usize::try_from(i % 10).unwrap_or(0)];
+    let mut out: Vec<char> = Vec::new();
+    for _ in 0..m {
+        out.extend(DIGITS.get(usize::try_from(i % 10).unwrap_or(0)));
         i /= 10;
     }
-    out.into_iter().collect()
+    out.into_iter().rev().collect()
 }
 
 /// The bodies of length `m` written in `s` as `OPEN body SEP`.
 fn bodies(s: &str, m: u32) -> impl Iterator<Item = String> + '_ {
+    let m = usize::try_from(m).unwrap_or(usize::MAX);
     s.match_indices(OPEN).filter_map(move |(at, _)| {
-        let rest = &s[at + OPEN.len_utf8()..];
-        let b: String = rest.chars().take(m as usize).collect();
-        let ok = b.chars().count() == m as usize && b.chars().all(|c| DIGITS.contains(&c));
-        (ok && rest[b.len()..].starts_with(SEP)).then_some(b)
+        let rest = s.get(at + OPEN.len_utf8()..).unwrap_or_default();
+        let b: String = rest.chars().take(m).collect();
+        let ok = b.chars().count() == m && b.chars().all(|c| DIGITS.contains(&c));
+        (ok && rest.get(b.len()..).unwrap_or_default().starts_with(SEP)).then_some(b)
     })
 }
 
@@ -137,12 +142,17 @@ fn all_text(root: &Node) -> String {
     out
 }
 
+flag! {
+    /// Whether the marker stays in the tagged text.
+    enum Marker { Keep, Drop }
+}
+
 /// `md` with token `k` after occurrence `k` of the marker (and the marker itself only when `keep`).
-fn tagged(md: &str, (marker, prefix): (&str, &str), keep: bool) -> String {
+fn tagged(md: &str, (marker, prefix): (&str, &str), keep: Marker) -> String {
     let mut out = String::with_capacity(md.len() + md.len() / 2);
     for (k, part) in md.split(marker).enumerate() {
         if k > 0 {
-            if keep {
+            if keep == Marker::Keep {
                 out.push_str(marker);
             }
             out.push_str(&format!("{prefix}{}{CLOSE}", k - 1));
@@ -200,10 +210,15 @@ fn scan(text: &str, prefix: &str, (id, n): (&str, usize), out: &mut Spots) -> Op
     let (mut from, mut units, mut taken) = (0, 0, 0);
     while let Some(hit) = text.get(from..).and_then(|rest| rest.find(prefix)) {
         let at = from + hit;
-        let rest = &text[at + prefix.len()..];
+        let rest = text.get(at + prefix.len()..).unwrap_or_default();
         let end = rest.find(CLOSE)?;
-        let k = rest[..end].parse::<usize>().ok().filter(|k| *k < n)?;
-        let before = text[from..at].chars().count();
+        let k = rest
+            .get(..end)
+            .unwrap_or_default()
+            .parse::<usize>()
+            .ok()
+            .filter(|k| *k < n)?;
+        let before = text.get(from..at).unwrap_or_default().chars().count();
         units += before;
         let spot = Spot {
             id: id.to_string(),
@@ -214,7 +229,7 @@ fn scan(text: &str, prefix: &str, (id, n): (&str, usize), out: &mut Spots) -> Op
             return None;
         }
         from = at + prefix.len() + end + CLOSE.len_utf8();
-        taken += text[at..from].chars().count();
+        taken += text.get(at..from).unwrap_or_default().chars().count();
     }
     Some(taken)
 }

@@ -83,8 +83,7 @@ pub(crate) async fn check(
     let names: Vec<String> = modules
         .get("items")
         .and_then(Value::as_array)
-        .map(|all| all.iter().map(|m| text(m, "id")).collect())
-        .unwrap_or_default();
+        .map_or_default(|all| all.iter().map(|m| text(m, "id")).collect());
     lines.push(format!("modules {}", names.join(" ")));
     Ok(lines)
 }

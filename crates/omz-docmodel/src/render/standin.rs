@@ -14,6 +14,11 @@ pub(crate) struct Standins {
     token: String,
 }
 
+flag! {
+    /// Whether a read was cut by the budget.
+    pub(crate) enum ReadKind { Cut, Whole }
+}
+
 impl Standins {
     /// A random token per read, so no page content can pass for a stand-in.
     pub(crate) fn fresh() -> Standins {
@@ -23,8 +28,8 @@ impl Standins {
     }
 
     /// A paragraph holding one tagged math atom: valid wherever a block is, also first in a list item.
-    pub(crate) fn block(&self, cut: bool) -> Node {
-        let atom = self.atom(if cut { CUT_TAG } else { BLOCK });
+    pub(crate) fn block(&self, cut: ReadKind) -> Node {
+        let atom = self.atom(if cut == ReadKind::Cut { CUT_TAG } else { BLOCK });
         Node::element("paragraph", Map::new(), vec![atom])
     }
 
@@ -66,10 +71,10 @@ impl Standins {
 
     /// Replaces every stand-in in `root` by its marker; returns the tree and how many markers it holds. A `cut`
     /// read whose stand-in found no place (it stood where repair could not keep it) ends the page with the marker.
-    pub(crate) fn swap(&self, mut root: Node, cut: bool) -> (Node, usize) {
+    pub(crate) fn swap(&self, mut root: Node, cut: ReadKind) -> (Node, usize) {
         let mut tally = Tally::default();
         self.swap_kids(&mut root, &mut tally);
-        if cut && !tally.cut {
+        if cut == ReadKind::Cut && !tally.cut {
             root.content
                 .push(Node::element(CUT, Map::new(), Vec::new()));
             tally.markers += 1;

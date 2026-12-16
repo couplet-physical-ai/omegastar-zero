@@ -91,7 +91,9 @@ fn columns_or_flat(
         );
         return rows(cells.len())
             .into_iter()
-            .flat_map(|r| columns_or_flat(cx, &cells[r], &[None; 3], fl, name))
+            .flat_map(|r| {
+                columns_or_flat(cx, cells.get(r).unwrap_or_default(), &[None; 3], fl, name)
+            })
             .collect();
     }
     if cells.len() > 3 {

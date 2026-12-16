@@ -186,7 +186,7 @@ impl Cx<'_> {
         let run = clean_run(mem::take(&mut g.run));
         let in_run = mem::take(&mut g.in_run);
         if !visible(&run) {
-            for t in in_run.into_iter() {
+            for t in in_run {
                 self.target(g, t, mode);
             }
             return;

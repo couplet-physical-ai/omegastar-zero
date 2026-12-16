@@ -6,6 +6,8 @@ use super::own::{complete, data_attrs, fit};
 use super::{Ctx, Reader, foreign};
 use crate::attrs;
 use crate::html::arena::{Dom, El};
+use crate::html::read::Origin;
+use crate::html::read::flow::Whitespace;
 use crate::html::write::image::pending_label;
 use crate::model::Node;
 use crate::urls::{as_written_pasted, removed_image};
@@ -21,9 +23,9 @@ pub(super) fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) 
         return foreign::emoticon(r, el, ctx, flow);
     }
     let mut attrs = Map::new();
-    if let Some(bad) = img_attrs(el, &mut attrs, false) {
+    if let Some(bad) = img_attrs(el, &mut attrs, Origin::Foreign) {
         r.refuse("image", &bad);
-        return flow.text(&alt_or(&attrs, &bad), &ctx.marks, true);
+        return flow.text(&alt_or(&attrs, &bad), &ctx.marks, Whitespace::Keep);
     }
     let Some(attrs) =
         complete("image", attrs).filter(|a| a.get("src").is_some_and(Value::is_string))
@@ -36,7 +38,7 @@ pub(super) fn image(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) 
 
 /// `src`, `alt` and (for foreign images) `width` from an `<img>`, unless the figure's `data-*` already set them;
 /// returns the source the rule refused when no other one was usable.
-fn img_attrs(img: El<'_>, attrs: &mut Attrs, own: bool) -> Option<String> {
+fn img_attrs(img: El<'_>, attrs: &mut Attrs, own: Origin) -> Option<String> {
     let refused = take_src(img, attrs);
     if let Some(alt) = img.attr("alt").filter(|_| !attrs.contains_key("alt")) {
         attrs.insert("alt".into(), fit(alt, 1000).into());
@@ -45,7 +47,7 @@ fn img_attrs(img: El<'_>, attrs: &mut Attrs, own: bool) -> Option<String> {
         .attr("width")
         .and_then(|w| w.trim().parse::<u64>().ok())
         .filter(|w| (16..=4000).contains(w));
-    if let Some(w) = width.filter(|_| !own) {
+    if let Some(w) = width.filter(|_| own == Origin::Foreign) {
         attrs.insert("width".into(), w.into());
     }
     refused
@@ -135,7 +137,7 @@ pub(super) fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow)
     };
     own_view(dom, el, img, &mut attrs);
     let refused = img
-        .and_then(|img| img_attrs(img, &mut attrs, own))
+        .and_then(|img| img_attrs(img, &mut attrs, Origin::from(own)))
         .or_else(|| bad_src(&attrs));
     if let Some(bad) = refused.filter(|_| !has_file(&attrs)) {
         return if own {
@@ -144,7 +146,7 @@ pub(super) fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow)
             super::block(r, el, ctx, flow);
         };
     }
-    caption(r, el, own, &mut attrs);
+    caption(r, el, Origin::from(own), &mut attrs);
     let keep = |a: &Attrs| own || a.get("src").is_some_and(Value::is_string);
     if let Some(attrs) = complete("image", attrs).filter(keep) {
         let node = r.node("image", attrs, Vec::new());
@@ -153,13 +155,13 @@ pub(super) fn figure(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow)
 }
 
 /// The `<figcaption>` (as written in ours, whitespace collapsed in pasted figures) unless `data-*` set a caption.
-fn caption(r: &mut Reader<'_>, el: El<'_>, own: bool, attrs: &mut Attrs) {
+fn caption(r: &mut Reader<'_>, el: El<'_>, own: Origin, attrs: &mut Attrs) {
     let Some(cap) = find(r.dom, el.id, "figcaption").filter(|_| !attrs.contains_key("caption"))
     else {
         return;
     };
     let text = r.raw_text(cap.id);
-    let text = if own {
+    let text = if own == Origin::Ours {
         text
     } else {
         collapse(&text).trim().to_string()

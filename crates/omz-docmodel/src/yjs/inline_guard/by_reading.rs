@@ -1,8 +1,8 @@
 //! The test oracle of `write_y_checked`: its `Written` as it was first computed, by reading the page (a full read
 //! before the write, a walk of the page after it, another full read when the page had attr fixes).
 use super::written::{
-    Kept, KeptWhy, Written, attr_of, deleted, element_id, ids_in_order, is_inline, left_out,
-    reduced_why,
+    Holds, Kept, KeptWhy, Shape, Written, attr_of, deleted, element_id, ids_in_order, is_inline,
+    left_out, reduced_why,
 };
 use super::{Hints, Marks, UnreadInline, WriteSource, check_with, index, textlike};
 use crate::model::{Doc, Node};
@@ -145,7 +145,7 @@ impl<T: ReadTxn> Walk<'_, T> {
             });
         let holds = self.inside((el, &tag, inner), (depth, need || slot.is_some()), path);
         if let Some(k) = slot.and_then(|i| self.kept.get_mut(i)) {
-            k.why = reduced_why(holds, textlike(&tag));
+            k.why = reduced_why(Holds::from(holds), Shape::from(textlike(&tag)));
         }
         holds
     }

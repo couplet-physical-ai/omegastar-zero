@@ -3,9 +3,10 @@ use super::{Handler, block, blocks, hard_break, image, inline, lists, skip, tabl
 
 /// The handler for a plain HTML tag; any other element is unwrapped inline.
 pub(super) fn by_tag(name: &str) -> Handler {
+    let fallback: Handler = inline;
     TAGS.iter()
         .find(|(t, _)| *t == name)
-        .map_or(inline as Handler, |(_, h)| *h)
+        .map_or(fallback, |(_, h)| *h)
 }
 
 const TAGS: &[(&str, Handler)] = &[

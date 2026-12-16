@@ -22,7 +22,7 @@ pub(super) fn parse(html: &str) -> Dom {
     let sink = Sink(RefCell::new(Builder::new()));
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
-    input.push_back(StrTendril::from_slice(&html[..cut]));
+    input.push_back(StrTendril::from_slice(html.get(..cut).unwrap_or_default()));
     let _ = tok.feed(&input);
     tok.end();
     Dom::from_nodes(tok.sink.0.into_inner().nodes)
@@ -53,6 +53,11 @@ struct Builder {
     strip_lf: bool,
 }
 
+flag! {
+    /// What happens to a line feed at the start of a text run.
+    enum LeadingLf { Strip, Keep }
+}
+
 impl Builder {
     fn new() -> Builder {
         let root = DNode::Element {
@@ -79,10 +84,14 @@ impl Builder {
         match token {
             Token::TagToken(tag) => self.tag(tag),
             Token::CharacterTokens(t) => {
-                self.chars(&t, strip);
+                self.chars(&t, LeadingLf::from(strip));
                 TokenSinkResult::Continue
             }
-            _ => TokenSinkResult::Continue,
+            Token::DoctypeToken(_)
+            | Token::CommentToken(_)
+            | Token::NullCharacterToken
+            | Token::EOFToken
+            | Token::ParseError(_) => TokenSinkResult::Continue,
         }
     }
 
@@ -272,11 +281,11 @@ impl Builder {
         }
     }
 
-    fn chars(&mut self, text: &str, strip_lf: bool) {
+    fn chars(&mut self, text: &str, strip_lf: LeadingLf) {
         if self.skip.is_some() {
             return;
         }
-        let text = if strip_lf {
+        let text = if strip_lf == LeadingLf::Strip {
             text.strip_prefix('\n').unwrap_or(text)
         } else {
             text

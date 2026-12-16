@@ -86,7 +86,7 @@ fn all_ids_out(v: &mut Value) {
             m.values_mut().for_each(all_ids_out);
         }
         Value::Array(a) => a.iter_mut().for_each(all_ids_out),
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 

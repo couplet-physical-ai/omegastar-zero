@@ -126,7 +126,10 @@ fn f17_external_and_wiki_links() {
         .iter()
         .filter_map(|r| match &r.kind {
             RefKind::WikiUrl { url } => Some(url.as_str()),
-            _ => None,
+            RefKind::Page { .. }
+            | RefKind::Attachment { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. } => None,
         })
         .collect();
     assert_eq!(

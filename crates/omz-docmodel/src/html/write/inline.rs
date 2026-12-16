@@ -244,7 +244,7 @@ fn parse_date(d: &str) -> Option<(u32, usize, u32)> {
     let dashes = d.len() == 10 && d.get(4..5) == Some("-") && d.get(7..8) == Some("-");
     let (y, m, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let ok = dashes && (1..=days_in(y, m)).contains(&day);
-    ok.then_some((y, m as usize, day))
+    ok.then_some((y, usize::try_from(m).unwrap_or(0), day))
 }
 
 fn days_in(year: u32, month: u32) -> u32 {

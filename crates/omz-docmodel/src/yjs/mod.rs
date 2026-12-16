@@ -23,6 +23,8 @@ use std::collections::HashMap;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{ReadTxn, TransactionMut, Xml, XmlElementRef, XmlFragmentRef};
 
+use crate::render::ReadKind;
+use crate::repair::NewIds;
 pub use damage::{Damage, UnknownElement};
 pub(crate) use held::held_ids;
 pub use inline_guard::{
@@ -98,7 +100,8 @@ pub(crate) fn read_marked(
     let owners = Owners::scan(txn, frag);
     settle(|start| {
         let (doc, reader) = read_page(txn, frag, &owners, start, Some(standins));
-        let (root, markers) = standins.swap(doc.into_node(), reader.damage.cut.is_some());
+        let (root, markers) =
+            standins.swap(doc.into_node(), ReadKind::from(reader.damage.cut.is_some()));
         let size = budget::size(slice::from_ref(&root)).saturating_sub(markers);
         let used = reader.budget.used();
         ((root, reader.damage), size, used)
@@ -116,7 +119,10 @@ fn read_page<'a, T: ReadTxn>(
     let mut reader = Reader::new(txn, owners, start).rendering(render);
     let content = reader.children(frag, 2);
     reader.finish();
-    let (doc, fixes) = repair_counted(Node::element("doc", Map::new(), content), true);
+    let (doc, fixes) = repair_counted(
+        Node::element("doc", Map::new(), content),
+        NewIds::Deterministic,
+    );
     reader.damage.add_fixes(fixes);
     reader.damage.oversized_tables = super::text::oversized_tables(doc.root());
     (doc, reader)

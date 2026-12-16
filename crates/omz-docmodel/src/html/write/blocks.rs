@@ -133,15 +133,20 @@ fn task_item(w: &mut W<'_>, n: &Node) {
     if checked {
         w.raw(" checked");
     }
-    w.attr("aria-label", task_label(checked));
+    w.attr("aria-label", task_label(Task::from(checked)));
     w.raw("></label><div>");
     w.children(n);
     w.raw("</div></li>");
 }
 
+flag! {
+    /// A task item's state.
+    enum Task { Done, Open }
+}
+
 /// The editor's fixed checkbox label: the state only; the item's text is read right after the box, never copied.
-fn task_label(checked: bool) -> &'static str {
-    if checked {
+fn task_label(checked: Task) -> &'static str {
+    if checked == Task::Done {
         "Completed task"
     } else {
         "Open task"

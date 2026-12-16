@@ -12,11 +12,14 @@ use super::syntax::{Carrier, Dir};
 use crate::model::{Mark, Node};
 use budget::Budget;
 use inline::{Inline, TextKind};
-use pulldown_cmark::{Alignment, BlockQuoteKind, Event, LinkType, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Alignment, BlockQuoteKind, Event, HeadingLevel, LinkType, Parser, Tag, TagEnd,
+};
 use serde_json::Value;
 use std::ops::Range;
 
 use crate::attrs;
+use crate::markdown::read::inline::MathMode;
 use crate::urls;
 pub(crate) use budget::fit;
 pub(super) use nodes::{alias_out, hidden, label_attr};
@@ -40,6 +43,17 @@ pub(super) fn parse_spans(md: &str) -> (Node, Option<Vec<Range<usize>>>) {
 }
 
 type Spans = Option<Vec<Range<usize>>>;
+
+fn heading_level(level: HeadingLevel) -> u8 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
 
 fn run(md: &str) -> (Node, Spans, Vec<String>) {
     let pre = scan::prepare(md);
@@ -86,8 +100,13 @@ struct Frame {
     flat: bool,
 }
 
+flag! {
+    /// Whether a frame builds a node or splices its children into the parent.
+    enum Nesting { Flat, Nested }
+}
+
 impl Frame {
-    fn new(kind: FrameKind, depth: usize, flat: bool) -> Frame {
+    fn new(kind: FrameKind, depth: usize, flat: Nesting) -> Frame {
         Frame {
             kind,
             blocks: Vec::new(),
@@ -95,7 +114,7 @@ impl Frame {
             task: None,
             lead: None,
             depth,
-            flat,
+            flat: flat == Nesting::Flat,
         }
     }
 }
@@ -117,12 +136,17 @@ struct Builder<'p> {
     spans: Option<Vec<Range<usize>>>,
 }
 
+flag! {
+    /// A task item's state.
+    enum TaskState { Done, Open }
+}
+
 impl<'p> Builder<'p> {
     fn new(pre: &'p Pre, budget: &'p Budget) -> Builder<'p> {
         Builder {
             pre,
             budget,
-            frames: vec![Frame::new(FrameKind::Root, 1, false)],
+            frames: vec![Frame::new(FrameKind::Root, 1, Nesting::Nested)],
             inline: None,
             implicit: false,
             nbsp: false,
@@ -141,10 +165,14 @@ impl<'p> Builder<'p> {
             Event::End(tag) => self.end(tag),
             Event::Text(t) => self.text(&t, r),
             Event::Code(t) => self.inline_mut().code(&t),
-            Event::InlineMath(t) => self.inline_mut().math(&t, false),
-            Event::DisplayMath(t) => self.inline_mut().math(&t, true),
+            Event::InlineMath(t) => self.inline_mut().math(&t, MathMode::Inline),
+            Event::DisplayMath(t) => self.inline_mut().math(&t, MathMode::Display),
             Event::Html(t) | Event::InlineHtml(t) => self.html_text(&t),
-            other => self.other(other),
+            other @ (Event::FootnoteReference(_)
+            | Event::SoftBreak
+            | Event::HardBreak
+            | Event::Rule
+            | Event::TaskListMarker(_)) => self.other(other),
         }
     }
 
@@ -157,15 +185,23 @@ impl<'p> Builder<'p> {
                 serde_json::Map::new(),
                 Vec::new(),
             )),
-            Event::TaskListMarker(checked) => self.task(checked),
-            _ => {}
+            Event::TaskListMarker(checked) => self.task(TaskState::from(checked)),
+            Event::Start(_)
+            | Event::End(_)
+            | Event::Text(_)
+            | Event::Code(_)
+            | Event::InlineMath(_)
+            | Event::DisplayMath(_)
+            | Event::Html(_)
+            | Event::InlineHtml(_)
+            | Event::FootnoteReference(_) => {}
         }
     }
 
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => self.open_text(TextKind::Para),
-            Tag::Heading { level, .. } => self.open_text(TextKind::Heading(level as u8)),
+            Tag::Heading { level, .. } => self.open_text(TextKind::Heading(heading_level(level))),
             Tag::BlockQuote(k) => self.push(FrameKind::Quote(k)),
             Tag::CodeBlock(k) => self.open_code(k),
             Tag::HtmlBlock => {
@@ -174,7 +210,22 @@ impl<'p> Builder<'p> {
             }
             Tag::List(start) => self.push(FrameKind::List(start)),
             Tag::Item => self.push(FrameKind::Item),
-            t => self.start_more(t),
+            t @ (Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::Table(_)
+            | Tag::TableHead
+            | Tag::TableRow
+            | Tag::TableCell
+            | Tag::Emphasis
+            | Tag::Strong
+            | Tag::Strikethrough
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::Link { .. }
+            | Tag::Image { .. }
+            | Tag::MetadataBlock(_)) => self.start_more(t),
         }
     }
 
@@ -192,12 +243,47 @@ impl<'p> Builder<'p> {
             Tag::Image {
                 dest_url, title, ..
             } => self.inline_mut().open_image(&dest_url, &title),
-            t => {
+            t @ (Tag::Paragraph
+            | Tag::Heading { .. }
+            | Tag::BlockQuote(_)
+            | Tag::CodeBlock(_)
+            | Tag::HtmlBlock
+            | Tag::List(_)
+            | Tag::Item
+            | Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::Emphasis
+            | Tag::Strong
+            | Tag::Strikethrough
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::MetadataBlock(_)) => {
                 let mark = match t {
                     Tag::Emphasis => "italic",
                     Tag::Strong => "bold",
                     Tag::Strikethrough => "strike",
-                    _ => return,
+                    Tag::Paragraph
+                    | Tag::Heading { .. }
+                    | Tag::BlockQuote(_)
+                    | Tag::CodeBlock(_)
+                    | Tag::HtmlBlock
+                    | Tag::List(_)
+                    | Tag::Item
+                    | Tag::FootnoteDefinition(_)
+                    | Tag::DefinitionList
+                    | Tag::DefinitionListTitle
+                    | Tag::DefinitionListDefinition
+                    | Tag::Table(_)
+                    | Tag::TableHead
+                    | Tag::TableRow
+                    | Tag::TableCell
+                    | Tag::Superscript
+                    | Tag::Subscript
+                    | Tag::Link { .. }
+                    | Tag::Image { .. }
+                    | Tag::MetadataBlock(_) => return,
                 };
                 self.inline_mut().open_mark(Mark::new(mark));
             }
@@ -209,13 +295,23 @@ impl<'p> Builder<'p> {
             TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell => self.close_text(),
             TagEnd::CodeBlock => self.close_code(),
             TagEnd::HtmlBlock => self.close_html(),
-            TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item => self.pop_container(),
-            TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow => self.pop_container(),
+            TagEnd::BlockQuote(_)
+            | TagEnd::List(_)
+            | TagEnd::Item
+            | TagEnd::Table
+            | TagEnd::TableHead
+            | TagEnd::TableRow => self.pop_container(),
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link => {
                 self.inline_mut().close_mark();
             }
             TagEnd::Image => self.inline_mut().close_image(),
-            _ => {}
+            TagEnd::FootnoteDefinition
+            | TagEnd::DefinitionList
+            | TagEnd::DefinitionListTitle
+            | TagEnd::DefinitionListDefinition
+            | TagEnd::Superscript
+            | TagEnd::Subscript
+            | TagEnd::MetadataBlock(_) => {}
         }
     }
 
@@ -271,13 +367,13 @@ impl<'p> Builder<'p> {
         self.inline_mut().open_mark(mark);
     }
 
-    fn task(&mut self, checked: bool) {
+    fn task(&mut self, checked: TaskState) {
         if let Some(f) = self
             .frames
             .last_mut()
             .filter(|f| matches!(f.kind, FrameKind::Item))
         {
-            f.task = Some(checked);
+            f.task = Some(checked == TaskState::Done);
         }
     }
 

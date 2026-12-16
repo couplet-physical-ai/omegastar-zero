@@ -1,6 +1,7 @@
 //! Tables: GFM pipes when every cell is one plain paragraph, else a `:::table` of `::tr` rows and cell containers.
 use super::super::PageTitle;
 use super::inline::{self, Ctx};
+use crate::markdown::write::inline::Fence;
 use crate::model::Node;
 use serde_json::Value;
 
@@ -12,13 +13,27 @@ pub(super) fn simple(t: &Node) -> bool {
         return false;
     }
     let rows_ok = t.content.iter().enumerate().all(|(r, row)| {
-        row.content.len() == width && row.content.iter().all(|c| plain_cell(c, r == 0))
+        row.content.len() == width
+            && row
+                .content
+                .iter()
+                .all(|c| plain_cell(c, HeadCell::from(r == 0)))
     });
     width > 0 && rows_ok && (0..width).all(|col| aligned(t, col))
 }
 
-fn plain_cell(c: &Node, head: bool) -> bool {
-    let kind_ok = c.kind == if head { "tableHeader" } else { "tableCell" };
+flag! {
+    /// A table cell's kind.
+    enum HeadCell { Header, Data }
+}
+
+fn plain_cell(c: &Node, head: HeadCell) -> bool {
+    let kind_ok = c.kind
+        == if head == HeadCell::Header {
+            "tableHeader"
+        } else {
+            "tableCell"
+        };
     let one = |k: &str| c.attrs.get(k).and_then(Value::as_u64).unwrap_or(1) == 1;
     let none = |k: &str| c.attrs.get(k).is_none_or(Value::is_null);
     let attrs_ok = one("colspan") && one("rowspan") && none("colwidth") && none("background");
@@ -47,7 +62,7 @@ fn aligned(t: &Node, col: usize) -> bool {
 }
 
 /// The pipe table lines.
-pub(super) fn gfm(t: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> Vec<String> {
+pub(super) fn gfm(t: &Node, page_title: Option<PageTitle<'_>>, fenced: Fence) -> Vec<String> {
     let row_line = |row: &Node| {
         let cells: Vec<String> = row
             .content
@@ -76,7 +91,7 @@ fn delim(align: Option<&str>) -> &'static str {
     }
 }
 
-fn cell(c: &Node, page_title: Option<PageTitle<'_>>, fenced: bool) -> String {
+fn cell(c: &Node, page_title: Option<PageTitle<'_>>, fenced: Fence) -> String {
     let content = c.content.first().map_or(&[][..], |p| &p.content[..]);
     inline::lines(content, Ctx::Cell, page_title, fenced)
         .concat()

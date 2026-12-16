@@ -90,7 +90,7 @@ fn candidates(v: &Value) -> Vec<Value> {
             .flat_map(|(k, child)| in_object(m, k, child))
             .collect(),
         Value::Array(a) => (0..a.len()).flat_map(|i| in_array(a, i)).collect(),
-        _ => Vec::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
     }
 }
 

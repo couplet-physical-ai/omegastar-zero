@@ -110,6 +110,11 @@ pub(super) struct Build<'p, 'i, 'a> {
     count: usize,
 }
 
+flag! {
+    /// Whether a node has a planned place.
+    enum Placement { Unplanned, Planned }
+}
+
 impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
     pub(super) fn new(pairing: &'p Pairing<'i, 'a>, plan: Plan) -> Build<'p, 'i, 'a> {
         Build {
@@ -130,7 +135,7 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
             .iter()
             .map(|ch| {
                 if is_block(ch) {
-                    self.node(ch, pairs.next().flatten(), false)
+                    self.node(ch, pairs.next().flatten(), Placement::Planned)
                 } else {
                     (ch.clone(), false)
                 }
@@ -146,7 +151,7 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
             .map(|e| e.node)
     }
 
-    fn node(&mut self, n: &Node, paired: Option<usize>, unplanned: bool) -> (Node, bool) {
+    fn node(&mut self, n: &Node, paired: Option<usize>, unplanned: Placement) -> (Node, bool) {
         let ni = self.count;
         self.count += 1;
         if let Some(kept) = self.kept(ni) {
@@ -172,13 +177,14 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
             ..Node::default()
         };
         out.text.clone_from(&n.text);
-        let below = unplanned || self.plan.lost.contains(&ni);
+        let below = unplanned == Placement::Unplanned || self.plan.lost.contains(&ni);
         out.content = n
             .content
             .iter()
             .map(|ch| {
                 if is_block(ch) {
-                    self.node(ch, pairs.next().flatten(), below).0
+                    self.node(ch, pairs.next().flatten(), Placement::from(below))
+                        .0
                 } else {
                     ch.clone()
                 }
@@ -199,8 +205,8 @@ impl<'p, 'i, 'a> Build<'p, 'i, 'a> {
         super::patch::patch(stored, ix.canon(c)?, n)
     }
 
-    fn first_come(&mut self, paired: Option<usize>, unplanned: bool) -> Option<usize> {
-        let c = paired.filter(|_| unplanned)?;
+    fn first_come(&mut self, paired: Option<usize>, unplanned: Placement) -> Option<usize> {
+        let c = paired.filter(|_| unplanned == Placement::Unplanned)?;
         let free = self.plan.used.get_mut(c).filter(|u| !**u)?;
         *free = true;
         Some(c)

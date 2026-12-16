@@ -55,7 +55,7 @@ fn indices<T: ReadTxn, F: XmlFragment>(txn: &T, parent: &F) -> HashMap<ID, usize
         .enumerate()
         .filter_map(|(i, c)| match c {
             XmlOut::Element(e) => Some((item_id(&e), i)),
-            _ => None,
+            XmlOut::Fragment(_) | XmlOut::Text(_) => None,
         });
     elements.collect()
 }

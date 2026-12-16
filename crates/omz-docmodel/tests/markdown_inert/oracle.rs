@@ -87,7 +87,19 @@ pub(crate) fn inert(md: &str, a: &Allowed) -> Result<(), String> {
         in_code = match ev {
             Event::Start(Tag::CodeBlock(_)) => true,
             Event::End(TagEnd::CodeBlock) => false,
-            _ => in_code,
+            Event::Start(_)
+            | Event::End(_)
+            | Event::Text(_)
+            | Event::Code(_)
+            | Event::InlineMath(_)
+            | Event::DisplayMath(_)
+            | Event::Html(_)
+            | Event::InlineHtml(_)
+            | Event::FootnoteReference(_)
+            | Event::SoftBreak
+            | Event::HardBreak
+            | Event::Rule
+            | Event::TaskListMarker(_) => in_code,
         };
         event(&ev, (md, r), a, (&spans, in_code))?;
     }
@@ -105,7 +117,17 @@ fn event(
         Event::Start(Tag::Link { dest_url, .. }) => known(&a.hrefs, dest_url, "link"),
         Event::Start(Tag::Image { dest_url, .. }) => known(&a.srcs, dest_url, "image"),
         Event::Text(_) if !in_code => bare_urls(md, r, spans),
-        _ => Ok(()),
+        Event::Start(_)
+        | Event::End(_)
+        | Event::Text(_)
+        | Event::Code(_)
+        | Event::InlineMath(_)
+        | Event::DisplayMath(_)
+        | Event::FootnoteReference(_)
+        | Event::SoftBreak
+        | Event::HardBreak
+        | Event::Rule
+        | Event::TaskListMarker(_) => Ok(()),
     }
 }
 

@@ -87,10 +87,7 @@ impl From<Row> for ServiceView {
             enabled: row.enabled,
             status,
             detail: row.detail,
-            runtime: Kind::of(&manifest)
-                .map(Kind::name)
-                .unwrap_or_default()
-                .to_owned(),
+            runtime: Kind::of(&manifest).map_or_default(Kind::name).to_owned(),
             port: u16::try_from(row.port).unwrap_or_default(),
             api_prefix: manifest.prefix(),
             plugin: manifest.ui.as_ref().map(|_| plugin_id(&row.id)),

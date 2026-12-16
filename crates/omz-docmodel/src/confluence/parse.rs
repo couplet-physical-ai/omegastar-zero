@@ -32,7 +32,7 @@ pub(super) fn cap_input(s: &str) -> (&str, bool) {
     while !s.is_char_boundary(end) {
         end -= 1;
     }
-    (&s[..end], true)
+    (s.get(..end).unwrap_or_default(), true)
 }
 
 pub(super) fn parse(input: &str) -> Parsed {
@@ -68,7 +68,11 @@ impl TokenSink for Sink {
             match token {
                 Token::TagToken(tag) => b.tag(tag),
                 Token::CharacterTokens(t) => b.text(&t),
-                _ => {}
+                Token::DoctypeToken(_)
+                | Token::CommentToken(_)
+                | Token::NullCharacterToken
+                | Token::EOFToken
+                | Token::ParseError(_) => {}
             }
         }
         TokenSinkResult::Continue

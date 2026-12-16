@@ -512,3 +512,4 @@ impl std::fmt::Display for BlockStore {
         s.finish()
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

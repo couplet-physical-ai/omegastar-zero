@@ -74,7 +74,7 @@ fn push_new(
     let change = match from {
         None => ChangeKind::Added,
         Some(i) if !steady.contains(&i) => ChangeKind::Moved,
-        Some(i) if old[i] != *n => ChangeKind::Changed,
+        Some(i) if old.get(i) != Some(n) => ChangeKind::Changed,
         Some(_) => return,
     };
     out.push(BlockChange {
@@ -82,7 +82,7 @@ fn push_new(
         block_id: n.block_id().map(String::from),
         before_index: from,
         after_index: Some(j),
-        before: from.map(|i| old[i].clone()),
+        before: from.and_then(|i| old.get(i)).cloned(),
         after: Some(n.clone()),
     });
 }
@@ -94,12 +94,13 @@ fn push_removed(
     range: ops::Range<usize>,
 ) {
     for i in range.filter(|i| !matched_old.contains(i)) {
+        let Some(node) = old.get(i) else { continue };
         out.push(BlockChange {
             change: ChangeKind::Removed,
-            block_id: old[i].block_id().map(String::from),
+            block_id: node.block_id().map(String::from),
             before_index: Some(i),
             after_index: None,
-            before: Some(old[i].clone()),
+            before: Some(node.clone()),
             after: None,
         });
     }

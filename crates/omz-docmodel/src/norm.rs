@@ -8,7 +8,7 @@ use serde_json::Value;
 pub(crate) fn sort_marks(s: &Schema, marks: &mut [Mark]) -> Result<(), String> {
     marks.sort_by_key(|m| s.mark(&m.kind).map_or(usize::MAX, |(i, _)| i));
     for (i, a) in marks.iter().enumerate() {
-        for b in &marks[i + 1..] {
+        for b in marks.get(i + 1..).unwrap_or_default() {
             if excludes(s, a, b) {
                 return Err(format!(
                     "marks `{}` and `{}` cannot be combined",

@@ -3,6 +3,7 @@ use super::super::PageTitle;
 use super::super::read::{alias_out, hidden, label_attr};
 use super::super::syntax::{self, CONTAINERS, INLINES, LEAVES};
 use super::inert::{self, attr, label};
+use crate::markdown::write::inert::AttrValue;
 use crate::model::Node;
 use crate::schema::{AttrSpec, AttrType, schema};
 use serde_json::Value;
@@ -20,7 +21,7 @@ pub(super) fn value_str(v: &Value) -> Option<String> {
         Value::Bool(b) => Some(b.to_string()),
         Value::Number(n) => Some(n.to_string()),
         Value::Array(a) => Some(a.iter().filter_map(value_str).collect::<Vec<_>>().join(",")),
-        _ => None,
+        Value::Null | Value::Object(_) => None,
     }
 }
 
@@ -41,7 +42,7 @@ fn shown(n: &Node, a: &AttrSpec) -> Option<String> {
     Some(attr(
         if alias.is_empty() { &a.name } else { alias },
         &value_str(v)?,
-        a.kind == AttrType::Url,
+        AttrValue::from(a.kind == AttrType::Url),
     ))
 }
 
@@ -96,7 +97,7 @@ fn math(latex: &str) -> String {
     if plain && inert::plain_math(latex) {
         format!("${latex}$")
     } else {
-        format!(":math{{{}}}", attr("latex", latex, false))
+        format!(":math{{{}}}", attr("latex", latex, AttrValue::Plain))
     }
 }
 
@@ -161,7 +162,7 @@ pub(super) fn comment(ids: &[&str], pairs: &[(String, String)]) -> Option<String
     }
     for (k, v) in pairs {
         out.push(' ');
-        out.push_str(&attr(k, v, false));
+        out.push_str(&attr(k, v, AttrValue::Plain));
     }
     out.push_str(" -->");
     Some(out)

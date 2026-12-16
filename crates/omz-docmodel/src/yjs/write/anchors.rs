@@ -39,11 +39,11 @@ fn heaviest_increasing(pairs: &mut [(usize, usize, u64)]) -> Vec<(usize, usize)>
     pairs.sort_by_key(|&(k, j, _)| (k, Reverse(j)));
     let width = pairs.iter().map(|p| p.1 + 1).max().unwrap_or(0);
     let mut tree: Vec<(u64, Option<usize>)> = vec![(0, None); width + 1];
-    let mut prev: Vec<Option<usize>> = vec![None; pairs.len()];
+    let mut prev: Vec<Option<usize>> = Vec::with_capacity(pairs.len());
     let mut best: (u64, Option<usize>) = (0, None);
     for (i, &(_, j, w)) in pairs.iter().enumerate() {
         let (score, before) = prefix_max(&tree, j);
-        prev[i] = before;
+        prev.push(before);
         let here = (score.saturating_add(w), Some(i));
         raise(&mut tree, j + 1, here);
         if here.0 > best.0 {
@@ -53,8 +53,8 @@ fn heaviest_increasing(pairs: &mut [(usize, usize, u64)]) -> Vec<(usize, usize)>
     let mut out = Vec::new();
     let mut cur = best.1;
     while let Some(i) = cur {
-        out.push((pairs[i].0, pairs[i].1));
-        cur = prev[i];
+        out.extend(pairs.get(i).map(|&(k, j, _)| (k, j)));
+        cur = prev.get(i).copied().flatten();
     }
     out.reverse();
     out
@@ -93,6 +93,6 @@ mod tests {
         assert_eq!(heaviest_increasing(&mut q), vec![(0, 3)]);
         let mut same_k = [(0, 0, 1), (0, 1, 1)];
         assert_eq!(heaviest_increasing(&mut same_k).len(), 1);
-        assert_eq!(heaviest_increasing(&mut []), [] as [(usize, usize); 0]);
+        assert!(heaviest_increasing(&mut []).is_empty());
     }
 }

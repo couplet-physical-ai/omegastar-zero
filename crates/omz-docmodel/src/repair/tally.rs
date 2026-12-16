@@ -37,14 +37,19 @@ pub(crate) struct Fixes {
     stack: Vec<String>,
 }
 
+flag! {
+    /// Whether the matching `enter` entered a block.
+    pub(crate) enum Entry { Entered, Skipped }
+}
+
 impl Fixes {
     /// Enters a node; true when it is a block with an id (then `leave` pops it).
     pub(crate) fn enter(&mut self, id: Option<&str>) -> bool {
         id.map(|id| self.stack.push(id.to_string())).is_some()
     }
 
-    pub(crate) fn leave(&mut self, entered: bool) {
-        if entered {
+    pub(crate) fn leave(&mut self, entered: Entry) {
+        if entered == Entry::Entered {
             self.stack.pop();
         }
     }

@@ -3,6 +3,7 @@ use super::NoteKind;
 use super::colors;
 use super::cx::{Cx, Fl, Item, node, para};
 use super::textblocks::non_empty;
+use crate::attrs::float_to_u64;
 use crate::model::Node;
 use serde_json::{Value, json};
 
@@ -91,7 +92,7 @@ impl Build {
             let colspan = int_attr(dom.attr(c, "colspan"), 1000);
             let rowspan = int_attr(dom.attr(c, "rowspan"), 65534);
             let (start, colwidth) = self.place(col, colspan, rowspan);
-            col = start.saturating_add(colspan as usize);
+            col = start.saturating_add(usize::try_from(colspan).unwrap_or(usize::MAX));
             cells.push(cell(cx, c, fl, colspan, rowspan, colwidth));
         }
         self.busy.iter_mut().for_each(|b| *b = b.saturating_sub(1));
@@ -105,7 +106,7 @@ impl Build {
         while self.busy.get(col).is_some_and(|b| *b > 0) {
             col += 1;
         }
-        let end = col.saturating_add(colspan as usize);
+        let end = col.saturating_add(usize::try_from(colspan).unwrap_or(usize::MAX));
         if end > MAX_COLS {
             return (col, Value::Null);
         }
@@ -206,5 +207,5 @@ fn px(raw: &str) -> Option<u64> {
         .trim()
         .parse::<f64>()
         .ok()?;
-    (n.is_finite() && n >= 1.0).then(|| n.round().min(10_000.0) as u64)
+    (n.is_finite() && n >= 1.0).then(|| float_to_u64(n.round().min(10_000.0)))
 }

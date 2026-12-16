@@ -47,11 +47,16 @@ fn mark_name(key: &str) -> &str {
     let b = key.as_bytes();
     let n = b.len();
     let hashed = n > 10
-        && &b[n - 10..n - 8] == b"--"
-        && b[n - 8..]
+        && b.get(n - 10..n - 8).unwrap_or_default() == b"--"
+        && b.get(n - 8..)
+            .unwrap_or_default()
             .iter()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='));
-    if hashed { &key[..n - 10] } else { key }
+    if hashed {
+        key.get(..n - 10).unwrap_or_default()
+    } else {
+        key
+    }
 }
 
 /// Most nested arrays and maps a value may have and still read (the schema's deepest, `integerArray`, has one).
@@ -62,7 +67,15 @@ pub(super) fn out_to_json(v: Out) -> Option<Value> {
     match v {
         Out::Any(Any::Undefined) => None,
         Out::Any(a) if shallow(&a) => serde_json::to_value(&a).ok(),
-        _ => None,
+        Out::Any(_)
+        | Out::YText(_)
+        | Out::YArray(_)
+        | Out::YMap(_)
+        | Out::YXmlElement(_)
+        | Out::YXmlFragment(_)
+        | Out::YXmlText(_)
+        | Out::YDoc(_)
+        | Out::UndefinedRef(_) => None,
     }
 }
 
@@ -73,7 +86,12 @@ fn shallow(a: &Any) -> bool {
         let kids: Vec<&Any> = match v {
             Any::Array(xs) => xs.iter().collect(),
             Any::Map(m) => m.values().collect(),
-            _ => continue,
+            Any::Null
+            | Any::Undefined
+            | Any::Bool(_)
+            | Any::Number(_)
+            | Any::String(_)
+            | Any::Buffer(_) => continue,
         };
         if above >= MAX_VALUE_NESTING {
             return false;

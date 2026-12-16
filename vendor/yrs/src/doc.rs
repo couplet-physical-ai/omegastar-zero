@@ -2252,3 +2252,4 @@ mod test {
         assert_eq!(notify.load(Ordering::SeqCst), 1); // unchanged, already unsubscribed
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

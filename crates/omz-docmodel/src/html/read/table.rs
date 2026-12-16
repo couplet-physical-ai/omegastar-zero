@@ -3,7 +3,9 @@
 use super::flow::Flow;
 use super::own::data_attrs;
 use super::{Ctx, Reader};
+use crate::attrs::float_to_u64;
 use crate::html::arena::{Dom, El};
+use crate::html::read::Origin;
 use crate::html::style;
 use crate::model::Node;
 use serde_json::{Map, Value};
@@ -13,19 +15,26 @@ const MAX_COLS: usize = 1000;
 
 pub(super) fn table(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     let own = el.attr("data-block-id").is_some();
-    read(r, el, el, own, ctx, flow);
+    read(r, el, el, Origin::from(own), ctx, flow);
 }
 
 /// `div.tableWrapper` (ours and the editor's): its attrs and its `table`, whose cells carry their own widths.
 pub(super) fn wrapper(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, flow: &mut Flow) {
     match r.dom.child_els(el.id).find(|c| c.name == "table") {
-        Some(table) => read(r, table, el, true, ctx, flow),
+        Some(table) => read(r, table, el, Origin::Ours, ctx, flow),
         None => super::block(r, el, ctx, flow),
     }
 }
 
 /// `table`'s rows into a table node with `attrs_from`'s `data-*`; foreign tables take widths from the colgroup.
-fn read(r: &mut Reader<'_>, el: El<'_>, attrs_from: El<'_>, own: bool, ctx: &Ctx, flow: &mut Flow) {
+fn read(
+    r: &mut Reader<'_>,
+    el: El<'_>,
+    attrs_from: El<'_>,
+    own: Origin,
+    ctx: &Ctx,
+    flow: &mut Flow,
+) {
     if !ctx.room(4) {
         return super::block(r, el, ctx, flow);
     }
@@ -34,7 +43,11 @@ fn read(r: &mut Reader<'_>, el: El<'_>, attrs_from: El<'_>, own: bool, ctx: &Ctx
         let blocks = r.blocks_of(caption.id, ctx);
         flow.extend(blocks);
     }
-    let widths = if own { Vec::new() } else { col_widths(dom, el) };
+    let widths = if own == Origin::Ours {
+        Vec::new()
+    } else {
+        col_widths(dom, el)
+    };
     let mut rows = Vec::new();
     for id in row_sources(r.dom, el) {
         if r.exhausted() {
@@ -117,7 +130,7 @@ fn span(cell: &Node, key: &str) -> usize {
     cell.attrs
         .get(key)
         .and_then(Value::as_u64)
-        .map_or(1, |n| n.clamp(1, 1000) as usize)
+        .map_or(1, |n| usize::try_from(n.clamp(1, 1000)).unwrap_or(1))
 }
 
 fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<u64>]) -> Node {
@@ -135,7 +148,7 @@ fn cell(r: &mut Reader<'_>, el: El<'_>, ctx: &Ctx, col: usize, widths: &[Option<
     let colspan = attrs
         .get("colspan")
         .and_then(Value::as_u64)
-        .map_or(1, |n| n.clamp(1, 1000) as usize);
+        .map_or(1, |n| usize::try_from(n.clamp(1, 1000)).unwrap_or(1));
     if !attrs.contains_key("colwidth")
         && let Some(w) = cell_widths(widths, col, colspan).or_else(|| width_attr(el, colspan))
     {
@@ -165,7 +178,7 @@ fn width_attr(el: El<'_>, colspan: usize) -> Option<Value> {
         .parse::<f64>()
         .ok()
         .filter(|w| w.is_finite() && *w >= 1.0)?;
-    (colspan == 1).then(|| Value::Array(vec![Value::from(px.round().min(10_000.0) as u64)]))
+    (colspan == 1).then(|| Value::Array(vec![Value::from(float_to_u64(px.round().min(10_000.0)))]))
 }
 
 /// Confluence server's `highlight-<colour>` cell classes.
@@ -213,5 +226,5 @@ fn col_width(col: El<'_>) -> Option<u64> {
         .find_map(|w| w.trim().parse::<f64>().ok());
     let styled = || col.attr("style").and_then(|s| style::parse(s).width);
     let px = attr.or_else(styled)?;
-    (px.is_finite() && px >= 1.0).then(|| px.round().min(10_000.0) as u64)
+    (px.is_finite() && px >= 1.0).then(|| float_to_u64(px.round().min(10_000.0)))
 }

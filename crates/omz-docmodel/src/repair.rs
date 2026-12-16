@@ -20,6 +20,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use tally::Found;
 
+use crate::repair::tally::Entry;
 pub(crate) use clean::clean_attrs;
 pub use full::repair_full;
 pub(crate) use parts::default_attrs;
@@ -28,19 +29,24 @@ pub(crate) use tally::{Fixes, strip_nul};
 
 /// Repairs `root` into a valid document and fills ids.
 pub fn repair(root: Node) -> Doc {
-    repair_with(root, false)
+    repair_with(root, NewIds::Random)
+}
+
+flag! {
+    /// How repair ids the nodes it creates.
+    pub(crate) enum NewIds { Deterministic, Random }
 }
 
 /// `repair` with deterministic ids for nodes it has to create (so re-reading the same Yjs doc is stable).
-pub(crate) fn repair_with(root: Node, deterministic: bool) -> Doc {
+pub(crate) fn repair_with(root: Node, deterministic: NewIds) -> Doc {
     repair_counted(root, deterministic).0
 }
 
 /// `repair_with` plus what it changed in place: attr values clamped or reset and U+0000 removed, by block id.
-pub(crate) fn repair_counted(mut root: Node, deterministic: bool) -> (Doc, Fixes) {
+pub(crate) fn repair_counted(mut root: Node, deterministic: NewIds) -> (Doc, Fixes) {
     let cut = full::prune(&mut root);
     let s = schema();
-    let top = s.nodes[s.top].name.clone();
+    let top = s.top_name().to_owned();
     let content = if root.kind == top {
         root.content
     } else {
@@ -53,7 +59,7 @@ pub(crate) fn repair_counted(mut root: Node, deterministic: bool) -> (Doc, Fixes
     let r = Repairer::new(s);
     doc.content = r.children(&top, content, 2).unwrap_or_default();
     let mut filler = IdFiller::default();
-    filler.deterministic = deterministic;
+    filler.deterministic = deterministic == NewIds::Deterministic;
     filler.fill(s, &mut doc);
     let mut fixes = r.fixes.into_inner();
     fixes.cut = cut.or(fixes.cut);
@@ -166,7 +172,7 @@ impl<'a> Repairer<'a> {
         let own = n.block_id().map(String::from);
         let entered = self.fixes.borrow_mut().enter(own.as_deref());
         let content = self.content(spec, mem::take(&mut n.content), depth);
-        self.fixes.borrow_mut().leave(entered);
+        self.fixes.borrow_mut().leave(Entry::from(entered));
         let Some(content) = content else {
             return Vec::new();
         };
@@ -313,17 +319,18 @@ impl<'a> Repairer<'a> {
         if depth >= MAX_DEPTH {
             return None;
         }
-        let inline = self.s.nodes[t].inline;
+        let inline = self.s.nodes.get(t)?.inline;
         let w = expr
             .allowed_types(st)
             .into_iter()
             .find(|&w| self.wraps(w, t, depth))?;
-        let wspec = &self.s.nodes[w];
+        let wspec = self.s.nodes.get(w)?;
         let mut group = vec![first];
         while inline
-            && rest
-                .front()
-                .is_some_and(|n| self.type_of(&n.0).is_some_and(|x| self.s.nodes[x].inline))
+            && rest.front().is_some_and(|n| {
+                self.type_of(&n.0)
+                    .is_some_and(|x| self.s.nodes.get(x).is_some_and(|s| s.inline))
+            })
         {
             group.extend(rest.pop_front());
         }
@@ -343,7 +350,9 @@ impl<'a> Repairer<'a> {
 
     /// True when a `w` created at `depth` can take a first child of type `t`.
     fn wraps(&self, w: usize, t: usize, depth: usize) -> bool {
-        let wspec = &self.s.nodes[w];
+        let Some(wspec) = self.s.nodes.get(w) else {
+            return false;
+        };
         let takes = wspec
             .content
             .as_ref()
@@ -353,7 +362,9 @@ impl<'a> Repairer<'a> {
 
     /// A default node of type `t` at `depth` with its required content filled.
     fn create(&self, t: usize, depth: usize) -> Node {
-        let spec = &self.s.nodes[t];
+        let Some(spec) = self.s.nodes.get(t) else {
+            return Node::default();
+        };
         let mut n = Node {
             kind: spec.name.clone(),
             attrs: default_attrs(spec),

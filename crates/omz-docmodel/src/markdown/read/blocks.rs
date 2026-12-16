@@ -5,9 +5,14 @@ use pulldown_cmark::{Alignment, BlockQuoteKind};
 use serde_json::{Map, Value};
 use std::mem;
 
+flag! {
+    /// Whether a paragraph holding one no-break space reads as an empty paragraph.
+    pub(super) enum Nbsp { Empty, Kept }
+}
+
 /// A paragraph's inline nodes as blocks: a lone `$$…$$` is a math block, images split it into blocks.
-pub(super) fn para_blocks(nodes: Vec<Node>, nbsp: bool) -> Vec<Node> {
-    if nbsp
+pub(super) fn para_blocks(nodes: Vec<Node>, nbsp: Nbsp) -> Vec<Node> {
+    if nbsp == Nbsp::Empty
         && matches!(nodes.as_slice(), [n] if n.text.as_deref() == Some("\u{a0}") && n.marks.is_empty())
     {
         return vec![paragraph(Vec::new())];
@@ -148,9 +153,14 @@ fn append(content: &mut Vec<Node>, s: &str) {
     }
 }
 
+flag! {
+    /// A table cell's kind.
+    pub(super) enum CellKind { Header, Data }
+}
+
 /// A GFM table cell: its paragraphs take the column alignment.
-pub(super) fn cell(head: bool, align: Alignment, nodes: Vec<Node>) -> Node {
-    let mut blocks = para_blocks(nodes, false);
+pub(super) fn cell(head: CellKind, align: Alignment, nodes: Vec<Node>) -> Node {
+    let mut blocks = para_blocks(nodes, Nbsp::Kept);
     let a = match align {
         Alignment::Left => Some("left"),
         Alignment::Center => Some("center"),
@@ -162,7 +172,11 @@ pub(super) fn cell(head: bool, align: Alignment, nodes: Vec<Node>) -> Node {
             .extend(a.map(|a| ("textAlign".to_string(), Value::String(a.into()))));
     }
     Node::element(
-        if head { "tableHeader" } else { "tableCell" },
+        if head == CellKind::Header {
+            "tableHeader"
+        } else {
+            "tableCell"
+        },
         Map::new(),
         blocks,
     )

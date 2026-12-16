@@ -172,8 +172,7 @@ fn pairing_code(config: &Config, prepared: &Prepared) -> PairingCode {
         t: config
             .setup_token
             .as_ref()
-            .map(|token| token.expose().to_owned())
-            .unwrap_or_default(),
+            .map_or_default(|token| token.expose().to_owned()),
         f: prepared.tls.fingerprint.clone(),
     }
 }

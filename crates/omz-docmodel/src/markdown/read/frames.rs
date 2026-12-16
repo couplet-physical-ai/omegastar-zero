@@ -3,6 +3,9 @@ use super::super::scan::Kind;
 use super::super::syntax::Carrier;
 use super::inline::TextKind;
 use super::{Builder, Frame, FrameKind, blocks, budget, nodes};
+use crate::markdown::read::Nesting;
+use crate::markdown::read::blocks::CellKind;
+use crate::markdown::read::blocks::Nbsp;
 use crate::model::Node;
 use crate::render::marker;
 use crate::validate::MAX_DEPTH;
@@ -10,6 +13,11 @@ use pulldown_cmark::{Alignment, CodeBlockKind};
 use serde_json::Map;
 use std::iter;
 use std::ops;
+
+flag! {
+    /// Whether blocks' content was already counted against the node budget.
+    enum Budgeted { Counted, Uncounted }
+}
 
 impl Builder<'_> {
     pub(super) fn close_text(&mut self) {
@@ -20,11 +28,11 @@ impl Builder<'_> {
         let (kind, fresh) = (inl.kind, inl.fresh);
         let (nodes, carrier) = inl.finish();
         let blocks = match kind {
-            TextKind::Para => blocks::para_blocks(nodes, self.nbsp),
+            TextKind::Para => blocks::para_blocks(nodes, Nbsp::from(self.nbsp)),
             TextKind::Heading(level) => vec![blocks::heading(level, nodes)],
             TextKind::Cell => vec![self.cell(nodes)],
         };
-        self.put(blocks, carrier, fresh);
+        self.put(blocks, carrier, Budgeted::from(fresh));
     }
 
     fn cell(&self, nodes: Vec<Node>) -> Node {
@@ -45,7 +53,7 @@ impl Builder<'_> {
             Some(FrameKind::Table(a)) => a.get(col).copied().unwrap_or(Alignment::None),
             _ => Alignment::None,
         };
-        blocks::cell(head, align, nodes)
+        blocks::cell(CellKind::from(head), align, nodes)
     }
 
     pub(super) fn open_code(&mut self, kind: CodeBlockKind<'_>) {
@@ -122,15 +130,15 @@ impl Builder<'_> {
     }
 
     fn add(&mut self, blocks: Vec<Node>, own: Option<Carrier>) {
-        self.put(blocks, own, false);
+        self.put(blocks, own, Budgeted::Uncounted);
     }
 
     /// Appends finished blocks to the top frame; block-id comments go to the first one. Past the node budget the
     /// blocks' text goes to the overflow paragraph, unless their content was already counted (`counted`).
-    fn put(&mut self, mut blocks: Vec<Node>, own: Option<Carrier>, counted: bool) {
-        if self.budget.over() && !counted {
+    fn put(&mut self, mut blocks: Vec<Node>, own: Option<Carrier>, counted: Budgeted) {
+        if self.budget.over() && counted == Budgeted::Uncounted {
             self.spans = None;
-            for b in blocks.iter() {
+            for b in &blocks {
                 budget::spill(b, &mut self.overflow);
             }
             return;
@@ -166,7 +174,8 @@ impl Builder<'_> {
         } else {
             depth + inc
         };
-        self.frames.push(Frame::new(kind, depth, flat));
+        self.frames
+            .push(Frame::new(kind, depth, Nesting::from(flat)));
     }
 
     pub(super) fn pop_container(&mut self) {
@@ -193,7 +202,7 @@ impl Builder<'_> {
         let built = if f.flat { f.blocks } else { build(f) };
         self.budget
             .spend(built.iter().filter(|b| b.content.is_empty()).count() * 2);
-        self.put(built, None, counted);
+        self.put(built, None, Budgeted::from(counted));
     }
 
     /// Records the source range of `n` blocks just added at the top level.
@@ -254,7 +263,7 @@ fn shape(kind: &FrameKind) -> (usize, usize, bool) {
         FrameKind::List(_) => (1, 3, false),
         FrameKind::Row(_) => (0, 3, true),
         FrameKind::Item => (1, 2, true),
-        _ => (1, 2, false),
+        FrameKind::Root | FrameKind::Quote(_) | FrameKind::Dir(_) => (1, 2, false),
     }
 }
 

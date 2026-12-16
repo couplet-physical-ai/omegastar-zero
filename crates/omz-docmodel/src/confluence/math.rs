@@ -127,7 +127,7 @@ pub(super) fn table(cx: &mut Cx<'_>, _el: usize, _fl: &Fl) -> Vec<Item> {
 fn cell(it: Item) -> Node {
     let content = match it {
         Item::Inline(n) => vec![n],
-        _ => Vec::new(),
+        Item::Block(_) | Item::Target(_) => Vec::new(),
     };
     node("tableCell", &[], vec![para(content)])
 }

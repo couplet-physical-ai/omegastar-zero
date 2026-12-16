@@ -120,7 +120,10 @@ pub(crate) fn mark_attr(n: &Node, mark: &str, key: &str) -> Option<String> {
 pub(crate) fn page_title(k: &RefKind) -> Option<&str> {
     match k {
         RefKind::Page { title, .. } => title.as_deref(),
-        _ => None,
+        RefKind::Attachment { .. }
+        | RefKind::User { .. }
+        | RefKind::Space { .. }
+        | RefKind::WikiUrl { .. } => None,
     }
 }
 

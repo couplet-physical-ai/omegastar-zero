@@ -48,10 +48,12 @@ fn cases() -> Vec<Case> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use omz_docmodel::Relative;
 
     /// The whole rule for a case: `url_allowed` plus `maxLength` in UTF-16 units.
     fn rule(c: &Case, value: &str) -> bool {
-        url_allowed(value, &c.schemes, c.relative) && value.encode_utf16().count() <= c.max_length
+        url_allowed(value, &c.schemes, Relative::from(c.relative))
+            && value.encode_utf16().count() <= c.max_length
     }
 
     /// The url attr a case stands for: `(owner, attr, is_mark)`, matched on schemes, `relative` and `maxLength`.
@@ -529,7 +531,7 @@ mod tests {
             "omegastar://user@docs/x",
         ];
         for v in refused {
-            assert!(!url_allowed(v, &all, true), "{v}");
+            assert!(!url_allowed(v, &all, Relative::Allowed), "{v}");
         }
         let allowed = [
             "https://host.example/@user",
@@ -541,7 +543,7 @@ mod tests {
             "#@x",
         ];
         for v in allowed {
-            assert!(url_allowed(v, &all, true), "{v}");
+            assert!(url_allowed(v, &all, Relative::Allowed), "{v}");
         }
     }
 }

@@ -32,11 +32,11 @@ pub fn validate(json: Value) -> Result<Doc, SchemaError> {
         text: 0,
     };
     let mut root = v.node(json, "", 1)?;
-    if root.kind != s.nodes[s.top].name {
+    if root.kind != s.top_name() {
         return Err(SchemaError::new(
             Code::BadContent,
             "",
-            format!("the root must be `{}`", s.nodes[s.top].name),
+            format!("the root must be `{}`", s.top_name()),
         ));
     }
     fixup_tree(&mut root);

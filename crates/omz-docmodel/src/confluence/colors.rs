@@ -1,4 +1,5 @@
 //! CSS colours (rgb, hex, names, Atlassian design tokens) → the schema's colour tokens, by hue.
+use crate::attrs::float_to_u64;
 
 /// Atlassian palette entries the editors offer; `None` = the default text colour or white.
 const EXACT: &[(&str, Option<&str>)] = &[
@@ -126,15 +127,20 @@ const TOKEN_WORDS: &[(&str, &str)] = &[
 
 /// The colour token for a text colour, and whether the mapping was exact. `None` = default text colour.
 pub(super) fn text_token(css: &str) -> Option<(&'static str, bool)> {
-    pick(css, true)
+    pick(css, Paint::Text)
 }
 
 /// The colour token for a background (highlight, cell); `None` = no background.
 pub(super) fn bg_token(css: &str) -> Option<(&'static str, bool)> {
-    pick(css, false)
+    pick(css, Paint::Background)
 }
 
-fn pick(css: &str, text: bool) -> Option<(&'static str, bool)> {
+flag! {
+    /// What a colour paints: text, or a background.
+    enum Paint { Text, Background }
+}
+
+fn pick(css: &str, text: Paint) -> Option<(&'static str, bool)> {
     let v = css.trim().to_ascii_lowercase();
     if let Some(inner) = v.strip_prefix("var(") {
         return from_var(inner, text);
@@ -154,7 +160,7 @@ fn pick(css: &str, text: bool) -> Option<(&'static str, bool)> {
     classify(rgb, text).map(|(t, neutral)| (t, named || neutral))
 }
 
-fn from_var(inner: &str, text: bool) -> Option<(&'static str, bool)> {
+fn from_var(inner: &str, text: Paint) -> Option<(&'static str, bool)> {
     let (name, fallback) = inner.split_once(',').unwrap_or((inner, ""));
     if let Some((_, tok)) = TOKEN_WORDS.iter().find(|(w, _)| name.contains(w)) {
         return Some((tok, true));
@@ -197,14 +203,15 @@ fn parse_args(args: &str) -> Option<[u8; 3]> {
         .map(|s| s.trim().parse::<f64>().ok());
     let mut c = [0u8; 3];
     for slot in &mut c {
-        *slot = it.next().flatten()?.clamp(0.0, 255.0).round() as u8;
+        *slot = u8::try_from(float_to_u64(it.next().flatten()?.clamp(0.0, 255.0).round()))
+            .unwrap_or(u8::MAX);
     }
     Some(c)
 }
 
 /// Nearest token by hue, and whether the colour is a neutral (gray is the one neutral token, so a gray maps to it
 /// exactly); near-black text and white backgrounds become no colour.
-fn classify(c: [u8; 3], text: bool) -> Option<(&'static str, bool)> {
+fn classify(c: [u8; 3], text: Paint) -> Option<(&'static str, bool)> {
     let (r, g, b) = (f64::from(c[0]), f64::from(c[1]), f64::from(c[2]));
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -213,14 +220,14 @@ fn classify(c: [u8; 3], text: bool) -> Option<(&'static str, bool)> {
     if chroma < 0.06 {
         return neutral(light, text).map(|t| (t, true));
     }
-    if text && light < 0.25 && chroma < 0.25 {
+    if text == Paint::Text && light < 0.25 && chroma < 0.25 {
         return None;
     }
     Some((by_hue(hue(r, g, b, max, max - min)), false))
 }
 
-fn neutral(light: f64, text: bool) -> Option<&'static str> {
-    let shows = if text {
+fn neutral(light: f64, text: Paint) -> Option<&'static str> {
+    let shows = if text == Paint::Text {
         light > 0.25 && light < 0.85
     } else {
         light < 0.97

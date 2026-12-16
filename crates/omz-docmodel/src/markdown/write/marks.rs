@@ -9,13 +9,18 @@ const TAGS: &[(&str, &str)] = &[
     ("superscript", "sup"),
 ];
 
+flag! {
+    /// What an italic span sits next to.
+    pub(super) enum Near { Bold, Plain }
+}
+
 /// `inner` wrapped in mark `m`; `prev`/`next` are the neighbouring output characters (`None` at a line edge).
 pub(super) fn span(
     m: &Mark,
     inner: &str,
     prev: Option<char>,
     next: Option<char>,
-    bold_near: bool,
+    bold_near: Near,
 ) -> String {
     let around = Around {
         prev,
@@ -25,7 +30,15 @@ pub(super) fn span(
     };
     match m.kind.as_str() {
         "bold" => around.pick(&["**", "__"], "strong", inner),
-        "italic" => around.pick(if bold_near { &["_"] } else { &["_", "*"] }, "em", inner),
+        "italic" => around.pick(
+            if bold_near == Near::Bold {
+                &["_"]
+            } else {
+                &["_", "*"]
+            },
+            "em",
+            inner,
+        ),
         "strike" => around.pick(&["~~"], "s", inner),
         "link" => link(m, inner),
         _ => tagged(m, inner),
@@ -96,7 +109,12 @@ fn link(m: &Mark, inner: &str) -> String {
 pub(super) fn dest(href: &str) -> String {
     let mut out = String::with_capacity(href.len());
     for (i, c) in href.char_indices() {
-        let entity = c == '&' && href[i..].find(';').is_some_and(|e| e > 1 && e < 34);
+        let entity = c == '&'
+            && href
+                .get(i..)
+                .unwrap_or_default()
+                .find(';')
+                .is_some_and(|e| e > 1 && e < 34);
         if matches!(c, '(' | ')' | '<' | '>') || entity {
             out.push('\\');
         }

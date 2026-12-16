@@ -106,7 +106,7 @@ const EMBED_HOSTS: &[(&str, &str, &str)] = &[
 /// The lowercased scheme when the URL starts with `[a-z][a-z0-9+.-]*:` (JS `/^([a-z][a-z0-9+.-]*):/i`).
 pub(crate) fn scheme(url: &str) -> Option<String> {
     let end = url.find(':')?;
-    let s = &url[..end];
+    let s = url.get(..end).unwrap_or_default();
     let valid = s.starts_with(|c: char| c.is_ascii_alphabetic())
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
@@ -141,9 +141,13 @@ pub(crate) fn site(url: &str) -> String {
 fn path(url: &str) -> &str {
     let rest = url.split_once("://").map_or("", |(_, r)| r);
     let start = rest.find('/').unwrap_or(rest.len());
-    let p = &rest[start..];
+    let p = rest.get(start..).unwrap_or_default();
     let end = p.find(['?', '#']).unwrap_or(p.len());
-    if p.is_empty() { "/" } else { &p[..end] }
+    if p.is_empty() {
+        "/"
+    } else {
+        p.get(..end).unwrap_or_default()
+    }
 }
 
 /// The embed provider for an https URL on an allow-listed host, or `None`.

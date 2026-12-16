@@ -92,7 +92,7 @@ fn kept<T: ReadTxn>(
     }
     for r in reduced {
         let path = places.path(&r.el);
-        let why = reduced_why(r.holds, textlike(r.el.tag()));
+        let why = reduced_why(Holds::from(r.holds), Shape::from(textlike(r.el.tag())));
         out.push((
             path.clone(),
             Kept {
@@ -225,12 +225,22 @@ pub(super) fn element_id<T: ReadTxn>(
     Reader::new(txn, owners, Budget::spent()).block_id(el, stored.as_ref())
 }
 
+flag! {
+    /// Whether an element is a textblock.
+    pub(super) enum Shape { Textblock, Block }
+}
+
+flag! {
+    /// What a reduced element holds.
+    pub(super) enum Holds { Unread, Nothing }
+}
+
 /// A reduced element holding unread content keeps it; one holding none stayed only because it is too tall to delete.
-pub(super) fn reduced_why(holds: bool, textblock: bool) -> KeptWhy {
+pub(super) fn reduced_why(holds: Holds, textblock: Shape) -> KeptWhy {
     match (holds, textblock) {
-        (false, _) => KeptWhy::TooDeep,
-        (true, true) => KeptWhy::UnreadInline,
-        (true, false) => KeptWhy::UnreadBlock,
+        (Holds::Nothing, _) => KeptWhy::TooDeep,
+        (Holds::Unread, Shape::Textblock) => KeptWhy::UnreadInline,
+        (Holds::Unread, Shape::Block) => KeptWhy::UnreadBlock,
     }
 }
 

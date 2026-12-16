@@ -133,7 +133,12 @@ fn deleted_by(ops: &[BlockOp]) -> HashSet<String> {
     ops.iter()
         .filter_map(|o| match o {
             BlockOp::Delete { block_id } => Some(block_id.clone()),
-            _ => None,
+            BlockOp::Append { .. }
+            | BlockOp::InsertAfter { .. }
+            | BlockOp::InsertBefore { .. }
+            | BlockOp::Replace { .. }
+            | BlockOp::SetAttrs { .. }
+            | BlockOp::ReplaceText { .. } => None,
         })
         .collect()
 }

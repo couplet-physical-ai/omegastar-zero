@@ -14,6 +14,7 @@ mod views;
 use super::HtmlOpts;
 use super::tags::kebab;
 use crate::attrs;
+use crate::attrs::Relative;
 use crate::attrs::url_allowed;
 use crate::model::{Doc, Node};
 use crate::schema::schema;
@@ -190,19 +191,25 @@ fn doc_url_ok(kind: &str, attr: &str, url: &str) -> bool {
 
 /// An http(s)/omegastar URL or a same-site path or fragment, built from options (pages, files, entities).
 fn local_url_ok(url: &str) -> bool {
-    url_allowed(url, &["http", "https", "omegastar"].map(String::from), true)
+    url_allowed(
+        url,
+        &["http", "https", "omegastar"].map(String::from),
+        Relative::Allowed,
+    )
 }
 
 /// A same-site path (`/d/…`, not `//`), from options rather than the document.
 fn site_relative(url: &str) -> bool {
-    url.starts_with('/') && url_allowed(url, &[], true)
+    url.starts_with('/') && url_allowed(url, &[], Relative::Allowed)
 }
 
 fn value_text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Array(items) => items.iter().map(value_text).collect::<Vec<_>>().join(","),
-        other => other.to_string(),
+        other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_)) => {
+            other.to_string()
+        }
     }
 }
 
@@ -211,7 +218,7 @@ fn int(n: &Node, key: &str) -> Option<u64> {
     let v = n.attrs.get(key)?;
     let whole = |f: &f64| f.fract() == 0.0 && (1.0..=MAX_SAFE).contains(f);
     v.as_u64()
-        .or_else(|| v.as_f64().filter(whole).map(|f| f as u64))
+        .or_else(|| v.as_f64().filter(whole).map(attrs::float_to_u64))
         .filter(|v| *v > 0)
 }
 
@@ -230,9 +237,9 @@ pub(super) fn escape(out: &mut String, s: &str) {
             b'\'' => "&#39;",
             _ => continue,
         };
-        out.push_str(&s[last..i]);
+        out.push_str(s.get(last..i).unwrap_or_default());
         out.push_str(rep);
         last = i + 1;
     }
-    out.push_str(&s[last..]);
+    out.push_str(s.get(last..).unwrap_or_default());
 }

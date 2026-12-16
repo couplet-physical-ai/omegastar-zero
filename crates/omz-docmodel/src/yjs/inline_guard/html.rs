@@ -50,7 +50,8 @@ fn tags(html: &str) -> Marks {
     let tok = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(
-        &html[..html.floor_char_boundary(MAX_INPUT)],
+        html.get(..html.floor_char_boundary(MAX_INPUT))
+            .unwrap_or_default(),
     ));
     let _ = tok.feed(&input);
     tok.end();
@@ -86,6 +87,11 @@ struct Counter {
     marks: Marks,
 }
 
+flag! {
+    /// How a start tag ends.
+    enum Closing { SelfClosing, Open }
+}
+
 impl Counter {
     fn tag(&mut self, tag: &Tag) -> TokenSinkResult<()> {
         let name: &str = &tag.name;
@@ -106,13 +112,18 @@ impl Counter {
                 .unwrap_or_default();
             *self.marks.per_id.entry(at).or_default() += 1;
         }
-        self.open(name, id, tag.self_closing)
+        self.open(name, id, Closing::from(tag.self_closing))
     }
 
-    fn open(&mut self, name: &str, id: Option<String>, self_closing: bool) -> TokenSinkResult<()> {
+    fn open(
+        &mut self,
+        name: &str,
+        id: Option<String>,
+        self_closing: Closing,
+    ) -> TokenSinkResult<()> {
         let raw = RAW.iter().find(|(n, _)| *n == name).map(|(_, k)| *k);
         let plain = name == "plaintext";
-        if !VOID.contains(&name) && !self_closing && self.stack.len() < MAX_OPEN {
+        if !VOID.contains(&name) && self_closing == Closing::Open && self.stack.len() < MAX_OPEN {
             let opaque = OPAQUE.contains(&name) || raw.is_some() || plain;
             self.stack.push(Open {
                 name: name.to_string(),

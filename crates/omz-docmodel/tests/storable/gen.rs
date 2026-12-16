@@ -153,7 +153,7 @@ fn build<P: XmlFragment>(txn: &mut TransactionMut<'_>, parent: &P, node: &Y) {
             for (k, v) in attrs {
                 e.insert_attribute(txn, k.as_str(), any_of(v));
             }
-            for k in kids.iter() {
+            for k in kids {
                 build(txn, &e, k);
             }
         }
@@ -187,7 +187,7 @@ proptest! {
         let frag = doc.get_or_insert_xml_fragment(FRAGMENT);
         {
             let mut txn = doc.transact_mut();
-            for n in planted.iter() { build(&mut txn, &frag, n); }
+            for n in &planted { build(&mut txn, &frag, n); }
         }
         let txn = doc.transact();
         let read = read_full(&txn, &frag);

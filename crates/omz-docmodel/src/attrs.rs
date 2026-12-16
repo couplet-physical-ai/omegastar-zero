@@ -24,7 +24,12 @@ pub(crate) fn canonical(spec: &AttrSpec, value: Value) -> (Value, bool) {
         {
             (Value::String(s.to_ascii_lowercase()), true)
         }
-        v => (v, false),
+        v @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_)) => (v, false),
     }
 }
 
@@ -68,7 +73,7 @@ fn check_url(spec: &AttrSpec, value: Value) -> Check {
 
 /// The whole rule for a `url` attr: [`url_allowed`] with its schemes and `relative`, and `maxLength`.
 pub(crate) fn url_ok(spec: &AttrSpec, s: &str) -> bool {
-    string_ok(spec, s) && url_allowed(s, &spec.schemes, spec.relative)
+    string_ok(spec, s) && url_allowed(s, &spec.schemes, Relative::from(spec.relative))
 }
 
 /// [`url_ok`] for attr `attr` of node or mark `owner` (false when there is no such attr).
@@ -151,13 +156,18 @@ fn forbidden(c: char) -> bool {
     FORBIDDEN.iter().any(|(lo, hi)| (*lo..=*hi).contains(&c))
 }
 
+flag! {
+    /// Whether a URL may be relative (`#…`, `/…`) instead of carrying a listed scheme.
+    pub enum Relative { Allowed, Refused }
+}
+
 /// The one URL rule (editor `urlAllowed`, cases `schema/url-cases.json`), nothing trimmed: no [`FORBIDDEN`] char;
 /// `relative` allows `#…` and `/…` (not `//`, `/\`); else a listed `scheme:`. `maxLength` is the caller's.
-pub fn url_allowed(value: &str, schemes: &[String], relative: bool) -> bool {
+pub fn url_allowed(value: &str, schemes: &[String], relative: Relative) -> bool {
     if value.chars().any(forbidden) {
         return false;
     }
-    if relative && same_origin(value) {
+    if relative == Relative::Allowed && same_origin(value) {
         return true;
     }
     super::urls::scheme(value).is_some_and(|sc| schemes.contains(&sc)) && !has_userinfo(value)
@@ -206,7 +216,12 @@ pub(crate) fn passes(spec: &AttrSpec, v: &Value) -> bool {
                 && a.iter()
                     .all(|x| is_integer(x) && x.as_f64().is_some_and(|n| in_range(spec, n)))
         }),
-        _ => passes_text(spec, v),
+        AttrType::String
+        | AttrType::Boolean
+        | AttrType::Enum
+        | AttrType::Uuid
+        | AttrType::Url
+        | AttrType::Date => passes_text(spec, v),
     }
 }
 
@@ -224,7 +239,8 @@ pub(crate) fn wrong_length(spec: &AttrSpec, attrs: &Map<String, Value>) -> bool 
     let Some(items) = attrs.get(&spec.name).and_then(Value::as_array) else {
         return false;
     };
-    attrs.get(other).and_then(Value::as_f64) != Some(items.len() as f64)
+    attrs.get(other).and_then(Value::as_f64)
+        != Some(f64::from(u32::try_from(items.len()).unwrap_or(u32::MAX)))
 }
 
 /// The first attr of `specs` whose array in `attrs` (a node's full, checked attrs) has the wrong length for its
@@ -254,12 +270,36 @@ fn passes_text(spec: &AttrSpec, v: &Value) -> bool {
             .is_some_and(|s| spec.values.iter().any(|x| x == s)),
         AttrType::Uuid => v.as_str().is_some_and(is_uuid),
         AttrType::Date => v.as_str().is_some_and(is_date),
-        _ => false,
+        AttrType::Integer | AttrType::Number | AttrType::Url | AttrType::IntegerArray => false,
     }
 }
 
 /// Largest integer JS represents exactly (`Number.MAX_SAFE_INTEGER`); yrs writes anything larger as a `BigInt`.
 pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// [`MAX_SAFE_INTEGER`] as a float, exact below 2^53.
+pub(crate) const MAX_SAFE_F64: f64 = 9_007_199_254_740_991.0;
+
+/// The integer part of `f`: NaN and negatives give 0, anything past `u64::MAX` gives `u64::MAX`.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "f64 has no TryFrom; a float-to-int `as` saturates, which is the clamp every caller wants"
+)]
+pub(crate) fn float_to_u64(f: f64) -> u64 {
+    f as u64
+}
+
+/// The integer part of `f`, saturating at the `i64` range; NaN gives 0.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "f64 has no TryFrom; a float-to-int `as` saturates, which is the clamp every caller wants"
+)]
+pub(crate) fn float_to_i64(f: f64) -> i64 {
+    f as i64
+}
 
 /// JS `Number.isSafeInteger`: integral, finite and |n| ≤ 2^53 − 1 (`2.0` counts).
 fn is_integer(v: &Value) -> bool {
@@ -270,7 +310,7 @@ fn is_integer(v: &Value) -> bool {
         return false;
     }
     v.as_f64()
-        .is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_INTEGER as f64)
+        .is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX_SAFE_F64)
 }
 
 fn in_range(spec: &AttrSpec, n: f64) -> bool {
@@ -332,14 +372,14 @@ pub(crate) fn is_uuid(s: &str) -> bool {
 /// `YYYY-MM-DD` with month 01-12 and day 01-31.
 pub(crate) fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+    if b.len() != 10 || b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') {
         return false;
     }
-    let digits = |r: ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let digits = |r: ops::Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
     if !(digits(0..4) && digits(5..7) && digits(8..10)) {
         return false;
     }
-    let num = |r: ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
+    let num = |r: ops::Range<usize>| s.get(r).map_or(0, |d| d.parse::<u32>().unwrap_or(0));
     (1..=12).contains(&num(5..7)) && (1..=31).contains(&num(8..10))
 }
 

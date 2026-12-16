@@ -280,7 +280,11 @@ mod tests {
             RefKind::Attachment { filename, .. } if r.node == "file" => {
                 Resolution::ReplaceWithParagraph(format!("Missing attachment: {filename}"))
             }
-            _ => Resolution::Keep,
+            RefKind::Page { .. }
+            | RefKind::Attachment { .. }
+            | RefKind::User { .. }
+            | RefKind::Space { .. }
+            | RefKind::WikiUrl { .. } => Resolution::Keep,
         })
         .unwrap_or_else(|e| panic!("{e}"));
         let doc =
@@ -358,7 +362,11 @@ mod tests {
                 RefKind::Page {
                     anchor, content_id, ..
                 } if content_id.as_deref() == Some("100200999") => anchor.as_deref(),
-                _ => Some("?"),
+                RefKind::Page { .. }
+                | RefKind::Attachment { .. }
+                | RefKind::User { .. }
+                | RefKind::Space { .. }
+                | RefKind::WikiUrl { .. } => Some("?"),
             })
             .collect();
         assert_eq!(

@@ -52,7 +52,11 @@ impl TokenSink for Builder {
             }
             Token::TagToken(t) => close(&mut stack, &t.name),
             Token::CharacterTokens(s) => push(&mut stack, Tree::Text(s.to_string())),
-            _ => {}
+            Token::DoctypeToken(_)
+            | Token::CommentToken(_)
+            | Token::NullCharacterToken
+            | Token::EOFToken
+            | Token::ParseError(_) => {}
         }
         TokenSinkResult::Continue
     }

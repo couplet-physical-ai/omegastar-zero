@@ -281,7 +281,10 @@ fn update_window(
         .take(max)
         .take_while(|(o, n)| equal(o, n))
         .count();
-    let (om, nm) = (&old[pre..old.len() - suf], &ns[pre..ns.len() - suf]);
+    let (om, nm) = (
+        old.get(pre..old.len() - suf).unwrap_or_default(),
+        ns.get(pre..ns.len() - suf).unwrap_or_default(),
+    );
     if same_shape(om, nm) {
         om.iter().zip(nm).for_each(|(o, n)| edit_seg(txn, o, n));
         return;

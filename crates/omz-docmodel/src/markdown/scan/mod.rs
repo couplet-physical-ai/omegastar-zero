@@ -71,7 +71,9 @@ pub(super) enum Piece<'a> {
 }
 
 pub(super) fn prepare(md: &str) -> Pre {
-    let cut = &md[..md.floor_char_boundary(MAX_INPUT)];
+    let cut = md
+        .get(..md.floor_char_boundary(MAX_INPUT))
+        .unwrap_or_default();
     let text = if cut.contains('\r') {
         cut.replace("\r\n", "\n").replace('\r', "\n")
     } else {
@@ -130,7 +132,7 @@ fn unescape_kind(kind: Kind) -> Kind {
             ids: c.ids.iter().map(|i| unescape(i).into_owned()).collect(),
             attrs: unescape_pairs(c.attrs),
         }),
-        k => k,
+        k @ (Kind::Close | Kind::Literal) => k,
     }
 }
 
@@ -176,18 +178,20 @@ impl Pre {
     fn next_sentinel<'a>(&self, s: &'a str) -> Option<(&'a str, usize, &'a str)> {
         let m = MARKER;
         let mut from = 0;
-        while let Some(off) = s[from..].find(m) {
+        while let Some(off) = s.get(from..).unwrap_or_default().find(m) {
             let start = from + off;
-            let digits = &s[start + m.len_utf8()..];
+            let digits = s.get(start + m.len_utf8()..).unwrap_or_default();
             let n = digits.bytes().take_while(u8::is_ascii_digit).count();
-            let tail = &digits[n..];
-            let idx = digits[..n]
+            let tail = digits.get(n..).unwrap_or_default();
+            let idx = digits
+                .get(..n)
+                .unwrap_or_default()
                 .parse::<usize>()
                 .ok()
                 .filter(|&i| i < self.items.len());
             if let (Some(idx), Some(after)) = (idx, tail.strip_prefix(m)) {
                 let quoted = self.items.get(idx).is_some_and(Item::quoted);
-                let before = &s[..start];
+                let before = s.get(..start).unwrap_or_default();
                 let before = if quoted {
                     before.strip_suffix('\'').unwrap_or(before)
                 } else {

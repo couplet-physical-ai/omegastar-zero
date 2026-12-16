@@ -15,6 +15,7 @@ use super::read::Owners;
 use super::text::update_inline_hinted;
 use crate::model::{Doc, Node};
 use crate::schema::schema;
+use crate::yjs::write::track::Visit;
 use keep::Keeper;
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -124,7 +125,7 @@ impl<'a> Cx<'a> {
         self.track.as_mut().is_some_and(|t| t.enter(at, id))
     }
 
-    fn leave(&mut self, entered: bool) {
+    fn leave(&mut self, entered: Visit) {
         if let Some(t) = &mut self.track {
             t.leave(entered);
         }
@@ -293,7 +294,9 @@ fn fill_gaps(kids: &Kids, new: &[Node], anchors: &[(usize, usize)]) -> Vec<Optio
         .chain(iter::once(&(kids.kids.len(), new.len())))
     {
         for (a, b) in longest_increasing(&gap_pairs(kids, (from.0, i), new, (from.1, j))) {
-            pair[a] = Some(b);
+            if let Some(p) = pair.get_mut(a) {
+                *p = Some(b);
+            }
         }
         if let Some(p) = pair.get_mut(i) {
             *p = Some(j);
@@ -395,7 +398,7 @@ fn update_element(
     if !same_list(&old.content, &new.content) {
         update_content(txn, cx, (el, inner), new, depth);
     }
-    cx.leave(entered);
+    cx.leave(Visit::from(entered));
 }
 
 /// Brings the children of `el` (a `new.kind` at `depth`, read from `inner`) to `new`'s content.

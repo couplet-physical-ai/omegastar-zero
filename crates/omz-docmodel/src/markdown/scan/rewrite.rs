@@ -2,6 +2,7 @@
 //! `'sentinel'`. Code and raw HTML spans (from a first parse) are left as they are.
 use super::super::syntax;
 use super::{Item, Kind, options, unescape, unescape_kind};
+use crate::markdown::syntax::Shortcodes;
 use pulldown_cmark::{Event, Parser, Tag};
 use std::mem;
 
@@ -109,7 +110,15 @@ impl Ranges {
                 | Event::InlineMath(_)
                 | Event::DisplayMath(_) => true,
                 Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) => false,
-                _ => continue,
+                Event::Start(_)
+                | Event::End(_)
+                | Event::Text(_)
+                | Event::Html(_)
+                | Event::FootnoteReference(_)
+                | Event::SoftBreak
+                | Event::HardBreak
+                | Event::Rule
+                | Event::TaskListMarker(_) => continue,
             };
             v.push((r.start, r.end, code));
         }
@@ -122,7 +131,7 @@ impl Ranges {
     fn after_comment(seg: &str, abs: usize) -> Ranges {
         let lead = seg.len() - seg.trim_start_matches([' ', '\t']).len();
         let shift = |x: usize| (x + abs + lead).saturating_sub(1);
-        let local = Ranges::of(&format!("x{}", &seg[lead..]));
+        let local = Ranges::of(&format!("x{}", seg.get(lead..).unwrap_or_default()));
         Ranges(
             local
                 .0
@@ -160,6 +169,16 @@ struct Rewriter {
     map: Vec<(usize, usize)>,
 }
 
+flag! {
+    /// Which sentinel stands in for a source span.
+    enum Sentinel { Block, Inline }
+}
+
+flag! {
+    /// What comes before a line's content.
+    enum Lead { Marker, Plain }
+}
+
 impl Rewriter {
     fn line(&mut self, line: &str, at: usize) {
         let body = line.strip_suffix('\n').unwrap_or(line);
@@ -167,7 +186,7 @@ impl Rewriter {
         let (prefix, content) = body.split_at(plen);
         self.out.push_str(prefix);
         if !self.block(content, at + plen) {
-            self.content(content, at + plen, after_marker);
+            self.content(content, at + plen, Lead::from(after_marker));
         }
         if body.len() < line.len() {
             self.out.push('\n');
@@ -186,11 +205,11 @@ impl Rewriter {
                 None => return false,
             },
         };
-        self.sentinel(content, kind, true, abs + content.len());
+        self.sentinel(content, kind, Sentinel::Block, abs + content.len());
         true
     }
 
-    fn content(&mut self, content: &str, abs: usize, after_marker: bool) {
+    fn content(&mut self, content: &str, abs: usize, after_marker: Lead) {
         let found = if self.ranges.at(abs) == Some(true) {
             None
         } else {
@@ -200,10 +219,15 @@ impl Rewriter {
             return self.inline(content, abs);
         };
         let (comment, rest) = content.split_at(len);
-        if rest.trim().is_empty() && !after_marker {
-            return self.sentinel(content, Kind::Carrier(carrier), true, abs + content.len());
+        if rest.trim().is_empty() && after_marker == Lead::Plain {
+            return self.sentinel(
+                content,
+                Kind::Carrier(carrier),
+                Sentinel::Block,
+                abs + content.len(),
+            );
         }
-        self.sentinel(comment, Kind::Carrier(carrier), false, abs + len);
+        self.sentinel(comment, Kind::Carrier(carrier), Sentinel::Inline, abs + len);
         let line = mem::replace(&mut self.ranges, Ranges::after_comment(rest, abs + len));
         self.inline(rest, abs + len);
         self.ranges = line;
@@ -214,24 +238,35 @@ impl Rewriter {
         let mut last = 0;
         let mut from = 0;
         let mut budget = 16 * seg.len() + 65_536;
-        while let Some(off) = seg[from..].find(':').filter(|_| budget > 0) {
+        while let Some(off) = seg
+            .get(from..)
+            .unwrap_or_default()
+            .find(':')
+            .filter(|_| budget > 0)
+        {
             let p = from + off;
             from = p + 1;
             let window = window_end(seg, p);
-            let Some((dir, len)) = self.directive_at(&seg[..window], p, abs) else {
+            let Some((dir, len)) = self.directive_at(seg.get(..window).unwrap_or_default(), p, abs)
+            else {
                 budget = budget.saturating_sub(attempt_cost(seg, p, window));
                 continue;
             };
-            self.out.push_str(&seg[last..p]);
-            self.sentinel(&seg[p..p + len], Kind::Inline(dir), false, abs + p + len);
+            self.out.push_str(seg.get(last..p).unwrap_or_default());
+            self.sentinel(
+                seg.get(p..p + len).unwrap_or_default(),
+                Kind::Inline(dir),
+                Sentinel::Inline,
+                abs + p + len,
+            );
             last = p + len;
             from = last;
         }
-        self.out.push_str(&seg[last..]);
+        self.out.push_str(seg.get(last..).unwrap_or_default());
     }
 
     fn directive_at(&self, seg: &str, p: usize, abs: usize) -> Option<(syntax::Dir, usize)> {
-        let before = &seg[..p];
+        let before = seg.get(..p).unwrap_or_default();
         let escaped = before.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1;
         let glued = before
             .chars()
@@ -241,15 +276,16 @@ impl Rewriter {
         if escaped || in_span {
             return None;
         }
-        let (dir, len) = syntax::inline(&seg[p..], !glued)?;
+        let (dir, len) =
+            syntax::inline(seg.get(p..).unwrap_or_default(), Shortcodes::from(!glued))?;
         (!self.ranges.code_overlaps(abs + p, abs + p + len)).then_some((dir, len))
     }
 
     /// Writes a sentinel for `source`, which ends at input offset `end`.
-    fn sentinel(&mut self, source: &str, kind: Kind, block: bool, end: usize) {
+    fn sentinel(&mut self, source: &str, kind: Kind, block: Sentinel, end: usize) {
         let idx = self.items.len();
         let m = self.marker;
-        if block {
+        if block == Sentinel::Block {
             self.out.push_str(&format!("<!--{m}{idx}{m}-->"));
         } else {
             self.out.push_str(&format!("'{m}{idx}{m}'"));
@@ -259,7 +295,7 @@ impl Rewriter {
         self.items.push(Item {
             source,
             kind: unescape_kind(kind),
-            block,
+            block: block == Sentinel::Block,
         });
     }
 }
@@ -271,12 +307,12 @@ fn window_end(seg: &str, p: usize) -> usize {
 
 /// What a failed attempt may have scanned: the name, plus the window when a label or attributes followed.
 fn attempt_cost(seg: &str, p: usize, window: usize) -> usize {
-    let rest = &seg[p + 1..window];
+    let rest = seg.get(p + 1..window).unwrap_or_default();
     let name = rest
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
         .count();
-    if rest[name..].starts_with(['[', '{']) {
+    if rest.get(name..).unwrap_or_default().starts_with(['[', '{']) {
         window - p
     } else {
         name + 1

@@ -11,7 +11,7 @@ pub(super) fn has_nul(v: &Value) -> bool {
             Value::Array(a) => stack.extend(a),
             Value::Object(o) if o.keys().any(|k| k.contains('\0')) => return true,
             Value::Object(o) => stack.extend(o.values()),
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
     false
@@ -27,7 +27,7 @@ pub(super) fn nests_within(v: &Value, limit: usize) -> bool {
         match v {
             Value::Array(a) => stack.extend(a.iter().map(|x| (x, d + 1))),
             Value::Object(o) => stack.extend(o.values().map(|x| (x, d + 1))),
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
     true
@@ -40,7 +40,7 @@ pub(super) fn drop_flat(v: Value) {
         match v {
             Value::Array(a) => stack.extend(a),
             Value::Object(o) => stack.extend(o.into_iter().map(|(_, v)| v)),
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 }

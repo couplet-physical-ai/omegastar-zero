@@ -11,6 +11,7 @@ use crate::yjs::read;
 use crate::yjs::read::{Owners, Reader};
 use crate::yjs::text::{has_unread, update_inline};
 use crate::yjs::values::{item_id, out_to_json};
+use crate::yjs::write::track::Visit;
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use std::mem;
@@ -178,7 +179,9 @@ pub(super) fn displaced<T: ReadTxn>(
         .filter_map(|(j, n)| n.block_id().map(|id| (id, j)))
         .collect();
     let mut out = Vec::new();
-    for k in (0..kids.kids.len()).filter(|&k| pair[k].is_none() && kids.in_place(k)) {
+    for k in (0..kids.kids.len())
+        .filter(|&k| pair.get(k).is_some_and(Option::is_none) && kids.in_place(k))
+    {
         let Some(o) = kids.node(k) else { continue };
         let j = o.block_id().and_then(|id| by_id.get(id).copied());
         let Some(j) = j.filter(|&j| new.get(j).is_some_and(|n| n.kind == o.kind)) else {
@@ -209,12 +212,15 @@ pub(super) fn reduced<T: ReadTxn>(
         let XmlOut::Element(el) = &kid.y else {
             continue;
         };
-        if pair[k].is_some() || matches!(kid.old, Old::Keep) {
+        if pair.get(k).is_some_and(Option::is_some) || matches!(kid.old, Old::Keep) {
             continue;
         }
         let by_id = read_id(txn, cx.owners, el).is_some_and(|id| cx.deleted.contains(&id));
-        out[k] =
+        let reduce =
             !by_id && (tall.get(k).copied().unwrap_or(false) || holds(txn, cx, kids, (k, depth)));
+        if let Some(o) = out.get_mut(k) {
+            *o = reduce;
+        }
     }
     out
 }
@@ -245,5 +251,5 @@ pub(super) fn reduce(
         let kids = read_kids(&*txn, cx.owners, (el, &tag), depth + 1, inner);
         reconcile(txn, cx, el, &kids, &[], depth + 1);
     }
-    cx.leave(entered);
+    cx.leave(Visit::from(entered));
 }
