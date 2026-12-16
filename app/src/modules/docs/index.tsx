@@ -2,7 +2,7 @@
 // the route names. Routes: /docs, /docs/spaces/{key}, /docs/pages/{id} (#b-… / #h-…), /docs/pages/{id}/history,
 // /docs/search, /docs/trash, /docs/templates and /docs/d/{id}. Older page links resolve through refOfPath.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from "react";
 import { PanelLeft } from "lucide-react";
 import { useToast } from "../../ui";
 import { useSession } from "../../shell/session";
@@ -101,6 +101,18 @@ function Docs() {
   // The phone's column is open for the address it was opened on; moving on closes it.
   const [sideFor, setSideFor] = useState<string | null>(null);
   const sideOpen = sideFor === path;
+  const sideToggle = useRef<HTMLButtonElement>(null);
+  const side = useRef<HTMLElement>(null);
+  // Opening the phone's column moves focus into it; Escape there closes it and gives focus back to the toggle.
+  useEffect(() => {
+    if (sideOpen) side.current?.querySelector<HTMLElement>("a[href], button:not([disabled]), [tabindex='0']")?.focus();
+  }, [sideOpen]);
+  const onSideKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || !sideOpen || e.defaultPrevented) return;
+    e.preventDefault();
+    setSideFor(null);
+    sideToggle.current?.focus();
+  };
   const setParams = useCallback(
     (p: Record<string, string>) => {
       const next = { ...ref, params: { ...ref.params, ...p } };
@@ -117,12 +129,12 @@ function Docs() {
   return (
     <div className="docs-app" data-side={sideOpen ? "open" : "closed"}>
       <ToastBridge />
-      <nav className="docs-app__side" id="docs-side" aria-label="Docs">
+      <nav className="docs-app__side" id="docs-side" aria-label="Docs" ref={side} onKeyDown={onSideKey}>
         <DocsSidebarBody session={shellSession} actions={actions} />
       </nav>
       <div className="docs-app__main">
         <div className="docs-app__bar">
-          <button type="button" className="docs-app__sidetoggle btn ghost icon" aria-expanded={sideOpen} aria-controls="docs-side" onClick={() => setSideFor(sideOpen ? null : path)}>
+          <button type="button" ref={sideToggle} className="docs-app__sidetoggle btn ghost icon" aria-expanded={sideOpen} aria-controls="docs-side" onClick={() => setSideFor(sideOpen ? null : path)}>
             <PanelLeft size={16} aria-hidden />
             <span>Spaces and pages</span>
           </button>
