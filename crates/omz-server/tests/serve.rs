@@ -14,7 +14,10 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     #[tokio::test]
-    #[allow(clippy::too_many_lines)] // one end-to-end walk through setup over pinned TLS
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one end-to-end walk through setup over pinned TLS"
+    )]
     async fn serves_setup_over_pinned_https_until_sigterm() {
         install_crypto_provider();
         let dir = tempfile::tempdir().unwrap();
