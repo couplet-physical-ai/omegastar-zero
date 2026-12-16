@@ -2,10 +2,7 @@ use axum::http::StatusCode;
 use omz_core::Error;
 
 pub(crate) fn invalid_secret() -> Error {
-    Error::BadRequest {
-        code: "invalid_secret",
-        message: "secret cannot be empty".to_owned(),
-    }
+    Error::field("invalid_secret", "secret", "A secret is required")
 }
 
 pub(crate) fn no_secret_auth() -> Error {
@@ -16,10 +13,7 @@ pub(crate) fn no_secret_auth() -> Error {
 }
 
 pub(crate) fn invalid_reason() -> Error {
-    Error::BadRequest {
-        code: "invalid_reason",
-        message: "reason must contain 1 to 2000 characters".to_owned(),
-    }
+    Error::field("invalid_reason", "reason", "Use 1 to 2000 characters")
 }
 
 pub(crate) fn invalid_status() -> Error {
