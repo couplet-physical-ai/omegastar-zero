@@ -41,6 +41,8 @@ function NodeCharts({ node }: { node: NodeDetail }) {
   const common = { history: history.data, timeframe, loading: history.isLoading, error: history.error ? errorText(history.error) : null };
   const cores = useMemo(() => (node.cpus ? { value: node.cpus, label: `${node.cpus} cores` } : undefined), [node.cpus]);
   const cpuLine = useMemo(() => ({ value: t.cpu, label: `Alert at ${pct(t.cpu)}` }), [t.cpu]);
+  // A node's round-robin database has no disk IO series (guests have one), so the chart shows only when the host sends it.
+  const diskIo = DISK.some((spec) => history.data?.series[spec.key] !== undefined);
   return (
     <Section id="pve-node-charts" title="History" actions={<TimeframeSwitch value={timeframe} onChange={setTimeframe} label="History timeframe" />}>
       <div className="pve-charts">
@@ -48,7 +50,7 @@ function NodeCharts({ node }: { node: NodeDetail }) {
         <TimeChart title="Load average" series={LOAD} format={load} threshold={cores} {...common} />
         <TimeChart title="Memory" series={MEM} format={bytes} binary {...common} />
         <TimeChart title="Network" series={NET} format={rate} binary {...common} />
-        <TimeChart title="Disk IO" series={DISK} format={rate} binary {...common} />
+        {diskIo ? <TimeChart title="Disk IO" series={DISK} format={rate} binary {...common} /> : null}
       </div>
     </Section>
   );

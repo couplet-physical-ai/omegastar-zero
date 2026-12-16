@@ -406,8 +406,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       const netOut = node.net_out_bps || 1.5e7;
       series.net_in = time.map((t, i) => (gap(i) ? null : Math.max(0, netIn * (0.7 + 0.4 * (wave(t, 0.5) + 1) / 2) * (1 + noise(t, 5) * 0.18))));
       series.net_out = time.map((t, i) => (gap(i) ? null : Math.max(0, netOut * (0.7 + 0.4 * (wave(t, 0.9) + 1) / 2) * (1 + noise(t, 6) * 0.18))));
-      series.disk_read = time.map((t, i) => (gap(i) ? null : Math.max(0, 6e7 * base * (1 + noise(t, 7)) + (i % 23 === 4 ? 3e8 : 0))));
-      series.disk_write = time.map((t, i) => (gap(i) ? null : Math.max(0, 4e7 * base * (1 + noise(t, 8)) + (i % 29 === 9 ? 2e8 : 0))));
+      // Like Proxmox, a node has no disk IO history; guests do.
       return { target, timeframe, step_s: step, series };
     }
     if (kind === "guest") {
