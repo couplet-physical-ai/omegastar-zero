@@ -267,7 +267,7 @@ mod tests {
             serde_json::from_str(include_str!("../fixtures/cluster_status.json")).unwrap();
         let members: Vec<Member> = serde_json::from_value(doc["data"].clone()).unwrap();
         let nodes: Vec<Member> = members.into_iter().filter(|m| m.kind == "node").collect();
-        let primary = Url::parse("https://172.21.20.101:8006/").unwrap();
+        let primary = Url::parse("https://10.0.0.11:8006/").unwrap();
         let certs = [NodeCert {
             name: "pve-2".to_owned(),
             fingerprint: "0A:DE:7C:6F:27:D3:EB:D7:DA:57:62:C2:65:80:23:F1:F9:B5:65:4B:F8:C8:43:29:57:F9:01:8D:4F:0E:D8:17".to_owned(),
@@ -276,7 +276,7 @@ mod tests {
         let found = endpoints(&nodes, &certs, &primary, pin);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].node, "pve-2");
-        assert_eq!(found[0].url, "https://172.21.20.102:8006/");
+        assert_eq!(found[0].url, "https://10.0.0.12:8006/");
         assert_eq!(
             found[0].fingerprint.as_deref(),
             Some("0ade7c6f27d3ebd7da5762c2658023f1f9b5654bf8c8432957f9018d4f0ed817")
