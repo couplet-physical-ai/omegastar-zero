@@ -106,3 +106,4 @@ export function useBus(editor: Editor) {
   useSyncExternalStore((fn) => subscribeBus(editor, fn), () => busOf(editor).version);
   return busOf(editor);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

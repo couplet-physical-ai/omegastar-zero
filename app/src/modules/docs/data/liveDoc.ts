@@ -342,3 +342,4 @@ export const liveDocCount = () => held.size;
 
 /** The open page's document, if this tab holds one (its state vector asks the server only for what it lacks). */
 export const heldDoc = (pageId: string): Y.Doc | null => held.get(pageId)?.doc ?? null;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

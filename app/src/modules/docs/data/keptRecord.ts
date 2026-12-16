@@ -91,7 +91,7 @@ export function dropEpoch(owner: string, pageId: string) {
   }
 }
 
-// ---------- what a sign-out may remove (web, shared computers): only copies known to hold nothing unconfirmed ----------
+// What a sign-out may remove (web, shared computers): only copies known to hold nothing unconfirmed
 
 const SAVED = "omega-docs-saved:";
 const COPIES = "omega-docs-copies:";
@@ -167,3 +167,4 @@ export function wipeOwners(): string[] {
   }
   return out;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

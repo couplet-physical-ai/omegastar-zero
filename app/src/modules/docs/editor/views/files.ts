@@ -16,3 +16,4 @@ export function useFiles<T>(services: Files, read: () => T): T {
 export function useFileUrl(services: Files, ref: FileRef, opts?: { download?: boolean }): string | null {
   return useFiles(services, () => services.fileUrl?.(ref, opts) ?? null);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

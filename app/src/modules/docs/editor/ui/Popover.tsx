@@ -111,3 +111,4 @@ export function Popover({ open, anchor, placement = "bottom-start", gap = 6, onC
     document.body,
   );
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

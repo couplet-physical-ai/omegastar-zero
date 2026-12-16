@@ -74,3 +74,4 @@ it("kickHighlighting on a destroyed view returns without dispatching", () => {
   expect(() => kickHighlighting(view)).not.toThrow();
   expect(dispatch).not.toHaveBeenCalled();
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

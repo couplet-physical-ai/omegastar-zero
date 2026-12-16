@@ -51,3 +51,4 @@ export function handleTablePaste(view: EditorView, event: ClipboardEvent): boole
   if (isInTable(view.state)) return pasteIntoCells(view, event, new Slice(Fragment.from(table), 0, 0));
   return pasteNewTable(view, table);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

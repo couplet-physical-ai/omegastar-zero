@@ -32,3 +32,4 @@
 .os-embed-row .os-embed-play { padding: var(--s-1) var(--s-3); background: var(--panel); color: var(--ink); }
 .os-doc-body .os-embed-foot a { color: var(--ink-2); text-decoration: none; display: inline-flex; align-items: center; gap: 0.25em; }
 .os-doc-body .os-embed-foot a:hover { color: var(--ink); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

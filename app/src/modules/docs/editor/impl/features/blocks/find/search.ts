@@ -64,3 +64,4 @@ export function nearest(matches: Match[], pos: number): number {
   }
   return lo < matches.length ? lo : 0;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

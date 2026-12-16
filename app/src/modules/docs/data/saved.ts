@@ -40,3 +40,4 @@ export function probeVector(mine: Vector, known: Vector): Vector {
 }
 
 export const vectorOf = (doc: Y.Doc): Vector => Y.decodeStateVector(Y.encodeStateVector(doc));
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

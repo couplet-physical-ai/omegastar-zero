@@ -1,6 +1,6 @@
-// The editor's people (`@` suggestions, mention chips, recent people) come from the app's one people source
-// (ui/peopleSearch.ts: the People directory, ranked as every picker ranks it). The page's DocServices hand these to
-// the editor; the editor itself never imports app code.
+// `@` suggestions, mention chips and recent people in the editor all come from ui/peopleSearch.ts, the app's one
+// people source: the People directory, ranked as every picker ranks it.
+// DocServices hand these functions to the editor. The editor never imports app code.
 
 import { api } from "../../../api/client";
 import { lookupPerson, recentPeople, rememberPerson, searchPeople, type PersonRef } from "../../../ui/peopleSearch";

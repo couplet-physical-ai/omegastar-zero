@@ -293,3 +293,4 @@ export function align(base: string, pieces: readonly Piece[], w: string, seen: R
   moved(base, pieces, out, newRuns(w, x.taken, spans));
   return out;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -56,3 +56,4 @@ describe("date tooltip", () => {
     await waitFor(() => expect(pm.querySelector<HTMLElement>(".os-date time")!.title).toContain(FULL));
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

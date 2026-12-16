@@ -47,3 +47,4 @@ export function namedBlocked(query: string, editor: Editor, offered: readonly Sl
 }
 
 export const cantGoHere = (item: SlashItem, editor: Editor): string => `${item.noun ?? item.label} can't go ${place(editor)}`;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

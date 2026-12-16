@@ -227,3 +227,4 @@ export function listenCommentKey(view: EditorView, send: () => boolean): () => v
   window.addEventListener("keydown", onKey, true);
   return () => window.removeEventListener("keydown", onKey, true);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

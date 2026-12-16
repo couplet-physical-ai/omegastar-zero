@@ -127,3 +127,4 @@ describe("hostile host services", () => {
     expect([...r.container.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toEqual(["https://ok.example/a.png", "/api/v1/people/1/photo"]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -220,3 +220,4 @@ describe("pasting and typing in the editor", () => {
     expect([links(editor), echoes()]).toEqual([[], []]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

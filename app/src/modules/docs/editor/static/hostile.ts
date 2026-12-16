@@ -95,3 +95,4 @@ export const thirdParty = (urls: string[]): string[] => urls.filter((u) => !/^(?
 /** Inline styles that place an element outside the flow (an overlay): none ever comes from a document. */
 export const positioned = (root: ParentNode): string[] =>
   [...root.querySelectorAll("[style]")].map((el) => el.getAttribute("style") ?? "").filter((s) => /(?:^|;)\s*(?:position|inset|z-index|top|left|right|bottom)\s*:/i.test(s));
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

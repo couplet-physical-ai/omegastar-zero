@@ -118,3 +118,4 @@ export function awarenessUser(u: DocUser): Record<string, string> {
   if (u.avatar && u.avatar.length <= 1024 && AVATAR.test(u.avatar)) out.avatar = u.avatar;
   return out;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

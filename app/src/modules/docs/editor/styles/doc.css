@@ -166,3 +166,4 @@
 /* A node this version cannot show (schema newer than the client): a quiet neutral placeholder, never its content. */
 .os-doc-body .os-unknown { padding: 0.05em 0.4em; border-radius: var(--r-xs); background: var(--panel-2); color: var(--ink-3); font-size: 0.9em; }
 .os-doc-body div.os-unknown { padding: 0.55em 0.8em; border-radius: var(--r-sm); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

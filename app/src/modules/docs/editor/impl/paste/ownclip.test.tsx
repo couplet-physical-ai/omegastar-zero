@@ -104,3 +104,4 @@ describe("copy → paste of our own content keeps everything the schema allows",
     expect(new Set(all).size).toBe(all.length);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

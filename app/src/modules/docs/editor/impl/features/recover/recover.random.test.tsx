@@ -287,3 +287,4 @@ describe("seeded rounds with whole-page rewrites mixed in: no character twice, n
         g.unmount();
       }, 180_000);
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

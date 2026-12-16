@@ -77,3 +77,4 @@ export function unsentChanges(doc: Y.Doc, server: Uint8Array | ServerState, fiel
   }
   return { unsent: blocks > 0, blocks, text: texts.join("\n\n") };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

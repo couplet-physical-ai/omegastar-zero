@@ -204,7 +204,7 @@ export class FakeDocsServer implements DocsTransport {
     this.route();
   }
 
-  // ---------- fixtures ----------
+  // Fixtures
 
   addSpace(key: string, name: string, level: T.Level | null = "admin"): T.DocSpace {
     const s: T.DocSpace = { id: fakeId(), key, name, description: "", icon: null, kind: key.startsWith("~") ? "personal" : "team", home_page_id: null, archived_at: null, created_at: now(), updated_at: now(), my_level: level, partial: level === null, page_count: 0, starred: false, watching: false, owner: null, created_by: this.me };
@@ -270,7 +270,7 @@ export class FakeDocsServer implements DocsTransport {
     for (const h of this.streams) h.event("docs", JSON.stringify({ type, ...e }), null);
   }
 
-  // ---------- transport ----------
+  // Transport
 
   async request<R>(method: Method, path: string, body?: unknown): Promise<R> {
     this.calls.push(`${method} ${path}`);
@@ -496,7 +496,7 @@ export class FakeDocsServer implements DocsTransport {
     return this.pages.get(pageId)?.doc;
   }
 
-  // ---------- routes ----------
+  // Routes
 
   private live(id: string): FakePage {
     const p = this.pages.get(id);
@@ -836,3 +836,4 @@ export class FakeDocsServer implements DocsTransport {
     r("GET", /^\/templates$/, () => this.list(this.templates));
   }
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

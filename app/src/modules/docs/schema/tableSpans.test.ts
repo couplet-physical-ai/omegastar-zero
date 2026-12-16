@@ -77,3 +77,4 @@ describe("table_spans.json (shared with docs-model and docs-server)", () => {
     expect([c.accepted, editorReads(c).accepted]).toEqual([false, false]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

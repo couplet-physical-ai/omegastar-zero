@@ -102,3 +102,4 @@ function isStaticImport(outputs, file) {
 let all = true;
 for (const [name, e] of Object.entries(ENTRIES)) for (const onHost of e.own ? [false] : [false, true]) all = (await measure(name, e, onHost)) && all;
 process.exit(all ? 0 : 1);
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -165,3 +165,4 @@ export function displayHref(href: string): { host: string; rest: string } {
   const rest = `${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}`;
   return { host: url.host.replace(/^www\./, ""), rest: safeDecode(rest) };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

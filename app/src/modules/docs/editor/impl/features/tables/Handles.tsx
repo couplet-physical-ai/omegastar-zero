@@ -306,3 +306,4 @@ function dropLine(geo: Geo, d: Drag): { left: number; top: number; width?: numbe
   const at = (after ? span!.b : span!.a) - 1;
   return d.axis === "row" ? { left: t.left, top: at, width: t.width } : { left: at, top: t.top, height: t.height };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

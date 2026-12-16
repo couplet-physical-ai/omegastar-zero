@@ -22,3 +22,4 @@ export function PaintedRows({ rows }: { rows: readonly PMNode[] }) {
   const kit = useMemo(() => staticKit({ services: live.services, pageId: live.pageId, outline: live.outline }), [live]);
   return <ViewKitContext.Provider value={kit}>{rows.map(rowEl)}</ViewKitContext.Provider>;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

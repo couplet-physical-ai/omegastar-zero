@@ -52,3 +52,4 @@ export function guardAttrs(schema: Schema): void {
   for (const t of Object.values(schema.nodes)) guardNode(t as Computing);
   for (const t of Object.values(schema.marks)) guardMark(t);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

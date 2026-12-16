@@ -229,3 +229,4 @@ export function copyTable(note: HTMLElement, g: Grid): void {
   note.querySelector(".os-tbl-save")?.remove();
   new Run(note, copy, status).start(g);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

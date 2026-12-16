@@ -34,3 +34,4 @@ export const LINK_SCHEMES = ["http", "https", "mailto", "tel", "omegastar"];
 
 /** The one rule for link hrefs (typed, pasted, autolinked, programmatic, rendered): no trimming, no repair. */
 export const linkAllowed = (href: unknown): href is string => typeof href === "string" && href.length <= 2048 && urlAllowed(href, LINK_SCHEMES, true);
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

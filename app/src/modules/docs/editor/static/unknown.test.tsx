@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A node this client's schema does not know (written by a newer client) renders as one neutral placeholder,
-// block or inline, and never shows its attributes or content. The server emits the same (CANONICAL.md).
+// block or inline, and never shows its attributes or content. The server emits the same (contract/docs/schema/CANONICAL.md).
 import "../testing/setup";
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";

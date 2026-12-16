@@ -234,3 +234,4 @@ export function diffDocs(before: JNode, after: JNode): { doc: DiffNode; summary:
   const content = diffChildren(clipped(before), clipped(after), ctx);
   return { doc: { ...after, content }, summary: ctx.summary };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

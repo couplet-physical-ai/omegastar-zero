@@ -112,3 +112,4 @@ describe("`all: unset` never drops a behaviour the element needs (WebKit)", () =
     expect(attrs.length).toBe(DRAGGABLE.length);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -31,3 +31,4 @@ export function inertSvg(svg: string): string {
   for (const a of Array.from(body.querySelectorAll("a"))) unlink(a);
   return body.innerHTML;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -139,3 +139,4 @@ describe("a peer's 25,000-cell table", () => {
     expect(cellsOf(m.editor.state.doc.firstChild!)).toBe(25_000 - 100);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

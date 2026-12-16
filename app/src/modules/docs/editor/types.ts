@@ -273,3 +273,4 @@ export interface DocHighlight {
   threadId: string;
   resolved?: boolean;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

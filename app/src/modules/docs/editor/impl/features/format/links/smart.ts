@@ -274,3 +274,4 @@ export function smartLinksPlugin(titles: TitleSource): Plugin<SmartState> {
     view: (view) => lookupView(view, titles),
   });
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

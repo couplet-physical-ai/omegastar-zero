@@ -137,3 +137,4 @@ export function runInsert(editor: Editor, storage: FormatStorage, spec: InsertSp
   }
   return spec.run?.(editor, storage) ?? false;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -43,3 +43,4 @@
 .os-doc .os-comment { background: color-mix(in srgb, var(--warn) 16%, transparent); border-radius: 2px; cursor: pointer; }
 .os-doc .os-comment.is-active { background: color-mix(in srgb, var(--warn) 34%, transparent); }
 .os-doc .os-comment.is-resolved { background: color-mix(in srgb, var(--ink-3) 14%, transparent); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

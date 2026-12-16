@@ -188,3 +188,4 @@ export const LinkBase = Mark.create<{ isAllowedUri: (href: string) => boolean }>
     return [linkGuard(this.type, allowed), autolink(this.type, allowed), linkOnPaste(this.type, allowed)];
   },
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

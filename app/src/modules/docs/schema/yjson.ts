@@ -68,3 +68,4 @@ export function yFragmentToJSON(frag: Y.XmlFragment): DocJSON {
 
 /** True when the fragment has no blocks yet (a new page, or a doc that has not synced). */
 export const yFragmentEmpty = (frag: Y.XmlFragment): boolean => frag.length === 0;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

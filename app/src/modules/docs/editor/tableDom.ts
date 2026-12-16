@@ -143,3 +143,4 @@ export function tableWrapperAttrs(attrs: Record<string, unknown>): Record<string
   if (attrs.layout === "wide" || attrs.layout === "full") out["data-layout"] = attrs.layout;
   return out;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

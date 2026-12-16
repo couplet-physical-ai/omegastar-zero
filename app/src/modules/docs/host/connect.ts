@@ -1,7 +1,8 @@
-// How Docs calls the server: the app's own transport (api/client.ts: same-origin fetch on the web, the pinned Rust
-// client in the Tauri app), with what Docs needs on top: the error body (retry hints, `can_widen`), timing, and a
-// timeout. A failed call is a ConnectError, which is the app's ApiError with the body and timing kept, so code that
-// catches ApiError catches these too.
+// How Docs calls the server.
+// It uses the app's own transport, api/client.ts: same-origin fetch on the web, the pinned Rust client in the Tauri app.
+// Docs adds the error body (retry hints, `can_widen`), timing, and a timeout.
+// A failed call is a ConnectError: the app's ApiError with the body and timing kept.
+// Code that catches ApiError catches these too.
 
 import { activeTransport, ApiError } from "../../../api/client";
 
@@ -40,7 +41,7 @@ export class ConnectError extends ApiError {
   }
 }
 
-/** No advice of the server's own: a read may simply go again; a write may have landed, so look first. */
+/** No advice of the server's own: a read may go again; a write may have landed, so look first. */
 const RETRY = "Try again in a moment.";
 const LOOK = "It may have gone through. Check before you try again.";
 /** A message for an answer with none of its own: never "HTTP 502". */

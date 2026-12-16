@@ -188,3 +188,4 @@ describe("copyTable", () => {
     expect(buttons(n)).toEqual(["Copy table as CSV", "Download CSV"]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

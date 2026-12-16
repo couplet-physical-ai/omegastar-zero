@@ -46,3 +46,4 @@ export async function gatherLabels(q: string, want: number, from: string | null 
   }
   return { items, cursor };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

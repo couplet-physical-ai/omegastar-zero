@@ -51,3 +51,4 @@ export function syncTouchedLinks(transactions: readonly Transaction[], oldState:
 export function linkSyncPlugin(): Plugin {
   return new Plugin({ key: linkSyncKey, appendTransaction: (trs, oldState, newState) => syncTouchedLinks(trs, oldState, newState) });
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

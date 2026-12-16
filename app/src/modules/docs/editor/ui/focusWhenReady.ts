@@ -21,3 +21,4 @@ export function focusIsFree(editorDom: HTMLElement, layer?: Element | null): boo
   const a = document.activeElement;
   return !a || a === document.body || editorDom.contains(a) || !!layer?.contains(a);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

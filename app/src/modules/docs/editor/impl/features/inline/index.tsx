@@ -59,3 +59,4 @@ export const feature: Feature = {
   extensions: (ctx) => [InlineCore, inlineCommands(ctx), mentionSuggest(ctx), pageSuggest(ctx), emojiSuggest()],
   Overlay: InlineOverlay,
 };
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

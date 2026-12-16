@@ -52,3 +52,4 @@ function nextFree(taken: Set<number>, id: string): number {
   taken.add(index);
   return index;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

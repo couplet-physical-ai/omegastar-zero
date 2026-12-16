@@ -1,5 +1,6 @@
-// Where this build runs: a browser (the web app the server hosts, or `bun run dev`) or the Tauri app (desktop or
-// phone), whose Rust side holds the pinned connection to the server.
+// Where this build runs.
+// In a browser, it is the web app the server hosts, or `bun run dev`.
+// In the Tauri app, on desktop or phone, the Rust side holds the pinned connection to the server.
 
 import { inTauri } from "../../../api/tauri";
 

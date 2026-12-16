@@ -53,3 +53,4 @@ export const REPLACED_WORDS = "This page's document was replaced since this comp
 /** A server that names epochs (the page read carried doc_epoch) opened a socket without its greeting: treated as
  *  another document (nothing merged or sent, kept text offered), never as an older server. Client-side only. */
 export const NO_GREETING = 4498;
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

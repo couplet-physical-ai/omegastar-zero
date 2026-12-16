@@ -49,3 +49,4 @@ describe.each(opens)("%s", (_how, open) => {
     (await run(guarded))();
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -63,3 +63,4 @@ describe("what the small fixtures pin", () => {
     expect(imgs[2]).not.toMatch(/style=|width=|height=/);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

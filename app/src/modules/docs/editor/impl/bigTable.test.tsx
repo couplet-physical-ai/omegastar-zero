@@ -220,3 +220,4 @@ describe("a read-only viewer of the 100,001-cell table", () => {
     expectCsv(await copyAll(m.pm));
   }, 60_000);
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

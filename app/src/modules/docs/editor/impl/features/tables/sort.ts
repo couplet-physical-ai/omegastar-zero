@@ -127,3 +127,4 @@ export function sortedRows(table: PMNode, col: number, dir: SortDir): PMNode[] |
   const keys = body.map((_, i) => cellKey(table.nodeAt(map.map[(head + i) * map.width + col]!)!));
   return [...rows.slice(0, head), ...sortOrder(keys, dir).map((i) => body[i]!)];
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

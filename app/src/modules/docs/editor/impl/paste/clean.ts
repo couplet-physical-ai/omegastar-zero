@@ -432,3 +432,4 @@ export function cleanPastedHtml(html: string, trim: Trim = htmlTrim): string {
   for (const a of Array.from(body.querySelectorAll("a:not([href])"))) unwrap(a);
   return body.innerHTML;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

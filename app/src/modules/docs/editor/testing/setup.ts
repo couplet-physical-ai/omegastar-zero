@@ -42,3 +42,4 @@ afterEach(() => {
   for (const k of Object.keys(localStorage)) if (k.startsWith("omz.docs.recover.")) localStorage.removeItem(k);
 });
 afterAll(() => vi.dynamicImportSettled());
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

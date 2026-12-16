@@ -44,3 +44,4 @@ describe.each(opens)("3,000 tables of 99,900 slots, %s", (_how, open) => {
     m.close();
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

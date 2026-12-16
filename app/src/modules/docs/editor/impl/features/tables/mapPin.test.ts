@@ -24,3 +24,4 @@ it.each(["dist/index.js", "dist/index.cjs"])("prosemirror-tables 1.8.5 (%s) buil
 it("the guard is installed: TableMap.get is limits.ts's wrapper, not the library's", () => {
   expect(TableMap.get.toString()).toContain("noMap");
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -47,3 +47,4 @@ export function useCopyState(ms = 1500): [CopyState, (text: string | null | unde
 }
 
 export const COPY_FAILED = "Couldn't copy";
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

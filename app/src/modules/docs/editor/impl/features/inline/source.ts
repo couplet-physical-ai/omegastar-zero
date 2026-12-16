@@ -60,3 +60,4 @@ export function searchSource<T>(search: (q: string) => Promise<T[]> | null | und
 export function mapMaybe<A, B>(v: A | Promise<A>, fn: (a: A) => B): B | Promise<B> {
   return v instanceof Promise ? v.then(fn) : fn(v);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

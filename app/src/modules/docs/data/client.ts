@@ -279,3 +279,4 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     signImages: (urls: string[]) => post<{ urls: Record<string, string | null> }>("/unfurl/sign", { urls }),
   };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -120,3 +120,4 @@ describe("live-only CSS stays out of static first paint", () => {
     for (const f of STATIC_CSS) for (const live of LIVE_CSS) expect(readFileSync(resolve(STYLES, f), "utf8")).not.toContain(live);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

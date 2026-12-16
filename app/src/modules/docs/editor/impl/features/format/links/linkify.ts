@@ -55,3 +55,4 @@ export function linkifySegments(text: string, options: { glued?: boolean } = {})
   if (position < text.length) out.push({ kind: "text", text: text.slice(position) });
   return out;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

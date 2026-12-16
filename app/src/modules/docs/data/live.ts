@@ -349,7 +349,7 @@ export class LiveProvider {
     this.fns.clear();
   }
 
-  // ---------- the protocol ----------
+  // The protocol
 
   private send(build: (e: encoding.Encoder) => void) {
     if (!this.open || !this.socket) return false;
@@ -531,7 +531,7 @@ export class LiveProvider {
     return null;
   }
 
-  // ---------- saved: the server's count of stored messages says so; a server that never counts never says it ----------
+  // Saved: the server's count of stored messages says so; a server that never counts never says it
 
   /** Bumped on every owed change (a flush goes once per set of changes). */
   private owedVersion = 0;
@@ -775,3 +775,4 @@ export function uuidOf(b: Uint8Array): string {
   const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

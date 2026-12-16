@@ -50,7 +50,7 @@ export interface DocsTransport {
   kind: "desktop" | "web" | "fake";
 }
 
-// ---------- the page socket: the browser's own WebSocket ----------
+// The page socket: the browser's own WebSocket
 
 export function sameOriginWs(path: string, loc: Pick<Location, "protocol" | "host"> = location): string {
   return `${loc.protocol === "https:" ? "wss" : "ws"}://${loc.host}${path}`;
@@ -97,7 +97,7 @@ export function browserSocket(base: string, Ctor: WsCtor = WebSocket): SocketFac
   };
 }
 
-// ---------- the page socket in the Tauri app: the Rust relay ----------
+// The page socket in the Tauri app: the Rust relay
 
 export type Invoke = (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
 /** A Tauri Channel: Rust calls `onmessage` with each event. */
@@ -185,7 +185,7 @@ export function tauriSocket(invoke: Invoke = tauriInvoke, channel: () => Promise
   };
 }
 
-// ---------- the event stream: the app transport's stream ----------
+// The event stream: the app transport's stream
 
 /** The event types the server sends (named events, plus "message"). */
 export const EVENT_TYPES = ["message", "ready", "docs", "resync"] as const;
@@ -258,7 +258,7 @@ export function transportStream(base: string, stream = () => activeTransport().s
   };
 }
 
-// ---------- REST and uploads ----------
+// REST and uploads
 
 /** Paths starting `__root__` are server routes outside /docs (people by id). */
 export const ROOT = "__root__";

@@ -1,6 +1,7 @@
-// The server's own web hosts, which links in a page are compared with: a URL on one of them is ours (a page link, a
-// title that depends on who reads it). The current origin always counts; the app adds the configured domain once it
-// knows it (the domain can change while the app runs).
+// The server's own web hosts, which links in a page are compared with.
+// A URL on one of them is ours: a page link, whose title depends on who reads it.
+// The current origin always counts.
+// The app adds the configured domain once it knows it, and the domain can change while the app runs.
 
 let configured: string[] = [];
 

@@ -164,3 +164,4 @@ describe("host insertContent(markdown)", () => {
     expect(JSON.stringify({ ...kept(words), words })).toBe(JSON.stringify(OK(words)));
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

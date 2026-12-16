@@ -172,3 +172,4 @@ describe("content nested too deeply (a client floor under the server's 64-level 
     expect(m.writes()).toBe(0);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

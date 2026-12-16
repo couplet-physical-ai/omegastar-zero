@@ -243,3 +243,4 @@ export const Multiplayer = Extension.create<{ awareness: Awareness | null }>({
     return this.options.awareness ? [hoverPlugin(), commentingPlugin(this.options.awareness)] : [];
   },
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

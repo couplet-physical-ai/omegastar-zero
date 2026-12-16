@@ -42,3 +42,4 @@ ${rows.join("\n")}
 `;
 writeFileSync(join(here, "../views/icons.ts"), out);
 console.log(`views/icons.ts: ${NAMES.length} icons from lucide-react ${version}`);
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

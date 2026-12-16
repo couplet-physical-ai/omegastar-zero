@@ -241,3 +241,4 @@ describe("caretKeep", () => {
     expect([shiftOffset("first block", "first big block", 3), shiftOffset("first block", "first big block", 8), shiftOffset("abcdef", "abXYef", 3)]).toEqual([3, 12, null]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

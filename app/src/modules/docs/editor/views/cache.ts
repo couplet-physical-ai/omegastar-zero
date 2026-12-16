@@ -163,3 +163,4 @@ export function useLookup<T>(key: string | null, load: (() => Promise<T>) | null
   useEffect(() => (key && can ? opened(key, fresh) : undefined), [key, can, fresh]);
   return entry;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

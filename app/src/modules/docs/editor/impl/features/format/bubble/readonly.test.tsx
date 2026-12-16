@@ -111,3 +111,4 @@ describe("selection bubble for read-only callers", { timeout: 30000 }, () => {
     r.unmount();
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

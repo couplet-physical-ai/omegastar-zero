@@ -69,3 +69,4 @@ export function mergedUser(aw: Awareness, next: unknown): Json {
   const claim = claimOf(cur);
   return { ...cur, ...(isObj(next) ? next : {}), ...(claim ? { color: cur.color, colorAt: cur.colorAt } : {}) };
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

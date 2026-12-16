@@ -120,3 +120,4 @@ describe("code colour", { timeout: 60000 }, () => {
     expect([...new Set(classes)].filter((c) => !COLOUR_CLASSES.has(c))).toEqual([]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

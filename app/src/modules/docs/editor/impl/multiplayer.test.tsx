@@ -269,3 +269,4 @@ describe("multiplayer", () => {
     expect([sel.mock.calls.length, a.awareness.getLocalState()!.commenting != null]).toEqual([1, true]);
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

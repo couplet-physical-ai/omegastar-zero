@@ -80,3 +80,4 @@ describe("stored hrefs render as stored, or as text", () => {
     expect(readLinks(parsed.body)).toEqual(expected());
   });
 });
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

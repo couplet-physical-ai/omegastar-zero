@@ -1,5 +1,5 @@
 // The canonical form of static doc HTML: what the content stylesheets select on and what carries meaning, with
-// editor internals and chrome removed. DocStatic and the server's to_html must agree on it (see CANONICAL.md).
+// editor internals and chrome removed. DocStatic and the server's to_html must agree on it (see contract/docs/schema/CANONICAL.md).
 
 /** Attributes that are editor/React leakage (meaningless for layout and content). */
 export const DROP_ATTRS = new Set([
@@ -64,3 +64,4 @@ export function canonicalize(html: string): string {
   for (const sel of DROP_ELEMENTS) doc.body.querySelectorAll(sel).forEach((el) => el.remove());
   return [...doc.body.childNodes].map(serialize).join("");
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

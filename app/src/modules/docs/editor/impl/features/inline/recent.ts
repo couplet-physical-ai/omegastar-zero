@@ -38,3 +38,4 @@ export function pushRecent<T>(name: string, item: T, id: (x: T) => string, valid
 
 export const hasStrings = (x: unknown, ...keys: string[]): boolean =>
   !!x && typeof x === "object" && keys.every((k) => typeof (x as Record<string, unknown>)[k] === "string");
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

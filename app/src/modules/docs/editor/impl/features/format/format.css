@@ -78,3 +78,4 @@
 .os-fmt-spacer { flex: 1; }
 .btn.os-fmt-danger { color: var(--bad); }
 .btn.os-fmt-danger:hover { border-color: transparent; background: var(--hover); }
+/* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

@@ -115,3 +115,4 @@ function clean(specs: AttrSpec[] = [], attrs: unknown): Attrs {
 /** The type's spec attrs only, each valid, clamped or its default (an unknown type has none). */
 export const nodeAttrs = (type: string, attrs: unknown): Attrs => clean(NODES.get(type), attrs);
 export const markAttrs = (type: string, attrs: unknown): Attrs => clean(MARKS.get(type), attrs);
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

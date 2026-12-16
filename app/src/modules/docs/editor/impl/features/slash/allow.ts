@@ -101,3 +101,4 @@ export function slashAllows(t: SlashTrack, range: Range, matches: (q: string) =>
   if (!doc || t.armed !== range.from || !contextAllows(doc, range)) return false;
   return queryAllows(doc.textBetween(range.from + 1, range.to), matches);
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

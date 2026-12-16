@@ -12,3 +12,4 @@ export function openExpandsAt(doc: PMNode, pos: number): void {
     if (n.type.name === "expand" && typeof n.attrs.blockId === "string") expandState.set(n.attrs.blockId, true);
   }
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

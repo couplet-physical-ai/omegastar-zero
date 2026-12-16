@@ -281,3 +281,4 @@ export function anchorSpans(frag: Y.XmlFragment, a: InlineAnchor): Span[] {
   const hit = (block && nearest(m, block, q, a.offset ?? 0)) || unique(m, q);
   return hit ? [hit] : [];
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

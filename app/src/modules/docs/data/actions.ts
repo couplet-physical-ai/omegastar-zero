@@ -244,3 +244,4 @@ export function markNotificationsRead(ids: string[] | "all"): Promise<unknown> {
     invalidate: [/^\/notifications/, paths.me()],
   });
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

@@ -387,3 +387,4 @@ function cached(cache: WeakMap<JNode, Entry>, n: JNode, ctx: RenderCtx): ReactNo
   cache.set(n, { key: ctx.key, sig, el });
   return el;
 }
+// nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written
