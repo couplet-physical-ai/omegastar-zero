@@ -156,7 +156,7 @@ export function rustEdits(id, name, block) {
     {
       file: "AGENTS.md",
       line: `| ${block} to ${block + 999} | \`omz-${id}\` |`,
-      before: /^\|\s*10000 to 19999\s*\|/,
+      before: /^\|\s*\d+ to 19999\s*\|/,
       after: /^\|\s*\d+ to \d+\s*\|/,
       where: "in the migration range table",
     },

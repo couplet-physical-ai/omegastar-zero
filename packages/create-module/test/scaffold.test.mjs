@@ -46,17 +46,17 @@ function run(args) {
 
 describe("arguments and names", () => {
   test("flags take values inline or next, switches take none", () => {
-    expect(parseArgs(["tasks", "--kind", "rust", "--title=To do", "--no-edit"])).toEqual({
-      words: ["tasks"],
+    expect(parseArgs(["widgets", "--kind", "rust", "--title=To do", "--no-edit"])).toEqual({
+      words: ["widgets"],
       flags: { kind: "rust", title: "To do", "no-edit": true },
     });
     expect(() => parseArgs(["x", "--kind"])).toThrow("--kind needs a value");
   });
 
   test("names follow each kind's rule", () => {
-    expect(nameProblem("rust", "tasks")).toBeNull();
+    expect(nameProblem("rust", "widgets")).toBeNull();
     expect(nameProblem("rust", "t")).not.toBeNull();
-    expect(nameProblem("rust", "my-tasks")).not.toBeNull();
+    expect(nameProblem("rust", "my-widgets")).not.toBeNull();
     expect(nameProblem("plugin", "task-board")).toBeNull();
     expect(nameProblem("plugin", "Board")).not.toBeNull();
     expect(nameProblem("config", "assets")).toBeNull();
@@ -68,8 +68,8 @@ describe("arguments and names", () => {
   });
 
   test("placeholders are filled longest first", () => {
-    expect(fill("__BLOCK_____ID__.sql __BLOCK_END__", { ID: "tasks", BLOCK: "10000", BLOCK_END: "10999" })).toBe(
-      "10000_tasks.sql 10999",
+    expect(fill("__BLOCK_____ID__.sql __BLOCK_END__", { ID: "widgets", BLOCK: "10000", BLOCK_END: "10999" })).toBe(
+      "10000_widgets.sql 10999",
     );
   });
 });
@@ -103,42 +103,42 @@ describe("rust", () => {
   test("creates the crate and the page and registers both", () => {
     const repo = fakeRepo();
     const block = nextBlock(readFileSync(join(repo, "AGENTS.md"), "utf8"));
-    const result = run(["tasks", "--kind", "rust", "--repo", repo]);
+    const result = run(["widgets", "--kind", "rust", "--repo", repo]);
     expect(result.code).toBe(0);
     expect(result.out).not.toContain("Make these one-line edits yourself");
-    expect(files(join(repo, "crates/omz-tasks")).sort()).toEqual([
+    expect(files(join(repo, "crates/omz-widgets")).sort()).toEqual([
       "Cargo.toml",
       "build.rs",
-      `migrations/${block}_tasks.sql`,
+      `migrations/${block}_widgets.sql`,
       "src/api.rs",
       "src/lib.rs",
       "src/model.rs",
       "src/tests.rs",
     ]);
-    const crate = (file) => readFileSync(join(repo, "crates/omz-tasks", file), "utf8");
-    expect(crate("Cargo.toml")).toContain('name = "omz-tasks"');
+    const crate = (file) => readFileSync(join(repo, "crates/omz-widgets", file), "utf8");
+    expect(crate("Cargo.toml")).toContain('name = "omz-widgets"');
     expect(crate("src/lib.rs")).toContain(`versions ${block} to ${block + 999}`);
-    expect(crate("src/api.rs")).toContain('operation_id = "tasks.list"');
-    expect(crate(`migrations/${block}_tasks.sql`)).toContain("CREATE TABLE omz.tasks_items");
-    const page = readFileSync(join(repo, "app/src/modules/tasks/index.tsx"), "utf8");
-    expect(page).toContain("export default function TasksPage()");
-    for (const file of [...files(join(repo, "crates/omz-tasks")).map((f) => `crates/omz-tasks/${f}`), "app/src/modules/tasks/index.tsx"]) {
+    expect(crate("src/api.rs")).toContain('operation_id = "widgets.list"');
+    expect(crate(`migrations/${block}_widgets.sql`)).toContain("CREATE TABLE omz.widgets_items");
+    const page = readFileSync(join(repo, "app/src/modules/widgets/index.tsx"), "utf8");
+    expect(page).toContain("export default function WidgetsPage()");
+    for (const file of [...files(join(repo, "crates/omz-widgets")).map((f) => `crates/omz-widgets/${f}`), "app/src/modules/widgets/index.tsx"]) {
       expect(readFileSync(join(repo, file), "utf8")).not.toMatch(/__[A-Z_]+__/);
     }
-    for (const edit of rustEdits("tasks", "Tasks", block)) {
+    for (const edit of rustEdits("widgets", "Widgets", block)) {
       const lines = readFileSync(join(repo, edit.file), "utf8").split("\n");
       expect(lines.filter((l) => l === edit.line)).toHaveLength(1);
     }
     const modules = readFileSync(join(repo, "crates/omz-server/src/modules.rs"), "utf8");
-    expect(modules).toMatch(/omz_tasks::spec\(\),\n\s*\]/);
+    expect(modules).toMatch(/omz_widgets::spec\(\),\n\s*\]/);
     const agents = readFileSync(join(repo, "AGENTS.md"), "utf8");
-    expect(agents).toContain(`| ${block} to ${block + 999} | \`omz-tasks\` |\n| 10000 to 19999 |`);
+    expect(agents).toContain(`| ${block} to ${block + 999} | \`omz-widgets\` |\n| 15000 to 19999 |`);
   });
 
   test("a second scaffold of the same id stops before writing", () => {
     const repo = fakeRepo();
-    expect(run(["tasks", "--kind", "rust", "--repo", repo]).code).toBe(0);
-    const again = run(["tasks", "--kind", "rust", "--repo", repo]);
+    expect(run(["widgets", "--kind", "rust", "--repo", repo]).code).toBe(0);
+    const again = run(["widgets", "--kind", "rust", "--repo", repo]);
     expect(again.code).toBe(2);
     expect(again.err).toContain("exists already");
   });
@@ -155,7 +155,7 @@ describe("rust", () => {
   });
 
   test("outside a checkout it says so", () => {
-    const result = run(["tasks", "--kind", "rust", "--repo", temp()]);
+    const result = run(["widgets", "--kind", "rust", "--repo", temp()]);
     expect(result.code).toBe(2);
     expect(result.err).toContain("is not an Omegastar Zero checkout");
   });
