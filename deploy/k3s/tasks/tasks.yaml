@@ -54,7 +54,7 @@
   "kind": "Deployment",
   "metadata": {
     "annotations": {
-      "omzero.io/spec": "9289569c5ba57e15518866e2272b8984a60cf7bb63d687e1689be802c61b3c6c"
+      "omzero.io/spec": "a626598b3638fe7a9ecca19e06906a455fb86b4f19be9ceecddc89591ec45272"
     },
     "labels": {
       "omzero.io/managed-by": "omzero",
@@ -76,7 +76,7 @@
     "template": {
       "metadata": {
         "annotations": {
-          "omzero.io/spec": "9289569c5ba57e15518866e2272b8984a60cf7bb63d687e1689be802c61b3c6c"
+          "omzero.io/spec": "a626598b3638fe7a9ecca19e06906a455fb86b4f19be9ceecddc89591ec45272"
         },
         "labels": {
           "omzero.io/managed-by": "omzero",
@@ -89,7 +89,7 @@
             "args": [
               "node",
               "-e",
-              "const n=require(\"node:net\"),l=n.Server.prototype.listen;n.Server.prototype.listen=function(...a){if(a[0]===1337){a[0]=Number(process.env.OMZ_TASKS_PORT);if(typeof a[1]!==\"string\")a.splice(1,a[1]===undefined?1:0,process.env.OMZ_TASKS_HOST)}return l.apply(this,a)};process.argv[1]=\"/app/apps/api/dist/index.js\";import(process.argv[1])"
+              "const c=process.env.DATABASE_CA;if(c)require(\"node:fs\").writeFileSync(\"/tmp/omz-database-ca.pem\",c,{mode:0o600});const n=require(\"node:net\"),l=n.Server.prototype.listen;n.Server.prototype.listen=function(...a){if(a[0]===1337){a[0]=Number(process.env.OMZ_TASKS_PORT);if(typeof a[1]!==\"string\")a.splice(1,a[1]===undefined?1:0,process.env.OMZ_TASKS_HOST)}return l.apply(this,a)};process.argv[1]=\"/app/apps/api/dist/index.js\";import(process.argv[1])"
             ],
             "env": [
               {

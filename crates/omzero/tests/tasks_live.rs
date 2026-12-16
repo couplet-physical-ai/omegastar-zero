@@ -12,6 +12,9 @@
 //! - `OMZ_TEST_TASKS_PODMAN`: the podman program, `podman`. For rootful Podman, a `sudo podman` wrapper.
 //! - `OMZ_TEST_TASKS_DB`: the prefix of the two databases it makes, `omz_t_tasks`.
 //!
+//! The engine reaches PostgreSQL over TLS as the server's own engine would, with the TLS mode the server
+//! derives for node-postgres from its own connection (`EngineTls`), so a PostgreSQL with TLS on proves it.
+//!
 //! It removes the container and both databases at the end.
 
 #[cfg(test)]
@@ -36,6 +39,7 @@ mod tests {
     use omz_core::module::{self, ModuleState};
     use omz_core::{Actor, AppState, Config, Db, Error, Mode, settings};
     use omz_runtime::{Backend, Policy, Runtime};
+    use omz_services::engines::{EngineTls, Wire};
     use serde_json::{Value, json};
     use sqlx::postgres::{PgConnectOptions, PgPool};
     use sqlx::{AssertSqlSafe, ConnectOptions};
@@ -197,13 +201,40 @@ mod tests {
         url.to_string()
     }
 
-    /// The engine's database URL: TLS off, since the engine's driver treats `sslmode=prefer` as
-    /// `verify-full` and the native PostgreSQL's certificate is self-signed.
-    fn plain_database_url(base: &str, name: &str) -> String {
-        let mut url = PgConnectOptions::from_str(base).unwrap().to_url_lossy();
+    /// Whether the server's own connection uses TLS.
+    async fn wire(pool: &PgPool) -> Wire {
+        let tls: bool = sqlx::query_scalar(
+            "SELECT coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if tls { Wire::Tls } else { Wire::Plain }
+    }
+
+    /// The engine's connection string with the TLS the server gives its node-postgres engine. The driver reads
+    /// `sslmode=prefer` as `verify-full`, which a self-signed certificate on the native PostgreSQL fails.
+    fn engine_database_url(base: &str, name: &str, wire: Wire) -> (String, EngineTls) {
+        let options = PgConnectOptions::from_str(base).unwrap();
+        let tls = EngineTls::of(options.get_ssl_mode(), wire, None);
+        let mut url = options.to_url_lossy();
         url.set_path(name);
-        url.set_query(Some("sslmode=disable"));
-        url.to_string()
+        url.set_query(None);
+        url.query_pairs_mut()
+            .extend_pairs(tls.node_postgres("/tmp/omz-database-ca.pem"));
+        (url.to_string(), tls)
+    }
+
+    /// How many of the engine's connections to `db` use TLS, and how many do not.
+    async fn engine_connections(pool: &PgPool, db: &str) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE s.ssl), count(*) FILTER (WHERE NOT s.ssl) \
+             FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.datname = $1",
+        )
+        .bind(db)
+        .fetch_one(pool)
+        .await
+        .unwrap()
     }
 
     async fn wait_healthy(url: &str) {
@@ -285,22 +316,27 @@ mod tests {
         // The engine, through the same runtime and service shape the server uses.
         let dir = tempfile::tempdir().unwrap();
         let runtime = Runtime::podman_at(&podman_wrapper(dir.path()), dir.path());
+        let wire = wire(&admin_pool).await;
+        let (engine_url, tls) = engine_database_url(&base, &engine_db, wire);
+        eprintln!("database {wire:?}; the engine connects with {tls:?}");
         let spec = omz_tasks::side_engine(
             RuntimeKind::Podman,
             &name,
             port,
-            &Secret::new(plain_database_url(&base, &engine_db)),
+            &Secret::new(engine_url),
             &Secret::new(&run_id),
         );
         runtime.ensure(&spec, Policy::IfChanged).await.unwrap();
         let told = tokio::spawn(body(Story {
             engine_url: format!("http://127.0.0.1:{port}"),
-            engine_db: plain_database_url(&base, &engine_db),
+            engine_db: database_url(&base, &engine_db),
             server_db: database_url(&base, &server_db),
             secret: run_id,
             data_dir: dir.path().to_owned(),
         }))
         .await;
+        let (secure, plain) = engine_connections(&admin_pool, &engine_db).await;
+        eprintln!("engine connections over TLS: {secure}, without: {plain}");
         runtime.remove(&spec).await.unwrap();
         for db in [&server_db, &engine_db] {
             sqlx::query(AssertSqlSafe(format!(
@@ -312,6 +348,9 @@ mod tests {
         }
         if let Err(failed) = told {
             resume_unwind(failed.into_panic());
+        }
+        if wire == Wire::Tls {
+            assert!(secure > 0 && plain == 0, "TLS: {secure}, plain: {plain}");
         }
     }
 

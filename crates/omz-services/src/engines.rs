@@ -16,7 +16,9 @@ use std::sync::{PoisonError, RwLock};
 use axum::http::StatusCode;
 use omz_core::{AppState, Error, Result};
 use omz_runtime::{Backend, Endpoint, Policy, Runtime, RuntimeError, ServiceSpec};
+use sqlx::postgres::PgSslMode;
 use sqlx::{AssertSqlSafe, PgPool};
+use tokio::fs;
 use url::Url;
 
 use crate::database::{role_name, server_url};
@@ -107,6 +109,15 @@ impl Debug for EngineDatabase {
 }
 
 impl EngineDatabase {
+    /// The connection string for node-postgres: [`Self::url`] with the parameters of `tls`.
+    pub fn node_postgres_url(&self, server: &Url, tls: &EngineTls, ca_file: &str) -> Option<Url> {
+        let mut url = self.url(server)?;
+        url.set_query(None);
+        url.query_pairs_mut()
+            .extend_pairs(tls.node_postgres(ca_file));
+        Some(url)
+    }
+
     /// The connection string, as the role, from the server's own: same host, port and TLS mode.
     pub fn url(&self, server: &Url) -> Option<Url> {
         let mut url = server.clone();
@@ -124,6 +135,132 @@ impl EngineDatabase {
         url.set_password(Some(&self.password)).ok()?;
         Some(url)
     }
+}
+
+/// How an engine reaches PostgreSQL over TLS, from the server's own connection:
+/// its `sslmode`, whether the connection uses TLS, and the root certificate it names.
+/// libpq and sqlx read [`EngineDatabase::url`] the way the server does.
+/// node-postgres reads `prefer` and `require` as `verify-full`,
+/// so an engine on it takes its parameters from [`EngineTls::node_postgres`].
+#[derive(Clone, PartialEq, Eq)]
+pub enum EngineTls {
+    /// No TLS: the server's mode is `disable`, or `allow` or `prefer` against a PostgreSQL without TLS.
+    Off,
+    /// TLS, the certificate unchecked, as libpq's `prefer` and `require` without a root certificate.
+    NoVerify,
+    /// TLS with the certificate checked against `ca` (the system's roots when `None`).
+    /// `host` also checks that the certificate names the host, as `verify-full` does.
+    Verify { ca: Option<String>, host: bool },
+}
+
+impl Debug for EngineTls {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("Off"),
+            Self::NoVerify => f.write_str("NoVerify"),
+            Self::Verify { ca, host } => f
+                .debug_struct("Verify")
+                .field("ca", &ca.is_some())
+                .field("host", host)
+                .finish(),
+        }
+    }
+}
+
+/// What the server's own connection to PostgreSQL turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    Tls,
+    Plain,
+}
+
+impl EngineTls {
+    /// What libpq does with the server's `mode` and root certificate `ca` over `wire`.
+    pub fn of(mode: PgSslMode, wire: Wire, ca: Option<String>) -> Self {
+        match mode {
+            PgSslMode::Disable => Self::Off,
+            PgSslMode::Allow | PgSslMode::Prefer if wire == Wire::Plain => Self::Off,
+            PgSslMode::Allow | PgSslMode::Prefer => Self::NoVerify,
+            PgSslMode::Require if ca.is_none() => Self::NoVerify,
+            PgSslMode::Require | PgSslMode::VerifyCa => Self::Verify { ca, host: false },
+            PgSslMode::VerifyFull => Self::Verify { ca, host: true },
+        }
+    }
+
+    /// The query parameters that give node-postgres this TLS.
+    /// The engine first writes the root certificate to `ca_file` inside its container.
+    pub fn node_postgres(&self, ca_file: &str) -> Vec<(&'static str, String)> {
+        let mode = |value: &str| ("sslmode", value.to_owned());
+        match self {
+            Self::Off => vec![mode("disable")],
+            Self::NoVerify => vec![mode("no-verify")],
+            Self::Verify { ca: None, .. } => vec![mode("verify-full")],
+            Self::Verify {
+                ca: Some(_),
+                host: true,
+            } => {
+                vec![mode("verify-full"), ("sslrootcert", ca_file.to_owned())]
+            }
+            Self::Verify {
+                ca: Some(_),
+                host: false,
+            } => vec![
+                ("uselibpqcompat", "true".to_owned()),
+                mode("verify-ca"),
+                ("sslrootcert", ca_file.to_owned()),
+            ],
+        }
+    }
+
+    /// The root certificate the engine needs, in PEM.
+    pub fn ca(&self) -> Option<&str> {
+        match self {
+            Self::Verify { ca, .. } => ca.as_deref(),
+            Self::Off | Self::NoVerify => None,
+        }
+    }
+}
+
+/// The server's database TLS, for its engines.
+#[cfg_attr(test, mutants::skip)]
+pub async fn database_tls(state: &AppState) -> Result<EngineTls> {
+    let pool = state.db()?.pool();
+    let options = pool.connect_options();
+    let tls: bool = sqlx::query_scalar(
+        "SELECT coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false)",
+    )
+    .fetch_one(pool)
+    .await?;
+    let ca = match root_certificate(&server_url(state)?) {
+        Some(RootCertificate::Inline(pem)) => Some(pem),
+        Some(RootCertificate::File(path)) => Some(fs::read_to_string(&path).await.map_err(
+            |error| Error::Domain {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "engine_database_unavailable",
+                message: format!("cannot read the database's root certificate {path}: {error}"),
+                hint: "Check sslrootcert in [database] url of server.toml.",
+            },
+        )?),
+        None => None,
+    };
+    let wire = if tls { Wire::Tls } else { Wire::Plain };
+    Ok(EngineTls::of(options.get_ssl_mode(), wire, ca))
+}
+
+/// Where the server's connection finds its root certificate.
+#[derive(Debug, PartialEq, Eq)]
+enum RootCertificate {
+    File(String),
+    Inline(String),
+}
+
+/// The `sslrootcert` of the server's connection string, which sqlx writes as `file: <path>` or the PEM itself.
+fn root_certificate(server: &Url) -> Option<RootCertificate> {
+    let (_, value) = server.query_pairs().find(|(key, _)| key == "sslrootcert")?;
+    Some(match value.strip_prefix("file: ") {
+        Some(path) => RootCertificate::File(path.to_owned()),
+        None => RootCertificate::Inline(value.into_owned()),
+    })
 }
 
 /// `<server database>_<id>` and its role, with the kept password; `None` before [`provision_database`].
@@ -239,7 +376,14 @@ mod tests {
 
     use omz_runtime::Endpoint;
 
-    use super::{EngineDatabase, database_name, find, http_addr, quoted, register};
+    use sqlx::postgres::PgSslMode;
+
+    use url::form_urlencoded::byte_serialize;
+
+    use super::{
+        EngineDatabase, EngineTls, RootCertificate, Wire, database_name, find, http_addr, quoted,
+        register, root_certificate,
+    };
     use crate::engines::{Engine, EngineFuture};
     use omz_core::AppState;
 
@@ -303,6 +447,149 @@ mod tests {
             "postgres://omz_svc_tasks_abc123:s3%20cret@127.0.0.1/omz_tasks"
         );
         assert!(!format!("{db:?}").contains("s3 cret"));
+    }
+
+    const PEM: &str = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+
+    #[test]
+    fn engines_follow_libpq_on_tls() {
+        let ca = || Some(PEM.to_owned());
+        for (mode, wire, ca, expected) in [
+            (PgSslMode::Disable, Wire::Tls, None, EngineTls::Off),
+            (PgSslMode::Disable, Wire::Plain, ca(), EngineTls::Off),
+            (PgSslMode::Allow, Wire::Plain, None, EngineTls::Off),
+            (PgSslMode::Prefer, Wire::Plain, None, EngineTls::Off),
+            (PgSslMode::Allow, Wire::Tls, None, EngineTls::NoVerify),
+            (PgSslMode::Prefer, Wire::Tls, None, EngineTls::NoVerify),
+            (PgSslMode::Prefer, Wire::Tls, ca(), EngineTls::NoVerify),
+            (PgSslMode::Require, Wire::Tls, None, EngineTls::NoVerify),
+            (
+                PgSslMode::Require,
+                Wire::Tls,
+                ca(),
+                EngineTls::Verify {
+                    ca: ca(),
+                    host: false,
+                },
+            ),
+            (
+                PgSslMode::VerifyCa,
+                Wire::Tls,
+                ca(),
+                EngineTls::Verify {
+                    ca: ca(),
+                    host: false,
+                },
+            ),
+            (
+                PgSslMode::VerifyCa,
+                Wire::Tls,
+                None,
+                EngineTls::Verify {
+                    ca: None,
+                    host: false,
+                },
+            ),
+            (
+                PgSslMode::VerifyFull,
+                Wire::Tls,
+                ca(),
+                EngineTls::Verify {
+                    ca: ca(),
+                    host: true,
+                },
+            ),
+            (
+                PgSslMode::VerifyFull,
+                Wire::Tls,
+                None,
+                EngineTls::Verify {
+                    ca: None,
+                    host: true,
+                },
+            ),
+        ] {
+            assert_eq!(EngineTls::of(mode, wire, ca), expected, "{mode:?} {wire:?}");
+        }
+    }
+
+    #[test]
+    fn node_postgres_gets_a_mode_it_does_not_verify_unless_the_server_does() {
+        let file = "/tmp/ca.pem";
+        let params = |tls: &EngineTls| {
+            tls.node_postgres(file)
+                .into_iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        };
+        let ca = || Some(PEM.to_owned());
+        assert_eq!(params(&EngineTls::Off), "sslmode=disable");
+        assert_eq!(params(&EngineTls::NoVerify), "sslmode=no-verify");
+        let system = EngineTls::Verify {
+            ca: None,
+            host: false,
+        };
+        assert_eq!(params(&system), "sslmode=verify-full");
+        let full = EngineTls::Verify {
+            ca: ca(),
+            host: true,
+        };
+        assert_eq!(params(&full), "sslmode=verify-full&sslrootcert=/tmp/ca.pem");
+        let chain = EngineTls::Verify {
+            ca: ca(),
+            host: false,
+        };
+        assert_eq!(
+            params(&chain),
+            "uselibpqcompat=true&sslmode=verify-ca&sslrootcert=/tmp/ca.pem"
+        );
+        assert_eq!(chain.ca(), Some(PEM));
+        assert_eq!(system.ca(), None);
+        assert_eq!(EngineTls::NoVerify.ca(), None);
+        assert_eq!(EngineTls::Off.ca(), None);
+        assert_eq!(format!("{full:?}"), "Verify { ca: true, host: true }");
+        assert_eq!(format!("{:?}", EngineTls::Off), "Off");
+        assert_eq!(format!("{:?}", EngineTls::NoVerify), "NoVerify");
+    }
+
+    #[test]
+    fn the_root_certificate_is_a_file_or_inline() {
+        let url = |query: &str| Url::parse(&format!("postgres://db/omz?{query}")).unwrap();
+        assert_eq!(
+            root_certificate(&url(
+                "sslmode=verify-full&sslrootcert=file%3A+%2Fetc%2Fca.pem"
+            )),
+            Some(RootCertificate::File("/etc/ca.pem".to_owned()))
+        );
+        let inline = url(&format!(
+            "sslrootcert={}",
+            byte_serialize(PEM.as_bytes()).collect::<String>()
+        ));
+        assert_eq!(
+            root_certificate(&inline),
+            Some(RootCertificate::Inline(PEM.to_owned()))
+        );
+        assert_eq!(root_certificate(&url("sslmode=prefer")), None);
+    }
+
+    #[test]
+    fn node_postgres_urls_carry_only_the_tls_parameters() {
+        let db = EngineDatabase {
+            name: "omz_tasks".to_owned(),
+            role: "omz_svc_tasks_abc123".to_owned(),
+            password: "pw".to_owned(),
+        };
+        let server = Url::parse(
+            "postgres://omz:x@127.0.0.1:5432/omz?sslmode=prefer&statement-cache-capacity=100",
+        )
+        .unwrap();
+        assert_eq!(
+            db.node_postgres_url(&server, &EngineTls::NoVerify, "/ca")
+                .unwrap()
+                .as_str(),
+            "postgres://omz_svc_tasks_abc123:pw@127.0.0.1:5432/omz_tasks?sslmode=no-verify"
+        );
     }
 
     #[test]

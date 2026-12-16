@@ -34,10 +34,16 @@ const NOTIFICATION_KEY: &str = "NOTIFICATION_KEY";
 const TICK: Duration = Duration::from_secs(60);
 const MEMORY_MIB: u32 = 1024;
 
+/// Where the engine keeps the database's root certificate, which it gets in `DATABASE_CA`.
+const CA_FILE: &str = "/tmp/omz-database-ca.pem";
+
 /// Kaneo's API listens on port 1337 of every address.
 /// This preload moves it to `OMZ_TASKS_PORT` on `OMZ_TASKS_HOST`, then runs the API's entry point.
 /// That entry point only starts when it is the main module.
+/// It first writes `DATABASE_CA` to [`CA_FILE`], which `sslrootcert` in `DATABASE_URL` names.
 const PRELOAD: &str = concat!(
+    r#"const c=process.env.DATABASE_CA;"#,
+    r#"if(c)require("node:fs").writeFileSync("/tmp/omz-database-ca.pem",c,{mode:0o600});"#,
     r#"const n=require("node:net"),l=n.Server.prototype.listen;"#,
     r#"n.Server.prototype.listen=function(...a){if(a[0]===1337){a[0]=Number(process.env.OMZ_TASKS_PORT);"#,
     r#"if(typeof a[1]!=="string")a.splice(1,a[1]===undefined?1:0,process.env.OMZ_TASKS_HOST)}"#,
@@ -57,6 +63,8 @@ pub(crate) struct Endpoint {
 #[derive(Debug)]
 pub(crate) struct Inputs {
     pub(crate) database_url: Secret,
+    /// The root certificate `database_url` checks the server against, when it names one.
+    pub(crate) database_ca: Option<Secret>,
     pub(crate) auth_secret: Secret,
     pub(crate) notification_key: Secret,
 }
@@ -85,6 +93,7 @@ pub fn side_engine(
 ) -> ServiceSpec {
     let inputs = Inputs {
         database_url: Secret::new(database_url.expose()),
+        database_ca: None,
         auth_secret: Secret::new(auth_secret.expose()),
         notification_key: Secret::new(auth_secret.expose()),
     };
@@ -101,6 +110,9 @@ fn with_secrets(mut spec: ServiceSpec, inputs: &Inputs) -> ServiceSpec {
                 &inputs.notification_key,
             ),
         ];
+        if let Some(ca) = &inputs.database_ca {
+            container.secret_env.push(secret("DATABASE_CA", ca));
+        }
     }
     spec
 }
@@ -153,17 +165,22 @@ fn shape_at(kind: RuntimeKind, name: &str, listen: u16) -> ServiceSpec {
 }
 
 /// Provisions the engine's database and secrets and reads what its container needs.
+/// Kaneo connects with node-postgres, so its TLS comes from [`engines::EngineTls::node_postgres`].
 pub(crate) async fn inputs(state: &AppState) -> Result<Inputs> {
     let database = engines::provision_database(state, ID).await?;
     let server = engines::server_connection(state)?;
-    let database_url = database.url(&server).ok_or_else(|| Error::Domain {
-        status: StatusCode::SERVICE_UNAVAILABLE,
-        code: "engine_database_unavailable",
-        message: "the server's database URL cannot be turned into the engine's".to_owned(),
-        hint: "Check [database] url in server.toml.",
-    })?;
+    let tls = engines::database_tls(state).await?;
+    let database_url = database
+        .node_postgres_url(&server, &tls, CA_FILE)
+        .ok_or_else(|| Error::Domain {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "engine_database_unavailable",
+            message: "the server's database URL cannot be turned into the engine's".to_owned(),
+            hint: "Check [database] url in server.toml.",
+        })?;
     Ok(Inputs {
         database_url: Secret::new(database_url.as_str()),
+        database_ca: tls.ca().map(Secret::new),
         auth_secret: Secret::new(omz_services::ensure_secret(state, ID, AUTH_SECRET).await?),
         notification_key: Secret::new(
             omz_services::ensure_secret(state, ID, NOTIFICATION_KEY).await?,
@@ -340,11 +357,12 @@ mod tests {
     use omz_runtime::{K3s, K3sSettings, Probe, ServiceSpec};
     use serde_json::{Map, Value};
 
-    use super::{Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine};
+    use super::{CA_FILE, Inputs, ORIGIN, PORT, PRELOAD, service, shape, side_engine};
 
     fn inputs() -> Inputs {
         Inputs {
             database_url: Secret::new("postgres://r:pw@db:5432/omz_tasks"),
+            database_ca: None,
             auth_secret: Secret::new("auth"),
             notification_key: Secret::new("notify"),
         }
@@ -402,6 +420,7 @@ mod tests {
         }
         assert!(container.env.iter().all(|(key, _)| key != "DATABASE_URL"));
         assert_eq!(env(&spec, "DISABLE_LOGIN_FORM"), None);
+        assert_eq!(env(&spec, "DATABASE_CA"), None);
         let port = spec.ports.first().unwrap();
         assert_eq!(
             (port.name.as_str(), port.port, port.host_port),
@@ -413,6 +432,22 @@ mod tests {
             path.contains('/') && tag.starts_with(|c: char| c.is_ascii_digit()),
             "{KANEO}"
         );
+    }
+
+    #[test]
+    fn the_database_root_certificate_reaches_the_file_the_url_names() {
+        let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+        let spec = service(
+            RuntimeKind::Podman,
+            &Inputs {
+                database_ca: Some(Secret::new(pem)),
+                ..inputs()
+            },
+        );
+        assert_eq!(env(&spec, "DATABASE_CA"), Some(pem));
+        assert!(PRELOAD.starts_with(&format!(
+            r#"const c=process.env.DATABASE_CA;if(c)require("node:fs").writeFileSync("{CA_FILE}","#
+        )));
     }
 
     #[test]
@@ -512,6 +547,7 @@ mod tests {
                 database_url: Secret::new(
                     "postgres://omz_svc_tasks:<database-password>@db.example.com:5432/omz_tasks",
                 ),
+                database_ca: None,
                 auth_secret: Secret::new("<tasks-auth-secret>"),
                 notification_key: Secret::new("<tasks-notification-key>"),
             },

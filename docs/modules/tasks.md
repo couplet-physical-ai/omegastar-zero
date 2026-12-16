@@ -17,7 +17,16 @@ Install does not download the engine. Its image, `ghcr.io/usekaneo/kaneo:2.53.0`
 
 While the engine starts, the server makes its system account, one engine account for each active person in People, and the webhooks that bring the engine's changes back. It keeps all three in step while the module is on: people who join get an account, and people who leave are turned off in the engine. Turning the module off stops the engine and keeps its database.
 
-Kaneo's database driver treats `sslmode=prefer` and `sslmode=require` as `verify-full`. When the server's `[database] url` asks for TLS, the database's certificate must be one the engine trusts.
+Kaneo's database driver treats `sslmode=prefer` and `sslmode=require` as `verify-full`, so the server gives the engine the TLS that libpq would use with the server's own `[database] url`:
+
+| Server's `sslmode` | The engine connects with |
+|--------------------|--------------------------|
+| `disable`, or `allow` and `prefer` when the server's connection is plain | `sslmode=disable` |
+| `allow` and `prefer` over TLS, `require` without `sslrootcert` | `sslmode=no-verify`: TLS, the certificate unchecked |
+| `require` and `verify-ca` with `sslrootcert` | the certificate checked against that root, not the host name |
+| `verify-full` | the certificate checked against `sslrootcert` (or the system's roots) and the host name |
+
+With a root certificate, the engine gets it in `DATABASE_CA` and writes it to `/tmp/omz-database-ca.pem` in its container, the file `sslrootcert` names. A native PostgreSQL with its self-signed certificate works with the default `prefer`.
 
 ## What it does
 
