@@ -32,7 +32,7 @@ impl fmt::Debug for Frappe {
 }
 
 impl Frappe {
-    /// A client for `base` (such as `http://127.0.0.1:8480`) that signs with `key` (`api_key:api_secret`).
+    /// A client for `base` (such as `http://127.0.0.1:8580`) that signs with `key` (`api_key:api_secret`).
     pub(crate) fn new(base: &str, key: &str) -> ErpResult<Self> {
         let base = Url::parse(base).map_err(|source| {
             ErpError::Core(Error::Domain {
@@ -352,15 +352,15 @@ mod tests {
     #[test]
     fn urls_encode_each_segment() {
         install_crypto_provider();
-        let frappe = Frappe::new("http://127.0.0.1:8480/", "k:s").unwrap();
+        let frappe = Frappe::new("http://127.0.0.1:8580/", "k:s").unwrap();
         let url = frappe
             .url(&["api", "resource", "Purchase Order", "PO/1"])
             .unwrap();
         assert_eq!(
             url.as_str(),
-            "http://127.0.0.1:8480/api/resource/Purchase%20Order/PO%2F1"
+            "http://127.0.0.1:8580/api/resource/Purchase%20Order/PO%2F1"
         );
-        assert!(format!("{frappe:?}").contains("127.0.0.1:8480"));
+        assert!(format!("{frappe:?}").contains("127.0.0.1:8580"));
         assert!(!format!("{frappe:?}").contains("k:s"));
         assert!(Frappe::new("not a url", "k:s").is_err());
     }

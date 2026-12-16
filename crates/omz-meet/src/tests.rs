@@ -915,7 +915,7 @@ async fn probe(room: &str, domain: &str, token: Option<&str>, nick: &str) -> (i3
     let out = Command::new("node")
         .args([
             script.as_str(),
-            "ws://127.0.0.1:8480",
+            "ws://127.0.0.1:8680",
             room,
             domain,
             token.unwrap_or("-"),
@@ -938,7 +938,7 @@ fn token_of(url: &str) -> &str {
 }
 
 /// The real pod on rootful podman: run with `OMZ_TEST_MEET_LIVE=1`, `node` on the `PATH`, and a `podman`
-/// on the `PATH` that runs as root (`exec sudo -n podman "$@"`). Uses host ports 8480 to 8482, UDP 10000.
+/// on the `PATH` that runs as root (`exec sudo -n podman "$@"`). Uses host ports 8680 to 8682, UDP 10000.
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
@@ -965,7 +965,7 @@ async fn live_the_pod_lets_daemon_tokens_in_and_keeps_forged_ones_out() {
     let hosts = hostnames::list(&state).await.unwrap();
     let meet = hosts.iter().find(|entry| entry.service == "meet").unwrap();
     assert_eq!(meet.prefix, "meet");
-    assert_eq!(meet.upstream, "127.0.0.1:8480");
+    assert_eq!(meet.upstream, "127.0.0.1:8680");
     let (status, on) = call(&state, &admin, Method::GET, "/api/v1/meet/status", None).await;
     assert_eq!(status, StatusCode::OK, "{on}");
     assert_eq!(on["enabled"], true);

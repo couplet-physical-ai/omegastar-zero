@@ -304,11 +304,11 @@ mod tests {
 
     #[test]
     fn endpoints_are_found_by_port_name() {
-        let addr: SocketAddr = "127.0.0.1:8480".parse().unwrap();
+        let addr: SocketAddr = "127.0.0.1:8680".parse().unwrap();
         let list = [
             Endpoint {
                 name: "colibri".to_owned(),
-                addr: "127.0.0.1:8481".parse().unwrap(),
+                addr: "127.0.0.1:8681".parse().unwrap(),
             },
             Endpoint {
                 name: "http".to_owned(),

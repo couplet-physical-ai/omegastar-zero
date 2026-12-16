@@ -16,13 +16,13 @@ pub(crate) const MEDIA_PORT: u16 = 10000;
 pub(crate) const TURN_PORT: u16 = 3478;
 /// Where the web app listens in the pod, and where the daemon reaches it on podman.
 const WEB_PORT: u16 = 8000;
-const WEB_HOST_PORT: u16 = 8480;
+const WEB_HOST_PORT: u16 = 8680;
 /// The bridge's REST port: health and statistics.
 const COLIBRI_PORT: u16 = 8080;
-const COLIBRI_HOST_PORT: u16 = 8481;
+const COLIBRI_HOST_PORT: u16 = 8681;
 /// Jicofo's REST port: statistics.
 const JICOFO_PORT: u16 = 8888;
-const JICOFO_HOST_PORT: u16 = 8482;
+const JICOFO_HOST_PORT: u16 = 8682;
 /// Names of the ports in the spec, which the runtime's endpoints carry.
 pub(crate) const WEB: &str = "http";
 pub(crate) const COLIBRI: &str = "colibri";
@@ -442,9 +442,9 @@ mod tests {
         assert_eq!(
             ports,
             [
-                ("http", 8000, Some(8480)),
-                ("colibri", 8080, Some(8481)),
-                ("jicofo", 8888, Some(8482))
+                ("http", 8000, Some(8680)),
+                ("colibri", 8080, Some(8681)),
+                ("jicofo", 8888, Some(8682))
             ]
         );
         assert!(!serde_json::to_string(&made).unwrap().contains("jwt-secret"));

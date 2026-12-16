@@ -18,11 +18,11 @@ use crate::store::Secrets;
 
 pub(crate) const SERVICE: &str = "omz-erp";
 pub(crate) const SITE: &str = "erp.local";
-pub(crate) const HTTP_PORT: u16 = 8480;
-const BACKEND_PORT: u16 = 8481;
-const DB_PORT: u16 = 8483;
-const CACHE_PORT: u16 = 8484;
-const QUEUE_PORT: u16 = 8485;
+pub(crate) const HTTP_PORT: u16 = 8580;
+const BACKEND_PORT: u16 = 8581;
+const DB_PORT: u16 = 8583;
+const CACHE_PORT: u16 = 8584;
+const QUEUE_PORT: u16 = 8585;
 /// The container one-off steps run in.
 pub(crate) const BACKEND: &str = "erp-backend";
 /// The ERP's processes, by the name the logs operation takes.
@@ -299,7 +299,7 @@ fn redis_script(port: u16, keep: Keep) -> String {
 fn database(secrets: &Secrets) -> Container {
     let mut db = Container::new("erp-db", images::ERP_MARIADB);
     db.args = [
-        "--port=8483",
+        "--port=8583",
         "--bind-address=127.0.0.1",
         "--character-set-server=utf8mb4",
         "--collation-server=utf8mb4_unicode_ci",
@@ -465,7 +465,7 @@ mod tests {
         let db = &found.containers[0];
         assert_eq!(db.image, images::ERP_MARIADB);
         assert!(db.args.contains(&"--bind-address=127.0.0.1".to_owned()));
-        assert_eq!(db.readiness, Some(Probe::Tcp { port: 8483 }));
+        assert_eq!(db.readiness, Some(Probe::Tcp { port: 8583 }));
         assert_eq!(db.secret_env[0].1.expose(), "root-pw");
     }
 
@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn redis_keeps_the_queue_and_not_the_cache() {
-        let kept = redis(&secrets(), "erp-queue", 8485, Keep::Data);
+        let kept = redis(&secrets(), "erp-queue", 8585, Keep::Data);
         assert_eq!(
             kept.mounts
                 .iter()
@@ -545,20 +545,20 @@ mod tests {
             [("omz-erp-redis", "/data")]
         );
         assert_eq!(
-            redis(&secrets(), "erp-cache", 8484, Keep::Nothing).mounts,
+            redis(&secrets(), "erp-cache", 8584, Keep::Nothing).mounts,
             []
         );
-        let queue = redis_script(8485, Keep::Data);
+        let queue = redis_script(8585, Keep::Data);
         assert!(
-            queue.contains("appendonly yes") && queue.contains("port 8485"),
+            queue.contains("appendonly yes") && queue.contains("port 8585"),
             "{queue}"
         );
-        let cache = redis_script(8484, Keep::Nothing);
+        let cache = redis_script(8584, Keep::Nothing);
         assert!(
             cache.contains("appendonly no") && cache.contains("maxmemory"),
             "{cache}"
         );
-        assert!(env().contains(&("OMZ_ERP_DB_PORT".to_owned(), "8483".to_owned())));
+        assert!(env().contains(&("OMZ_ERP_DB_PORT".to_owned(), "8583".to_owned())));
         assert_eq!(
             backups_dir(),
             "/home/frappe/frappe-bench/sites/erp.local/private/backups"

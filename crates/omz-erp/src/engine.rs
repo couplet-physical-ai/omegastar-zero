@@ -29,7 +29,7 @@ use crate::{crypto, keys};
 
 /// The service host registry's name for the ERP, and its host prefix.
 pub(crate) const HOST: &str = "erp";
-const DEFAULT_UPSTREAM: &str = "127.0.0.1:8480";
+const DEFAULT_UPSTREAM: &str = "127.0.0.1:8580";
 const NEW_SITE_LIMIT: Duration = Duration::from_secs(1800);
 const STEP_LIMIT: Duration = Duration::from_secs(900);
 const BACKUP_LIMIT: Duration = Duration::from_secs(3600);
@@ -641,8 +641,8 @@ mod tests {
     fn the_erp_is_called_at_its_upstream() {
         let mut engine = Engine::default();
         assert_eq!(base_url(&engine), format!("http://{DEFAULT_UPSTREAM}"));
-        engine.upstream = Some("10.43.0.9:8480".to_owned());
-        assert_eq!(base_url(&engine), "http://10.43.0.9:8480");
+        engine.upstream = Some("10.43.0.9:8580".to_owned());
+        assert_eq!(base_url(&engine), "http://10.43.0.9:8580");
     }
 
     #[test]
@@ -650,7 +650,7 @@ mod tests {
         let entry = Entry {
             service: "erp".to_owned(),
             prefix: "erp".to_owned(),
-            upstream: "127.0.0.1:8480".to_owned(),
+            upstream: "127.0.0.1:8580".to_owned(),
             port: 7447,
         };
         let address = "192.0.2.4".parse().unwrap();

@@ -59,6 +59,10 @@ On the node, images are pulled with K3s's bundled `crictl` before a service is r
 
 With a domain, [Meetings](modules/meet.md) add the Deployment, Service and Secret `omz-meet`; [`deploy/k3s/meet/omz-meet.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/meet/omz-meet.yaml) shows them. It keeps no data. Media cannot pass through a proxy, so the video bridge takes UDP port 10000 on the node through a `hostPort`. With TURN on, the relay takes TCP port 3478 as well. Open both in the node's firewall and in any cloud firewall in front of it.
 
+## ERP
+
+The [ERP](modules/erp.md), once installed, adds the Deployment, Service and Secret `omz-erp` and four volume claims: `omz-erp-db` and `omz-erp-sites` (20 GiB each), `omz-erp-redis` and `omz-erp-logs` (1 GiB each). MariaDB, Redis and the ERPNext processes are containers of its one pod. The Deployment has one replica and strategy `Recreate`, so only one MariaDB ever writes its volume.
+
 ## How the daemon reaches the services
 
 After the database step, the daemon reads the Services and writes where they answer into `/etc/omegastar-zero/server.toml`: `[keycloak] url`, `[vault] url`, `[zulip] url` and `[runtime] keycloak_health_url`. Setup, the health checks and the proxies use those URLs. Delete one and restart the daemon to look it up again, for example after you deleted the namespace.
