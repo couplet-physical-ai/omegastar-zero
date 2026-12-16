@@ -150,6 +150,37 @@ omzero server runtime logs zulip --container zulip-rabbitmq --lines 50
 omzero server runtime restart vaultwarden
 ```
 
+## ERP
+
+`omzero erp …` works the books as the caller: the ERP records whoever owns the profile's key as the owner, submitter or payer, and refuses what their `erp:*` permissions and ERPNext roles do not allow. The [ERP module](../modules/erp.md) explains how it runs.
+
+```sh
+omzero erp info                                   # the company, your ERP user and roles, what you may do
+omzero erp suppliers-create --data '{"name": "Mesa Thermal", "email": "ap@mesa.example"}'
+omzero erp items-create --data '{"code": "MEDIA-1", "name": "Ceramic media, 1 t bag", "rate": "1890", "is_stock_item": false}'
+omzero erp pos-create --data '{"supplier": "Mesa Thermal", "required_by": "2027-01-05", "lines": [{"item": "MEDIA-1", "qty": 12}]}'
+omzero erp pos-submit --id PUR-ORD-2026-00001
+omzero erp bills-create --data '{"from_po": "PUR-ORD-2026-00001", "bill_no": "MESA-1001", "due_date": "2027-01-15"}'
+omzero erp bills-submit --id ACC-PINV-2026-00001
+omzero erp bills-pay --id ACC-PINV-2026-00001 --data '{"reference": "WIRE-117"}'   # without amount, what is outstanding
+omzero erp approvals-list
+omzero erp approvals-act --doctype purchase_order --id PUR-ORD-2026-00002 --data '{"action": "Approve"}'
+omzero erp reports-list
+omzero erp reports-run --name "Accounts Payable" --data '{"filters": {"supplier": "Mesa Thermal"}}'
+omzero erp links-create --doctype purchase_order --id PUR-ORD-2026-00002 --data '{"kind": "chat", "target": "stream/general/topic/welcome", "title": "#general > welcome"}'
+```
+
+A line without a rate takes the item's price. Money is `{amount, currency}` with the amount as a decimal string. Lists answer `{items, next_cursor}`; pass `--cursor` for the next page.
+
+The answers to look for:
+
+- `404 erp_not_installed`: no books yet; an admin runs `omzero erp admin install` (see [Install](../modules/erp.md#install)). The admin commands are `omzero erp admin …`.
+- `403 forbidden`: the caller has no `erp:*` permission for this, or the books refuse it for their ERPNext role.
+- `422 erp_invalid`: `error.fields` names each wrong field, such as `{"lines": "needs at least one line"}`. The books' own refusals, such as paying a draft bill, come back the same way with their message.
+- `409 erp_conflict`: someone changed the document meanwhile; read it again. `409 already_exists`: a record with that name exists.
+
+Backups of the books are `omzero services backup --id erp` and `omzero services restore --id erp --data '{"file": "…"}'`, with `erp:admin`.
+
 ## Raw requests
 
 `omzero api` sends any method to any path with the profile's credentials:

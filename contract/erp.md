@@ -224,7 +224,7 @@ These run the ERP service itself and need `erp:admin`.
 | `erp.admin_enable` | POST `/admin/enable` | | `Status` |
 | `erp.admin_disable` | POST `/admin/disable` | | `Status` |
 | `erp.admin_remove` | DELETE `/admin` | | `Status` |
-| `erp.admin_reconfigure` | POST `/admin/reconfigure` | | `Status` |
+| `erp.admin_reconfigure` | POST `/admin/reconfigure` | `{url?, hook_url?}`, or no body | `Status` |
 | `erp.admin_logs` | GET `/admin/logs` | `process?` (`backend` by default), `lines?` | `{process, text}` |
 | `erp.admin_role_map_get` | GET `/admin/role-map` | | `{roles: {permission: [role]}}` |
 | `erp.admin_role_map_set` | PUT `/admin/role-map` | `{roles: {permission: [role]}}` | the role map |
@@ -233,5 +233,7 @@ These run the ERP service itself and need `erp:admin`.
 | `erp.admin_users_sync` | POST `/admin/users/sync` | | `{disabled: [email], kept}` |
 
 `Status` is `{phase, enabled, health, step, error, company, desk_url, image, installed_at, people}`; `phase` is `absent`, `installing`, `installed` or `failed`, and `health` is `missing`, `stopped`, `starting` or `ready`.
+
+`erp.admin_reconfigure` saves `url` (the address people open the ERP at) and `hook_url` (where the ERP sends its webhooks) before it applies the settings to the ERP. A field left out stays, an empty string goes back to the default, and anything but an http or https address gets `422 erp_invalid`. On podman the ERP reaches the daemon's internal listener by default. On K3s there is no default: the ERP's pods cannot reach that listener, so without `hook_url` the ERP sends no webhooks and nobody gets ERP notices.
 
 Backups are not `erp.*` operations: `services.backup` with id `erp` archives the books (the MariaDB dump) and their files, and `services.restore` puts an archive back, migrates it and issues everyone's ERP key again.

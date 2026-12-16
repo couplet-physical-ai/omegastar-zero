@@ -39,6 +39,22 @@ Admins' agents manage the bundled Keycloak, Vaultwarden and Zulip with the same 
 
 The MCP endpoint runs in stateless mode and answers with JSON. Anonymous requests get `401`. The `mcp` module can be turned off under **Settings → Modules**.
 
+## ERP
+
+The ERP's tools are named after its operations: `erp_info`, `erp_suppliers_create`, `erp_pos_create`, `erp_pos_submit`, `erp_bills_create`, `erp_bills_pay`, `erp_approvals_list`, `erp_approvals_act`, `erp_reports_run` and the rest of `erp.*` in `/api/openapi.json`. Each call runs in the books as the caller's own ERP user, so the books record the person behind the agent, and their ERPNext roles apply.
+
+```json
+{"name": "erp_info", "arguments": {}}
+{"name": "erp_suppliers_create", "arguments": {"body": {"name": "Mesa Thermal", "email": "ap@mesa.example"}}}
+{"name": "erp_pos_create", "arguments": {"body": {"supplier": "Mesa Thermal", "required_by": "2027-01-05", "lines": [{"item": "MEDIA-1", "qty": 12}]}}}
+{"name": "erp_pos_submit", "arguments": {"id": "PUR-ORD-2026-00001"}}
+{"name": "erp_bills_create", "arguments": {"body": {"from_po": "PUR-ORD-2026-00001", "bill_no": "MESA-1001", "due_date": "2027-01-15"}}}
+{"name": "erp_approvals_act", "arguments": {"doctype": "purchase_order", "id": "PUR-ORD-2026-00002", "body": {"action": "Approve"}}}
+{"name": "erp_reports_run", "arguments": {"name": "Accounts Payable", "body": {"filters": {"supplier": "Mesa Thermal"}}}}
+```
+
+`erp_info` first: it says whether the ERP is installed, the company and currency, and what the caller may do (`can.purchase`, `can.accounts`, `can.approve`, `can.admin`). A tool error naming `erp_not_installed` means there are no books yet. `forbidden` means the caller lacks the permission or the ERPNext role. `erp_invalid` lists the wrong fields. Submitting, cancelling and paying change the books, so confirm them with the person first. Admins' agents install and run the ERP with the `erp_admin_*` tools, and back it up with `services_backup` and `services_restore` (id `erp`). The [CLI](cli.md#erp) has the same calls as commands.
+
 ## Server administration tools
 
 An admin's agent can move a server to a domain, upload a certificate and turn on Google sign-in with these tools (`contract/server-api.md`):
