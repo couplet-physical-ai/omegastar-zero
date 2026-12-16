@@ -274,7 +274,7 @@ impl PrincipalCache {
         person: Uuid,
         max_age: Duration,
     ) -> Result<Option<Arc<Principals>>> {
-        if let Some(hit) = self.fresh(person, max_age) {
+        if let Some(hit) = self.fresh(person, max_age, Instant::now()) {
             return Ok(Some(hit));
         }
         let Some(loaded) = load(state, person).await? else {
@@ -282,23 +282,23 @@ impl PrincipalCache {
             return Ok(None);
         };
         let loaded = Arc::new(loaded);
-        self.put(person, Arc::clone(&loaded));
+        self.put(person, Arc::clone(&loaded), Instant::now());
         Ok(Some(loaded))
     }
 
     // Expired entries are dropped once the map is big, so people who stopped calling do not pile up.
-    fn put(&self, person: Uuid, principals: Arc<Principals>) {
+    fn put(&self, person: Uuid, principals: Arc<Principals>, now: Instant) {
         let mut map = self.lock();
         if map.len() >= CACHE_SWEEP_AT {
-            map.retain(|_, (at, _)| at.elapsed() < PRINCIPALS_TTL);
+            map.retain(|_, (at, _)| now.saturating_duration_since(*at) < PRINCIPALS_TTL);
         }
-        map.insert(person, (Instant::now(), principals));
+        map.insert(person, (now, principals));
     }
 
-    fn fresh(&self, person: Uuid, max_age: Duration) -> Option<Arc<Principals>> {
+    fn fresh(&self, person: Uuid, max_age: Duration, now: Instant) -> Option<Arc<Principals>> {
         self.lock()
             .get(&person)
-            .filter(|(at, _)| at.elapsed() < max_age)
+            .filter(|(at, _)| now.saturating_duration_since(*at) < max_age)
             .map(|(_, principals)| Arc::clone(principals))
     }
 
@@ -411,13 +411,17 @@ mod tests {
     fn cached_principals_are_reused_until_they_are_older_than_asked() {
         let cache = PrincipalCache::default();
         let person = Uuid::from_u128(1);
-        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), None);
-        cache.put(person, principals());
-        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), Some(principals()));
-        assert_eq!(cache.fresh(person, Duration::ZERO), None);
-        let old = Instant::now().checked_sub(PRINCIPALS_TTL * 2).unwrap();
-        cache.lock().insert(person, (old, principals()));
-        assert_eq!(cache.fresh(person, PRINCIPALS_TTL), None);
+        let at = Instant::now();
+        let edge = at + PRINCIPALS_TTL;
+        let just_before = at + PRINCIPALS_TTL.saturating_sub(Duration::from_nanos(1));
+        assert_eq!(cache.fresh(person, PRINCIPALS_TTL, at), None);
+        cache.put(person, principals(), at);
+        let seen = [
+            cache.fresh(person, PRINCIPALS_TTL, just_before),
+            cache.fresh(person, PRINCIPALS_TTL, edge),
+            cache.fresh(person, Duration::ZERO, at),
+        ];
+        assert_eq!(seen, [Some(principals()), None, None]);
         cache.clear();
         assert!(cache.lock().is_empty());
     }
@@ -425,16 +429,18 @@ mod tests {
     #[test]
     fn a_full_cache_drops_expired_entries_and_keeps_fresh_ones() {
         let cache = PrincipalCache::default();
-        let old = Instant::now().checked_sub(PRINCIPALS_TTL * 2).unwrap();
+        let old = Instant::now();
+        let now = old + PRINCIPALS_TTL;
         let stale = u128::try_from(CACHE_SWEEP_AT - 1).unwrap();
         for id in 0..stale {
             cache
                 .lock()
                 .insert(Uuid::from_u128(id), (old, principals()));
         }
-        cache.put(Uuid::from_u128(u128::MAX), principals());
+        let kept = old + PRINCIPALS_TTL.saturating_sub(Duration::from_nanos(1));
+        cache.put(Uuid::from_u128(u128::MAX), principals(), kept);
         assert_eq!(cache.lock().len(), CACHE_SWEEP_AT);
-        cache.put(Uuid::from_u128(u128::MAX - 1), principals());
+        cache.put(Uuid::from_u128(u128::MAX - 1), principals(), now);
         let mut left: Vec<Uuid> = cache.lock().keys().copied().collect();
         left.sort();
         assert_eq!(
