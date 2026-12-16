@@ -397,3 +397,56 @@ pub async fn replace_links(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use omz_docmodel::{Damage, UnknownElement};
+
+    use super::{Damaged, DamagedBlock, damaged};
+
+    #[test]
+    fn damage_lists_unreadable_then_lossy_then_unknown_elements() {
+        let d = Damage {
+            unreadable: BTreeMap::from([("b1".to_owned(), "missing attr".to_owned())]),
+            lossy: BTreeMap::from([("b2".to_owned(), "dropped atom".to_owned())]),
+            unknown: vec![UnknownElement {
+                tag: "chart".into(),
+                block_id: None,
+                path: vec![3],
+                in_block: Some("b0".into()),
+                handle: "chart@3".into(),
+            }],
+            elements: 4,
+            ..Damage::default()
+        };
+        let block = |id: &str, kind: &str, reason: &str| DamagedBlock {
+            block_id: Some(id.into()),
+            handle: id.into(),
+            kind: kind.into(),
+            reason: reason.into(),
+            tag: None,
+            in_block: None,
+        };
+        assert_eq!(
+            damaged(&d),
+            Damaged {
+                blocks: vec![
+                    block("b1", "unreadable", "missing attr"),
+                    block("b2", "lossy", "dropped atom"),
+                    DamagedBlock {
+                        block_id: None,
+                        handle: "chart@3".into(),
+                        kind: "unknown".into(),
+                        reason: "unknown `chart` element".into(),
+                        tag: Some("chart".into()),
+                        in_block: Some("b0".into()),
+                    },
+                ],
+                elements: 4,
+            }
+        );
+        assert_eq!(damaged(&Damage::default()), Damaged::default());
+    }
+}
