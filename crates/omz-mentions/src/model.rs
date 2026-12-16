@@ -5,9 +5,8 @@ use uuid::Uuid;
 
 use crate::markup::PERSON;
 
-/// What a mention points at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
+/// What a mention of the mentions module's own points at; other kinds come from [`crate::hooks`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MentionKind {
     Person,
     Doc,
@@ -54,7 +53,8 @@ pub(crate) struct SearchParams {
     /// Words to find in people's names, emails and titles and in page titles; empty lists all.
     #[serde(default)]
     pub(crate) q: String,
-    /// Comma-separated kinds in result order, from `person` and `doc`; default every kind you may read.
+    /// Comma-separated kinds in result order: `person`, `doc` and the kinds modules add, such as `task`.
+    /// Default: every kind you may read.
     pub(crate) kinds: Option<String>,
     /// Results per page, 1 to 50; default 20.
     pub(crate) limit: Option<u16>,
@@ -62,14 +62,16 @@ pub(crate) struct SearchParams {
     pub(crate) cursor: Option<String>,
 }
 
-/// One person or page to mention.
+/// One person, page or other thing to mention.
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct Hit {
-    pub(crate) kind: MentionKind,
-    pub(crate) id: Uuid,
+    /// `person`, `doc`, or a kind a module adds, such as `task`.
+    pub(crate) kind: String,
+    /// A person's or page's UUID, or the id the module gives, such as a task's.
+    pub(crate) id: String,
     /// The name shown after `@`.
     pub(crate) label: String,
-    /// A person's email, or the space a page is in.
+    /// A person's email, the space a page is in, or a task's ref.
     pub(crate) detail: String,
     /// App path that opens it.
     pub(crate) url: String,

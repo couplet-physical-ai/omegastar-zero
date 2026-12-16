@@ -94,7 +94,7 @@ export const useTheme = (): { theme: "light" | "dark" } => getHost().useTheme();
 /** A short message in the app's toast stack. */
 export const toast = (text: string, opts?: ToastOptions): void => getHost().toast(text, opts);
 
-/** People and pages to mention, best match first, as the signed-in person may see them (`mentions.search`). */
+/** People, pages and tasks to mention, best match first, as the signed-in person may see them (`mentions.search`). */
 export const searchMentions = (q: string, opts: MentionSearchOptions = {}): Promise<Page<MentionHit>> =>
   getHost().coreRequest("GET", `/mentions/search${queryOf({ q, kinds: opts.kinds?.join(","), limit: opts.limit, cursor: opts.cursor })}`);
 /** Tells the people `input.text` mentions, as the signed-in person (`mentions.notify`). */

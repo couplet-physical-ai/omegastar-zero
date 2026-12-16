@@ -1,5 +1,7 @@
 use std::env;
+use std::mem::take;
 use std::str::FromStr;
+use std::sync::Mutex;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -14,6 +16,7 @@ use utoipa::openapi::OpenApi;
 use uuid::Uuid;
 
 use crate::handlers::routes;
+use crate::hooks::{self, HookFuture, HookHit, HookQuery, SearchHook};
 use crate::spec;
 
 fn operation_ids(doc: &OpenApi) -> Vec<String> {
@@ -65,6 +68,11 @@ struct Fixture {
 
 impl Fixture {
     async fn new(docs: ModuleState) -> Option<Self> {
+        Self::with(docs, None).await
+    }
+
+    /// With the module `notes` too, in `notes` state, when given.
+    async fn with(docs: ModuleState, notes: Option<ModuleState>) -> Option<Self> {
         let base = env::var("OMZ_TEST_DATABASE_URL").ok()?;
         let admin = PgPool::connect(&base).await.unwrap();
         let name = format!("omz_mentions_{}", Uuid::now_v7().simple());
@@ -76,12 +84,13 @@ impl Fixture {
             .unwrap()
             .database(&name)
             .to_url_lossy();
-        let specs = vec![
+        let mut specs = vec![
             spec(),
             omz_notify::spec(),
             stub("people", ModuleState::Enabled),
             stub("docs", docs),
         ];
+        specs.extend(notes.map(|notes| stub("notes", notes)));
         let state = AppState::new(Config::default(), specs, setup_authenticator).unwrap();
         state
             .attach_db(Db::connect(url.as_str()).await.unwrap())
@@ -462,6 +471,211 @@ async fn a_disabled_module_adds_nothing() {
         (strings(&["Ada"]), None)
     );
     fx.drop().await;
+}
+
+/// The kind `note` of a module `notes`, which finds its notes by a word in the title.
+/// It keeps who asked it what, and fails on `q=broken`.
+#[derive(Debug)]
+struct Notes {
+    asked: Mutex<Vec<(Option<Uuid>, HookQuery)>>,
+}
+
+static NOTES: Notes = Notes {
+    asked: Mutex::new(Vec::new()),
+};
+
+const NOTE_TITLES: [&str; 3] = ["Ann one", "Ann two", "Ann three"];
+
+impl SearchHook for Notes {
+    fn kind(&self) -> &'static str {
+        "note"
+    }
+
+    fn module(&self) -> &'static str {
+        "notes"
+    }
+
+    fn permission(&self) -> &'static str {
+        "notes:read"
+    }
+
+    fn readable_by(&self, actor: &Actor) -> bool {
+        actor.can("notes:read")
+    }
+
+    fn search<'a>(
+        &'a self,
+        _state: &'a AppState,
+        actor: &'a Actor,
+        query: &'a HookQuery,
+    ) -> HookFuture<'a> {
+        Box::pin(async move {
+            self.asked
+                .lock()
+                .unwrap()
+                .push((actor.person(), query.clone()));
+            if query.q == "broken" {
+                return Err(omz_core::Error::Unauthorized);
+            }
+            let words: Vec<String> = query.q.split(' ').map(str::to_lowercase).collect();
+            Ok(NOTE_TITLES
+                .iter()
+                .enumerate()
+                .filter(|(_, title)| {
+                    words
+                        .iter()
+                        .all(|word| title.to_lowercase().contains(word.as_str()))
+                })
+                .skip(query.offset)
+                .map(|(index, title)| HookHit {
+                    id: format!("n{index}"),
+                    label: (*title).to_owned(),
+                    detail: format!("note {index}"),
+                    url: format!("/notes/n{index}"),
+                })
+                .collect())
+        })
+    }
+}
+
+/// A second hook of the kind `note`, which finds nothing.
+#[derive(Debug)]
+struct NoNotes;
+
+impl SearchHook for NoNotes {
+    fn kind(&self) -> &'static str {
+        "note"
+    }
+
+    fn module(&self) -> &'static str {
+        "notes"
+    }
+
+    fn permission(&self) -> &'static str {
+        "notes:read"
+    }
+
+    fn readable_by(&self, _actor: &Actor) -> bool {
+        true
+    }
+
+    fn search<'a>(
+        &'a self,
+        _state: &'a AppState,
+        _actor: &'a Actor,
+        _query: &'a HookQuery,
+    ) -> HookFuture<'a> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+static NO_NOTES: NoNotes = NoNotes;
+
+/// Takes what `NOTES` was asked since the last call.
+fn asked() -> Vec<(Option<Uuid>, HookQuery)> {
+    take(&mut *NOTES.asked.lock().unwrap())
+}
+
+/// The kind comes after people and pages, in the hook's order, and asks as the caller.
+async fn hook_hits_come_last(fx: &Fixture, ada: Uuid, all: &Actor) {
+    asked();
+    assert_eq!(
+        fx.labels(all, "q=%20ann%20%20").await,
+        (
+            strings(&["Ann A", "Ann notes", "Ann one", "Ann two", "Ann three"]),
+            None
+        )
+    );
+    let query = HookQuery {
+        q: "ann".to_owned(),
+        offset: 0,
+        take: 21,
+    };
+    assert_eq!(asked(), [(Some(ada), query)]);
+    let (status, page) = fx
+        .call(all, "GET", "/api/v1/mentions/search?q=two&kinds=note", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        page,
+        json!({"items": [{"kind": "note", "id": "n1", "label": "Ann two", "detail": "note 1",
+            "url": "/notes/n1", "markup": "@[Ann two](note:n1)"}], "next_cursor": null})
+    );
+}
+
+/// Its hits page on with the cursor; the hook gets the offset.
+async fn hook_hits_page_on(fx: &Fixture, all: &Actor) {
+    asked();
+    let (first, cursor) = fx.labels(all, "q=ann&limit=3").await;
+    assert_eq!(first, ["Ann A", "Ann notes", "Ann one"]);
+    let (second, cursor) = fx
+        .labels(all, &format!("q=ann&limit=3&cursor={}", cursor.unwrap()))
+        .await;
+    assert_eq!((second, cursor), (strings(&["Ann two", "Ann three"]), None));
+    let offsets: Vec<(usize, usize)> = asked()
+        .into_iter()
+        .map(|(_, query)| (query.offset, query.take))
+        .collect();
+    assert_eq!(offsets, [(0, 4), (1, 4)]);
+}
+
+/// Without the permission the kind is left out, and asking for it is refused.
+/// A hook that fails leaves its kind out; the rest still comes back.
+async fn hook_refusals_and_failures(fx: &Fixture, ada: Uuid, all: &Actor) {
+    asked();
+    let reader = user(ada, &["people:read"]);
+    assert_eq!(fx.labels(&reader, "q=ann").await.0, ["Ann A"]);
+    assert_eq!(asked(), []);
+    let (status, _) = fx
+        .call(&reader, "GET", "/api/v1/mentions/search?kinds=note", None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let notes_only = user(ada, &["notes:read"]);
+    assert_eq!(fx.labels(&notes_only, "q=one").await.0, ["Ann one"]);
+    assert_eq!(asked().len(), 1);
+    assert_eq!(fx.labels(all, "q=broken").await, (vec![], None));
+    assert_eq!(asked().len(), 1);
+    let (status, unknown) = fx
+        .call(all, "GET", "/api/v1/mentions/search?kinds=memo", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        unknown["error"]["message"],
+        json!("unknown kind `memo`; kinds are person, doc, note")
+    );
+}
+
+/// One test runs every hook case, since the registry is the process's.
+#[tokio::test]
+async fn a_module_hook_adds_its_kind_after_people_and_pages_as_the_caller() {
+    hooks::register(&NO_NOTES);
+    hooks::register(&NOTES);
+    let Some(fx) = Fixture::with(ModuleState::Enabled, Some(ModuleState::Enabled)).await else {
+        return;
+    };
+    let ada = fx.person("Ann A", "a@example.com").await;
+    let team = fx.space("Team", "everyone", ada).await;
+    fx.page(team, "Ann notes", 0).await;
+    let all = user(ada, &["people:read", "docs:read", "notes:read"]);
+    hook_hits_come_last(&fx, ada, &all).await;
+    hook_hits_page_on(&fx, &all).await;
+    hook_refusals_and_failures(&fx, ada, &all).await;
+    fx.drop().await;
+
+    // The module turned off, or not installed, adds nothing and is not asked.
+    for notes in [Some(ModuleState::Disabled), None] {
+        let Some(fx) = Fixture::with(ModuleState::Enabled, notes).await else {
+            return;
+        };
+        let ada = fx.person("Ann A", "a@example.com").await;
+        assert_eq!(
+            fx.labels(&user(ada, &["people:read", "notes:read"]), "q=ann")
+                .await,
+            (strings(&["Ann A"]), None)
+        );
+        assert_eq!(asked(), []);
+        fx.drop().await;
+    }
 }
 
 #[tokio::test]

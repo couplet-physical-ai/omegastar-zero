@@ -9,9 +9,11 @@ use omz_notify::{Kind as NoticeKind, Notification, name_of, send};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
+use tracing::warn;
 use utoipa::OpenApi;
 use uuid::Uuid;
 
+use crate::hooks::{self, HookQuery, SearchHook};
 use crate::markup;
 use crate::model::{Hit, HitPage, MentionKind, Notified, NotifyInput, SearchParams};
 
@@ -24,7 +26,7 @@ const BODY_CHARS: usize = 280;
 #[derive(OpenApi)]
 #[openapi(
     paths(search, notify),
-    components(schemas(MentionKind, Hit, HitPage, NotifyInput, Notified)),
+    components(schemas(Hit, HitPage, NotifyInput, Notified)),
     tags((name = "mentions", description = "Find people and pages to mention, and tell the people a text mentions"))
 )]
 pub(crate) struct ApiDoc;
@@ -49,33 +51,87 @@ struct Cursor {
     offset: usize,
 }
 
-fn kinds(actor: &Actor, asked: Option<&str>) -> Result<Vec<MentionKind>> {
+/// A kind `mentions.search` looks in: a table of its own, or a module's hook.
+#[derive(Debug, Clone, Copy)]
+enum Source {
+    Table(MentionKind),
+    Hook(&'static dyn SearchHook),
+}
+
+impl Source {
+    /// Every kind: people, pages, then the hooks in the order they were registered.
+    fn all() -> Vec<Self> {
+        let tables = MentionKind::ALL.into_iter().map(Self::Table);
+        tables
+            .chain(hooks::all().into_iter().map(Self::Hook))
+            .collect()
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Table(kind) => kind.as_str(),
+            Self::Hook(hook) => hook.kind(),
+        }
+    }
+
+    fn module(self) -> &'static str {
+        match self {
+            Self::Table(kind) => kind.module(),
+            Self::Hook(hook) => hook.module(),
+        }
+    }
+
+    fn readable_by(self, actor: &Actor) -> bool {
+        match self {
+            Self::Table(kind) => kind.readable_by(actor),
+            Self::Hook(hook) => hook.readable_by(actor),
+        }
+    }
+
+    fn require(self, actor: &Actor) -> Result<()> {
+        match self {
+            Self::Table(kind) => kind.require(actor),
+            Self::Hook(hook) if hook.readable_by(actor) => Ok(()),
+            Self::Hook(hook) => actor.require(hook.permission()),
+        }
+    }
+}
+
+fn kinds(actor: &Actor, asked: Option<&str>) -> Result<Vec<Source>> {
+    let all = Source::all();
     let Some(asked) = asked else {
-        let readable: Vec<_> = MentionKind::ALL
+        let readable: Vec<_> = all
             .into_iter()
-            .filter(|kind| kind.readable_by(actor))
+            .filter(|source| source.readable_by(actor))
             .collect();
         if readable.is_empty() {
             actor.require("people:read")?;
         }
         return Ok(readable);
     };
-    let mut kinds = Vec::new();
+    let mut kinds: Vec<Source> = Vec::new();
     for word in asked
         .split(',')
         .map(str::trim)
         .filter(|word| !word.is_empty())
     {
-        let kind = MentionKind::ALL
-            .into_iter()
-            .find(|kind| kind.as_str() == word)
+        let source = all
+            .iter()
+            .copied()
+            .find(|source| source.name() == word)
             .ok_or_else(|| Error::BadRequest {
                 code: "unknown_kind",
-                message: format!("unknown kind `{word}`; kinds are person and doc"),
+                message: format!(
+                    "unknown kind `{word}`; kinds are {}",
+                    all.iter()
+                        .map(|source| source.name())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             })?;
-        kind.require(actor)?;
-        if !kinds.contains(&kind) {
-            kinds.push(kind);
+        source.require(actor)?;
+        if !kinds.iter().any(|known| known.name() == word) {
+            kinds.push(source);
         }
     }
     Ok(kinds)
@@ -103,6 +159,34 @@ struct Find<'a> {
     prefix: String,
     take: i64,
     offset: i64,
+}
+
+/// The hook's hits, or none when it fails, so people and pages still come back.
+async fn ask(
+    state: &AppState,
+    actor: &Actor,
+    hook: &'static dyn SearchHook,
+    query: &HookQuery,
+) -> Vec<Hit> {
+    let kind = hook.kind();
+    match hook.search(state, actor, query).await {
+        Ok(found) => found
+            .into_iter()
+            .take(query.take)
+            .map(|hit| Hit {
+                kind: kind.to_owned(),
+                markup: markup::markup(kind, &hit.id, &hit.label),
+                id: hit.id,
+                label: hit.label,
+                detail: hit.detail,
+                url: hit.url,
+            })
+            .collect(),
+        Err(error) => {
+            warn!(kind, %error, "a mention kind could not be searched");
+            Vec::new()
+        }
+    }
 }
 
 async fn find(pool: &PgPool, kind: MentionKind, find: &Find<'_>) -> Result<Vec<Hit>> {
@@ -153,10 +237,10 @@ async fn find(pool: &PgPool, kind: MentionKind, find: &Find<'_>) -> Result<Vec<H
                 MentionKind::Doc => format!("/docs/pages/{}", row.id),
             };
             Hit {
-                kind,
+                kind: kind.as_str().to_owned(),
                 markup: markup::markup(kind.as_str(), &row.id.to_string(), &row.label),
                 url,
-                id: row.id,
+                id: row.id.to_string(),
                 label: row.label,
                 detail: row.detail,
             }
@@ -172,8 +256,8 @@ fn invalid_cursor(source: &dyn Display) -> Error {
 }
 
 #[utoipa::path(get, path = "/api/v1/mentions/search", operation_id = "mentions.search", tag = "mentions",
-    summary = "Find people and pages to mention, best match first, as the caller may see them",
-    params(SearchParams), responses((status = 200, description = "A page of people and pages", body = HitPage)))]
+    summary = "Find people, pages and tasks to mention, best match first, as the caller may see them",
+    params(SearchParams), responses((status = 200, description = "A page of people, pages and the kinds modules add", body = HitPage)))]
 pub(crate) async fn search(
     State(state): State<AppState>,
     actor: Actor,
@@ -206,10 +290,17 @@ pub(crate) async fn search(
         let enabled = state
             .module(kind.module())
             .is_some_and(|m| m.state().is_enabled());
-        let mut hits = if enabled {
-            find(db.pool(), kind, &find_with).await?
-        } else {
-            Vec::new()
+        let mut hits = match kind {
+            Source::Table(table) if enabled => find(db.pool(), table, &find_with).await?,
+            Source::Hook(hook) if enabled => {
+                let query = HookQuery {
+                    q: words.join(" "),
+                    offset,
+                    take: usize::from(limit) + 1,
+                };
+                ask(&state, &actor, hook, &query).await
+            }
+            Source::Table(_) | Source::Hook(_) => Vec::new(),
         };
         let room = usize::from(limit) - items.len();
         if hits.len() > room {

@@ -1115,30 +1115,40 @@ async fn search(
     if q.is_empty() {
         return Err(bad("invalid_query", "q is required"));
     }
-    let caller = caller(&state, &actor, Need::Read).await?;
+    let limit = query.limit.unwrap_or(20);
+    let hits = find(&state, &actor, q, limit, query.project.as_deref()).await?;
+    Ok(Json(HitPage::of((hits, None))))
+}
+
+/// The tasks the engine finds for `q` as `actor`, best first: at most `limit`, and never more than 50.
+/// `project` is an id or key. `mentions.search` finds tasks through this too.
+pub(crate) async fn find(
+    state: &AppState,
+    actor: &Actor,
+    q: &str,
+    limit: u32,
+    project: Option<&str>,
+) -> Result<Vec<Hit>> {
+    let caller = caller(state, actor, Need::Read).await?;
     let mut call = Call::get(&["search"])
         .query("q", q)
         .query("workspaceId", caller.workspace())
         .query("type", "tasks")
-        .query(
-            "limit",
-            query.limit.unwrap_or(20).clamp(1, SEARCH_LIMIT).to_string(),
-        );
-    if let Some(project) = &query.project {
+        .query("limit", limit.clamp(1, SEARCH_LIMIT).to_string());
+    if let Some(project) = project {
         call = call.query(
             "projectId",
-            text(&caller.project(&state, project).await?, "id"),
+            text(&caller.project(state, project).await?, "id"),
         );
     }
-    let found = caller.run(&state, &call).await?;
-    let hits = found
+    let found = caller.run(state, &call).await?;
+    Ok(found
         .get("results")
         .map(items)
         .unwrap_or_default()
         .iter()
         .map(model::hit)
-        .collect();
-    Ok(Json(HitPage::of((hits, None))))
+        .collect())
 }
 
 #[utoipa::path(get, path = "/api/v1/tasks/items/{task}/comments", operation_id = "tasks.comments", tag = "tasks",

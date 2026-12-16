@@ -26,6 +26,7 @@ mod engine;
 mod hooks;
 mod kaneo;
 mod live;
+mod mention;
 mod model;
 mod params;
 mod people;
@@ -37,6 +38,7 @@ use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
 pub use engine::{side_engine, start};
+pub use mention::{MENTIONS, TaskMentions};
 pub use model::{Activity, Comment, Hit, Label, Link, Priority, Project, Status, Task};
 
 /// Module id, also the prefix of its permissions.

@@ -184,7 +184,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
 | `mentions.notify` | POST | `/api/v1/mentions/notify` | Tell the people a text mentions, as the caller, with a link to where the text is |
-| `mentions.search` | GET | `/api/v1/mentions/search` | Find people and pages to mention, best match first, as the caller may see them |
+| `mentions.search` | GET | `/api/v1/mentions/search` | Find people, pages and tasks to mention, best match first, as the caller may see them |
 
 The mention markup, `@[Name](person:<id>)`, and who is notified are in [contract/mentions.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/mentions.md).
 

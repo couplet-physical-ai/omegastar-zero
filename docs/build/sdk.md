@@ -93,7 +93,7 @@ const page = await searchMentions("ada", { kinds: ["person"], limit: 5 });      
 | `PeoplePicker` | Searches the directory as you type; picks one person (`multiple={false}`) or several as chips. `value` holds ids, or lowercase emails with `by="email"`. Arrow keys, Enter, Escape and Backspace work as in a combobox. |
 | `MentionInput` | A textarea where `@` offers people. Its `value` keeps each mention as `@[Name](person:<id>)` while showing `@Name`. |
 | `MentionText` | Shows stored text with each mention as `@Name`, a link that opens the person or page in the app. |
-| `searchMentions(q, { kinds, limit, cursor })` | `mentions.search`: people and Docs pages the person may see, best match first. Each hit has `markup`, the text to store. |
+| `searchMentions(q, { kinds, limit, cursor })` | `mentions.search`: people, Docs pages and tasks the person may see, best match first. Each hit has `markup`, the text to store. |
 | `notifyMentions({ text, url, title })` | `mentions.notify`: tells the people `text` mentions, as the signed-in person. |
 | `parseMentions`, `extractMentions`, `mentionsToPlainText`, `mentionMarkup` | Read and write the markup without the server. |
 

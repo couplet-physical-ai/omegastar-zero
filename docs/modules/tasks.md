@@ -36,7 +36,7 @@ With a root certificate, the engine gets it in `DATABASE_CA` and writes it to `/
 - Keyboard: the arrow keys move between cards, **Alt + ←/→** moves a card to the next column, **Enter** opens it and **X** marks it done.
 - The task panel: title, status, priority, assignee, start and due dates, labels, description, links, comments and history.
 - Comments: everyone who may write comments. Each person edits and deletes only their own comments.
-- Mentions: type `@` in a description or a comment to mention someone. They get a notification that links to the task.
+- Mentions: type `@` in a description or a comment to mention someone. They get a notification that links to the task. `mentions.search` finds tasks too, as `@[Title](task:<id>)`, with the engine searching as the person who asks.
 - Notifications: the assignee hears about being assigned, a moved task and new comments. Nobody hears about their own change, and nobody hears about one change twice.
 - Live updates: open boards, lists and panels change on their own when someone else changes a task through the server. Changes made in the engine directly show at the next reload.
 - My tasks: the tasks assigned to you, by due date.

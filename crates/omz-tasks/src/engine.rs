@@ -9,6 +9,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use omz_core::config::{RuntimeKind, Secret};
 use omz_core::{AppState, Error, Mode, Result, settings};
+use omz_mentions::hooks as mentions;
 use omz_runtime::images::KANEO;
 use omz_runtime::{
     Backend, Container, Health, Policy, Port, Probe, Runtime, RuntimeError, ServiceSpec, Target,
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 use tracing::{debug, warn};
 
-use crate::{ID, bridge, hooks, people};
+use crate::{ID, MENTIONS, bridge, hooks, people};
 
 /// The runtime's name for the engine.
 pub(crate) const SERVICE: &str = "omz-tasks";
@@ -240,9 +241,11 @@ async fn stop_managed(state: &AppState) -> Result<()> {
 }
 
 /// Keeps the container, its accounts, the people and the project webhooks in step while the module is on.
-/// Also hands the engine to the `services.*` admin operations, for its logs, backups and restores.
+/// Also hands the engine to the `services.*` admin operations, for its logs, backups and restores,
+/// and adds tasks to `mentions.search`.
 pub fn start(state: &AppState) {
     engines::register(&ENGINE);
+    mentions::register(&MENTIONS);
     tokio::spawn(watch(state.clone()));
 }
 

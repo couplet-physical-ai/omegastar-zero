@@ -32,7 +32,7 @@ The label is a snapshot from when the mention was written. The id is what counts
 |------|-----------|----------|
 | `person` | A person in the People directory, by `omz.people.id`. | Yes, the person, if active and allowed to read where the text is. |
 | `doc` | A Docs page, by page id. | No. |
-| `task` | Reserved for Tasks. | No. |
+| `task` | A task in Tasks, by the engine's task id. The app opens it at `/tasks/<id>`. | No. Tasks tells the people a description or comment mentions. |
 
 A reader that does not know a kind keeps the mention as text and shows it as `@Label`.
 
@@ -68,12 +68,14 @@ Both run as the caller, with their permissions, through HTTP, MCP and the CLI al
 
 | Parameter | Meaning |
 |-----------|---------|
-| `q` | Words to find. Every word must appear in a person's name, email or title, or in a page title. Empty lists everything. |
-| `kinds` | Comma-separated kinds in the order results come, from `person` and `doc`. Default: every kind the caller may read, people first. |
+| `q` | Words to find. Every word must appear in a person's name, email or title, or in a page title. Tasks are what the task engine's search finds for the words. Empty lists every person and page, and no tasks. |
+| `kinds` | Comma-separated kinds in the order results come: `person`, `doc`, and the kinds modules add, such as `task`. Default: every kind the caller may read, people first, then pages, then the modules' kinds. |
 | `limit` | Results per page, 1 to 50, default 20. |
 | `cursor` | The `next_cursor` of the previous page, with the same `q` and `kinds`. |
 
-People need `people:read` and only active people are listed. Pages need `docs:read`, `docs:write` or `docs:admin`, and come only from spaces the caller may read. Asking for a kind you may not read is `403`; an unknown kind is `400 unknown_kind`. A module that is turned off adds nothing. Within a kind, names and titles that start with `q` come first.
+People need `people:read` and only active people are listed. Pages need `docs:read`, `docs:write` or `docs:admin`, and come only from spaces the caller may read. Tasks need `tasks:read`, `tasks:write` or `tasks:admin`; the engine searches with the caller's own key, so only their tasks come back. Asking for a kind you may not read is `403`; an unknown kind is `400 unknown_kind`. A module that is turned off adds nothing. Within a kind, names and titles that start with `q` come first. When a module's search fails, its kind adds nothing and the rest still comes back.
+
+A module adds a kind with `omz_mentions::hooks::register`, when the server starts. Its hook gets the caller, the words, and how many of its hits to skip and to return. It answers with an id, a label, a detail and an app path for each hit. Tasks registers `task`.
 
 ```json
 {
@@ -87,7 +89,7 @@ People need `people:read` and only active people are listed. Pages need `docs:re
 }
 ```
 
-`detail` is a person's email or the name of the page's space. `markup` is what to store.
+`detail` is a person's email, the name of the page's space, or a task's ref, such as `OPS-3`. `markup` is what to store: `@[Pour the slab](task:<id>)` for a task.
 
 Chat has no mention objects here: chat messages live in the chat server, which has its own `@**Name**` mentions and notifies on its own.
 

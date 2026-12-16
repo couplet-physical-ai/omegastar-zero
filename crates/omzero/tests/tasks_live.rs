@@ -38,6 +38,7 @@ mod tests {
     use omz_core::crypto::install_crypto_provider;
     use omz_core::module::{self, ModuleState};
     use omz_core::{Actor, AppState, Config, Db, Error, Mode, settings};
+    use omz_mentions::hooks as mentions;
     use omz_runtime::{Backend, Policy, Runtime};
     use omz_services::engines::{EngineTls, Wire};
     use serde_json::{Value, json};
@@ -327,6 +328,7 @@ mod tests {
             &Secret::new(&run_id),
         );
         runtime.ensure(&spec, Policy::IfChanged).await.unwrap();
+        mentions::register(&omz_tasks::MENTIONS);
         let told = tokio::spawn(body(Story {
             engine_url: format!("http://127.0.0.1:{port}"),
             engine_db: database_url(&base, &engine_db),
@@ -603,6 +605,37 @@ mod tests {
         assert_eq!(updated["assignee_id"], json!(MEMBER), "{updated}");
         assert_eq!(updated["title"], json!("Pour the east slab"));
         assert_eq!(updated["description"], json!(described), "{updated}");
+
+        // The member finds the task to mention through mentions.search, which asks the engine as them.
+        let task_id = task["id"].as_str().unwrap();
+        let mentionable = json!([{"kind": "task", "id": task_id, "label": "Pour the east slab",
+            "detail": reference, "url": format!("/tasks/{task_id}"),
+            "markup": format!("@[Pour the east slab](task:{task_id})")}]);
+        let found = mcp(
+            &live,
+            MEMBER_KEY,
+            &[(
+                "mentions_search",
+                json!({"q": "east slab", "kinds": "task"}),
+            )],
+        )
+        .await;
+        assert_eq!(structured(&found[0])["items"], mentionable, "{found:?}");
+        let found = cli(
+            &live,
+            MEMBER_KEY,
+            &[
+                "mentions",
+                "search",
+                "--q",
+                "east",
+                "--kinds",
+                "task,person",
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(found["items"], mentionable, "{found}");
         let comment = structured(&results[2]);
         assert_eq!(comment["author_id"], json!(ADMIN), "{comment}");
         assert_eq!(comment["body"], json!(mention), "{comment}");

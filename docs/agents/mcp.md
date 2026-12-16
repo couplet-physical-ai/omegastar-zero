@@ -22,7 +22,7 @@ Both need an API key. Make one under **Settings → API keys**, or let `omzero l
 
 ## Mentioning people and pages
 
-`mentions_search` finds the people and Docs pages an agent can mention, as the caller may see them. It takes `q` for the words, `kinds` (`person`, `doc`) to choose, and `limit` and `cursor` to page. It is read-only. Each result has `markup`, the `@[Name](person:<id>)` text to put in a page, a comment or any other text, which the app shows as a link. `mentions_notify` then tells the people a text mentions, as the caller, with a link back to where the text is:
+`mentions_search` finds the people, Docs pages and tasks an agent can mention, as the caller may see them. It takes `q` for the words, `kinds` (`person`, `doc`, `task`) to choose, and `limit` and `cursor` to page. It is read-only. Each result has `markup`, the `@[Name](person:<id>)` text to put in a page, a comment or any other text, which the app shows as a link. `mentions_notify` then tells the people a text mentions, as the caller, with a link back to where the text is:
 
 ```json
 {"name": "mentions_search", "arguments": {"q": "ada", "kinds": "person", "limit": 5}}

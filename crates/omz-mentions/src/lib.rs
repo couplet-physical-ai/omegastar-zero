@@ -5,8 +5,10 @@
 //! Modules that store text call [`markup::people`] (or [`markup::linked_people`] for rich text)
 //! and [`active_people`] to find whom to tell. Agents and plugins use the HTTP operations
 //! `mentions.search` and `mentions.notify`.
+//! A module adds a kind of its own to the search with [`hooks::register`].
 
 mod handlers;
+pub mod hooks;
 pub mod markup;
 mod model;
 
