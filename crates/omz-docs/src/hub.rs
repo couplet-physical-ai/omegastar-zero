@@ -49,6 +49,11 @@ impl Hub {
         self.tasks().spawn(task(stopping));
     }
 
+    /// A [`Stopping`] for work that is not a spawned task, such as a stream.
+    pub fn stopping(&self) -> Stopping {
+        Stopping(self.stopping.subscribe())
+    }
+
     fn tasks(&self) -> MutexGuard<'_, JoinSet<()>> {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
