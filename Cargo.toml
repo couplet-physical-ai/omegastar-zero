@@ -81,6 +81,7 @@ hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 futures-util = "0.3.34"
 regex = "1.13.1"
+p12-keystore = { version = "0.4.3", default-features = false }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 ring = "0.17.14"
@@ -133,6 +134,7 @@ omz-tasks = { path = "crates/omz-tasks" }
 omz-runtime = { path = "crates/omz-runtime" }
 omz-meet = { path = "crates/omz-meet" }
 omz-erp = { path = "crates/omz-erp" }
+omz-sign = { path = "crates/omz-sign" }
 omz-proxmox = { path = "crates/omz-proxmox" }
 omz-ui = { path = "crates/omz-ui" }
 

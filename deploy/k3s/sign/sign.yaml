@@ -1,0 +1,221 @@
+# What the server applies on K3s for Sign, in the namespace omz, rendered from the engine's service spec.
+# The server applies it itself when an admin installs Sign; K3s pulls the image then. See docs/modules/sign.md.
+# Values in angle brackets stand for the secrets the server makes, which it sends base64-encoded under `data`.
+# After changing the spec or the image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-sign manifests_in_deploy
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-sign"
+    },
+    "name": "omz-sign-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "sign.NEXTAUTH_SECRET": "<sign-auth-secret>",
+    "sign.NEXT_PRIVATE_DATABASE_URL": "postgres://omz_svc_sign:<database-password>@db.example.com:5432/omz_sign?sslmode=require&sslaccept=accept_invalid_certs",
+    "sign.NEXT_PRIVATE_DIRECT_DATABASE_URL": "postgres://omz_svc_sign:<database-password>@db.example.com:5432/omz_sign?sslmode=require&sslaccept=accept_invalid_certs",
+    "sign.NEXT_PRIVATE_ENCRYPTION_KEY": "<sign-encryption-key>",
+    "sign.NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY": "<sign-encryption-secondary-key>",
+    "sign.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS": "<signing-certificate-p12-base64>",
+    "sign.NEXT_PRIVATE_SIGNING_PASSPHRASE": "<signing-certificate-passphrase>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-sign"
+    },
+    "name": "omz-sign",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 8780,
+        "protocol": "TCP",
+        "targetPort": 8780
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-sign"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "a4b5eb243492816ea73fc1d7f714c5dbe14538442be1d1e8ebf1d280bf08e87d"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-sign"
+    },
+    "name": "omz-sign",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-sign"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "a4b5eb243492816ea73fc1d7f714c5dbe14538442be1d1e8ebf1d280bf08e87d"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-sign"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "args": [
+              "sh",
+              "-c",
+              "if [ -n \"$DATABASE_CA\" ]; then printf '%s' \"$DATABASE_CA\" > /tmp/omz-sign-database-ca.pem; fi; exec sh start.sh"
+            ],
+            "env": [
+              {
+                "name": "PORT",
+                "value": "8780"
+              },
+              {
+                "name": "NEXT_PUBLIC_WEBAPP_URL",
+                "value": "https://sign.example.com"
+              },
+              {
+                "name": "NEXT_PRIVATE_INTERNAL_WEBAPP_URL",
+                "value": "http://localhost:8780"
+              },
+              {
+                "name": "NEXT_PRIVATE_SIGNING_TRANSPORT",
+                "value": "local"
+              },
+              {
+                "name": "NEXT_PUBLIC_UPLOAD_TRANSPORT",
+                "value": "database"
+              },
+              {
+                "name": "NEXT_PUBLIC_DISABLE_SIGNIN",
+                "value": "true"
+              },
+              {
+                "name": "DOCUMENSO_DISABLE_TELEMETRY",
+                "value": "true"
+              },
+              {
+                "name": "NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS",
+                "value": "<daemon-address>"
+              },
+              {
+                "name": "NEXT_PRIVATE_DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_DATABASE_URL",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXT_PRIVATE_DIRECT_DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_DIRECT_DATABASE_URL",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXTAUTH_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXTAUTH_SECRET",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXT_PRIVATE_ENCRYPTION_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_ENCRYPTION_KEY",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS",
+                    "name": "omz-sign-env"
+                  }
+                }
+              },
+              {
+                "name": "NEXT_PRIVATE_SIGNING_PASSPHRASE",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "sign.NEXT_PRIVATE_SIGNING_PASSPHRASE",
+                    "name": "omz-sign-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/documenso/documenso:v2.23.1",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "sign",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/api/health",
+                "port": 8780
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "2048Mi"
+              },
+              "requests": {
+                "memory": "512Mi"
+              }
+            }
+          }
+        ],
+        "enableServiceLinks": false
+      }
+    }
+  }
+}
