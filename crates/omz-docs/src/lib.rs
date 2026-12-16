@@ -45,3 +45,35 @@ fn openapi() -> OpenApiDoc {
     doc.merge(principals::Operations::openapi());
     doc
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use omz_core::auth::setup_authenticator;
+    use omz_core::{AppState, Config};
+    use tower::ServiceExt;
+
+    use super::spec;
+
+    const PATHS: [&str; 2] = ["/api/v1/docs/spaces", "/api/v1/docs/principals"];
+
+    #[test]
+    fn the_document_lists_the_v1_routes_and_the_picker() {
+        let doc = (spec().openapi)();
+        for path in PATHS {
+            assert!(doc.paths.paths.contains_key(path), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_router_serves_the_v1_routes_and_the_picker() {
+        let state = AppState::new(Config::default(), vec![spec()], setup_authenticator).unwrap();
+        let router = (spec().routes)(state);
+        for path in PATHS {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert_ne!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+}
