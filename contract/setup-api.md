@@ -68,7 +68,7 @@ A server-sent event stream. The first event carries the current state; each late
 
 Body `{"url": "postgres://user:password@host:5432/db"}`. The server connects (10 second limit), checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer, creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60. The services then start on that database.
 
-Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`.
+Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`.
 
 ### `POST /api/setup/domain`
 
