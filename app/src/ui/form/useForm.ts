@@ -29,6 +29,11 @@ export interface UseFormOptions<V extends FormValues, R = unknown> {
   serverCodes?: Readonly<Record<string, string>>;
   /** After a successful submit: keep the values (the default) or go back to `initial`, as a create form that stays open does. */
   afterSuccess?: "keep" | "reset";
+  /**
+   * Follow `initial` while nothing was typed: an inline editor of a record that live updates change. Once the person
+   * edits, their values win until they save or discard.
+   */
+  followInitial?: boolean;
 }
 
 /** One field, in values: for controls that take a value and hand one back, such as `Select` or `PeoplePicker`. */
@@ -88,7 +93,8 @@ export interface FormApi<V extends FormValues = FormValues> {
   /** File fields from the draft: the name of the file chosen before, which must be chosen again. */
   fileHints: Readonly<Record<string, string>>;
   set<K extends FieldName<V>>(name: K, value: V[K]): void;
-  patch(values: Partial<V>): void;
+  /** Changes several values at once; given a function, it gets the latest values, so two calls in one event both land. */
+  patch(values: Partial<V> | ((values: V) => Partial<V>)): void;
   field<K extends FieldName<V>>(name: K, options?: FieldOptions): FieldBinding<V[K]>;
   input(name: FieldName<V>, options?: FieldOptions): InputProps;
   /** Tells the form a field's label and whether it is secret; field components call it as they mount. */
@@ -200,6 +206,17 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     setState(start(formKey, latest.current.options.initial));
   }, [formKey, state.key]);
 
+  const follow = options.followInitial === true;
+  const initialText = follow ? JSON.stringify(options.initial) : "";
+  useEffect(() => {
+    if (!initialText) return;
+    setState((was) => {
+      const next = latest.current.options.initial;
+      if (was.edited || same(next, was.baseline)) return was;
+      return { ...was, baseline: next, values: next, restored: false };
+    });
+  }, [initialText]);
+
   const secretList = [...(options.secret ?? []), ...registry.secret].join("\n");
   useEffect(() => {
     if (!state.edited || !state.key) return;
@@ -216,9 +233,10 @@ export function useForm<V extends FormValues, R = unknown>(options: UseFormOptio
     ref.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [state.focus]);
 
-  const patch = useCallback((partial: Partial<V>) => {
+  const patch = useCallback((change: Partial<V> | ((values: V) => Partial<V>)) => {
     const { options: now, registry: known } = latest.current;
     setState((was) => {
+      const partial = typeof change === "function" ? change(was.values) : change;
       const values = { ...was.values, ...partial };
       const changed = Object.keys(partial);
       const fromServer = was.fromServer.filter((name) => !changed.includes(name));

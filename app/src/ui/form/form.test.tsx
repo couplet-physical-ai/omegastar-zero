@@ -413,6 +413,30 @@ describe("dialogs", () => {
   });
 });
 
+function Live({ title }: { title: string }) {
+  const form = useForm({ formKey: "tasks/title/t1", initial: { title }, followInitial: true, onSubmit: () => undefined });
+  return (
+    <Form form={form}>
+      <TextField name="title" label="Title" />
+      <button type="button" onClick={() => { form.patch((values) => ({ title: `${values.title}!` })); form.patch((values) => ({ title: `${values.title}?` })); }}>
+        Punctuate
+      </button>
+    </Form>
+  );
+}
+
+describe("inline editors", () => {
+  it("follow the record until the person types, and two changes in one event both land", async () => {
+    await render(<Live title="Plan" />);
+    await act(async () => root?.render(<Live title="Plan v2" />));
+    expect(field("title").value).toBe("Plan v2");
+    await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Punctuate") ?? null);
+    expect(field("title").value).toBe("Plan v2!?");
+    await act(async () => root?.render(<Live title="Plan v3" />));
+    expect(field("title").value).toBe("Plan v2!?");
+  });
+});
+
 describe("Add new … in a list", () => {
   it("is hidden from people who may not create one", async () => {
     await render(<PersonForm send={() => Promise.resolve()} />);
@@ -429,6 +453,7 @@ describe("Add new … in a list", () => {
     await type(field("name"), "Ada");
     const select = field("departmentId") as unknown as HTMLSelectElement;
     expect([...select.options].map((option) => option.textContent).at(-1)).toBe("Add new department…");
+    select.focus();
     await choose(select, [...select.options].at(-1)?.value ?? "");
     const dialog = document.body.querySelector("dialog[open]");
     expect(dialog?.textContent).toContain("New department");
@@ -437,6 +462,8 @@ describe("Add new … in a list", () => {
     await submit(dialog?.querySelector("form") ?? null);
     expect(document.body.querySelector("dialog[open]")).toBeNull();
     expect(select.value).toBe("d-new");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(document.activeElement).toBe(select);
     expect([...select.options].map((option) => option.textContent)).toContain("Research");
     expect(field("name").value).toBe("Ada");
   });

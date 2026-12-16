@@ -14,10 +14,17 @@ const SECRET_WORDS = new Set([
 /** Two words that make a secret together, though each alone does not (a space `key`, an item `code`). */
 const SECRET_PAIRS = new Set(["api key", "private key", "access key", "secret key", "ssh key", "signing key", "recovery code", "backup code"]);
 
-/** Whether a field named `name` holds a secret, judged by its name alone: `newPassword`, `api_key`, `totpCode`. */
+/** Words after a secret's name that make the field about the secret, not the secret itself: `tokenId`, `apiKeyName`. */
+const ABOUT_A_SECRET = new Set(["id", "name", "label", "type", "kind", "hint", "url", "expiry", "expires"]);
+
+/** Whether a field named `name` holds a secret, judged by its name alone: `newPassword`, `api_key`, `totpCode`, not `tokenId`. */
 export function isSecretName(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return words.some((word, index) => SECRET_WORDS.has(word) || SECRET_PAIRS.has(`${word} ${words[index + 1] ?? ""}`));
+  return words.some((word, index) => {
+    const pair = SECRET_PAIRS.has(`${word} ${words[index + 1] ?? ""}`);
+    if (!pair && !SECRET_WORDS.has(word)) return false;
+    return !ABOUT_A_SECRET.has(words[index + (pair ? 2 : 1)] ?? "");
+  });
 }
 
 interface Stored {

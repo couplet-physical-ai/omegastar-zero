@@ -34,6 +34,8 @@ function Modal({ open, onClose, title, children, footer, className }: ModalProps
       className={className}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // A dialog opened from inside this one (an "Add new" form) sends its Escape through React's tree too.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}

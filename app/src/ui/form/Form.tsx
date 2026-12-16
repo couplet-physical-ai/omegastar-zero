@@ -45,6 +45,8 @@ interface ViewProps<V extends FormValues> {
   className?: string;
   /** The list of field errors at the top: on long forms (five fields or more) by default, always, or never. */
   summary?: "auto" | "always" | "never";
+  /** Say so when a draft filled the form (the default); a chat composer that refills itself every time may not. */
+  restoredNote?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }
@@ -60,20 +62,20 @@ export function Form<V extends FormValues, R = unknown>(props: FormProps<V, R>) 
   return <OwnForm {...(props as ViewProps<V> & UseFormOptions<V, R>)} />;
 }
 
-function OwnForm<V extends FormValues, R>({ children, className, summary, "aria-label": label, "aria-labelledby": labelledBy, ...options }: ViewProps<V> & UseFormOptions<V, R>) {
+function OwnForm<V extends FormValues, R>({ children, className, summary, restoredNote, "aria-label": label, "aria-labelledby": labelledBy, ...options }: ViewProps<V> & UseFormOptions<V, R>) {
   const form = useForm<V, R>(options);
   return (
-    <FormView form={form} className={className} summary={summary} aria-label={label} aria-labelledby={labelledBy}>
+    <FormView form={form} className={className} summary={summary} restoredNote={restoredNote} aria-label={label} aria-labelledby={labelledBy}>
       {children}
     </FormView>
   );
 }
 
-function FormView<V extends FormValues>({ form, children, className, summary = "auto", ...aria }: ViewProps<V> & { form: FormApi<V> }) {
+function FormView<V extends FormValues>({ form, children, className, summary = "auto", restoredNote = true, ...aria }: ViewProps<V> & { form: FormApi<V> }) {
   return (
     <FormContext.Provider value={form as unknown as AnyForm}>
       <form {...form.formProps} className={cx("ui-form", className)} {...aria}>
-        <FormStatus form={form as unknown as AnyForm} summary={summary} />
+        <FormStatus form={form as unknown as AnyForm} summary={summary} restoredNote={restoredNote} />
         {typeof children === "function" ? children(form) : children}
       </form>
     </FormContext.Provider>
@@ -81,7 +83,7 @@ function FormView<V extends FormValues>({ form, children, className, summary = "
 }
 
 /** The top of a form: a restored draft with Discard, the failure that belongs to no field, and the error summary. */
-export function FormStatus({ form, summary = "auto" }: { form: AnyForm; summary?: "auto" | "always" | "never" }) {
+export function FormStatus({ form, summary = "auto", restoredNote = true }: { form: AnyForm; summary?: "auto" | "always" | "never"; restoredNote?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const named = form.order.filter((name) => form.errors[name]);
   const extra = Object.keys(form.errors).filter((name) => !named.includes(name));
@@ -94,7 +96,7 @@ export function FormStatus({ form, summary = "auto" }: { form: AnyForm; summary?
   }, [message]);
   return (
     <>
-      {form.restored ? (
+      {form.restored && restoredNote ? (
         <p className="ui-form__restored" role="status">
           <span>Your unsaved entries are back.</span>
           <Button variant="ghost" size="sm" onClick={form.discard} disabled={form.submitting}>
@@ -568,6 +570,16 @@ export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
 
 /** A form in a dialog, with Cancel and submit in the footer. Closing it any other way keeps the draft. */
 export function FormDialog<V extends FormValues>({ form, title, submit, onClose, open = true, wide, cancelLabel = "Cancel", actions, danger, children, className, summary }: FormDialogProps<V>) {
+  const formElement = form.formProps.ref;
+  // showModal moves the focus to the dialog's first control, its Close button; a form starts at its first field.
+  useEffect(() => {
+    if (!open) return;
+    const first = formElement.current?.querySelector<HTMLElement>("input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled)");
+    first?.focus();
+  }, [open, formElement]);
+  const close = () => {
+    if (!form.submitting) onClose();
+  };
   const footer = (
     <>
       {actions}
@@ -586,7 +598,7 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
     </>
   );
   return (
-    <Dialog open={open} title={title} onClose={onClose} wide={wide} footer={footer}>
+    <Dialog open={open} title={title} onClose={close} wide={wide} footer={footer}>
       <Form form={form} className={className} summary={summary}>
         {children}
       </Form>

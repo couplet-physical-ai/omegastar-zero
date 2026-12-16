@@ -21,8 +21,8 @@ describe("drafts", () => {
   it("never stores a secret, by flag or by name", () => {
     writeDraft("settings/keys", { label: "CI", password: "hunter22", apiKey: "k-1", client_secret: "s-1", totpCode: "123456", token: "t", spaceKey: "ENG", itemCode: "A-1", passkeyName: "Laptop", pin: "0000", note: "hi" }, new Set(["note"]));
     const raw = sessionStorage.getItem("omz.draft.settings/keys") ?? "";
-    for (const secret of ["hunter22", "k-1", "s-1", "123456", "Laptop", "0000", "hi"]) expect(raw).not.toContain(secret);
-    expect(readDraft("settings/keys")?.values).toEqual({ label: "CI", spaceKey: "ENG", itemCode: "A-1" });
+    for (const secret of ["hunter22", "k-1", "s-1", "123456", "0000", "hi"]) expect(raw).not.toContain(secret);
+    expect(readDraft("settings/keys")?.values).toEqual({ label: "CI", spaceKey: "ENG", itemCode: "A-1", passkeyName: "Laptop" });
   });
 
   it.each([
@@ -35,6 +35,10 @@ describe("drafts", () => {
     ["key", false],
     ["code", false],
     ["footprint", false],
+    ["tokenId", false],
+    ["token_id", false],
+    ["apiKeyName", false],
+    ["tokenSecret", true],
     ["topic", false],
   ])("isSecretName(%s) is %s", (name, secret) => {
     expect(isSecretName(name)).toBe(secret);
