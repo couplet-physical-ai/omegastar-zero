@@ -1,0 +1,393 @@
+//! The module's way into the engine.
+//!
+//! The engine has one system account, made by the module on its first sign-up, which the engine
+//! makes its admin. Its session only administers: the workspace, people, API keys and webhooks.
+//! Everything a person does goes through that person's own engine API key, so the engine records
+//! them as the actor and checks their own rights. A key is minted by impersonating the person,
+//! kept in the module secrets as `key:<person id>`, and minted again when the engine refuses it.
+
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use omz_core::{AppState, Error, Result, settings};
+use omz_services::engines;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::time::{Instant, sleep};
+use tracing::{debug, warn};
+use uuid::Uuid;
+
+use crate::engine::{ENDPOINT_SETTING, Endpoint};
+use crate::kaneo::{Call, Kaneo, engine_error, is_unauthorized};
+use crate::model::{items, text};
+use crate::{ID, people};
+
+/// The system account's email; `.invalid` never delivers mail.
+pub(crate) const SYSTEM_EMAIL: &str = "omz-system@tasks.omz.invalid";
+const SYSTEM_NAME: &str = "Omegastar Zero";
+/// The secret with the system account's password.
+pub(crate) const SYSTEM_PASSWORD: &str = "SYSTEM_PASSWORD";
+/// The secret with an adopted engine's database URL, used to lift the rate limit of minted keys.
+pub(crate) const ENGINE_DATABASE: &str = "ENGINE_DATABASE_URL";
+const WORKSPACE_SETTING: &str = "tasks.workspace";
+pub(crate) const WORKSPACE_NAME: &str = "Omegastar Zero";
+const WORKSPACE_SLUG: &str = "omz";
+const KEY_NAME: &str = "omz-bridge";
+const HEALTH_WAIT: Duration = Duration::from_secs(120);
+const NOT_SET_UP_HINT: &str = "An admin turns Tasks on in Admin, Modules; the server then starts the task engine within a minute.";
+
+/// The workspace every OMZ project lives in, on the engine it was made on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Workspace {
+    engine: String,
+    id: String,
+}
+
+/// The system account's session, per engine root URL.
+static SESSION: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// Minting one key at a time keeps two first calls of a person from minting two.
+static MINTING: AsyncMutex<()> = AsyncMutex::const_new(());
+
+/// Drops the cached system session, after a restore or when the engine moved.
+pub(crate) fn forget_session() {
+    *SESSION.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+fn cached_session(engine: &str) -> Option<String> {
+    SESSION
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .filter(|(root, _)| root == engine)
+        .map(|(_, token)| token.clone())
+}
+
+fn keep_session(engine: &str, token: &str) {
+    *SESSION.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some((engine.to_owned(), token.to_owned()));
+}
+
+/// The 503 answered while there is no engine to talk to.
+pub(crate) fn not_set_up(message: &str) -> Error {
+    Error::Domain {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        code: "tasks_not_set_up",
+        message: message.to_owned(),
+        hint: NOT_SET_UP_HINT,
+    }
+}
+
+fn system_account(error: &Error) -> Error {
+    Error::Domain {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        code: "tasks_not_set_up",
+        message: format!("the task engine's system account cannot sign in: {error}"),
+        hint: "The engine was set up by someone else. Point Tasks at an empty engine, or adopt it with its system password.",
+    }
+}
+
+/// The name of the secret with a person's engine API key.
+pub(crate) fn key_secret(person: Uuid) -> String {
+    format!("key:{person}")
+}
+
+/// A connected engine.
+#[derive(Debug, Clone)]
+pub(crate) struct Bridge {
+    pub(crate) kaneo: Kaneo,
+    pub(crate) workspace: String,
+    managed: bool,
+}
+
+/// The engine the module runs or adopted, ready for calls.
+pub(crate) async fn connect(state: &AppState) -> Result<Bridge> {
+    let endpoint: Option<Endpoint> = settings::get(state.db()?.pool(), ENDPOINT_SETTING).await?;
+    let endpoint = endpoint.ok_or_else(|| not_set_up("the task engine has not started yet"))?;
+    bootstrap(state, &endpoint).await
+}
+
+/// Signs in the system account (making it on a new engine), and finds or makes the workspace.
+pub(crate) async fn bootstrap(state: &AppState, endpoint: &Endpoint) -> Result<Bridge> {
+    let kaneo = Kaneo::new(state.http(), &endpoint.url, &endpoint.origin)?;
+    let mut bridge = Bridge {
+        kaneo,
+        workspace: String::new(),
+        managed: endpoint.managed,
+    };
+    bridge.workspace = bridge.ensure_workspace(state).await?;
+    Ok(bridge)
+}
+
+/// The engine workspace last set up, if any.
+pub(crate) async fn workspace(state: &AppState) -> Result<Option<String>> {
+    let stored: Option<Workspace> = settings::get(state.db()?.pool(), WORKSPACE_SETTING).await?;
+    Ok(stored.map(|workspace| workspace.id))
+}
+
+/// Waits until the engine answers its health check.
+pub(crate) async fn wait_healthy(state: &AppState, endpoint: &Endpoint) -> Result<()> {
+    let kaneo = Kaneo::new(state.http(), &endpoint.url, &endpoint.origin)?;
+    let deadline = Instant::now() + HEALTH_WAIT;
+    while !kaneo.healthy().await {
+        if Instant::now() > deadline {
+            return Err(not_set_up("the task engine did not become healthy"));
+        }
+        sleep(Duration::from_secs(1)).await;
+    }
+    Ok(())
+}
+
+impl Bridge {
+    /// The system account's session, signing in when there is none.
+    async fn session(&self, state: &AppState) -> Result<String> {
+        if let Some(token) = cached_session(&self.kaneo.root()) {
+            return Ok(token);
+        }
+        self.sign_in(state).await
+    }
+
+    /// A new session of the system account, which is made on an engine nobody signed up to yet.
+    async fn sign_in(&self, state: &AppState) -> Result<String> {
+        let engine = self.kaneo.root();
+        let password = omz_services::ensure_secret(state, ID, SYSTEM_PASSWORD).await?;
+        let token = match self.kaneo.sign_in(SYSTEM_EMAIL, &password).await {
+            Err(error) if is_unauthorized(&error) => self
+                .kaneo
+                .sign_up(SYSTEM_NAME, SYSTEM_EMAIL, &password)
+                .await
+                .map_err(|refusal| system_account(&refusal))?,
+            other => other?,
+        };
+        keep_session(&engine, &token);
+        Ok(token)
+    }
+
+    /// Runs `call` as the system account, signing in again once when its session ended.
+    pub(crate) async fn admin(&self, state: &AppState, call: &Call) -> Result<Value> {
+        let token = self.session(state).await?;
+        match self.kaneo.run(call, &token).await {
+            Err(error) if is_unauthorized(&error) => {
+                let token = self.sign_in(state).await?;
+                self.kaneo.run(call, &token).await
+            }
+            other => other,
+        }
+    }
+
+    /// Runs `call` as `person` with their own key, minting it first when needed and again once when
+    /// the engine refuses it.
+    pub(crate) async fn as_person(
+        &self,
+        state: &AppState,
+        person: Uuid,
+        call: &Call,
+    ) -> Result<Value> {
+        let key = self.key(state, person, None).await?;
+        match self.kaneo.run(call, &key).await {
+            Err(error) if is_unauthorized(&error) => {
+                let key = self.key(state, person, Some(&key)).await?;
+                self.kaneo.run(call, &key).await
+            }
+            other => other,
+        }
+    }
+
+    /// The person's key; a new one when the kept one is `refused`.
+    async fn key(&self, state: &AppState, person: Uuid, refused: Option<&str>) -> Result<String> {
+        let name = key_secret(person);
+        let usable = |key: Option<String>| key.filter(|key| Some(key.as_str()) != refused);
+        if let Some(key) = usable(omz_services::secret(state, ID, &name).await?) {
+            return Ok(key);
+        }
+        let _minting = MINTING.lock().await;
+        if let Some(key) = usable(omz_services::secret(state, ID, &name).await?) {
+            return Ok(key);
+        }
+        let user = people::ensure(state, self, person).await?;
+        let key = self.mint(state, &user).await?;
+        omz_services::put_secret(state, ID, &name, &key).await?;
+        people::key_ready(state, person).await?;
+        Ok(key)
+    }
+
+    /// A short session as engine user `user`.
+    async fn impersonate(&self, state: &AppState, user: &str) -> Result<String> {
+        let token = self.session(state).await?;
+        match self.kaneo.impersonate(&token, user).await {
+            Err(error) if is_unauthorized(&error) => {
+                let token = self.sign_in(state).await?;
+                self.kaneo.impersonate(&token, user).await
+            }
+            other => other,
+        }
+    }
+
+    /// A new API key of engine user `user`, made in a short session as them.
+    async fn mint(&self, state: &AppState, user: &str) -> Result<String> {
+        let session = self.impersonate(state, user).await?;
+        let made = self
+            .kaneo
+            .run(
+                &Call::post(&["auth", "api-key", "create"], json!({"name": KEY_NAME})),
+                &session,
+            )
+            .await;
+        self.sign_out(&session).await;
+        let made = made?;
+        let key = text(&made, "key");
+        if key.is_empty() {
+            return Err(engine_error("the task engine made no API key".to_owned()));
+        }
+        if let Err(error) = self.unlimit(state, &text(&made, "id")).await {
+            warn!(%error, "a minted task engine key keeps the engine's rate limit");
+        }
+        Ok(key)
+    }
+
+    async fn sign_out(&self, session: &str) {
+        let signed_out = self
+            .kaneo
+            .run(&Call::post(&["auth", "sign-out"], json!({})), session)
+            .await;
+        if let Err(error) = signed_out {
+            debug!(%error, "the minting session did not sign out; it ends within the hour");
+        }
+    }
+
+    /// Lifts the engine's per-key rate limit off key `id`, which the engine's API does not allow.
+    async fn unlimit(&self, state: &AppState, id: &str) -> Result<()> {
+        let url = if self.managed {
+            let server = engines::server_connection(state)?;
+            engines::engine_database(state, ID)
+                .await?
+                .and_then(|database| database.url(&server))
+                .map(String::from)
+        } else {
+            omz_services::secret(state, ID, ENGINE_DATABASE).await?
+        };
+        let Some(url) = url else {
+            debug!("no engine database to lift the key rate limit in");
+            return Ok(());
+        };
+        let mut connection = PgConnection::connect(&url).await?;
+        sqlx::query("UPDATE apikey SET rate_limit_enabled = false WHERE id = $1")
+            .bind(id)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await?;
+        Ok(())
+    }
+
+    async fn ensure_workspace(&self, state: &AppState) -> Result<String> {
+        let pool = state.db()?.pool();
+        let engine = self.kaneo.root();
+        let stored: Option<Workspace> = settings::get(pool, WORKSPACE_SETTING).await?;
+        if let Some(workspace) = stored.filter(|workspace| workspace.engine == engine) {
+            return Ok(workspace.id);
+        }
+        let id = if let Some(id) = self.find_workspace(state).await? {
+            id
+        } else {
+            self.make_workspace(state).await?
+        };
+        self.admin(
+            state,
+            &Call::post(
+                &["auth", "organization", "update-role"],
+                json!({"roleName": "member", "organizationId": id, "data": {"permission": member_permissions()}}),
+            ),
+        )
+        .await?;
+        settings::set(
+            pool,
+            WORKSPACE_SETTING,
+            &Workspace {
+                engine,
+                id: id.clone(),
+            },
+        )
+        .await?;
+        Ok(id)
+    }
+
+    async fn make_workspace(&self, state: &AppState) -> Result<String> {
+        self.admin(
+            state,
+            &Call::post(
+                &["auth", "organization", "create"],
+                json!({"name": WORKSPACE_NAME, "slug": WORKSPACE_SLUG}),
+            ),
+        )
+        .await?;
+        self.find_workspace(state)
+            .await?
+            .ok_or_else(|| engine_error("the task engine made no workspace".to_owned()))
+    }
+
+    async fn find_workspace(&self, state: &AppState) -> Result<Option<String>> {
+        let list = self
+            .admin(state, &Call::get(&["workspace"]).what("workspace"))
+            .await?;
+        Ok(items(&list)
+            .iter()
+            .find(|workspace| text(workspace, "slug") == WORKSPACE_SLUG)
+            .map(|workspace| text(workspace, "id"))
+            .filter(|id| !id.is_empty()))
+    }
+}
+
+/// What a workspace member may do: everything on projects, tasks and labels but delete projects.
+/// The engine's default member may not assign or delete tasks.
+fn member_permissions() -> Value {
+    json!({
+        "organization": [],
+        "member": [],
+        "invitation": [],
+        "team": [],
+        "ac": ["read"],
+        "project": ["create", "read", "update"],
+        "task": ["create", "read", "update", "delete", "assign"],
+        "label": ["create", "read", "update", "delete"],
+        "workspace": ["read"],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        cached_session, forget_session, keep_session, key_secret, member_permissions, not_set_up,
+    };
+    use uuid::Uuid;
+
+    #[test]
+    fn sessions_are_kept_per_engine_and_forgotten() {
+        keep_session("http://a", "t1");
+        assert_eq!(cached_session("http://a").as_deref(), Some("t1"));
+        assert_eq!(cached_session("http://b"), None);
+        forget_session();
+        assert_eq!(cached_session("http://a"), None);
+    }
+
+    #[test]
+    fn names_and_refusals() {
+        assert_eq!(
+            key_secret(Uuid::from_u128(1)),
+            "key:00000000-0000-0000-0000-000000000001"
+        );
+        let error = not_set_up("x");
+        assert_eq!(error.status().as_u16(), 503);
+        assert_eq!(error.body().error.code, "tasks_not_set_up");
+        let task = &member_permissions()["task"];
+        assert!(task.as_array().unwrap().iter().any(|p| p == "assign"));
+        assert!(
+            !member_permissions()["project"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == "delete")
+        );
+    }
+}

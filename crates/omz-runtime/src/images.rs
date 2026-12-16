@@ -8,6 +8,8 @@ pub const ZULIP: &str = "docker.io/zulip/docker-zulip:11.6-0";
 pub const REDIS: &str = "docker.io/library/redis:8.12.2-alpine";
 pub const MEMCACHED: &str = "docker.io/library/memcached:1.6.47-alpine";
 pub const RABBITMQ: &str = "docker.io/library/rabbitmq:4.1.8";
+/// The Tasks module's engine, started when the module is turned on.
+pub const KANEO: &str = "ghcr.io/usekaneo/kaneo:2.53.0";
 
 /// Every bundled image, smallest first so most downloads finish early.
 pub const BUNDLED: [&str; 6] = [MEMCACHED, REDIS, VAULTWARDEN, RABBITMQ, KEYCLOAK, ZULIP];

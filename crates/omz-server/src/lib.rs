@@ -118,6 +118,7 @@ pub async fn serve(config: Config, config_path: &Path) -> Result<(), ServeError>
     tokio::spawn(omz_notify::serve_bouncer(state.clone()));
     info!(%listen, %fingerprint, mode = ?state.mode(), "serving");
     omz_services::start(&state);
+    omz_tasks::start(&state);
     let app = router(state);
     tokio::spawn(serve_internal(app.clone(), handle.clone()));
     let public = app.layer(from_fn_with_state(setup.clone(), hostnames::front));
