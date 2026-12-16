@@ -1,0 +1,750 @@
+{
+ "updates": [
+  "AfcBkiEABwEHZGVmYXVsdAMHaGVhZGluZwcAkiEABgQAkiEBCkV2ZXJ5IG5vZGUoAJIhAAdibG9ja0lkAXcKaDFhYWFhYWFhYSgAkiEABWxldmVsAX0BKACSIQAGaW5kZW50AX0Ah5IhAAMJcGFyYWdyYXBoBwCSIQ8GBgCSIRAEYm9sZAJ7fYSSIREFYm9sZCCGkiEWBGJvbGQEbnVsbIaSIRcGaXRhbGljAnt9hpIhGAl1bmRlcmxpbmUCe32EkiEZEWl0YWxpYyB1bmRlcmxpbmUghpIhKgZpdGFsaWMEbnVsbIaSISsJdW5kZXJsaW5lBG51bGyGkiEsBnN0cmlrZQJ7fYSSIS0Hc3RyaWtlIIaSITQGc3RyaWtlBG51bGyGkiE1BGxpbmskeyJocmVmIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS94P3k9MSJ9hpIhNgRjb2RlAnt9hJIhNwtsaW5rZWQgY29kZYaSIUIEbGluawRudWxshpIhQwRjb2RlBG51bGyEkiFEASCGkiFFCXRleHRDb2xvcg97ImNvbG9yIjoicmVkIn2EkiFGA3JlZIaSIUkJdGV4dENvbG9yBG51bGyEkiFKASCGkiFLCWhpZ2hsaWdodBJ7ImNvbG9yIjoieWVsbG93In2EkiFMBm1hcmtlZIaSIVIJaGlnaGxpZ2h0BG51bGyEkiFTAiBIhpIhVQlzdWJzY3JpcHQCe32EkiFWATKGkiFXCXN1YnNjcmlwdARudWxshJIhWANPIHiGkiFbC3N1cGVyc2NyaXB0Ant9hJIhXAEyhpIhXQtzdXBlcnNjcmlwdARudWxsh5IhEAMJaGFyZEJyZWFrh5IhXwMIcGFnZUxpbmsoAJIhYAZwYWdlSWQBdyQwMTlhOGYyZS03YzFkLTdhM2ItOWMyZS0wMTIzNDU2Nzg5YWIoAJIhYA10YXJnZXRCbG9ja0lkAXcKaDFhYWFhYWFhYYeSIWAGBACSIWMBIIeSIWMDCmVudGl0eUxpbmsoAJIhZQRraW5kAXcRcHJvY3VyZW1lbnQub3JkZXIoAJIhZQJpZAF3B1BPLTEwNDIoAJIhZQVsYWJlbAF3B1BPLTEwNDKHkiFlBgQAkiFpASCHkiFpAwdtZW50aW9uKACSIWsCaWQBdyQwMTlhOGYyZS03YzFkLTdhM2ItOWMyZS0wMTIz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Y29sc3BhbgF9AigAkiGRAgdyb3dzcGFuAX0BKACSIZECCGNvbHdpZHRoAXUCfaACfbADKACSIZECCmJhY2tncm91bmQBdwVncmVlbigAkiH1AQdibG9ja0lkAXcKdGIxYWFhYWFhYSgAkiH1AQhudW1iZXJlZAF4KACSIfUBBmxheW91dAF3BHdpZGWHkiH1AQMFaW1hZ2UoAJIhowIHYmxvY2tJZAF3CmltMWFhYWFhYWEoAJIhowIMYXR0YWNobWVudElkAXckMDE5YThmMmUtN2MxZC03YTNiLTljMmUtMDEyMzQ1Njc4OWFkKACSIaMCBmJsb2JJZAF3JDAxOWE4ZjJlLTdjMWQtN2EzYi05YzJlLTAxMjM0NTY3ODlhZSgAkiGjAgNhbHQBdwdBIGNoYXJ0KACSIaMCB2NhcHRpb24BdwhGaWd1cmUgMSgAkiGjAgV3aWR0aAF9oAcoAJIhowIMbmF0dXJhbFdpZHRoAX2wEigAkiGjAg1uYXR1cmFsSGVpZ2h0AX2gDCgAkiGjAgVhbGlnbgF3BmNlbnRlcoeSIaMCAwRmaWxlKACSIa0CB2Jsb2NrSWQBdwpmaTFhYWFhYWFhKACSIa0CDGF0dGFjaG1lbnRJZAF3JDAxOWE4ZjJlLTdjMWQtN2EzYi05YzJlLTAxMjM0NTY3ODlhZigAkiGtAgZibG9iSWQBdyQwMTlhOGYyZS03YzFkLTdhM2ItOWMyZS0wMTIzNDU2Nzg5YjAoAJIhrQIEbmFtZQF3CHNwZWMucGRmKACSIa0CBHNpemUBfYCJDygAkiGtAgRtaW1lAXcPYXBwbGljYXRpb24vcGRmh5IhrQIDBWVtYmVkKACSIbQCB2Jsb2NrSWQBdwplbTFhYWFhYWFhKACSIbQCCHByb3ZpZGVyAXcHeW91dHViZSgAkiG0AgN1cmwBdytodHRwczovL3d3dy55b3V0dWJlLmNvbS93YXRjaD92PWRRdzR3OVdnWGNRh5IhtAIDBWVtYmVkKACSIbgCB2Jsb2NrSWQBdwplbTJhYWFhYWFhKACSIbgCCHByb3ZpZGVyAXcFZmlnbWEoAJIhuAIDdXJsAXcyaHR0cHM6Ly93d3cuZmlnbWEuY29tL2ZpbGUvQWJDMTIzeHl6L0Rlc2lnbi1yZXZpZXeHkiG4AgMIbGlua0NhcmQoAJIhvAIHYmxvY2tJZAF3CmxjMWFhYWFhYWEoAJIhvAIDdXJsAXcUaHR0cHM6Ly9leGFtcGxlLmNvbS+HkiG8AgMFcGFuZWwHAJIhvwIDCXBhcmFncmFwaAcAkiHAAgYEAJIhwQIHQ2FyZWZ1bCgAkiHAAgdibG9ja0lkAXcKcDlhYWFhYWFhYSgAkiHAAgZpbmRlbnQBfQAoAJIhvwIHYmxvY2tJZAF3CnBuMWFhYWFhYWEoAJIhvwIEa2luZAF3B3dhcm5pbmeHkiG/AgMGZXhwYW5kBwCSIc0CAwlwYXJhZ3JhcGgHAJIhzgIGBACSIc8CBkhpZGRlbigAkiHOAgdibG9ja0lkAXcKcGFhYWFhYWFhYSgAkiHOAgZpbmRlbnQBfQAoAJIhzQIHYmxvY2tJZAF3CmV4MWFhYWFhYWEoAJIhzQIFdGl0bGUBdwdEZXRhaWxzh5IhzQIDB2NvbHVtbnMHAJIh2gIDBmNvbHVtbgcAkiHbAgMJcGFyYWdyYXBoBwCSIdwCBgQAkiHdAgRsZWZ0KACSIdwCB2Jsb2NrSWQBdwpwYmFhYWFhYWFhKACSIdwCBmluZGVudAF9ACgAkiHbAgV3aWR0aAF7QECmZmZmZmaHkiHbAgMGY29sdW1uBwCSIeUCAwlwYXJhZ3JhcGgHAJIh5gIGBACSIecCBXJpZ2h0KACSIeYCB2Jsb2NrSWQBdwpwY2FhYWFhYWFhKACSIeYCBmluZGVudAF9ACgAkiHlAgV3aWR0aAF7QFCszMzMzM0oAJIh2gIHYmxvY2tJZAF3CmNvMWFhYWFhYWGHkiHaAgMDdG9jKACSIfECB2Jsb2NrSWQBdwp0YzFhYWFhYWFhKACSIfECCG1pbkxldmVsAX0BKACSIfECCG1heExldmVsAX0Dh5Ih8QIDCmNoaWxkUGFnZXMoAJIh9QIHYmxvY2tJZAF3CmNwMWFhYWFhYWEoAJIh9QIFZGVwdGgBfQKHkiH1AgMHaW5jbHVkZSgAkiH4AgdibG9ja0lkAXcKaW4xYWFhYWFhYSgAkiH4AgZwYWdlSWQBdyQwMTlhOGYyZS03YzFkLTdhM2ItOWMyZS0wMTIzNDU2Nzg5YWIoAJIh+AINdGFyZ2V0QmxvY2tJZAF3CnBuMWFhYWFhYWGHkiH4AgMJbWF0aEJsb2NrBwCSIfwCBgQAkiH9AiFcaW50XzBeMSB4XjIgXCwgZHggPSBcdGZyYWN7MX17M30oAJIh/AIHYmxvY2tJZAF3Cm1iMWFhYWFhYWGHkiH8AgMHZGlhZ3JhbQcAkiGgAwYEAJIhoQMSZ3JhcGggVEQKICBBIC0tPiBCKACSIaADB2Jsb2NrSWQBdwpkZzFhYWFhYWFhKACSIaADBGtpbmQBdwdtZXJtYWlkh5IhoAMDCXBhcmFncmFwaCgAkiG2AwdibG9ja0lkAXcKcGRhYWFhYWFhYSgAkiG2AwZpbmRlbnQBfQAA"
+ ],
+ "expected": {
+  "type": "doc",
+  "content": [
+   {
+    "type": "heading",
+    "attrs": {
+     "blockId": "h1aaaaaaaa",
+     "level": 1,
+     "textAlign": null,
+     "indent": 0
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Every node"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "blockId": "p1aaaaaaaa",
+     "textAlign": "center",
+     "indent": 1
+    },
+    "content": [
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "bold"
+       }
+      ],
+      "text": "bold "
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "italic"
+       },
+       {
+        "type": "underline"
+       }
+      ],
+      "text": "italic underline "
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "strike"
+       }
+      ],
+      "text": "strike "
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "https://example.com/x?y=1"
+        }
+       },
+       {
+        "type": "code"
+       }
+      ],
+      "text": "linked code"
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "textColor",
+        "attrs": {
+         "color": "red"
+        }
+       }
+      ],
+      "text": "red"
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "highlight",
+        "attrs": {
+         "color": "yellow"
+        }
+       }
+      ],
+      "text": "marked"
+     },
+     {
+      "type": "text",
+      "text": " H"
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "subscript"
+       }
+      ],
+      "text": "2"
+     },
+     {
+      "type": "text",
+      "text": "O x"
+     },
+     {
+      "type": "text",
+      "marks": [
+       {
+        "type": "superscript"
+       }
+      ],
+      "text": "2"
+     },
+     {
+      "type": "hardBreak"
+     },
+     {
+      "type": "pageLink",
+      "attrs": {
+       "pageId": "019a8f2e-7c1d-7a3b-9c2e-0123456789ab",
+       "targetBlockId": "h1aaaaaaaa"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "entityLink",
+      "attrs": {
+       "kind": "procurement.order",
+       "id": "PO-1042",
+       "label": "PO-1042"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "mention",
+      "attrs": {
+       "id": "019a8f2e-7c1d-7a3b-9c2e-0123456789ac",
+       "email": "ana.ruiz@example.com",
+       "label": "Ana Ruiz"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "date",
+      "attrs": {
+       "date": "2026-11-13"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "status",
+      "attrs": {
+       "text": "In progress",
+       "tone": "info"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "emoji",
+      "attrs": {
+       "char": "🚀",
+       "name": "rocket"
+      }
+     },
+     {
+      "type": "text",
+      "text": " "
+     },
+     {
+      "type": "math",
+      "attrs": {
+       "latex": "E = mc^2"
+      }
+     }
+    ]
+   },
+   {
+    "type": "bulletList",
+    "attrs": {
+     "blockId": "ul1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "attrs": {
+       "blockId": "li1aaaaaaa"
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "attrs": {
+         "blockId": "p2aaaaaaaa",
+         "textAlign": null,
+         "indent": 0
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "one"
+         }
+        ]
+       },
+       {
+        "type": "orderedList",
+        "attrs": {
+         "blockId": "ol1aaaaaaa",
+         "start": 3,
+         "type": null
+        },
+        "content": [
+         {
+          "type": "listItem",
+          "attrs": {
+           "blockId": "li2aaaaaaa"
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "attrs": {
+             "blockId": "p3aaaaaaaa",
+             "textAlign": null,
+             "indent": 0
+            },
+            "content": [
+             {
+              "type": "text",
+              "text": "three"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "taskList",
+    "attrs": {
+     "blockId": "tl1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "taskItem",
+      "attrs": {
+       "blockId": "ti1aaaaaaa",
+       "checked": true
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "attrs": {
+         "blockId": "p4aaaaaaaa",
+         "textAlign": null,
+         "indent": 0
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "done"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "decisionList",
+    "attrs": {
+     "blockId": "dl1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "decisionItem",
+      "attrs": {
+       "blockId": "di1aaaaaaa",
+       "state": "decided"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Ship Docs in S2"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "blockquote",
+    "attrs": {
+     "blockId": "bq1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "attrs": {
+       "blockId": "p5aaaaaaaa",
+       "textAlign": null,
+       "indent": 0
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "quoted"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "codeBlock",
+    "attrs": {
+     "blockId": "cb1aaaaaaa",
+     "language": "rust",
+     "title": "main.rs",
+     "wrap": false,
+     "lineNumbers": true
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "fn main() {\n    println!(\"hi\");\n}"
+     }
+    ]
+   },
+   {
+    "type": "horizontalRule",
+    "attrs": {
+     "blockId": "hr1aaaaaaa"
+    }
+   },
+   {
+    "type": "table",
+    "attrs": {
+     "blockId": "tb1aaaaaaa",
+     "numbered": true,
+     "layout": "wide"
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableHeader",
+        "attrs": {
+         "colspan": 1,
+         "rowspan": 1,
+         "colwidth": [
+          160
+         ],
+         "background": null
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "attrs": {
+           "blockId": "p6aaaaaaaa",
+           "textAlign": null,
+           "indent": 0
+          },
+          "content": [
+           {
+            "type": "text",
+            "text": "Name"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableHeader",
+        "attrs": {
+         "colspan": 1,
+         "rowspan": 1,
+         "colwidth": [
+          240
+         ],
+         "background": null
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "attrs": {
+           "blockId": "p7aaaaaaaa",
+           "textAlign": null,
+           "indent": 0
+          },
+          "content": [
+           {
+            "type": "text",
+            "text": "Value"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "attrs": {
+         "colspan": 2,
+         "rowspan": 1,
+         "colwidth": [
+          160,
+          240
+         ],
+         "background": "green"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "attrs": {
+           "blockId": "p8aaaaaaaa",
+           "textAlign": null,
+           "indent": 0
+          },
+          "content": [
+           {
+            "type": "text",
+            "text": "merged"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "image",
+    "attrs": {
+     "blockId": "im1aaaaaaa",
+     "attachmentId": "019a8f2e-7c1d-7a3b-9c2e-0123456789ad",
+     "blobId": "019a8f2e-7c1d-7a3b-9c2e-0123456789ae",
+     "src": null,
+     "alt": "A chart",
+     "caption": "Figure 1",
+     "width": 480,
+     "naturalWidth": 1200,
+     "naturalHeight": 800,
+     "align": "center"
+    }
+   },
+   {
+    "type": "file",
+    "attrs": {
+     "blockId": "fi1aaaaaaa",
+     "attachmentId": "019a8f2e-7c1d-7a3b-9c2e-0123456789af",
+     "blobId": "019a8f2e-7c1d-7a3b-9c2e-0123456789b0",
+     "name": "spec.pdf",
+     "size": 123456,
+     "mime": "application/pdf"
+    }
+   },
+   {
+    "type": "embed",
+    "attrs": {
+     "blockId": "em1aaaaaaa",
+     "provider": "youtube",
+     "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+     "height": null
+    }
+   },
+   {
+    "type": "embed",
+    "attrs": {
+     "blockId": "em2aaaaaaa",
+     "provider": "figma",
+     "url": "https://www.figma.com/file/AbC123xyz/Design-review",
+     "height": null
+    }
+   },
+   {
+    "type": "linkCard",
+    "attrs": {
+     "blockId": "lc1aaaaaaa",
+     "url": "https://example.com/"
+    }
+   },
+   {
+    "type": "panel",
+    "attrs": {
+     "blockId": "pn1aaaaaaa",
+     "kind": "warning",
+     "emoji": null
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "attrs": {
+       "blockId": "p9aaaaaaaa",
+       "textAlign": null,
+       "indent": 0
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Careful"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "expand",
+    "attrs": {
+     "blockId": "ex1aaaaaaa",
+     "title": "Details"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "attrs": {
+       "blockId": "paaaaaaaaa",
+       "textAlign": null,
+       "indent": 0
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Hidden"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "columns",
+    "attrs": {
+     "blockId": "co1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "column",
+      "attrs": {
+       "width": 33.3
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "attrs": {
+         "blockId": "pbaaaaaaaa",
+         "textAlign": null,
+         "indent": 0
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "left"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "attrs": {
+       "width": 66.7
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "attrs": {
+         "blockId": "pcaaaaaaaa",
+         "textAlign": null,
+         "indent": 0
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "right"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "toc",
+    "attrs": {
+     "blockId": "tc1aaaaaaa",
+     "minLevel": 1,
+     "maxLevel": 3
+    }
+   },
+   {
+    "type": "childPages",
+    "attrs": {
+     "blockId": "cp1aaaaaaa",
+     "pageId": null,
+     "depth": 2
+    }
+   },
+   {
+    "type": "include",
+    "attrs": {
+     "blockId": "in1aaaaaaa",
+     "pageId": "019a8f2e-7c1d-7a3b-9c2e-0123456789ab",
+     "targetBlockId": "pn1aaaaaaa"
+    }
+   },
+   {
+    "type": "mathBlock",
+    "attrs": {
+     "blockId": "mb1aaaaaaa"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "\\int_0^1 x^2 \\, dx = \\tfrac{1}{3}"
+     }
+    ]
+   },
+   {
+    "type": "diagram",
+    "attrs": {
+     "blockId": "dg1aaaaaaa",
+     "kind": "mermaid"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "graph TD\n  A --> B"
+     }
+    ]
+   },
+   {
+    "type": "paragraph",
+    "attrs": {
+     "blockId": "pdaaaaaaaa",
+     "textAlign": null,
+     "indent": 0
+    }
+   }
+  ]
+ },
+ "anchors": [
+  {
+   "text": "underline",
+   "start": {
+    "type": {
+     "client": 4242,
+     "clock": 16
+    },
+    "item": {
+     "client": 4242,
+     "clock": 32
+    },
+    "assoc": -1
+   },
+   "end": {
+    "type": {
+     "client": 4242,
+     "clock": 16
+    },
+    "item": {
+     "client": 4242,
+     "clock": 41
+    },
+    "assoc": -1
+   }
+  },
+  {
+   "text": "Careful",
+   "start": {
+    "type": {
+     "client": 4242,
+     "clock": 321
+    },
+    "assoc": -1
+   },
+   "end": {
+    "type": {
+     "client": 4242,
+     "clock": 321
+    },
+    "item": {
+     "client": 4242,
+     "clock": 328
+    },
+    "assoc": -1
+   }
+  },
+  {
+   "text": "Value",
+   "start": {
+    "type": {
+     "client": 4242,
+     "clock": 261
+    },
+    "assoc": -1
+   },
+   "end": {
+    "type": {
+     "client": 4242,
+     "clock": 261
+    },
+    "item": {
+     "client": 4242,
+     "clock": 266
+    },
+    "assoc": -1
+   }
+  }
+ ]
+}

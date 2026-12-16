@@ -1,0 +1,11 @@
+<h2>Firmware snippet</h2><ac:structured-macro ac:name="code" ac:schema-version="1" ac:macro-id="22222222-3333-4444-8555-666666666501"><ac:parameter ac:name="language">python</ac:parameter><ac:parameter ac:name="title">zorblax/spin.py</ac:parameter><ac:parameter ac:name="linenumbers">true</ac:parameter><ac:parameter ac:name="theme">Midnight</ac:parameter><ac:plain-text-body><![CDATA[def spin(rpm: int) -> float:
+    """Spin the Zorblax sprocket and return peak vibration."""
+    if rpm < 0 or rpm > 3000:
+        raise ValueError("rpm out of range")
+    return read_vibration(rpm) * 1.0  # mm/s
+]]></ac:plain-text-body></ac:structured-macro><ac:structured-macro ac:name="code" ac:schema-version="1" ac:macro-id="22222222-3333-4444-8555-666666666502"><ac:parameter ac:name="language">yaml</ac:parameter><ac:parameter ac:name="collapse">true</ac:parameter><ac:parameter ac:name="firstline">10</ac:parameter><ac:plain-text-body><![CDATA[rig:
+  name: spin-rig-2
+  limits: {rpm: 3000}
+]]></ac:plain-text-body></ac:structured-macro><ac:structured-macro ac:name="code" ac:schema-version="1"><ac:plain-text-body><![CDATA[plain code without a language & with <angle> brackets]]></ac:plain-text-body></ac:structured-macro><ac:structured-macro ac:name="code" ac:schema-version="1"><ac:parameter ac:name="language">sql</ac:parameter><ac:plain-text-body><![CDATA[SELECT run, max(vib) FROM spin_runs WHERE part = 'zorblax' GROUP BY run;]]></ac:plain-text-body></ac:structured-macro><h2>No format</h2><ac:structured-macro ac:name="noformat" ac:schema-version="1"><ac:parameter ac:name="nopanel">true</ac:parameter><ac:plain-text-body><![CDATA[2026-11-03 10:42:01 spin-rig-2 OK rpm=1200 vib=0.8
+2026-11-03 10:44:13 spin-rig-2 WARN rpm=2400 vib=4.1]]></ac:plain-text-body></ac:structured-macro><h2>Preformatted HTML</h2><pre>raw &lt;pre&gt; block
+  keeps   spacing</pre><p>Inline <code>zorblax-cli --help</code> stays a code mark.</p>
