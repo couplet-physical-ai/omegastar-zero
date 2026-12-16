@@ -20,6 +20,7 @@ import type { ErpInfo } from "./types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const answer = (status: number, data: unknown) => ({ status, contentType: "application/json", body: encode(data) });
 const ERP_ON: ServerModule[] = [{ id: "erp", name: "ERP", enabled: true, kind: "service" }];
 
 function transport(fake: FakeErp, modules: ServerModule[], override?: (method: string, path: string) => { status: number; body: unknown } | null): Transport {
@@ -27,7 +28,6 @@ function transport(fake: FakeErp, modules: ServerModule[], override?: (method: s
     ...webTransport,
     request: async (method, path, _headers, body) => {
       const url = new URL(path, "http://app.test");
-      const answer = (status: number, data: unknown) => ({ status, contentType: "application/json", body: encode(data) });
       const forced = override?.(method, url.pathname);
       if (forced) return answer(forced.status, forced.body);
       if (url.pathname === "/api/modules") return answer(200, { items: modules });
@@ -118,16 +118,20 @@ async function violations(scope: Element) {
   return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
 }
 
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
 let fake: FakeErp;
 
 beforeEach(() => {
   if (!HTMLDialogElement.prototype.showModal) {
-    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
-      this.setAttribute("open", "");
-    };
-    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
-      this.removeAttribute("open");
-    };
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = closeDialog;
   }
   fake = createFakeErp({ today: new Date().toISOString().slice(0, 10) });
   useTransport(transport(fake, ERP_ON));

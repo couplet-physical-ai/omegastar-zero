@@ -48,7 +48,7 @@ A body the books refuse answers `422` with code `erp_invalid`, and `error.fields
            "fields": {"due_date": "Due date cannot be before the bill date."}}}
 ```
 
-Field names are the body's own, with `lines.<index>.<field>` for a line, as `lines.0.qty`. A message the books do not tie to a field goes in `message` only. `403 forbidden` means the caller's ERP role does not allow the action. `409 erp_not_draft` means the document is no longer a draft, and `409 erp_conflict` means someone changed it meanwhile.
+Field names are the body's own, with `lines.<index>.<field>` for a line, as `lines.0.qty`. A message the books do not tie to a field goes in `message` only. `403 forbidden`: the caller's ERP role does not allow it. `409 erp_not_draft` means the document is no longer a draft, and `409 erp_conflict` means someone else changed it while the caller was editing.
 
 ## Service
 

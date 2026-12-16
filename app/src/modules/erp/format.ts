@@ -58,9 +58,9 @@ function separators(locale?: string): { group: string; decimal: string } {
 
 /**
  * What someone typed as an amount or quantity, as a dot decimal string, or null when it is not a number.
- * Reads the locale's own separators (`1.234,5` in German). A group separator must be followed by three
- * digits, so `1,25` in English is refused rather than read as 125. Where the decimal mark is a comma, a
- * lone dot with one or two digits after it (`12.5`) still reads as a decimal.
+ * Reads the locale's own separators (`1.234,5` in German).
+ * A group separator must be followed by three digits, so `1,25` in English is refused rather than read as 125.
+ * Where the decimal mark is a comma, a lone dot with one or two digits after it (`12.5`) still reads as a decimal.
  */
 export function parseDecimal(input: string, locale?: string): string | null {
   const { group, decimal } = separators(locale);

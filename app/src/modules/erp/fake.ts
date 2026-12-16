@@ -1,5 +1,5 @@
-// An in-memory ERP API that follows contract/erp.md, for the module's tests and for screenshots against
-// a mock server. The app itself never imports it.
+// An in-memory ERP API that follows contract/erp.md.
+// The module's tests and the screenshot mock server use it; the app itself never imports it.
 import { addDays, compareDecimals, lineAmount, sumDecimals } from "./format";
 import type {
   Approval,
