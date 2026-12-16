@@ -46,7 +46,7 @@
   display: flex; align-items: center; gap: 8px; height: 30px; padding-right: 8px; border-radius: var(--r-sm);
   font-size: var(--fs); color: var(--ink); cursor: pointer; user-select: none;
 }
-.dx-pick-row:hover { background: var(--hover); }
+.dx-pick-row:hover, .dx-pick-row.dx-pick-active { background: var(--hover); }
 .dx-pick-row[aria-selected="true"] { background: var(--press); font-weight: 600; }
 .dx-pick-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dx-pick-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 400; color: var(--ink-3); }

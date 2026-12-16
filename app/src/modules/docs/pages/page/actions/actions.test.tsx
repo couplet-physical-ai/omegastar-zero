@@ -19,6 +19,8 @@ import { PageHeader, roomWord, type RoomWord } from "../PageHeader";
 import type { LiveState } from "../../../data/live";
 import type { Level } from "../../../data/types";
 import { consequence, MoveCopyDialog } from "./MoveCopyDialog";
+import { PermissionsProvider } from "../../../../../ui";
+import { installSpacesRoutes } from "../../../shell/sidebar/fakeSpaces";
 import { exportFileName, isCutExport } from "./exportPage";
 import { PageActions } from "./PageActions";
 
@@ -41,6 +43,7 @@ const more = () => fireEvent.click(screen.getByRole("button", { name: "More acti
 const item = (name: RegExp) => screen.getByRole("menuitem", { name });
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   setDocsTransport(s);
   installPageRoutes(s);
@@ -408,6 +411,8 @@ describe("Move and copy", () => {
     );
     expect(screen.queryByRole("button", { name: /^Move (here|anyway)$/ })).toBeNull();
     view.unmount();
+    // Someone else, without the first one's draft.
+    sessionStorage.clear();
     s.pages.get(a.id)!.meta.my_level = "admin";
     const onDone = vi.fn();
     render(<MoveCopyDialog page={{ ...page, my_level: "admin" }} mode="move" onClose={() => {}} onDone={onDone} />);
@@ -529,6 +534,54 @@ describe("Move and copy", () => {
     expect(await screen.findByText("That would put pages more than 2 levels deep, the most Docs allows. Choose a place higher up.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Move here" }) as HTMLButtonElement).disabled).toBe(true);
     expect(s.calls.some((c) => c.endsWith("/move"))).toBe(false);
+  });
+
+  it("a refused copy keeps the title and choices, with the reason under the title, and fills in again when reopened", async () => {
+    const { a } = await setup();
+    const send = s.request.bind(s);
+    s.request = (async (m: Parameters<typeof send>[0], path: string, body?: unknown) => {
+      const go = path.endsWith("/copy") && !(body as { dry_run?: boolean } | undefined)?.dry_run;
+      if (go) throw new ConnectError({ status: 400, code: "docs_text_too_long", message: "title is at most 500 characters", hint: "", fields: { title: "Title is at most 500 characters" } });
+      return send(m, path, body);
+    }) as typeof s.request;
+    const page = { ...(await docs().page(a.id)), my_level: "edit" as const };
+    const view = render(<MoveCopyDialog page={page} mode="copy" onClose={() => {}} onDone={() => {}} />);
+    await screen.findByRole("listbox", { name: "Pages" });
+    const title = screen.getByLabelText("Title of the copy") as HTMLInputElement;
+    fireEvent.change(title, { target: { value: "Runbook, the long one" } });
+    fireEvent.click(screen.getByLabelText("Labels"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy here" })));
+    await waitFor(() => expect(title.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.getElementById(title.getAttribute("aria-describedby")!)?.textContent).toBe("Title is at most 500 characters.");
+    expect(title.value).toBe("Runbook, the long one");
+    expect((screen.getByLabelText("Labels") as HTMLInputElement).checked).toBe(false);
+    view.unmount();
+    render(<MoveCopyDialog page={page} mode="copy" onClose={() => {}} onDone={() => {}} />);
+    await screen.findByRole("listbox", { name: "Pages" });
+    expect((screen.getByLabelText("Title of the copy") as HTMLInputElement).value).toBe("Runbook, the long one");
+    fireEvent.change(screen.getByLabelText("Title of the copy"), { target: { value: " " } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy here" })));
+    expect(screen.getByLabelText("Title of the copy").getAttribute("aria-invalid")).toBe("true");
+    expect(s.pages.size).toBe(3);
+  });
+
+  it("the spaces end with Add new space for people who may create one; the new space is picked", async () => {
+    installSpacesRoutes(s);
+    const { page } = await setup();
+    render(
+      <PermissionsProvider can={(p) => p === "docs:write"}>
+        <MoveCopyDialog page={page} mode="move" onClose={() => {}} onDone={() => {}} />
+      </PermissionsProvider>,
+    );
+    const spaces = await screen.findByRole("listbox", { name: "Spaces" });
+    fireEvent.change(screen.getByPlaceholderText("Find a space"), { target: { value: "Pump lab" } });
+    fireEvent.click(within(spaces).getByRole("option", { name: "Add new space…" }));
+    const dlg = await screen.findByRole("dialog", { name: "Create a space" });
+    expect((within(dlg).getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Pump lab");
+    await act(async () => fireEvent.click(within(dlg).getByRole("button", { name: "Create space" })));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create a space" })).toBeNull());
+    expect(s.spaces.get("PL")).toMatchObject({ name: "Pump lab" });
+    await screen.findByRole("option", { name: /Top level of Pump lab/ });
   });
 
   it("names a restricted destination in one line", () => {
