@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use crate::SetupError;
 use crate::database::Dsn;
 use crate::podman::is_root;
-use crate::serverfile::{Secrets, VAULT_URL, ZULIP_URL};
+use crate::serverfile::{KEYCLOAK_URL, Secrets, VAULT_URL, ZULIP_URL};
 
 /// The Keycloak service: a lone podman container or a K3s Deployment.
 pub const KEYCLOAK_SERVICE: &str = "omz-keycloak";
@@ -153,13 +153,10 @@ fn chat_shape() -> ServiceSpec {
     spec
 }
 
-/// The three services with only their names and ports: enough to find where they are reached.
+/// The three services with their names, ports and containers' names and images but no configuration:
+/// enough to find where they are reached, read their health and logs.
 pub(crate) fn shapes() -> [(Bundled, ServiceSpec); 3] {
-    [
-        (Bundled::Keycloak, keycloak_shape()),
-        (Bundled::Vaultwarden, vaultwarden_shape()),
-        (Bundled::Zulip, chat_shape()),
-    ]
+    Bundled::ALL.map(|service| (service, service.shape()))
 }
 
 pub(crate) fn keycloak(env: &ServiceEnv, at: &Placement) -> ServiceSpec {
@@ -370,6 +367,44 @@ impl Bundled {
         }
     }
 
+    /// The service without its configuration: names, ports, and each container's name and image.
+    pub(crate) fn shape(self) -> ServiceSpec {
+        let (mut spec, containers) = match self {
+            Self::Keycloak => (keycloak_shape(), vec![("keycloak", images::KEYCLOAK)]),
+            Self::Vaultwarden => (
+                vaultwarden_shape(),
+                vec![("vaultwarden", images::VAULTWARDEN)],
+            ),
+            Self::Zulip => (
+                chat_shape(),
+                vec![
+                    ("zulip-redis", images::REDIS),
+                    ("zulip-memcached", images::MEMCACHED),
+                    ("zulip-rabbitmq", images::RABBITMQ),
+                    (ZULIP_CONTAINER, images::ZULIP),
+                ],
+            ),
+        };
+        spec.containers = containers
+            .into_iter()
+            .map(|(name, image)| Container::new(name, image))
+            .collect();
+        spec
+    }
+
+    /// Its id in the API: `keycloak`, `vaultwarden` or `zulip`.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Keycloak => "keycloak",
+            Self::Vaultwarden => "vaultwarden",
+            Self::Zulip => "zulip",
+        }
+    }
+
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|service| service.id() == id)
+    }
+
     /// The service's spec for `env` on the runtime of `config`.
     pub(crate) fn spec(self, env: &ServiceEnv, config: &Config) -> ServiceSpec {
         let at = Placement::new(config);
@@ -377,6 +412,15 @@ impl Bundled {
             Self::Keycloak => keycloak(env, &at),
             Self::Vaultwarden => vaultwarden(env, &at),
             Self::Zulip => chat(env, &at),
+        }
+    }
+
+    /// Where the daemon reaches it: the configured URL, else the podman default.
+    pub(crate) fn url(self, config: &Config) -> &str {
+        match self {
+            Self::Keycloak => config.keycloak.url.as_deref().unwrap_or(KEYCLOAK_URL),
+            Self::Vaultwarden => config.vault.url.as_deref().unwrap_or(VAULT_URL),
+            Self::Zulip => config.zulip.url.as_deref().unwrap_or(ZULIP_URL),
         }
     }
 
@@ -750,6 +794,16 @@ mod tests {
     }
 
     #[test]
+    fn services_are_found_by_their_api_ids() {
+        let ids: Vec<_> = Bundled::ALL.iter().map(|service| service.id()).collect();
+        assert_eq!(ids, ["keycloak", "vaultwarden", "zulip"]);
+        for service in Bundled::ALL {
+            assert_eq!(Bundled::from_id(service.id()), Some(service));
+        }
+        assert_eq!(Bundled::from_id("chat"), None);
+    }
+
+    #[test]
     fn every_service_names_its_spec_and_log_container() {
         let config = Config::default();
         let names: Vec<_> = Bundled::ALL.iter().map(|service| service.name()).collect();
@@ -760,18 +814,25 @@ mod tests {
             assert_eq!(spec.name, target.service);
             assert!(spec.containers.iter().any(|c| c.name == target.container));
         }
-        let shaped: Vec<_> = shapes()
-            .iter()
-            .map(|(service, spec)| (*service, spec.name.clone(), spec.containers.len()))
-            .collect();
-        assert_eq!(
-            shaped,
-            [
-                (Bundled::Keycloak, "omz-keycloak".to_owned(), 0),
-                (Bundled::Vaultwarden, "omz-vaultwarden".to_owned(), 0),
-                (Bundled::Zulip, "omz-chat".to_owned(), 0),
-            ]
-        );
+        for (service, shape) in shapes() {
+            let spec = service.spec(&env(None), &config);
+            assert_eq!(shape.name, spec.name);
+            assert_eq!(shape.ports, spec.ports);
+            assert_eq!(shape.hostname, spec.hostname);
+            assert_eq!(shape.host_network, spec.host_network);
+            let skeleton: Vec<_> = shape
+                .containers
+                .iter()
+                .map(|c| (&c.name, &c.image))
+                .collect();
+            let full: Vec<_> = spec
+                .containers
+                .iter()
+                .map(|c| (&c.name, &c.image))
+                .collect();
+            assert_eq!(skeleton, full);
+            assert_eq!(shape.containers[0].env.len(), 0);
+        }
         assert!(may_manage(&k3s(None)).is_ok());
     }
 }

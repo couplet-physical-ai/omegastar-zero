@@ -62,6 +62,20 @@ async fn start_all(setup: &Setup, env: &ServiceEnv) -> Result<Applied, SetupErro
     Ok(zulip)
 }
 
+/// Replaces one bundled service even when its settings are unchanged, keeping its data, and waits until it is healthy.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn restart(setup: &Setup, service: Bundled) -> Result<(), SetupError> {
+    let config = setup.app().config();
+    may_manage(config)?;
+    let env = service_env(setup).await?;
+    services::start(config, service, &env, Policy::Always).await?;
+    wait_healthy(setup.app().http(), config, service).await?;
+    if service == Bundled::Zulip {
+        zulip_started(setup, &env.public.host).await?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(test, mutants::skip)]
 async fn service_env(setup: &Setup) -> Result<ServiceEnv, SetupError> {
     let mut env = setup.service_env()?;

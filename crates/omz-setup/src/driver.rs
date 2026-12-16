@@ -4,14 +4,14 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use omz_core::config::RuntimeKind;
-use omz_core::{Config, Error, settings};
+use omz_core::{Error, settings};
 use omz_runtime::{Backend, ImageState, Policy, Runtime, images};
 use tracing::info;
 
 use crate::machine::{Setup, Start};
 use crate::podman::{PullProgress, exists, pull_api, pull_cli};
 use crate::registry::layer_sizes;
-use crate::serverfile::{KEYCLOAK_URL, VAULT_URL, ZULIP_URL, save_domain};
+use crate::serverfile::save_domain;
 use crate::services::{self, Bundled, may_manage, wait_healthy};
 use crate::state::{Status, StepId};
 use crate::{SetupError, peers};
@@ -225,16 +225,7 @@ async fn start(
     if service == Bundled::Zulip {
         zulip_started(setup, &env.public.host).await?;
     }
-    Ok(format!("healthy at {}", service_url(config, service)))
-}
-
-/// Where the daemon reaches `service`.
-fn service_url(config: &Config, service: Bundled) -> &str {
-    match service {
-        Bundled::Keycloak => config.keycloak.url.as_deref().unwrap_or(KEYCLOAK_URL),
-        Bundled::Vaultwarden => config.vault.url.as_deref().unwrap_or(VAULT_URL),
-        Bundled::Zulip => config.zulip.url.as_deref().unwrap_or(ZULIP_URL),
-    }
+    Ok(format!("healthy at {}", service.url(config)))
 }
 
 /// Zulip's first migration sets the role's default `search_path`; undo it so the role's other users keep theirs.
@@ -319,37 +310,28 @@ async fn domain(setup: Setup) -> Result<String, SetupError> {
 mod tests {
     use omz_core::Config;
 
-    use super::{k3s_images_detail, megabytes, percent, runnable, service_url, short_name};
+    use super::{k3s_images_detail, megabytes, percent, runnable, short_name};
     use crate::services::Bundled;
     use crate::state::{Status, StepId};
 
     #[test]
     fn step_details_name_where_the_services_are() {
         let mut config = Config::default();
+        assert_eq!(Bundled::Keycloak.url(&config), "http://127.0.0.1:8180/kc");
         assert_eq!(
-            service_url(&config, Bundled::Keycloak),
-            "http://127.0.0.1:8180/kc"
-        );
-        assert_eq!(
-            service_url(&config, Bundled::Vaultwarden),
+            Bundled::Vaultwarden.url(&config),
             "http://127.0.0.1:8280/vault"
         );
-        assert_eq!(
-            service_url(&config, Bundled::Zulip),
-            "http://127.0.0.1:8380"
-        );
+        assert_eq!(Bundled::Zulip.url(&config), "http://127.0.0.1:8380");
         config.keycloak.url = Some("http://10.43.0.6:8180/kc".to_owned());
         config.vault.url = Some("http://10.43.0.7:8280/vault".to_owned());
         config.zulip.url = Some("http://10.43.0.8".to_owned());
+        assert_eq!(Bundled::Keycloak.url(&config), "http://10.43.0.6:8180/kc");
         assert_eq!(
-            service_url(&config, Bundled::Keycloak),
-            "http://10.43.0.6:8180/kc"
-        );
-        assert_eq!(
-            service_url(&config, Bundled::Vaultwarden),
+            Bundled::Vaultwarden.url(&config),
             "http://10.43.0.7:8280/vault"
         );
-        assert_eq!(service_url(&config, Bundled::Zulip), "http://10.43.0.8");
+        assert_eq!(Bundled::Zulip.url(&config), "http://10.43.0.8");
         assert_eq!(k3s_images_detail(6, 0), "6 images pulled on the K3s node");
         assert_eq!(
             k3s_images_detail(0, 6),
