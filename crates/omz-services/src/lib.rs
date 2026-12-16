@@ -4,6 +4,7 @@
 //! Its API and UI go through the server's proxy with a signed `X-Omz-Actor` token,
 //! and its operations join `/api/openapi.json`.
 
+mod catalog;
 mod crypto;
 mod database;
 mod events;
@@ -31,8 +32,9 @@ use tracing::debug;
 use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 
+pub use catalog::{ADDONS, Addon, CatalogEntry};
 pub use database::Access;
-pub use http::{ServiceList, ServiceView};
+pub use http::{Catalog, ServiceList, ServiceView};
 pub use install::{INTERNAL_ADDR, INTERNAL_URL, InstallBody, JWKS_PATH, Purge};
 pub use manifest::{MANIFEST_FILE, Manifest};
 pub use proxy::{ACTOR_HEADER, api as proxy};
@@ -55,6 +57,7 @@ pub struct AgentCall;
 #[openapi(
     paths(
         http::list,
+        http::catalog,
         http::get,
         http::install,
         http::update,
@@ -81,6 +84,7 @@ pub fn spec() -> ModuleSpec {
 fn routes(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/services", get(http::list).post(http::install))
+        .route("/api/v1/services/catalog", get(http::catalog))
         .route(
             "/api/v1/services/{id}",
             get(http::get)

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use crate::catalog::{self, CatalogEntry};
 use crate::install::{self, InstallBody, Purge, plugin_id};
 use crate::manifest::Manifest;
 use crate::runtime::{self, Kind};
@@ -124,6 +125,30 @@ pub(crate) async fn list(State(state): State<AppState>, actor: Actor) -> Result<
     let rows = store::all(state.db()?.pool()).await?;
     Ok(Json(ServiceList {
         items: rows.into_iter().map(ServiceView::from).collect(),
+        next_cursor: None,
+    }))
+}
+
+/// The add-on catalog; there is only ever one page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Catalog {
+    pub items: Vec<CatalogEntry>,
+    pub next_cursor: Option<String>,
+}
+
+#[utoipa::path(get, path = "/api/v1/services/catalog", tag = "services", operation_id = "services.catalog",
+    summary = "List the add-on modules this server offers and whether each is installed",
+    description = "Install one with services.install and its id as source, e.g. {\"source\": \"procure\"}.",
+    responses((status = 200, body = Catalog)))]
+pub(crate) async fn catalog(State(state): State<AppState>, actor: Actor) -> Result<Json<Catalog>> {
+    actor.require(READ)?;
+    let installed: Vec<String> = store::all(state.db()?.pool())
+        .await?
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    Ok(Json(Catalog {
+        items: catalog::entries(&installed),
         next_cursor: None,
     }))
 }
