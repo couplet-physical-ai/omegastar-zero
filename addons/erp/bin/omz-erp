@@ -1,0 +1,150 @@
+#!/bin/bash
+# Starts one ERP process: backend, websocket, queue, scheduler or frontend.
+# The site configuration comes from the OMZ_ERP_* environment, written before every start.
+set -euo pipefail
+cd /home/frappe/frappe-bench
+env/bin/python /usr/local/lib/omz-erp/site_config.py
+socket=/home/frappe/frappe-bench/sites/.omz/socketio.sock
+
+# Runs "$@" as a child so SIGTERM reaches it: a process that is PID 1 ignores signals it has no handler for.
+forward() {
+  "$@" &
+  local child=$! rc=0
+  trap 'kill -TERM "$child" 2>/dev/null || true' TERM INT
+  wait "$child" || rc=$?
+  while kill -0 "$child" 2>/dev/null; do
+    wait "$child" || rc=$?
+  done
+  exit "$rc"
+}
+
+wait_db() {
+  local _
+  for _ in $(seq 1 120); do
+    if env/bin/python -c 'import os, socket; socket.create_connection((os.environ["OMZ_ERP_DB_HOST"], int(os.environ["OMZ_ERP_DB_PORT"])), 2)' 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "the database did not come up" >&2
+  return 1
+}
+
+backups="sites/${OMZ_ERP_SITE}/private/backups"
+jobs=/home/frappe/frappe-bench/sites/.omz/jobs
+
+# A step id or a path under the jobs directory, nothing else.
+job_path() {
+  case "$1" in
+    "$jobs"/*/* | *..* ) echo "invalid path" >&2; exit 2 ;;
+    "$jobs"/?*) ;;
+    *) echo "invalid path" >&2; exit 2 ;;
+  esac
+}
+
+job_id() {
+  case "${1:-}" in
+    *[!a-z0-9-]* | "") echo "invalid step id" >&2; exit 2 ;;
+  esac
+}
+
+case "${1:-}" in
+  job)
+    # $2: the step id; the rest: the omz-erp command to run detached. Its log and exit status stay in the jobs directory.
+    job_id "${2:-}"
+    id=$2
+    shift 2
+    mkdir -p "$jobs"
+    rm -f "$jobs/$id.rc" "$jobs/$id.log"
+    setsid sh -c 'omz-erp "$@" > "$0.log" 2>&1 < /dev/null; echo $? > "$0.rc.part"; mv "$0.rc.part" "$0.rc"' "$jobs/$id" "$@" > /dev/null 2>&1 < /dev/null &
+    echo started
+    ;;
+  job-status)
+    job_id "${2:-}"
+    if [ -f "$jobs/$2.rc" ]; then
+      echo "done $(cat "$jobs/$2.rc")"
+    else
+      echo running
+    fi
+    tail -c 6000 "$jobs/$2.log" 2>/dev/null || true
+    ;;
+  put)
+    # $2: a file in the jobs directory; stdin: its content, readable by the ERP user only.
+    job_path "${2:-}"
+    umask 077
+    mkdir -p "$jobs"
+    cat > "$2.part"
+    mv "$2.part" "$2"
+    ;;
+  take)
+    job_path "${2:-}"
+    cat "$2"
+    rm -f "$2"
+    ;;
+  new-site)
+    if [ -f "sites/${OMZ_ERP_SITE}/site_config.json" ]; then
+      echo "the site exists"
+      exit 0
+    fi
+    wait_db
+    exec bench new-site "$OMZ_ERP_SITE" --mariadb-user-host-login-scope=% --db-root-username root \
+      --db-root-password "$OMZ_ERP_DB_ROOT_PASSWORD" --admin-password "$OMZ_ERP_ADMIN_PASSWORD" \
+      --install-app erpnext --install-app omz_bridge --set-default
+    ;;
+  configure)
+    # $2: the input file, removed once read; $3: where the result goes.
+    wait_db
+    exec bench --site "$OMZ_ERP_SITE" execute omz_bridge.setup.configure_file --args "[\"$2\", \"$3\"]"
+    ;;
+  migrate)
+    wait_db
+    exec bench --site "$OMZ_ERP_SITE" migrate
+    ;;
+  backup)
+    exec bench --site "$OMZ_ERP_SITE" backup --with-files
+    ;;
+  backups)
+    mkdir -p "$backups"
+    exec ls -1 "$backups"
+    ;;
+  restore)
+    # $2: the backup's id, the time stamp its files start with.
+    case "${2:-}" in
+      *[!0-9_]* | "") echo "invalid backup id" >&2; exit 2 ;;
+    esac
+    db=$(ls "$backups/$2"-*-database.sql.gz)
+    args=(--force --db-root-username root --db-root-password "$OMZ_ERP_DB_ROOT_PASSWORD")
+    public=$(ls "$backups/$2"-*-files.tar 2>/dev/null | grep -v -- -private-files.tar | head -n 1 || true)
+    private=$(ls "$backups/$2"-*-private-files.tar 2>/dev/null | head -n 1 || true)
+    [ -n "$public" ] && args+=(--with-public-files "$public")
+    [ -n "$private" ] && args+=(--with-private-files "$private")
+    exec bench --site "$OMZ_ERP_SITE" restore "$db" "${args[@]}"
+    ;;
+  backend)
+    exec env/bin/gunicorn --chdir=/home/frappe/frappe-bench/sites \
+      --bind="127.0.0.1:${OMZ_ERP_BACKEND_PORT}" --workers="${OMZ_ERP_WORKERS:-2}" --threads=4 \
+      --worker-class=gthread --worker-tmp-dir=/dev/shm --timeout=120 --graceful-timeout=30 \
+      --preload frappe.app:application
+    ;;
+  websocket)
+    rm -f "$socket"
+    forward node /home/frappe/frappe-bench/apps/frappe/socketio.js
+    ;;
+  queue)
+    exec bench worker --queue long,default,short
+    ;;
+  scheduler)
+    forward bench schedule
+    ;;
+  frontend)
+    export BACKEND="127.0.0.1:${OMZ_ERP_BACKEND_PORT}" SOCKETIO="unix:${socket}" \
+      NGINX_LISTEN_PORT="${OMZ_ERP_LISTEN:-127.0.0.1}:${OMZ_ERP_HTTP_PORT}" FRAPPE_SITE_NAME_HEADER="${OMZ_ERP_SITE}" \
+      TRUST_UPSTREAM_FORWARDED_PROTO=on UPSTREAM_REAL_IP_ADDRESS=127.0.0.1 \
+      UPSTREAM_REAL_IP_HEADER=X-Forwarded-For UPSTREAM_REAL_IP_RECURSIVE=off \
+      PROXY_READ_TIMEOUT=300 CLIENT_MAX_BODY_SIZE=50m
+    exec nginx-entrypoint.sh
+    ;;
+  *)
+    exec "$@"
+    ;;
+esac

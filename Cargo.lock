@@ -3386,6 +3386,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "omz-erp"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "mutants",
+ "omz-core",
+ "omz-identity",
+ "omz-mcp",
+ "omz-notify",
+ "omz-runtime",
+ "omz-services",
+ "omz-setup",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "omz-identity"
 version = "0.1.1"
 dependencies = [
@@ -3596,6 +3625,7 @@ dependencies = [
  "omz-connections",
  "omz-core",
  "omz-docs",
+ "omz-erp",
  "omz-identity",
  "omz-mcp",
  "omz-meet",

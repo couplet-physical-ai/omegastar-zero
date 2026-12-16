@@ -523,7 +523,7 @@ impl Keycloak {
     }
 
     /// `<keycloak>/admin/realms/<realm>/<path…>`, each part percent-encoded as one segment.
-    pub(crate) fn url(&self, path: &[&str]) -> Result<Url> {
+    pub fn url(&self, path: &[&str]) -> Result<Url> {
         let realm = [self.realm.as_str()];
         join(&self.base, &["admin", "realms"], &realm, path)
     }
@@ -533,16 +533,12 @@ impl Keycloak {
         join(&self.base, &["admin", "realms"], &[], &[])
     }
 
-    pub(crate) fn request(&self, method: Method, url: Url) -> RequestBuilder {
+    pub fn request(&self, method: Method, url: Url) -> RequestBuilder {
         self.http.request(method, url)
     }
 
     /// Sends `request` with the admin token. A token Keycloak refuses is not reused.
-    pub(crate) async fn send(
-        &self,
-        request: RequestBuilder,
-        what: &'static str,
-    ) -> Result<Response> {
+    pub async fn send(&self, request: RequestBuilder, what: &'static str) -> Result<Response> {
         let response = request
             .bearer_auth(&self.token)
             .send()
@@ -559,11 +555,7 @@ impl Keycloak {
         TOKENS.remove(&service_token_key(&self.base, &self.realm));
     }
 
-    pub(crate) async fn get_json<T: DeserializeOwned>(
-        &self,
-        url: Url,
-        what: &'static str,
-    ) -> Result<T> {
+    pub async fn get_json<T: DeserializeOwned>(&self, url: Url, what: &'static str) -> Result<T> {
         self.send(self.http.get(url), what)
             .await?
             .json()

@@ -1,7 +1,8 @@
 //! `services.backup` and `services.restore`: a module's data as a `pg_dump` archive.
 //! Archives live under `<data_dir>/backups/<id>/`.
 //! An installed service module's data is its schema in the server's database.
-//! A built-in engine's is its own database (see [`crate::engines`]).
+//! A built-in engine's is its own database (see [`crate::engines`]), unless the engine
+//! backs up its data itself through [`crate::engines::OwnBackup`].
 
 use std::io;
 use std::path::{Path as FsPath, PathBuf};
@@ -23,7 +24,7 @@ use url::Url;
 use utoipa::ToSchema;
 
 use crate::database::server_url;
-use crate::engines::{self, Engine, EngineDatabase};
+use crate::engines::{self, Engine, EngineDatabase, OwnBackup};
 use crate::store::Row;
 use crate::{install, runtime, store};
 
@@ -67,9 +68,17 @@ enum Holder {
     },
 }
 
+/// Who writes and reads a module's backups.
+enum Keeper {
+    /// An engine that backs up its own data.
+    Own(&'static dyn OwnBackup),
+    /// `pg_dump` and `pg_restore`, on the data [`Holder`] names.
+    Postgres(Holder),
+}
+
 #[utoipa::path(post, path = "/api/v1/services/{id}/backups", tag = "services", operation_id = "services.backup",
     summary = "Back up a module's data: an installed service module's schema or a built-in engine's database (admin)",
-    description = "Writes a pg_dump archive under the server's data directory and answers its file name, which services.restore takes. The module keeps running.",
+    description = "Writes a pg_dump archive under the server's data directory and answers its file name, which services.restore takes. An engine that keeps its data outside PostgreSQL (the ERP) writes its own archive there instead. The module keeps running.",
     params(("id" = String, Path, description = "Module id")),
     responses((status = 201, body = Backup)))]
 pub(crate) async fn backup(
@@ -84,7 +93,7 @@ pub(crate) async fn backup(
 
 #[utoipa::path(post, path = "/api/v1/services/{id}/restore", tag = "services", operation_id = "services.restore",
     summary = "Replace a module's data with a backup services.backup made (admin)",
-    description = "Stops the module, restores the archive over its schema or database, and starts it again. Data written after the backup is lost.",
+    description = "Stops the module, restores the archive over its schema or database, and starts it again; an engine that wrote its own archive restores it itself. Data written after the backup is lost.",
     params(("id" = String, Path, description = "Module id")),
     request_body = RestoreBody,
     extensions(("x-omz-destructive" = json!(true))),
@@ -115,6 +124,13 @@ async fn finish<T: Send + 'static>(
         message: format!("the backup or restore stopped: {error}"),
         hint: "Check the server log, then services.get or the module's status.",
     })?
+}
+
+async fn keeper(state: &AppState, id: &str) -> Result<Keeper> {
+    if let Some(own) = engines::find(id).and_then(|engine| engine.own_backup()) {
+        return Ok(Keeper::Own(own));
+    }
+    holder(state, id).await.map(Keeper::Postgres)
 }
 
 async fn holder(state: &AppState, id: &str) -> Result<Holder> {
@@ -170,8 +186,7 @@ pub(crate) fn is_backup_of(id: &str, file: &str) -> bool {
 }
 
 async fn create(state: &AppState, id: &str) -> Result<Backup> {
-    let holder = holder(state, id).await?;
-    let (url, options) = source(state, id, &holder)?;
+    let keeper = keeper(state, id).await?;
     let dir = backup_dir(&state.config().data_dir, id);
     fs::create_dir_all(&dir)
         .await
@@ -179,12 +194,10 @@ async fn create(state: &AppState, id: &str) -> Result<Backup> {
     let created_at = Utc::now();
     let file = file_name(id, created_at);
     let path = dir.join(&file);
-    let mut args = vec![
-        "--format=custom".to_owned(),
-        format!("--file={}", path.display()),
-    ];
-    args.extend(options);
-    run_tool("pg_dump", &url, &args).await?;
+    match keeper {
+        Keeper::Own(own) => own.backup(state, &path).await?,
+        Keeper::Postgres(holder) => dump(state, id, &holder, &path).await?,
+    }
     let bytes = fs::metadata(&path)
         .await
         .map_err(|error| failed(&error))?
@@ -198,7 +211,32 @@ async fn create(state: &AppState, id: &str) -> Result<Backup> {
     })
 }
 
+async fn dump(state: &AppState, id: &str, holder: &Holder, path: &FsPath) -> Result<()> {
+    let (url, options) = source(state, id, holder)?;
+    let mut args = vec![
+        "--format=custom".to_owned(),
+        format!("--file={}", path.display()),
+    ];
+    args.extend(options);
+    run_tool("pg_dump", &url, &args).await
+}
+
 async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
+    let path = existing(state, id, file).await?;
+    match keeper(state, id).await? {
+        Keeper::Own(own) => own.restore(state, &path).await?,
+        Keeper::Postgres(holder) => load(state, id, &holder, &path).await?,
+    }
+    info!(module = id, file, "restored");
+    Ok(Restored {
+        id: id.to_owned(),
+        file: file.to_owned(),
+        finished_at: Utc::now(),
+    })
+}
+
+/// The path of the backup `file` of `id`, which must be one `services.backup` made.
+async fn existing(state: &AppState, id: &str, file: &str) -> Result<PathBuf> {
     if !is_backup_of(id, file) {
         return Err(Error::BadRequest {
             code: "invalid_backup",
@@ -209,8 +247,12 @@ async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
     if !fs::try_exists(&path).await.unwrap_or(false) {
         return Err(Error::NotFound { what: "backup" });
     }
-    let holder = holder(state, id).await?;
-    let (url, options) = source(state, id, &holder)?;
+    Ok(path)
+}
+
+/// Restores the archive at `path` over the data `holder` names, with what uses it stopped meanwhile.
+async fn load(state: &AppState, id: &str, holder: &Holder, path: &FsPath) -> Result<()> {
+    let (url, options) = source(state, id, holder)?;
     let mut args = vec![
         "--clean".to_owned(),
         "--if-exists".to_owned(),
@@ -218,23 +260,17 @@ async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
         "--exit-on-error".to_owned(),
     ];
     args.extend(options);
-    if let Holder::Schema { row } = &holder
+    if let Holder::Schema { row } = holder
         && let Some(role) = &row.db_role
     {
         args.push(format!("--role={role}"));
     }
     args.push(path.display().to_string());
-    stop(state, &holder).await?;
+    stop(state, holder).await?;
     let restored = run_tool("pg_restore", &url, &args).await;
-    let started = start(state, &holder).await;
+    let started = start(state, holder).await;
     restored?;
-    started?;
-    info!(module = id, file, "restored");
-    Ok(Restored {
-        id: id.to_owned(),
-        file: file.to_owned(),
-        finished_at: Utc::now(),
-    })
+    started
 }
 
 async fn stop(state: &AppState, holder: &Holder) -> Result<()> {

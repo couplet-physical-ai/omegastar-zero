@@ -1,0 +1,433 @@
+// @vitest-environment happy-dom
+import axe from "axe-core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { useTransport } from "../../api/client";
+import { type Transport, webTransport } from "../../api/transport";
+import type { ServerModule } from "../../shell/nav";
+import { RouterProvider } from "../../shell/router";
+import { SessionProvider } from "../../shell/session";
+import { ToastProvider } from "../../ui";
+import { createFakeErp, type FakeErp } from "./fake";
+import ErpPage from "./index";
+import { actionsFor } from "./detail";
+import { pastTense } from "./approvals";
+import { targetFromAddress } from "./links";
+import type { ErpInfo } from "./types";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const answer = (status: number, data: unknown) => ({ status, contentType: "application/json", body: encode(data) });
+const ERP_ON: ServerModule[] = [{ id: "erp", name: "ERP", enabled: true, kind: "service" }];
+
+function transport(fake: FakeErp, modules: ServerModule[], override?: (method: string, path: string) => { status: number; body: unknown } | null): Transport {
+  return {
+    ...webTransport,
+    request: async (method, path, _headers, body) => {
+      const url = new URL(path, "http://app.test");
+      const forced = override?.(method, url.pathname);
+      if (forced) return answer(forced.status, forced.body);
+      if (url.pathname === "/api/modules") return answer(200, { items: modules });
+      if (url.pathname === "/api/v1/mentions/search") return answer(200, { items: [{ kind: "doc", id: "pg-9", label: "Calder supply agreement", detail: "Procurement" }] });
+      if (url.pathname.startsWith("/api/v1/erp")) {
+        const parsed = body?.length ? JSON.parse(new TextDecoder().decode(body)) : undefined;
+        const result = fake.handle(method, url.pathname, url.searchParams, parsed);
+        if (result.status === 204) return { status: 204, contentType: "", body: new Uint8Array() };
+        return answer(result.status, result.body);
+      }
+      return answer(404, { error: { code: "not_found", message: "Not found" } });
+    },
+  };
+}
+
+const ADMIN = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
+const MEMBER = { ...ADMIN, roles: ["member"] };
+
+let root: Root | null = null;
+
+async function render(path: string, me = ADMIN): Promise<HTMLElement> {
+  window.history.replaceState(null, "", path);
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <RouterProvider>
+        <ToastProvider>
+          <SessionProvider me={me} onSignOut={async () => undefined}>
+            <ErpPage />
+          </SessionProvider>
+        </ToastProvider>
+      </RouterProvider>,
+    ),
+  );
+  return host;
+}
+
+const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+async function until<T>(find: () => T | null | undefined | false, what: string, ms = 2000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const found = find();
+    if (found) return found;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}\n${document.body.innerHTML.slice(0, 3000)}`);
+    await wait(20);
+  }
+}
+
+const byText = (selector: string, text: string | RegExp, scope: ParentNode = document) =>
+  [...scope.querySelectorAll<HTMLElement>(selector)].find((element) =>
+    typeof text === "string" ? element.textContent?.trim() === text : text.test(element.textContent ?? ""),
+  ) ?? null;
+
+async function click(element: Element) {
+  await act(async () => (element as HTMLElement).click());
+  await wait(10);
+}
+
+async function focus(element: HTMLElement) {
+  await act(async () => element.focus());
+}
+
+async function press(element: Element, key: string, init: KeyboardEventInit = {}) {
+  await act(async () => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  });
+  await wait(10);
+}
+
+async function type(field: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await wait(10);
+}
+
+const rows = () => [...document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-row-key]")];
+const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
+
+async function violations(scope: Element) {
+  const result = await axe.run(scope, {
+    rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  });
+  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+}
+
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
+let fake: FakeErp;
+
+beforeEach(() => {
+  if (!HTMLDialogElement.prototype.showModal) {
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = closeDialog;
+  }
+  fake = createFakeErp({ today: new Date().toISOString().slice(0, 10) });
+  useTransport(transport(fake, ERP_ON));
+});
+
+afterEach(() => {
+  useTransport(webTransport);
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+});
+
+describe("ERP is not set up", () => {
+  it("gives admins the install steps and members someone to ask", async () => {
+    useTransport(transport(fake, []));
+    const host = await render("/erp");
+    await until(() => byText("h2", "ERP is not set up on this server"), "setup title");
+    expect(host.textContent).toContain("omzero erp admin-install");
+    expect(host.textContent).not.toMatch(/ERPNext/);
+    expect(await violations(host)).toEqual([]);
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    const member = await render("/erp", MEMBER);
+    await until(() => byText("h2", "ERP is not set up on this server"), "member setup title");
+    expect(member.textContent).toContain("Ask an admin");
+    expect(member.textContent).not.toContain("omzero erp admin-install");
+  });
+
+  it("reads 404 erp_not_installed from erp.info as not installed, and any other 404 as an error", async () => {
+    const notInstalled = { status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } };
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? notInstalled : null)));
+    const host = await render("/erp");
+    await until(() => byText("h2", "ERP is not set up on this server"), "not installed");
+    expect(host.textContent).toContain("omzero erp admin-install");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    const gone = { status: 404, body: { error: { code: "not_found", message: "Not found" } } };
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? gone : null)));
+    await render("/erp");
+    await until(() => byText("[role=alert] span", /^ERP could not be loaded/), "other 404");
+  });
+
+  it("explains a module that is off, still installing, or not answering", async () => {
+    useTransport(transport(fake, [{ id: "erp", name: "ERP", enabled: false, kind: "service" }]));
+    await render("/erp");
+    await until(() => byText("h2", "ERP is turned off"), "off");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 200, body: { ...fake.info, configured: false, status: "installing" } } : null)));
+    await render("/erp");
+    await until(() => byText("h2", "ERP is still being set up"), "installing");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 502, body: { error: { code: "erp_unavailable", message: "down" } } } : null)));
+    await render("/erp");
+    await until(() => byText("h2", "ERP is not answering"), "unreachable");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : null)));
+    await render("/erp");
+    await until(() => byText(".ui-empty__title", "You have no ERP role yet"), "denied");
+  });
+});
+
+describe("the workspace", () => {
+  it("opens on the approvals queue when something waits, with counts on the tabs", async () => {
+    const host = await render("/erp");
+    await until(() => window.location.pathname === "/erp/approvals", "redirect");
+    const tabs = [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Approvals (2)", "Purchase orders (5)", "Bills (4)", "Invoices (2)", "Payments (2)", "Suppliers (5)", "Items (6)", "Reports"]);
+    await until(() => byText(".erp-approval__title", /Mesa Logistics/), "approval row");
+    expect(host.textContent).toContain("Open in ERPNext");
+    expect(host.textContent).toContain("omzero erp approvals-list");
+  });
+
+  it("walks a list by keyboard, opens the detail and gives focus back on Escape", async () => {
+    await render("/erp/bills");
+    await until(() => rows().length === 4, "bill rows");
+    const first = rows()[0];
+    if (!first) throw new Error("no rows");
+    expect(rows().map((row) => row.tabIndex)).toEqual([0, -1, -1, -1]);
+    await focus(first);
+    await press(first, "ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await press(rows()[1] as Element, "End");
+    expect(document.activeElement).toBe(rows()[3]);
+    await press(rows()[3] as Element, "Home");
+    expect(document.activeElement).toBe(rows()[0]);
+    await press(rows()[0] as Element, "ArrowUp");
+    expect(document.activeElement).toBe(rows()[0]);
+    await press(rows()[1] as Element, "ArrowDown");
+    const key = rows()[2]?.dataset.rowKey ?? "";
+    await press(rows()[2] as Element, "Enter");
+    await until(() => window.location.pathname === `/erp/bills/${key}`, "detail route");
+    const heading = await until(() => document.querySelector<HTMLElement>("#erp-panel-title"), "panel title");
+    await until(() => document.activeElement === heading, "focus on the panel title");
+    expect(heading.textContent).toContain(key);
+    await until(() => byText(".erp-section__title", "Details"), "details");
+    expect(document.querySelector("aside")?.textContent).toContain("Open in ERPNext");
+    await press(heading, "Escape");
+    await until(() => window.location.pathname === "/erp/bills", "back to the list");
+    await until(() => document.activeElement === rows().find((row) => row.dataset.rowKey === key), "focus back on the row");
+  });
+
+  it("filters with chips and shows the matching CLI command", async () => {
+    const host = await render("/erp/bills");
+    await until(() => rows().length === 4, "rows");
+    const chip = byText("button.ui-chip", "Unpaid");
+    if (!chip) throw new Error("no chip");
+    await click(chip);
+    await until(() => rows().length === 1, "filtered rows");
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("omzero erp bills-list --status unpaid");
+    expect(host.textContent).toContain("erp_bills_list");
+    await click(byText("button.ui-chip", "Paid") as Element);
+    await until(() => rows().length === 2, "paid rows");
+    await click(byText("button.ui-chip", "Overdue") as Element);
+    await until(() => byText(".ui-empty__title", "No overdue bills"), "empty filter");
+    await click(byText("button", "Show all bills") as Element);
+    await until(() => rows().length === 4, "all rows again");
+  });
+
+  it("has no axe violations with the detail panel open", async () => {
+    const host = await render("/erp/bills/ACC-PINV-2026-00003");
+    await until(() => byText(".erp-link__title", "Pay Calder before Jan 15"), "links");
+    await until(() => rows().length === 4, "rows");
+    expect(await violations(host)).toEqual([]);
+  });
+});
+
+describe("forms", () => {
+  it("creates a supplier and shows the server's field errors inline", async () => {
+    await render("/erp/suppliers");
+    await until(() => rows().length === 5, "rows");
+    await click(byText("button", "New supplier") as Element);
+    const open = await until(dialog, "dialog");
+    await until(() => document.activeElement?.tagName === "INPUT", "first field focused");
+    const name = open.querySelector<HTMLInputElement>("input");
+    if (!name) throw new Error("no name field");
+    await click(byText("button", "Add supplier") as Element);
+    await until(() => name.getAttribute("aria-invalid") === "true", "client check");
+    expect(open.textContent).toContain("Enter the supplier's name.");
+    expect(await violations(open)).toEqual([]);
+    await type(name, "Mesa Logistics");
+    await click(byText("button", "Add supplier") as Element);
+    await until(() => byText('[role="alert"]', /already exists/), "server message");
+    await type(name, "Pinecrest Fasteners");
+    await click(byText("button", "Add supplier") as Element);
+    await until(() => window.location.pathname === "/erp/suppliers/Pinecrest%20Fasteners", "opened the new supplier");
+    expect(dialog()).toBeNull();
+  });
+
+  it("puts server errors for item codes on the field and focuses it", async () => {
+    await render("/erp/items");
+    await until(() => rows().length === 6, "rows");
+    await click(byText("button", "New item") as Element);
+    const open = await until(dialog, "dialog");
+    const [code, name] = [...open.querySelectorAll<HTMLInputElement>("input")];
+    if (!code || !name) throw new Error("no fields");
+    await type(code, "VLV-DN50");
+    await type(name, "Another valve");
+    await click(byText("button", "Add item") as Element);
+    await until(() => code.getAttribute("aria-invalid") === "true", "server field error");
+    expect(open.textContent).toContain("Item VLV-DN50 already exists.");
+    await until(() => document.activeElement === code, "focus on the code");
+    const note = document.getElementById(code.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toBe("Item VLV-DN50 already exists.");
+  });
+
+  it("drafts a bill from a purchase order, submits it after a confirm and pays it", async () => {
+    await render("/erp/purchase-orders");
+    await until(() => rows().length === 5, "rows");
+    await click(byText("button", "New purchase order") as Element);
+    const open = await until(dialog, "po dialog");
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]');
+    if (!supplier) throw new Error("no supplier lookup");
+    await focus(supplier);
+    await type(supplier, "harbor");
+    await until(() => open.querySelector('[role="option"]'), "supplier option", 3000);
+    await press(supplier, "Enter");
+    expect(supplier.value).toBe("Harbor Valve Co");
+    const item = open.querySelectorAll<HTMLInputElement>('[role="combobox"]')[1];
+    if (!item) throw new Error("no item lookup");
+    await focus(item);
+    await type(item, "valve");
+    await until(() => open.querySelector('[role="option"]'), "item option", 3000);
+    await press(item, "Enter");
+    const rate = await until(() => [...open.querySelectorAll<HTMLInputElement>("input")].find((input) => input.value === "212.75"), "rate filled from the item");
+    const qty = [...open.querySelectorAll<HTMLInputElement>("input")].find((input) => input.value === "1");
+    if (!qty) throw new Error("no qty");
+    await type(qty, "4");
+    expect(rate.value).toBe("212.75");
+    await until(() => byText(".erp-form-total", /\$851\.00/), "total");
+    await click(byText("button", "Save as draft") as Element);
+    await until(() => window.location.pathname === "/erp/purchase-orders/PUR-ORD-2026-00006", "new po");
+    await until(() => document.activeElement?.id === "erp-panel-title", "focus on the new order", 3000);
+    await until(() => byText(".erp-panel__actions button", "Submit"), "submit button");
+
+    await click(byText(".erp-panel__actions button", "Submit") as Element);
+    const confirm = await until(dialog, "confirm");
+    expect(confirm.textContent).toContain("Submit purchase order PUR-ORD-2026-00006?");
+    await until(() => document.activeElement === byText("button", "Keep draft", confirm), "safe choice focused");
+    await click(byText("button", "Submit purchase order", confirm) as Element);
+    await until(() => byText(".erp-panel__actions button", "Create bill"), "create bill");
+
+    await click(byText(".erp-panel__actions button", "Create bill") as Element);
+    const billForm = await until(dialog, "bill dialog");
+    expect((billForm.querySelector('[role="combobox"]') as HTMLInputElement).value).toContain("PUR-ORD-2026-00006");
+    await click(byText("button", "Save as draft", billForm) as Element);
+    await until(() => window.location.pathname === "/erp/bills/ACC-PINV-2026-00005", "new bill");
+    await until(() => byText(".erp-panel__actions button", "Submit"), "bill submit");
+    await click(byText(".erp-panel__actions button", "Submit") as Element);
+    await click(byText("button", "Submit bill", (await until(dialog, "bill confirm")) as HTMLElement) as Element);
+    await until(() => byText(".erp-panel__actions button", "Pay"), "pay button");
+
+    await click(byText(".erp-panel__actions button", "Pay") as Element);
+    const pay = await until(dialog, "pay dialog");
+    const amount = [...pay.querySelectorAll<HTMLInputElement>("input")].find((input) => input.inputMode === "decimal");
+    expect(amount?.value).toBe("851.00");
+    await click(byText("button", "Pay", pay) as Element);
+    await until(() => byText(".ui-status", "Paid"), "paid status");
+    expect(fake.calls.some((call) => call.method === "POST" && call.path === "/api/v1/erp/bills/ACC-PINV-2026-00005/payments")).toBe(true);
+  });
+
+  it("approves from the queue after a confirm", async () => {
+    await render("/erp/approvals");
+    const approve = await until(() => byText("button", /^Approve PUR-ORD-2026-00004/), "approve button");
+    await click(approve);
+    const confirm = await until(dialog, "confirm");
+    await press(confirm, "Escape");
+    await act(async () => confirm.dispatchEvent(new Event("cancel", { cancelable: true })));
+    await until(() => !dialog(), "closed by Escape");
+    await click(approve);
+    await click(byText("button", "Approve", (await until(dialog, "confirm again")) as HTMLElement) as Element);
+    await until(() => !byText("button", /^Approve PUR-ORD-2026-00004/), "row gone");
+    expect(document.querySelectorAll(".erp-approval")).toHaveLength(1);
+  });
+
+  it("links a docs page and unlinks it", async () => {
+    await render("/erp/bills/ACC-PINV-2026-00001");
+    const link = await until(() => byText(".erp-section button", "Link"), "link button");
+    await click(link);
+    const open = await until(dialog, "link dialog");
+    const page = open.querySelector<HTMLInputElement>('[role="combobox"]');
+    if (!page) throw new Error("no page lookup");
+    await focus(page);
+    await type(page, "calder");
+    await until(() => open.querySelector('[role="option"]'), "page option", 3000);
+    await press(page, "Enter");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => byText(".erp-link__title", "Calder supply agreement"), "new link");
+    await click(document.querySelector('[aria-label="Unlink Calder supply agreement"]') as Element);
+    await until(() => !byText(".erp-link__title", "Calder supply agreement"), "unlinked");
+  });
+});
+
+describe("reports", () => {
+  it("runs the first report with money in the locale and a total row", async () => {
+    await render("/erp/reports");
+    await until(() => byText("#erp-report-title", "Accounts Payable"), "report title");
+    await until(() => byText("tfoot td", "Total"), "totals");
+    expect(document.querySelector("tfoot")?.textContent).toContain("$");
+    await click(byText(".erp-report-pick", /Trial Balance/) as Element);
+    await until(() => byText("#erp-report-title", "Trial Balance"), "second report");
+    await until(() => byText("td", "Creditors"), "trial balance rows");
+  });
+});
+
+describe("rules", () => {
+  const base: ErpInfo = createFakeErp().info;
+  it("offers only what the role and state allow", () => {
+    const fakeErp = createFakeErp();
+    const get = (path: string) => fakeErp.handle("GET", path, new URLSearchParams(), undefined).body as never;
+    const draft = get("/api/v1/erp/purchase-orders/PUR-ORD-2026-00004");
+    expect(actionsFor("purchase_order", draft, base)).toEqual({ actions: ["approve", "reject"], forms: ["edit"] });
+    const bill = get("/api/v1/erp/bills/ACC-PINV-2026-00003");
+    expect(actionsFor("bill", bill, base)).toEqual({ actions: ["cancel"], forms: ["pay"] });
+    const reader = { ...base, can: { purchase: false, accounts: false, approve: false, admin: false } };
+    expect(actionsFor("bill", bill, reader)).toEqual({ actions: [], forms: [] });
+    expect(actionsFor("supplier", get("/api/v1/erp/suppliers/Mesa%20Logistics"), reader)).toEqual({ actions: [], forms: [] });
+  });
+
+  it("reads pasted task and chat addresses", () => {
+    expect(targetFromAddress("task", "https://zero.example.com/tasks/t-42/")).toBe("t-42");
+    expect(targetFromAddress("chat", "/chat/stream/procurement/topic/Calder%20bill")).toBe("stream/procurement/topic/Calder bill");
+    expect(targetFromAddress("task", "/docs/pages/1")).toBeNull();
+    expect(targetFromAddress("chat", "  ")).toBeNull();
+  });
+
+  it("words approval actions in the past tense", () => {
+    expect(pastTense("Approve")).toBe("approved");
+    expect(pastTense("Reject")).toBe("rejected");
+    expect(pastTense("Send back")).toBe("done: Send back");
+  });
+});

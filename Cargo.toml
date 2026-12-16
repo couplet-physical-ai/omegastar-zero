@@ -123,6 +123,7 @@ omz-services = { path = "crates/omz-services" }
 omz-tasks = { path = "crates/omz-tasks" }
 omz-runtime = { path = "crates/omz-runtime" }
 omz-meet = { path = "crates/omz-meet" }
+omz-erp = { path = "crates/omz-erp" }
 
 [profile.dev]
 debug = "line-tables-only"

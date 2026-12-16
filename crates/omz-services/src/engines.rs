@@ -10,6 +10,7 @@
 use std::fmt::{self, Debug, Formatter};
 use std::future::Future;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{PoisonError, RwLock};
 
@@ -41,6 +42,21 @@ pub trait Engine: Debug + Send + Sync {
     fn start<'a>(&'a self, state: &'a AppState) -> EngineFuture<'a, ()>;
     /// The last `lines` lines the engine wrote.
     fn logs<'a>(&'a self, state: &'a AppState, lines: u32) -> EngineFuture<'a, String>;
+    /// How the engine backs up data it keeps outside the server's PostgreSQL; `None`, the default, means
+    /// its data is its own database there, which `services.backup` dumps.
+    fn own_backup(&self) -> Option<&dyn OwnBackup> {
+        None
+    }
+}
+
+/// Backup and restore of an engine's data that the server's PostgreSQL does not hold, such as a database
+/// of another kind inside the engine's own service.
+pub trait OwnBackup: Send + Sync {
+    /// Writes a backup of every piece of the engine's data to the new file `file`; the engine keeps running.
+    fn backup<'a>(&'a self, state: &'a AppState, file: &'a Path) -> EngineFuture<'a, ()>;
+    /// Replaces the engine's data with the backup in `file`, which [`OwnBackup::backup`] wrote, and leaves
+    /// the engine running.
+    fn restore<'a>(&'a self, state: &'a AppState, file: &'a Path) -> EngineFuture<'a, ()>;
 }
 
 static ENGINES: RwLock<Vec<&'static dyn Engine>> = RwLock::new(Vec::new());
@@ -424,6 +440,7 @@ mod tests {
             found("enginetest_two").as_deref(),
             Some("Fake(\"enginetest_two\", 3)")
         );
+        assert!(TWO.own_backup().is_none());
     }
 
     #[test]
