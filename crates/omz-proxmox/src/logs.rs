@@ -237,6 +237,11 @@ pub(crate) async fn task_log(
     }))
 }
 
+/// The journal cursors Proxmox puts before the first line and after the last, `s=…;i=…;b=…;m=…;t=…;x=…`.
+fn is_cursor(line: &str) -> bool {
+    line.starts_with("s=") && [";i=", ";b=", ";t="].iter().all(|part| line.contains(part))
+}
+
 /// A cluster log entry as one line: time, node, tag and message.
 pub(crate) fn log_line(entry: &ClusterLogEntry) -> String {
     let time = entry
@@ -295,7 +300,11 @@ pub(crate) async fn journal(
             .await
             .map_err(Error::from)?;
         return Ok(Json(Lines {
-            lines: read.unwrap_or_default(),
+            lines: read
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|line| !is_cursor(line))
+                .collect(),
         }));
     }
     let hosts: Vec<Uuid> = live(&state).reach().into_keys().collect();
@@ -318,7 +327,7 @@ pub(crate) async fn journal(
 mod tests {
     use serde_json::Value;
 
-    use super::{log_line, task_view};
+    use super::{is_cursor, log_line, task_view};
     use crate::pve::{ClusterLogEntry, TaskEntry};
 
     fn tasks(fixture: &str) -> Vec<TaskEntry> {
@@ -354,6 +363,17 @@ mod tests {
             ..tasks(include_str!("../fixtures/node_tasks_vzdump.json")).remove(0)
         };
         assert!(task_view("omzlab", warned).ok);
+    }
+
+    #[test]
+    fn journal_cursors_are_not_lines() {
+        assert!(is_cursor(
+            "s=de2012dd8c6e46aca87343f08bb5a7be;i=128a;b=df8b3f5b55a64350834e5cfb31336ba3;m=af35ab28;t=662c4a6c7cc34;x=2fff7a60a04adeed"
+        ));
+        assert!(!is_cursor(
+            "Dec 16 18:45:56 pve-2 pmxcfs[18588]: [status] notice: received log"
+        ));
+        assert!(!is_cursor("s=1 is not a cursor"));
     }
 
     #[test]
