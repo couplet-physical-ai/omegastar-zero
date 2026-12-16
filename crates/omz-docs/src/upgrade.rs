@@ -423,6 +423,11 @@ async fn page(
         None => fallback(&row.plain_text)?,
     };
     insert_page(tx, &row, (at, acl), &doc.0, people).await?;
+    sqlx::query("INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, $2)")
+        .bind(row.id)
+        .bind(y_state(&doc.1))
+        .execute(&mut **tx)
+        .await?;
     attach(tx, row.id, &files).await?;
     report.attachments += u64::try_from(files.len()).unwrap_or(u64::MAX);
     mention(

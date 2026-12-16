@@ -241,6 +241,7 @@ async fn counts(pool: &PgPool) -> Vec<i64> {
         "docs_acl_grants",
         "docs_space_aliases",
         "docs_pages",
+        "docs_page_state",
         "docs_page_versions",
         "docs_page_version_counters",
         "docs_comments",
@@ -511,14 +512,18 @@ async fn a_v1_install_comes_up_with_every_page_readable_and_converts_once() {
         "{text}"
     );
 
-    let bodies: Vec<(Uuid, Value)> = sqlx::query_as("SELECT id, content_json FROM omz.docs_pages")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let bodies: Vec<(Uuid, Value, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT p.id, p.content_json, s.seq, s.state FROM omz.docs_pages p \
+         JOIN omz.docs_page_state s ON s.page_id = p.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(bodies.len(), 7);
-    for (id, json) in bodies {
-        let doc = omz_docmodel::validate(json.clone()).unwrap();
-        assert_eq!(editor_reads(&super::y_state(&doc)).to_json(), json, "{id}");
+    for (id, json, seq, state) in bodies {
+        assert!(omz_docmodel::validate(json.clone()).is_ok(), "{id}");
+        assert_eq!(seq, 0);
+        assert_eq!(editor_reads(&state).to_json(), json, "{id}");
     }
     let hits: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM omz.docs_pages WHERE search @@ websearch_to_tsquery('english', $1) ORDER BY id",
