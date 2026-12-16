@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import { PersonInput, lookupPerson } from "../../shared/people";
-import { Avatar, Button, Drawer, IconButton, Input, Select } from "../../ui";
+import { Avatar, Button, Drawer, IconButton, Input, PersonSearch, Select } from "../../ui";
 import { LEVEL_LABELS, withGroup, withMember } from "./access";
 import { docsApi } from "./api";
 import { errorMessage, LoadingState } from "./shared";
@@ -113,13 +112,13 @@ export function SpaceAccessDialog({ space, onClose, onSaved }: { space: Space; o
                     })}
                   </ul>
                 ) : <p className="docs-help">Nobody is listed yet.</p>}
-                <PersonInput
-                  value=""
+                <PersonSearch
                   label="Add a person"
+                  placeholder="Add a person by name or email"
                   exclude={new Set(access.members.map((member) => member.person_id))}
-                  onChange={(id) => {
-                    if (!id || access.members.some((member) => member.person_id === id)) return;
-                    void lookupPerson(id).then((person) => setAccess((current) => current && withMember(current, { person_id: id, level: "write", person: person && { id: person.id, name: person.name, email: person.email } })));
+                  onPick={(person) => {
+                    if (access.members.some((member) => member.person_id === person.id)) return;
+                    setAccess(withMember(access, { person_id: person.id, level: "write", person: { id: person.id, name: person.name, email: person.email } }));
                   }}
                 />
               </section>

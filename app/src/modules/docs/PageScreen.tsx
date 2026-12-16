@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { useRouter } from "../../shell/router";
-import { Button, Dialog, Icon, Menu, type MenuEntry, StatusDot, Textarea } from "../../ui";
+import { Button, Dialog, Icon, MentionInput, MentionText, Menu, type MenuEntry, StatusDot } from "../../ui";
 import { docsApi } from "./api";
 import { contentText } from "./content";
 import { CreatePageDialog } from "./CreatePageDialog";
@@ -269,7 +269,7 @@ export function PageScreen({ pageId }: { pageId: string }) {
           {editing ? <input className="docs-page-title-input" aria-label="Page title" value={draft.title} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} /> : <h1>{page.title || "Untitled page"}</h1>}
           {!editing && <p className="docs-page-updated">Updated {formatDate(page.updated_at)}{lastEditor && page.updated_by === lastEditor.id && <> by <Author person={lastEditor} /></>}</p>}
           <Suspense fallback={<div className="docs-editor__loading" role="status">Opening editor…</div>}>
-            <RichEditor key={resetKey} content={draft.content} editable={editing && machine.phase !== "conflict"} onChange={(content) => updateDraft({ ...draftRef.current, content })} onUpload={upload} />
+            <RichEditor key={resetKey} content={draft.content} editable={editing && machine.phase !== "conflict"} onChange={(content) => updateDraft({ ...draftRef.current, content })} onUpload={upload} onOpen={navigate} />
           </Suspense>
         </article>
         <CreatePageDialog open={createOpen} spaceKey={space.key} onClose={() => setCreateOpen(false)} onCreated={(created) => { setCreateOpen(false); navigate(`/docs/pages/${encodeURIComponent(created.id)}`); }} />
@@ -278,9 +278,9 @@ export function PageScreen({ pageId }: { pageId: string }) {
         <div className="docs-comments__header"><div><h2>Comments</h2><p>{comments.length} on this page</p></div><Button size="sm" aria-label="Close comments" onClick={() => setCommentsOpen(false)}>×</Button></div>
         {commentsError && <p className="docs-message docs-message--error" role="alert">{commentsError}</p>}
         <div className="docs-comments__list">{comments.length ? comments.map((comment) => <article className={`docs-comment${comment.resolved ? " is-resolved" : ""}`} key={comment.id}>
-          <div className="docs-comment__meta"><Author person={comment.author} /><time>{formatDate(comment.created_at)}</time></div><p>{comment.body}</p><Button size="sm" onClick={() => void resolveComment(comment)}>{comment.resolved ? "Reopen" : "Resolve"}</Button>
+          <div className="docs-comment__meta"><Author person={comment.author} /><time>{formatDate(comment.created_at)}</time></div><p><MentionText text={comment.body} onOpen={navigate} /></p><Button size="sm" onClick={() => void resolveComment(comment)}>{comment.resolved ? "Reopen" : "Resolve"}</Button>
         </article>) : <p className="docs-muted">No comments yet.</p>}</div>
-        <form className="docs-comments__form" onSubmit={(event) => void createComment(event)}><Textarea value={commentText} rows={3} placeholder="Add a comment" onChange={(event) => setCommentText(event.target.value)} /><Button type="submit" variant="primary" disabled={!commentText.trim()}>Comment</Button></form>
+        <form className="docs-comments__form" onSubmit={(event) => void createComment(event)}><MentionInput value={commentText} rows={3} aria-label="Add a comment" placeholder="Add a comment. Type @ to mention someone" onChange={setCommentText} /><Button type="submit" variant="primary" disabled={!commentText.trim()}>Comment</Button></form>
       </aside>}
       <Dialog open={trashOpen} onClose={() => setTrashOpen(false)} title="Move page to trash?" footer={<><Button onClick={() => setTrashOpen(false)}>Cancel</Button><Button variant="danger" busy={busy} onClick={() => void deletePage()}>Move to trash</Button></>}>
         <p>“{page.title}” will be moved to Trash. You can restore it later.</p>

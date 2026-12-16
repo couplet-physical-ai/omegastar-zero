@@ -1,7 +1,7 @@
 /**
- * The people directory as pickers and mentions use it: search `GET /api/v1/people`, rank the answer
- * the way people expect from a name field, look up one person by id or email, and remember the
- * people someone picked lately.
+ * The people directory for pickers and mentions.
+ * It searches `GET /api/v1/people` and ranks the answer as a name field should.
+ * It looks up one person by id or email, and remembers whom someone picked lately.
  */
 import { api } from "../api/client";
 
@@ -87,9 +87,12 @@ function inOrder(needle: string, haystack: string): boolean {
 }
 
 /**
- * How well `query` matches `person`; 0 is no match. Every word of the query has to match: the start
- * of the name beats the start of a word in the name or the email, which beats anywhere in the name,
- * email or title, which beats the letters in order in the name.
+ * How well `query` matches `person`; 0 is no match. Every word of the query has to match.
+ * From best to worst, a word matches:
+ * 1. the start of the name;
+ * 2. the start of any word in the name or email;
+ * 3. anywhere in the name, email or title;
+ * 4. the letters in order in the name.
  */
 export function scorePerson(query: string, person: Pick<PersonRef, "name" | "email" | "title">): number {
   const terms = words(query);

@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 
-import { Button, Checkbox, Field, Input, Select } from "../../ui";
+import { Button, Checkbox, Field, Input, PeoplePicker, Select } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
 import { ErrorState, Loading, PageHeader, PeopleLink } from "./components";
-import { peopleFromOrgChart } from "./org-chart";
 import { peopleApi, type NewPerson } from "./people-api";
 import type { Department, Person, Team } from "./types";
 
@@ -34,7 +33,6 @@ export function AdminPage() {
   const [form, setForm] = useState<AddPersonForm>(EMPTY_FORM);
   const [teams, setTeams] = useState<Team[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sendTemporaryPassword, setSendTemporaryPassword] = useState(true);
@@ -48,13 +46,11 @@ export function AdminPage() {
     void Promise.all([
       peopleApi.listTeams(),
       peopleApi.listDepartments(),
-      peopleApi.orgChart(),
     ]).then(
-      ([teamPage, departmentPage, orgChart]) => {
+      ([teamPage, departmentPage]) => {
         if (cancelled) return;
         setTeams(teamPage);
         setDepartments(departmentPage);
-        setPeople(peopleFromOrgChart(orgChart));
         setLoading(false);
       },
       (reason: unknown) => {
@@ -150,7 +146,7 @@ export function AdminPage() {
           <Field label="Job title"><Input name="title" value={form.title} onChange={(event) => setField("title", event.target.value)} /></Field>
           <Field label="Department"><Select name="department" value={form.departmentId} onChange={(value) => setField("departmentId", value)} options={[{ value: "", label: "No department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} /></Field>
           <Field label="Team"><Select name="team" value={form.teamId} onChange={(value) => setField("teamId", value)} options={[{ value: "", label: "No team" }, ...teams.map((item) => ({ value: item.id, label: item.name }))]} /></Field>
-          <Field label="Manager"><Select name="manager" value={form.managerId} onChange={(value) => setField("managerId", value)} options={[{ value: "", label: "No manager" }, ...people.map((person) => ({ value: person.id, label: person.name }))]} /></Field>
+          <Field label="Manager">{(id) => <PeoplePicker id={id} label="Manager" multiple={false} value={form.managerId ? [form.managerId] : []} onChange={(next) => setField("managerId", next[0] ?? "")} />}</Field>
           <Field label="Role"><Select name="role" value={form.role} onChange={(value) => setField("role", value)} options={[{ value: "member", label: "Member" }, { value: "guest", label: "Guest" }, { value: "admin", label: "Admin" }]} /></Field>
           <Checkbox checked={sendTemporaryPassword} onChange={setSendTemporaryPassword} label="Create a password" />
           <p className="people-help">The password is shown once after the profile is created. Share it directly with the new person.</p>

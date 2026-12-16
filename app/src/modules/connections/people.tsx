@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
-
-import { Avatar, Checkbox, IconButton, SearchField } from "../../ui";
-import { PersonChip, type PersonRef, searchPeople } from "../../shared/people";
+import { Checkbox, PeoplePicker as PickPeople } from "../../ui";
 
 export { lookupPerson, PersonChip, type PersonRef, photoPath, searchPeople, shortId } from "../../shared/people";
 
@@ -12,7 +9,7 @@ export interface GroupRef {
   parent_id?: string | null;
 }
 
-/** Picks people by searching the directory by name or email. */
+/** Picks approvers by searching the directory by name or email. */
 export function PeoplePicker({
   id,
   value,
@@ -22,58 +19,7 @@ export function PeoplePicker({
   value: string[];
   onChange: (ids: string[]) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PersonRef[]>([]);
-  useEffect(() => {
-    const text = query.trim();
-    let live = true;
-    const timer = window.setTimeout(() => {
-      const found = text ? searchPeople(text) : Promise.resolve([]);
-      void found.then(
-        (items) => live && setResults(items),
-        () => live && setResults([]),
-      );
-    }, 200);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [query]);
-  const choices = results.filter((person) => !value.includes(person.id));
-  return (
-    <div className="connections-picker">
-      {value.length ? (
-        <ul className="connections-picked" aria-label="Chosen approvers">
-          {value.map((personId) => (
-            <li key={personId}>
-              <PersonChip id={personId} />
-              <IconButton icon="close" label="Remove approver" size="sm" onClick={() => onChange(value.filter((item) => item !== personId))} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <SearchField id={id} value={query} onChange={setQuery} placeholder="Search people by name or email" label="Find an approver" />
-      {choices.length ? (
-        <ul className="connections-picker-results" aria-label="Matching people">
-          {choices.map((person) => (
-            <li key={person.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange([...value, person.id]);
-                  setQuery("");
-                }}
-              >
-                <Avatar name={person.name} src={person.photo_url} size={22} />
-                <span>{person.name}</span>
-                <small>{person.email}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
+  return <PickPeople id={id} label="Find an approver" placeholder="Search people by name or email" value={value} onChange={onChange} />;
 }
 
 /** Picks groups from the identity groups (teams and departments). */
