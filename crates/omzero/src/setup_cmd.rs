@@ -26,12 +26,7 @@ pub(crate) enum SetupCommand {
     /// Give the server its PostgreSQL connection string
     Database { dsn: String },
     /// Domain name for the server, or --skip to keep using its address
-    Domain {
-        #[arg(required_unless_present = "skip", conflicts_with = "skip")]
-        domain: Option<String>,
-        #[arg(long)]
-        skip: bool,
-    },
+    Domain(DomainStep),
     /// Configure Google sign-in, or leave it for later with --skip
     Sso(Sso),
     /// Create the first admin; saves the returned API key in the profile
@@ -67,15 +62,35 @@ pub(crate) struct Sso {
     skip: bool,
 }
 
+#[derive(Debug, clap::Args)]
+pub(crate) struct DomainStep {
+    #[arg(required_unless_present = "skip", conflicts_with = "skip")]
+    domain: Option<String>,
+    #[arg(long)]
+    skip: bool,
+    /// Do not turn on Meetings at meet.<domain> when setup completes
+    #[arg(long, conflicts_with = "skip")]
+    no_meetings: bool,
+}
+
+impl DomainStep {
+    /// The step's body; Meetings is on unless turned off.
+    fn body(&self) -> Value {
+        if self.no_meetings {
+            json!({"domain": self.domain, "meetings": false})
+        } else {
+            json!({"domain": self.domain})
+        }
+    }
+}
+
 pub(crate) async fn run(command: SetupCommand, output: Output) -> Result<()> {
     match command {
         SetupCommand::Pair { code, profile } => pair(&code, profile).await,
         SetupCommand::Database { dsn } => {
             post("/api/setup/database", json!({"url": dsn}), output).await
         }
-        SetupCommand::Domain { domain, .. } => {
-            post("/api/setup/domain", json!({"domain": domain}), output).await
-        }
+        SetupCommand::Domain(step) => post("/api/setup/domain", step.body(), output).await,
         SetupCommand::Sso(sso) => {
             let google = match (sso.google_client_id, sso.google_client_secret) {
                 (Some(client_id), Some(client_secret)) => {
@@ -267,7 +282,25 @@ async fn status(wait: Wait, limit: Duration, output: Output) -> Result<()> {
 mod tests {
     use serde_json::json;
 
-    use super::{describe, percent, settled};
+    use super::{DomainStep, describe, percent, settled};
+
+    #[test]
+    fn the_domain_step_keeps_meetings_on_unless_told() {
+        let step = |domain: Option<&str>, no_meetings| DomainStep {
+            domain: domain.map(str::to_owned),
+            skip: domain.is_none(),
+            no_meetings,
+        };
+        assert_eq!(
+            step(Some("work.example.com"), false).body(),
+            json!({"domain": "work.example.com"})
+        );
+        assert_eq!(
+            step(Some("work.example.com"), true).body(),
+            json!({"domain": "work.example.com", "meetings": false})
+        );
+        assert_eq!(step(None, false).body(), json!({"domain": null}));
+    }
 
     #[test]
     fn progress_and_description() {

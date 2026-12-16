@@ -72,7 +72,7 @@ Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no
 
 ### `POST /api/setup/domain`
 
-Body `{"domain": "work.example.com"}`, or `{"domain": null}` to keep using the address and the pinned certificate. With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt (TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server). Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
+Body `{"domain": "work.example.com", "meetings": true}`, or `{"domain": null}` to keep using the address and the pinned certificate. `meetings` (optional, default true) turns Meetings on at `meet.<domain>` when setup completes. After setup, `PUT /api/v1/server/domain` changes or removes the domain (`contract/server-api.md`). With a domain the server also listens on port 443 and gets a certificate from Let's Encrypt (TLS-ALPN-01, so port 443 must be reachable from the internet and the name must resolve to the server). Connections to the domain name get that certificate once it is issued; connections by address keep the pinned self-signed one. The public URLs of sign-in, Vaultwarden and Zulip move to the domain. Errors: `400 invalid_domain`.
 
 ### `POST /api/setup/sso`
 
