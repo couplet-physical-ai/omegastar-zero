@@ -11,18 +11,20 @@ import {
   DateField,
   Dialog,
   EmptyState,
+  type FieldBinding,
+  FieldLabel,
   FormDialog,
-  FormField,
   formKey,
   Icon,
   Spinner,
   Switch,
+  TextField,
   cx,
   lookupPerson,
   useForm,
   useToast,
 } from "../../ui";
-import { type StartValues, startRules, startServerCodes, startServerFields } from "./rules";
+import { type StartValues, startRules, startServerFields } from "./rules";
 import {
   gateOf,
   groupRooms,
@@ -43,9 +45,6 @@ const ROOT = "/api/v1/meet";
 const REFRESH_MS = 20_000;
 
 const failure = (error: unknown): string => (error instanceof ApiError ? error.hint || error.message : String(error));
-
-/** Marks the field the dialog focuses when it opens; React's own `autoFocus` runs before the dialog shows. */
-const autofocus = (input: HTMLInputElement | null) => input?.setAttribute("autofocus", "");
 
 /** A personal link into `slug`'s call, valid for an hour. */
 const requestJoin = (slug: string): Promise<JoinLink> => api.post<JoinLink>(`${ROOT}/rooms/${encodeURIComponent(slug)}/join`);
@@ -470,7 +469,6 @@ function StartDialog({ onClose, onMade }: { onClose: () => void; onMade: (room: 
     formKey: formKey("meet", "start"),
     initial: { title: "", when: "", guests: true } as StartValues,
     rules: startRules,
-    serverCodes: startServerCodes,
     serverFields: startServerFields,
     afterSuccess: "reset",
     onSubmit: async (values: StartValues) => {
@@ -482,14 +480,12 @@ function StartDialog({ onClose, onMade }: { onClose: () => void; onMade: (room: 
   const guests = form.field("guests");
   return (
     <FormDialog form={form} title="Start a meeting" submit={form.values.when ? "Schedule" : "Start now"} onClose={onClose} className="meet__form">
-      <FormField name="title" label="Title">
-        {() => <input {...form.input("title")} ref={autofocus} className="ui-input" placeholder="Weekly ops review" />}
-      </FormField>
+      <TextField name="title" label="Title" placeholder="Weekly ops review" />
       <DateField name="when" label="Starts" withTime hint="Leave empty to start now." />
-      <label className="meet__guests meet__guests--form">
-        <span>Guests with the link</span>
-        <Switch checked={guests.value} label="Guests with the link" onChange={guests.onChange} />
-      </label>
+      <div className="meet__guests meet__guests--form">
+        <FieldLabel field={guests as FieldBinding}>Guests with the link</FieldLabel>
+        <Switch id={guests.id} checked={guests.value} label="Guests with the link" onChange={guests.onChange} />
+      </div>
     </FormDialog>
   );
 }

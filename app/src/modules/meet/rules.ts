@@ -18,6 +18,9 @@ export const startRules: FormRules<StartValues> = {
   when: { label: "Starts", check: (value) => (typeof value === "string" && fromLocalInput(value) === null ? "Enter a date and time, or leave it empty to start now." : null) },
 };
 
-/** Where the server's errors land on the form: its answers name a code, not a field. */
-export const startServerCodes = { invalid_title: "title", invalid_schedule: "when" } as const;
-export const startServerFields = { starts_at: "when" } as const;
+/**
+ * Where the server's `error.fields` land on the form: `title` is the form's own name, and both times belong to "Starts"
+ * (`check_times` names `ends_at` when the end is not after the start). The form sends no `slug`, so `invalid_slug`
+ * cannot come back to it.
+ */
+export const startServerFields = { starts_at: "when", ends_at: "when" } as const;
