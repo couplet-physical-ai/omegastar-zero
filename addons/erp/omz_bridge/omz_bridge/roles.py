@@ -7,6 +7,10 @@ import frappe
 SERVICE_ROLE = "OMZ Service"
 READER_ROLE = "OMZ Reader"
 PROTECTED_ROLES = ("Administrator",)
+# ERPNext gives its built-in Administrator the placeholder email admin@example.com. When an Omegastar Zero person
+# has that email, Administrator gets this one instead, so the person gets a user of their own and sign-in by email
+# never lands on Administrator.
+ADMINISTRATOR_EMAIL = "administrator@erp.local"
 
 READ = [READER_ROLE]
 WRITE = [

@@ -56,9 +56,16 @@ def _reader_permissions():
                 update_permission_property(doctype, role, 0, ptype, 1, validate=False)
 
 
+def _free_admin_email(email: str):
+    """The setup wizard makes the admin a user by email; Administrator must not hold that email already."""
+    if email and frappe.db.get_value("User", "Administrator", "email") == email:
+        frappe.db.set_value("User", "Administrator", "email", roles.ADMINISTRATOR_EMAIL, update_modified=False)
+
+
 def _complete_setup(company: dict, admin: dict) -> bool:
     if frappe.db.get_single_value("System Settings", "setup_complete"):
         return False
+    _free_admin_email(admin.get("email") or "")
     from frappe.desk.page.setup_wizard.setup_wizard import setup_complete
 
     year = datetime.date.today().year
