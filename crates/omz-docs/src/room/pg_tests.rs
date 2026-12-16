@@ -1114,3 +1114,47 @@ async fn server_writes_reach_open_editors_and_derive_before_the_answer() {
     server.stop().await;
     kit.close().await;
 }
+
+#[tokio::test]
+async fn a_write_answered_before_its_store_derives_once_stored() {
+    use crate::caller::{Caller, Origin};
+    use crate::content::{self, Format, Wrote};
+    let Some(kit) = Kit::create().await else {
+        return;
+    };
+    let state = kit.state().await;
+    let writer = Caller::resolve(&state, &user(ADA), Origin::Direct)
+        .await
+        .unwrap();
+    assert_eq!(content::stored_rev(&state, kit.page).await.unwrap(), 0);
+    let mut held = kit.pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE omz.docs_page_updates IN EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let doc = content::parse(Format::Markdown, serde_json::json!("late words")).unwrap();
+    let wrote = content::write_doc(&state, &writer, kit.page, doc)
+        .await
+        .unwrap();
+    assert_eq!(
+        wrote,
+        Wrote {
+            content_rev: None,
+            stored: false
+        }
+    );
+    assert_eq!(wrote.status(), http::StatusCode::ACCEPTED);
+    held.rollback().await.unwrap();
+    let mut rev = 0;
+    for _ in 0..100 {
+        rev = content::stored_rev(&state, kit.page).await.unwrap();
+        if rev > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(rev, 1, "the completion derives the write once it is stored");
+    assert!(derived_text(&kit, kit.page).await.contains("late words"));
+    live::stop(&state).await;
+    kit.close().await;
+}
