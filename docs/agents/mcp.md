@@ -67,7 +67,7 @@ A domain change follows the same steps as a person would take: check, read the a
 {"name": "server_hostnames_set", "arguments": {"service": "erp", "body": {"prefix": "erp", "upstream": "10.0.0.5:8080"}}}
 ```
 
-`server_domain_set` answers `409 domain_not_ready` with the advice as the message while the check fails; `skip_checks: true` overrides it, for a private network with an uploaded certificate.
+While the check fails, `server_domain_set` answers `409 domain_not_ready` with the advice. `skip_checks: true` sets it anyway.
 
 ## Passwords, passkeys and recovery
 
