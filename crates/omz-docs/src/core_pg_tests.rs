@@ -2393,4 +2393,48 @@ mod tests {
         );
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn walks_skip_the_trash_only_when_asked_and_deep_parents_take_no_more_levels() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "WALK", None).await;
+        let acl = app.space_acl("WALK").await;
+        let mut chain = vec![app.page(ADA, "WALK", "Top", None).await];
+        for level in 1..=98 {
+            let parent = chain.last().copied();
+            let next: Uuid = sqlx::query_scalar(
+                "INSERT INTO omz.docs_pages (space_id, parent_id, position, title, acl_id) \
+                 SELECT id, $1, 'a', 'L' || $2::text, $3 FROM omz.docs_spaces WHERE key = 'WALK' \
+                 RETURNING id",
+            )
+            .bind(parent)
+            .bind(level)
+            .bind(acl)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+            chain.push(next);
+        }
+        let (above, deepest) = (chain[97], chain[98]);
+        sqlx::query("UPDATE omz.docs_pages SET deleted_at = now(), trash_root = id WHERE id = $1")
+            .bind(deepest)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let mut tx = app.pool.begin().await.unwrap();
+        let all = lock::down(&mut tx, above, lock::Below::All).await.unwrap();
+        assert_eq!((all.ids, all.height), (vec![above, deepest], 1));
+        let live = lock::down(&mut tx, above, lock::Below::Live).await.unwrap();
+        assert_eq!((live.ids, live.height), (vec![above], 0));
+        assert!(lock::fits_under(&mut tx, None, 1).await.is_ok());
+        assert!(lock::fits_under(&mut tx, Some(above), 1).await.is_ok());
+        let refused = lock::fits_under(&mut tx, Some(deepest), 1)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.body().error.code, "docs_tree_too_deep");
+        tx.rollback().await.unwrap();
+        app.db.close().await;
+    }
 }

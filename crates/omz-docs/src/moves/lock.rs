@@ -261,6 +261,7 @@ mod tests {
         assert_eq!(key(Uuid::from_u128(3 << 32 | 1)), 2);
         assert_eq!(key(Uuid::from_u128(1 << 64 | 1 << 96)), 0);
         assert_eq!(key(Uuid::from_u128(0xFFFF_FFFF)), -1);
+        assert_eq!(key(Uuid::from_u128(2 << 96 | 1 << 32 | 7)), 4);
     }
 
     #[test]
