@@ -1,4 +1,8 @@
 //! Families 00-07: parser tolerance, text and marks, lists, tasks, tables, code, panels, expand/toc/anchors.
+#![expect(
+    clippy::cognitive_complexity,
+    reason = "one test walks through a whole fixture"
+)]
 use super::util::{attr, convert, has_note, mark_attr, marked, of, s, top_kinds};
 use omz_docmodel::{NoteKind, RefKind};
 use serde_json::json;

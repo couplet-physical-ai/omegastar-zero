@@ -74,7 +74,9 @@ pub(crate) fn run(work: &Path, mode: &str, dir: &Path, secs: u32) -> Output {
 pub(crate) fn batch_dir(name: &str) -> PathBuf {
     let dir =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("docmodel-{name}-{}", process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
     fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
     dir
 }

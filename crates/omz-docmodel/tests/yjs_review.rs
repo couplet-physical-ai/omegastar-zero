@@ -1,5 +1,21 @@
 //! The Yjs writer against review 1: reviewer repros, `read_y(write_y(edit(d))) == edit(d)` over generated documents
 //! for every block op and whole-document write, and y-tiptap taking every resulting Yjs state unchanged.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 #[cfg(test)]
 #[path = "yjs_review/generate.rs"]
 mod generate;
@@ -102,7 +118,9 @@ pub fn accept_states(batch: &str, states: Vec<(String, Value)>) {
     let parsed: Value = serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
     assert_eq!(parsed["checked"].as_u64(), Some(states.len() as u64));
     eprintln!("y-tiptap accepted {} Yjs states ({batch})", states.len());
-    let _ = fs::remove_dir_all(&dir);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

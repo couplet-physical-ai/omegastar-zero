@@ -1,6 +1,7 @@
 //! The editor's fixtures this crate tests against are the ones its goldens were rendered from: each matches its
 //! `.sha256` file (`sha256sum -c` format: `<64 hex>  <file name>`).
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 
 #[cfg(test)]
 mod tests {
@@ -25,7 +26,10 @@ mod tests {
     ];
 
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
+        bytes.iter().fold(String::new(), |mut out, b| {
+            write!(out, "{b:02x}").unwrap_or_default();
+            out
+        })
     }
 
     #[test]

@@ -9,6 +9,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::env;
+use std::fmt::Write as _;
 use std::iter;
 use yrs::types::xml::{XmlFragment, XmlOut};
 use yrs::{
@@ -241,12 +242,12 @@ mod tests {
                 "taskList" => prefix.push_str("- [ ] "),
                 _ => prefix.push_str("> "),
             }
-            out.push_str(&format!("{prefix}{t}\n"));
+            writeln!(out, "{prefix}{t}").unwrap_or_default();
             prefix = prefix
                 .chars()
                 .map(|c| if c == '>' { '>' } else { ' ' })
                 .collect();
-            out.push_str(&format!("{}\n", prefix.trim_end()));
+            writeln!(out, "{}", prefix.trim_end()).unwrap_or_default();
         }
         out
     }
@@ -260,10 +261,10 @@ mod tests {
                 "taskList" => ("<ol><li>", "</li></ol>"),
                 _ => ("<blockquote>", "</blockquote>"),
             };
-            open.push_str(&format!("{o}<p>{t}</p>"));
+            write!(open, "{o}<p>{t}</p>").unwrap_or_default();
             close = format!("{c}{close}");
         }
-        open + &close
+        format!("{open}{close}")
     }
 
     fn imported(doc: &Doc, toks: &[(String, usize)], what: &str) -> Result<(), String> {

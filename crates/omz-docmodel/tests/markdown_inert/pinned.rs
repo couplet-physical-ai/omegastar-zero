@@ -1,5 +1,9 @@
 //! docs-qa W4's markdown findings, one named test each: HTML and `javascript:` autolinks typed into inline math,
 //! atom labels and directive attributes; plus the raw-HTML line after a list item's comment.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use crate::{check, doc};
 use omz_docmodel::{MarkdownOpts, from_markdown, to_markdown, to_markdown_with, validate};
 use serde_json::{Value, json};

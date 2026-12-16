@@ -129,6 +129,8 @@ mod tests {
             serde_json::from_str(&report).unwrap_or_else(|e| panic!("{e}: {report}"));
         assert_eq!(parsed["checked"], json!(2));
         eprintln!("{report}");
-        let _ = fs::remove_dir_all(&dir);
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }

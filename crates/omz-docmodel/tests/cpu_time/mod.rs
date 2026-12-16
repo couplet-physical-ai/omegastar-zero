@@ -1,6 +1,6 @@
 //! Time bounds measured as the calling thread's CPU time (Linux `/proc/thread-self/schedstat`), so they hold on a
 //! loaded or niced box; wall time where that file does not exist.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
 use std::fs;
 use std::time::{Duration, Instant};
 

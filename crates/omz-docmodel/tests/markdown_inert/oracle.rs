@@ -1,5 +1,9 @@
 //! A consumer's view of `to_markdown`: pulldown-cmark with raw HTML on (GFM options, no math) must produce only the
 //! tags and links the document itself makes; bare `www.`/`scheme://` text (GFM autolinks) only inside its own URLs.
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use omz_docmodel::{AttrType, Doc, Node, doc_schema};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_json::Value;

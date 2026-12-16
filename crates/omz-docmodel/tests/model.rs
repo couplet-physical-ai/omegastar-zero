@@ -1,4 +1,12 @@
 //! The editor's every-node fixture through validate, Yjs write/read, text, outline and refs; schema drift.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::items_after_statements,
+    reason = "a helper type sits next to the test that uses it"
+)]
 use omz_docmodel::{
     Doc, FRAGMENT, SchemaErrorCode, doc_schema, ensure_block_ids, outline, read_y, refs, to_text,
     validate, write_y,

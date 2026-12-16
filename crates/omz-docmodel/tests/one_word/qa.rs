@@ -1,5 +1,9 @@
 //! docs-qa's page shapes (`tests/qa_docs_data_kit/docgen.rs` in the server repo): every text run ends in a space and
 //! a third are marked over it; lists, tables of blocks, panels, expands, columns. `lossy_doc` is its round 0 page.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use crate::docgen::Rng;
 use serde_json::{Value, json};
 

@@ -7,6 +7,7 @@ use omz_docmodel::{
     repair, to_text, validate,
 };
 use serde_json::{Map, Value, json};
+use std::fmt::Write as _;
 
 /// `levels` nested blockquotes around a paragraph, as JSON text.
 fn json_text(levels: usize) -> String {
@@ -75,9 +76,10 @@ fn repair_cuts_a_10000_deep_node() {
 }
 
 fn md_inputs() -> Vec<(&'static str, String)> {
-    let indented: String = (0..400)
-        .map(|i| format!("{}- level {i}\n", "  ".repeat(i)))
-        .collect();
+    let indented = (0..400).fold(String::new(), |mut out, i| {
+        writeln!(out, "{}- level {i}", "  ".repeat(i)).unwrap_or_default();
+        out
+    });
     vec![
         ("quotes", format!("{} deep", ">".repeat(DEEP))),
         ("bullets", format!("{}deep", "- ".repeat(DEEP))),

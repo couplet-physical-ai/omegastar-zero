@@ -1,5 +1,6 @@
 //! Hostile markers: `<!-- os-unknown -->` typed as text (paragraph, code block, inline code) is content, never eaten
 //! nor counted; only real markers (comment, `span.os-unknown`) count, and only in blocks holding unread inline.
+#![expect(clippy::similar_names, reason = "short names in generated test cases")]
 use super::cases::{PL, PU, fresh, ids};
 use super::page::{page, save, state};
 use omz_docmodel::{

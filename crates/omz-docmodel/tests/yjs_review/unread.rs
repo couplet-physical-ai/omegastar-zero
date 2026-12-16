@@ -1,5 +1,17 @@
 //! README "Content the server cannot read", rule 1: an unread element (unknown or unreadable, block or inline, at
 //! any depth) is never deleted, moved or rewritten by a write; only a `delete` by id of a block holding it removes it.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 use super::generate::Rng;
 use super::harness::{item_of, start};
 use super::opsgen::random_ops;

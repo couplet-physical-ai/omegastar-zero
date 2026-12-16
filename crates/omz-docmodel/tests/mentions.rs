@@ -1,5 +1,9 @@
 //! Mentions name people by id and store no address (API.md §8, STRIP): `normalize_mentions` stamps the id a caller
 //! resolved on id-less mentions only and drops every email; renderers never show one.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
 #[cfg(test)]
 #[path = "mentions/shapes.rs"]
 mod shapes;

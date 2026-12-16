@@ -1,5 +1,13 @@
 //! The limits at their edges: the server's room limit (64 Yjs levels, values nested 128 arrays/maps: every block of
 //! such a page deletes by id on a 1 MiB stack), the crate's delete limit (128 levels, 256 nested), and far past both.
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 use super::{DEEP, chain, nested_any, para, small, yjs_levels};
 use omz_docmodel::{
     BlockOp, FRAGMENT, OpError, apply_ops, ensure_block_ids, read_full, read_y, render_page,
@@ -21,7 +29,7 @@ fn delete(y: &YDoc, f: &XmlFragmentRef, id: &str) -> Result<(), OpError> {
 /// The read and the read written back: no change.
 fn round_trip(y: &YDoc, f: &XmlFragmentRef) {
     let read = read_full(&y.transact(), f);
-    let _ = render_page(&y.transact(), f);
+    let _page = render_page(&y.transact(), f);
     let sv = y.transact().state_vector();
     write_y(&mut y.transact_mut(), f, &read.doc);
     assert_eq!(y.transact().state_vector(), sv);

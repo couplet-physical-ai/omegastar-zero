@@ -1,6 +1,10 @@
 //! The blocks of a document the rebase tracks one by one (nodes whose children all carry ids are containers;
 //! tables and column layouts are leaves) with what the generator needs to edit them validly.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
+#![expect(
+    clippy::struct_excessive_bools,
+    reason = "a test case records independent flags"
+)]
 use omz_docmodel::{Doc, Node};
 use serde_json::{Map, Value};
 

@@ -1,5 +1,9 @@
 //! The cut: a page past the page limits renders a marker where the read stopped, in every format, and reports the
 //! first element left out as `Damage.cut` (`was_cut()`); a page read whole has no cut and no marker.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::canon::canonical;
 use super::plant;
 use omz_docmodel::{

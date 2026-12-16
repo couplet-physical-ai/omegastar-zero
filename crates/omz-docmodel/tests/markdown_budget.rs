@@ -1,5 +1,13 @@
 //! Hostile and huge markdown (review 1, findings 10 and 13): every case gives a document `validate` accepts,
 //! within a time and peak-memory bound. Each case runs in a child process, so its peak (`VmHWM`) is its own.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
 #[cfg(test)]
 mod cpu_time;
 
@@ -157,7 +165,7 @@ mod tests {
         let start = Instant::now();
         while c.try_wait().ok().flatten().is_none() {
             if start.elapsed() > limit {
-                let _ = c.kill();
+                c.kill().unwrap_or_default();
                 panic!("{name}: still running after {limit:?}");
             }
             thread::sleep(Duration::from_millis(20));

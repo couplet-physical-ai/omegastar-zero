@@ -1,5 +1,9 @@
 //! The agent write-back path: read as markdown with ids, edit one block, write the whole page back. Untouched
 //! blocks, including every shape the markdown dialect documents as lossy, must not change in Yjs at all.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use omz_docmodel::{
     Doc, FRAGMENT, HtmlOpts, MarkdownOpts, from_html_onto, from_markdown, from_markdown_onto,
     read_y, to_html, to_markdown_with, validate, write_y,

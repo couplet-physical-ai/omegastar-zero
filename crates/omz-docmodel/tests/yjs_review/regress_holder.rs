@@ -1,5 +1,13 @@
 //! Rule 1 repros: a whole-document write keeps a block holding unread content in place, reduced to it; block ops
 //! refuse to retype, move or drop one (`unread_content`), `delete` removes it; saving the read changes nothing.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 use super::harness::{diff, item_of, items};
 use super::regress::{load, p, tags};
 use super::unread::{md, page};

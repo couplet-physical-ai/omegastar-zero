@@ -1,5 +1,18 @@
 //! HTML in and out: the editor-vocabulary round trip, an XSS corpus, generated documents, hostile sizes, and pastes
 //! from Google Docs, Word, Confluence and Slack. `lossy_cases_are_pinned` lists everything `from_html` loses.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
+#![expect(
+    clippy::too_many_lines,
+    reason = "one test walks through a whole fixture"
+)]
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
@@ -11,6 +24,7 @@ use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::env;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -68,10 +82,9 @@ mod tests {
         if let Some(kind) = v.get("type").and_then(Value::as_str).map(String::from)
             && let Some(attrs) = v.get_mut("attrs").and_then(Value::as_object_mut)
         {
-            lossy
-                .iter()
-                .filter(|(k, _)| *k == kind)
-                .for_each(|(_, a)| _ = attrs.remove(*a));
+            lossy.iter().filter(|(k, _)| *k == kind).for_each(|(_, a)| {
+                attrs.remove(*a);
+            });
         }
         if let Some(kids) = v.get_mut("content").and_then(Value::as_array_mut) {
             let taken = mem::take(kids);
@@ -246,7 +259,11 @@ mod tests {
         let tok = Tokenizer::new(Collect(RefCell::new(Vec::new())), TokenizerOpts::default());
         let input = BufferQueue::default();
         input.push_back(StrTendril::from_slice(html));
-        let _ = tok.feed(&input);
+        match tok.feed(&input) {
+            TokenizerResult::Done
+            | TokenizerResult::Script(())
+            | TokenizerResult::EncodingIndicator(_) => {}
+        }
         tok.end();
         tok.sink.0.into_inner()
     }
@@ -1008,9 +1025,10 @@ mod tests {
 
     #[test]
     fn five_thousand_row_table() {
-        let rows: String = (0..5000)
-            .map(|i| format!("<tr><td>r{i}</td><td>b</td><td>c</td></tr>"))
-            .collect();
+        let rows = (0..5000).fold(String::new(), |mut out, i| {
+            write!(out, "<tr><td>r{i}</td><td>b</td><td>c</td></tr>").unwrap_or_default();
+            out
+        });
         let input = format!(
             "<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody>{rows}</tbody></table>"
         );

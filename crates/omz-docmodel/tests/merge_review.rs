@@ -1,5 +1,13 @@
 //! Regressions from adversarial review 1 for the write-back and the markdown reader (findings 5, 7, 8, 10, 15),
 //! each the reviewer's repro adapted to the current API.
+#![expect(
+    clippy::items_after_statements,
+    reason = "a helper type sits next to the test that uses it"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 #[cfg(test)]
 mod cpu_time;
 

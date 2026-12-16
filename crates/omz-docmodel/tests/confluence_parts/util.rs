@@ -1,8 +1,13 @@
 //! Shared helpers: fixtures, conversion with validation, tree queries, and the "no text lost" check.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use omz_docmodel::{
     ConfluenceCtx, Imported, Node, NoteKind, RefKind, from_confluence_storage, to_text, validate,
 };
+use std::fmt::Write as _;
 use std::fs;
 
 pub(crate) const DIR: &str = concat!(
@@ -148,11 +153,7 @@ pub(crate) fn assert_no_text_lost(name: &str, body: &str, imp: &Imported) {
         }
     }
     for r in &imp.refs {
-        hay.push_str(&format!(
-            " {} {:?}",
-            r.text.as_deref().unwrap_or(""),
-            r.kind
-        ));
+        write!(hay, " {} {:?}", r.text.as_deref().unwrap_or(""), r.kind).unwrap_or_default();
     }
     let words = visible_words(body);
     assert!(

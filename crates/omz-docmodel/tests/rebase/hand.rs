@@ -1,4 +1,8 @@
 //! Hand cases: one rule each, on small pages.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::edits::{Op, edited, new_child, para};
 use super::ydoc::Page;
 use omz_docmodel::{

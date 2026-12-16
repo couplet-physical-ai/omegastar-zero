@@ -1,5 +1,17 @@
 //! Hostile-size bounds for the Yjs writer and block ops (review 1 findings 11, 12, 16): time and peak memory.
 //! One test, so nothing else runs in this process while the peak (Linux `VmHWM`, reset per step) is measured.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 #[cfg(test)]
 mod cpu_time;
 

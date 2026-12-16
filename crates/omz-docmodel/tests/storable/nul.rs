@@ -1,5 +1,13 @@
 //! U+0000: `validate` and `check_storable` refuse it with `invalid_character`; every reader removes it and the
 //! Yjs read counts it; ops never store it.
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::{doc_storable, storable, storable_json};
 use omz_docmodel::{
     BlockOp, ConfluenceCtx, FRAGMENT, HtmlOpts, NoteKind, OpError, SchemaErrorCode, apply_ops,

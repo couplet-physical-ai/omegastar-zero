@@ -1,5 +1,9 @@
 //! Pages holding content the server cannot read as stored (a block missing a required attr, an inline atom
 //! missing one, an element from a newer schema): reads stay valid, ops elsewhere never delete it, ops on it fail.
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 use omz_docmodel::{
     BlockOp, Doc, FRAGMENT, Kept, KeptWhy, OpError, WriteSource, apply_ops, outline, read_full,
     read_y, refs, to_text, validate, write_y_checked,

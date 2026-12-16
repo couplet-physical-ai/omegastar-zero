@@ -1,4 +1,8 @@
 //! A cut is never silent (`repair_full`, `Damage.cut`) and freeing deep input never recurses in the crate.
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
 use super::{DEEP, assert_bounded, chain, depth, nested_any, para, small};
 use omz_docmodel::{FRAGMENT, Node, read_full, render_page, repair, repair_full};
 use serde_json::{Map, json};

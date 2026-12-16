@@ -1,4 +1,8 @@
 //! Moves, ids and structure: agent moves anchor like inserts and carry the typist's text; new ids never clash.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::edits::Op;
 use super::hand::{conflicts, doc, ed, ins, li, mv, ok, p, text, ul};
 use omz_docmodel::ConflictKind;

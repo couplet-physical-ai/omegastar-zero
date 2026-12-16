@@ -1,11 +1,12 @@
 //! Yjs helpers: a page loaded from a document, and the Yjs items each block id sits on, to check that writing a
 //! rebase result leaves the typist's items alone.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use omz_docmodel::{Doc, FRAGMENT, read_y, write_y};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use yrs::branch::Branch;
 use yrs::types::xml::XmlFragment;
 use yrs::{Doc as YDoc, GetString, ReadTxn, StateVector, Transact, Xml, XmlFragmentRef, XmlOut};
@@ -65,7 +66,7 @@ fn walk<T: ReadTxn>(txn: &T, n: &XmlOut, out: &mut HashMap<String, String>) {
     for c in e.children(txn) {
         if let XmlOut::Text(t) = &c {
             let tb: &Branch = t.as_ref();
-            sig.push_str(&format!("|{:?}{:?}", tb.id(), t.get_string(txn)));
+            write!(sig, "|{:?}{:?}", tb.id(), t.get_string(txn)).unwrap_or_default();
         }
         walk(txn, &c, out);
     }

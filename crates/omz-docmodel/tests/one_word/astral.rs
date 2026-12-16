@@ -1,5 +1,9 @@
 //! Astral edits (emoji, ZWJ, flags, skin tones, CJK ext B) by whole-page write-back on Utf16/Bytes pages: stored text
 //! is the request, no U+FFFD, and a UTF-16 peer replaying the write's update reads the same (no cut inside a pair).
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 use crate::pages::{FORMATS, source, ydoc};
 use omz_docmodel::{
     Doc, WriteSource, from_html_onto, from_markdown_onto, read_y, validate, write_y,

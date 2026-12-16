@@ -1,5 +1,13 @@
 //! STRIP (overseer ruling): no mention stores or shows an address. `normalize_mentions` is the one write and derive
 //! rule, renderers drop `email` from old content, and the Confluence converter never writes one.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::ANA;
 use omz_docmodel::{
     ConfluenceCtx, Doc, FRAGMENT, HtmlOpts, MarkdownOpts, Node, People, Resolution,
@@ -8,6 +16,7 @@ use omz_docmodel::{
     to_markdown, to_text, validate, write_y,
 };
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use yrs::{Doc as YDoc, Transact};
 
@@ -278,7 +287,7 @@ fn a_placeholder_id_names_no_one_and_a_write_drops_it() {
         (mention_person_id(node), refs(&d).mentions),
         (None, Vec::<String>::new())
     );
-    let names = [(PLACEHOLDER.to_string(), "Someone Real".to_string())]
+    let names: HashMap<String, String> = [(PLACEHOLDER.to_string(), "Someone Real".to_string())]
         .into_iter()
         .collect();
     assert!(

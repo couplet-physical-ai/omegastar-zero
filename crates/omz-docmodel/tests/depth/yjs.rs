@@ -50,7 +50,7 @@ fn derived(read: &PageRead) {
     let doc = &read.doc;
     assert!(to_html(doc, &HtmlOpts::default()).contains("top"));
     assert!(to_text(doc).contains("top"));
-    let _ = (outline(doc), refs(doc), diff(doc, &with_top(doc, "TOP")));
+    let _views = (outline(doc), refs(doc), diff(doc, &with_top(doc, "TOP")));
     assert!(validate(doc.to_json()).is_ok());
     assert_bounded(
         "from_markdown_onto",
@@ -164,7 +164,7 @@ fn an_inline_atom_hiding_10000_levels_is_never_deleted() {
         let mut j = read.doc.to_json();
         j["content"][1]["content"] = json!([{"type": "text", "text": "ab"}]);
         let next = validate(j).unwrap_or_else(|e| panic!("{e}"));
-        let _ = write_y_checked(&mut y.transact_mut(), &f, &next, WriteSource::Json);
+        let _written = write_y_checked(&mut y.transact_mut(), &f, &next, WriteSource::Json);
         write_y(&mut y.transact_mut(), &f, &next);
         assert_eq!(
             yjs_levels(&y.transact(), &f),

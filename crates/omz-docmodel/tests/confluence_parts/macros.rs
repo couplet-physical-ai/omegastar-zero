@@ -1,5 +1,9 @@
 //! Families 08-15: navigation macros, excerpts and includes, status and Jira, page properties, media,
 //! diagrams and math, layouts, legacy columns.
+#![expect(
+    clippy::cognitive_complexity,
+    reason = "one test walks through a whole fixture"
+)]
 use super::util::{
     attr, convert, count_notes, has_note, mark_attr, marked, of, page_title, s, top_kinds,
 };

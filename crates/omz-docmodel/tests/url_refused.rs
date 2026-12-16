@@ -1,5 +1,9 @@
 //! A URL the rule refuses never fails a format read and never becomes page text: a link keeps its text, an image
 //! its alt text, a card or embed its title, else a placeholder naming at most the host; each one is counted.
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use omz_docmodel::{
     ConfluenceCtx, Doc, HtmlOpts, Imported, NoteKind, ReadNotes, from_confluence_storage,
     from_html_noted, from_markdown_noted, to_html, to_markdown, to_text,

@@ -1,5 +1,9 @@
 //! docs-qa's DAMAGED-DROP steps (captured on a server with docmodel d7c8c03, older than 09e52e7): the Yjs state
 //! before the PUT, the PUT body, and what the server does with it now.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 use super::page::{save, ydoc};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;

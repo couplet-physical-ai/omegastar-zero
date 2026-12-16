@@ -1,5 +1,13 @@
 //! Random pages with unread inline elements planted in textblocks; every whole-page write (JSON, markdown, rendered
 //! markdown/HTML) of an edited read keeps them byte-identical in Yjs or is refused and writes nothing.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use super::page::{UNREAD, page, state, unread};
 use omz_docmodel::{
     Doc, HtmlOpts, MarkdownOpts, WriteSource, check_unread_inline, from_html_onto,

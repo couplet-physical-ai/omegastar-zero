@@ -1,11 +1,24 @@
 //! Yjs pages with unread inline elements planted between text runs (any JSON tree, known node types or not), and
 //! what a test sees of them: each element's item and string, and each textblock as a line with `[tag]` tokens.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 use omz_docmodel::{
     Doc, FRAGMENT, UnreadInline, WriteSource, check_unread_inline, validate, write_y,
     write_y_checked,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::mem;
 use std::sync::Arc;
 use yrs::branch::Branch;
@@ -166,7 +179,7 @@ pub(crate) fn line(y: &YDoc, frag: &XmlFragmentRef, id: &str) -> Option<String> 
                     }
                 }
             }
-            XmlOut::Element(e) => out.push_str(&format!("[{}]", e.tag())),
+            XmlOut::Element(e) => write!(out, "[{}]", e.tag()).unwrap_or_default(),
             XmlOut::Fragment(_) => {}
         }
     }

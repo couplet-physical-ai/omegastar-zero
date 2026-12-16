@@ -1,5 +1,9 @@
 //! The shared URL cases (`contract/docs/schema/url-cases.json`; the editor's `url.ts` runs the same file)
 //! through `url_allowed`, the schema's url attrs, and every reader of a link: validate, markdown and HTML.
+#![expect(
+    clippy::option_option,
+    reason = "test generators model absent, null and set attributes"
+)]
 use omz_docmodel::{
     ConfluenceCtx, Doc, HtmlOpts, Node, SchemaErrorCode, doc_schema, from_confluence_storage,
     from_html, from_markdown, to_html, to_markdown, url_allowed, validate,

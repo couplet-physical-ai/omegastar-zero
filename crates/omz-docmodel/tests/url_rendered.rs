@@ -1,5 +1,10 @@
 //! url-cases.json `rendered_href`: a peer's stored href renders (`to_html`, `render_html`, `to_markdown`) as exactly that
 //! href or, when null, as text only; read back by html5ever and pulldown-cmark, with no other anchor attributes.
+#![expect(
+    clippy::option_option,
+    reason = "test generators model absent, null and set attributes"
+)]
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
@@ -93,7 +98,11 @@ mod tests {
         let tok = Tokenizer::new(Anchors::default(), TokenizerOpts::default());
         let input = BufferQueue::default();
         input.push_back(StrTendril::from_slice(html));
-        let _ = tok.feed(&input);
+        match tok.feed(&input) {
+            TokenizerResult::Done
+            | TokenizerResult::Script(())
+            | TokenizerResult::EncodingIndicator(_) => {}
+        }
         tok.end();
         tok.sink.0.into_inner()
     }

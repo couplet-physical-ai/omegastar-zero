@@ -1,5 +1,9 @@
 //! Pages rendered from Yjs with markers (`render_page`): the editor's placeholder for unknown content (golden
 //! `unknown-node.canonical.html`), nothing of that content in any format, and a marker where the read stopped.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 #[cfg(test)]
 #[path = "render/canon.rs"]
 mod canon;

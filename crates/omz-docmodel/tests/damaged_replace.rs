@@ -1,5 +1,13 @@
 //! A by-id `replace` of a paragraph holding an unknown inline element follows the whole-page JSON rule: the element
 //! stays only where the change is wholly on one side of it in both alignments; else refused, nothing written.
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 #[cfg(test)]
 mod cpu_time;
 
@@ -7,6 +15,7 @@ use omz_docmodel::{
     BlockOp, FRAGMENT, OpError, WriteSource, apply_ops, read_y, validate, write_y_checked,
 };
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use yrs::types::xml::XmlFragment;
 use yrs::{
     Doc as YDoc, GetString, ReadTxn, StateVector, Transact, Xml, XmlElementPrelim, XmlFragmentRef,
@@ -58,7 +67,7 @@ mod tests {
             match c {
                 XmlOut::Text(t) => text.push_str(&t.get_string(&txn)),
                 XmlOut::Element(e) => {
-                    text.push_str(&format!("[{}]", e.tag()));
+                    write!(text, "[{}]", e.tag()).unwrap_or_default();
                     xml = e.get_string(&txn);
                 }
                 XmlOut::Fragment(_) => {}

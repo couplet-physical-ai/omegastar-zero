@@ -1,5 +1,9 @@
 //! The cells-per-table cap (`MAX_TABLE_CELLS`): writes never create or grow a table past it, a stored table over it
 //! is never refused, cut or dropped, reads report it (`Damage.oversized_tables`), and exports write every cell.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use omz_docmodel::{
     BlockOp, Doc, FRAGMENT, HtmlOpts, MAX_TABLE_CELLS, OpError, SchemaError, SchemaErrorCode,
     apply_ops, check_tables, read_full, read_y, to_html, to_markdown, validate, write_y,
@@ -384,7 +388,7 @@ mod tests {
 
     fn pipe_table(rows: usize, cols: usize) -> String {
         let line = |c: &str| format!("|{}\n", vec![c; cols].join("|"));
-        let mut md = line(" h ") + &line("---");
+        let mut md = format!("{}{}", line(" h "), line("---"));
         md.extend((0..rows).map(|_| line(" c ")));
         md
     }

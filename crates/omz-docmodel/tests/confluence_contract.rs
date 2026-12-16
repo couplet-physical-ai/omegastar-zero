@@ -49,10 +49,10 @@ mod tests {
                     excerpt,
                     ..
                 } => (*whole_page, excerpt.as_deref()),
-                other @ RefKind::Attachment { .. }
-                | other @ RefKind::User { .. }
-                | other @ RefKind::Space { .. }
-                | other @ RefKind::WikiUrl { .. } => panic!("{other:?}"),
+                other @ (RefKind::Attachment { .. }
+                | RefKind::User { .. }
+                | RefKind::Space { .. }
+                | RefKind::WikiUrl { .. }) => panic!("{other:?}"),
             })
             .collect();
         assert_eq!(

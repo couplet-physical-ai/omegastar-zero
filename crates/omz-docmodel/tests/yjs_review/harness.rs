@@ -1,5 +1,10 @@
 //! One generated case: a valid document written to Yjs, one edit (block ops, or a whole-document write as JSON,
 //! markdown or HTML), then the checks: the read equals the model, validates, and kept ids keep their Yjs items.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(clippy::similar_names, reason = "short names in generated test cases")]
 use super::generate::{Gen, Rng};
 use super::opsgen::{check_applied, random_ops};
 use omz_docmodel::{

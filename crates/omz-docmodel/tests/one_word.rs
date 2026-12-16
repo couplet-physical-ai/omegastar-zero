@@ -1,5 +1,13 @@
 //! One-word write-backs (docs-qa ONE-WORD) in markdown, HTML and JSON: the page reads as the edit, every Yjs element
 //! and text run keeps its item, only the word's characters are rewritten; an unedited write changes nothing.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 #[cfg(test)]
 #[path = "one_word/astral.rs"]
 mod astral;
@@ -9,7 +17,6 @@ mod check;
 #[cfg(test)]
 mod docgen;
 #[cfg(test)]
-#[expect(dead_code)]
 #[path = "yjs_review/generate.rs"]
 mod generate;
 #[cfg(test)]
@@ -25,6 +32,7 @@ use proptest::prelude::*;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::env;
+use std::fmt::Write as _;
 use yrs::Transact;
 
 /// Cases per property run (`DOCMODEL_CASES` raises it for a long run).
@@ -118,7 +126,7 @@ mod tests {
             let Some(k) = (0..a.content.len()).find(|&k| a.content[k] != b.content[k]) else {
                 break;
             };
-            path.push_str(&format!("/{k}"));
+            write!(path, "/{k}").unwrap_or_default();
             (a, b) = (&a.content[k], &b.content[k]);
         }
         let show = |n: &omz_docmodel::Node| serde_json::to_string(n).unwrap_or_default();

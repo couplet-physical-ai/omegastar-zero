@@ -1,4 +1,12 @@
 //! Block ops, minimal Yjs writes and the history diff.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use omz_docmodel::{
     BlockOp, ChangeKind, Doc, FRAGMENT, OpError, apply_ops, diff, read_y, validate, write_y,
 };

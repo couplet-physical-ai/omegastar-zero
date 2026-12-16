@@ -190,7 +190,7 @@ pub(crate) fn interop_states() -> Vec<(String, Value)> {
     let mut out = Vec::new();
     for levels in [22, 30] {
         let (y, f) = nested_lists(levels);
-        let _ = op(
+        let _outcome = op(
             &y,
             &f,
             json!([{"op": "replace_text", "block_id": "para000010", "find": "level", "replace": "L"}]),
@@ -202,7 +202,7 @@ pub(crate) fn interop_states() -> Vec<(String, Value)> {
     }
     for levels in [45, 50] {
         let (y, f) = nested_quotes(levels);
-        let _ = op(
+        let _outcome = op(
             &y,
             &f,
             json!([{"op": "replace_text", "block_id": "toppara001", "find": "top", "replace": "TOP"}]),

@@ -1,33 +1,40 @@
 //! `write_y_checked` takes `Written` from what its write did. Over generated, damaged, one-word and fixed-attr pages
 //! it is checked against a raw scan of the page after the write, the read-derived oracle, and the oracle's Yjs state.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
 #[cfg(test)]
 mod docgen;
 #[cfg(test)]
-#[expect(dead_code)]
 #[path = "yjs_review/generate.rs"]
 mod generate;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "yjs_review/harness.rs"]
 mod harness;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "yjs_review/opsgen.rs"]
 mod opsgen;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "yjs_review/oracle.rs"]
 mod oracle;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "one_word/pages.rs"]
 mod pages;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "one_word/qa.rs"]
 mod qa;
 #[cfg(test)]
-#[expect(dead_code)]
+#[expect(dead_code, reason = "this test uses part of the shared module")]
 #[path = "yjs_review/unread.rs"]
 mod unread;
 
@@ -145,14 +152,14 @@ fn pieces<T: ReadTxn>(txn: &T, s: &mut Snapshot, t: &yrs::XmlTextRef) -> String 
 fn value<T: ReadTxn>(txn: &T, s: &mut Snapshot, v: Out) -> String {
     match v {
         Out::Any(a) => canon(s, &a),
-        other @ Out::YText(_)
-        | other @ Out::YArray(_)
-        | other @ Out::YMap(_)
-        | other @ Out::YXmlElement(_)
-        | other @ Out::YXmlFragment(_)
-        | other @ Out::YXmlText(_)
-        | other @ Out::YDoc(_)
-        | other @ Out::UndefinedRef(_) => other.to_string(txn),
+        other @ (Out::YText(_)
+        | Out::YArray(_)
+        | Out::YMap(_)
+        | Out::YXmlElement(_)
+        | Out::YXmlFragment(_)
+        | Out::YXmlText(_)
+        | Out::YDoc(_)
+        | Out::UndefinedRef(_)) => other.to_string(txn),
     }
 }
 
@@ -166,12 +173,12 @@ fn canon(s: &mut Snapshot, a: &Any) -> String {
             format!("{kv:?}")
         }
         Any::Array(xs) => format!("{:?}", xs.iter().map(|x| canon(s, x)).collect::<Vec<_>>()),
-        other @ Any::Null
-        | other @ Any::Undefined
-        | other @ Any::Bool(_)
-        | other @ Any::Number(_)
-        | other @ Any::String(_)
-        | other @ Any::Buffer(_) => format!("{other:?}"),
+        other @ (Any::Null
+        | Any::Undefined
+        | Any::Bool(_)
+        | Any::Number(_)
+        | Any::String(_)
+        | Any::Buffer(_)) => format!("{other:?}"),
     }
 }
 

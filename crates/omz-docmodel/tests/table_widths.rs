@@ -1,5 +1,9 @@
 //! Table widths exactly as the editor paints them (`tableDom.ts` at docs-editor 8d85e635): a `colwidth` of 0 is a
 //! column without a width in every writer, and the painted table width is capped at 50,000 px.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use omz_docmodel::{
     Doc, FRAGMENT, HtmlOpts, Node, from_markdown, render_html, repair, to_html, to_markdown,
     validate, write_y,

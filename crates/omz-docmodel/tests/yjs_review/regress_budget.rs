@@ -1,5 +1,13 @@
 //! Pages past `MAX_NODES` or `MAX_TEXT`: `read_y` stops at one element, every write stops at the same one, so what
 //! lies past it is never deleted, moved or rewritten, and the read always validates.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
 use super::harness::item_of;
 use super::regress::op;
 use omz_docmodel::{

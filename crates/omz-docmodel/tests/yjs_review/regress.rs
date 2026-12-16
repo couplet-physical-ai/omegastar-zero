@@ -1,4 +1,12 @@
 //! Review-1 repros for nested lists, list items and columns (finding 1) and big integers (finding 6).
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "proptest bodies return Result and assert inside"
+)]
 use super::harness::{diff, items};
 use omz_docmodel::{
     Applied, BlockOp, Doc, FRAGMENT, MarkdownOpts, OpError, apply_ops, apply_to_doc,
@@ -215,7 +223,7 @@ pub(crate) fn interop_states() -> Vec<(String, Value)> {
     let mut add = |name: &str, page: Value, ops: Value| {
         let (y, f, _) = load(page);
         if !ops.is_null() {
-            let _ = op(&y, &f, ops);
+            let _outcome = op(&y, &f, ops);
         }
         out.push((name.to_string(), super::interop_case(&y, &f)));
     };

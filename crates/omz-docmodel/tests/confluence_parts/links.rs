@@ -1,5 +1,9 @@
 //! Families 16-22: images, links and mentions, emoticons/dates/placeholders, ADF extensions, HTML and unknown
 //! macros, and the two composite pages.
+#![expect(
+    clippy::cognitive_complexity,
+    reason = "one test walks through a whole fixture"
+)]
 use super::util::{attr, convert, has_note, mark_attr, marked, of, page_title, s, top_kinds};
 use omz_docmodel::{NoteKind, RefKind, to_text};
 use serde_json::json;

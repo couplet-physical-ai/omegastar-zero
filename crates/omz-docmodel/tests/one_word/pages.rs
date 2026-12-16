@@ -1,5 +1,13 @@
 //! The pages written back (merge tests' generator, Yjs review generator with deep spines, docs-qa's shapes), each
 //! with one token planted at a random place in one text run; and the agent's write-back in each format.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use crate::{docgen, generate, qa};
 use docgen::Rng;
 use omz_docmodel::{

@@ -1,10 +1,16 @@
 //! `canonical.ts` (contract/docs/schema/CANONICAL.md), copied from `tests/html_golden.rs`: a small DOM
 //! from html5ever's tokenizer, canonicalization (internals dropped, attributes and classes sorted), serialization.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
 use std::cell::RefCell;
+use std::fmt::Write as _;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tree {
@@ -99,7 +105,11 @@ fn parse(html: &str) -> El {
     );
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html));
-    let _ = tok.feed(&input);
+    match tok.feed(&input) {
+        TokenizerResult::Done
+        | TokenizerResult::Script(())
+        | TokenizerResult::EncodingIndicator(_) => {}
+    }
     tok.end();
     let mut stack = tok.sink.0.into_inner();
     assert_eq!(
@@ -199,12 +209,12 @@ fn serialize_el(e: &El, out: &mut String) {
     out.push('<');
     out.push_str(&e.name);
     for (k, v) in &e.attrs {
-        out.push_str(&format!(" {k}=\"{}\"", escape(v, true)));
+        write!(out, " {k}=\"{}\"", escape(v, true)).unwrap_or_default();
     }
     out.push('>');
     if !VOID.contains(&e.name.as_str()) {
         serialize(e, out);
-        out.push_str(&format!("</{}>", e.name));
+        write!(out, "</{}>", e.name).unwrap_or_default();
     }
 }
 

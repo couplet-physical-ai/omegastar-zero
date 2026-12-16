@@ -1,11 +1,35 @@
 //! Random edit sets for the two sides of a rebase. Each side records what it touched: subtrees it deleted or
 //! moved (`del`), blocks whose own content it changed (`own`) and the blocks its inserts are anchored to.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_wrap,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_sign_loss,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
+#![expect(
+    clippy::option_option,
+    reason = "test generators model absent, null and set attributes"
+)]
+#![expect(clippy::unused_self, reason = "generator methods keep one call shape")]
 use super::edits::{Op, new_child};
 use super::inventory::{Block, Inventory};
 use crate::docgen::Rng;
 use serde_json::{Value, json};
-use std::collections;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default, Clone)]

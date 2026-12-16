@@ -398,6 +398,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "one test walks through a whole fixture"
+    )]
     fn checks_mirror_the_editor() {
         assert_eq!(
             check(spec("heading", "level"), json!(3)),

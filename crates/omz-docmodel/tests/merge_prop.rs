@@ -1,5 +1,17 @@
 //! The write-back id rule as a property (markdown, HTML): whatever the agent edits, moves, deletes, copies or pastes,
 //! every id that still exists names the same block, untouched blocks stay exact (and keep their Yjs elements).
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 #[cfg(test)]
 mod docgen;
 
@@ -484,10 +496,9 @@ mod tests {
                     .collect(),
             ),
             Value::Array(xs) => Value::Array(xs.iter().map(no_ids).collect()),
-            other @ Value::Null
-            | other @ Value::Bool(_)
-            | other @ Value::Number(_)
-            | other @ Value::String(_) => other.clone(),
+            other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+                other.clone()
+            }
         }
     }
 

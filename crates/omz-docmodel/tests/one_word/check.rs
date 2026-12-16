@@ -1,5 +1,21 @@
 //! What a one-word write-back may change in Yjs: the token's characters in its text run, nothing else. Every
 //! element and text run keeps its item; characters are tracked by the item a sticky index (a comment anchor) holds.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
 use crate::pages::TOKEN;
 use std::collections::HashSet;
 use yrs::branch::Branch;

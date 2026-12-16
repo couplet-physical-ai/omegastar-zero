@@ -8,6 +8,7 @@ use omz_docmodel::{
     ConfluenceCtx, Imported, Node, NoteKind, RefKind, from_confluence, to_text, validate,
 };
 use serde_json::json;
+use std::fmt::Write as _;
 use util::{DIR, all, attr, ctx, has_note, of, s};
 
 #[cfg(test)]
@@ -31,10 +32,10 @@ mod tests {
     }
 
     fn mac(name: &str, params: &[(&str, &str)], body: &str) -> String {
-        let p: String = params
-            .iter()
-            .map(|(k, v)| format!("<ac:parameter ac:name=\"{k}\">{v}</ac:parameter>"))
-            .collect();
+        let p = params.iter().fold(String::new(), |mut out, (k, v)| {
+            write!(out, "<ac:parameter ac:name=\"{k}\">{v}</ac:parameter>").unwrap_or_default();
+            out
+        });
         format!(
             "<ac:structured-macro ac:name=\"{name}\" ac:schema-version=\"1\">{p}{body}</ac:structured-macro>"
         )
@@ -143,10 +144,10 @@ mod tests {
     }
 
     fn forge(key: &str, node: &str, guest: &[(&str, &str)]) -> String {
-        let g: String = guest
-            .iter()
-            .map(|(k, v)| format!("<ac:adf-parameter key=\"{k}\">{v}</ac:adf-parameter>"))
-            .collect();
+        let g = guest.iter().fold(String::new(), |mut out, (k, v)| {
+            write!(out, "<ac:adf-parameter key=\"{k}\">{v}</ac:adf-parameter>").unwrap_or_default();
+            out
+        });
         let n = format!(
             "<ac:adf-node type=\"{node}\"><ac:adf-attribute key=\"extension-key\">app-id/env-id/static/{key}</ac:adf-attribute>\
          <ac:adf-attribute key=\"extension-type\">com.atlassian.ecosystem</ac:adf-attribute>\

@@ -1,5 +1,17 @@
 //! Seeded generator of valid documents: every container nested in every container the schema allows (lists,
 //! task/decision lists, blockquotes, panels, expands, tables, 2-3 columns), sometimes down to the depth limit.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use serde_json::{Value, json};
 
 pub(crate) const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";

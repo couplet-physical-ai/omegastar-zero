@@ -1,5 +1,13 @@
 //! A small generator of valid documents, driven by the schema's node list (shared by the markdown and merge tests).
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 use omz_docmodel::{Doc, Node, repair};
 use serde_json::{Value, json};
 

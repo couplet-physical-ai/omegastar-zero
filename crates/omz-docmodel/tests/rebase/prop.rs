@@ -1,5 +1,9 @@
 //! Generated cases: a random page, a random agent edit set (mine) and a typist edit set (current). Disjoint sets
 //! rebase to the model "current with the agent's edits"; overlapping ones fail naming exactly the overlap.
+#![expect(
+    clippy::many_single_char_names,
+    reason = "short names in generated test cases"
+)]
 use super::editgen::{Gen, Side};
 use super::edits::edited;
 use super::inventory::{Block, Inventory};

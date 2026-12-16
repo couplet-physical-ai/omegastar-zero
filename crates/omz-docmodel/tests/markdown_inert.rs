@@ -1,5 +1,13 @@
 //! `to_markdown` is inert: rendered with raw HTML and GFM options on, it holds only the tags and links the document
 //! makes, for hostile text in every position; and it still reads back to the same document.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "generators share one signature for the strategy table"
+)]
 #[cfg(test)]
 mod markdown_inert {
     pub(crate) mod docs;

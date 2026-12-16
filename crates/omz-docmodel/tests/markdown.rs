@@ -1,5 +1,17 @@
 //! The markdown dialect: the every-node fixture, the documented lossy cases and the docs-survive property
 //! (syntax, snapshots and hostile input are in `markdown_syntax.rs`).
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::string_slice,
+    reason = "assertions slice ASCII test strings at known offsets"
+)]
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "generators share one signature for the strategy table"
+)]
 use omz_docmodel::{
     Doc, MarkdownOpts, Node, from_markdown, repair, to_markdown, to_markdown_with, validate,
 };

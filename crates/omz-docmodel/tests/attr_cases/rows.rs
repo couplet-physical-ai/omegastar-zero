@@ -1,4 +1,8 @@
 //! One attr case row (the editor's `schema/attr-cases.json` shape) run through `repair` and `validate`.
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use omz_docmodel::{AttrSpec, Doc, Node, doc_schema, repair, validate};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};

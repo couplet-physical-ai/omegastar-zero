@@ -1,5 +1,9 @@
 //! Hostile input for `from_confluence_storage`: random storage fragments, fixture mutations, pathological
 //! nesting and size. Never a panic, always a valid doc, never a placeholder the converter did not issue.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
 #[cfg(test)]
 #[path = "confluence_parts/util.rs"]
 mod util;
@@ -9,6 +13,7 @@ use omz_docmodel::{
     validate,
 };
 use proptest::prelude::*;
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -278,9 +283,10 @@ mod tests {
 
     #[test]
     fn five_thousand_row_table_is_fast() {
-        let rows: String = (0..5_000)
-            .map(|i| format!("<tr><td><p>row {i}</p></td><td>v{i}</td></tr>"))
-            .collect();
+        let rows = (0..5_000).fold(String::new(), |mut out, i| {
+            write!(out, "<tr><td><p>row {i}</p></td><td>v{i}</td></tr>").unwrap_or_default();
+            out
+        });
         let input = format!(
             "<table><colgroup><col style=\"width: 100px\"/><col/></colgroup><tbody>{rows}</tbody></table>"
         );

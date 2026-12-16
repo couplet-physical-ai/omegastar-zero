@@ -1,5 +1,13 @@
 //! The shared span vector (contract/docs/schema, shared with the editor; the docs server reads it too): `model_reads` is
 //! what this crate's Yjs read gives a stored span, derived from the editor's attr-cases.json rule; both are checked.
+#![expect(
+    clippy::as_conversions,
+    reason = "test arithmetic on small generated sizes"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "test arithmetic on small generated sizes"
+)]
 use omz_docmodel::{FRAGMENT, HtmlOpts, read_full, read_y, to_html};
 use serde_json::Value;
 use std::collections::HashMap;

@@ -1,5 +1,9 @@
 //! Hand cases: an unknown inline element (`futureInline` between runs) and a lossy atom (an entityLink without kind
 //! and id, read as its label `@Ana`) under word edits, unchanged saves, removed placeholders and omitted blocks, in every format.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
 use super::page::{Seen, edit, line, page, save, save_plain, state, unread, without};
 use omz_docmodel::{
     Doc, HtmlOpts, MarkdownOpts, PageRead, WriteSource, from_html_onto, from_markdown_onto,

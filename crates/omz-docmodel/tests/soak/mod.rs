@@ -1,5 +1,5 @@
 //! Long seed soaks for document properties, and a JSON shrinker that turns a failing seed into a minimal case.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "shared by several test crates; each uses a part")]
 use serde_json::{Map, Value};
 use std::env;
 use std::panic;

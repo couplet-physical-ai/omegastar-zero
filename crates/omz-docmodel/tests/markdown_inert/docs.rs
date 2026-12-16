@@ -1,5 +1,13 @@
 //! Documents with hostile strings in every place `to_markdown` writes text: runs (plain and marked), code spans,
 //! inline and block math, atom labels and attributes, directive attributes, headings, list items, cells, alt text.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use serde_json::{Value, json};
 
 pub(crate) const UUID: &str = "019a8f2e-7c1d-7a3b-9c2e-0123456789ab";
@@ -98,7 +106,7 @@ fn every_inline(s: &mut Strs) -> Value {
         t(s.line(), json!([{"type": "link", "attrs": {"href": s.href()}}])),
         {"type": "status", "attrs": {"text": s.fit(64), "tone": "info"}},
         t(s.line(), json!([{"type": "underline"}])),
-        {"type": "emoji", "attrs": {"char": s.fit(32).chars().take(8).collect::<String>() + "e", "name": s.fit(64)}},
+        {"type": "emoji", "attrs": {"char": format!("{}e", s.fit(32).chars().take(8).collect::<String>()), "name": s.fit(64)}},
         t(s.trimmed(), json!([{"type": "italic"}])),
         {"type": "date", "attrs": {"date": "2026-11-13"}},
         t(s.line(), json!([{"type": "textColor", "attrs": {"color": "red"}}])),
@@ -189,7 +197,7 @@ fn leaves(s: &mut Strs) -> Vec<Value> {
         .copied()
         .unwrap_or("https://x.io/");
     vec![
-        json!({"type": "codeBlock", "attrs": {"language": "rust", "title": s.fit(200)}, "content": [t(s.any() + "\n" + &s.any(), json!([]))]}),
+        json!({"type": "codeBlock", "attrs": {"language": "rust", "title": s.fit(200)}, "content": [t(format!("{}\n{}", s.any(), s.any()), json!([]))]}),
         json!({"type": "mathBlock", "content": [t(s.line(), json!([]))]}),
         json!({"type": "image", "attrs": {"src": src, "alt": s.fit(1000), "caption": s.line()}}),
         json!({"type": "image", "attrs": {"src": "https://x.io/a.png", "alt": s.line(), "caption": s.line(), "width": 640}}),

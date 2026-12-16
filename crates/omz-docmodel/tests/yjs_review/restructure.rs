@@ -1,5 +1,13 @@
 //! Structural edits around unread content (rule 1): list items and table rows reordered or removed, column counts
 //! changed, holders retyped and moved, through whole-document writes (JSON, markdown, HTML) and block ops.
+#![expect(
+    clippy::fn_params_excessive_bools,
+    reason = "test helpers take the case flags as plain bools"
+)]
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "test helpers take owned fixtures for brevity"
+)]
 use super::generate::Rng;
 use super::oracle::after_write;
 use super::unread::{Page, md, ops_case, page};
@@ -165,7 +173,7 @@ fn without(v: &Value, p: &At, t: &At) -> Value {
 
 fn reversed(v: &Value, p: &At) -> Value {
     let mut out = node(v, &p.path);
-    for k in kids_mut(&mut out) {
+    while let Some(k) = kids_mut(&mut out) {
         k.reverse();
     }
     out
@@ -248,7 +256,7 @@ fn node_mut<'a>(v: &'a mut Value, path: &[usize]) -> &'a mut Value {
 
 fn reorder(v: &mut Value, at: Option<&At>) {
     let Some(at) = at else { return };
-    for k in kids_mut(node_mut(v, &at.path)) {
+    while let Some(k) = kids_mut(node_mut(v, &at.path)) {
         k.reverse();
     }
 }
@@ -276,7 +284,7 @@ fn columns(v: &mut Value, at: Option<&At>, rng: &mut Rng) {
     let text = json!([{"type": "text", "text": "new cell"}]);
     let cell = json!({"type": "tableCell", "content": [{"type": "paragraph", "content": text}]});
     for row in kids.iter_mut() {
-        for cells in kids_mut(row) {
+        if let Some(cells) = kids_mut(row) {
             resize(cells, grow, cell.clone(), 1);
         }
     }

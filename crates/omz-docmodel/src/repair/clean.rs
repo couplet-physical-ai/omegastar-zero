@@ -151,6 +151,7 @@ fn number(n: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attrs::MAX_SAFE_INTEGER;
     use crate::schema::schema;
     use serde_json::json;
 
@@ -163,6 +164,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "one test walks through a whole fixture"
+    )]
     fn numbers_clamp_and_the_rest_resets() {
         let level = spec("heading", "level");
         assert_eq!(clean(level, json!(9)), Clean::Clamped(json!(6)));

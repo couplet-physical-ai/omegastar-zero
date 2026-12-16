@@ -1,10 +1,15 @@
 //! The markdown dialect's syntax: output snapshots, escaping, raw HTML, hostile input and output stability.
+#![expect(
+    clippy::unnecessary_wraps,
+    reason = "generators share one signature for the strategy table"
+)]
 use omz_docmodel::{
     Doc, MarkdownOpts, Node, from_markdown, to_markdown, to_markdown_with, validate,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::env;
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -210,9 +215,10 @@ mod tests {
 
     #[test]
     fn deep_nesting_is_flattened_not_fatal() {
-        let quote_lines: String = (1..=1000)
-            .map(|i| format!("{} x\n", ">".repeat(i)))
-            .collect();
+        let quote_lines = (1..=1000).fold(String::new(), |mut out, i| {
+            writeln!(out, "{} x", ">".repeat(i)).unwrap_or_default();
+            out
+        });
         let cases = [
             ("quotes", format!("{}x", "> ".repeat(10_000))),
             ("bullets", format!("{}x", "- ".repeat(10_000))),
@@ -242,7 +248,7 @@ mod tests {
     fn big_inputs_stay_linear() {
         let mut table = String::from("| n | name |\n| --- | --- |\n");
         for i in 0..5_000 {
-            table.push_str(&format!("| {i} | row *{i}* |\n"));
+            writeln!(table, "| {i} | row *{i}* |").unwrap_or_default();
         }
         let cases = [
             (
@@ -451,9 +457,9 @@ mod tests {
         let mut md = String::new();
         for i in 0..levels {
             let p = " ".repeat(4 * i);
-            md += &format!("{p}:::panel{{kind=info}}\n{p}11. x\n\n");
+            write!(md, "{p}:::panel{{kind=info}}\n{p}11. x\n\n").unwrap_or_default();
         }
-        md + &" ".repeat(4 * levels) + "::toc\n"
+        format!("{md}{}::toc\n", " ".repeat(4 * levels))
     }
 
     /// Eight rounds settle directive lines eight deep (7 panels and the toc); a toc nine deep needs a ninth round, so it
@@ -664,11 +670,11 @@ mod tests {
     }
 
     fn trapped() -> impl Strategy<Value = String> {
-        (soup(), trap(), soup()).prop_map(|(a, t, b)| a + &t + &b)
+        (soup(), trap(), soup()).prop_map(|(a, t, b)| format!("{a}{t}{b}"))
     }
 
     /// Fragment soup; one case in twenty carries a trap.
-    pub fn markdown_ish() -> impl Strategy<Value = String> {
+    pub(crate) fn markdown_ish() -> impl Strategy<Value = String> {
         prop_oneof![19 => soup(), 1 => trapped()]
     }
 
