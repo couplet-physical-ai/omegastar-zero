@@ -1055,3 +1055,4 @@ pub trait ToJson {
     /// Converts all contents of a current type into a JSON-like representation.
     fn to_json<T: ReadTxn>(&self, txn: &T) -> Any;
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

@@ -2023,3 +2023,4 @@ mod test {
         assert_eq!(xml, "<zero></zero><first></first>"); // fails: "<first></first><zero></zero>"
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

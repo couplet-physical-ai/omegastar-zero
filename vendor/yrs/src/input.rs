@@ -96,3 +96,4 @@ impl_from_any!(std::sync::Arc<str>);
 impl_from_any!(&str);
 impl_from_any!(Vec<u8>);
 impl_from_any!(&[u8]);
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

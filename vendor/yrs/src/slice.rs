@@ -282,3 +282,4 @@ impl From<ItemPtr> for ItemSlice {
         ItemSlice::new(ptr, 0, ptr.len() - 1)
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

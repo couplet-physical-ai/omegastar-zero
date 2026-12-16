@@ -1582,3 +1582,4 @@ impl_origin!(i32);
 impl_origin!(i64);
 impl_origin!(i128);
 impl_origin!(isize);
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

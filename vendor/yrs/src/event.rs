@@ -93,3 +93,4 @@ impl<'a> ExactSizeIterator for SubdocsEventIter<'a> {
         self.0.len()
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

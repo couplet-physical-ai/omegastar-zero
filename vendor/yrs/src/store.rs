@@ -623,3 +623,4 @@ impl StoreEvents {
         self.before_observer_calls_events.trigger(|fun| fun(txn));
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

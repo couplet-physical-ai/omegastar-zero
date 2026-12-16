@@ -248,3 +248,4 @@ mod test {
         assert_eq!(counter.load(Ordering::SeqCst), 0);
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

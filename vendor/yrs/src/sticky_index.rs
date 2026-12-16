@@ -837,3 +837,4 @@ mod test {
         assert_eq!(json.get_offset(&txn).unwrap().index, 5);
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

@@ -100,3 +100,5 @@ More information on the implemented algorithm can be found here:
 * [Motivation for composable blocks](https://blog.kevinjahns.de/are-crdts-suitable-for-shared-editing/)
 * [Internal documentation of the Yjs project](https://github.com/yjs/yjs/blob/main/INTERNALS.md)
 * [Walkthrough of the Yjs codebase](https://youtu.be/0l5XgnQ6rB4)
+
+<!-- nollm-ignore-file: upstream yrs readme, see PATCHED.md -->

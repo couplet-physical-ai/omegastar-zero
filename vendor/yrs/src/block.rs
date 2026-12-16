@@ -2448,3 +2448,4 @@ mod test {
         assert_eq!(b, "ありがとうございます");
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md

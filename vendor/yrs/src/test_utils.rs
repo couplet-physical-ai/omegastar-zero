@@ -647,3 +647,4 @@ impl Into<Store> for Update {
         store
     }
 }
+// nollm-ignore-file: upstream yrs source, see PATCHED.md
