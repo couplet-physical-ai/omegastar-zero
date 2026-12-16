@@ -2067,4 +2067,57 @@ mod tests {
         );
         app.db.close().await;
     }
+
+    #[tokio::test]
+    async fn personal_spaces_take_a_free_key_come_back_when_deleted_and_survive_a_race() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.ok(BOB, Method::GET, "/api/v1/docs/me", None).await;
+        sqlx::query("UPDATE omz.docs_spaces SET key = '~ada' WHERE owner_id = $1")
+            .bind(BOB)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let me = |who| {
+            let app = &app;
+            async move { app.ok(who, Method::GET, "/api/v1/docs/me", None).await }
+        };
+        let (one, two) = tokio::join!(me(ADA), me(ADA));
+        assert_eq!(one["personal_space"]["key"], json!("~ada1"));
+        assert_eq!(one["personal_space"]["id"], two["personal_space"]["id"]);
+        let space = id(&one["personal_space"]);
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM omz.docs_spaces WHERE owner_id = $1")
+                .bind(ADA)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 1);
+        sqlx::query("UPDATE omz.docs_spaces SET deleted_at = now() WHERE id = $1")
+            .bind(space)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let back = me(ADA).await;
+        assert_eq!(id(&back["personal_space"]), space);
+        let restored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.audit_log WHERE action = 'docs.space_restored' AND target = $1",
+        )
+        .bind(format!("space:{space}"))
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(restored, 1);
+        me(ADA).await;
+        let made: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM omz.audit_log WHERE action = 'docs.space_created' AND target = $1",
+        )
+        .bind(format!("space:{space}"))
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(made, 1);
+        app.db.close().await;
+    }
 }
