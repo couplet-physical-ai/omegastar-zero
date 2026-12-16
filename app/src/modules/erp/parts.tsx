@@ -1,4 +1,4 @@
-import { type ReactNode, type SyntheticEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { Button, type Creator, Dialog, StatusDot, type Tone, useCreateEntry } from "../../ui";
@@ -10,7 +10,7 @@ export const locale = (): string | undefined => (typeof navigator === "undefined
 /** Marks the control a dialog focuses when it opens; see `useDialogFocus`. */
 export const AUTOFOCUS = { "data-erp-autofocus": "" } as const;
 
-/** Once a dialog opens, focuses its control marked with `AUTOFOCUS` (or matching `selector`) instead of the close button. */
+/** Once a dialog that holds no form opens (`Confirm`), focuses its control marked with `AUTOFOCUS` instead of the close button. */
 export function useDialogFocus(selector = "[data-erp-autofocus]"): void {
   useEffect(() => {
     const marked = document.querySelectorAll<HTMLElement>(`dialog[open] ${selector}`);
@@ -147,9 +147,6 @@ export function Confirm({ title, children, confirm, back, danger = false, onConf
   );
 }
 
-/** A dialog's cancel (Escape) bubbles through React to the dialog the lookup sits in, which would close as well. */
-const KEEP_OUTER_DIALOG = { onCancel: (event: SyntheticEvent) => event.stopPropagation() };
-
 export interface LookupOption {
   id: string;
   label: string;
@@ -164,6 +161,8 @@ export interface LookupProps {
   search: (query: string) => Promise<LookupOption[]>;
   placeholder?: string;
   invalid?: boolean;
+  /** The field needs a pick: the input says so with `required` and `aria-required`. */
+  required?: boolean;
   describedBy?: string;
   disabled?: boolean;
   autoFocus?: boolean;
@@ -177,7 +176,7 @@ export interface LookupProps {
  * Enter or Tab picks, Escape closes the list and then puts back the last pick. With `create`, the
  * last entry opens a small form that adds one, starting from what was typed.
  */
-export function Lookup({ id, name, value, onChange, search, placeholder, invalid, describedBy, disabled, autoFocus, create, ...aria }: LookupProps) {
+export function Lookup({ id, name, value, onChange, search, placeholder, invalid, required, describedBy, disabled, autoFocus, create, ...aria }: LookupProps) {
   const [typed, setTyped] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<LookupOption[]>([]);
@@ -252,6 +251,8 @@ export function Lookup({ id, name, value, onChange, search, placeholder, invalid
         aria-activedescendant={current || onCreate ? optionId(active) : undefined}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
+        required={required}
+        aria-required={required || undefined}
         autoComplete="off"
         placeholder={placeholder}
         value={text}
@@ -339,7 +340,7 @@ export function Lookup({ id, name, value, onChange, search, placeholder, invalid
           ) : null}
         </ul>
       ) : null}
-      <span {...KEEP_OUTER_DIALOG}>{entry.dialog}</span>
+      {entry.dialog}
     </div>
   );
 }

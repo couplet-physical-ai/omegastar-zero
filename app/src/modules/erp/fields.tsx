@@ -1,14 +1,15 @@
-// What the ERP forms add to the shared form: a field for the `Lookup` combobox, checks that hang on other values,
+// What the ERP forms add to the shared form: a field for the `Lookup` combobox, the checks of each line's cells,
 // and server field names that differ from the form's.
 import type { FormEvent } from "react";
 
 import { ApiError } from "../../api/client";
-import { type Creator, type FieldErrors, type FormApi, FormField, type FormRules, type FormValues, validate } from "../../ui";
+import { type Creator, type FieldBinding, type FieldErrors, type FormApi, FormField, type FormRules, type FormValues, validate } from "../../ui";
 import { type LookupOption, Lookup } from "./parts";
 
 /**
- * `form` with more checks on submit beside its rules, so every problem shows at once: rules that hang on another
- * value (a field needed for one choice only) and the cells of each line, which are not fields of their own.
+ * `form` with the checks of each line's cells on submit beside its rules, so every problem shows at once. The cells
+ * (`lines.<row>.item`) live inside the `lines` array, so the shared rules, which check one value per field, cannot
+ * reach them.
  */
 export function withChecks<V extends FormValues>(form: FormApi<V>, rules: FormRules<V>, more: (values: V) => FieldErrors): FormApi<V> {
   const submit = async (event?: FormEvent): Promise<boolean> => {
@@ -56,6 +57,7 @@ export function LookupField({ name, label, hint, search, placeholder, create, on
           placeholder={placeholder}
           create={create}
           invalid={Boolean(field.error)}
+          required={field.required}
           describedBy={field.describedBy}
         />
       )}
@@ -63,3 +65,14 @@ export function LookupField({ name, label, hint, search, placeholder, create, on
   );
 }
 
+
+/**
+ * What the first radio of a `FieldGroup` takes from its field: the id the error summary and the focus aim at, and
+ * `required`, `aria-invalid` and `aria-describedby`. A radio takes no `aria-required`; the legend's mark says it.
+ */
+export const firstRadio = (field: FieldBinding) => ({
+  id: field.id,
+  required: field.required,
+  "aria-invalid": field.error ? (true as const) : undefined,
+  "aria-describedby": field.describedBy,
+});

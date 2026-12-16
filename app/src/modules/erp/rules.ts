@@ -3,7 +3,7 @@
 // `lines`, `Check::required`, `Check::date`, `Check::amount`), `links.rs` (`checked`) and `reports.rs` (`run_args`).
 // Date order (required by, due date) is the ERP's own check, which answers through `frappe.rs` `invalid`.
 // `rules.test.ts` reads writes.rs and fails when a check here drifts from it.
-import type { FieldErrors, FieldRule } from "../../ui";
+import type { FieldErrors, FieldRule, FormValues } from "../../ui";
 import { parseDecimal } from "./format";
 import { type LookupOption, locale } from "./parts";
 
@@ -54,6 +54,13 @@ export const lines: FieldRule = {
   check: (value) => (Array.isArray(value) && (value as LineDraft[]).some(isUsed) ? null : "Add at least one item."),
 };
 
+/** `lines` on a form that sends them only for some choices, as a bill for something other than an order. */
+export const linesWhen = (needed: (values: FormValues) => boolean): FieldRule => ({
+  ...lines,
+  required: needed,
+  check: (value, values) => (needed(values) ? (lines.check?.(value, values) ?? null) : null),
+});
+
 /** Each used line's problems by cell, `lines.<row>.item`, `.qty` and `.rate`, as `lines` in writes.rs names them. */
 export function lineProblems(rows: readonly LineDraft[]): FieldErrors {
   const found: FieldErrors = {};
@@ -67,12 +74,17 @@ export function lineProblems(rows: readonly LineDraft[]): FieldErrors {
   return found;
 }
 
-/** A pasted address that does not read as the link's target. */
-export const linkTarget = (kind: "task" | "chat", read: (text: string) => string | null): FieldRule => ({
-  label: kind === "task" ? "Task address" : "Chat topic address",
-  required: true,
-  check: (value) =>
-    read(String(value)) ? null : kind === "task" ? "Paste the address of a task, such as /tasks/…" : "Paste the address of a chat topic, such as /chat/…",
+/**
+ * The pasted address of a task or chat link: needed unless the link is a Docs page (`kind`), and read as the link's
+ * target. Its label comes from the field, which names the kind.
+ */
+export const linkAddress = (read: (kind: "task" | "chat", text: string) => string | null): FieldRule => ({
+  required: (values) => values.kind !== "doc",
+  check: (value, values) => {
+    const kind = values.kind === "chat" ? "chat" : "task";
+    if (read(kind, String(value))) return null;
+    return kind === "task" ? "Paste the address of a task, such as /tasks/…" : "Paste the address of a chat topic, such as /chat/…";
+  },
 });
 
 /** What a duplicate answers with when it names no field: the fake's `already_exists`, the ERP's 409 `erp_conflict`. */

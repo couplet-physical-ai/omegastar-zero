@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   Button,
   CheckboxField,
+  type FieldBinding,
+  fieldAria,
+  FieldGroup,
+  FieldHelp,
+  FieldMark,
   type FieldName,
   type FormApi,
   FormDialog,
-  FormField,
   type FormRules,
   IconButton,
   Input,
@@ -15,25 +19,18 @@ import {
   TextField,
   formKey,
   useForm,
-  validate,
 } from "../../ui";
 import { erpApi } from "./api";
 import { customerCreator, itemCreator, supplierCreator } from "./creators";
-import { LookupField, renameFields, withChecks } from "./fields";
+import { firstRadio, LookupField, renameFields, withChecks } from "./fields";
 import { addDays, currencyDigits, formatDecimal, formatMoney, lineAmount, parseDecimal, sumDecimals, todayDate } from "./format";
-import { type LookupOption, Lookup, locale, useDialogFocus, useReturnFocus } from "./parts";
-import { amount, day, duplicateCodes, isUsed, type LineDraft, lineProblems, lines as linesRule, notBefore, price } from "./rules";
+import { type LookupOption, Lookup, locale, useReturnFocus } from "./parts";
+import { amount, day, duplicateCodes, isUsed, type LineDraft, lineProblems, lines as linesRule, linesWhen, notBefore, price } from "./rules";
 import type { Bill, ErpInfo, Invoice, Item, Line, LineWrite, Money, Payment, PurchaseOrder, Supplier } from "./types";
 
 export type { LineDraft } from "./rules";
 
 const trimmed = (value: string): string | undefined => value.trim() || undefined;
-
-/** A dialog that mounts open: focus goes to `focus` as it opens and back where it was as it closes. */
-function useErpDialog(focus: string): void {
-  useReturnFocus();
-  useDialogFocus(focus);
-}
 
 /** Props of every create and edit form. A form mounts open; unmounting it closes it. */
 export interface FormProps<T> {
@@ -57,7 +54,7 @@ interface SupplierValues {
 }
 
 export function SupplierForm({ info, existing, onClose, onSaved }: FormProps<Supplier>) {
-  useErpDialog('[name="name"]');
+  useReturnFocus();
   const [initial] = useState<SupplierValues>(() => ({
     name: existing?.name ?? "",
     group: existing?.group ?? "",
@@ -120,7 +117,7 @@ interface ItemValues {
 }
 
 export function ItemForm({ info, existing, onClose, onSaved }: FormProps<Item>) {
-  useErpDialog(existing ? '[name="name"]' : '[name="code"]');
+  useReturnFocus();
   const [initial] = useState<ItemValues>(() => ({
     code: existing?.id ?? "",
     name: existing?.name ?? "",
@@ -218,13 +215,26 @@ async function sendingLines<T>(rows: readonly LineDraft[], send: (lines: LineWri
   }
 }
 
+/**
+ * One cell of a line, labelled with its Required or Optional mark. The cells live inside the `lines` array, so no
+ * rule of their own gives the mark: a used line needs its item and quantity, and a blank rate takes the item's price.
+ */
+function LineCell({ field, label, required, children }: { field: FieldBinding; label: string; required: boolean; children: ReactNode }) {
+  return (
+    <div className="ui-field">
+      <label className="ui-field__label" htmlFor={field.id}>
+        {label}
+        <FieldMark required={required} />
+      </label>
+      {children}
+      <FieldHelp field={field} />
+    </div>
+  );
+}
+
 export function LinesEditor<V extends LinesValues>({ form, currency }: { form: FormApi<V>; currency: string }) {
   const rows = form.values.lines;
-  const latest = useRef(rows);
   const { register } = form;
-  useEffect(() => {
-    latest.current = rows;
-  });
   useEffect(() => {
     register("lines", { label: "Lines" });
     for (let row = 0; row < rows.length; row += 1) {
@@ -240,17 +250,15 @@ export function LinesEditor<V extends LinesValues>({ form, currency }: { form: F
     return qty && rate ? lineAmount(qty, rate, digits) : null;
   });
   const total: Money = { amount: sumDecimals(amounts.filter((value): value is string => value !== null), digits), currency };
-  const put = (next: LineDraft[]) => {
-    latest.current = next;
-    form.patch({ lines: next } as Partial<V>);
-  };
+  /** Changes the lines from the latest ones, so a price that arrives after a pick lands on what is there by then. */
+  const put = (change: (lines: LineDraft[]) => LineDraft[]) => form.patch((values) => ({ lines: change(values.lines) }) as Partial<V>);
   const clear = (name: string) => {
     if (form.errors[name as FieldName<V>]) form.setError(name as FieldName<V>, null);
   };
   const clearCells = () => {
     for (const name of Object.keys(form.errors)) if (name.startsWith("lines.")) form.setError(name as FieldName<V>, null);
   };
-  const update = (index: number, change: Partial<LineDraft>) => put(latest.current.map((line, at) => (at === index ? { ...line, ...change } : line)));
+  const update = (index: number, change: Partial<LineDraft>) => put((lines) => lines.map((line, at) => (at === index ? { ...line, ...change } : line)));
   const pickItem = async (index: number, key: string, option: LookupOption | null) => {
     update(index, { item: option });
     clear(`lines.${index}.item`);
@@ -259,72 +267,69 @@ export function LinesEditor<V extends LinesValues>({ form, currency }: { form: F
       const item = await erpApi.get("item", option.id);
       if (!item.rate) return;
       const rate = formatDecimal(item.rate.amount, locale());
-      put(latest.current.map((line) => (line.key === key && line.item?.id === option.id && !line.rate.trim() ? { ...line, rate } : line)));
+      put((lines) => lines.map((line) => (line.key === key && line.item?.id === option.id && !line.rate.trim() ? { ...line, rate } : line)));
     } catch {
       // The price stays blank; the server fills in the item's price.
     }
   };
-  const group = form.field("lines" as FieldName<V>);
+  // The lines editor serves forms of several value types; its fields are read without them.
+  const binding = (name: string) => form.field(name as FieldName<V>) as unknown as FieldBinding;
+  const group = binding("lines");
   const groupError = group.error ? `${group.id}-error` : undefined;
   return (
     <fieldset className="erp-form-lines" id={group.id} tabIndex={-1} aria-describedby={groupError}>
-      <legend>Lines</legend>
-      {group.error ? (
-        <p className="ui-field__error" id={groupError}>
-          {group.error}
-        </p>
-      ) : null}
+      <legend className="ui-field__label">
+        Lines
+        <FieldMark required={group.required} />
+      </legend>
+      <FieldHelp field={group} />
       {rows.map((line, index) => {
         const name = `Line ${index + 1}`;
+        const item = binding(`lines.${index}.item`);
+        const qty = binding(`lines.${index}.qty`);
+        const rate = binding(`lines.${index}.rate`);
         return (
           <div className="erp-form-line" key={line.key} role="group" aria-label={name}>
-            <FormField name={`lines.${index}.item`} label="Item">
-              {(cell) => (
-                <Lookup
-                  id={cell.id}
-                  value={line.item}
-                  onChange={(option) => void pickItem(index, line.key, option)}
-                  search={searchItems}
-                  placeholder="Search items"
-                  create={itemCreator}
-                  invalid={Boolean(cell.error) || (index === 0 && Boolean(group.error))}
-                  describedBy={[cell.describedBy, index === 0 ? groupError : undefined].filter(Boolean).join(" ") || undefined}
-                />
-              )}
-            </FormField>
-            <FormField name={`lines.${index}.qty`} label="Qty">
-              {(cell) => (
-                <Input
-                  id={cell.id}
-                  inputMode="decimal"
-                  value={line.qty}
-                  onChange={(event) => {
-                    update(index, { qty: event.target.value });
-                    clear(cell.name);
-                  }}
-                  className="erp-input--num"
-                  aria-invalid={cell.error ? true : undefined}
-                  aria-describedby={cell.describedBy}
-                />
-              )}
-            </FormField>
-            <FormField name={`lines.${index}.rate`} label={`Rate (${currency})`}>
-              {(cell) => (
-                <Input
-                  id={cell.id}
-                  inputMode="decimal"
-                  placeholder="Item price"
-                  value={line.rate}
-                  onChange={(event) => {
-                    update(index, { rate: event.target.value });
-                    clear(cell.name);
-                  }}
-                  className="erp-input--num"
-                  aria-invalid={cell.error ? true : undefined}
-                  aria-describedby={cell.describedBy}
-                />
-              )}
-            </FormField>
+            <LineCell field={item} label="Item" required>
+              <Lookup
+                id={item.id}
+                value={line.item}
+                onChange={(option) => void pickItem(index, line.key, option)}
+                search={searchItems}
+                placeholder="Search items"
+                create={itemCreator}
+                required
+                invalid={Boolean(item.error) || (index === 0 && Boolean(group.error))}
+                describedBy={[item.describedBy, index === 0 ? groupError : undefined].filter(Boolean).join(" ") || undefined}
+              />
+            </LineCell>
+            <LineCell field={qty} label="Qty" required>
+              <Input
+                id={qty.id}
+                inputMode="decimal"
+                value={line.qty}
+                onChange={(event) => {
+                  update(index, { qty: event.target.value });
+                  clear(qty.name);
+                }}
+                className="erp-input--num"
+                {...fieldAria({ ...qty, required: true })}
+              />
+            </LineCell>
+            <LineCell field={rate} label={`Rate (${currency})`} required={false}>
+              <Input
+                id={rate.id}
+                inputMode="decimal"
+                placeholder="Item price"
+                value={line.rate}
+                onChange={(event) => {
+                  update(index, { rate: event.target.value });
+                  clear(rate.name);
+                }}
+                className="erp-input--num"
+                {...fieldAria({ ...rate, required: false })}
+              />
+            </LineCell>
             <div className="erp-form-line__amount" aria-label={`${name} amount`}>
               {amounts[index] ? formatMoney({ amount: amounts[index] ?? "0", currency }, locale()) : "—"}
             </div>
@@ -335,14 +340,14 @@ export function LinesEditor<V extends LinesValues>({ form, currency }: { form: F
               disabled={rows.length === 1}
               onClick={() => {
                 clearCells();
-                put(rows.filter((_, at) => at !== index));
+                put((lines) => lines.filter((_, at) => at !== index));
               }}
             />
           </div>
         );
       })}
       <div className="erp-toolbar">
-        <Button size="sm" icon="plus" onClick={() => put([...rows, newLine()])}>
+        <Button size="sm" icon="plus" onClick={() => put((lines) => [...lines, newLine()])}>
           Add line
         </Button>
         <span className="erp-form-total" style={{ marginLeft: "auto" }} aria-live="polite">
@@ -383,7 +388,7 @@ const purchaseOrderRules: FormRules<PurchaseOrderValues> = {
 };
 
 export function PurchaseOrderForm({ info, existing, onClose, onSaved }: FormProps<PurchaseOrder>) {
-  useErpDialog('[name="supplier"]');
+  useReturnFocus();
   const [initial] = useState<PurchaseOrderValues>(() => {
     const today = todayDate();
     return {
@@ -449,14 +454,21 @@ interface BillValues extends LinesValues {
   due_date: string;
 }
 
-/** What every bill checks; the order, or the supplier and lines, by what it is for (`withChecks`). */
-const billRules: FormRules<BillValues> = {
+/** A new bill for a purchase order sends the order; one for something else, or an edit, sends the lines. */
+const byOrder = (existing: boolean, values: BillValues): boolean => !existing && values.source === "po";
+
+/** What a bill needs hangs on what it is for, so the marks follow the choice (`bill` in writes.rs). */
+const billRules = (existing: boolean): FormRules<BillValues> => ({
+  source: { required: !existing, label: "What is it for?" },
+  from_po: { required: (values) => byOrder(existing, values), label: "Purchase order" },
+  supplier: { required: (values) => !existing && values.source === "lines", label: "Supplier" },
   bill_date: day,
   due_date: notBefore("bill_date", "Due date cannot be before the bill date."),
-};
+  lines: linesWhen((values) => !byOrder(existing, values as BillValues)),
+});
 
 export function BillForm({ info, existing, fromPo, onClose, onSaved }: FormProps<Bill> & { fromPo?: PurchaseOrder | null }) {
-  useErpDialog(existing ? '[name="bill_no"]' : '[name="source"]:checked');
+  useReturnFocus();
   const [initial] = useState<BillValues>(() => {
     const today = todayDate();
     return {
@@ -470,10 +482,11 @@ export function BillForm({ info, existing, fromPo, onClose, onSaved }: FormProps
     };
   });
   const currency = existing?.total.currency ?? info.currency ?? "USD";
+  const rules = billRules(Boolean(existing));
   const form = useForm({
     formKey: formKey("erp", "bill", existing?.id ?? (fromPo ? `from-${fromPo.id}` : "new")),
     initial,
-    rules: billRules,
+    rules,
     onSubmit: (values: BillValues) => {
       const dates = { bill_no: trimmed(values.bill_no), bill_date: values.bill_date || undefined, due_date: values.due_date || undefined };
       if (existing) return sendingLines(values.lines, (lines) => erpApi.update("bill", existing.id, { ...dates, lines }));
@@ -482,15 +495,8 @@ export function BillForm({ info, existing, fromPo, onClose, onSaved }: FormProps
     },
     onSuccess: (saved) => onSaved(saved),
   });
-  const fromOrder = !existing && form.values.source === "po";
-  const checked = withChecks(form, billRules, (values) => {
-    const byOrder = !existing && values.source === "po";
-    const chosen: FormRules<BillValues> = byOrder
-      ? { from_po: { required: true, label: "Purchase order" } }
-      : { supplier: existing ? undefined : { required: true, label: "Supplier" }, lines: linesRule };
-    return { ...validate(values, chosen, form.labels), ...(byOrder ? {} : lineProblems(values.lines)) };
-  });
-  const source = form.field("source");
+  const fromOrder = byOrder(Boolean(existing), form.values);
+  const checked = withChecks(form, rules, (values) => (byOrder(Boolean(existing), values) ? {} : lineProblems(values.lines)));
   return (
     <FormDialog
       form={checked}
@@ -501,16 +507,19 @@ export function BillForm({ info, existing, fromPo, onClose, onSaved }: FormProps
       className="erp-form erp-form-box"
     >
       {existing ? null : (
-        <fieldset className="erp-choice">
-          <legend>What is it for?</legend>
-          <label>
-            <input type="radio" name="source" checked={source.value === "po"} onChange={() => source.onChange("po")} />A purchase order
-          </label>
-          <label>
-            <input type="radio" name="source" checked={source.value === "lines"} onChange={() => source.onChange("lines")} />
-            Something else
-          </label>
-        </fieldset>
+        <FieldGroup name="source" label="What is it for?" className="erp-choice">
+          {(source) => (
+            <>
+              <label>
+                <input type="radio" name="source" checked={source.value === "po"} onChange={() => source.onChange("po")} {...firstRadio(source)} />A purchase order
+              </label>
+              <label>
+                <input type="radio" name="source" checked={source.value === "lines"} onChange={() => source.onChange("lines")} />
+                Something else
+              </label>
+            </>
+          )}
+        </FieldGroup>
       )}
       <div className="erp-form__grid">
         {existing ? null : fromOrder ? (
@@ -544,7 +553,7 @@ const invoiceRules: FormRules<InvoiceValues> = {
 };
 
 export function InvoiceForm({ info, existing, onClose, onSaved }: FormProps<Invoice>) {
-  useErpDialog('[name="customer"]');
+  useReturnFocus();
   const [initial] = useState<InvoiceValues>(() => {
     const today = todayDate();
     return {
@@ -619,7 +628,7 @@ export function PaymentForm({
   onClose: () => void;
   onSaved: (payment: Payment) => void;
 }) {
-  useErpDialog(target ? '[name="amount"]' : '[name="kind"]:checked');
+  useReturnFocus();
   const [picked, setPicked] = useState<{ doctype: PayKind; doc: Bill | Invoice } | null>(null);
   const fillAmount = useRef(false);
   const [initial] = useState<PaymentValues>(() => ({
@@ -634,6 +643,7 @@ export function PaymentForm({
     formKey: formKey("erp", "payment", target ? `${target.doctype}-${target.doc.id}` : "new"),
     initial,
     rules: {
+      kind: { required: !target, label: "Payment" },
       document: target ? undefined : { required: true },
       amount: { ...amount, label: "Amount" },
       date: day,
@@ -698,16 +708,19 @@ export function PaymentForm({
         </p>
       ) : (
         <>
-          <fieldset className="erp-choice">
-            <legend>Payment</legend>
-            <label>
-              <input type="radio" name="kind" checked={kind === "bill"} onChange={() => choose("bill")} />
-              We paid a supplier
-            </label>
-            <label>
-              <input type="radio" name="kind" checked={kind === "invoice"} onChange={() => choose("invoice")} />A customer paid us
-            </label>
-          </fieldset>
+          <FieldGroup name="kind" label="Payment" className="erp-choice">
+            {(field) => (
+              <>
+                <label>
+                  <input type="radio" name="kind" checked={kind === "bill"} onChange={() => choose("bill")} {...firstRadio(field)} />
+                  We paid a supplier
+                </label>
+                <label>
+                  <input type="radio" name="kind" checked={kind === "invoice"} onChange={() => choose("invoice")} />A customer paid us
+                </label>
+              </>
+            )}
+          </FieldGroup>
           <LookupField
             key={kind}
             name="document"

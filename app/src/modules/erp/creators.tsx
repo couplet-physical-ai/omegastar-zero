@@ -3,7 +3,7 @@
 import { type CreateFormProps, type Creator, FormDialog, formKey, TextField, useForm } from "../../ui";
 import { erpApi } from "./api";
 import { formatMoney, parseDecimal } from "./format";
-import { type LookupOption, locale, useDialogFocus } from "./parts";
+import { type LookupOption, locale } from "./parts";
 import { duplicateCodes, price } from "./rules";
 
 const WRITE = "erp:write";
@@ -17,7 +17,6 @@ interface PartyValues {
 }
 
 function NewParty({ party, initialText, onCreated, onClose }: CreateFormProps<LookupOption> & { party: "supplier" | "customer" }) {
-  useDialogFocus('[name="name"]');
   const form = useForm({
     formKey: formKey("erp", party, "quick"),
     initial: { name: initialText, group: "", email: "" },
@@ -54,7 +53,6 @@ interface ItemValues {
 }
 
 function NewItem({ initialText, onCreated, onClose }: CreateFormProps<LookupOption>) {
-  useDialogFocus('[name="code"]');
   const form = useForm({
     formKey: formKey("erp", "item", "quick"),
     initial: { code: initialText.toUpperCase().replace(/\s+/g, "-"), name: initialText, rate: "" },
