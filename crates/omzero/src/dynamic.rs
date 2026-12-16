@@ -464,6 +464,7 @@ mod tests {
             ),
             ("people list --limit \"q\"", get("/api/v1/people?limit=q")),
             ("x tickets get T-1", get("/api/v1/x/tickets/T-1")),
+            ("x tickets get T-1 --data {}", get("/api/v1/x/tickets/T-1")),
             (
                 "people photo-upload 7",
                 ApiRequest {
@@ -505,6 +506,15 @@ mod tests {
             let error = build(op, &parsed.words[used..], &parsed.flags, None).unwrap_err();
             assert!(error.is::<UsageError>(), "{line}: {error}");
         }
+        let parsed = parse(&args("x tickets get T-1 --data {\"a\":1}")).unwrap();
+        let (op, used) = find(&ops, &parsed.words).unwrap();
+        let body = parsed.data.as_deref().map(super::data).transpose().unwrap();
+        let error = build(op, &parsed.words[used..], &parsed.flags, body).unwrap_err();
+        assert!(error.is::<UsageError>());
+        assert!(
+            error.to_string().contains("takes no request body"),
+            "{error}"
+        );
         assert!(super::data("{nope").unwrap_err().is::<UsageError>());
     }
 
