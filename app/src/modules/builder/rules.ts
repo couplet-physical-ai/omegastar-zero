@@ -42,9 +42,13 @@ export function overlaySlugProblem(slug: string, taken: readonly string[]): stri
 /** A layout node id (`is_node_id`), as a page or space gets it from its title. */
 export const NODE_ID = /^[a-z0-9][a-z0-9._:/~-]{0,127}$/;
 
-/** The field list of a spec: what the editor can tell before the server does (`fieldIssues`). */
+/**
+ * The field list of a spec: what the editor can tell before the server does (`fieldIssues`). An API needs at least
+ * one field, so the list says Required; an empty list is an object, which `check` still sees.
+ */
 export const apiFields: FieldRule = {
   label: "Fields",
+  required: true,
   check: (value) => {
     const issues = fieldIssues({ title: "", fields: (value ?? {}) as ApiSpec["fields"] });
     return issues.length > 0 ? issues.join(" ") : null;

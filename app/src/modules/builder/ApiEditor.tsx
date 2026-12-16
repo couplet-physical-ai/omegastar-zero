@@ -13,10 +13,11 @@ import {
   Checkbox,
   Dialog,
   EmptyState,
+  FieldGroup,
+  fieldAria,
   FormStatus,
   type FormRules,
   formKey,
-  Icon,
   IconButton,
   Input,
   Select,
@@ -388,7 +389,6 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
   const local = localIssues(slug, spec);
   const check = useServerCheck(slug, spec, drop, dirty && local.length === 0);
   const issues = [...local, ...(check?.issues ?? []).map((i) => `${i.path}: ${i.reason}`)];
-  const fieldList = form.field("fields");
   const edit = (next: ApiSpec) => form.patch(toValues(next));
   const save = () => {
     if (!form.check()) return;
@@ -454,27 +454,30 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
           <TextAreaField form={form} name="description" label="Description" rows={2} />
         </section>
         <section className="bd-section">
-          <div className="bd-section__head">
-            <h2>Fields</h2>
-          </div>
-          <div id={fieldList.id} tabIndex={-1} aria-label="Fields" aria-invalid={fieldList.error ? true : undefined} aria-describedby={fieldList.describedBy}>
-            <FieldsEditor spec={spec} onChange={edit} apis={apis.filter((a) => a !== slug).concat(slug)} stored={stored} />
-          </div>
-          {fieldList.error ? (
-            <span className="ui-field__error" id={`${fieldList.id}-error`}>
-              <Icon name="alert" size={13} />
-              {fieldList.error}
-            </span>
-          ) : null}
+          {/* The table's controls are parts of the one field list, so its legend says Required or Optional for them. */}
+          <FieldGroup form={form} name="fields" label="Fields" className="bd-group">
+            {(field) => (
+              <div id={field.id} tabIndex={-1} aria-label="Fields" aria-invalid={field.error ? true : undefined} aria-describedby={field.describedBy}>
+                <FieldsEditor spec={spec} onChange={edit} apis={apis.filter((a) => a !== slug).concat(slug)} stored={stored} />
+              </div>
+            )}
+          </FieldGroup>
         </section>
         <section className="bd-section">
-          <div className="bd-section__head">
-            <h2>Rules</h2>
-          </div>
-          <div className="bd-rules">
-            <Checkbox label="Append only (no updates or deletes)" checked={spec.rules?.append_only === true} onChange={(on) => form.set("rules", { ...spec.rules, append_only: on })} />
-            <Checkbox label="No deletes" checked={spec.rules?.no_delete === true} onChange={(on) => form.set("rules", { ...spec.rules, no_delete: on })} />
-          </div>
+          <FieldGroup form={form} name="rules" label="Rules" className="bd-group">
+            {(field) => (
+              <div className="bd-rules">
+                <Checkbox
+                  label="Append only (no updates or deletes)"
+                  checked={spec.rules?.append_only === true}
+                  onChange={(on) => form.set("rules", { ...spec.rules, append_only: on })}
+                  id={field.id}
+                  {...fieldAria(field)}
+                />
+                <Checkbox label="No deletes" checked={spec.rules?.no_delete === true} onChange={(on) => form.set("rules", { ...spec.rules, no_delete: on })} />
+              </div>
+            )}
+          </FieldGroup>
         </section>
       </form>
       <Preview slug={slug} spec={spec} issues={issues} changes={check?.changes ?? null} />

@@ -5,7 +5,7 @@ import { navigate } from "../../platform/PlatformRoutes";
 import { listApis } from "../../platform/api";
 import type { ApiDetail, ApiStatus } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
-import { Button, EmptyState, FormDialog, FormField, formKey, Input, Spinner, StatusDot, Table, TextField, Toolbar, type Tone, useForm } from "../../ui";
+import { Button, EmptyState, fieldAria, FormDialog, FormField, formKey, Input, Spinner, StatusDot, Table, TextField, Toolbar, type Tone, useForm } from "../../ui";
 import { routePath } from "./route";
 import { apiSlug, apiTitle } from "./rules";
 import { slugify } from "./specEdit";
@@ -60,8 +60,7 @@ function NewApiDialog({ onClose, taken }: { onClose: () => void; taken: string[]
             maxLength={f.maxLength}
             onChange={(e) => retitle(e.target.value)}
             onBlur={f.onBlur}
-            aria-invalid={f.error ? true : undefined}
-            aria-describedby={f.describedBy}
+            {...fieldAria(f)}
           />
         )}
       </FormField>

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { button, choose, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmount } from "../../ui/form/testing";
+import { button, choose, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { PluginsTab } from "./PluginsTab";
 
 const field = (name: string) => document.body.querySelector(`[name="${name}"]`) as HTMLInputElement;
+const mark = (name: string) => document.body.querySelector(`label[for="${field(name).id}"] .ui-field__mark`)?.textContent;
 
 beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
@@ -17,7 +18,7 @@ describe("Register a plugin", () => {
     const calls = fakeApi(({ method, path }) => {
       if (method === "GET" && path === "/api/v1/platform/plugins") return { status: 200, body: { items: [] } };
       if (method === "PUT" && path === "/api/v1/platform/plugins/acme.board") return { status: 200, body: { id: "acme.board", name: "Board", enabled: false, audience: { everyone: false, people: [], roles: [], groups: [] }, current_version: null } };
-      if (method === "POST" && path === "/api/v1/platform/plugins/acme.board/versions") return invalid("invalid_input", "url: its host is not in the plugins.url_hosts setting");
+      if (method === "POST" && path === "/api/v1/platform/plugins/acme.board/versions") return invalid("invalid_input", "url: its host is not in the plugins.url_hosts setting", { url: "its host is not in the plugins.url_hosts setting" });
       return undefined;
     });
     const host = await render(<PluginsTab />);
@@ -41,14 +42,35 @@ describe("Register a plugin", () => {
     const host = await render(<PluginsTab />);
     await settle();
     await click(button(host, "Register plugin"));
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect([mark("id"), mark("name"), mark("source"), mark("url")]).toEqual(["Required", "Required", "Optional", "Required"]);
+    expect(field("url").getAttribute("aria-required")).toBe("true");
     await type(field("id"), "Board");
     await submit(field("id"));
     expect(fieldError(field("id"))).toBe("Use 2-4 dot-separated lowercase parts, such as acme.board.");
     expect(fieldError(field("name"))).toBe("Name is required.");
     expect(fieldError(field("url"))).toBe("Remote entry URL is required.");
     await choose(field("source"), "file");
+    expect(field("url")).toBeNull();
+    expect(mark("bundle")).toBe("Required");
+    expect(field("bundle").getAttribute("aria-required")).toBe("true");
+    expect(unmarkedFields(document.body)).toEqual([]);
     await submit(field("id"));
     expect(fieldError(field("bundle"))).toBe("Bundle file is required.");
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
+  });
+
+  it("says who gets a registered plugin under a legend that marks the audience optional", async () => {
+    fakeApi(({ method, path }) =>
+      method === "GET" && path === "/api/v1/platform/plugins"
+        ? { status: 200, body: { items: [{ id: "acme.board", name: "Board", enabled: true, audience: { everyone: false, people: [], roles: ["member"], groups: [] }, current_version: "1.0.0" }] } }
+        : undefined,
+    );
+    const host = await render(<PluginsTab />);
+    await settle();
+    await click(host.querySelector("tbody tr"));
+    const legend = [...document.body.querySelectorAll("legend")].find((element) => element.textContent?.startsWith("Who gets it"));
+    expect(legend?.textContent).toBe("Who gets itOptional");
+    expect(unmarkedFields(document.body)).toEqual([]);
   });
 });

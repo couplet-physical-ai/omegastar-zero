@@ -1,11 +1,12 @@
 // A record form's rules, built from its collection's field schemas, and where the server's answers land on it. The
 // server stays the source of truth: `record`, `check` and `limits` in `crates/omz-platform/src/apis/values.rs`
 // check every value, and `keep_rules`, `moves` and `unique_refusal` in `crates/omz-platform/src/apis/records.rs`
-// refuse a write by the API's rules.
+// refuse a write by the API's rules. A field the schema marks required shows "Required" and must be filled; a
+// boolean always goes as checked or not, so its checkbox stays "Optional".
 import { ApiError } from "../api/client";
 import type { FieldRule, FormRules } from "../ui";
 import { type FormField, type RawValues, formFields } from "./fields";
-import { pathFields } from "./formErrors";
+import { recordFields } from "./formErrors";
 import type { Collection, FieldSchema } from "./types";
 
 type Rule = FieldRule<RawValues>;
@@ -80,13 +81,15 @@ export function recordRules(collection: Collection, only?: readonly string[]): F
 const withField = (error: ApiError, field: string, message: string) => new ApiError(error.status, error.code, error.message, "", { [field]: message });
 
 /**
- * A failed record write with `fields` naming the form fields it is about: the path of a bad value, the field an
- * `immutable` or `invalid_transition` refusal names first, and the fields of the unique rule a `conflict` names.
+ * A failed record write with `fields` naming the form fields it is about. A bad value's path comes in `error.fields`
+ * (`tags.1`, `ops.0.qty`) and lands on its field. The 409 refusals name no field, so their message says which: the
+ * field an `immutable` or `invalid_transition` refusal names first, and the fields of the unique rule a `conflict`
+ * names.
  */
 export function recordFailure(error: unknown, collection: Collection): unknown {
-  if (!(error instanceof ApiError) || Object.keys(error.fields).length > 0) return error;
+  if (!(error instanceof ApiError)) return error;
   const known = (name: string | undefined) => (name && name in collection.fields ? name : null);
-  if (error.code === "invalid_input") return pathFields(error, (path) => known(path.split(/[.[]/)[0]));
+  if (Object.keys(error.fields).length > 0) return recordFields(error, known);
   if (error.code === "immutable" || error.code === "invalid_transition") {
     const field = known(error.message.split(" ")[0]);
     return field ? withField(error, field, error.message) : error;
