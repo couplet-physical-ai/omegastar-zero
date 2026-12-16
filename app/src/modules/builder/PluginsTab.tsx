@@ -47,22 +47,21 @@ interface RegisterValues {
 const START: RegisterValues = { id: "", name: "", source: "url", url: "", bundle: null };
 
 /** Which of the URL and the file is needed follows the chosen source. */
-const registerRules = (source: Source): FormRules<RegisterValues> => ({
+const REGISTER_RULES: FormRules<RegisterValues> = {
   id: pluginId,
   name: { label: "Name", required: true },
-  url: { label: "Remote entry URL", required: source === "url", format: "url" },
-  bundle: { label: "Bundle file", required: source === "file" },
-});
+  url: { label: "Remote entry URL", required: (values) => values.source === "url", format: "url" },
+  bundle: { label: "Bundle file", required: (values) => values.source === "file" },
+};
 
 const pluginField = (path: string): string | null => (path === "id" || path === "name" || path === "url" ? path : path.startsWith("bundle") ? "bundle" : null);
 
 function RegisterDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const rules: FormRules<RegisterValues> = {};
   const form = useForm({
     formKey: formKey("builder", "register-plugin"),
     initial: START,
-    rules,
+    rules: REGISTER_RULES,
     onSubmit: async (values: RegisterValues) => {
       const id = values.id.trim();
       try {
@@ -78,8 +77,6 @@ function RegisterDialog({ onClose, onDone }: { onClose: () => void; onDone: () =
       onClose();
     },
   });
-  // The rules read the source the form holds now, before the fields below render.
-  Object.assign(rules, registerRules(form.values.source));
   return (
     <FormDialog form={form} title="Register a plugin" submit="Register" onClose={onClose} className="bd-stack">
       <TextField name="id" label="Plugin id" mono autoFocus placeholder="acme.board" />
