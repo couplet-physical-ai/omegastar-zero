@@ -1,5 +1,6 @@
 // The URL prompt (embed / link card commands without a URL) and the paste choice menu (lazy chunk).
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
+import { useForm } from "../../../../../../ui";
 import type { Editor } from "@tiptap/core";
 import type { EditorView } from "@tiptap/pm/view";
 import { CircleAlert, Link2, PanelTop, SquarePlay } from "lucide-react";
@@ -91,38 +92,49 @@ function useFocusWhenShown(ref: RefObject<HTMLInputElement | null>): void {
 export function UrlPrompt({ editor, prompt }: { editor: Editor; prompt: Prompt }) {
   const input = useRef<HTMLInputElement>(null);
   useFocusWhenShown(input);
-  const [value, setValue] = useState(prompt.initial ?? "");
-  const [error, setError] = useState<string | null>(prompt.initial ? refusal(prompt, prompt.initial) : null);
   const msg = useId();
   const info = embedProvider(prompt.provider);
   const close = (focus: boolean) => {
     act(editor.view, { type: "prompt", prompt: null });
     if (focus) editor.view.focus();
   };
-  const submit = () => {
-    const url = value.trim();
-    const why = refusal(prompt, url);
-    const { state } = editor;
-    const node = why ? null : prompt.kind === "embed" ? embedNode(state.schema, url, info?.id) : cardNode(state.schema, url);
-    if (!node) return setError(why ?? "This link can't be used here.");
-    editor.view.dispatch(insertBlockTr(state.tr, prompt.anchor.pos, node).setMeta(mediaKey, { type: "prompt", prompt: null }));
-    editor.view.focus();
-  };
+  // No draft: the prompt belongs to a place in the document that a reload doesn't keep.
+  const form = useForm({
+    formKey: null,
+    initial: { url: prompt.initial ?? "" },
+    rules: { url: { label: "Link", required: true, check: (v) => (typeof v === "string" ? refusal(prompt, v) : null) } },
+    onSubmit: ({ url }: { url: string }) => {
+      const u = url.trim();
+      const { state } = editor;
+      const node = prompt.kind === "embed" ? embedNode(state.schema, u, info?.id) : cardNode(state.schema, u);
+      if (!node) throw new Error("This link can't be used here.");
+      editor.view.dispatch(insertBlockTr(state.tr, prompt.anchor.pos, node).setMeta(mediaKey, { type: "prompt", prompt: null }));
+      editor.view.focus();
+    },
+  });
+  // A link pasted in that can't be used here says why at once.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) return;
+    shown.current = true;
+    const why = prompt.initial ? refusal(prompt, prompt.initial) : null;
+    if (why) form.setError("url", why);
+  });
+  const url = form.input("url");
+  const error = form.errors.url ?? form.message;
   return (
     <Popover open anchor={() => blockRect(editor.view, prompt.anchor.pos)} placement="bottom-start" onClose={(r) => close(r === "escape")} className="os-media-prompt" role="dialog" label={titleOf(prompt)}>
-      <form onSubmit={(e) => (e.preventDefault(), submit())}>
+      <form {...form.formProps}>
         <div className="os-media-prompt-title">{titleOf(prompt)}</div>
         <input
           ref={input}
           className="os-field"
           type="url"
-          value={value}
           spellCheck={false}
           aria-label="Link"
-          aria-invalid={!!error || undefined}
-          aria-describedby={msg}
           placeholder={info ? EXAMPLE[info.id] : "https://"}
-          onChange={(e) => (setValue(e.target.value), setError(null))}
+          {...url}
+          aria-describedby={msg}
         />
         <div id={msg} className={`os-media-prompt-msg${error ? " is-error" : ""}`} role={error ? "alert" : undefined}>
           {error ? <CircleAlert size={14} aria-hidden="true" /> : null}
@@ -130,7 +142,7 @@ export function UrlPrompt({ editor, prompt }: { editor: Editor; prompt: Prompt }
         </div>
         <div className="os-media-prompt-actions">
           <button type="button" className="btn ghost" onClick={() => close(true)}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!value.trim()}>{prompt.kind === "embed" ? "Embed" : "Insert card"}</button>
+          <button type="submit" className="btn primary" disabled={!url.value.trim()}>{prompt.kind === "embed" ? "Embed" : "Insert card"}</button>
         </div>
       </form>
     </Popover>
