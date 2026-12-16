@@ -1,0 +1,925 @@
+{
+ "name": "case_concurrent_insert_inside_pair",
+ "about": "x😀y🇺🇸z: 1, 2 and 3 concurrently insert inside 😀 (2 also deletes the former low half), 3 inserts inside 🇺; delivered in different orders",
+ "generator": {
+  "yjs": "13.6.33",
+  "lib0": "0.2.120"
+ },
+ "roots": [
+  {
+   "name": "t",
+   "kind": "text"
+  }
+ ],
+ "updates": [
+  {
+   "from": 1,
+   "hex": "01010100040101740f78f09f988079f09f87baf09f87b87a00"
+  },
+  {
+   "from": 1,
+   "hex": "01010109c401010102013100"
+  },
+  {
+   "from": 2,
+   "hex": "01010200c401010102013200"
+  },
+  {
+   "from": 2,
+   "hex": "000101010201"
+  },
+  {
+   "from": 3,
+   "hex": "01020300c401010102023333c401040105013400"
+  },
+  {
+   "from": 1,
+   "hex": "000101010201",
+   "sync": true
+  },
+  {
+   "from": 1,
+   "hex": "000101010201",
+   "sync": true
+  },
+  {
+   "from": 2,
+   "hex": "000101010201",
+   "sync": true
+  },
+  {
+   "from": 2,
+   "hex": "000101010201",
+   "sync": true
+  },
+  {
+   "from": 3,
+   "hex": "000101010201",
+   "sync": true
+  },
+  {
+   "from": 3,
+   "hex": "000101010201",
+   "sync": true
+  }
+ ],
+ "docs": [
+  {
+   "client": 1,
+   "applied": [0,1,2,3,4,7,9],
+   "roots": [
+    {
+     "name": "t",
+     "kind": "text",
+     "text": "x�1233y�4�🇸z",
+     "delta": [
+      {
+       "insert": "x�1233y�4�🇸z"
+      }
+     ]
+    }
+   ],
+   "sv": "0303030201010a",
+   "state": "03020300c401010102023333c4010401050134010200c4010101020132050100040101740478efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201",
+   "checkpoints": [
+    {
+     "after": 1,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x😀y🇺🇸z"
+      }
+     ],
+     "sv": "010109"
+    },
+    {
+     "after": 2,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1�y🇺🇸z"
+      }
+     ],
+     "sv": "01010a"
+    },
+    {
+     "after": 3,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�12�y🇺🇸z"
+      }
+     ],
+     "sv": "020201010a"
+    },
+    {
+     "after": 4,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�12y🇺🇸z"
+      }
+     ],
+     "sv": "020201010a"
+    },
+    {
+     "after": 5,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 6,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 7,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    }
+   ],
+   "diffs": [
+    {
+     "label": "own, client 1 inside a pair at 7",
+     "sv": "03030302010107",
+     "update": "0102010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 7",
+     "sv": "010107",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 2",
+     "sv": "03030302010102",
+     "update": "01040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 2",
+     "sv": "010102",
+     "update": "03020300c401010102023333c4010401050134010200c4010101020132040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 5",
+     "sv": "03030302010105",
+     "update": "0102010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 5",
+     "sv": "010105",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "peer 2",
+     "sv": "0303030201010a",
+     "update": "000101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 6",
+     "sv": "03030302010106",
+     "update": "0102010684010505f09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 8",
+     "sv": "03030302010108",
+     "update": "01020108840107017ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 1",
+     "sv": "03030302010101",
+     "update": "0105010184010003efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 3",
+     "sv": "03030302010103",
+     "update": "010301038401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 4",
+     "sv": "03030302010104",
+     "update": "0103010484010303efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "random clocks",
+     "sv": "03030002010102",
+     "update": "02020300c401010102023333c4010401050134040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    }
+   ]
+  },
+  {
+   "client": 2,
+   "applied": [0,2,3,4,1,5,10],
+   "roots": [
+    {
+     "name": "t",
+     "kind": "text",
+     "text": "x�1233y�4�🇸z",
+     "delta": [
+      {
+       "insert": "x�1233y�4�🇸z"
+      }
+     ]
+    }
+   ],
+   "sv": "0303030201010a",
+   "state": "03020300c401010102023333c4010401050134010200c4010101020132050100040101740478efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201",
+   "checkpoints": [
+    {
+     "after": 1,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x😀y🇺🇸z"
+      }
+     ],
+     "sv": "010109"
+    },
+    {
+     "after": 2,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�2�y🇺🇸z"
+      }
+     ],
+     "sv": "0202010109"
+    },
+    {
+     "after": 3,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�2y🇺🇸z"
+      }
+     ],
+     "sv": "0202010109"
+    },
+    {
+     "after": 4,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�233y�4�🇸z"
+      }
+     ],
+     "sv": "03030302010109"
+    },
+    {
+     "after": 5,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 6,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 7,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    }
+   ],
+   "diffs": [
+    {
+     "label": "own, client 1 inside a pair at 7",
+     "sv": "03030302010107",
+     "update": "0102010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 7",
+     "sv": "010107",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 2",
+     "sv": "03030302010102",
+     "update": "01040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 2",
+     "sv": "010102",
+     "update": "03020300c401010102023333c4010401050134010200c4010101020132040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 5",
+     "sv": "03030302010105",
+     "update": "0102010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 5",
+     "sv": "010105",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "peer 1",
+     "sv": "0303030201010a",
+     "update": "000101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 6",
+     "sv": "03030302010106",
+     "update": "0102010684010505f09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 8",
+     "sv": "03030302010108",
+     "update": "01020108840107017ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 1",
+     "sv": "03030302010101",
+     "update": "0105010184010003efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 3",
+     "sv": "03030302010103",
+     "update": "010301038401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 4",
+     "sv": "03030302010104",
+     "update": "0103010484010303efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "random clocks",
+     "sv": "03030102000103",
+     "update": "03020301c4030001020133c4010401050134010200c40101010201320301038401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    }
+   ]
+  },
+  {
+   "client": 3,
+   "applied": [0,4,3,1,2,6,8],
+   "roots": [
+    {
+     "name": "t",
+     "kind": "text",
+     "text": "x�1233y�4�🇸z",
+     "delta": [
+      {
+       "insert": "x�1233y�4�🇸z"
+      }
+     ]
+    }
+   ],
+   "sv": "0303030201010a",
+   "state": "03020300c401010102023333c4010401050134010200c4010101020132050100040101740478efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201",
+   "checkpoints": [
+    {
+     "after": 1,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x😀y🇺🇸z"
+      }
+     ],
+     "sv": "010109"
+    },
+    {
+     "after": 2,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�33�y�4�🇸z"
+      }
+     ],
+     "sv": "0203030109"
+    },
+    {
+     "after": 3,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�33y�4�🇸z"
+      }
+     ],
+     "sv": "0203030109"
+    },
+    {
+     "after": 4,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�133y�4�🇸z"
+      }
+     ],
+     "sv": "020303010a"
+    },
+    {
+     "after": 5,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 6,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    },
+    {
+     "after": 7,
+     "roots": [
+      {
+       "name": "t",
+       "kind": "text",
+       "text": "x�1233y�4�🇸z"
+      }
+     ],
+     "sv": "0303030201010a"
+    }
+   ],
+   "diffs": [
+    {
+     "label": "own, client 1 inside a pair at 7",
+     "sv": "03030302010107",
+     "update": "0102010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 7",
+     "sv": "010107",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010784010604efbfbd7ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 2",
+     "sv": "03030302010102",
+     "update": "01040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 2",
+     "sv": "010102",
+     "update": "03020300c401010102023333c4010401050134010200c4010101020132040102810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 inside a pair at 5",
+     "sv": "03030302010105",
+     "update": "0102010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "only client 1 inside a pair at 5",
+     "sv": "010105",
+     "update": "03020300c401010102023333c4010401050134010200c401010102013202010584010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "peer 1",
+     "sv": "0303030201010a",
+     "update": "000101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 6",
+     "sv": "03030302010106",
+     "update": "0102010684010505f09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 8",
+     "sv": "03030302010108",
+     "update": "01020108840107017ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 1",
+     "sv": "03030302010101",
+     "update": "0105010184010003efbfbd810101018401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 after the pair 3",
+     "sv": "03030302010103",
+     "update": "010301038401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "own, client 1 at pair start 4",
+     "sv": "03030302010104",
+     "update": "0103010484010303efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    },
+    {
+     "label": "random clocks",
+     "sv": "03030102000103",
+     "update": "03020301c4030001020133c4010401050134010200c40101010201320301038401020479efbfbd84010408efbfbdf09f87b87ac40101010201310101010201"
+    }
+   ]
+  }
+ ],
+ "merges": [
+  {
+   "label": "all updates in order",
+   "inputs": [
+    "u:0",
+    "u:1",
+    "u:2",
+    "u:3",
+    "u:4",
+    "u:5",
+    "u:6",
+    "u:7",
+    "u:8",
+    "u:9",
+    "u:10"
+   ],
+   "update": "03020300c401010102023333c4010401050134010200c4010101020132020100040101740f78f09f988079f09f87baf09f87b87ac40101010201310101010201"
+  },
+  {
+   "label": "all updates reversed",
+   "inputs": [
+    "u:10",
+    "u:9",
+    "u:8",
+    "u:7",
+    "u:6",
+    "u:5",
+    "u:4",
+    "u:3",
+    "u:2",
+    "u:1",
+    "u:0"
+   ],
+   "update": "03020300c401010102023333c4010401050134010200c4010101020132020100040101740f78f09f988079f09f87baf09f87b87ac40101010201310101010201"
+  },
+  {
+   "label": "one author's run u:0..u:1",
+   "inputs": [
+    "u:0",
+    "u:1"
+   ],
+   "update": "01020100040101740f78f09f988079f09f87baf09f87b87ac401010102013100"
+  },
+  {
+   "label": "one author's run u:2..u:3",
+   "inputs": [
+    "u:2",
+    "u:3"
+   ],
+   "update": "01010200c40101010201320101010201"
+  },
+  {
+   "label": "one author's run u:5..u:6",
+   "inputs": [
+    "u:5",
+    "u:6"
+   ],
+   "update": "000101010201"
+  },
+  {
+   "label": "one author's run u:7..u:8",
+   "inputs": [
+    "u:7",
+    "u:8"
+   ],
+   "update": "000101010201"
+  },
+  {
+   "label": "one author's run u:9..u:10",
+   "inputs": [
+    "u:9",
+    "u:10"
+   ],
+   "update": "000101010201"
+  },
+  {
+   "label": "doc 1 state + early update 0 (its items unsplit)",
+   "inputs": [
+    "state:0",
+    "u:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 0 (its items unsplit) + doc 1 state",
+   "inputs": [
+    "u:0",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 state + early update 1 (its items unsplit)",
+   "inputs": [
+    "state:0",
+    "u:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 1 (its items unsplit) + doc 1 state",
+   "inputs": [
+    "u:1",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 state + early update 2 (its items unsplit)",
+   "inputs": [
+    "state:0",
+    "u:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 2 (its items unsplit) + doc 1 state",
+   "inputs": [
+    "u:2",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 state + diff from \"own, client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:0",
+    "diff:0:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 diff from \"own, client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:0:0",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 state + diff from \"only client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:0",
+    "diff:0:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 diff from \"only client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:0:1",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 state + diff from \"own, client 1 inside a pair at 2\"",
+   "inputs": [
+    "state:0",
+    "diff:0:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 1 diff from \"own, client 1 inside a pair at 2\" + state",
+   "inputs": [
+    "diff:0:2",
+    "state:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + early update 0 (its items unsplit)",
+   "inputs": [
+    "state:1",
+    "u:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 0 (its items unsplit) + doc 2 state",
+   "inputs": [
+    "u:0",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + early update 1 (its items unsplit)",
+   "inputs": [
+    "state:1",
+    "u:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 1 (its items unsplit) + doc 2 state",
+   "inputs": [
+    "u:1",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + early update 2 (its items unsplit)",
+   "inputs": [
+    "state:1",
+    "u:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 2 (its items unsplit) + doc 2 state",
+   "inputs": [
+    "u:2",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + diff from \"own, client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:1",
+    "diff:1:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 diff from \"own, client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:1:0",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + diff from \"only client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:1",
+    "diff:1:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 diff from \"only client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:1:1",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 state + diff from \"own, client 1 inside a pair at 2\"",
+   "inputs": [
+    "state:1",
+    "diff:1:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 2 diff from \"own, client 1 inside a pair at 2\" + state",
+   "inputs": [
+    "diff:1:2",
+    "state:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + early update 0 (its items unsplit)",
+   "inputs": [
+    "state:2",
+    "u:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 0 (its items unsplit) + doc 3 state",
+   "inputs": [
+    "u:0",
+    "state:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + early update 1 (its items unsplit)",
+   "inputs": [
+    "state:2",
+    "u:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 1 (its items unsplit) + doc 3 state",
+   "inputs": [
+    "u:1",
+    "state:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + early update 2 (its items unsplit)",
+   "inputs": [
+    "state:2",
+    "u:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "early update 2 (its items unsplit) + doc 3 state",
+   "inputs": [
+    "u:2",
+    "state:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + diff from \"own, client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:2",
+    "diff:2:0"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 diff from \"own, client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:2:0",
+    "state:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + diff from \"only client 1 inside a pair at 7\"",
+   "inputs": [
+    "state:2",
+    "diff:2:1"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 diff from \"only client 1 inside a pair at 7\" + state",
+   "inputs": [
+    "diff:2:1",
+    "state:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 state + diff from \"own, client 1 inside a pair at 2\"",
+   "inputs": [
+    "state:2",
+    "diff:2:2"
+   ],
+   "update": "state:0"
+  },
+  {
+   "label": "doc 3 diff from \"own, client 1 inside a pair at 2\" + state",
+   "inputs": [
+    "diff:2:2",
+    "state:2"
+   ],
+   "update": "state:0"
+  }
+ ],
+ "expect": []
+}
