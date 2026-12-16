@@ -6,90 +6,114 @@ import { refreshPlatform } from "../../platform/nav";
 import { addPluginFromUrl, deletePlugin, listPlugins, patchPlugin, putPlugin, uploadPluginBundle } from "../../platform/api";
 import { emptyAudience, type Audience, type PluginSummary } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
-import { Button, Dialog, Drawer, EmptyState, Field, Input, Select, Spinner, StatusDot, Switch, Table, Toolbar, useToast } from "../../ui";
-import { AudiencePicker } from "./AudiencePicker";
+import {
+  Button,
+  Drawer,
+  EmptyState,
+  FileField,
+  Form,
+  FormDialog,
+  type FormRules,
+  formKey,
+  SelectField,
+  Spinner,
+  StatusDot,
+  SubmitButton,
+  Switch,
+  Table,
+  TextField,
+  Toolbar,
+  useForm,
+  useToast,
+} from "../../ui";
+import { pathFields } from "../../platform/formErrors";
+import { AudienceField } from "./AudiencePicker";
+import { pluginId } from "./rules";
 
 const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(" — ") : String(e));
 
-/** Plugin ids: two to four dot-separated parts, e.g. `acme.board`. */
-export const PLUGIN_ID = /^[a-z0-9]+(\.[a-z0-9][a-z0-9-]{0,40}){1,3}$/;
+export { PLUGIN_ID } from "./rules";
 
 type Source = "url" | "file";
 
-function RegisterDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+interface RegisterValues {
+  id: string;
+  name: string;
+  source: Source;
+  url: string;
+  bundle: File | null;
+}
+
+const START: RegisterValues = { id: "", name: "", source: "url", url: "", bundle: null };
+
+/** Which of the URL and the file is needed follows the chosen source. */
+const registerRules = (source: Source): FormRules<RegisterValues> => ({
+  id: pluginId,
+  name: { label: "Name", required: true },
+  url: { label: "Remote entry URL", required: source === "url", format: "url" },
+  bundle: { label: "Bundle file", required: source === "file" },
+});
+
+const pluginField = (path: string): string | null => (path === "id" || path === "name" || path === "url" ? path : path.startsWith("bundle") ? "bundle" : null);
+
+function RegisterDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const [id, setId] = useState("");
-  const [name, setName] = useState("");
-  const [source, setSource] = useState<Source>("url");
-  const [url, setUrl] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const idProblem = id && !PLUGIN_ID.test(id) ? "Use dot-separated lowercase parts, e.g. acme.board" : null;
-  const ready = PLUGIN_ID.test(id) && name.trim() !== "" && (source === "url" ? /^https?:\/\//.test(url.trim()) : file !== null);
-  const register = async () => {
-    setBusy(true);
-    try {
-      await putPlugin(id, { name: name.trim() });
-      const out = source === "url" ? await addPluginFromUrl(id, url.trim()) : await uploadPluginBundle(id, file as File);
-      toast({ message: `Registered ${name.trim()}`, hint: `Version ${out.version}`, tone: "ok" });
+  const rules: FormRules<RegisterValues> = {};
+  const form = useForm({
+    formKey: formKey("builder", "register-plugin"),
+    initial: START,
+    rules,
+    onSubmit: async (values: RegisterValues) => {
+      const id = values.id.trim();
+      try {
+        await putPlugin(id, { name: values.name.trim() });
+        return values.source === "url" || !values.bundle ? await addPluginFromUrl(id, values.url.trim()) : await uploadPluginBundle(id, values.bundle);
+      } catch (error) {
+        throw pathFields(error, pluginField);
+      }
+    },
+    onSuccess: (out, values) => {
+      toast({ message: `Registered ${values.name.trim()}`, hint: `Version ${out.version}`, tone: "ok" });
       onDone();
       onClose();
-    } catch (e) {
-      toast({ message: "Could not register the plugin", hint: errorText(e), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
+  // The rules read the source the form holds now, before the fields below render.
+  Object.assign(rules, registerRules(form.values.source));
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Register a plugin"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} disabled={!ready} onClick={register}>
-            Register
-          </Button>
-        </>
-      }
-    >
-      <div className="bd-stack">
-        <Field label="Plugin id" error={idProblem}>
-          {(fid) => <Input id={fid} mono autoFocus value={id} placeholder="acme.board" onChange={(e) => setId(e.target.value.trim())} />}
-        </Field>
-        <Field label="Name">{(fid) => <Input id={fid} value={name} placeholder="Board" onChange={(e) => setName(e.target.value)} />}</Field>
-        <Field label="Source">
-          {(fid) => (
-            <Select
-              id={fid}
-              value={source}
-              onChange={(v) => setSource(v as Source)}
-              options={[
-                { value: "url", label: "Remote entry URL" },
-                { value: "file", label: "Upload a bundle file" },
-              ]}
-            />
-          )}
-        </Field>
-        {source === "url" ? (
-          <Field label="Remote entry URL" hint="The plugin's built remoteEntry.js or its bundle archive.">
-            {(fid) => <Input id={fid} mono value={url} placeholder="https://plugins.example.com/board/remoteEntry.js" onChange={(e) => setUrl(e.target.value)} />}
-          </Field>
-        ) : (
-          <Field label="Bundle file" hint="The .tgz or .zip the plugin's build wrote.">
-            {(fid) => <input id={fid} type="file" accept=".tgz,.tar.gz,.zip" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
-          </Field>
-        )}
-      </div>
-    </Dialog>
+    <FormDialog form={form} title="Register a plugin" submit="Register" onClose={onClose} className="bd-stack">
+      <TextField name="id" label="Plugin id" mono autoFocus placeholder="acme.board" />
+      <TextField name="name" label="Name" placeholder="Board" />
+      <SelectField
+        name="source"
+        label="Source"
+        options={[
+          { value: "url", label: "Remote entry URL" },
+          { value: "file", label: "Upload a bundle file" },
+        ]}
+      />
+      {form.values.source === "url" ? (
+        <TextField name="url" label="Remote entry URL" type="url" mono hint="The plugin's built remoteEntry.js or its bundle archive." placeholder="https://plugins.example.com/board/remoteEntry.js" />
+      ) : (
+        <FileField name="bundle" label="Bundle file" hint="The .tgz or .zip the plugin's build wrote." accept=".tgz,.tar.gz,.zip" />
+      )}
+    </FormDialog>
   );
 }
 
 function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
-  const [audience, setAudience] = useState<Audience>(plugin.audience ?? emptyAudience());
   const [busy, setBusy] = useState(false);
+  const form = useForm({
+    formKey: formKey("builder", "plugin", plugin.id, "audience"),
+    initial: { audience: plugin.audience ?? emptyAudience() },
+    onSubmit: (values: { audience: Audience }) => patchPlugin(plugin.id, { audience: values.audience }),
+    onSuccess: () => {
+      toast({ message: "Audience saved", tone: "ok" });
+      onChanged();
+      void refreshPlatform();
+    },
+  });
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -113,7 +137,7 @@ function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; o
           <Button
             variant="danger"
             icon="trash"
-            disabled={busy}
+            disabled={busy || form.submitting}
             onClick={() =>
               void run(`Removed ${plugin.name}`, async () => {
                 await deletePlugin(plugin.id);
@@ -124,9 +148,9 @@ function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; o
             Remove
           </Button>
           <span className="bd-spacer" />
-          <Button variant="primary" busy={busy} onClick={() => void run("Audience saved", () => patchPlugin(plugin.id, { audience }))}>
+          <SubmitButton form={form} disabled={busy}>
             Save audience
-          </Button>
+          </SubmitButton>
         </>
       }
     >
@@ -147,8 +171,9 @@ function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; o
             </dd>
           </div>
         </dl>
-        <span className="bd-label">Who gets it</span>
-        <AudiencePicker value={audience} onChange={setAudience} />
+        <Form form={form} aria-label="Who gets it">
+          <AudienceField name="audience" label="Who gets it" />
+        </Form>
         {(plugin.versions ?? []).length > 0 ? (
           <>
             <span className="bd-label">Versions</span>
@@ -229,7 +254,7 @@ export function PluginsTab() {
           ]}
         />
       )}
-      <RegisterDialog key={String(registering)} open={registering} onClose={() => setRegistering(false)} onDone={plugins.refresh} />
+      {registering ? <RegisterDialog onClose={() => setRegistering(false)} onDone={plugins.refresh} /> : null}
       {opened ? <PluginDrawer key={opened.id} plugin={opened} onClose={() => setOpen(null)} onChanged={plugins.refresh} /> : null}
     </div>
   );
