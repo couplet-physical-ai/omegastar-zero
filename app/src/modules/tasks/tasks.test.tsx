@@ -37,8 +37,8 @@ async function mount(path: string, { mode = "on", admin = true }: { mode?: MockM
         body: answer.status === 204 ? new Uint8Array() : encoder.encode(JSON.stringify(answer.body)),
       });
     },
-    stream: (path, _headers, onText) => {
-      opened.push(path);
+    stream: (streamed, _headers, onText) => {
+      opened.push(streamed);
       return mock.stream(onText);
     },
   });
