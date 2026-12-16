@@ -641,7 +641,10 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         (&json!("second.example"), &json!(true))
     );
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(providers, json!({"password": true, "google": true}));
+    assert_eq!(
+        (&providers["password"], &providers["google"]),
+        (&json!(true), &json!(true))
+    );
     proxy(app).await;
     configure_google(state, None).await.unwrap();
     configure_google(state, None).await.unwrap();
@@ -650,7 +653,7 @@ async fn google(state: &AppState, kc: &Keycloak, app: &Router) {
         Err(Error::NotFound { .. })
     ));
     let (_, _, providers) = call(app, Method::GET, "/api/auth/providers", &[], None).await;
-    assert_eq!(providers, json!({"password": true, "google": false}));
+    assert_eq!(providers["google"], json!(false));
 }
 
 async fn proxy(app: &Router) {

@@ -291,7 +291,11 @@ impl Keycloak {
         .await
     }
 
-    async fn edit_user(&self, id: Uuid, edit: impl FnOnce(&mut Map<String, Value>)) -> Result<()> {
+    pub(crate) async fn edit_user(
+        &self,
+        id: Uuid,
+        edit: impl FnOnce(&mut Map<String, Value>),
+    ) -> Result<()> {
         let url = self.url(&["users", &id.to_string()])?;
         let mut rep: Map<String, Value> = self.get_json(url.clone(), "user").await?;
         edit(&mut rep);
