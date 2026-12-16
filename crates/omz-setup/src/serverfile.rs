@@ -131,6 +131,13 @@ pub(crate) fn save_database_url(path: &Path, url: &str) -> Result<(), SetupError
     })
 }
 
+/// Deletes `domain` from `path`; a file without one stays as it is.
+pub(crate) fn remove_domain(path: &Path) -> Result<(), SetupError> {
+    edit(path, |table| {
+        table.remove("domain");
+    })
+}
+
 pub(crate) fn save_domain(path: &Path, domain: &str) -> Result<(), SetupError> {
     edit(path, |table| {
         set(table, None, "domain", Value::String(domain.to_owned()));

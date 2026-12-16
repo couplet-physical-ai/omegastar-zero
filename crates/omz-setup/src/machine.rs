@@ -11,11 +11,13 @@ use tokio::sync::{Notify, watch};
 use tracing::{info, warn};
 
 use crate::database::Dsn;
+use crate::domain::{self, Apply, Wanted};
 use crate::files::{read_text, write_private};
+use crate::hostnames::{self, Entry, HostCert, HostnameView, Registry};
 use crate::serverfile::Secrets;
 use crate::services::{Public, ServiceEnv};
 use crate::state::{SetupState, Status, Step, StepId};
-use crate::tls::ServerTls;
+use crate::tls::{CertStatus, ServerTls};
 use crate::{SetupError, pairing};
 
 /// Settings key of the saved setup state once the database exists.
@@ -92,9 +94,14 @@ struct Inner {
     app: AppState,
     config_path: PathBuf,
     address: IpAddr,
+    hosts: Vec<IpAddr>,
     pairing_code: String,
     tls: ServerTls,
     saved: Mutex<Saved>,
+    hostnames: Registry,
+    apply: Apply,
+    /// Whether setup turns Meetings on with the domain; on unless the domain step said otherwise.
+    meetings: Mutex<Option<bool>>,
     dsn: Mutex<Option<Dsn>>,
     changes: watch::Sender<SetupState>,
     domain: watch::Sender<Option<String>>,
@@ -111,6 +118,8 @@ pub(crate) struct Parts {
     pub(crate) app: AppState,
     pub(crate) config_path: PathBuf,
     pub(crate) address: IpAddr,
+    /// Every address of the server, the public one first.
+    pub(crate) hosts: Vec<IpAddr>,
     pub(crate) pairing_code: String,
     pub(crate) tls: ServerTls,
     pub(crate) saved: Saved,
@@ -135,9 +144,13 @@ impl Setup {
                 app: parts.app,
                 config_path: parts.config_path,
                 address: parts.address,
+                hosts: parts.hosts,
                 pairing_code: parts.pairing_code,
                 tls: parts.tls,
                 saved: Mutex::new(parts.saved),
+                hostnames: Registry::default(),
+                apply: Apply::default(),
+                meetings: Mutex::new(None),
                 dsn: Mutex::new(dsn),
                 changes: watch::channel(state).0,
                 domain: watch::channel(domain).0,
@@ -182,6 +195,73 @@ impl Setup {
     /// The domain once one is chosen; the server listens on 443 from then on.
     pub fn domain(&self) -> watch::Receiver<Option<String>> {
         self.inner.domain.subscribe()
+    }
+
+    /// The domain the server answers to now.
+    pub fn current_domain(&self) -> Option<String> {
+        self.inner.domain.borrow().clone()
+    }
+
+    /// The server's main address: the public IP when it was found.
+    pub fn address(&self) -> IpAddr {
+        self.inner.address
+    }
+
+    /// Every address of the server, the public one first.
+    pub(crate) fn hosts(&self) -> &[IpAddr] {
+        &self.inner.hosts
+    }
+
+    /// Sets or clears the domain after setup: the saved state, the certificates and the 443 listener follow.
+    pub(crate) async fn change_domain(&self, domain: Option<String>) {
+        self.update(|saved| saved.domain.clone_from(&domain));
+        self.save().await;
+        self.tls().resolver().set_domain(domain.clone());
+        self.inner.domain.send_replace(domain);
+    }
+
+    /// What the setup domain step said about Meetings.
+    pub(crate) fn want_meetings(&self, meetings: Option<bool>) {
+        *lock(&self.inner.meetings) = meetings;
+    }
+
+    pub(crate) fn apply(&self) -> &Apply {
+        &self.inner.apply
+    }
+
+    /// The service hosts that routing reads.
+    pub fn hostnames(&self) -> &Registry {
+        &self.inner.hostnames
+    }
+
+    /// Routes and certificates follow a changed registry.
+    pub(crate) fn set_hostnames(&self, entries: Vec<Entry>) {
+        let prefixes = entries.iter().map(|entry| entry.prefix.clone()).collect();
+        self.inner.hostnames.replace(entries);
+        self.tls().resolver().set_prefixes(prefixes);
+    }
+
+    pub(crate) fn hostname_view(&self, entry: &Entry) -> HostnameView {
+        let domain = self.current_domain();
+        let resolver = self.tls().resolver();
+        hostnames::view(entry, domain.as_deref(), self.address(), |name| {
+            let state = resolver.name_cert(name);
+            HostCert {
+                status: state.status,
+                not_after: state
+                    .certificate
+                    .filter(|_| state.status != CertStatus::Issuing)
+                    .map(|info| info.not_after.to_rfc3339()),
+            }
+        })
+    }
+
+    pub(crate) fn hostname_views(&self) -> Vec<HostnameView> {
+        self.hostnames()
+            .entries()
+            .iter()
+            .map(|entry| self.hostname_view(entry))
+            .collect()
     }
 
     pub(crate) fn chosen_domain(&self) -> Option<String> {
@@ -350,6 +430,10 @@ impl Setup {
     pub(crate) async fn complete(&self) -> Result<(), SetupError> {
         settings::set(self.app().db()?.pool(), settings::SETUP_COMPLETE, &true).await?;
         self.app().set_mode(Mode::Ready);
+        if self.current_domain().is_some() {
+            let meetings = *lock(&self.inner.meetings);
+            domain::switch_services(self, Wanted::meetings(meetings, Some(true)));
+        }
         let file = pairing::path(&self.app().config().data_dir);
         if let Err(error) = fs::remove_file(&file) {
             warn!(%error, path = %file.display(), "cannot remove the pairing code file");
