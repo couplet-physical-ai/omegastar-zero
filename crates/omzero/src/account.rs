@@ -772,6 +772,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_current_password_is_needed_only_when_there_is_one() {
+        let seen = Seen::default();
+        let client = server(&seen).await;
+        let run = |command| account_with(&client, command, Output::Human, open);
+        let asked = run(password(None, Some("new"))).await.unwrap_err();
+        assert!(asked.to_string().contains("--current"), "{asked}");
+        assert_eq!(taken(&seen), Vec::<String>::new());
+        note(&seen, "no password".to_owned());
+        assert_eq!(
+            run(password(None, Some("first"))).await.unwrap(),
+            "Password set."
+        );
+        assert_eq!(
+            taken(&seen),
+            ["no password", r#"{"current":null,"new":"first"}"#]
+        );
+    }
+
+    #[tokio::test]
     async fn passkey_commands_call_the_api() {
         let seen = Seen::default();
         let client = server(&seen).await;
