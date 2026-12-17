@@ -15,6 +15,7 @@ use tokio::time::{Instant, sleep};
 use crate::client::{Auth, Client, request, usage};
 use crate::dynamic;
 use crate::render::{Output, render};
+use crate::update_cmd::{self, UpdateCommand};
 
 const DOMAIN: &str = "/api/v1/server/domain";
 const CERTIFICATE: &str = "/api/v1/server/certificate";
@@ -43,6 +44,11 @@ pub(crate) enum ServerCommand {
     Hostnames {
         #[command(subcommand)]
         command: HostnamesCommand,
+    },
+    /// Updates of the server: status, check, apply (download, switch, restart, roll back) and settings
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
     },
     /// Any other `server.*` API operation, such as `runtime show`, made from the server's API description
     #[command(external_subcommand)]
@@ -254,6 +260,7 @@ pub(crate) fn to_request(command: &ServerCommand) -> Result<ApiRequest> {
                 request("DELETE", &service_path(service)?, None)
             }
         },
+        ServerCommand::Update { command } => update_cmd::to_request(command),
         ServerCommand::Api(words) => {
             return Err(usage(format!(
                 "server {} runs as a generated command",
@@ -466,6 +473,7 @@ fn with_stdin_secret(command: ServerCommand) -> Result<ServerCommand> {
         | ServerCommand::Certificate { .. }
         | ServerCommand::Google { .. }
         | ServerCommand::Hostnames { .. }
+        | ServerCommand::Update { .. }
         | ServerCommand::Api(_)) => Ok(other),
     }
 }
@@ -489,6 +497,7 @@ fn wait_for(command: &ServerCommand) -> Option<Duration> {
         | ServerCommand::Certificate { .. }
         | ServerCommand::Google { .. }
         | ServerCommand::Hostnames { .. }
+        | ServerCommand::Update { .. }
         | ServerCommand::Api(_) => None,
     }
 }
@@ -521,9 +530,14 @@ async fn wait(client: &Client, mut view: Value, limit: Duration) -> Result<Value
 
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn run(command: ServerCommand, output: Output) -> Result<()> {
-    if let ServerCommand::Api(words) = &command {
-        return dynamic::run(&api_words(words), output).await;
-    }
+    let command = match command {
+        ServerCommand::Api(words) => return dynamic::run(&api_words(&words), output).await,
+        ServerCommand::Update { command } => return update_cmd::run(command, output).await,
+        other @ (ServerCommand::Domain { .. }
+        | ServerCommand::Certificate { .. }
+        | ServerCommand::Google { .. }
+        | ServerCommand::Hostnames { .. }) => other,
+    };
     let command = with_stdin_secret(command)?;
     let client = Client::from_env()?;
     let mut answer = client.send(&to_request(&command)?, Auth::Best).await?;
