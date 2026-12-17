@@ -37,7 +37,9 @@ mod tests {
             .iter()
             .map(|(id, name)| json!({ "id": id, "name": name, "type": 2 }))
             .collect();
-        json!({ "id": id, "email": email, "name": id, "_status": status, "organizations": orgs })
+        // As Vaultwarden 1.37 lists users: `_status` is 0 or 1, and a disabled account has `userEnabled` false.
+        let registered = if status == 2 { 0 } else { status };
+        json!({ "id": id, "email": email, "name": id, "_status": registered, "userEnabled": status != 2, "organizations": orgs })
     }
 
     fn signed_in(mock: &Mock, headers: &HeaderMap) -> bool {
@@ -152,10 +154,9 @@ mod tests {
             vault.users.retain(|u| u["id"] != id.as_str());
             return StatusCode::OK.into_response();
         }
-        let status = if action == "disable" { 2 } else { 0 };
         for u in &mut vault.users {
             if u["id"] == id.as_str() {
-                u["_status"] = json!(status);
+                u["userEnabled"] = json!(action == "enable");
             }
         }
         StatusCode::OK.into_response()
@@ -329,7 +330,11 @@ mod tests {
         assert_eq!(calls(&mock), ["login", "disable a", "delete b"]);
         let vault = mock.lock().unwrap();
         let ada = vault.users.iter().find(|u| u["id"] == "a").unwrap();
-        assert_eq!(ada["_status"], json!(2), "ada's account is disabled");
+        assert_eq!(
+            ada["userEnabled"],
+            json!(false),
+            "ada's account is disabled"
+        );
         assert!(
             vault.users.iter().all(|u| u["id"] != "b"),
             "bo's account is gone"

@@ -51,6 +51,7 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 ### Fixes
 
 - Passwords: deactivating or deleting a person now really disables or deletes their Vaultwarden account. The admin calls went out without a JSON body. Vaultwarden 1.37 routes them only with JSON, so it answered 404 and the account stayed enabled, and the deactivation or delete only logged a warning.
+- Passwords: a person made active again gets their Vaultwarden account back. OMZ read a disabled account from `_status`, which Vaultwarden 1.37 never sets to disabled; it now reads `userEnabled`.
 
 ## v0.2.3
 

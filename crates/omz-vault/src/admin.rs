@@ -33,6 +33,11 @@ pub(crate) enum Account {
     Disabled,
 }
 
+/// An account counts as enabled when the list does not say.
+const fn enabled() -> bool {
+    true
+}
+
 /// A user as Vaultwarden's admin API lists it.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct VaultUser {
@@ -40,8 +45,12 @@ pub(crate) struct VaultUser {
     pub(crate) email: String,
     #[serde(default)]
     pub(crate) name: String,
+    /// 0 registered, 1 invited. Vaultwarden 1.37 never sends 2 here; a disabled account has `userEnabled` false.
     #[serde(rename = "_status")]
     status: i32,
+    /// Whether the account may sign in: `userEnabled`, which only the admin API's user list carries.
+    #[serde(rename = "userEnabled", default = "enabled")]
+    enabled: bool,
     /// Organizations the user is a confirmed member of.
     #[serde(default)]
     pub(crate) organizations: Vec<VaultOrg>,
@@ -68,10 +77,10 @@ impl VaultOrg {
 
 impl VaultUser {
     pub(crate) fn account(&self) -> Account {
-        match self.status {
-            0 => Account::Registered,
-            1 => Account::Invited,
-            _ => Account::Disabled,
+        match (self.enabled, self.status) {
+            (false, _) | (true, 2..) => Account::Disabled,
+            (true, 1) => Account::Invited,
+            (true, _) => Account::Registered,
         }
     }
 
@@ -321,7 +330,25 @@ pub async fn delete(state: &AppState, person: &PersonRef) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::VaultOrg;
+    use super::{Account, VaultOrg, VaultUser};
+    use serde_json::json;
+
+    #[test]
+    fn a_disabled_account_is_the_one_vaultwarden_lists_as_not_enabled() {
+        let listed = |status: i32, enabled: Option<bool>| {
+            let mut user = json!({ "id": "u", "email": "u@example.com", "_status": status });
+            if let Some(enabled) = enabled {
+                user["userEnabled"] = json!(enabled);
+            }
+            serde_json::from_value::<VaultUser>(user).unwrap().account()
+        };
+        assert_eq!(listed(0, Some(true)), Account::Registered);
+        assert_eq!(listed(1, Some(true)), Account::Invited);
+        assert_eq!(listed(0, Some(false)), Account::Disabled);
+        assert_eq!(listed(1, Some(false)), Account::Disabled);
+        assert_eq!(listed(0, None), Account::Registered);
+        assert_eq!(listed(2, None), Account::Disabled);
+    }
 
     #[test]
     fn owners_and_admins_manage_an_organization() {
