@@ -14,6 +14,8 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 - Sign: the sender gets a notification when a recipient opens, signs or declines, and when everyone has signed. Open Sign screens update live.
 - Sign: email is optional. With an SMTP server set through `omzero sign admin reconfigure`, the engine mails recipients their links and reminders.
 - Sign: `omzero services backup --id sign` and `restore` back up and restore the engine's database.
+- Sign: recipients open their links on the Sign host, `sign.<domain>` or a port of its own without a domain. Behind a port forward or a proxy, admins give the address recipients reach with `omzero sign admin reconfigure`.
+- Sign: a voided document's signing link tells the recipient it was voided.
 
 ## v0.2.1
 
