@@ -63,8 +63,12 @@ fn not_found() -> Error {
     Error::NotFound { what: "template" }
 }
 
+/// A template id that is not a number names no template; why it does not parse says nothing more.
 fn template_number(id: &str) -> Result<i64> {
-    number(id).map_err(|_missing| not_found())
+    let Ok(number) = number(id) else {
+        return Err(not_found());
+    };
+    Ok(number)
 }
 
 async fn fetch(caller: &Caller, id: i64) -> Result<Value> {
@@ -352,12 +356,12 @@ async fn use_template(
     let current = fetch(&caller, id).await?;
     let mut recipients = Vec::new();
     for (index, filled) in body.recipients.iter().enumerate() {
-        let number: i64 = filled.id.parse().map_err(|_bad| {
-            invalid(
+        let Ok(number) = filled.id.parse::<i64>() else {
+            return Err(invalid(
                 &format!("recipients[{index}].id"),
                 "is a template recipient id",
-            )
-        })?;
+            ));
+        };
         if filled.email.trim().is_empty() || !filled.email.contains('@') {
             return Err(invalid(
                 &format!("recipients[{index}].email"),
@@ -493,10 +497,9 @@ async fn create_link(
     if slot.role != Role::Signer {
         return Err(invalid("recipient_id", "must be a signer"));
     }
-    let recipient: i64 = body
-        .recipient_id
-        .parse()
-        .map_err(|_bad| invalid("recipient_id", "is a template recipient id"))?;
+    let Ok(recipient) = body.recipient_id.parse::<i64>() else {
+        return Err(invalid("recipient_id", "is a template recipient id"));
+    };
     if current.public_link.is_some() {
         caller
             .engine

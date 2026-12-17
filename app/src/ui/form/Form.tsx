@@ -610,11 +610,10 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
     if (!open) return;
     (firstField(formElement.current) ?? confirmRef.current)?.focus();
   }, [open, formElement]);
-  useEffect(() => {
-    if (!open) setTyped("");
-  }, [open]);
   const close = () => {
-    if (!form.submitting) onClose();
+    if (form.submitting) return;
+    setTyped("");
+    onClose();
   };
   const footer = (
     <>
@@ -622,6 +621,7 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
       <Button
         onClick={() => {
           form.discard();
+          setTyped("");
           onClose();
         }}
         disabled={form.submitting}

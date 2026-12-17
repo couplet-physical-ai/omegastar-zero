@@ -242,9 +242,12 @@ async fn forward(
         request.uri().path_and_query().map_or("/", |pq| pq.as_str())
     );
     let (parts, body) = request.into_parts();
-    let bytes = to_bytes(body, MAX_BODY).await.map_err(|_too_large| {
-        Box::new((StatusCode::PAYLOAD_TOO_LARGE, "too large\n").into_response())
-    })?;
+    // The only way reading a buffered body fails here is going past MAX_BODY.
+    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+        return Err(Box::new(
+            (StatusCode::PAYLOAD_TOO_LARGE, "too large\n").into_response(),
+        ));
+    };
     let mut outgoing = client.request(parts.method, target).body(bytes);
     for (name, value) in passed(&parts.headers).filter(|(name, _)| **name != ORIGIN) {
         outgoing = outgoing.header(name, value);

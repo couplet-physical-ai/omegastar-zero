@@ -16,14 +16,17 @@ let s: FakeDocsServer;
 let eng: T.DocSpace;
 let home: FakeMeta;
 
+// happy-dom has no modal dialogs; the shared danger dialog opens with showModal.
+function showModal(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
 beforeEach(() => {
-  // happy-dom has no modal dialogs; the shared danger dialog opens with showModal.
-  HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
-    this.removeAttribute("open");
-  };
+  HTMLDialogElement.prototype.showModal ??= showModal;
+  HTMLDialogElement.prototype.close ??= closeDialog;
   sessionStorage.clear();
   s = new FakeDocsServer();
   installViewRoutes(s);
