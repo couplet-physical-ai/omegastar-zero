@@ -72,7 +72,7 @@ describe("the domain step", () => {
     expect(unmarkedFields(host)).toEqual([]);
     await type(field(host, "domain"), "bad.example");
     await submit(field(host, "domain"));
-    expect(fieldError(field(host, "domain"))).toBe("Bad.example is not a domain name, such as work.example.com.");
+    expect(fieldError(field(host, "domain"))).toBe("bad.example is not a domain name, such as work.example.com.");
     expect(field(host, "domain").value).toBe("bad.example");
     expect(storedDrafts()).toContain("bad.example");
     expect(chosen).toEqual([]);

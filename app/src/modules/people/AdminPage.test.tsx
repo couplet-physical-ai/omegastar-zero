@@ -96,7 +96,7 @@ describe("Add person", () => {
     await type(field(host, "name"), "Lin Wu");
     await type(field(host, "email"), "lin@example.org");
     await submit(field(host, "name"));
-    expect(fieldError(field(host, "email"))).toBe("Lin@example.org is already a person's email.");
+    expect(fieldError(field(host, "email"))).toBe("lin@example.org is already a person's email.");
     expect(field(host, "name").value).toBe("Lin Wu");
   });
 

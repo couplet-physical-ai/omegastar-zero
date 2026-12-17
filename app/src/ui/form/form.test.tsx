@@ -397,6 +397,12 @@ describe("server errors", () => {
       new Set(["name"]),
     );
     expect(developer).toEqual({ fields: { name: "Bad." }, message: null });
+    const taken = formFailure(
+      new ApiError(409, "already_exists", "nora@example.com already belongs to a person", "Reload the resource and try again."),
+      new Set(["email"]),
+      { codes: { already_exists: "email" } },
+    );
+    expect(taken).toEqual({ fields: { email: "nora@example.com already belongs to a person." }, message: null });
   });
 
   it("puts error.fields on the same form, keeps every value, and Try again sends them again", async () => {

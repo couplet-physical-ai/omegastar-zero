@@ -27,6 +27,9 @@ interface ErrorLike {
 const DEVELOPER_HINTS = new Set([
   "Check the request against the API reference.",
   "Fix the fields named in error.fields and send the request again.",
+  "Reload the resource and try again.",
+  "Check the id or path.",
+  "Check the ids this request refers to.",
 ]);
 
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -35,7 +38,9 @@ const text = (value: unknown): string => (typeof value === "string" ? value.trim
 export function sentence(message: string): string {
   const trimmed = message.trim();
   if (!trimmed) return trimmed;
-  const first = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  // An email address, a path or an identifier at the start keeps its case.
+  const lead = trimmed.split(/\s/, 1)[0] ?? "";
+  const first = /^[a-z][a-z'’-]*[,:;]?$/.test(lead) ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : trimmed;
   return /[.!?…]$/.test(first) ? first : `${first}.`;
 }
 
