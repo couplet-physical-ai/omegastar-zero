@@ -106,6 +106,12 @@ impl Frappe {
         ))
     }
 
+    /// Deletes a document; the books refuse one that other records link to with `409 erp_linked`.
+    pub(crate) async fn delete(&self, doctype: &str, name: &str) -> ErpResult<()> {
+        let url = self.url(&["api", "resource", doctype, name])?;
+        self.send(self.request(Method::DELETE, url)).await.map(drop)
+    }
+
     /// One page of `doctype` through `frappe.client.get_list`.
     pub(crate) async fn list(&self, query: &ListCall<'_>) -> ErpResult<Vec<Value>> {
         let found = self.call("frappe.client.get_list", &query.args()).await?;
@@ -207,6 +213,12 @@ pub(crate) fn failure(status: StatusCode, body: &Value) -> ErpError {
                     message,
                     "someone changed the document meanwhile; read it again",
                 ),
+            });
+        }
+        "LinkExistsError" => {
+            return ErpError::Core(Error::Conflict {
+                code: "erp_linked",
+                message: or(message, "other records link to it"),
             });
         }
         "DuplicateEntryError" | "UniqueValidationError" => {
@@ -530,6 +542,24 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn records_in_use_are_conflicts() {
+        let linked = json!({"exc_type": "LinkExistsError", "exception": "frappe.exceptions.LinkExistsError: Cannot delete or cancel because Supplier Calder is linked with Purchase Order PO-1"});
+        let refused = core(failure(StatusCode::EXPECTATION_FAILED, &linked));
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert!(matches!(
+            refused,
+            Error::Conflict {
+                code: "erp_linked",
+                ..
+            }
+        ));
+        assert_eq!(
+            refused.to_string(),
+            "Cannot delete or cancel because Supplier Calder is linked with Purchase Order PO-1"
+        );
     }
 
     #[test]

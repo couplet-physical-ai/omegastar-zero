@@ -166,10 +166,18 @@ mod tests {
             "erp.invoices_pay",
             "erp.payments_cancel",
             "erp.reports_run",
+            "erp.suppliers_delete",
+            "erp.customers_update",
+            "erp.customers_delete",
+            "erp.items_delete",
+            "erp.pos_delete",
+            "erp.bills_delete",
+            "erp.invoices_delete",
+            "erp.comments_delete",
         ] {
             assert!(ids.iter().any(|id| id == wanted), "{wanted}");
         }
-        assert!(ids.len() >= 55, "{}", ids.len());
+        assert!(ids.len() >= 63, "{}", ids.len());
         assert!(!ids.iter().any(|id| id.contains("backup")), "{ids:?}");
     }
 }

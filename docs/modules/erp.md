@@ -47,6 +47,14 @@ omzero erp admin reconfigure --data '{"hook_url": "https://omz.example.com/api/v
 
 An empty `hook_url` (or `url`) goes back to the default.
 
+## Deleting
+
+A supplier, customer or item that nothing in the books uses can be deleted. **Delete** on its page asks for its id typed, and the API, MCP and CLI have `erp.suppliers_delete`, `erp.customers_delete` and `erp.items_delete`. Once a document names it, the books keep it and the delete answers `409 erp_linked`. Disable it instead, with **Disable** on its page (the delete dialog offers it too) or `{"disabled": true}` to its update. It stays on old documents and is no longer offered for new ones.
+
+Draft purchase orders, bills and invoices can be deleted (`erp.pos_delete`, `erp.bills_delete`, `erp.invoices_delete`). A submitted document is cancelled instead, and a cancelled one stays in the books, so deleting either answers `409 erp_not_draft`.
+
+`erp.comments_delete` deletes a comment: your own, or anyone's with `erp:admin`. The app has no comments view, so this is for agents and the CLI.
+
 ## Backups
 
 The ERP backs itself up. `services.backup` with id `erp` has ERPNext dump its MariaDB database and its files, and keeps the archive. `services.restore` puts an archive back, migrates it and issues everyone's ERP key again.
@@ -61,9 +69,9 @@ omzero services restore --id erp --data '{"file": "<file from the backup>"}'
 | Permission | Allows |
 |------------|--------|
 | `erp:read` | Read everything: lists, documents, reports, comments, links and search. |
-| `erp:write` | Draft, change, submit, cancel, receive and pay documents. Comment and link. Act on approvals. |
+| `erp:write` | Draft, change, delete drafts, submit, cancel, receive and pay documents. Add, change, disable and delete suppliers, customers and items. Comment, delete your own comments, and link. Act on approvals. |
 | `erp:approve` | Act on approvals without `erp:write`. |
-| `erp:admin` | The `erp.admin_*` operations, and backups and restores of the ERP. |
+| `erp:admin` | The `erp.admin_*` operations, deleting anyone's comment, and backups and restores of the ERP. |
 
 No built-in role but `admin` holds an `erp:*` permission. Give people the ERP through a custom role in [Access](access.md), such as a buyer role with `erp:read` and `erp:write`, or an approver role that adds `erp:approve`. Each permission also gives ERPNext roles (the role map), and the books may still refuse an action for the caller's ERPNext role with `403 forbidden`. A person with no `erp:*` permission gets `403` from every ERP operation.
 

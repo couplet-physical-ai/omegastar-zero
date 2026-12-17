@@ -89,7 +89,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/erp/purchase-orders/{id}",
-            get(pos_get).patch(pos_update),
+            get(pos_get).patch(pos_update).delete(pos_delete),
         )
         .route("/api/v1/erp/purchase-orders/{id}/submit", post(pos_submit))
         .route("/api/v1/erp/purchase-orders/{id}/cancel", post(pos_cancel))
@@ -98,7 +98,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(pos_receive),
         )
         .route("/api/v1/erp/bills", get(bills_list).post(bills_create))
-        .route("/api/v1/erp/bills/{id}", get(bills_get).patch(bills_update))
+        .route(
+            "/api/v1/erp/bills/{id}",
+            get(bills_get).patch(bills_update).delete(bills_delete),
+        )
         .route("/api/v1/erp/bills/{id}/submit", post(bills_submit))
         .route("/api/v1/erp/bills/{id}/cancel", post(bills_cancel))
         .route("/api/v1/erp/bills/{id}/payments", post(bills_pay))
@@ -108,7 +111,9 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/erp/invoices/{id}",
-            get(invoices_get).patch(invoices_update),
+            get(invoices_get)
+                .patch(invoices_update)
+                .delete(invoices_delete),
         )
         .route("/api/v1/erp/invoices/{id}/submit", post(invoices_submit))
         .route("/api/v1/erp/invoices/{id}/cancel", post(invoices_cancel))
@@ -124,6 +129,7 @@ pub(crate) fn routes() -> Router<AppState> {
     pos_get,
     pos_create,
     pos_update,
+    pos_delete,
     pos_submit,
     pos_cancel,
     pos_receive,
@@ -131,6 +137,7 @@ pub(crate) fn routes() -> Router<AppState> {
     bills_get,
     bills_create,
     bills_update,
+    bills_delete,
     bills_submit,
     bills_cancel,
     bills_pay,
@@ -138,6 +145,7 @@ pub(crate) fn routes() -> Router<AppState> {
     invoices_get,
     invoices_create,
     invoices_update,
+    invoices_delete,
     invoices_submit,
     invoices_cancel,
     invoices_pay,
@@ -445,6 +453,26 @@ async fn update<T>(
     .await
 }
 
+/// Deletes a draft. Submitted and cancelled documents stay in the books: `409 erp_not_draft`.
+async fn discard(state: &AppState, actor: &Actor, kind: Kind, id: String) -> ErpResult<StatusCode> {
+    api::require(actor, WRITE)?;
+    with_session(state, actor, |session| {
+        let id = id.clone();
+        async move {
+            let current = session.frappe.get(kind.doctype(), &id).await?;
+            api::deletable(kind, &current)?;
+            session
+                .frappe
+                .delete(kind.doctype(), &id)
+                .await
+                .map_err(|error| api::in_use(kind, &id, error))
+        }
+    })
+    .await?;
+    api::record(state, actor, (kind, "deleted"), &id, &json!({})).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Submits a draft or cancels a submitted document.
 async fn post_or_cancel<T>(
     state: &AppState,
@@ -560,6 +588,19 @@ async fn pos_update(
     api::require(&actor, WRITE)?;
     let doc = writes::purchase_order(&body, Mode::Update, &today())?;
     update(&state, &actor, PO, id, doc).await.map(Json)
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/purchase-orders/{id}", operation_id = "erp.pos_delete", tag = "erp",
+    summary = "Delete a draft purchase order; a submitted one is cancelled instead",
+    params(("id" = String, Path, description = "The purchase order's id")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such purchase order"),
+        (status = 409, description = "erp_not_draft: it was submitted or cancelled")))]
+async fn pos_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    discard(&state, &actor, Kind::PurchaseOrder, id).await
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/purchase-orders/{id}/submit", operation_id = "erp.pos_submit", tag = "erp",
@@ -718,6 +759,19 @@ async fn bills_update(
     update(&state, &actor, BILL, id, doc).await.map(Json)
 }
 
+#[utoipa::path(delete, path = "/api/v1/erp/bills/{id}", operation_id = "erp.bills_delete", tag = "erp",
+    summary = "Delete a draft bill; a submitted one is cancelled instead",
+    params(("id" = String, Path, description = "The bill's id")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such bill"),
+        (status = 409, description = "erp_not_draft: it was submitted or cancelled")))]
+async fn bills_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    discard(&state, &actor, Kind::Bill, id).await
+}
+
 #[utoipa::path(post, path = "/api/v1/erp/bills/{id}/submit", operation_id = "erp.bills_submit", tag = "erp",
     summary = "Submit a draft bill: it posts to the books as owed to the supplier",
     params(("id" = String, Path, description = "The bill's id")),
@@ -821,6 +875,19 @@ async fn invoices_update(
     api::require(&actor, WRITE)?;
     let doc = writes::invoice(&body, Mode::Update)?;
     update(&state, &actor, INVOICE, id, doc).await.map(Json)
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/invoices/{id}", operation_id = "erp.invoices_delete", tag = "erp",
+    summary = "Delete a draft invoice; a submitted one is cancelled instead",
+    params(("id" = String, Path, description = "The invoice's id")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such invoice"),
+        (status = 409, description = "erp_not_draft: it was submitted or cancelled")))]
+async fn invoices_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    discard(&state, &actor, Kind::Invoice, id).await
 }
 
 #[utoipa::path(post, path = "/api/v1/erp/invoices/{id}/submit", operation_id = "erp.invoices_submit", tag = "erp",

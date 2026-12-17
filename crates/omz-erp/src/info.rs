@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{delete, get};
 use axum::{Json, Router};
 use omz_core::{Actor, AppState, Error};
 use serde::{Deserialize, Serialize};
@@ -27,11 +27,22 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/v1/erp/{doctype}/{id}/comments",
             get(comments_list).post(comments_create),
         )
+        .route(
+            "/api/v1/erp/{doctype}/{id}/comments/{comment}",
+            delete(comments_delete),
+        )
         .route("/api/v1/erp/{doctype}/{id}/files", get(files_list))
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(info, search, comments_list, comments_create, files_list))]
+#[openapi(paths(
+    info,
+    search,
+    comments_list,
+    comments_create,
+    comments_delete,
+    files_list
+))]
 pub(crate) struct InfoApi;
 
 /// What the caller's ERP roles allow, so the app shows only the actions that will work: `purchase`,
@@ -447,6 +458,74 @@ async fn comments_create(
     .map(Json)
 }
 
+/// Whose comments the caller may delete: their own, or anyone's as an ERP admin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Own,
+    Any,
+}
+
+/// Only its author or an ERP admin deletes a comment.
+fn may_delete(row: &Value, user: &str, reach: Reach) -> ErpResult<()> {
+    let author = optional(row, "comment_email").unwrap_or_default();
+    if reach == Reach::Any || author.trim().eq_ignore_ascii_case(user.trim()) {
+        return Ok(());
+    }
+    Err(ErpError::Core(Error::Domain {
+        status: StatusCode::FORBIDDEN,
+        code: "forbidden",
+        message: "only its author or an ERP admin can delete this comment".to_owned(),
+        hint: "Ask the author, or someone with erp:admin.",
+    }))
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/{doctype}/{id}/comments/{comment}", operation_id = "erp.comments_delete", tag = "erp",
+    summary = "Delete a comment on a document: your own, or anyone's as an ERP admin",
+    params(("doctype" = String, Path, description = "purchase_order, bill, invoice, payment, supplier, customer or item"), ("id" = String, Path, description = "The document's id"), ("comment" = String, Path, description = "The comment's id")),
+    responses((status = 204, description = "Deleted"), (status = 403, description = "Someone else's comment, and the caller has no erp:admin"),
+        (status = 404, description = "No such comment on the document")))]
+async fn comments_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((doctype, id, comment)): Path<(String, String, String)>,
+) -> ErpResult<StatusCode> {
+    let reach = if actor.can(ADMIN) {
+        Reach::Any
+    } else {
+        api::require(&actor, WRITE)?;
+        Reach::Own
+    };
+    let kind = api::kind(&doctype)?;
+    with_session(&state, &actor, |session| {
+        let (id, comment) = (id.clone(), comment.clone());
+        async move {
+            let found = session
+                .frappe
+                .call(
+                    "omz_bridge.api.comments",
+                    &json!({"doctype": kind.doctype(), "name": id}),
+                )
+                .await?;
+            let row = found
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| text(row, "name") == comment))
+                .ok_or(ErpError::Core(Error::NotFound { what: "comment" }))?;
+            may_delete(row, &session.user, reach)?;
+            session.frappe.delete("Comment", &comment).await
+        }
+    })
+    .await?;
+    api::record(
+        &state,
+        &actor,
+        (kind, "comment_deleted"),
+        &id,
+        &json!({"comment": comment}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A file attached to a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct File {
@@ -503,7 +582,11 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{OmzAdmin, can, comment, file, hit, not_ready, ready, search_types};
+    use axum::http::StatusCode;
+
+    use super::{
+        OmzAdmin, Reach, can, comment, file, hit, may_delete, not_ready, ready, search_types,
+    };
     use crate::docs::{Context, Kind};
     use crate::model::ErpError;
     use crate::store::{Engine, Phase};
@@ -625,6 +708,19 @@ mod tests {
             "https://erp.example.com/app/purchase-invoice/B1"
         );
         assert_eq!(hit(&ctx(), Kind::Item, &json!({"name": "X"})).title, "X");
+    }
+
+    #[test]
+    fn only_authors_and_admins_delete_comments() {
+        let row = json!({"name": "c1", "comment_email": "Ada@Example.com"});
+        assert!(may_delete(&row, "ada@example.com", Reach::Own).is_ok());
+        assert!(may_delete(&row, "bo@example.com", Reach::Any).is_ok());
+        let Err(ErpError::Core(error)) = may_delete(&row, "bo@example.com", Reach::Own) else {
+            panic!("someone else deleted Ada's comment");
+        };
+        assert_eq!(error.status(), StatusCode::FORBIDDEN);
+        assert_eq!(error.body().error.code, "forbidden");
+        assert!(may_delete(&json!({"name": "c2"}), "bo@example.com", Reach::Own).is_err());
     }
 
     #[test]
