@@ -57,7 +57,7 @@ jobs:
           [ "v$crate" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match omzero $crate"; exit 1; }
       - name: Rust toolchain
         run: |
-          timeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools
+          timeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools --component rust-src
           timeout 30 rustup show active-toolchain
       - name: Install Forge v0.2.2
         run: |
@@ -129,7 +129,7 @@ jobs:
           command -v gtimeout
       - name: Rust toolchain
         run: |
-          gtimeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools
+          gtimeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools --component rust-src
           gtimeout 120 rustup target add --toolchain 1.100.1 ${{ matrix.target }}
           gtimeout 30 rustup show active-toolchain
       - name: Install Forge v0.2.2

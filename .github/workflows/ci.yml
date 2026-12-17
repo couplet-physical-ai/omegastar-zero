@@ -43,7 +43,7 @@ jobs:
           timeout 30 sudo -u postgres createdb -w omz_ci
       - name: Rust toolchain
         run: |
-          timeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools
+          timeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools --component rust-src
           timeout 30 rustup show active-toolchain
       - name: Install Forge v0.2.2
         run: |

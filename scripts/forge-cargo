@@ -8,6 +8,10 @@ case "${1:-}" in
   build|check|test|clippy|run|bench|doc|install|rustc)
     exec forge "$@"
     ;;
+  nextest|mutants)
+    export RUSTC="$FORGE_RUSTC"
+    exec "$FORGE_CARGO" "$@"
+    ;;
   *)
     exec "$FORGE_CARGO" "$@"
     ;;
