@@ -117,6 +117,25 @@ pub(crate) struct Checked {
     pub(crate) notified: Option<String>,
     /// The version an automatic install last tried, and the local day it tried, so it tries once a night.
     pub(crate) auto_tried: Option<(String, String)>,
+    /// Where the last check looked, as `Source::describe` says it.
+    pub(crate) source: Option<String>,
+}
+
+impl Checked {
+    /// What the last check found, as long as it looked where releases come from now.
+    /// After `OMZ_RELEASE_BASE` or `OMZ_RELEASE_API` changes, an earlier answer says nothing about the new source.
+    pub(crate) fn kept_for(self, source: &str) -> Self {
+        if self.source.as_deref() == Some(source) {
+            return self;
+        }
+        Self {
+            at: None,
+            release: None,
+            error: None,
+            source: None,
+            ..self
+        }
+    }
 }
 
 pub(crate) async fn load_settings(app: &AppState) -> Result<UpdateSettings, Error> {
@@ -130,9 +149,10 @@ pub(crate) async fn save_settings(app: &AppState, value: &UpdateSettings) -> Res
 }
 
 pub(crate) async fn load_checked(app: &AppState) -> Result<Checked, Error> {
-    Ok(settings::get(app.db()?.pool(), CHECKED)
+    let checked: Checked = settings::get(app.db()?.pool(), CHECKED)
         .await?
-        .unwrap_or_default())
+        .unwrap_or_default();
+    Ok(checked.kept_for(&super::schedule::source().describe()))
 }
 
 pub(crate) async fn save_checked(app: &AppState, value: &Checked) -> Result<(), Error> {
@@ -205,6 +225,30 @@ pub(crate) async fn tell_admins(app: &AppState, notification: Notification) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_check_from_another_source_is_forgotten() {
+        use super::Checked;
+        let checked = Checked {
+            at: Some(chrono::Utc::now()),
+            release: None,
+            error: Some("no answer".to_owned()),
+            notified: Some("0.2.6".to_owned()),
+            auto_tried: None,
+            source: Some("file:///srv/mirror".to_owned()),
+        };
+        assert_eq!(checked.clone().kept_for("file:///srv/mirror"), checked);
+        let other = checked.kept_for("GitHub Releases");
+        assert_eq!((other.at, other.error, other.source), (None, None, None));
+        assert_eq!(
+            other.notified.as_deref(),
+            Some("0.2.6"),
+            "admins are not told twice"
+        );
+        assert_eq!(
+            Checked::default().kept_for("GitHub Releases"),
+            Checked::default()
+        );
+    }
     use chrono::NaiveTime;
     use omz_core::{Actor, Error};
     use uuid::Uuid;

@@ -46,7 +46,9 @@ pub(crate) fn judge(release: &Release) -> Result<Judgement, String> {
 /// Asks the source for the latest release, saves what it found and tells the admins about a new version once.
 pub(crate) async fn check(app: &AppState) -> Result<Checked, Error> {
     let mut checked = load_checked(app).await?;
-    match latest(app.http(), &source()).await {
+    let source = source();
+    checked.source = Some(source.describe());
+    match latest(app.http(), &source).await {
         Ok(release) => {
             checked.release = Some(release);
             checked.error = None;
