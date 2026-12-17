@@ -2,6 +2,15 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.2
+
+### Fixes
+
+- People: adding a person with Department set to "No department" no longer fails with "1 to 100 characters and cannot contain a slash". The form leaves out an unset department and a blank job title, and the server treats a blank `department` or `title` as none, so the API, `omzero people create` and the `people_create` MCP tool accept them too. Creating a person also takes `department_id`, as editing one does; it wins over `department`, and an id that is not a department answers `400 unknown_department`. A blank team or department name now says "A name is required", apart from the too-long and slash messages.
+- Runtime: `omzero server runtime restart`, `reconcile` and setup report a service healthy only once its rollout is done: the Deployment has the new generation with every replica updated, ready and available, no old pod is left or terminating, and its Service sends only to the new pod. Before, the health check could be answered by the old pod, so a restart reported done before the new pod was up.
+- Installer: releasing the leftover Traefik service no longer prints kubectl's `service/traefik patched`. The installer says `Released Traefik's leftover service` and shows kubectl's output only when the release fails.
+- ERP: moving an existing install to a new pinned image, such as `omz-erp:16.63.0-2` to `16.63.0-3`, pulls the image while the old pod runs and runs the migration once, in the new pod. Before, the migration could start in the pod being replaced. A failed migration keeps the old image recorded, so the next start migrates again.
+
 ## v0.2.1
 
 To upgrade a v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v020-to-v021): run the installer again, then turn on Proxmox and set the default sidebar if you want them.

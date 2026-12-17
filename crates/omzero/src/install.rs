@@ -7,7 +7,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::net::IpAddr;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -192,6 +192,34 @@ fn sh(program: &str, args: &[&str], seconds: u32) -> Result<()> {
     }
 }
 
+/// Runs `program` like [`sh`] but keeps its output to itself: answers its standard output on success, and puts
+/// what it printed in the error when it fails.
+#[cfg_attr(test, mutants::skip)]
+fn sh_quiet(program: &str, args: &[&str], seconds: u32) -> Result<String> {
+    let out = Command::new("timeout")
+        .args(["--kill-after=10", &seconds.to_string(), program])
+        .args(args)
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| format!("running {program}"))?;
+    quiet_result(program, &out)
+}
+
+fn quiet_result(program: &str, out: &Output) -> Result<String> {
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    if out.status.success() {
+        return Ok(stdout.into_owned());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let printed = [stdout.trim(), stderr.trim()]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    bail!("`{program}` failed ({}): {printed}", out.status)
+}
+
 #[cfg_attr(test, mutants::skip)]
 fn has_k3s() -> bool {
     Command::new("k3s")
@@ -230,8 +258,11 @@ fn install_k3s() -> Result<()> {
             sh("systemctl", &["restart", "k3s"], 300).context("restarting K3s")?;
         }
         let tries = if changed { "60" } else { "1" };
-        sh("sh", &["-c", TRAEFIK_RELEASE, "sh", tries], 300)
+        let released = sh_quiet("sh", &["-c", TRAEFIK_RELEASE, "sh", tries], 300)
             .context("removing Traefik's service")?;
+        if !released.trim().is_empty() {
+            step("Released Traefik's leftover service");
+        }
         return Ok(());
     }
     step("Installing K3s");
@@ -589,6 +620,8 @@ mod tests {
 
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
     use std::time::Duration;
 
     use omz_core::Config;
@@ -598,7 +631,8 @@ mod tests {
 
     use super::{
         Args, FIRST_START, Printer, UPGRADED, check_platform, install_file, install_web, minutes,
-        remove_dir, set_up_before, still_starting, tui_path, unit, wait_for_code, write_if_changed,
+        quiet_result, remove_dir, set_up_before, still_starting, tui_path, unit, wait_for_code,
+        write_if_changed,
     };
 
     #[derive(Debug, Parser)]
@@ -609,6 +643,27 @@ mod tests {
 
     fn parse(line: &[&str]) -> Result<Args, clap::Error> {
         Cli::try_parse_from([&["install"], line].concat()).map(|cli| cli.args)
+    }
+
+    #[test]
+    fn quiet_commands_show_their_output_only_when_they_fail() {
+        let out = |code: i32, stdout: &str, stderr: &str| Output {
+            status: ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        };
+        assert_eq!(
+            quiet_result("sh", &out(0, "service/traefik patched\n", "")).unwrap(),
+            "service/traefik patched\n"
+        );
+        assert_eq!(quiet_result("sh", &out(0, "", "")).unwrap(), "");
+        let error = quiet_result("sh", &out(1, "", "Error from server (Forbidden)\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("`sh` failed") && error.ends_with(": Error from server (Forbidden)"),
+            "{error}"
+        );
     }
 
     #[test]

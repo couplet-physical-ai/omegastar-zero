@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use omz_core::config::Secret;
 use omz_core::{Config, Error, Result};
 use omz_runtime::{
-    Backend, Container, Health, Mount, Output, Policy, Port, Probe, Runtime, RuntimeError,
+    Backend, Container, Health, Mount, Output, Policy, Port, Probe, Rollout, Runtime, RuntimeError,
     ServiceSpec, Target, Volume, images,
 };
 use tokio::time::{Instant, sleep};
@@ -138,12 +138,37 @@ impl Place {
         self.runtime.logs(target(&container), lines).await
     }
 
-    /// Waits until the backend container takes commands.
+    /// Makes every image of the service available ahead, so a new image is pulled while the old pod still runs.
+    #[cfg_attr(test, mutants::skip)]
+    pub(crate) async fn pull(&self, secrets: &Secrets) -> Result<()> {
+        let spec = spec(secrets);
+        let mut wanted: Vec<&str> = spec
+            .containers
+            .iter()
+            .map(|container| container.image.as_str())
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        for image in wanted {
+            self.runtime
+                .ensure_image(image)
+                .await
+                .map_err(|error| runtime_error(&error))?;
+        }
+        Ok(())
+    }
+
+    /// Waits until the rollout is done and the backend container of the new pod takes commands, so a step
+    /// never runs in a pod that is being replaced.
     #[cfg_attr(test, mutants::skip)]
     pub(crate) async fn wait_ready(&self) -> Result<()> {
         let deadline = Instant::now() + READY_LIMIT;
         loop {
-            if self.exec(&["true"], None).await.is_ok() {
+            let rolled_out = matches!(
+                self.runtime.rollout(SERVICE).await,
+                Ok(Rollout::Done { .. })
+            );
+            if rolled_out && self.exec(&["true"], None).await.is_ok() {
                 return Ok(());
             }
             if Instant::now() >= deadline {

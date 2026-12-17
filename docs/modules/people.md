@@ -35,4 +35,6 @@ omzero people create --data '{"name": "Lin Example", "email": "lin@example.com",
 omzero people teams-create --data '{"name": "Platform"}'
 ```
 
+`people create` takes a department by name (`"department": "Research"`) or by id (`"department_id": "…"`, which wins when both are sent). Leave it out, or send it blank, for no department; a blank `title` means no job title.
+
 The MCP tools have the same names with underscores: `people_list`, `people_get`, `people_teams_create` and so on. The full list is under [Operations](../api/operations.md#people).

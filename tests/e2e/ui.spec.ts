@@ -131,6 +131,16 @@ test("people: departments, teams, a new person, the org chart and your own profi
   expect(MEMBER.password.length).toBeGreaterThan(8);
   await shot(page, "people-added");
 
+  // No department and no job title: the form leaves both out instead of sending them blank.
+  const loner = { name: `Quinn Solo ${RUN}`, email: `quinn.${RUN}@example.com` };
+  await page.goto("/people/new");
+  await page.getByLabel(/^Name/).fill(loner.name);
+  await page.getByLabel(/^Email/).fill(loner.email);
+  await page.getByLabel("Department").selectOption({ label: "No department" });
+  await page.getByRole("button", { name: "Add person" }).click();
+  await expect(page.getByText(`${loner.name} was added`)).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".people-inline-error")).toHaveCount(0);
+
   await page.goto("/people/teams");
   await page.locator(".people-group-list button", { hasText: `Studio ${RUN}` }).click();
   await page.getByLabel("Lead").selectOption({ label: MEMBER.name });

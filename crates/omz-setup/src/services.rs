@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use omz_core::Config;
 use omz_core::config::{DAEMON_HOST, Secret};
 use omz_runtime::{
-    Applied, Backend, Container, HostAlias, Mount, Policy, Port, Probe, Runtime, ServiceSpec,
-    Target, Volume, ZULIP, images,
+    Applied, Backend, Container, HostAlias, Mount, Policy, Port, Probe, Rollout, Runtime,
+    ServiceSpec, Target, Volume, ZULIP, images,
 };
 use reqwest::header::HOST;
 use tokio::time::sleep;
@@ -444,41 +444,74 @@ pub(crate) async fn start(
     Ok(applied)
 }
 
-/// Polls the service's health URL until it answers 2xx.
-/// Gives up after 15 minutes with the container's last log lines.
+/// Waits until the service's rollout is done, then polls its health URL until it answers 2xx while the same
+/// new pod is the only one its Service sends to, so the answer cannot come from the pod being replaced.
+/// Gives up after 15 minutes with what it waited for and the container's last log lines.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn wait_healthy(
     http: &reqwest::Client,
     config: &Config,
     service: Bundled,
 ) -> Result<(), SetupError> {
-    let url = service.health_url(config);
+    let runtime = Runtime::from_config(config);
     let started = Instant::now();
     loop {
-        let mut request = http.get(&url).timeout(Duration::from_secs(5));
-        if let Some(host) = service.health_host() {
-            request = request.header(HOST, host);
-        }
-        let answer = request.send().await;
-        if answer.is_ok_and(|response| response.status().is_success()) {
-            info!(
-                service = service.name(),
-                seconds = started.elapsed().as_secs(),
-                "healthy"
-            );
-            return Ok(());
-        }
+        let waiting = match probe(http, config, &runtime, service).await {
+            Ok(pod) => {
+                info!(
+                    service = service.name(),
+                    pod,
+                    seconds = started.elapsed().as_secs(),
+                    "healthy"
+                );
+                return Ok(());
+            }
+            Err(waiting) => waiting,
+        };
         if started.elapsed() > HEALTH_LIMIT {
-            let logs = Runtime::from_config(config)
-                .logs(service.target(), 40)
-                .await;
+            let logs = runtime.logs(service.target(), 40).await;
             return Err(SetupError::Unhealthy {
                 service: service.name(),
                 seconds: HEALTH_LIMIT.as_secs(),
-                logs: format!("; last log lines:\n{logs}"),
+                logs: format!(" ({waiting}); last log lines:\n{logs}"),
             });
         }
         sleep(Duration::from_secs(2)).await;
+    }
+}
+
+/// One health check: the pod of a finished rollout that answered it, or what is still awaited.
+#[cfg_attr(test, mutants::skip)]
+async fn probe(
+    http: &reqwest::Client,
+    config: &Config,
+    runtime: &Runtime,
+    service: Bundled,
+) -> Result<String, String> {
+    let name = service.target().service;
+    let pod = match runtime.rollout(name).await {
+        Ok(Rollout::Done { pod }) => pod,
+        Ok(Rollout::Waiting(why)) => return Err(why),
+        Err(error) => return Err(error.chain()),
+    };
+    let mut request = http
+        .get(service.health_url(config))
+        .timeout(Duration::from_secs(5));
+    if let Some(host) = service.health_host() {
+        request = request.header(HOST, host);
+    }
+    let answered = request
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success());
+    let still = runtime.rollout(name).await;
+    let same = matches!(&still, Ok(Rollout::Done { pod: now }) if *now == pod);
+    if answered && same {
+        Ok(pod)
+    } else {
+        Err(format!(
+            "pod {pod} is ready but its health check did not answer"
+        ))
     }
 }
 

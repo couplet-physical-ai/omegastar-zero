@@ -15,8 +15,12 @@ function groupPath(kind: "teams" | "departments", id?: string): string {
 export interface NewPerson {
   name: string;
   email: string;
-  title: string;
-  department: string;
+  /** Left out when blank. */
+  title?: string;
+  /** A department by name; left out for No department. */
+  department?: string;
+  /** A department by id; the server prefers it over `department`. */
+  department_id?: string;
   roles: string[];
   team_ids: string[];
   manager_id: string | null;

@@ -605,25 +605,91 @@ async fn revive(state: &AppState) -> Result<()> {
     let _guard = claim()?;
     let place = Place::new(state.config());
     let secrets = store::secrets(state, &engine).await?;
-    place.up(&secrets).await?;
-    if engine.image.as_deref() != Some(images::ERP) {
-        migrate_to_image(state, &place).await?;
-    }
-    Ok(())
-}
-
-/// Migrates the books after the image changed.
-#[cfg_attr(test, mutants::skip)]
-async fn migrate_to_image(state: &AppState, place: &Place) -> Result<()> {
-    info!(image = images::ERP, "the ERP image changed; migrating");
-    place.wait_ready().await?;
-    finished(
-        "migrate",
-        &place.job("migrate", &["migrate"], BACKUP_LIMIT).await?,
-    )?;
-    store::update(state, |engine| engine.image = Some(images::ERP.to_owned()))
+    let live = Live {
+        state,
+        place: &place,
+        secrets: &secrets,
+    };
+    roll_to_pin(&live, engine.image.as_deref(), images::ERP)
         .await
         .map(drop)
+}
+
+/// The steps starting an installed ERP takes, apart from where they run, so their order is testable.
+pub(crate) trait Roll {
+    /// Makes the service's images available while the running pod stays.
+    async fn pull(&self) -> Result<()>;
+    /// Applies the service as this release wants it; a new image replaces the pod.
+    async fn up(&self) -> Result<()>;
+    /// Waits until the new pod alone runs and takes commands.
+    async fn ready(&self) -> Result<()>;
+    async fn migrate(&self) -> Result<JobOutput>;
+    /// Records the image the books were migrated on.
+    async fn record(&self, image: &str) -> Result<()>;
+}
+
+/// Starts an installed ERP on the pinned image `pin`. When the books were last migrated on another image,
+/// `recorded`, it pulls first, and once the new pod is ready migrates once and records `pin`. A failed migration
+/// leaves `recorded` as it was, so the next start migrates again. Answers whether it migrated.
+pub(crate) async fn roll_to_pin(
+    roll: &impl Roll,
+    recorded: Option<&str>,
+    pin: &str,
+) -> Result<bool> {
+    let changed = recorded != Some(pin);
+    if changed {
+        info!(?recorded, image = pin, "the ERP image changed; pulling it");
+        roll.pull().await?;
+    }
+    roll.up().await?;
+    if changed {
+        migrate_to(roll, pin).await?;
+    }
+    Ok(changed)
+}
+
+/// Migrates the books once the new pod is ready, then records `pin`.
+async fn migrate_to(roll: &impl Roll, pin: &str) -> Result<()> {
+    roll.ready().await?;
+    info!(image = pin, "migrating the books to the new image");
+    finished("migrate", &roll.migrate().await?)?;
+    roll.record(pin).await
+}
+
+/// [`Roll`] on the server's runtime and engine state.
+struct Live<'a> {
+    state: &'a AppState,
+    place: &'a Place,
+    secrets: &'a Secrets,
+}
+
+impl Roll for Live<'_> {
+    #[cfg_attr(test, mutants::skip)]
+    async fn pull(&self) -> Result<()> {
+        self.place.pull(self.secrets).await
+    }
+
+    #[cfg_attr(test, mutants::skip)]
+    async fn up(&self) -> Result<()> {
+        self.place.up(self.secrets).await
+    }
+
+    #[cfg_attr(test, mutants::skip)]
+    async fn ready(&self) -> Result<()> {
+        self.place.wait_ready().await
+    }
+
+    #[cfg_attr(test, mutants::skip)]
+    async fn migrate(&self) -> Result<JobOutput> {
+        self.place.job("migrate", &["migrate"], BACKUP_LIMIT).await
+    }
+
+    #[cfg_attr(test, mutants::skip)]
+    async fn record(&self, image: &str) -> Result<()> {
+        store::update(self.state, |engine| engine.image = Some(image.to_owned()))
+            .await
+            .map(drop)
+    }
 }
 
 #[cfg(test)]
@@ -631,11 +697,117 @@ mod tests {
     use omz_setup::hostnames::Entry;
     use serde_json::json;
 
+    use std::future::{Future, ready};
+    use std::sync::Mutex;
+
+    use omz_core::Result;
+    use omz_runtime::images;
+
     use super::{
-        DEFAULT_UPSTREAM, ServiceKey, SiteConfig, backup_files, backup_ids, base_url, view_url,
+        DEFAULT_UPSTREAM, Roll, ServiceKey, SiteConfig, backup_files, backup_ids, base_url,
+        roll_to_pin, view_url,
     };
+    use crate::service::JobOutput;
     use crate::sso::Sso;
     use crate::store::{Company, Engine};
+
+    /// The image v0.2.1 servers migrated their books on, before this release pinned [`PIN`].
+    const OLD: &str = "ghcr.io/couplet-physical-ai/omz-erp:16.63.0-2";
+    const PIN: &str = images::ERP;
+
+    /// How the fake engine's migration ends.
+    #[derive(Clone, Copy)]
+    enum Migration {
+        Succeeds,
+        Fails,
+    }
+
+    /// An engine whose books were migrated on `image`, that records each step it is asked for.
+    struct Fake {
+        image: Mutex<Option<String>>,
+        migration: Migration,
+        steps: Mutex<Vec<String>>,
+    }
+
+    impl Fake {
+        fn at(image: Option<&str>, migration: Migration) -> Self {
+            Self {
+                image: Mutex::new(image.map(str::to_owned)),
+                migration,
+                steps: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn did(&self, step: &str) -> impl Future<Output = Result<()>> {
+            self.steps.lock().unwrap().push(step.to_owned());
+            ready(Ok(()))
+        }
+
+        fn steps(&self) -> Vec<String> {
+            self.steps.lock().unwrap().drain(..).collect()
+        }
+
+        fn image(&self) -> Option<String> {
+            self.image.lock().unwrap().clone()
+        }
+
+        async fn start(&self) -> Result<bool> {
+            let recorded = self.image();
+            roll_to_pin(self, recorded.as_deref(), PIN).await
+        }
+    }
+
+    impl Roll for Fake {
+        fn pull(&self) -> impl Future<Output = Result<()>> {
+            self.did("pull")
+        }
+
+        fn up(&self) -> impl Future<Output = Result<()>> {
+            self.did("up")
+        }
+
+        fn ready(&self) -> impl Future<Output = Result<()>> {
+            self.did("ready")
+        }
+
+        fn migrate(&self) -> impl Future<Output = Result<JobOutput>> {
+            self.steps.lock().unwrap().push("migrate".to_owned());
+            ready(Ok(JobOutput {
+                success: matches!(self.migration, Migration::Succeeds),
+                log: "migrated".to_owned(),
+            }))
+        }
+
+        fn record(&self, image: &str) -> impl Future<Output = Result<()>> {
+            *self.image.lock().unwrap() = Some(image.to_owned());
+            self.did("record")
+        }
+    }
+
+    #[tokio::test]
+    async fn an_erp_on_the_old_image_rolls_to_the_pin_and_migrates_once() {
+        let engine = Fake::at(Some(OLD), Migration::Succeeds);
+        assert!(engine.start().await.unwrap());
+        assert_eq!(engine.steps(), ["pull", "up", "ready", "migrate", "record"]);
+        assert_eq!(engine.image().as_deref(), Some(PIN));
+        // The next start finds the books on the pin: it applies the service and migrates nothing.
+        assert!(!engine.start().await.unwrap());
+        assert_eq!(engine.steps(), ["up"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_migration_keeps_the_old_image_so_the_next_start_migrates_again() {
+        let engine = Fake::at(Some(OLD), Migration::Fails);
+        assert!(engine.start().await.is_err());
+        assert_eq!(engine.steps(), ["pull", "up", "ready", "migrate"]);
+        assert_eq!(engine.image().as_deref(), Some(OLD));
+        assert!(engine.start().await.is_err());
+        assert_eq!(engine.steps(), ["pull", "up", "ready", "migrate"]);
+        // Books never recorded on an image are migrated too.
+        let engine = Fake::at(None, Migration::Succeeds);
+        assert!(engine.start().await.unwrap());
+        assert_eq!(engine.steps(), ["pull", "up", "ready", "migrate", "record"]);
+    }
 
     #[test]
     fn the_erp_is_called_at_its_upstream() {

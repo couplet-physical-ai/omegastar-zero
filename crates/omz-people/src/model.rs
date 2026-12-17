@@ -100,7 +100,10 @@ pub struct NewPerson {
     pub password_kind: PasswordKind,
     pub roles: Vec<String>,
     pub title: Option<String>,
+    /// A department by name; ignored when `department_id` is set.
     pub department: Option<String>,
+    /// A department by id; wins over `department`.
+    pub department_id: Option<Uuid>,
     pub team_ids: Vec<Uuid>,
     pub manager_id: Option<Uuid>,
 }
@@ -125,23 +128,37 @@ pub struct CreatePerson {
     pub password: Option<String>,
     #[serde(default)]
     pub roles: Vec<String>,
+    /// Job title. Blank means none.
     pub title: Option<String>,
+    /// Department by name, as listed by `people.departments_list`. Blank means none.
     pub department: Option<String>,
+    /// Department by id, as editing a person takes it. Wins over `department` when both are sent.
+    pub department_id: Option<Uuid>,
     #[serde(default)]
     pub team_ids: Vec<Uuid>,
     pub manager_id: Option<Uuid>,
 }
 
+/// An optional text field that is blank or only whitespace counts as not given.
+pub(crate) fn non_blank(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.trim().is_empty())
+}
+
 impl From<CreatePerson> for NewPerson {
     fn from(value: CreatePerson) -> Self {
+        let department = match value.department_id {
+            Some(_) => None,
+            None => non_blank(value.department),
+        };
         Self {
             name: value.name,
             email: value.email,
             password: value.password.map(Secret::new),
             password_kind: PasswordKind::Permanent,
             roles: value.roles,
-            title: value.title,
-            department: value.department,
+            title: non_blank(value.title),
+            department,
+            department_id: value.department_id,
             team_ids: value.team_ids,
             manager_id: value.manager_id,
         }
@@ -288,5 +305,53 @@ mod tests {
             person.password_kind,
             super::PasswordKind::Permanent
         ));
+    }
+
+    fn create(body: serde_json::Value) -> super::NewPerson {
+        let request: super::CreatePerson = serde_json::from_value(body).expect("valid request");
+        super::NewPerson::from(request)
+    }
+
+    #[test]
+    fn a_blank_department_or_title_means_none() {
+        for blank in ["", "   ", "\t\n"] {
+            let person = create(serde_json::json!({
+                "name": "Ada Example",
+                "email": "ada@example.com",
+                "title": blank,
+                "department": blank,
+            }));
+            assert_eq!(person.department, None);
+            assert_eq!(person.department_id, None);
+            assert_eq!(person.title, None);
+        }
+        let person = create(serde_json::json!({
+            "name": "Ada Example",
+            "email": "ada@example.com",
+            "title": "Engineer",
+            "department": "Research",
+        }));
+        assert_eq!(person.department.as_deref(), Some("Research"));
+        assert_eq!(person.title.as_deref(), Some("Engineer"));
+    }
+
+    #[test]
+    fn department_id_is_accepted_on_create_and_wins_over_a_name() {
+        let id = uuid::Uuid::now_v7();
+        let by_id = create(serde_json::json!({
+            "name": "Ada Example",
+            "email": "ada@example.com",
+            "department_id": id,
+        }));
+        assert_eq!(by_id.department_id, Some(id));
+        assert_eq!(by_id.department, None);
+        let both = create(serde_json::json!({
+            "name": "Ada Example",
+            "email": "ada@example.com",
+            "department": "Research",
+            "department_id": id,
+        }));
+        assert_eq!(both.department_id, Some(id));
+        assert_eq!(both.department, None);
     }
 }

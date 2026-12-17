@@ -1,11 +1,16 @@
 use omz_core::{Error, Result};
 
-use crate::model::{CreatePerson, NewPerson, UpdatePerson};
+use crate::model::{CreatePerson, NewPerson, UpdatePerson, non_blank};
 
 const MAX_NAME: usize = 200;
 const MAX_EMAIL: usize = 320;
 
 pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
+    let person = NewPerson {
+        title: non_blank(person.title),
+        department: non_blank(person.department),
+        ..person
+    };
     validate_name(&person.name)?;
     validate_email(person.email.trim())?;
     if let Some(title) = person.title.as_deref() {
@@ -85,10 +90,19 @@ impl UpdatePerson {
 
 pub(crate) fn validate_group_name(name: &str) -> Result<()> {
     let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed.len() > 100 || trimmed.contains('/') {
+    if trimmed.is_empty() {
+        return Err(invalid("invalid_group_name", "A name is required"));
+    }
+    if trimmed.len() > 100 {
         return Err(invalid(
             "invalid_group_name",
-            "group name must be 1 to 100 characters and cannot contain a slash",
+            "A name can be at most 100 characters",
+        ));
+    }
+    if trimmed.contains('/') {
+        return Err(invalid(
+            "invalid_group_name",
+            "A name cannot contain a slash",
         ));
     }
     Ok(())
@@ -138,7 +152,7 @@ mod tests {
     use omz_core::Error;
     use serde_json::json;
 
-    use super::{validate_group_name, validate_new_person, validate_update};
+    use super::{create_request, validate_group_name, validate_new_person, validate_update};
     use crate::model::{NewPerson, PasswordKind, UpdatePerson};
 
     fn person(name: &str, email: &str) -> NewPerson {
@@ -150,8 +164,19 @@ mod tests {
             roles: Vec::new(),
             title: None,
             department: None,
+            department_id: None,
             team_ids: Vec::new(),
             manager_id: None,
+        }
+    }
+
+    fn message(result: Result<(), Error>) -> String {
+        match result {
+            Err(Error::BadRequest {
+                code: "invalid_group_name",
+                message,
+            }) => message,
+            other => panic!("expected invalid_group_name, got {other:?}"),
         }
     }
 
@@ -167,6 +192,47 @@ mod tests {
                 Err(Error::BadRequest { .. })
             ));
         }
+    }
+
+    #[test]
+    fn create_with_a_blank_department_succeeds_without_a_department() {
+        for blank in ["", "  "] {
+            let created = create_request(
+                serde_json::from_value(json!({
+                    "name": "Ada Lovelace",
+                    "email": "ada@example.org",
+                    "title": "",
+                    "department": blank,
+                }))
+                .unwrap(),
+            )
+            .expect("a blank department is no department");
+            assert_eq!(created.department, None);
+            assert_eq!(created.department_id, None);
+            assert_eq!(created.title, None);
+        }
+        let mut direct = person("Ada", "ada@example.org");
+        direct.department = Some(" ".to_owned());
+        direct.title = Some(String::new());
+        let validated = validate_new_person(direct).expect("blank fields are dropped");
+        assert_eq!(validated.department, None);
+        assert_eq!(validated.title, None);
+    }
+
+    #[test]
+    fn create_takes_a_department_id() {
+        let id = uuid::Uuid::now_v7();
+        let created = create_request(
+            serde_json::from_value(json!({
+                "name": "Ada Lovelace",
+                "email": "ada@example.org",
+                "department_id": id,
+            }))
+            .unwrap(),
+        )
+        .expect("department_id is accepted on create");
+        assert_eq!(created.department_id, Some(id));
+        assert_eq!(created.department, None);
     }
 
     #[test]
@@ -262,6 +328,16 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(message(validate_group_name("")), "A name is required");
+        assert_eq!(message(validate_group_name("   ")), "A name is required");
+        assert_eq!(
+            message(validate_group_name(&"g".repeat(101))),
+            "A name can be at most 100 characters"
+        );
+        assert_eq!(
+            message(validate_group_name("a/b")),
+            "A name cannot contain a slash"
+        );
         for name in ["", " /teams/other", "a/b"] {
             assert!(matches!(
                 validate_group_name(name),

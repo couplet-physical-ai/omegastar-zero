@@ -4,28 +4,9 @@ import { Button, Checkbox, Field, Input, PeoplePicker, Select } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
 import { ErrorState, Loading, PageHeader, PeopleLink } from "./components";
-import { peopleApi, type NewPerson } from "./people-api";
+import { EMPTY_FORM, newPersonPayload, type AddPersonForm } from "./new-person";
+import { peopleApi } from "./people-api";
 import type { Department, Person, Team } from "./types";
-
-interface AddPersonForm {
-  name: string;
-  email: string;
-  title: string;
-  departmentId: string;
-  teamId: string;
-  managerId: string;
-  role: string;
-}
-
-const EMPTY_FORM: AddPersonForm = {
-  name: "",
-  email: "",
-  title: "",
-  departmentId: "",
-  teamId: "",
-  managerId: "",
-  role: "member",
-};
 
 export function AdminPage() {
   const { me } = useSession();
@@ -80,17 +61,7 @@ export function AdminPage() {
     setTemporaryPassword(null);
     setCopied(false);
     const password = sendTemporaryPassword ? createTemporaryPassword() : undefined;
-    const department = departments.find((item) => item.id === form.departmentId);
-    const newPerson: NewPerson = {
-      name,
-      email,
-      title: form.title.trim(),
-      department: department?.name ?? "",
-      roles: [form.role],
-      team_ids: form.teamId ? [form.teamId] : [],
-      manager_id: form.managerId || null,
-      ...(password ? { password } : {}),
-    };
+    const newPerson = newPersonPayload(form, departments, password);
     try {
       const created = await peopleApi.create(newPerson);
       setCreatedPerson(created);

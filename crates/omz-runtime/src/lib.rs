@@ -12,6 +12,7 @@ mod command;
 mod error;
 pub mod images;
 mod k3s;
+mod rollout;
 mod spec;
 
 use std::future::Future;
@@ -23,6 +24,7 @@ use omz_core::Config;
 pub use command::Output;
 pub use error::RuntimeError;
 pub use k3s::{K3s, K3sSettings, SPEC_ANNOTATION, secret_name};
+pub use rollout::Rollout;
 pub use spec::{
     Container, HostAlias, HostPort, Mount, Port, Probe, Protocol, ServiceSpec, Target, Volume,
 };
