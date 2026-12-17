@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${FORGE_CARGO:?FORGE_CARGO must point to the real cargo binary}"
+: "${FORGE_RUSTC:?FORGE_RUSTC must point to the real rustc binary}"
+
+case "${1:-}" in
+  build|check|test|clippy|run|bench|doc|install|rustc)
+    exec forge "$@"
+    ;;
+  *)
+    exec "$FORGE_CARGO" "$@"
+    ;;
+esac

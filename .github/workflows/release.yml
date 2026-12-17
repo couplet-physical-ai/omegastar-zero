@@ -28,6 +28,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  FORGE_VERSION: v0.2.2
+  FORGE_POWER: max
+  FORGE_NO_LLVM_FALLBACK: "1"
   REF_VERSION: ${{ inputs.version || github.ref_name }}
 
 jobs:
@@ -45,28 +48,65 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - name: Use runner temp directory
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Tag matches the crate version
         if: github.event_name == 'push'
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)
           [ "v$crate" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match omzero $crate"; exit 1; }
-      - run: rustup show active-toolchain
+      - name: Rust toolchain
+        run: |
+          timeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools
+          timeout 30 rustup show active-toolchain
+      - name: Install Forge v0.2.2
+        run: |
+          umask 022
+          timeout 120 bash -o pipefail -c 'curl -q --proto "=https" --tlsv1.2 -fsSL --max-time 90 https://raw.githubusercontent.com/0xtlt/forge/v0.2.2/install.sh | sh -s -- --version v0.2.2'
+          chmod -R go-w "$HOME/.forge"
+          export PATH="$HOME/.forge/bin:$PATH"
+          timeout 120 forge doctor
+          echo "$HOME/.forge/bin" >> "$GITHUB_PATH"
+      - name: Configure Forge-backed cargo
+        run: |
+          mkdir -p "$RUNNER_TEMP/forge-bin"
+          ln -sf "$GITHUB_WORKSPACE/scripts/forge-cargo" "$RUNNER_TEMP/forge-bin/cargo"
+          printf 'FORGE_CARGO=%s\n' "$(rustup which --toolchain 1.100.1 cargo)" >> "$GITHUB_ENV"
+          printf 'FORGE_RUSTC=%s\n' "$(rustup which --toolchain 1.100.1 rustc)" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/forge-bin" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
-          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: release-${{ matrix.target }}-
-      - run: cargo build --release --locked -p omzero
-      - run: target/release/omzero --version
+      - name: Restore Forge store
+        id: forge-store
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.forge/store
+          key: forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+            forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
+      - run: timeout 3300 forge build --release --locked -p omzero
+      - run: timeout 120 target/release/omzero --version
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
           path: target/release/omzero
           if-no-files-found: error
+      - name: Trim Forge store
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: timeout 300 forge store gc --max-size 2G
+      - name: Save Forge store
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.forge/store
+          key: ${{ steps.forge-store.outputs.cache-primary-key }}
 
   macos:
     name: omzero ${{ matrix.target }}
@@ -79,17 +119,52 @@ jobs:
         target: [aarch64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
-      - run: rustup target add ${{ matrix.target }}
+      - name: Use runner temp directory
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Install GNU timeout
+        run: |
+          if ! command -v gtimeout >/dev/null 2>&1; then
+            python3 -c 'import subprocess; subprocess.run(["brew", "install", "coreutils"], check=True, timeout=120)'
+          fi
+          command -v gtimeout
+      - name: Rust toolchain
+        run: |
+          gtimeout 120 rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt --component llvm-tools
+          gtimeout 120 rustup target add --toolchain 1.100.1 ${{ matrix.target }}
+          gtimeout 30 rustup show active-toolchain
+      - name: Install Forge v0.2.2
+        run: |
+          umask 022
+          gtimeout 120 bash -o pipefail -c 'curl -q --proto "=https" --tlsv1.2 -fsSL --max-time 90 https://raw.githubusercontent.com/0xtlt/forge/v0.2.2/install.sh | sh -s -- --version v0.2.2'
+          chmod -R go-w "$HOME/.forge"
+          export PATH="$HOME/.forge/bin:$PATH"
+          gtimeout 120 forge doctor
+          echo "$HOME/.forge/bin" >> "$GITHUB_PATH"
+      - name: Configure Forge-backed cargo
+        run: |
+          mkdir -p "$RUNNER_TEMP/forge-bin"
+          ln -sf "$GITHUB_WORKSPACE/scripts/forge-cargo" "$RUNNER_TEMP/forge-bin/cargo"
+          printf 'FORGE_CARGO=%s\n' "$(rustup which --toolchain 1.100.1 cargo)" >> "$GITHUB_ENV"
+          printf 'FORGE_RUSTC=%s\n' "$(rustup which --toolchain 1.100.1 rustc)" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/forge-bin" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
-          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: release-${{ matrix.target }}-
-      - run: cargo build --release --locked -p omzero --target ${{ matrix.target }}
+      - name: Restore Forge store
+        id: forge-store
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.forge/store
+          key: forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+            forge-store-${{ env.FORGE_VERSION }}-${{ runner.os }}-${{ runner.arch }}-
+      - run: gtimeout 3300 forge build --release --locked -p omzero --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
@@ -108,7 +183,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ (github.event_name == 'push' || inputs.updater) && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (github.event_name == 'push' || inputs.updater) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
-          bun install --frozen-lockfile
+          gtimeout 120 bun install --frozen-lockfile
           version="${REF_VERSION#v}"
           config="{\"version\":\"$version\"}"
           bundles=dmg
@@ -118,7 +193,7 @@ jobs:
           else
             echo "TAURI_SIGNING_PRIVATE_KEY is not set: building the dmg without updater artifacts"
           fi
-          bun run tauri build --target aarch64-apple-darwin --bundles "$bundles" --config "$config" --ci
+          gtimeout 3300 bun run tauri build --target aarch64-apple-darwin --bundles "$bundles" --config "$config" --ci
           mkdir -p ../out
           bundle=../target/aarch64-apple-darwin/release/bundle
           cp "$bundle"/dmg/*.dmg "../out/Omegastar-Zero_${version}_aarch64.dmg"
@@ -133,6 +208,15 @@ jobs:
           name: dmg
           path: out/
           if-no-files-found: error
+      - name: Trim Forge store
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: gtimeout 300 forge store gc --max-size 2G
+      - name: Save Forge store
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.forge/store
+          key: ${{ steps.forge-store.outputs.cache-primary-key }}
 
   web:
     runs-on: ubuntu-24.04
@@ -213,8 +297,10 @@ jobs:
   release:
     needs: [linux, macos, web, tui, installer]
     if: >-
-      always() && needs.linux.result == 'success' && needs.web.result == 'success' &&
-      needs.tui.result == 'success' && needs.installer.result == 'success'
+      always() && needs.linux.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
+      needs.web.result == 'success' && needs.tui.result == 'success' &&
+      needs.installer.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -243,7 +329,10 @@ jobs:
                 cp -R web-stage/web "$stage/web"
                 entries+=(web)
                 if [ -f packages/install-tui/build.sh ]; then
-                  tui=$(ls "artifacts/tui/omzero-tui-$target" "artifacts/tui/omzero-tui-${target%%-*}" 2>/dev/null | head -n1)
+                  tui=
+                  for candidate in "artifacts/tui/omzero-tui-$target" "artifacts/tui/omzero-tui-${target%%-*}"; do
+                    if [ -f "$candidate" ]; then tui=$candidate; break; fi
+                  done
                   [ -n "$tui" ] || { echo "no omzero-tui build for $target"; exit 1; }
                   install -m 0755 "$tui" "$stage/omzero-tui"
                   entries+=(omzero-tui)
