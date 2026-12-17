@@ -33,6 +33,60 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
+const DESIGN = {
+  slug: "design",
+  name: "Design team",
+  scope: "audience",
+  audience: { everyone: false, people: [], roles: ["member"], groups: [] },
+  priority: 10,
+  enabled: true,
+  locked: false,
+  ops: [],
+  revision: 1,
+};
+
+describe("Deleting an audience layer", () => {
+  it("asks, deletes the saved layer and loads the layout again", async () => {
+    let overlays = [DESIGN];
+    const calls = fakeApi(({ method, path }) => {
+      if (method === "GET" && path === "/api/v1/platform/layout/overlays") return { status: 200, body: { items: overlays } };
+      if (method === "DELETE" && path === "/api/v1/platform/layout/overlays/design") {
+        overlays = [];
+        return { status: 204 };
+      }
+      return undefined;
+    });
+    const host = await render(<LayoutTab />);
+    await settle();
+    expect(button(host, "Delete layer")).toBeNull();
+    await choose(host.querySelector('select[aria-label="Layer"]'), "design");
+    await click(button(host, "Delete layer"));
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.textContent).toContain("Delete Design team?");
+    await submit(button(dialog, "Delete layer"));
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/platform/layout/overlays/design"]);
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    expect(host.querySelector('select[aria-label="Layer"]')?.textContent).not.toContain("Design team");
+    expect(host.textContent).toContain("All changes saved");
+  });
+
+  it("drops a layer that was never saved without asking the server", async () => {
+    const calls = fakeApi(({ method, path }) => (method === "GET" && path === "/api/v1/platform/layout/overlays" ? { status: 200, body: { items: [] } } : undefined));
+    const host = await render(<LayoutTab />);
+    await settle();
+    await click(button(host, "Audience layer"));
+    await type(field("name"), "Sales");
+    await submit(field("name"));
+    expect(host.querySelector('select[aria-label="Layer"]')?.textContent).toContain("Sales");
+    await click(button(host, "Delete layer"));
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(host.querySelector('select[aria-label="Layer"]')?.textContent).not.toContain("Sales");
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+});
+
 describe("Layout editor", () => {
   it("keeps the unsaved layer when the save fails, says why at the top, and gives it back after a reload", async () => {
     const calls = server(() => invalid("invalid_spec", "ops[0].node.id: must match ^[a-z0-9][a-z0-9._:/~-]{0,127}$"));

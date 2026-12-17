@@ -3,7 +3,7 @@ import { type DragEvent, useCallback, useMemo, useState } from "react";
 import { ApiError } from "../../api/client";
 import { describeAudience, emptyLayout, navAddress, pageAddress, resolve, spaceAddress, type ResolveOverlay } from "../../platform/layout";
 import { refreshPlatform } from "../../platform/nav";
-import { layoutBase, listOverlays, putOverlay } from "../../platform/api";
+import { deleteOverlay, layoutBase, listOverlays, putOverlay } from "../../platform/api";
 import { emptyAudience, type Audience, type Layout, type LayoutNode, type LayoutOp, type Overlay } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import {
@@ -104,6 +104,21 @@ function AudienceDialog({ onCreate, onClose, taken }: { onCreate: (o: Overlay) =
       <TextField name="name" label="Name" autoFocus placeholder="Design team" />
       <AudienceField name="audience" label="Who it applies to" />
     </FormDialog>
+  );
+}
+
+/** Asks before deleting a saved audience layer (`platform.layout.overlay_delete`); the people in it see the org layout again. */
+function DeleteLayerDialog({ layer, onClose, onDeleted }: { layer: Overlay; onClose: () => void; onDeleted: () => void }) {
+  const form = useForm({ formKey: null, initial: {}, onSubmit: () => deleteOverlay(layer.slug), onSuccess: onDeleted });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Delete ${layer.name}?`}
+      description={`Its changes go away. The people it applies to (${describeAudience(layer.audience)}) see the layout everyone sees.`}
+      submit="Delete layer"
+      onClose={onClose}
+    />
   );
 }
 
@@ -301,6 +316,7 @@ function Editor({ base, saved, reload }: { base: Layout; saved: Overlay[]; reloa
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [newLayer, setNewLayer] = useState(false);
   const [newPage, setNewPage] = useState(false);
+  const [deleting, setDeleting] = useState<Overlay | null>(null);
   const [page, setPage] = useState<string | null>(null);
   const form = useForm({
     formKey: formKey("builder", "layout", saved.map((o) => `${o.slug}@${o.revision}`).join(",") || "new"),
@@ -348,6 +364,24 @@ function Editor({ base, saved, reload }: { base: Layout; saved: Overlay[]; reloa
           <Button size="sm" variant="ghost" icon="plus" onClick={() => setNewLayer(true)}>
             Audience layer
           </Button>
+          {current.slug !== ORG ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="trash"
+              disabled={form.submitting}
+              onClick={() => {
+                if (stored.some((o) => o.slug === current.slug)) {
+                  setDeleting(current);
+                  return;
+                }
+                form.set("overlays", overlays.filter((o) => o.slug !== current.slug));
+                setSelected(ORG);
+              }}
+            >
+              Delete layer
+            </Button>
+          ) : null}
           <Toolbar.Spacer />
           <span className="pf-muted pf-small">{dirty.length > 0 ? "Unsaved changes" : "All changes saved"}</span>
           <Button disabled={dirty.length === 0 || form.submitting} onClick={form.discard}>
@@ -423,6 +457,26 @@ function Editor({ base, saved, reload }: { base: Layout; saved: Overlay[]; reloa
         </div>
       </form>
       {prompt ? <PromptDialog prompt={prompt} onClose={() => setPrompt(null)} /> : null}
+      {deleting ? (
+        <DeleteLayerDialog
+          layer={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            const rest = overlays.filter((o) => o.slug !== deleting.slug);
+            const unsaved = changedLayers(rest, stored).length > 0;
+            toast({ message: `Deleted ${deleting.name}`, hint: unsaved ? "Your unsaved changes in other layers are still here." : undefined, tone: "ok" });
+            setDeleting(null);
+            void refreshPlatform();
+            if (!unsaved) {
+              form.discard();
+              reload();
+              return;
+            }
+            form.set("overlays", rest);
+            setSelected(ORG);
+          }}
+        />
+      ) : null}
       {newLayer ? (
         <AudienceDialog
           taken={overlays.map((o) => o.slug)}
