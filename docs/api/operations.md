@@ -127,6 +127,8 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
+| `chat.channel_archive` | DELETE | `/api/v1/chat-channels/{id}` | Archive a channel for everyone (chat admin); its messages are kept and chat.channel_unarchive brings it back |
+| `chat.channel_unarchive` | POST | `/api/v1/chat-channels/{id}/unarchive` | Bring an archived channel back (chat admin) |
 | `chat.channels` | GET | `/api/v1/chat-channels` | List Zulip channels available to the caller |
 | `chat.info` | GET | `/api/v1/chat-info` | Get the caller's chat account |
 | `chat.messages` | POST | `/api/v1/chat-messages` | Read messages matching a Zulip narrow |
