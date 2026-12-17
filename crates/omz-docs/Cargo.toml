@@ -1,6 +1,6 @@
 [package]
 name = "omz-docs"
-version = "0.2.2"
+version = "0.2.3"
 description = "Omegastar Zero Docs module"
 license = "Apache-2.0"
 publish = false

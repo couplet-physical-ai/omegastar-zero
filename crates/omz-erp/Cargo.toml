@@ -1,6 +1,6 @@
 [package]
 name = "omz-erp"
-version = "0.2.2"
+version = "0.2.3"
 description = "Omegastar Zero ERP module: runs ERPNext as a separate service and serves the ERP API"
 license = "Apache-2.0"
 publish = false
