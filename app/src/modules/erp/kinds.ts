@@ -2,7 +2,7 @@ import type { Query } from "../../api/client";
 import { endOfMonth, todayDate } from "./format";
 import type { Countable, DoctypeSlug, ErpInfo } from "./types";
 
-export type ListTab = "purchase-orders" | "bills" | "invoices" | "payments" | "suppliers" | "items";
+export type ListTab = "purchase-orders" | "bills" | "invoices" | "payments" | "suppliers" | "customers" | "items";
 export type TabId = "approvals" | ListTab | "reports";
 
 export interface Filter {
@@ -106,6 +106,17 @@ export const LIST_KINDS: Record<ListTab, ListKind> = {
     submittable: false,
     filters: [ALL],
   },
+  customers: {
+    tab: "customers",
+    doctype: "customer",
+    label: "Customers",
+    noun: "customer",
+    op: "customers",
+    count: "customers",
+    create: "accounts",
+    submittable: false,
+    filters: [ALL],
+  },
   items: {
     tab: "items",
     doctype: "item",
@@ -125,10 +136,11 @@ export const DOCTYPE_TAB: Record<DoctypeSlug, ListTab> = {
   invoice: "invoices",
   payment: "payments",
   supplier: "suppliers",
+  customer: "customers",
   item: "items",
 };
 
-export const LIST_TABS: readonly ListTab[] = ["purchase-orders", "bills", "invoices", "payments", "suppliers", "items"];
+export const LIST_TABS: readonly ListTab[] = ["purchase-orders", "bills", "invoices", "payments", "suppliers", "customers", "items"];
 
 /** The tabs in order: the approvals queue first for people who approve, the reports last. */
 export function tabsFor(info: ErpInfo): TabId[] {

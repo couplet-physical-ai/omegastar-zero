@@ -8,7 +8,7 @@ import { Button, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast } from
 import { erpApi } from "./api";
 import { ApprovalsView } from "./approvals";
 import { DetailPanel, deskLink } from "./detail";
-import { BillForm, InvoiceForm, ItemForm, PaymentForm, PurchaseOrderForm, SupplierForm } from "./forms";
+import { BillForm, CustomerForm, InvoiceForm, ItemForm, PaymentForm, PurchaseOrderForm, SupplierForm } from "./forms";
 import { DOCTYPE_TAB, LIST_KINDS, type ListTab, type TabId, canCreate, parseRoute, routePath, tabLabel, tabsFor } from "./kinds";
 import { ListView } from "./list";
 import { errorText } from "./parts";
@@ -178,6 +178,8 @@ function Workspace({ info, onChanged }: { info: ErpInfo; onChanged: () => void }
         <PaymentForm target={null} onClose={() => setCreating(null)} onSaved={(payment) => saved("payment", payment.id, `Payment ${payment.id} recorded`)} />
       ) : creating === "suppliers" ? (
         <SupplierForm info={info} onClose={() => setCreating(null)} onSaved={(supplier) => saved("supplier", supplier.id, `${supplier.name} added`)} />
+      ) : creating === "customers" ? (
+        <CustomerForm info={info} onClose={() => setCreating(null)} onSaved={(customer) => saved("customer", customer.id, `${customer.name} added`)} />
       ) : creating === "items" ? (
         <ItemForm info={info} onClose={() => setCreating(null)} onSaved={(item) => saved("item", item.id, `${item.id} added`)} />
       ) : null}
@@ -185,7 +187,7 @@ function Workspace({ info, onChanged }: { info: ErpInfo; onChanged: () => void }
   );
 }
 
-/** ERP: purchase orders, bills, invoices, payments, suppliers, items and reports, on top of the ERP service. */
+/** ERP: purchase orders, bills, invoices, payments, suppliers, customers, items and reports, on top of the ERP service. */
 export default function ErpPage() {
   const { modules, isAdmin } = useSession();
   const known = modules !== null;

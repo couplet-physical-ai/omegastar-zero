@@ -1,17 +1,20 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { useLoad } from "../../shell/useLoad";
-import { Button, Icon, IconButton, Skeleton, useToast } from "../../ui";
-import { type DocTypes, erpApi } from "./api";
+import { Button, FormDialog, Icon, IconButton, Skeleton, useForm, useToast } from "../../ui";
+import { type Deletable, type DocTypes, type Party, erpApi } from "./api";
 import { compareDecimals, formatDate, formatLongDate, formatMoney, formatNumber, todayDate } from "./format";
-import { BillForm, InvoiceForm, ItemForm, PaymentForm, PurchaseOrderForm, SupplierForm } from "./forms";
+import { BillForm, CustomerForm, InvoiceForm, ItemForm, PaymentForm, PurchaseOrderForm, SupplierForm } from "./forms";
 import { DOCTYPE_TAB, LIST_KINDS } from "./kinds";
 import { LinkedPanel } from "./links";
 import { Confirm, KeyValues, Status, errorText, locale } from "./parts";
-import type { Bill, DoctypeSlug, ErpInfo, Invoice, Item, Line, Payment, PurchaseOrder, Supplier } from "./types";
+import type { Bill, Customer, DoctypeSlug, ErpInfo, Invoice, Item, Line, Payment, PurchaseOrder, Supplier } from "./types";
 
-type Action = "submit" | "cancel" | "receive" | "approve" | "reject";
-type FormKind = "edit" | "bill" | "pay";
+type Action = "submit" | "cancel" | "receive" | "approve" | "reject" | "disable" | "enable";
+type FormKind = "edit" | "bill" | "pay" | "delete";
+
+const isParty = (doctype: DoctypeSlug): doctype is Party => doctype === "supplier" || doctype === "customer" || doctype === "item";
 
 export interface DetailProps {
   info: ErpInfo;
@@ -73,15 +76,18 @@ export function actionsFor(doctype: DoctypeSlug, doc: DocTypes[DoctypeSlug], inf
   const role = doctype === "purchase_order" || doctype === "supplier" || doctype === "item" ? can.purchase || can.admin : can.accounts || can.admin;
   const actions: Action[] = [];
   const forms: FormKind[] = [];
-  if (doctype === "supplier" || doctype === "item") {
-    if (role) forms.push("edit");
+  if (isParty(doctype)) {
+    if (role) {
+      actions.push((doc as Supplier).disabled ? "enable" : "disable");
+      forms.push("edit", "delete");
+    }
     return { actions, forms };
   }
   const state = (doc as PurchaseOrder).state;
   const pending = (doc as PurchaseOrder).workflow_state === "Pending";
   if (state === "draft") {
     if (pending && can.approve) actions.push("approve", "reject");
-    if (role && doctype !== "payment") forms.push("edit");
+    if (role && doctype !== "payment") forms.push("edit", "delete");
     if (role && !pending && doctype !== "payment") actions.push("submit");
   } else if (state === "submitted") {
     if (doctype === "purchase_order") {
@@ -165,6 +171,20 @@ function Facts({ doctype, doc, onOpen }: { doctype: DoctypeSlug; doc: DocTypes[D
       />
     );
   }
+  if (doctype === "customer") {
+    const customer = doc as Customer;
+    return (
+      <KeyValues
+        rows={[
+          ["Group", customer.group],
+          ["Currency", customer.currency],
+          ["Outstanding", customer.outstanding ? <span key="outstanding" className="erp-num">{formatMoney(customer.outstanding, loc)}</span> : null],
+          ["Billing email", customer.email ? <a key="email" className="erp-inline-link" href={`mailto:${customer.email}`}>{customer.email}</a> : null],
+          ["Disabled", customer.disabled ? "Yes" : null],
+        ]}
+      />
+    );
+  }
   if (doctype === "supplier") {
     const supplier = doc as Supplier;
     return (
@@ -204,6 +224,8 @@ const CONFIRM_COPY: Record<Action, { title: (noun: string, id: string) => string
   receive: { title: (_noun, id) => `Receive everything on ${id}?`, confirm: () => "Receive", back: "Not yet", danger: false },
   approve: { title: (noun, id) => `Approve ${noun} ${id}?`, confirm: () => "Approve", back: "Not now", danger: false },
   reject: { title: (noun, id) => `Reject ${noun} ${id}?`, confirm: () => "Reject", back: "Not now", danger: true },
+  disable: { title: (noun, id) => `Disable ${noun} ${id}?`, confirm: (noun) => `Disable ${noun}`, back: "Keep it", danger: false },
+  enable: { title: (noun, id) => `Enable ${noun} ${id}?`, confirm: (noun) => `Enable ${noun}`, back: "Not now", danger: false },
 };
 
 function confirmBody(action: Action, doctype: DoctypeSlug, doc: DocTypes[DoctypeSlug]): ReactNode {
@@ -229,7 +251,64 @@ function confirmBody(action: Action, doctype: DoctypeSlug, doc: DocTypes[Doctype
       return <p>Approving submits it and posts {total} to the books.</p>;
     case "reject":
       return <p>Rejecting sends it back to its author as a draft. Nothing is posted.</p>;
+    case "disable":
+      return <p>It stays on the documents that already name it, and is no longer offered for new ones. You can enable it again.</p>;
+    case "enable":
+      return <p>It is offered for new documents again.</p>;
   }
+}
+
+/**
+ * Deletes a draft (a plain confirm) or a supplier, customer or item (its id typed).
+ * When documents use the record, the books keep it: `onLinked` gets their reason so the panel can offer Disable.
+ */
+function DeleteDialog({
+  doctype,
+  id,
+  noun,
+  name,
+  onClose,
+  onDeleted,
+  onLinked,
+}: {
+  doctype: Deletable;
+  id: string;
+  noun: string;
+  name: string;
+  onClose: () => void;
+  onDeleted: () => void;
+  onLinked: (reason: string) => void;
+}) {
+  const party = isParty(doctype);
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: async (): Promise<string | null> => {
+      try {
+        await erpApi.remove(doctype, id);
+        return null;
+      } catch (failure) {
+        if (party && failure instanceof ApiError && failure.code === "erp_linked") return failure.message;
+        throw failure;
+      }
+    },
+    onSuccess: (linked) => (linked === null ? onDeleted() : onLinked(linked)),
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Delete ${noun} ${name}?`}
+      description={
+        party
+          ? `${name} disappears from the books. If a document already names it, the books keep it and you can disable it instead.`
+          : `The draft disappears from the books. Nothing was posted, so nothing is reversed.`
+      }
+      submit={`Delete ${noun}`}
+      confirm={party ? { text: id } : undefined}
+      onClose={onClose}
+    />
+  );
 }
 
 export function DetailPanel({ info, doctype, id, version, onClose, onChanged, onOpen }: DetailProps) {
@@ -251,13 +330,24 @@ export function DetailPanel({ info, doctype, id, version, onClose, onChanged, on
     onChanged();
   };
 
+  const [linked, setLinked] = useState<string | null>(null);
+
   const run = async (action: Action) => {
     if (!doc) return;
-    if (action === "submit") await erpApi.submit(doctype as "bill", id);
+    if (action === "disable" || action === "enable") await erpApi.setDisabled(doctype as Party, id, action === "disable");
+    else if (action === "submit") await erpApi.submit(doctype as "bill", id);
     else if (action === "cancel") await erpApi.cancel(doctype as "bill", id);
     else if (action === "receive") await erpApi.receive(id);
     else await erpApi.act(doctype, id, action === "approve" ? "Approve" : "Reject");
-    const done: Record<Action, string> = { submit: "submitted", cancel: "cancelled", receive: "received", approve: "approved", reject: "rejected" };
+    const done: Record<Action, string> = {
+      submit: "submitted",
+      cancel: "cancelled",
+      receive: "received",
+      approve: "approved",
+      reject: "rejected",
+      disable: "disabled",
+      enable: "enabled",
+    };
     toast({ message: `${id} ${done[action]}`, tone: "ok" });
     changed();
   };
@@ -269,7 +359,7 @@ export function DetailPanel({ info, doctype, id, version, onClose, onChanged, on
     onClose();
   };
 
-  const title = doc ? ("name" in doc && (doctype === "supplier" || doctype === "item") ? doc.name : doc.id) : id;
+  const title = doc ? ("name" in doc && isParty(doctype) ? doc.name : doc.id) : id;
   const { actions, forms } = doc ? actionsFor(doctype, doc, info) : { actions: [], forms: [] };
   const amount = doc && "total" in doc ? doc.total : doc && "amount" in doc ? doc.amount : null;
   const loc = locale();
@@ -312,6 +402,9 @@ export function DetailPanel({ info, doctype, id, version, onClose, onChanged, on
                 {forms.includes("bill") ? <Button size="sm" onClick={() => setForm("bill")}>Create bill</Button> : null}
                 {forms.includes("edit") ? <Button size="sm" onClick={() => setForm("edit")}>Edit</Button> : null}
                 {actions.includes("cancel") ? <Button size="sm" variant="ghost" onClick={() => setConfirm("cancel")}>Cancel {kind.noun}</Button> : null}
+                {actions.includes("disable") ? <Button size="sm" onClick={() => setConfirm("disable")}>Disable</Button> : null}
+                {actions.includes("enable") ? <Button size="sm" onClick={() => setConfirm("enable")}>Enable</Button> : null}
+                {forms.includes("delete") ? <Button size="sm" variant="ghost" icon="trash" onClick={() => setForm("delete")}>Delete</Button> : null}
               </div>
             ) : null}
             {deskLink(doc.desk_url)}
@@ -353,6 +446,37 @@ export function DetailPanel({ info, doctype, id, version, onClose, onChanged, on
           onClose={() => setConfirm(null)}
         >
           {confirmBody(confirm, doctype, doc)}
+        </Confirm>
+      ) : null}
+      {doc && form === "delete" && doctype !== "payment" ? (
+        <DeleteDialog
+          doctype={doctype}
+          id={id}
+          noun={kind.noun}
+          name={title}
+          onClose={() => setForm(null)}
+          onDeleted={() => {
+            setForm(null);
+            toast({ message: `${title} deleted`, tone: "ok" });
+            onChanged();
+            onClose();
+          }}
+          onLinked={(reason) => {
+            setForm(null);
+            setLinked(reason);
+          }}
+        />
+      ) : null}
+      {doc && linked !== null ? (
+        <Confirm
+          title={`${title} is in use`}
+          confirm={`Disable ${kind.noun}`}
+          back="Keep it"
+          onConfirm={() => run("disable")}
+          onClose={() => setLinked(null)}
+        >
+          <p>{linked}</p>
+          <p>Disabling keeps it on those documents and stops it being offered for new ones.</p>
         </Confirm>
       ) : null}
       {doc ? <Forms info={info} doctype={doctype} doc={doc} form={form} onClose={() => setForm(null)} onSaved={(message, open) => {
@@ -400,6 +524,8 @@ function Forms({
       return <InvoiceForm info={info} existing={doc as Invoice} onClose={onClose} onSaved={done} />;
     case "supplier":
       return <SupplierForm info={info} existing={doc as Supplier} onClose={onClose} onSaved={(saved) => onSaved(`${saved.name} saved`)} />;
+    case "customer":
+      return <CustomerForm info={info} existing={doc as Customer} onClose={onClose} onSaved={(saved) => onSaved(`${saved.name} saved`)} />;
     case "item":
       return <ItemForm info={info} existing={doc as Item} onClose={onClose} onSaved={done} />;
     default:
