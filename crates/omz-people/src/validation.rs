@@ -18,7 +18,11 @@ pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
         validate_text(title, 200, "invalid_title")?;
     }
     // A department name keeps no surrounding spaces; a blank one was dropped above.
-    let department = person.department.as_deref().map(str::trim).map(str::to_owned);
+    let department = person
+        .department
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_owned);
     if let Some(department) = department.as_deref() {
         validate_group_name("department", department)?;
     }

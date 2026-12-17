@@ -33,7 +33,10 @@ describe("Add person", () => {
       if (method === "POST" && path === "/api/v1/people") {
         attempt += 1;
         if (attempt === 1) return invalid("invalid_group_name", "A name is required", { department: "A name is required" });
-        return { status: 201, body: { id: "p1", name: "Lin Wu", email: "lin@example.org" } };
+        return {
+          status: 201,
+          body: { id: "p1", name: "Lin Wu", email: "lin@example.org", invite_link: { id: "i1", url: "https://work.example.org/join/abcdefghijklmnopqrstuv", email_editable: false, expires_at: "2026-12-23T00:00:00Z" } },
+        };
       }
       return undefined;
     });
@@ -52,13 +55,49 @@ describe("Add person", () => {
     expect((field(host, "teamId") as unknown as HTMLSelectElement).value).toBe("t1");
     expect(storedDrafts()).toContain("Lin Wu");
 
-    await submit(button(host, "Add person"));
+    await submit(button(host, "Add and get link"));
     const sent = calls.filter((call) => call.method === "POST").map((call) => call.body as Record<string, unknown>);
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toMatchObject({ name: "Lin Wu", email: "lin@example.org", title: "Engineer", team_ids: ["t1"] });
+    expect(sent[1]).toMatchObject({ name: "Lin Wu", email: "lin@example.org", title: "Engineer", team_ids: ["t1"], invite: { expires_in_days: 7, email_editable: false } });
+    expect(sent[1]).not.toHaveProperty("password");
+    expect(sent[1]).not.toHaveProperty("department");
     expect(host.textContent).toContain("Lin Wu was added");
+    expect(host.querySelector(".people-invite-url")?.textContent).toBe("https://work.example.org/join/abcdefghijklmnopqrstuv");
     expect(storedDrafts()).toBe("");
     expect(storedDrafts()).not.toContain("password");
+  });
+
+  it("with a shared password, sends one and shows it once instead of a link", async () => {
+    const calls = fakeApi(({ method, path }) => {
+      if (path === "/api/modules" || path.startsWith("/api/v1/people/")) return { status: 200, body: { items: [] } };
+      if (method === "POST" && path === "/api/v1/people") return { status: 201, body: { id: "p1", name: "Lin Wu", email: "lin@example.org" } };
+      return undefined;
+    });
+    const host = await render(page());
+    await type(field(host, "name"), "Lin Wu");
+    await type(field(host, "email"), "lin@example.org");
+    await choose(field(host, "firstSignIn"), "password");
+    expect(field(host, "inviteDays")).toBeNull();
+    await submit(button(host, "Add person"));
+    const sent = calls.find((call) => call.method === "POST")?.body as Record<string, unknown>;
+    expect(typeof sent.password).toBe("string");
+    expect(sent).not.toHaveProperty("invite");
+    expect(host.querySelector(".people-password-share code")?.textContent).toBe(sent.password);
+    expect(storedDrafts()).not.toContain(String(sent.password));
+  });
+
+  it("shows a taken email on the email field and keeps the rest", async () => {
+    fakeApi(({ method, path }) => {
+      if (path === "/api/modules" || path.startsWith("/api/v1/people/")) return { status: 200, body: { items: [] } };
+      if (method === "POST" && path === "/api/v1/people") return { status: 409, body: { error: { code: "email_taken", message: "lin@example.org is already a person's email", hint: "" } } };
+      return undefined;
+    });
+    const host = await render(page());
+    await type(field(host, "name"), "Lin Wu");
+    await type(field(host, "email"), "lin@example.org");
+    await submit(field(host, "name"));
+    expect(fieldError(field(host, "email"))).toBe("Lin@example.org is already a person's email.");
+    expect(field(host, "name").value).toBe("Lin Wu");
   });
 
   it("shows an unknown team on the team and an unknown manager on the manager", async () => {

@@ -63,7 +63,19 @@ export function formFailure(error: unknown, known: ReadonlySet<string>, map: Ser
     const words = [sentence(text(raw.message) || "This value was not accepted"), hint && !DEVELOPER_HINTS.has(hint) ? sentence(hint) : ""];
     fields[byCode] = words.filter(Boolean).join(" ");
   }
-  if (Object.keys(fields).length > 0 && leftover.length === 0) return { fields, message: null };
+  if (Object.keys(fields).length > 0 && leftover.length === 0) {
+    // The server's advice (what to check, what to send instead) stays with its field, or above the form.
+    const hint = text(raw.hint);
+    const advice = hint && !DEVELOPER_HINTS.has(hint) ? sentence(hint) : "";
+    const names = Object.keys(fields);
+    if (!advice || names.some((name) => fields[name]?.includes(advice))) return { fields, message: null };
+    const [only] = names;
+    if (names.length === 1 && only) {
+      fields[only] = `${fields[only]} ${advice}`;
+      return { fields, message: null };
+    }
+    return { fields, message: advice };
+  }
   return { fields, message: failureMessage(raw, code, leftover) };
 }
 

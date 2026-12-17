@@ -2,7 +2,7 @@
 // key to confirm). Saving is optimistic; a refusal comes back on its field, or as words above the form.
 
 import { useState } from "react";
-import { formKey, useForm } from "../../../../ui";
+import { FormDialog as SharedFormDialog, formKey, useForm } from "../../../../ui";
 import { ConfirmDialog, Field, FormDialog } from "../../host/ui";
 import type { DocSpace } from "../../data/types";
 import { spaceSettingsRules, type SpaceSettingsValues } from "../../rules";
@@ -63,30 +63,25 @@ export function SpaceSettings({ space, onClose, onDeleted }: { space: DocSpace; 
   );
 }
 
-/** Deleting asks for the space's key, typed (API: DELETE ?confirm=<key>). */
+/** Deleting asks for the space's key, typed (API: DELETE ?confirm=<key>), in the shared danger dialog. */
 function DeleteSpace({ space, onCancel, onDeleted }: { space: DocSpace; onCancel(): void; onDeleted(): void }) {
-  // No draft: a typed confirmation should never come back by itself.
+  // No draft: the dialog keeps the typed key itself and never stores it.
   const form = useForm({
     formKey: null,
-    initial: { confirm: "" },
-    rules: { confirm: { label: "Confirmation", required: true, check: (v) => (typeof v === "string" && v.trim() === space.key ? null : `Type ${space.key} to confirm.`) } },
+    initial: {},
     onSubmit: () => deleteSpace(space.key),
     onSuccess: () => onDeleted(),
   });
-  const ok = form.values.confirm.trim() === space.key;
   return (
-    <FormDialog
-      role="alertdialog"
+    <SharedFormDialog
+      danger
       form={form}
       title={`Delete ${space.name}?`}
       description="The space and every page in it disappear for everyone. A super admin can restore it within 30 days."
       submit="Delete space"
-      tone="danger"
-      submitDisabled={!ok}
+      confirm={{ text: space.key }}
       onClose={onCancel}
-    >
-      <Field name="confirm" label={`Type ${space.key} to confirm`} />
-    </FormDialog>
+    />
   );
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

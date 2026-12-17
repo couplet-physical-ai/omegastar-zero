@@ -141,6 +141,39 @@ impl SetupError {
     }
 }
 
+const DATABASE_URL_HINT: &str = "Use postgres://user:password@host:5432/database.";
+const DATABASE_UNREACHABLE_HINT: &str = "Check the host, port, user and password, and that the database accepts connections from this server.";
+const DATABASE_CHECK_HINT: &str = "Use a role that owns the database, on PostgreSQL 14 or newer.";
+/// What [`invalid_hint`] says when it has nothing for a person to do differently.
+const API_REFERENCE_HINT: &str = "Check the request against the API reference.";
+
+/// What to do about a refused field, by its code, when its message does not say it already.
+fn field_advice(code: &str) -> Option<&'static str> {
+    match code {
+        "invalid_database_url" => Some(DATABASE_URL_HINT),
+        "database_unreachable" => Some(DATABASE_UNREACHABLE_HINT),
+        "invalid_certificate" | "certificate_expired" | "invalid_hostname" => {
+            Some(invalid_hint(code))
+        }
+        _ if code.starts_with("database_") => Some(DATABASE_CHECK_HINT),
+        _ => None,
+    }
+}
+
+/// A field's message followed by what to do about it, so a form shows the advice under the field; an
+/// [`omz_core::Error::Invalid`] answer's own hint only points API callers at `error.fields`.
+fn with_advice(message: &str, advice: Option<&str>) -> String {
+    let Some(advice) = advice.filter(|advice| *advice != API_REFERENCE_HINT) else {
+        return message.to_owned();
+    };
+    let message = message.trim_end();
+    if message.ends_with(['.', '!', '?']) {
+        format!("{message} {advice}")
+    } else {
+        format!("{message}. {advice}")
+    }
+}
+
 impl From<SetupError> for Error {
     fn from(error: SetupError) -> Self {
         if let SetupError::Core(core) = error {
@@ -152,7 +185,7 @@ impl From<SetupError> for Error {
             message,
         } = error
         {
-            return Error::field(code, field, message);
+            return Error::field(code, field, with_advice(&message, field_advice(code)));
         }
         let domain = |status, code, hint| Error::Domain {
             status,
@@ -164,18 +197,16 @@ impl From<SetupError> for Error {
             SetupError::DatabaseUrl { .. } | SetupError::DatabaseUrlSyntax(_) => domain(
                 StatusCode::BAD_REQUEST,
                 "invalid_database_url",
-                "Use postgres://user:password@host:5432/database.",
+                DATABASE_URL_HINT,
             ),
             SetupError::DatabaseConnect(_) | SetupError::DatabaseTimeout { .. } => domain(
                 StatusCode::BAD_REQUEST,
                 "database_unreachable",
-                "Check the host, port, user and password, and that the database accepts connections from this server.",
+                DATABASE_UNREACHABLE_HINT,
             ),
-            SetupError::DatabaseCheck { code, .. } => domain(
-                StatusCode::BAD_REQUEST,
-                code,
-                "Use a role that owns the database, on PostgreSQL 14 or newer.",
-            ),
+            SetupError::DatabaseCheck { code, .. } => {
+                domain(StatusCode::BAD_REQUEST, code, DATABASE_CHECK_HINT)
+            }
             SetupError::WrongStep { .. } => domain(
                 StatusCode::CONFLICT,
                 "setup_step_not_expected",
@@ -226,7 +257,7 @@ fn invalid_hint(code: &str) -> &'static str {
             "Copy the client ID and secret of a Web application OAuth client from the Google Cloud console."
         }
         "invalid_hostname" => "Use one DNS label as the prefix, and host:port as the upstream.",
-        _ => "Check the request against the API reference.",
+        _ => API_REFERENCE_HINT,
     }
 }
 
@@ -334,17 +365,44 @@ mod tests {
         assert_eq!(url.code, "invalid_database_url");
         assert_eq!(
             url.fields.get("url").map(String::as_str),
-            Some("invalid database URL: no host")
+            Some("invalid database URL: no host. Use postgres://user:password@host:5432/database.")
         );
         let unreachable =
             fields(SetupError::DatabaseConnect(sqlx::Error::PoolTimedOut).on_field("url"));
         assert_eq!(unreachable.code, "database_unreachable");
-        assert!(unreachable.fields.contains_key("url"));
+        // The advice the setup screen shows under the field, as v0.2.1 showed it under the form.
+        assert!(
+            unreachable.fields["url"].ends_with(". Check the host, port, user and password, and that the database accepts connections from this server."),
+            "{:?}",
+            unreachable.fields
+        );
         let check = SetupError::DatabaseCheck {
             code: "database_no_create",
             message: "no".into(),
         };
-        assert_eq!(fields(check.on_field("url")).code, "database_no_create");
+        let check = fields(check.on_field("url"));
+        assert_eq!(check.code, "database_no_create");
+        assert_eq!(
+            check.fields["url"],
+            "no. Use a role that owns the database, on PostgreSQL 14 or newer."
+        );
+        let cert = fields(SetupError::Field {
+            code: "invalid_certificate",
+            field: "cert_pem",
+            message: "cert_pem is not PEM".into(),
+        });
+        assert_eq!(
+            cert.fields["cert_pem"],
+            "cert_pem is not PEM. Send the PEM certificate chain, leaf first, and the PEM private key that belongs to it."
+        );
+        let plain = fields(
+            SetupError::Invalid {
+                code: "invalid_config",
+                message: "bad".into(),
+            }
+            .on_field("x"),
+        );
+        assert_eq!(plain.fields["x"], "bad");
         let kept = fields(SetupError::NotRoot.on_field("url"));
         assert_eq!((kept.code.as_str(), kept.fields.len()), ("setup_failed", 0));
     }

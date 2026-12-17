@@ -9,6 +9,7 @@ import { type SelectOption } from "../controls";
 import { type CreateFormProps, type Creator, PermissionsProvider } from "./create";
 import type { PersonRef } from "../peopleSearch";
 import { CheckboxField, FieldGroup, Form, FormActions, FormDialog, PickerField, SecretField, SelectField, TextAreaField, TextField } from "./Form";
+import { formFailure } from "./errors";
 import { unmarkedFields } from "./testing";
 import { type FormApi, useForm } from "./useForm";
 
@@ -383,6 +384,21 @@ describe("rules that depend on other values", () => {
 });
 
 describe("server errors", () => {
+  it("keep the server's advice with the field it names, and drop hints meant for API callers", () => {
+    const advice = formFailure(
+      new ApiError(400, "database_unreachable", "cannot connect", "Check the host, port, user and password.", { url: "cannot connect" }),
+      new Set(["url"]),
+    );
+    expect(advice).toEqual({ fields: { url: "Cannot connect. Check the host, port, user and password." }, message: null });
+    const two = formFailure(new ApiError(400, "bad", "bad", "Try a smaller file.", { name: "too long", title: "too long" }), new Set(["name", "title"]));
+    expect(two.message).toBe("Try a smaller file.");
+    const developer = formFailure(
+      new ApiError(400, "invalid_name", "bad", "Fix the fields named in error.fields and send the request again.", { name: "bad" }),
+      new Set(["name"]),
+    );
+    expect(developer).toEqual({ fields: { name: "Bad." }, message: null });
+  });
+
   it("puts error.fields on the same form, keeps every value, and Try again sends them again", async () => {
     const send = vi
       .fn<(values: Person) => Promise<unknown>>()
@@ -414,7 +430,47 @@ describe("server errors", () => {
   });
 });
 
+function DeleteHandbook({ onDelete }: { onDelete: () => void }) {
+  const form = useForm({ formKey: null, initial: {}, onSubmit: onDelete });
+  return (
+    <FormDialog danger form={form} title="Delete Handbook?" description="Every page in it goes too." submit="Delete space" confirm={{ text: "HB" }} onClose={() => undefined} />
+  );
+}
+
+function UploadDialog() {
+  const form = useForm({ formKey: null, initial: { name: "" }, onSubmit: () => undefined });
+  return (
+    <FormDialog form={form} title="Upload" submit="Save" onClose={() => undefined}>
+      <input name="file" type="file" hidden />
+      <input name="honeypot" style={{ display: "none" }} />
+      <input name="locked" disabled />
+      <TextField name="name" label="Name" />
+    </FormDialog>
+  );
+}
+
 describe("dialogs", () => {
+  it("start at the first field a person can type in, past hidden and disabled inputs", async () => {
+    await render(<UploadDialog />);
+    expect(document.activeElement).toBe(field("name"));
+  });
+
+  it("ask before deleting in an alertdialog, with the button off until the confirmation is typed", async () => {
+    const onDelete = vi.fn();
+    await render(<DeleteHandbook onDelete={onDelete} />);
+    const dialog = host.querySelector("dialog");
+    expect(dialog?.getAttribute("role")).toBe("alertdialog");
+    expect(document.getElementById(dialog?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Every page in it goes too.");
+    expect(unmarkedFields(dialog as HTMLElement)).toEqual([]);
+    const button = [...host.querySelectorAll("button")].find((each) => each.textContent?.includes("Delete space")) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await type(field("confirm"), "hb");
+    expect(button.disabled).toBe(true);
+    await type(field("confirm"), "HB");
+    expect(button.disabled).toBe(false);
+    await submit(host.querySelector("form"));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
 
   it("refills a dialog that was closed after a failed save", async () => {
     await render(<Opener />);

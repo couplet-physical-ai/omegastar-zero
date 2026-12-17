@@ -190,6 +190,7 @@ mod tests {
             roles: vec!["admin".to_owned()],
             title: None,
             department: None,
+            department_id: None,
             team_ids: Vec::new(),
             manager_id: None,
         };

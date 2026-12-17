@@ -17,11 +17,16 @@ interface ModalProps {
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  /** `alertdialog` for a dialog that asks before something that cannot be undone. */
+  role?: "dialog" | "alertdialog";
+  /** Words under the title that the dialog's `aria-describedby` names. */
+  description?: ReactNode;
 }
 
-function Modal({ open, onClose, title, children, footer, className }: ModalProps & { className: string }) {
+function Modal({ open, onClose, title, children, footer, className, role, description }: ModalProps & { className: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descriptionId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -32,7 +37,10 @@ function Modal({ open, onClose, title, children, footer, className }: ModalProps
     <dialog
       ref={ref}
       className={className}
+      role={role === "alertdialog" ? "alertdialog" : undefined}
+      aria-modal={role === "alertdialog" ? true : undefined}
       aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
         // A dialog opened from inside this one (an "Add new" form) sends its Escape through React's tree too.
         if (event.target !== event.currentTarget) return;
@@ -51,7 +59,14 @@ function Modal({ open, onClose, title, children, footer, className }: ModalProps
             </h2>
             <IconButton icon="close" label="Close" size="sm" onClick={onClose} />
           </div>
-          <div className="ui-dialog__body">{children}</div>
+          <div className="ui-dialog__body">
+            {description ? (
+              <p className="ui-dialog__description" id={descriptionId}>
+                {description}
+              </p>
+            ) : null}
+            {children}
+          </div>
           {footer ? <div className="ui-dialog__foot">{footer}</div> : null}
         </>
       ) : null}

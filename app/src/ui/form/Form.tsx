@@ -5,7 +5,9 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useRef,
+  useState,
 } from "react";
 
 import { Button, type ButtonProps, Checkbox, cx, Input, Select, type SelectOption, Textarea } from "../controls";
@@ -574,8 +576,15 @@ export function FormActions({ submit, onCancel, cancelLabel = "Cancel", children
 }
 
 export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
-  /** The submit button removes or deletes something: drawn as a danger button. */
+  /** The submit button removes or deletes something: drawn as a danger button, in an `alertdialog`. */
   danger?: boolean;
+  /**
+   * A typed confirmation: the dialog asks for `text` (a space key, a name) and keeps submit disabled until it is typed.
+   * What is typed is never kept in the draft.
+   */
+  confirm?: { text: string; label?: ReactNode };
+  /** Words under the title, such as what deleting takes with it; the dialog's description for screen readers. */
+  description?: ReactNode;
   form: FormApi<V>;
   title: ReactNode;
   /** The submit button's words. */
@@ -590,14 +599,20 @@ export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
 }
 
 /** A form in a dialog, with Cancel and submit in the footer. Closing it any other way keeps the draft. */
-export function FormDialog<V extends FormValues>({ form, title, submit, onClose, open = true, wide, cancelLabel = "Cancel", actions, danger, children, className, summary }: FormDialogProps<V>) {
+export function FormDialog<V extends FormValues>({ form, title, submit, onClose, open = true, wide, cancelLabel = "Cancel", actions, danger, confirm, description, children, className, summary }: FormDialogProps<V>) {
   const formElement = form.formProps.ref;
+  const confirmId = useId();
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState("");
+  const confirmed = !confirm || typed.trim() === confirm.text;
   // showModal moves the focus to the dialog's first control, its Close button; a form starts at its first field.
   useEffect(() => {
     if (!open) return;
-    const first = formElement.current?.querySelector<HTMLElement>("input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled)");
-    first?.focus();
+    (firstField(formElement.current) ?? confirmRef.current)?.focus();
   }, [open, formElement]);
+  useEffect(() => {
+    if (!open) setTyped("");
+  }, [open]);
   const close = () => {
     if (!form.submitting) onClose();
   };
@@ -613,16 +628,76 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
       >
         {cancelLabel}
       </Button>
-      <SubmitButton form={form as unknown as AnyForm} variant={danger ? "danger" : "primary"}>
+      <SubmitButton form={form as unknown as AnyForm} variant={danger ? "danger" : "primary"} disabled={!confirmed}>
         {submit}
       </SubmitButton>
     </>
   );
   return (
-    <Dialog open={open} title={title} onClose={close} wide={wide} footer={footer}>
+    <Dialog open={open} title={title} onClose={close} wide={wide} footer={footer} role={danger ? "alertdialog" : "dialog"} description={description}>
       <Form form={form} className={className} summary={summary}>
         {children}
       </Form>
+      {confirm ? (
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor={confirmId}>
+              {confirm.label ?? (
+                <>
+                  Type <code>{confirm.text}</code> to confirm
+                </>
+              )}
+              <FieldMark required />
+            </label>
+            <input
+              ref={confirmRef}
+              className="ui-input"
+              id={confirmId}
+              name="confirm"
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="off"
+              required
+              aria-required
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                // Outside the form, so the typed key is never part of it; Enter submits only once it matches.
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (confirmed) formElement.current?.requestSubmit();
+              }}
+            />
+          </div>
+        ) : null}
     </Dialog>
   );
+}
+
+/** Controls that take focus but are not fields to fill in. */
+const NOT_FIELDS = "[type=hidden], [type=button], [type=submit], [type=reset], [type=image]";
+
+/**
+ * The first field a person can type in: enabled, editable and shown. A file input drawn as a button, a field in a
+ * closed section or one hidden with `hidden` or `display: none` is skipped.
+ */
+export function firstField(root: HTMLElement | null): HTMLElement | null {
+  if (!root) return null;
+  const candidates = root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select");
+  for (const element of candidates) {
+    if (element.matches(NOT_FIELDS) || element.disabled || ("readOnly" in element && element.readOnly)) continue;
+    if (element.tabIndex < 0 || !shown(element, root)) continue;
+    return element;
+  }
+  return null;
+}
+
+function shown(element: HTMLElement, root: HTMLElement): boolean {
+  if (element.closest("[hidden], [inert], [aria-hidden=true]")) return false;
+  const view = element.ownerDocument.defaultView;
+  for (let node: HTMLElement | null = element; node && node !== root.parentElement; node = node.parentElement) {
+    const style = view?.getComputedStyle(node);
+    if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) return false;
+    if (node instanceof HTMLDetailsElement && !node.open && !node.querySelector(":scope > summary")?.contains(element)) return false;
+  }
+  return true;
 }

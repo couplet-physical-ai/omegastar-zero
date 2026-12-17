@@ -433,11 +433,15 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_names_the_fields_that_failed() {
-        let (status, body) = answer(Error::field("invalid_name", "name", "A name is required")).await;
+        let (status, body) =
+            answer(Error::field("invalid_name", "name", "A name is required")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], json!("invalid_name"));
         assert_eq!(body["error"]["message"], json!("A name is required"));
-        assert_eq!(body["error"]["fields"], json!({"name": "A name is required"}));
+        assert_eq!(
+            body["error"]["fields"],
+            json!({"name": "A name is required"})
+        );
         let (_, plain) = answer(Error::NotReady).await;
         assert!(plain["error"].get("fields").is_none());
     }
