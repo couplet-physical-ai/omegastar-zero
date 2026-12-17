@@ -73,8 +73,8 @@ pub(crate) fn image(source: &str) -> &str {
         .map_or(source, |addon| addon.image)
 }
 
-/// The image an add-on pinned at `installed` moves to: the catalog's pin when `installed` is an
-/// older tag of the same image, else `None`.
+/// The image an add-on pinned at `installed` moves to.
+/// That is the catalog's pin when `installed` is an older tag of the same image, else `None`.
 pub(crate) fn newer_pin(installed: &str) -> Option<&'static str> {
     let repository = |image: &str| {
         image

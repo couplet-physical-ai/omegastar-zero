@@ -18,17 +18,18 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 - Agents: `omzero server update status|check|apply|settings [set]` and the MCP tools `server_update_status`, `server_update_check`, `server_update_apply`, `server_update_settings` and `server_update_settings_set`. `apply` follows the update through the restart.
 - Web app: every answer carries the server's version (`x-omz-version`), and open tabs also ask `/healthz` every minute and while the server restarts. When the version changes, a tab says *Omegastar Zero was updated, reloading…* and reloads to the new web app; drafts survive. A tab older than the server reloads at once.
 - Desktop app: it checks for a new version every 6 hours. **Update now**, in Settings → About and the command palette, downloads, installs and relaunches it. The app offers the update when its server runs a newer version.
-- CLI: `omzero self-update` replaces `omzero` with the latest release's for your platform after checking `SHA256SUMS`; `--check` only looks. Every command prints one line when the server is newer than the CLI.
+- CLI: `omzero self-update` installs the latest release's `omzero` for your platform after checking `SHA256SUMS`; `--check` only looks.
+- CLI: every command prints one line when the server is newer than the CLI.
 
 ### Delete everywhere
 
 - People: Edit my profile and the profile page have **Remove photo**. It asks first, then the initials show again (`people.photo_delete`). You can remove your own photo, and people with People write can remove anyone's.
-- Tasks: admins delete a project from its page or from its card in Projects. The dialog asks for the project's key, typed, because every task in it goes too (`tasks.project_delete`, now `tasksApi.removeProject`).
 - Notifications: Settings, Notifications lists the phones that get your pushes, with **Remove** on each, so a lost phone can be dropped (`notify.device_list`, `notify.device_remove`). The phone you are on is turned off with its switch above the list.
 - Builder: **Delete layer** in Layout and pages deletes an audience layer after asking (`platform.layout.overlay_delete`). A layer that was never saved goes without asking.
 - Builder: archived APIs are listed apart under APIs, with **Restore** and **Purge**. Restore saves the stored spec again, so the API is live with its records as they were (`platform.apis.update`). Purge drops the table and every record in it, so it asks for the slug, typed (`platform.apis.delete` with `?mode=purge`). An archived API's editor has Purge too.
 - Settings, Server: service addresses can be added, changed and removed (`server.hostnames.set`, `server.hostnames.remove`). Remove asks first. The list shows even when no service has an address yet.
 - Chat: new operations `chat.channel_archive` and `chat.channel_unarchive`, as `omzero chat channel-archive <id>`, `omzero chat channel-unarchive <id>` and MCP tools, for `chat:admin`. They run as the chat owner account, so an admin can archive a channel they are not in, and each one is audited. Unarchive uses Zulip 11's `PATCH /streams/{id}` with `is_archived=false`. Chat admins see **Archive** in a channel's header; it asks for the channel's name, typed. An archived channel keeps its messages. **Archived channels** in the **+** menu next to Channels lists them for chat admins (`chat.channels_archived`, also `omzero chat channels-archived`), each with **Unarchive**, and the channel list refreshes after. See [contract/chat.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/chat.md).
+- Tasks: admins delete a project from its page or from its card in Projects. The dialog asks for the project's key, typed, because every task in it goes too (`tasks.project_delete`, now `tasksApi.removeProject`).
 - Tasks: a workspace label can be renamed, recoloured and deleted (`tasks.label_update`, `tasks.label_delete`; Edit labels under a task's Labels). The tasks that carry it change with it, and deleting it takes it off every task. The list says how many tasks carry each label, and so does the delete confirm.
 - Tasks: a task shows its links, and Remove takes one off (`tasks.link_remove`). Before, links could be added through the API but not seen or removed in the app.
 - Docs: after asking for access to a page, Withdraw request takes the request back while it is still pending (`docs.access_request_withdraw`). Only the person who asked can withdraw it.
@@ -42,11 +43,14 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 - Services: `services.backups_list` lists the backups kept on the server and `services.backup_delete` deletes one. **Settings → Modules** lists them for admins, each with Delete. Module ids and file names are checked, so a request cannot reach outside a module's backup folder.
 - Services: `services.secret_unset` forgets the value set for a service module's declared secret, and the module restarts with a newly generated one. The app shows no service secrets, so it is in the API, MCP and CLI only.
 - Passwords: admins can take someone out of the Shared vault (`passwords.shared_remove`) or make an admin of Shared a plain member again (`passwords.shared_admin_remove`). They can also unenroll a vault account with all of its own items (`passwords.unenroll`). All three are under the new **Access** button in Passwords. The last admin of Shared cannot be removed. When its only owner steps down, another admin becomes its owner.
+- Procurement: the add-on image is now `omz-procure:0.2.4`. Request types, queues, webhooks, vendor sites, tax forms, punchout catalogs and request documents can be deleted. So can draft requests, draft purchase orders made by hand, departments, categories, GL accounts and locations.
+- Procurement: a record still in use answers `409` with what uses it and what to do instead: deactivate, archive or cancel. Every delete is a REST `DELETE`, an MCP tool marked destructive (such as `procure_vendor_sites_delete`), an `omzero procure …` command and a button in the Procurement pages.
+- Procurement: a server with the add-on installed moves it to the image the catalog pins when it starts, and `omzero modules update procure` does the same.
 - Every delete above is written to the audit log.
 
 ### Fixes
 
-- Passwords: deactivating or deleting a person now really disables or deletes their Vaultwarden account. The admin calls went out without a JSON body, and Vaultwarden 1.37, whose admin routes only take JSON, answered 404, so the account stayed enabled; the person's deactivation or delete only logged a warning.
+- Passwords: deactivating or deleting a person now really disables or deletes their Vaultwarden account. The admin calls went out without a JSON body. Vaultwarden 1.37 routes them only with JSON, so it answered 404 and the account stayed enabled, and the deactivation or delete only logged a warning.
 
 ## v0.2.3
 

@@ -565,8 +565,8 @@ mod tests {
         removals(live, workspace, reference, &bug, &link).await;
     }
 
-    /// The renamed label and the link are on the task; then the link comes off over the CLI and the label is
-    /// deleted over MCP, which takes it off the task too.
+    /// The renamed label and the link are on the task.
+    /// Then the link comes off over the CLI, and the label is deleted over MCP, which takes it off the task too.
     async fn removals(live: &Live, workspace: &str, reference: &str, bug: &str, link: &str) {
         let carried = cli(live, MEMBER_KEY, &["tasks", "get", reference])
             .await
