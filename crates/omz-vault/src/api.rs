@@ -2,7 +2,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use omz_core::{Actor, AppState, Error, Result};
 use serde::Serialize;
@@ -10,6 +10,7 @@ use utoipa::OpenApi;
 use utoipa::openapi::OpenApi as Document;
 
 use crate::admin::{Account, ORG_ADMIN, VaultAdmin, VaultOrg, VaultUser, shared_org_id};
+use crate::members;
 
 /// The caller's vault account and the `Shared` organization.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -36,6 +37,8 @@ pub(crate) struct Member {
     name: String,
     account: Account,
     in_shared: bool,
+    /// Whether they are an owner or admin of `Shared`, and so let people in.
+    shared_admin: bool,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -47,7 +50,15 @@ pub(crate) struct Members {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(status, enroll, members, shared_admin),
+    paths(
+        status,
+        enroll,
+        members,
+        shared_admin,
+        members::unenroll,
+        members::shared_remove,
+        members::shared_admin_remove
+    ),
     components(schemas(Status, Members, Member, Account)),
     tags((name = "passwords", description = "End-to-end encrypted password vault"))
 )]
@@ -62,6 +73,15 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/passwords/status", get(status))
         .route("/api/v1/passwords/enroll", post(enroll))
         .route("/api/v1/passwords/members", get(members))
+        .route("/api/v1/passwords/members/{id}", delete(members::unenroll))
+        .route(
+            "/api/v1/passwords/members/{id}/shared",
+            delete(members::shared_remove),
+        )
+        .route(
+            "/api/v1/passwords/members/{id}/shared-admin",
+            delete(members::shared_admin_remove),
+        )
         .route("/api/v1/passwords/shared-admin", post(shared_admin))
 }
 
@@ -176,6 +196,11 @@ async fn shared_admin(State(state): State<AppState>, actor: Actor) -> Result<Jso
 async fn members(State(state): State<AppState>, actor: Actor) -> Result<Json<Members>> {
     actor.require("passwords:admin")?;
     let users = VaultAdmin::new(&state)?.users().await?;
+    Ok(Json(members_of(&users)))
+}
+
+/// Every vault account by email, as `passwords.members` lists them.
+pub(crate) fn members_of(users: &[VaultUser]) -> Members {
     let mut items: Vec<Member> = users
         .iter()
         .map(|user| Member {
@@ -184,12 +209,13 @@ async fn members(State(state): State<AppState>, actor: Actor) -> Result<Json<Mem
             name: user.name.clone(),
             account: user.account(),
             in_shared: user.shared_org().is_some(),
+            shared_admin: user.shared_org().is_some_and(VaultOrg::manages),
         })
         .collect();
     items.sort_by(|a, b| a.email.cmp(&b.email));
-    Ok(Json(Members {
-        shared_org_id: shared_org_id(&users),
+    Members {
+        shared_org_id: shared_org_id(users),
         items,
         next_cursor: None,
-    }))
+    }
 }

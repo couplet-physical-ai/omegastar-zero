@@ -121,7 +121,11 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 |-----------|--------|------|---------|
 | `passwords.enroll` | POST | `/api/v1/passwords/enroll` | Create your vault account invite so you can choose a master password |
 | `passwords.members` | GET | `/api/v1/passwords/members` | List vault accounts and whether each one is in the Shared vault |
+| `passwords.shared_admin` | POST | `/api/v1/passwords/shared-admin` | Make yourself an admin of the Shared vault so you can let people in (passwords admins already in Shared) |
+| `passwords.shared_admin_remove` | DELETE | `/api/v1/passwords/members/{id}/shared-admin` | Make an admin of the Shared vault a plain member again (admin) |
+| `passwords.shared_remove` | DELETE | `/api/v1/passwords/members/{id}/shared` | Take a person out of the Shared vault, invited or confirmed; their own vault stays (admin) |
 | `passwords.status` | GET | `/api/v1/passwords/status` | Show your vault account state and the Shared vault |
+| `passwords.unenroll` | DELETE | `/api/v1/passwords/members/{id}` | Delete a person's vault account and every item in their personal vault; they can enroll again (admin) |
 
 ## Chat
 

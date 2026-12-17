@@ -3,6 +3,7 @@
 
 mod admin;
 mod api;
+mod members;
 mod notices;
 mod proxy;
 

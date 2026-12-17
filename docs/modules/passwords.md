@@ -10,6 +10,7 @@ Passwords is a team password vault, backed by the bundled Vaultwarden server. It
 - Shared vault: one organization, *Shared*, for items the whole team uses. The first admin to unlock their vault creates it, and admins admit each new member once that person has set up their vault. Admitting someone wraps the Shared key for them. A person with `passwords:admin` who is already in Shared becomes an admin of it the next time they open Passwords, so they can admit people too. Moving an item into Shared seals it, and the keys of its attached files, with the Shared key, so members can open the files as well.
 - Enrolling: everyone added in [People](people.md) gets a vault invite. On first use, the app creates the account and asks for a master password, which cannot be recovered if it is lost.
 - Locking: the lock button in the vault toolbar forgets the keys until you unlock again.
+- Managing access: admins open **Access** in the vault toolbar to see every vault account. There they can take someone out of Shared (their own vault stays), make an admin of Shared a plain member again, or unenroll someone, which deletes their vault account and every item in their own vault; they can enroll again later. The Shared vault always keeps an admin, so the last one cannot be removed. When its only owner steps down or leaves, another admin of Shared becomes its owner. Someone who still holds `passwords:admin` becomes an admin of Shared again the next time they open Passwords, so take that permission away in [Access](access.md) first. The API, MCP and CLI have the same as `passwords.shared_remove`, `passwords.shared_admin_remove` and `passwords.unenroll`.
 
 In the [iPhone app](../mobile/ios.md), Face ID can open the vault. Tap the shield in the vault toolbar and confirm your master password to turn it on. From then on the vault key stays in the iPhone's keychain, where only Face ID or the passcode can read it. It starts off, and a new master password turns it off again.
 
@@ -21,6 +22,6 @@ The daemon proxies Vaultwarden at `/vault/*`, including its notification websock
 |------------|--------|
 | `passwords:read` | See your vault account state and the Shared vault. |
 | `passwords:write` | Create your vault account invite. |
-| `passwords:admin` | List every vault account and whether it is in the Shared vault, and become an admin of Shared to admit members. |
+| `passwords:admin` | List every vault account and whether it is in the Shared vault, become an admin of Shared to admit members, take people out of Shared or its admins, and unenroll vault accounts. |
 
 Members get read and write.

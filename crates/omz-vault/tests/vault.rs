@@ -538,9 +538,9 @@ mod tests {
         assert_eq!(
             body,
             json!({ "shared_org_id": "org-1", "next_cursor": null, "items": [
-                { "id": "a", "email": "ada@example.com", "name": "a", "account": "registered", "in_shared": true },
-                { "id": "i", "email": "ivy@example.com", "name": "i", "account": "invited", "in_shared": false },
-                { "id": "z", "email": "zed@example.com", "name": "z", "account": "registered", "in_shared": false },
+                { "id": "a", "email": "ada@example.com", "name": "a", "account": "registered", "in_shared": true, "shared_admin": false },
+                { "id": "i", "email": "ivy@example.com", "name": "i", "account": "invited", "in_shared": false, "shared_admin": false },
+                { "id": "z", "email": "zed@example.com", "name": "z", "account": "registered", "in_shared": false, "shared_admin": false },
             ]})
         );
     }
@@ -552,7 +552,7 @@ mod tests {
             .paths
             .paths
             .values()
-            .flat_map(|item| [&item.get, &item.post])
+            .flat_map(|item| [&item.get, &item.post, &item.delete])
             .flatten()
             .filter_map(|op| op.operation_id.clone())
             .collect();
@@ -563,7 +563,10 @@ mod tests {
                 "passwords.enroll",
                 "passwords.members",
                 "passwords.shared_admin",
-                "passwords.status"
+                "passwords.shared_admin_remove",
+                "passwords.shared_remove",
+                "passwords.status",
+                "passwords.unenroll"
             ]
         );
     }
