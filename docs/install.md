@@ -68,9 +68,9 @@ npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/dow
 The installer asks for confirmation; pass `--yes` to skip the question. It then:
 
 1. installs single-node [K3s](k3s.md) with its own script (`curl -sfL https://get.k3s.io | sh -`) when `k3s` is missing;
-2. copies the binary to `/usr/local/bin/omzero`;
+2. puts the release (the binary, the web app and the progress view) in `/usr/local/lib/omegastar-zero/versions/` and links `/usr/local/bin/omzero` and the web app to it;
 3. writes `/etc/omegastar-zero/server.toml` with a fresh setup token and creates the data directory `/var/lib/omegastar-zero`;
-4. writes and starts the systemd unit `omegastar-zero.service`.
+4. writes and starts the systemd unit `omegastar-zero.service`, and writes `omegastar-zero-update.service`, the one-shot unit the server uses to [update itself](admin/updates.md).
 
 The bundled services run on K3s. On a node whose K3s is set up with other settings, `--k3s-config <path>` and `--namespace <name>` say where it is; see [K3s](k3s.md).
 
@@ -262,6 +262,8 @@ The same operations are in the API (`contract/server-api.md`) and in MCP as `ser
 
 ## Upgrade
 
+From v0.2.4 on, an admin updates the server from **Settings → Server → Updates** with **Update now**, and open apps follow; see [Updates](admin/updates.md). The installer is still how to move to a new major version or to a release marked for a manual upgrade, and how a server before v0.2.4 gets to v0.2.4.
+
 Run the installer again on the VM:
 
 ```sh
@@ -269,9 +271,9 @@ sudo -i
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install --yes
 ```
 
-It replaces `/usr/local/bin/omzero` when the release changed and restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
+It lays out the new release next to the old one, points `/usr/local/bin/omzero` at it when the release changed and restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
 
-Upgrade the CLI on your computer with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself: **Settings → About** says when a new version is out, downloads and installs it, and restarts the app. The update is signed, and the app installs only what the project's update key signed.
+Upgrade the CLI on your computer with `omzero self-update`, or with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself every 6 hours: **Settings → About → Update now** downloads and installs a new version and restarts the app, and the app says so when its server runs a newer version. The update is signed, and the app installs only what the project's update key signed.
 
 ## Back up
 
@@ -290,7 +292,8 @@ On the VM, as root:
 ```sh
 systemctl disable --now omegastar-zero.service
 k3s kubectl delete namespace omz --wait=true
-rm -f /etc/systemd/system/omegastar-zero.service /usr/local/bin/omzero
+rm -f /etc/systemd/system/omegastar-zero.service /etc/systemd/system/omegastar-zero-update.service /usr/local/bin/omzero /usr/local/bin/omzero-tui
+rm -rf /usr/local/lib/omegastar-zero /usr/local/share/omegastar-zero
 rm -rf /etc/omegastar-zero /var/lib/omegastar-zero
 systemctl daemon-reload
 ```

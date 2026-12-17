@@ -29,6 +29,8 @@ omzero --help
 | `omzero <tag> <op> …` | Your computer | Any operation of the API, generated from `/api/openapi.json`. |
 | `omzero modules list\|get\|install\|update\|enable\|disable\|secret\|remove\|logs` | Your computer | Manages [service modules](../build/service.md): `install` takes a manifest file, a manifest URL, an image or the id of an add-on from `omzero services catalog`. |
 | `omzero server domain\|certificate\|google\|hostnames\|runtime …` | Your computer, or the VM as root | Changes the domain, certificates, Google sign-in and service hosts of a set-up server, and runs its bundled services. See [Server administration](#server-administration) and [The bundled services](#the-bundled-services). |
+| `omzero server update status\|check\|apply\|settings …` | Your computer, or the VM as root | Updates the server to the latest release and follows it through the restart. See [Server updates](#server-updates). |
+| `omzero self-update [--check]` | Your computer | Replaces this `omzero` with the latest release's, checked against the release's `SHA256SUMS`. |
 | `omzero ui sidebar get\|default\|personal …` | Your computer | Reads and arranges the sidebar: the server default and your own. See [Sidebar](#sidebar). |
 | `omzero mcp` | Your computer | A stdio MCP server forwarded to the server's `/mcp`. See [MCP](mcp.md). |
 | `omzero mcp config` | Your computer | Prints MCP client configuration for the current profile. |
@@ -226,6 +228,28 @@ omzero server runtime show
 omzero server runtime logs zulip --container zulip-rabbitmq --lines 50
 omzero server runtime restart vaultwarden
 ```
+
+## Server updates
+
+These commands update a server from the app's releases; [Updates](../admin/updates.md) says what happens on the server.
+
+| Command | MCP tool | Permission | What it does |
+|---------|----------|------------|--------------|
+| `omzero server update status` | `server_update_status` | `platform:admin` | The version the server runs, the latest release with its notes link, whether the server may install it and why not, the last check, the update running or last run, and the settings. |
+| `omzero server update check` | `server_update_check` | `platform:admin` | Looks for a new release now. |
+| `omzero server update apply [--version <v>] [--no-wait] [--timeout <s>]` | `server_update_apply` | `platform:admin` | Installs the latest release: download, `SHA256SUMS`, switch, restart, and a rollback when the new version does not start. The command follows it through the restart and exits non-zero on a rollback; the tool answers `202` at once. |
+| `omzero server update settings` | `server_update_settings` | `platform:admin` | How often the server checks, automatic installs, and the maintenance window. |
+| `omzero server update settings set [--check on\|off] [--check-every-hours <1-24>] [--auto-install on\|off] [--window HH:MM]` | `server_update_settings_set` | `platform:admin` | Changes them; what you leave out stays. |
+
+`apply` refuses with `409` and a code: `update_running`, `update_unavailable` (nothing newer), `update_manual` (a new major version, or a release marked for the installer), `update_unsupported` (the server does not run from the installer's layout) or `update_version_changed` (`--version` is not the latest release).
+
+```sh
+sudo omzero server update status
+sudo omzero server update apply
+omzero server update settings set --auto-install on --window 03:00
+```
+
+When a server is newer than the CLI, every command prints one line on standard error that says so; `omzero self-update` fixes it.
 
 ## Meetings
 

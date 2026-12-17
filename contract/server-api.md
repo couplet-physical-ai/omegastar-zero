@@ -199,3 +199,69 @@ Stops serving the service at its host and port. Idempotent; answers `204`.
 ## Domain services
 
 Core services that need the domain, such as Meetings, plug into the domain flow by implementing `omz_setup::domain::DomainService` and calling `omz_setup::domain::add_service` at startup. Setting a domain calls their `check` for extra preflight advice and `enable` in the apply job; removing the domain calls `disable`. They appear in `services` of `GET /api/v1/server/domain`.
+
+## Updates
+
+The server updates itself to the latest release. People read [docs/admin/updates.md](../docs/admin/updates.md); this section is the wire contract. Every operation needs `admin` (`platform:admin`) or local root access and a set-up server (`409 setup_incomplete` before).
+
+Every answer of the server, on every route, carries `x-omz-version: <version>`, the version the daemon runs. HTML pages of the web app also carry `cache-control: no-cache`, so a reload after an update gets the new bundle; its assets have content-hashed names. `GET /healthz` answers `{"ok": true, "version": "0.2.4", …}` without credentials. Clients compare the version with their own: a web tab reloads when it changes, and the desktop app and the CLI say when they are older.
+
+### `GET /api/v1/server/update` (`server.update.status`)
+
+```json
+{
+  "current": "0.2.4",
+  "latest": {"version": "0.2.5", "published_at": "2026-12-20T08:00:00Z", "notes": "### Fixes\n…",
+             "notes_url": "https://github.com/couplet-physical-ai/omegastar-zero/releases/tag/v0.2.5"},
+  "available": true,
+  "installable": true,
+  "blocked": null,
+  "checked_at": "2026-12-20T09:00:00Z",
+  "check_error": null,
+  "next_check": "2026-12-20T15:00:00Z",
+  "source": "GitHub Releases",
+  "self_update": {"supported": true, "reason": null},
+  "run": {"id": "0193…", "phase": "downloading", "from": "0.2.4", "to": "0.2.5", "progress": 45, "detail": "downloading 0.2.5",
+          "started_at": "2026-12-20T09:01:00Z", "finished_at": null, "outcome": null},
+  "settings": {"check": true, "check_every_hours": 6, "auto_install": false, "window": "03:00"}
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `latest` | What the last check found; null before the first. A failed check keeps it and fills `check_error`. `notes` is the start of the release notes (Markdown, up to 600 characters). |
+| `available` | `latest` is newer than `current`. |
+| `installable` | `server.update.apply` can install `latest` here. |
+| `blocked` | Why not, when `latest` is newer: a new major version, `update.json` says `manual` or a `min_from` above `current`, a line `manual_upgrade` in the notes, or the server does not run from the installer's layout. |
+| `source` | `GitHub Releases`, or the `OMZ_RELEASE_BASE` / `OMZ_RELEASE_API` the daemon was given. |
+| `self_update` | Whether this server can update itself at all (root, a systemd unit, the installer's layout), and why not. |
+| `run` | The update running or last run. `phase`: `downloading` (with `progress` in percent when the size is known), `verifying`, `unpacking`, `restarting`, `health_check`, `rolling_back`, `finished`. `outcome` once finished: `done`, `rolled_back` or `failed`, with the reason in `detail`. |
+| `settings` | As `server.update.settings` answers. |
+
+### `POST /api/v1/server/update/check` (`server.update.check`)
+
+Asks the source for the latest release now and answers the status. Audited as `server.update.check` with the version found or the error. The server also checks on its own every `check_every_hours` while `check` is on, and notifies every admin (notification kind `server.update`, link `/settings/server#updates`) once per new version.
+
+### `POST /api/v1/server/update/apply` (`server.update.apply`)
+
+Body optional: `{"version": "0.2.5"}`, the version the caller expects. Checks again, then starts the update in the background and answers `202` with the status, `run.phase` `downloading`. Audited as `server.update.apply`; how it ended is audited when the daemon starts again, as `server.update.done`, `server.update.rolled_back` or `server.update.failed`, with `from`, `to` and `reason`, and every admin is notified.
+
+The update: downloads `SHA256SUMS` and `omzero-<target>.tar.gz` (for example `omzero-x86_64-unknown-linux-gnu.tar.gz`), checks the archive's SHA-256, unpacks it to `<root>/versions/<version>+<sha8>/` (regular files and directories only), runs `omzero version` from it, writes `<data_dir>/update/job.json` and starts `<unit>-update.service`. That unit points `<root>/current` at the new release, restarts the daemon's unit, and waits up to `OMZ_UPDATE_HEALTH_SECS` (120 by default) for `/healthz` to answer the new version twice in a row; otherwise it points `current` back, restarts again, and finishes the job as `rolled_back` (or `failed` when the old release does not come back either) with the unit's state and last log lines as the reason.
+
+Errors, all `409`: `update_running`, `update_unavailable` (nothing newer, or the check failed), `update_manual` (see `blocked`), `update_unsupported` (see `self_update.reason`), `update_version_changed` (the latest release is not `version`).
+
+Only newer releases of the same major version install. A release's optional `update.json` asset:
+
+```json
+{"version": "0.2.5", "min_from": "0.2.3", "manual": false, "notes_url": "https://…"}
+```
+
+`manual: true` keeps every server on the installer for this release; `min_from` keeps servers older than it there. A release without `update.json` installs in place when it is a newer minor or patch version.
+
+### `GET /api/v1/server/update/settings` (`server.update.settings`)
+
+`{"check": true, "check_every_hours": 6, "auto_install": false, "window": "03:00"}`.
+
+### `PATCH /api/v1/server/update/settings` (`server.update.settings_set`)
+
+Any of the four fields; the others stay. `check_every_hours` is 1 to 24 (`400 invalid_hours`), `window` is `HH:MM` in the server's local time (`400 invalid_window`); `error.fields` names the field. With `auto_install` on, a newer installable release starts installing in the hour after `window`, at most once a night per version, audited with the actor `system`. Answers `200` with the settings; audited as `server.update.settings`.
