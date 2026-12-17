@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSession } from "../../shell/session";
 import { DateField, Form, FormActions, FormField, formKey, PickerField, SelectField, TextAreaField, TextField, useForm } from "../../ui";
 import { canWritePeople } from "./access";
+import { EmailsEditor } from "./access-ui";
 import { CropPreview } from "./CropPreview";
 import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, usePeopleNavigate } from "./components";
 import { departmentCreator, personCreator } from "./creators";
@@ -78,6 +79,8 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
   const navigate = usePeopleNavigate();
   const [departments, setDepartments] = useState(props.departments);
   const [saved, setSaved] = useState(false);
+  // The emails change on their own, outside the form; the aside follows the primary one.
+  const [shown, setShown] = useState(person);
   const form = useForm({
     formKey: formKey("people", "edit-profile", person.id),
     initial: startValues(person),
@@ -156,12 +159,16 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
               <strong>{form.values.name.trim() || "Your name"}</strong>
               <span>{form.values.title.trim() || "Job title"}</span>
             </div>
-            <p className="people-muted">Email address: {person.email}</p>
+            <p className="people-muted">Primary email: {shown.email}</p>
           </aside>
         </div>
         {saved ? <p className="people-inline-note" role="status">Profile saved.</p> : null}
         <FormActions submit={form.submitting ? "Saving…" : "Save changes"} onCancel={leave} className="people-form-actions" />
       </Form>
+      <section className="people-form people-emails-section" aria-labelledby="my-emails">
+        <h2 id="my-emails">Emails</h2>
+        <EmailsEditor person={shown} onChanged={(items) => setShown({ ...shown, email: items.find((item) => item.primary)?.email ?? shown.email, secondary_emails: items.filter((item) => !item.primary).map((item) => item.email) })} />
+      </section>
     </div>
   );
 }

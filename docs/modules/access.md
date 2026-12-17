@@ -6,7 +6,8 @@ Access is sign-in and authorization: accounts, sessions, API keys, roles and gro
 
 ## Sign-in
 
-- **Email and password** through `POST /api/auth/login`, which sets the session cookie `omz_session`. The desktop app and the CLI send the session as `Authorization: Bearer omz_s_…` instead.
+- **Email and password** through `POST /api/auth/login`, which sets the session cookie `omz_session`. The desktop app and the CLI send the session as `Authorization: Bearer omz_s_…` instead. Any of a person's [emails](people.md#emails) works, not only the primary one.
+- **Invite links**: a new person's first sign-in, through `/join/<token>`, which asks them to choose a password. See [Inviting people](people.md#inviting-people).
 - **Google**, when it was set up during [install](../install.md#6-google-sign-in-optional). The browser goes through `/api/auth/google/start`, Keycloak and Google, and comes back to `/api/auth/callback`.
 - `GET /api/auth/providers` tells which methods are on. `POST /api/auth/logout` ends the session.
 - **Passkeys**, once the server has an active domain: browsers refuse them on a server reached by an IP address. The sign-in page then offers **Sign in with a passkey** first. The web app goes through `/api/auth/passkey/start`. The desktop and phone apps open the system browser through `/api/auth/handoff` and collect the session when it finishes. Google sign-in in the apps takes the same route.

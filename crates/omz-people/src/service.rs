@@ -6,15 +6,21 @@ use sqlx::Acquire;
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::groups;
 use crate::model::{NewPerson, PasswordKind};
 use crate::store::{self, ProfileInsert};
 use crate::validation::validate_new_person;
+use crate::{emails, groups};
 
 /// Creates the account, directory profile, and bundled service accounts.
 pub async fn create_person(state: &AppState, new: &NewPerson) -> Result<PersonRef> {
     let new = validate_new_person(new.clone())?;
     let department_id = validate_memberships(state, &new).await?;
+    if emails::owner(&mut *state.db()?.pool().acquire().await?, &new.email)
+        .await?
+        .is_some()
+    {
+        return Err(emails::taken(&new.email));
+    }
     let id = create_identity_user(state, &new, department_id).await?;
     persist_profile(state, id, &new, department_id).await?;
     let role = chat_role(&new.roles);
@@ -99,6 +105,7 @@ async fn persist_profile(
             title: person.title.as_deref(),
             department_id,
             manager_id: person.manager_id,
+            joined: person.password.is_some(),
         },
     )
     .await?;

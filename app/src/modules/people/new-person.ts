@@ -1,5 +1,5 @@
 import type { NewPerson } from "./people-api";
-import type { Department } from "./types";
+import type { Department, InviteOptions } from "./types";
 
 export interface AddPersonForm {
   name: string;
@@ -21,8 +21,11 @@ export const EMPTY_FORM: AddPersonForm = {
   role: "member",
 };
 
-/** The create request for the Add person form. A blank job title or "No department" is left out, not sent empty. */
-export function newPersonPayload(form: AddPersonForm, departments: Department[], password?: string): NewPerson {
+/**
+ * The create request for the Add person form. A blank job title or "No department" is left out, not sent empty.
+ * With a password the person signs in with it; without one they are invited, with `invite`'s options when given.
+ */
+export function newPersonPayload(form: AddPersonForm, departments: Department[], password?: string, invite?: InviteOptions): NewPerson {
   const title = form.title.trim();
   const department = departments.find((item) => item.id === form.departmentId);
   return {
@@ -33,6 +36,6 @@ export function newPersonPayload(form: AddPersonForm, departments: Department[],
     roles: [form.role],
     team_ids: form.teamId ? [form.teamId] : [],
     manager_id: form.managerId || null,
-    ...(password ? { password } : {}),
+    ...(password ? { password } : invite ? { invite } : {}),
   };
 }

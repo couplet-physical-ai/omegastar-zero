@@ -1258,3 +1258,95 @@
     max-height: none;
   }
 }
+
+/* invite links and emails */
+
+.people-invite-url {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.people-card-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: var(--hair) solid var(--hairline-soft);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.people-secondary-email {
+  display: block;
+  margin-top: 2px;
+}
+
+.people-emails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-width: 600px;
+}
+
+.people-email-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people-email-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-2) 0;
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+.people-email-address {
+  overflow-wrap: anywhere;
+}
+
+.people-email-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.people-email-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.people-email-add input {
+  flex: 1 1 220px;
+}
+
+.people-emails-section {
+  max-width: 760px;
+  margin-top: var(--s-6);
+}
+
+.people-emails-section h2 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.people-emails .people-help,
+.ui-dialog .people-help {
+  margin: 0;
+}
+
+.ui-dialog .people-invite-share {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}

@@ -87,7 +87,7 @@ pub(crate) fn clear_session_cookie() -> HeaderValue {
 }
 
 /// `prefix` followed by 32 random bytes in base64url.
-pub(crate) fn random_token(prefix: &str) -> Result<String> {
+pub fn random_token(prefix: &str) -> Result<String> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(|error| Error::Domain {
         status: StatusCode::INTERNAL_SERVER_ERROR,
@@ -99,8 +99,24 @@ pub(crate) fn random_token(prefix: &str) -> Result<String> {
 }
 
 /// What the database stores instead of a token.
-pub(crate) fn hash(token: &str) -> Vec<u8> {
+pub fn hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
+}
+
+/// The one-time password an invite link carries, derived from its token so that nothing stores it.
+pub fn invite_password(token: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(
+        format!("omz-invite-password:{token}").as_bytes(),
+    ))
+}
+
+/// Whether `a` and `b` are equal, in a time that does not depend on where they differ.
+pub fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0_u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 /// The PKCE S256 challenge of `verifier`.
@@ -143,8 +159,22 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Credential, Source, claims, credential, hash, pkce_challenge, random_token, session_cookie,
+        Credential, Source, claims, credential, hash, invite_password, pkce_challenge,
+        random_token, same_secret, session_cookie,
     };
+
+    #[test]
+    fn invite_passwords_follow_the_token_and_compare_in_full() {
+        let one = invite_password("token-a");
+        assert_eq!(one, invite_password("token-a"));
+        assert_ne!(one, invite_password("token-b"));
+        assert_eq!(one.len(), 43);
+        assert!(same_secret(&one, &invite_password("token-a")));
+        assert!(!same_secret(&one, &invite_password("token-b")));
+        assert!(!same_secret("abc", "abcd"));
+        assert!(!same_secret("abc", "abd"));
+        assert!(same_secret("", ""));
+    }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();

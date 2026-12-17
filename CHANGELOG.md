@@ -4,6 +4,13 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.2.2
 
+### Fixes
+
+- People: adding a person with Department set to "No department" no longer fails with "1 to 100 characters and cannot contain a slash". The form leaves out an unset department and a blank job title, and the server treats a blank `department` or `title` as none, so the API, `omzero people create` and the `people_create` MCP tool accept them too. Creating a person also takes `department_id`, as editing one does; it wins over `department`, and an id that is not a department answers `400 unknown_department`. A blank team or department name now says "A name is required", apart from the too-long and slash messages.
+- Runtime: `omzero server runtime restart`, `reconcile` and setup report a service healthy only once its rollout is done: the Deployment has the new generation with every replica updated, ready and available, no old pod is left or terminating, and its Service sends only to the new pod. Before, the health check could be answered by the old pod, so a restart reported done before the new pod was up.
+- Installer: releasing the leftover Traefik service no longer prints kubectl's `service/traefik patched`. The installer says `Released Traefik's leftover service` and shows kubectl's output only when the release fails.
+- ERP: moving an existing install to a new pinned image, such as `omz-erp:16.63.0-2` to `16.63.0-3`, pulls the image while the old pod runs and runs the migration once, in the new pod. Before, the migration could start in the pod being replaced. A failed migration keeps the old image recorded, so the next start migrates again.
+
 ### Forms
 
 Every form in the app, and in plugins, is built on one shared form.
@@ -15,12 +22,16 @@ Every form in the app, and in plugins, is built on one shared form.
 - Lists of things you can create end with "Add new …": departments, teams and managers in People, groups and roles in Access, Docs spaces, Tasks projects and labels, ERP suppliers, customers and items, password collections, chat channels, record references in built APIs, and people, departments, teams and roles in Docs sharing. The entry opens a small create form, picks what it created and leaves the form behind as it was. It shows only to people who may create one, and works with the keyboard and screen readers.
 - Plugins get the same form from SDK 1.2 (`useForm`, the fields, `FormDialog`, `FieldLabel`, `useCreateEntry`); their drafts are kept apart per plugin. See [the SDK guide](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/build/sdk.md#forms).
 
-### Fixes
+### People
 
-- People: adding a person with Department set to "No department" no longer fails with "1 to 100 characters and cannot contain a slash". The form leaves out an unset department and a blank job title, and the server treats a blank `department` or `title` as none, so the API, `omzero people create` and the `people_create` MCP tool accept them too. Creating a person also takes `department_id`, as editing one does; it wins over `department`, and an id that is not a department answers `400 unknown_department`. A blank team or department name now says "A name is required", apart from the too-long and slash messages.
-- Runtime: `omzero server runtime restart`, `reconcile` and setup report a service healthy only once its rollout is done: the Deployment has the new generation with every replica updated, ready and available, no old pod is left or terminating, and its Service sends only to the new pod. Before, the health check could be answered by the old pod, so a restart reported done before the new pod was up.
-- Installer: releasing the leftover Traefik service no longer prints kubectl's `service/traefik patched`. The installer says `Released Traefik's leftover service` and shows kubectl's output only when the release fails.
-- ERP: moving an existing install to a new pinned image, such as `omz-erp:16.63.0-2` to `16.63.0-3`, pulls the image while the old pod runs and runs the migration once, in the new pod. Before, the migration could start in the pod being replaced. A failed migration keeps the old image recorded, so the next start migrates again.
+- Invite links. Adding a person without a password answers with one link, `https://<server>/join/<token>`, and the Add person page shows it with a Copy link button. The link opens a page that says who invited them to which server, shows their email (editable when the admin allows it), and asks them to choose their own password; then they are signed in, offered a passkey, and land in the app. Without a domain the link uses the server's address.
+- A link works once and expires after 7 days, or 1 to 30 as the admin chooses. A used, expired or withdrawn link says so. **Copy invite link** in a person's row or profile makes a new one and stops the old one; **Withdraw invite link** stops it. The directory shows **Invited**, **Invite expired** or **Joined**.
+- The server stores only the SHA-256 of a link's token. The one-time password the link carries is derived from the token and never stored, by the server or by Keycloak, so an old link signs nobody in. Making, accepting and withdrawing links are audited without the link.
+- New operations `people.invite`, `people.invite_revoke`, `people.invite_open` and `people.invite_accept`, as `omzero people invite <person>` (prints the link), `omzero people invite revoke` and the `people_invite*` MCP tools. `<person>` is an id or any of the person's emails.
+- More than one email per person. One is primary: notifications, the ERP, Sign and the bundled services use it, and it is the account's username. Every email signs in with the same password and finds the person in search.
+- An email belongs to one person, primary or not; anything else is `409 email_taken`. Admins and the person themself add and remove emails and choose the primary one on the profile (and under Edit my profile). Existing people keep their email as the primary one.
+- New operations `people.emails`, `people.email_add`, `people.email_remove` and `people.email_primary`, as `omzero people emails` and `omzero people email add|remove|primary`, and MCP tools. People answers carry `secondary_emails`, `joined_at` and `invite`. Migration 4001 adds `omz.people_emails`, `omz.people_invites` and `omz.people.joined_at`.
+- Keycloak keeps the other emails in the admin-only user attribute `secondary_emails`; sign-in falls back to the account that holds the typed email there. Passkey and Google sign-in still match the primary email. See [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
 
 ## v0.2.1
 

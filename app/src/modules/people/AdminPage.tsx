@@ -5,14 +5,25 @@ import { useSession } from "../../shell/session";
 import { canWritePeople } from "./access";
 import { ErrorState, Loading, PageHeader, PeopleLink, usePeopleNavigate } from "./components";
 import { departmentCreator, personCreator, teamCreator } from "./creators";
+import { EXPIRY_DAYS, InviteShare } from "./access-ui";
 import { EMPTY_FORM, newPersonPayload, type AddPersonForm } from "./new-person";
-import { peopleApi } from "./people-api";
+import { peopleApi, type CreatedPerson } from "./people-api";
 import { personRules, personServerCodes, personServerFields } from "./rules";
-import type { Department, Person, Team } from "./types";
+import type { Department, Team } from "./types";
 
-type AddPersonValues = AddPersonForm & { createPassword: boolean };
+/** How the new person signs in the first time: an invite link they open, or a password the admin shares. */
+type FirstSignIn = "invite" | "password";
 
-const START: AddPersonValues = { ...EMPTY_FORM, createPassword: true };
+type AddPersonValues = AddPersonForm & { firstSignIn: FirstSignIn; inviteDays: string; emailEditable: boolean };
+
+const START: AddPersonValues = { ...EMPTY_FORM, firstSignIn: "invite", inviteDays: "7", emailEditable: false };
+
+const FIRST_SIGN_IN = [
+  { value: "invite", label: "Invite link" },
+  { value: "password", label: "A password I share" },
+];
+
+const INVITE_DAYS = EXPIRY_DAYS.map((value) => ({ value: String(value), label: value === 1 ? "1 day" : `${value} days` }));
 
 const ROLES = [
   { value: "member", label: "Member" },
@@ -58,7 +69,7 @@ function AddPerson(props: { teams: Team[]; departments: Department[] }) {
   const navigate = usePeopleNavigate();
   const [teams, setTeams] = useState(props.teams);
   const [departments, setDepartments] = useState(props.departments);
-  const [created, setCreated] = useState<{ person: Person; password: string | null } | null>(null);
+  const [created, setCreated] = useState<{ person: CreatedPerson; password: string | null } | null>(null);
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   const form = useForm({
     formKey: formKey("people", "add-person"),
@@ -68,8 +79,9 @@ function AddPerson(props: { teams: Team[]; departments: Department[] }) {
     serverCodes: personServerCodes,
     afterSuccess: "reset",
     onSubmit: async (values: AddPersonValues) => {
-      const password = values.createPassword ? createTemporaryPassword() : undefined;
-      const person = await peopleApi.create(newPersonPayload(values, departments, password));
+      const password = values.firstSignIn === "password" ? createTemporaryPassword() : undefined;
+      const invite = password ? undefined : { expires_in_days: Number(values.inviteDays), email_editable: values.emailEditable };
+      const person = await peopleApi.create(newPersonPayload(values, departments, password, invite));
       return { person, password: password ?? null };
     },
     onSuccess: (result) => {
@@ -94,6 +106,7 @@ function AddPerson(props: { teams: Team[]; departments: Department[] }) {
         <section className="people-created" aria-labelledby="created-title">
           <h2 id="created-title">{created.person.name} was added</h2>
           <p><PeopleLink to={`/people/${created.person.id}`}>Open profile</PeopleLink> · {created.person.email}</p>
+          {created.person.invite_link ? <InviteShare name={created.person.name} invite={created.person.invite_link} /> : null}
           {created.password ? (
             <div className="people-password-share">
               <div><strong>Password</strong><p>Share this with {created.person.name}. They can sign in with it right away.</p></div>
@@ -126,9 +139,18 @@ function AddPerson(props: { teams: Team[]; departments: Department[] }) {
           />
           <PickerField name="managerId" label="Manager" multiple={false} create={personCreator} />
           <SelectField name="role" label="Role" options={ROLES} />
-          <CheckboxField name="createPassword" label="Create a password" hint="The password is shown once after the profile is created. Share it directly with the new person." />
+          <SelectField name="firstSignIn" label="First sign-in" options={FIRST_SIGN_IN} />
+          {form.values.firstSignIn === "invite" ? (
+            <>
+              <SelectField name="inviteDays" label="Link works for" options={INVITE_DAYS} />
+              <CheckboxField name="emailEditable" label="Let them change the email when they join" />
+              <p className="people-help">You get one link to send. It signs them in once and asks them to choose their own password.</p>
+            </>
+          ) : (
+            <p className="people-help">The password is shown once after the profile is created. Share it directly with the new person.</p>
+          )}
         </fieldset>
-        <FormActions submit={form.submitting ? "Adding person…" : "Add person"} className="people-form-actions" />
+        <FormActions submit={form.submitting ? "Adding person…" : form.values.firstSignIn === "invite" ? "Add and get link" : "Add person"} className="people-form-actions" />
       </Form>
     </div>
   );

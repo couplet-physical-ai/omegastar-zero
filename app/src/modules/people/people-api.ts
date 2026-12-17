@@ -1,6 +1,6 @@
-import { api } from "../../api/client";
+import { api, withQuery } from "../../api/client";
 import { queryForDirectory, type DirectoryFilters } from "./directory-state";
-import type { Department, OrgNode, Page, Person, PersonPatch, Team } from "./types";
+import type { Department, InviteOptions, IssuedInvite, OrgNode, Page, Person, PersonEmail, PersonPatch, Team } from "./types";
 
 const ROOT = "/api/v1/people";
 
@@ -25,6 +25,18 @@ export interface NewPerson {
   team_ids: string[];
   manager_id: string | null;
   password?: string;
+  /** Without a password the person is invited, and the answer carries the link. */
+  invite?: InviteOptions;
+}
+
+/** A created person, with the invite link when they were added without a password. */
+export type CreatedPerson = Person & { invite_link?: IssuedInvite | null };
+
+function inviteQuery(options: InviteOptions): Record<string, string> {
+  const query: Record<string, string> = {};
+  if (options.expires_in_days !== undefined) query.expires_in_days = String(options.expires_in_days);
+  if (options.email_editable !== undefined) query.email_editable = String(options.email_editable);
+  return query;
 }
 
 export interface GroupWrite {
@@ -51,8 +63,27 @@ export const peopleApi = {
   currentPersonId(): Promise<{ id: string; roles?: string[] }> {
     return api.get<{ id: string; roles?: string[] }>("/api/me");
   },
-  create(input: NewPerson): Promise<Person> {
-    return api.post<Person>(ROOT, input);
+  create(input: NewPerson): Promise<CreatedPerson> {
+    return api.post<CreatedPerson>(ROOT, input);
+  },
+  /** A new invite link for someone who has not joined; earlier links stop working. */
+  invite(id: string, options: InviteOptions = {}): Promise<IssuedInvite> {
+    return api.post<IssuedInvite>(withQuery(`${personPath(id)}/invite`, inviteQuery(options)));
+  },
+  revokeInvite(id: string): Promise<void> {
+    return api.del<void>(`${personPath(id)}/invite`);
+  },
+  async emails(id: string): Promise<PersonEmail[]> {
+    return (await api.get<Page<PersonEmail>>(`${personPath(id)}/emails`)).items;
+  },
+  async addEmail(id: string, email: string): Promise<PersonEmail[]> {
+    return (await api.post<Page<PersonEmail>>(`${personPath(id)}/emails`, { email })).items;
+  },
+  async removeEmail(id: string, email: string): Promise<PersonEmail[]> {
+    return (await api.del<Page<PersonEmail>>(`${personPath(id)}/emails/${encodeURIComponent(email)}`)).items;
+  },
+  async makePrimary(id: string, email: string): Promise<PersonEmail[]> {
+    return (await api.post<Page<PersonEmail>>(`${personPath(id)}/emails/${encodeURIComponent(email)}/primary`)).items;
   },
   update(id: string, patch: PersonPatch): Promise<Person> {
     return api.patch<Person>(personPath(id), patch);

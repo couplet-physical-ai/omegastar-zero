@@ -28,6 +28,8 @@ pub const CLIENT_ID: &str = "omz-server";
 pub const REALM_SETTING: &str = "access.realm";
 /// Settings key of the generated secret of [`CLIENT_ID`].
 pub const SECRET_SETTING: &str = "access.client_secret";
+/// User attribute holding a person's other emails, which sign in like the primary one.
+pub const SECONDARY_EMAILS: &str = "secondary_emails";
 const ADMIN_SCOPE: &str = "kc-admin-api";
 const MASTER: &str = "master";
 const TOKEN_MARGIN: Duration = Duration::from_secs(30);
@@ -278,6 +280,20 @@ impl Keycloak {
             url.query_pairs_mut().append_pair("search", search);
         }
         self.get_json(url, "user").await
+    }
+
+    /// The one user whose [`SECONDARY_EMAILS`] holds `email`, ignoring case; `None` when none or several do.
+    pub async fn user_by_alias(&self, email: &str) -> Result<Option<KcUser>> {
+        let mut url = self.url(&["users"])?;
+        url.query_pairs_mut()
+            .append_pair(
+                "q",
+                &format!("{SECONDARY_EMAILS}:{}", email.trim().to_lowercase()),
+            )
+            .append_pair("briefRepresentation", "false")
+            .append_pair("max", "2");
+        let mut users: Vec<KcUser> = self.get_json(url, "user").await?;
+        Ok(if users.len() == 1 { users.pop() } else { None })
     }
 
     pub async fn update_user(&self, id: Uuid, patch: &UserPatch) -> Result<()> {
@@ -747,6 +763,10 @@ fn apply_patch(rep: &mut Map<String, Value>, patch: &UserPatch) {
             rep.insert(key.to_owned(), Value::String(value.clone()));
         }
     }
+    // The realm uses the email as username, so the username follows a new email.
+    if let Some(email) = &patch.email {
+        rep.insert("username".to_owned(), Value::String(email.clone()));
+    }
     let Some(changes) = &patch.attributes else {
         return;
     };
@@ -1122,7 +1142,7 @@ mod tests {
             apply_patch(&mut rep, &patch);
             assert_eq!(
                 Value::Object(rep),
-                json!({"email": "b@example.com", "attributes": {"a": ["1"]}})
+                json!({"email": "b@example.com", "username": "b@example.com", "attributes": {"a": ["1"]}})
             );
         }
     }

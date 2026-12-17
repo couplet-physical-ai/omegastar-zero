@@ -30,7 +30,7 @@ export const groupName: FieldRule = {
   check: (value) => (typeof value === "string" && value.includes("/") ? "A name cannot contain a slash." : null),
 };
 
-export const personRules: FormRules<AddPersonForm & { createPassword: boolean }> = {
+export const personRules: FormRules<AddPersonForm & { firstSignIn: string; inviteDays: string; emailEditable: boolean }> = {
   name: { required: true, maxLength: MAX_NAME },
   email: { required: true, maxLength: MAX_EMAIL, format: "email" },
   title: { maxLength: MAX_TITLE },
@@ -45,6 +45,7 @@ export const personServerCodes = {
   invalid_group_name: "departmentId",
   unknown_department: "departmentId",
   already_exists: "email",
+  email_taken: "email",
 } as const;
 
 export interface ProfileValues {

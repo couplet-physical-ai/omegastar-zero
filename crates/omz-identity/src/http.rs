@@ -136,16 +136,46 @@ pub(crate) async fn login(
     State(state): State<AppState>,
     Json(body): Json<Login>,
 ) -> Result<Response> {
-    let email = body.email.trim();
-    let user = match Oidc::load(&state)
-        .await?
-        .password_grant(&state, email, &body.password)
-        .await?
-    {
+    let oidc = Oidc::load(&state).await?;
+    let (email, grant) = grant_any_email(&state, &oidc, body.email.trim(), &body.password).await?;
+    let user = match grant {
         Grant::Tokens(set) => claims(&set.access_token)?.sub,
-        Grant::NotSetUp => return change_temporary(&state, email, body.new_password).await,
+        Grant::NotSetUp => return change_temporary(&state, &email, body.new_password).await,
     };
     sign_in(&state, user).await
+}
+
+/// Signs in with the primary email or any secondary one: when Keycloak does not know `typed`, the account
+/// whose `secondary_emails` holds it signs in under its primary email. Answers the email that worked.
+async fn grant_any_email(
+    state: &AppState,
+    oidc: &Oidc,
+    typed: &str,
+    password: &str,
+) -> Result<(String, Grant)> {
+    match oidc.password_grant(state, typed, password).await {
+        Err(
+            error @ Error::Domain {
+                code: "invalid_credentials",
+                ..
+            },
+        ) => match primary_of_alias(state, typed).await? {
+            Some(primary) => {
+                let grant = oidc.password_grant(state, &primary, password).await?;
+                Ok((primary, grant))
+            }
+            None => Err(error),
+        },
+        result => Ok((typed.to_owned(), result?)),
+    }
+}
+
+/// The primary email of the account that has `email` as a secondary one.
+async fn primary_of_alias(state: &AppState, email: &str) -> Result<Option<String>> {
+    let owner = Keycloak::new(state).await?.user_by_alias(email).await?;
+    Ok(owner
+        .map(|user| user.email)
+        .filter(|primary| !primary.is_empty() && !primary.eq_ignore_ascii_case(email)))
 }
 
 /// Signs in with a right temporary password: saves `new_password`, which the person must choose first.

@@ -1,7 +1,40 @@
+/** The waiting invite link of a person who has not joined; the link itself is shown only when made. */
+export interface InviteStatus {
+  id: string;
+  state: "open" | "expired";
+  email_editable: boolean;
+  created_at: string;
+  expires_at: string;
+}
+
+/** A new invite link, `https://<server>/join/<token>`. */
+export interface IssuedInvite {
+  id: string;
+  url: string;
+  email_editable: boolean;
+  expires_at: string;
+}
+
+export interface PersonEmail {
+  email: string;
+  primary: boolean;
+}
+
+export interface InviteOptions {
+  expires_in_days?: number;
+  email_editable?: boolean;
+}
+
 export interface Person {
   id: string;
   name: string;
+  /** The primary email. */
   email: string;
+  /** Other emails that also sign in and find the person. */
+  secondary_emails?: string[];
+  /** Null while the person is invited and has not chosen a password. */
+  joined_at?: string | null;
+  invite?: InviteStatus | null;
   title?: string | null;
   department_id?: string | null;
   team_ids?: string[];
@@ -61,6 +94,17 @@ export interface Department {
 export interface OrgNode {
   person: Person;
   reports: OrgNode[];
+}
+
+/** Where a person is with their account: joined, invited, or their link ran out. */
+export type AccessState = "inactive" | "joined" | "invited" | "invite_expired" | "not_joined";
+
+export function accessState(person: Pick<Person, "active" | "joined_at" | "invite">): AccessState {
+  if (person.active === false) return "inactive";
+  if (person.joined_at || person.joined_at === undefined) return "joined";
+  if (person.invite?.state === "open") return "invited";
+  if (person.invite?.state === "expired") return "invite_expired";
+  return "not_joined";
 }
 
 export function displayValue(value: string | null | undefined): string {

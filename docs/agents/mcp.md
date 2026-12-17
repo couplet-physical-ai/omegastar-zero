@@ -125,6 +125,12 @@ echo '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"access_use
 
 The second answers `{"password": "…", "temporary": true}`. The person signs in with that password and chooses a new one.
 
+## Inviting people and their emails
+
+`people_create` without a `password` invites the person: its answer's `invite_link.url` is one link, `https://<server>/join/<token>`, that signs them in once and makes them choose a password. `people_invite` makes a new link for someone who has not joined (the old one stops working) and `people_invite_revoke` withdraws it. Hand the link to a person; never open it yourself, which would use it up. `people_invite_open` and `people_invite_accept` are the join page's own calls.
+
+`people_emails`, `people_email_add`, `people_email_remove` and `people_email_primary` list and change a person's emails. Each email signs in; the primary one gets notifications. Any of them names the person in `id`. An email that is already someone's is `409 email_taken`. The rules are in [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
+
 ## Meetings
 
 The `meet_*` tools make video call rooms on the server's Jitsi Meet and hand out links into them ([Meetings](../modules/meet.md)):

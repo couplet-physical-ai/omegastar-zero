@@ -17,14 +17,24 @@ pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
     if let Some(title) = person.title.as_deref() {
         validate_text(title, 200, "invalid_title")?;
     }
-    if let Some(department) = person.department.as_deref() {
+    // A department name keeps no surrounding spaces; a blank one was dropped above.
+    let department = person.department.as_deref().map(str::trim).map(str::to_owned);
+    if let Some(department) = department.as_deref() {
         validate_group_name("department", department)?;
     }
     Ok(NewPerson {
         name: person.name.trim().to_owned(),
         email: person.email.trim().to_lowercase(),
+        department,
         ..person
     })
+}
+
+/// `raw` trimmed and lowercased, when it is an email address.
+pub(crate) fn normalize_email(raw: &str) -> Result<String> {
+    let email = raw.trim();
+    validate_email(email)?;
+    Ok(email.to_lowercase())
 }
 
 pub(crate) fn create_request(request: CreatePerson) -> Result<NewPerson> {
@@ -210,6 +220,12 @@ mod tests {
                 "invalid_email",
                 one("email", "An email address is required")
             )
+        );
+        let mut with = person("Ada", "ada@example.org");
+        with.department = Some(" Research ".to_owned());
+        assert_eq!(
+            validate_new_person(with).unwrap().department.as_deref(),
+            Some("Research")
         );
     }
 

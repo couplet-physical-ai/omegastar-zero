@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../../ui";
 import { useSession } from "../../shell/session";
-import { canAdminPeople } from "./access";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, PersonStatus, SectionTitle, formatLocalTime } from "./components";
+import { canAdminPeople, canWritePeople } from "./access";
+import { AccessStatus, EmailsEditor, InviteLinkDialog, formatDay, invitable } from "./access-ui";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, SectionTitle, formatLocalTime } from "./components";
 import { peopleApi } from "./people-api";
-import type { Department, Person, Team } from "./types";
+import type { Department, Person, PersonEmail, Team } from "./types";
 
 export function ProfilePage({ id }: { id: string }) {
   const { me } = useSession();
   const canAdmin = canAdminPeople(me.permissions);
+  const canWrite = canWritePeople(me.permissions);
+  const [inviting, setInviting] = useState(false);
   const [person, setPerson] = useState<Person | null>(null);
   const [manager, setManager] = useState<Person | null>(null);
   const [reports, setReports] = useState<Person[]>([]);
@@ -74,6 +77,28 @@ export function ProfilePage({ id }: { id: string }) {
     }
   };
 
+  const reload = () => {
+    void peopleApi.get(id).then((record) => setPerson(record), () => undefined);
+  };
+
+  const withdraw = async () => {
+    if (!person || !window.confirm(`Withdraw ${person.name}'s invite link? It stops working at once.`)) return;
+    setNotice(null);
+    try {
+      await peopleApi.revokeInvite(person.id);
+      setPerson({ ...person, invite: null });
+      setNotice("The invite link no longer works.");
+    } catch (reason) {
+      setNotice(messageFor(reason, "The invite link could not be withdrawn."));
+    }
+  };
+
+  const emailsChanged = (items: PersonEmail[]) => {
+    if (!person) return;
+    const primary = items.find((item) => item.primary)?.email ?? person.email;
+    setPerson({ ...person, email: primary, secondary_emails: items.filter((item) => !item.primary).map((item) => item.email) });
+  };
+
   if (loading) return <Loading label="Loading profile…" />;
   if (error) return <ErrorState error={error} retry={() => window.location.reload()} />;
   if (!person) return <p className="people-empty-inline">This profile is unavailable.</p>;
@@ -96,10 +121,13 @@ export function ProfilePage({ id }: { id: string }) {
           <div className="people-profile-name">
             <h2>{person.name}</h2>
             {person.title ? <p className="people-profile-title">{person.title}</p> : null}
-            <PersonStatus active={active} />
+            <AccessStatus person={person} />
+            {person.invite ? <p className="people-muted">Invite link {person.invite.state === "open" ? "works until" : "expired on"} {formatDay(person.invite.expires_at)}</p> : null}
           </div>
           <div className="people-profile-actions">
             {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
+            {canWrite && invitable(person) ? <Button className="people-button people-button--secondary" icon="link" type="button" onClick={() => setInviting(true)}>{person.invite ? "Copy new invite link" : "Copy invite link"}</Button> : null}
+            {canWrite && person.invite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => void withdraw()}>Withdraw invite link</Button> : null}
             {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
           </div>
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
@@ -118,12 +146,18 @@ export function ProfilePage({ id }: { id: string }) {
           <section className="people-detail-section">
             <SectionTitle title="Contact" />
             <dl className="people-detail-grid">
-              <Detail label="Email"><a href={`mailto:${person.email}`}>{person.email}</a></Detail>
+              <Detail label="Email"><a href={`mailto:${person.email}`}>{person.email}</a>{(person.secondary_emails ?? []).map((email) => <span key={email} className="people-secondary-email"><a href={`mailto:${email}`}>{email}</a></span>)}</Detail>
               <Detail label="Phone">{person.phone ? <a href={`tel:${person.phone}`}>{person.phone}</a> : "Not set"}</Detail>
               <Detail label="Location">{person.location || "Not set"}</Detail>
               <Detail label="Pronouns">{person.pronouns || "Not set"}</Detail>
             </dl>
           </section>
+          {me.id === person.id || canWrite ? (
+            <section className="people-detail-section">
+              <SectionTitle title="Emails" />
+              <EmailsEditor key={person.id} person={person} onChanged={emailsChanged} />
+            </section>
+          ) : null}
           {person.bio ? <section className="people-detail-section"><SectionTitle title="About" /><p className="people-bio">{person.bio}</p></section> : null}
           <section className="people-detail-section">
             <SectionTitle title="Direct reports" count={reports.length} />
@@ -135,6 +169,7 @@ export function ProfilePage({ id }: { id: string }) {
           </section>
         </div>
       </section>
+      {inviting ? <InviteLinkDialog person={person} open onClose={() => setInviting(false)} onIssued={reload} /> : null}
     </div>
   );
 }

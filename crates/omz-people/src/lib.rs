@@ -1,7 +1,13 @@
 //! People: the directory of people, teams, departments and the org chart.
 
+#[cfg(test)]
+mod coverage_tests;
+mod emails;
 mod groups;
 mod handlers;
+mod invites;
+#[cfg(test)]
+mod live_tests;
 pub mod model;
 mod org;
 #[cfg(test)]

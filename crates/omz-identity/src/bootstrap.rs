@@ -10,7 +10,7 @@ use sqlx::PgPool;
 
 use crate::access::differences;
 use crate::auth::catalog_of;
-use crate::kc::{CLIENT_ID, Keycloak, SECRET_SETTING, realm_name};
+use crate::kc::{CLIENT_ID, Keycloak, SECONDARY_EMAILS, SECRET_SETTING, realm_name};
 use crate::token::random_token;
 
 /// Settings key of the URL browsers reach the server at, such as `https://work.example.com`.
@@ -49,7 +49,7 @@ const GROUP_ROOTS: [&str; 2] = ["teams", "departments"];
 const ADMIN_SCOPE: &str = "kc-admin-api";
 const GOOGLE: &str = "google";
 /// Custom profile attributes and whether users may edit their own.
-const PROFILE: [(&str, &str, Editors); 8] = [
+const PROFILE: [(&str, &str, Editors); 9] = [
     ("title", "Title", Editors::Admin),
     ("department", "Department", Editors::Admin),
     ("manager_id", "Manager", Editors::Admin),
@@ -58,6 +58,7 @@ const PROFILE: [(&str, &str, Editors); 8] = [
     ("timezone", "Time zone", Editors::AdminAndUser),
     ("pronouns", "Pronouns", Editors::AdminAndUser),
     ("photo_version", "Photo version", Editors::Admin),
+    (SECONDARY_EMAILS, "Other emails", Editors::Admin),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -569,7 +570,7 @@ pub(crate) fn merge_profile(mut profile: Value) -> Value {
                 "name": name,
                 "displayName": display,
                 "permissions": {"view": ["admin", "user"], "edit": edit},
-                "multivalued": false,
+                "multivalued": name == SECONDARY_EMAILS,
             }));
         }
     }
@@ -781,6 +782,19 @@ mod tests {
     }
 
     #[test]
+    fn secondary_emails_are_many_and_only_admins_edit_them() {
+        let merged = merge_profile(json!({"attributes": []}));
+        let attributes = merged["attributes"].as_array().unwrap();
+        let find = |name: &str| attributes.iter().find(|a| a["name"] == name).unwrap();
+        assert_eq!(find("secondary_emails")["multivalued"], json!(true));
+        assert_eq!(
+            find("secondary_emails")["permissions"]["edit"],
+            json!(["admin"])
+        );
+        assert_eq!(find("photo_version")["multivalued"], json!(false));
+    }
+
+    #[test]
     fn profile_gains_attributes_once_and_names_become_optional() {
         let start = json!({
             "attributes": [
@@ -813,7 +827,8 @@ mod tests {
                 "location",
                 "timezone",
                 "pronouns",
-                "photo_version"
+                "photo_version",
+                "secondary_emails"
             ]
         );
         assert!(attributes[1].get("required").is_none());
@@ -831,7 +846,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            8
+            9
         );
         assert_eq!(merge_profile(json!("odd")), json!("odd"));
         assert_eq!(
