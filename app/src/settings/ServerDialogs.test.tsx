@@ -39,7 +39,7 @@ describe("Add a domain", () => {
       ["POST", { domain: "work.example.com" }],
       ["PUT", { domain: "work.example.com" }],
     ]);
-    expect(fieldError(field("domain"))).toBe("Work.example.com is not a domain name.");
+    expect(fieldError(field("domain"))).toBe("work.example.com is not a domain name.");
     expect(field("domain")?.value).toBe("Work.Example.com");
     expect(storedDrafts()).toContain("Work.Example.com");
     expect(button(document.body, "Use this domain")).not.toBeNull();
