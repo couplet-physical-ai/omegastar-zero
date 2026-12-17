@@ -498,6 +498,16 @@
   border-color: var(--hairline-strong);
 }
 
+.tasks-projects > li {
+  position: relative;
+}
+
+.tasks-project__delete {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+}
+
 .tasks-project__key {
   color: var(--muted);
   font-family: var(--mono);

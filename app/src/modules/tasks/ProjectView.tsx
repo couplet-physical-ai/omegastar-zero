@@ -9,6 +9,7 @@ import { Board } from "./Board";
 import { usePeople, useTaskChanges, useTasks } from "./data";
 import { Filters } from "./Filters";
 import { TaskRows, useToday } from "./parts";
+import { DeleteProjectDialog, useMayDeleteProjects } from "./Projects";
 import { focusQuickAdd, QuickAdd } from "./QuickAdd";
 import { LoadError } from "./Screens";
 import { applyFilter, boardColumns, EMPTY_FILTER, type Filter, isFiltering, removeTask, savedView, saveView, upsertTask, type View } from "./state";
@@ -42,6 +43,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
     return asked === "list" || asked === "board" ? asked : savedView();
   });
   const [addTo, setAddTo] = useState<Status | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const mayDelete = useMayDeleteProjects();
   const today = useToday();
   if (loaded.data !== source) {
     setSource(loaded.data);
@@ -159,6 +162,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
               { id: "list", label: "List" },
             ]}
           />
+          {project && mayDelete ? (
+            <Button variant="ghost" icon="trash" onClick={() => setDeleting(true)}>
+              Delete project
+            </Button>
+          ) : null}
         </div>
       </div>
       {project?.description ? <p className="tasks-description">{project.description}</p> : null}
@@ -166,6 +174,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       {list.length ? <Filters filter={filter} onChange={setFilter} people={people} labels={labels} shown={shown.length} total={list.length} /> : null}
       {loaded.data && !loaded.data.complete ? <p className="tasks-note">This project has more tasks than one screen loads. Search to find the rest.</p> : null}
       {body}
+      {deleting && project ? <DeleteProjectDialog project={project} onClose={() => setDeleting(false)} onDeleted={() => navigate("/tasks/projects")} /> : null}
     </div>
   );
 }
