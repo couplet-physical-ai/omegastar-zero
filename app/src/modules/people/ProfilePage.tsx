@@ -4,7 +4,7 @@ import { Button } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
 import { AccessStatus, EmailsEditor, InviteLinkDialog, formatDay, invitable } from "./access-ui";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, SectionTitle, formatLocalTime } from "./components";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, SectionTitle, formatLocalTime } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, PersonEmail, Team } from "./types";
 
@@ -22,6 +22,8 @@ export function ProfilePage({ id }: { id: string }) {
   const [reportError, setReportError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<string | null>(null);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
+  const [photoVersion, setPhotoVersion] = useState(0);
   const loading = loadState.id !== id || loadState.loading;
   const error = loadState.id === id ? loadState.error : null;
 
@@ -117,7 +119,7 @@ export function ProfilePage({ id }: { id: string }) {
       />
       <section className="people-profile" aria-label={`${person.name} profile`}>
         <aside className="people-profile-identity">
-          <PersonAvatar id={person.id} name={person.name} size="profile" />
+          <PersonAvatar id={person.id} name={person.name} size="profile" version={photoVersion} />
           <div className="people-profile-name">
             <h2>{person.name}</h2>
             {person.title ? <p className="people-profile-title">{person.title}</p> : null}
@@ -128,6 +130,7 @@ export function ProfilePage({ id }: { id: string }) {
             {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
             {canWrite && invitable(person) ? <Button className="people-button people-button--secondary" icon="link" type="button" onClick={() => setInviting(true)}>{person.invite ? "Copy new invite link" : "Copy invite link"}</Button> : null}
             {canWrite && person.invite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => void withdraw()}>Withdraw invite link</Button> : null}
+            {me.id === person.id || canWrite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button> : null}
             {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
           </div>
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
@@ -169,6 +172,18 @@ export function ProfilePage({ id }: { id: string }) {
           </section>
         </div>
       </section>
+      {removingPhoto ? (
+        <RemovePhotoDialog
+          person={person}
+          self={me.id === person.id}
+          onClose={() => setRemovingPhoto(false)}
+          onRemoved={() => {
+            setRemovingPhoto(false);
+            setPhotoVersion(Date.now());
+            setNotice(`${me.id === person.id ? "Your" : `${person.name}'s`} photo was removed.`);
+          }}
+        />
+      ) : null}
       {inviting ? <InviteLinkDialog person={person} open onClose={() => setInviting(false)} onIssued={reload} /> : null}
     </div>
   );

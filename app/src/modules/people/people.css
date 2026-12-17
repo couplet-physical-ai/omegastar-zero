@@ -1350,3 +1350,10 @@
   padding-top: 0;
   border-top: 0;
 }
+
+.people-photo-remove {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: calc(-1 * var(--s-2));
+}

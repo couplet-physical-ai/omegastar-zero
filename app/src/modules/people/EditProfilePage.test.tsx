@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { EditProfilePage } from "./EditProfilePage";
 
 const ME: Me = { id: "p1", email: "lin@example.org", name: "Lin Wu", roles: ["member"], permissions: ["people:read"], photo_url: null };
@@ -26,6 +26,7 @@ function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof 
     if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: PERSON };
     if (method === "GET" && path === "/api/v1/people/departments") return { status: 200, body: { items: [{ id: "d1", name: "Research" }] } };
     if (method === "PATCH" && path === "/api/v1/people/p1") return patch(body as Record<string, unknown>);
+    if (method === "DELETE" && path === "/api/v1/people/p1/photo") return { status: 204 };
     return undefined;
   });
 }
@@ -37,6 +38,26 @@ afterEach(async () => {
 });
 
 describe("Edit my profile", () => {
+  it("removes my photo after asking, and keeps it when I cancel", async () => {
+    const calls = profileApi(() => ({ status: 200, body: PERSON }));
+    const removals = () => calls.filter((call) => call.method === "DELETE" && call.path === "/api/v1/people/p1/photo");
+    const host = await render(page());
+    await click(button(host, "Remove photo"));
+    let dialog = host.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.textContent).toContain("Remove your photo?");
+    await click(button(dialog, "Cancel"));
+    expect(removals()).toHaveLength(0);
+    expect(host.querySelector("dialog[open]")).toBeNull();
+
+    await click(button(host, "Remove photo"));
+    dialog = host.querySelector("dialog[open]") as HTMLElement;
+    await submit(button(dialog, "Remove photo"));
+    expect(removals()).toHaveLength(1);
+    expect(host.querySelector("dialog[open]")).toBeNull();
+    expect(host.textContent).toContain("Photo removed.");
+  });
+
   it("keeps what was typed when the save fails and shows the server's reason on its field", async () => {
     let attempt = 0;
     const calls = profileApi((body) => {
