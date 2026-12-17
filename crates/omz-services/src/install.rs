@@ -190,7 +190,7 @@ pub(crate) async fn update(state: &AppState, id: &str, body: InstallBody) -> Res
             manifest: None,
         },
         (None, None, Source::Image(image)) => InstallBody {
-            source: Some(image.clone()),
+            source: Some(catalog::newer_pin(image).unwrap_or(image).to_owned()),
             manifest: None,
         },
         (None, None, Source::Inline) => {
@@ -669,6 +669,25 @@ async fn retire_user(state: &AppState, row: &Row, user: Uuid, purge: Purge) {
     if let Err(error) = result {
         warn!(module = %row.id, %error, "the module's account could not be retired");
     }
+}
+
+/// Moves every enabled add-on installed from an older catalog image to the image the catalog pins
+/// now, as an update with no body does. A server upgrade brings its add-ons along this way.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn follow_catalog(state: &AppState) -> Result<()> {
+    let pool = state.db()?.pool();
+    for row in store::all(pool).await? {
+        let Source::Image(image) = &row.source else {
+            continue;
+        };
+        if !row.enabled || catalog::newer_pin(image).is_none() {
+            continue;
+        }
+        if let Err(error) = update(state, &row.id, InstallBody::default()).await {
+            warn!(module = %row.id, %error, "moving an add-on to its pinned image failed");
+        }
+    }
+    Ok(())
 }
 
 /// Health of every enabled module, written back when it changed; operations read again once healthy.

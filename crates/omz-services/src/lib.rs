@@ -188,6 +188,9 @@ pub fn start(state: &AppState) {
 
 #[cfg_attr(test, mutants::skip)]
 async fn watch(state: AppState) {
+    if let Err(error) = install::follow_catalog(&state).await {
+        debug!(%error, "add-on pins not checked");
+    }
     let mut checked: Option<Instant> = None;
     loop {
         let health = if checked.is_none_or(|at| at.elapsed() >= CHECK_EVERY) {

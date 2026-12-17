@@ -26,10 +26,10 @@ pub const ADDONS: [Addon; 1] = [Addon {
     id: "procure",
     name: "Procurement",
     summary: "Purchase requests, approvals, purchase orders, vendors and invoices",
-    image: "ghcr.io/couplet-physical-ai/omz-procure:0.2.0",
+    image: "ghcr.io/couplet-physical-ai/omz-procure:0.2.4",
     license: "Apache-2.0",
     source: "openprocure",
-    revision: "34104dacd436406d9e6e06dde0f153789e6f2be2",
+    revision: "3fe9787b3fc8e968ea3e69430a6c44b44b26d29d",
 }];
 
 /// An add-on as `services.catalog` lists it.
@@ -73,18 +73,47 @@ pub(crate) fn image(source: &str) -> &str {
         .map_or(source, |addon| addon.image)
 }
 
+/// The image an add-on pinned at `installed` moves to: the catalog's pin when `installed` is an
+/// older tag of the same image, else `None`.
+pub(crate) fn newer_pin(installed: &str) -> Option<&'static str> {
+    let repository = |image: &str| {
+        image
+            .rsplit_once(':')
+            .map_or(image, |(name, _tag)| name)
+            .to_owned()
+    };
+    ADDONS
+        .iter()
+        .find(|addon| repository(addon.image) == repository(installed) && addon.image != installed)
+        .map(|addon| addon.image)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{entries, image};
+    use super::{entries, image, newer_pin};
 
     #[test]
     fn a_catalog_id_names_its_image_and_anything_else_stays() {
         assert_eq!(
             image("procure"),
-            "ghcr.io/couplet-physical-ai/omz-procure:0.2.0"
+            "ghcr.io/couplet-physical-ai/omz-procure:0.2.4"
         );
         assert_eq!(image("registry.test/procure:1"), "registry.test/procure:1");
         assert_eq!(image("procurement"), "procurement");
+    }
+
+    #[test]
+    fn an_older_tag_of_an_add_on_moves_to_the_pin() {
+        assert_eq!(
+            newer_pin("ghcr.io/couplet-physical-ai/omz-procure:0.2.0"),
+            Some(super::ADDONS[0].image)
+        );
+        assert_eq!(newer_pin(super::ADDONS[0].image), None);
+        assert_eq!(newer_pin("registry.test/omz-procure:0.2.0"), None);
+        assert_eq!(
+            newer_pin("ghcr.io/couplet-physical-ai/omz-procure"),
+            Some(super::ADDONS[0].image)
+        );
     }
 
     #[test]
