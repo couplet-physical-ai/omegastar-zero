@@ -1,6 +1,6 @@
 [package]
 name = "omz-profile"
-version = "0.2.3"
+version = "0.2.4"
 description = "Omegastar Zero client side: the profile file, pairing codes and certificate-pinned HTTPS"
 license = "Apache-2.0"
 publish = false
