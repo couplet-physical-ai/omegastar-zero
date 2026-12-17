@@ -138,6 +138,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
+| `docs.access_request_withdraw` | DELETE | `/api/v1/docs/pages/{id}/access-requests` | Withdraw your pending access request on a page |
 | `docs.attachment_get` | GET | `/api/v1/docs/attachments/{id}` | Download an attachment with its content type |
 | `docs.attachment_upload` | POST | `/api/v1/docs/pages/{id}/attachments` | Upload a page attachment up to 20 MiB |
 | `docs.comment_create` | POST | `/api/v1/docs/pages/{id}/comments` | Add a page comment |
@@ -153,6 +154,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `docs.page_trash` | DELETE | `/api/v1/docs/pages/{id}` | Move a page and its descendants to trash |
 | `docs.page_update` | PUT | `/api/v1/docs/pages/{id}` | Save a page with optimistic version checking |
 | `docs.recent_list` | GET | `/api/v1/docs/me/recent` | List recently viewed pages |
+| `docs.revision_unname` | DELETE | `/api/v1/docs/pages/{id}/versions/{n}/label` | Take the name off a saved version |
 | `docs.revision_restore` | POST | `/api/v1/docs/pages/{id}/revisions/{version}/restore` | Restore a saved page revision |
 | `docs.revisions_list` | GET | `/api/v1/docs/pages/{id}/revisions` | List a page's versions, the current one first and marked current |
 | `docs.search` | GET | `/api/v1/docs/search` | Search visible pages by title and plain text, best match first |

@@ -2,6 +2,17 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.4
+
+### Delete everywhere
+
+- Tasks: a workspace label can be renamed, recoloured and deleted (`tasks.label_update`, `tasks.label_delete`; Edit labels under a task's Labels). The tasks that carry it change with it, and deleting it takes it off every task. The list says how many tasks carry each label, and so does the delete confirm.
+- Tasks: a task shows its links, and Remove takes one off (`tasks.link_remove`). Before, links could be added through the API but not seen or removed in the app.
+- Docs: after asking for access to a page, Withdraw request takes the request back while it is still pending (`docs.access_request_withdraw`). Only the person who asked can withdraw it.
+- Docs: Remove name takes the name off a named version (`docs.revision_unname`). The version stays in the history with its number and content.
+- Connections: Withdraw on your own pending access request takes it back (`connections.request_withdraw`). A request already approved or denied answers `409 request_already_decided`.
+- Builder: a plugin version that is not the current one can be deleted from the plugin drawer (`platform.plugins.version_delete`). The current version answers `409 version_current`.
+
 ## v0.2.2
 
 To upgrade a v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v021-to-v022): run the installer again, then install Sign if you want it. Invite links and extra emails need no setup.
