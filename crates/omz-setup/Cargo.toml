@@ -23,6 +23,7 @@ omz-identity.workspace = true
 omz-notify.workspace = true
 omz-people.workspace = true
 omz-runtime.workspace = true
+omz-update.workspace = true
 omz-vault.workspace = true
 percent-encoding.workspace = true
 rcgen.workspace = true
@@ -39,13 +40,13 @@ toml.workspace = true
 tracing.workspace = true
 url.workspace = true
 utoipa.workspace = true
+uuid.workspace = true
 x509-parser.workspace = true
 
 [dev-dependencies]
 axum-server.workspace = true
 mutants.workspace = true
 tempfile.workspace = true
-uuid.workspace = true
 tower.workspace = true
 
 [lints]

@@ -137,6 +137,7 @@ omz-erp = { path = "crates/omz-erp" }
 omz-sign = { path = "crates/omz-sign" }
 omz-proxmox = { path = "crates/omz-proxmox" }
 omz-ui = { path = "crates/omz-ui" }
+omz-update = { path = "crates/omz-update" }
 
 [patch.crates-io]
 yrs = { path = "vendor/yrs" }

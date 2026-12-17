@@ -4010,6 +4010,7 @@ dependencies = [
  "omz-notify",
  "omz-people",
  "omz-runtime",
+ "omz-update",
  "omz-vault",
  "percent-encoding",
  "rcgen 0.14.12",
@@ -4108,6 +4109,28 @@ dependencies = [
  "tower",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "omz-update"
+version = "0.2.2"
+dependencies = [
+ "chrono",
+ "flate2",
+ "hex",
+ "mutants",
+ "omz-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
 ]
 
 [[package]]
