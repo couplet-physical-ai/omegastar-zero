@@ -6,13 +6,16 @@ import { ApiError } from "../api/client";
 import { isIos } from "../mobile/native";
 import { apnsRules, apnsServerCodes, apnsServerFields, type ApnsValues, quietRules, quietServerFields, type QuietValues } from "../settings/rules";
 import { LoadFile } from "../settings/LoadFile";
+import { formatDate } from "../settings/format";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
 import {
   Button,
+  Badge,
   Card,
   EmptyState,
   Form,
+  FormDialog,
   formKey,
   FormStatus,
   SelectField,
@@ -25,8 +28,9 @@ import {
   useForm,
   useToast,
 } from "../ui";
-import { type ApnsConfig, type ApnsEnvironment, type Delivery, notifyApi, type PreferenceKey, type Preferences, type TestResult } from "./api";
+import { type ApnsConfig, type ApnsEnvironment, type Delivery, type Device, notifyApi, type PreferenceKey, type Preferences, type TestResult } from "./api";
 import { useNotifyEnabled } from "./Bell";
+import { storedDevice } from "./push";
 import { PushSwitch } from "./PushSwitch";
 
 /** One setting: its name and a line about it on the left, its control on the right. */
@@ -183,6 +187,62 @@ function TestPush() {
   );
 }
 
+/** A phone's name in the list: the name it registered with, else its platform. */
+export const deviceName = (device: Pick<Device, "name" | "platform">): string => device.name?.trim() || (device.platform === "ios" ? "iPhone" : device.platform);
+
+/** Asks before a phone stops getting this person's pushes (`notify.device_remove`). */
+function RemoveDeviceDialog({ device, onClose, onRemoved }: { device: Device; onClose: () => void; onRemoved: () => void }) {
+  const form = useForm({ formKey: null, initial: {}, onSubmit: () => notifyApi.removeDevice(device.id), onSuccess: onRemoved });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Remove ${deviceName(device)}?`}
+      description="It stops getting your push notifications at once. Signing in on it and turning notifications on adds it again."
+      submit="Remove"
+      onClose={onClose}
+    />
+  );
+}
+
+/** The phones that get this person's pushes, each with Remove, so a lost phone can be dropped. This one is turned off above. */
+function Devices() {
+  const toast = useToast();
+  const loaded = useLoad(() => notifyApi.devices(), "notify-devices");
+  const [removing, setRemoving] = useState<Device | null>(null);
+  const here = storedDevice()?.id;
+  if (loaded.loading && !loaded.data) return <Spinner />;
+  if (!loaded.data) return <StatusDot tone="error" label={loaded.error?.message ?? "The phones did not load"} />;
+  if (loaded.data.length === 0) return <p className="notify-settings__foot">No phone gets your push notifications. Turn them on in the iPhone app to add one.</p>;
+  return (
+    <>
+      {loaded.data.map((device) => (
+        <SettingRow key={device.id} label={deviceName(device)} hint={device.created_at ? `Added ${formatDate(device.created_at)}` : undefined}>
+          {device.id === here ? (
+            <Badge>This device</Badge>
+          ) : (
+            <Button size="sm" variant="ghost" aria-label={`Remove ${deviceName(device)}`} onClick={() => setRemoving(device)}>
+              Remove
+            </Button>
+          )}
+        </SettingRow>
+      ))}
+      <p className="notify-settings__foot">Remove a phone you lost or no longer use. To stop pushes on this one, use the switch above.</p>
+      {removing ? (
+        <RemoveDeviceDialog
+          device={removing}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            toast({ tone: "ok", message: `${deviceName(removing)} removed` });
+            setRemoving(null);
+            loaded.reload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 const ENVIRONMENTS = [
   { value: "production", label: "Production (TestFlight and App Store builds)" },
   { value: "sandbox", label: "Sandbox (builds run from Xcode)" },
@@ -300,6 +360,9 @@ export function NotificationSettings() {
     <div className="notify-settings">
       <Card title="This device">
         {isIos() ? <PushSwitch /> : <p className="notify-settings__foot">Pushes go to the iPhone app. Here, the bell shows what is new.</p>}
+      </Card>
+      <Card title="Your phones">
+        <Devices />
       </Card>
       {loaded.data ? (
         <PreferenceList key={JSON.stringify(loaded.data)} initial={loaded.data} />

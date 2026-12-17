@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type Me, SessionProvider } from "../shell/session";
-import { type Call, fakeApi, fieldError, invalid, type Reply, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
+import { button, type Call, click, fakeApi, fieldError, invalid, type Reply, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { NotificationSettings } from "./NotificationSettings";
+import { DEVICE_KEY } from "./push";
 
 const ADMIN: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["admin"], permissions: [], photo_url: null };
 const PREFERENCES = {
@@ -41,6 +42,46 @@ beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   await unmount();
   document.body.innerHTML = "";
+});
+
+describe("Your phones", () => {
+  const DEVICES = [
+    { id: "d-lost", platform: "ios", bundle_id: "org.example.app", environment: "production", name: "Old iPhone", created_at: "2026-10-01T10:00:00Z" },
+    { id: "d-here", platform: "ios", bundle_id: "org.example.app", environment: "production", name: null, created_at: "2026-12-01T10:00:00Z" },
+  ];
+
+  it("lists my phones and removes a lost one after asking, but not this one", async () => {
+    localStorage.setItem(DEVICE_KEY, JSON.stringify({ id: "d-here", token: "00ff" }));
+    let devices = [...DEVICES];
+    const calls = server(({ method, path }) => {
+      if (method === "GET" && path === "/api/v1/notify/devices") return { status: 200, body: { items: devices, next_cursor: null } };
+      if (method === "DELETE" && path === "/api/v1/notify/devices/d-lost") {
+        devices = devices.filter((device) => device.id !== "d-lost");
+        return { status: 204 };
+      }
+      return undefined;
+    });
+    const host = await render(page());
+    await settle();
+    expect(host.textContent).toContain("Old iPhone");
+    expect(host.textContent).toContain("This device");
+    expect(host.querySelector('[aria-label="Remove iPhone"]')).toBeNull();
+    await click(host.querySelector('[aria-label="Remove Old iPhone"]'));
+    const dialog = host.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    await submit(button(dialog, "Remove"));
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/notify/devices/d-lost"]);
+    expect(host.textContent).not.toContain("Old iPhone");
+    localStorage.removeItem(DEVICE_KEY);
+  });
+
+  it("says when no phone gets pushes", async () => {
+    server(({ method, path }) => (method === "GET" && path === "/api/v1/notify/devices" ? { status: 200, body: { items: [], next_cursor: null } } : undefined));
+    const host = await render(page());
+    await settle();
+    expect(host.textContent).toContain("No phone gets your push notifications.");
+  });
 });
 
 describe("Quiet hours", () => {
