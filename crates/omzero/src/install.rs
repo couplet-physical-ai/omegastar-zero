@@ -330,9 +330,10 @@ impl Links {
     }
 }
 
-/// Puts the release `exe` came from (with the progress view and the web app beside it) under `versions/`, makes it
-/// current and links the command, the progress view and the web app through `current`, so the server can later update
-/// itself by switching `current`. True when the release that runs changed.
+/// Puts the release `exe` came from under `versions/`, with the progress view and the web app beside it, and makes it
+/// current.
+/// Links the command, the progress view and the web app through `current`, so the server can later switch it.
+/// True when the release that runs changed.
 pub(crate) fn lay_out(layout: &Layout, exe: &Path, links: &Links) -> Result<bool> {
     let before = layout.current_dir();
     let tui = exe.with_file_name(TUI_NAME);

@@ -2,6 +2,7 @@
 // Answers carry it (`x-omz-version`), and `/healthz` says it.
 // The tab asks `/healthz` every minute while it is visible, and when it comes back into view.
 // Once the server stops answering (a restart), the tab asks every two seconds until it answers again.
+//
 // When the version changes, a web tab says so and reloads to the new bundle.
 // Form drafts live in sessionStorage, so they survive.
 // A bundle older than the server's API reloads at once.

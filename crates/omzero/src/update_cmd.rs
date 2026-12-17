@@ -251,8 +251,9 @@ pub(crate) async fn run(command: UpdateCommand, output: Output) -> Result<()> {
     Ok(())
 }
 
-/// Follows an update until it ends or `limit` passes. The server restarts on the way, so failed requests only mean
-/// it is not back yet; the client is made again each time, since local root access gets a new token on a start.
+/// Follows an update until it ends or `limit` passes.
+/// The server restarts on the way, so a failed request only means it is not back yet.
+/// The client is made again each time, since local root access gets a new token on every start.
 #[cfg_attr(test, mutants::skip)]
 async fn follow(started: Value, limit: Duration, output: Output) -> Result<()> {
     let target = text(&started, "/run/to").to_owned();
@@ -369,8 +370,8 @@ pub(crate) fn self_update_refusal(exe: &Path) -> Option<String> {
     None
 }
 
-/// `omzero self-update`: the latest release's omzero for this machine, checked against `SHA256SUMS`, in place of
-/// this one.
+/// `omzero self-update`: the latest release's omzero for this machine, checked against `SHA256SUMS`.
+/// It takes the place of this one.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn self_update(args: &SelfUpdateArgs) -> Result<()> {
     let exe = env::current_exe()

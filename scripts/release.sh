@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Usage: scripts/release.sh vX.Y.Z [--manual] [--min-from A.B.C] [--dry-run]
-# Sets every package version to X.Y.Z, writes deploy/update.json, commits, tags vX.Y.Z and pushes both; the tag
-# starts the release workflow, which publishes deploy/update.json as the release's update.json.
-# --manual: servers must not update to this release from the app (Settings > Server > Updates); admins run the
-# installer and read the upgrade notes. --min-from A.B.C: only servers on A.B.C or newer update from the app.
+# Sets every package version to X.Y.Z, writes deploy/update.json, commits, tags vX.Y.Z and pushes both.
+# The tag starts the release workflow, which publishes deploy/update.json as the release's update.json.
+# --manual: servers must not update to this release from the app (Settings > Server > Updates).
+#   Admins run the installer for it.
+# --min-from A.B.C: only servers on A.B.C or newer update from the app.
 # With --dry-run it shows the version changes and puts the files back.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

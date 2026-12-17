@@ -1,6 +1,6 @@
-//! Finding the latest release and downloading its assets: from GitHub's latest-release API, or from a directory of
-//! one release's assets named by `OMZ_RELEASE_BASE` (a mirror, an air-gapped copy or a test), as the npm installer
-//! reads it.
+//! Finding the latest release and downloading its assets.
+//! They come from GitHub's latest-release API, or from a directory of one release's assets.
+//! `OMZ_RELEASE_BASE` names that directory (a mirror, an air-gapped copy or a test), as for the npm installer.
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;

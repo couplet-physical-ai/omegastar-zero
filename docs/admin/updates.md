@@ -1,6 +1,6 @@
 # Updates
 
-From v0.2.4 on, a server updates itself from **Settings → Server → Updates**. Everything connected to it follows: open browser tabs reload to the new web app, the desktop app offers its own update, and `omzero` says when it is older than the server. Admins no longer need SSH and `npx` for a plain code release.
+From v0.2.4 on, a server updates itself from **Settings → Server → Updates**, and everything connected to it follows. Open browser tabs reload to the new web app. The desktop app offers its own update, and `omzero` says when it is older than the server. Admins no longer need SSH and `npx` for a plain code release.
 
 The installer is still how you set up a server. It is also how you move to a new major version, or to a release marked for a manual upgrade (see [What the server will not install](#what-the-server-will-not-install)).
 
@@ -39,9 +39,7 @@ it did not answer as 0.2.5 within 120 s (last: connection refused); the service 
 result exit-code, exit status 1, restarted 4 times; last log: …
 ```
 
-The bundled services on K3s are left alone. The new server reconciles them on start only when the release pins new images, as it always does.
-
-The group follows every step through the restart, and the admin's page reloads itself when the new version answers. Admins are notified of how every update ended.
+The bundled services on K3s are left alone; the new server reconciles them on start only when the release pins new images, as it always does. The group follows every step through the restart, and the admin's page reloads itself when the new version answers. Admins are notified of how every update ended.
 
 The audit log records:
 
@@ -83,11 +81,9 @@ The installer lays every release out under `/usr/local/lib/omegastar-zero`:
 /usr/local/share/omegastar-zero/web -> /usr/local/lib/omegastar-zero/current/web
 ```
 
-A release directory is named by its version and the start of its executable's SHA-256. Switching releases is one rename of the `current` link. The executable, the web app and the progress view always change together. After a successful update, only `current` and `previous` are kept.
+A release directory is named by its version and the start of its executable's SHA-256. Switching releases is one rename of the `current` link, so the executable, the web app and the progress view always change together. After a successful update, only `current` and `previous` are kept.
 
-The daemon cannot restart itself and then watch the result, so a one-shot unit does that part. The installer writes `omegastar-zero-update.service` next to `omegastar-zero.service`. It runs `omzero update-finish --job /var/lib/omegastar-zero/update/job.json`. Nothing starts it at boot, and only the daemon starts it.
-
-The daemon already runs as root, so starting that unit needs no sudoers entry and no polkit rule. The unit lives outside the daemon's process, so the restart does not end it. The job file (mode `0600`) holds the two releases, the unit and the step the update is at.
+The daemon cannot restart itself and then watch the result, so a one-shot unit does that part: `omegastar-zero-update.service`, which the installer writes next to `omegastar-zero.service`. It runs `omzero update-finish --job /var/lib/omegastar-zero/update/job.json`. Nothing starts it at boot; only the daemon does. The daemon already runs as root, so that needs no sudoers entry and no polkit rule. The unit lives outside the daemon's process, so the restart does not end it. Its job file (mode `0600`) holds the two releases, the unit and the step the update is at.
 
 ### From the command line
 
