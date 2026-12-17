@@ -115,6 +115,8 @@ pub(crate) struct AccessRequest {
     pub(crate) created_at: DateTime<Utc>,
     pub(crate) decided_at: Option<DateTime<Utc>>,
     pub(crate) can_decide: bool,
+    /// The caller made it and it is still pending, so they may withdraw it.
+    pub(crate) can_withdraw: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -33,6 +33,7 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
         api::list_requests,
         api::approve_request,
         api::deny_request,
+        api::withdraw_request,
         api::list_grants,
         api::create_grant,
         api::revoke_grant,
