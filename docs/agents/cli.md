@@ -378,7 +378,7 @@ The answers to look for:
 - `422 erp_invalid`: `error.fields` names each wrong field, such as `{"lines": "needs at least one line"}`. The books' own refusals, such as paying a draft bill, come back the same way with their message.
 - `409 erp_conflict`: someone changed the document meanwhile; read it again. `409 already_exists`: a record with that name exists.
 
-Backups of the books are `omzero services backup --id erp` and `omzero services restore --id erp --data '{"file": "…"}'`, with `erp:admin`.
+Backups of the books are `omzero services backup --id erp` and `omzero services restore --id erp --data '{"file": "…"}'`, with `erp:admin`. `omzero services backups-list` lists the backups kept on the server and `omzero services backup-delete --id erp --file <file>` deletes one.
 
 ## Raw requests
 

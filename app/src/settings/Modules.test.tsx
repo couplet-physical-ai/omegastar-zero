@@ -90,3 +90,47 @@ describe("Remove a service module", () => {
     expect(storedDrafts()).toBe("");
   });
 });
+
+describe("Backups", () => {
+  const BACKUPS = [
+    { id: "erp", file: "erp-20261216T093005000Z.dump", bytes: 2_400_000, created_at: "2026-12-16T09:30:05Z" },
+    { id: "wiki", file: "wiki-20261215T080000000Z.dump", bytes: 512, created_at: "2026-12-15T08:00:00Z" },
+  ];
+
+  it("lists the kept backups and deletes one after a plain confirm", async () => {
+    let kept = [...BACKUPS];
+    const calls = server(({ method, path }) => {
+      if (method === "GET" && path === "/api/v1/services/backups") return { status: 200, body: { items: kept, next_cursor: null } };
+      if (method === "DELETE" && path === "/api/v1/services/erp/backups/erp-20261216T093005000Z.dump") {
+        kept = kept.slice(1);
+        return { status: 204 };
+      }
+      return undefined;
+    });
+    await render(page());
+    await settle();
+    expect(document.body.textContent).toContain("erp-20261216T093005000Z.dump");
+    expect(document.body.textContent).toContain("2.3 MB");
+    await click(document.querySelector('[aria-label="Delete backup erp-20261216T093005000Z.dump"]'));
+    const confirm = button(document.body, "Delete backup");
+    expect(confirm?.className).toContain("danger");
+    expect(document.querySelector('dialog[open] input')).toBeNull();
+    await submit(confirm);
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/services/erp/backups/erp-20261216T093005000Z.dump"]);
+    expect(document.body.textContent).not.toContain("erp-20261216T093005000Z.dump");
+    expect(document.body.textContent).toContain("wiki-20261215T080000000Z.dump");
+  });
+
+  it("shows no backups to members", async () => {
+    const calls = server(({ path }) => (path === "/api/v1/services/backups" ? { status: 200, body: { items: BACKUPS, next_cursor: null } } : undefined));
+    await render(
+      <SessionProvider me={{ ...ADMIN, roles: ["member"] }} onSignOut={() => Promise.resolve()}>
+        <Modules />
+      </SessionProvider>,
+    );
+    await settle();
+    expect(calls.some((call) => call.path === "/api/v1/services/backups")).toBe(false);
+    expect(document.body.textContent).not.toContain("erp-20261216T093005000Z.dump");
+  });
+});

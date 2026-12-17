@@ -23,6 +23,7 @@ import {
   useForm,
   useToast,
 } from "../ui";
+import { Backups } from "./Backups";
 import { installManifestCodes, installRules, type InstallValues } from "./rules";
 import { type CatalogEntry, installBody, offered } from "./services";
 
@@ -237,6 +238,7 @@ export function Modules() {
         // Remounted, so read again, whenever the installed service modules change.
         <Addons key={services.map((module) => module.id).join(",")} onInstalled={() => void reloadModules()} />
       ) : null}
+      {isAdmin && hosting ? <Backups /> : null}
       {installing ? (
         <InstallDialog
           onClose={() => setInstalling(false)}
