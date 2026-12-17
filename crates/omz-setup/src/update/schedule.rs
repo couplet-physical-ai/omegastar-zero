@@ -1,6 +1,7 @@
-//! The background side: check for a release every few hours, tell the admins once per new version, install it in
-//! the maintenance window when they asked for that, and after a restart write how the last update ended to the audit
-//! log.
+//! The background side of updates.
+//! It checks for a release every few hours and tells the admins once per new version.
+//! It installs one in the maintenance window when they asked for that.
+//! After a restart, it writes how the last update ended to the audit log.
 
 use std::env;
 use std::path::Path;
@@ -119,7 +120,8 @@ pub(crate) fn in_window(time: NaiveTime, window: NaiveTime) -> bool {
     since < WINDOW
 }
 
-/// The release to install on its own now: automatic installs on, in the window, newer and allowed, not tried today.
+/// The release to install on its own now: automatic installs on, in the window, newer and allowed.
+/// Each version is tried once per local day.
 fn automatic(
     settings: &UpdateSettings,
     checked: &Checked,

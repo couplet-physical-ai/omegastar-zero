@@ -1,5 +1,5 @@
-//! Unpacking a release archive: `omzero`, and on Linux `web/` and `omzero-tui`, nothing else and nothing outside the
-//! target directory.
+//! Unpacking a release archive: `omzero`, and on Linux `web/` and `omzero-tui`.
+//! Nothing else, and nothing outside the target directory.
 
 use std::fs::{self, File};
 use std::io::Read;

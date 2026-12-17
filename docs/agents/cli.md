@@ -241,7 +241,15 @@ These commands update a server from the app's releases; [Updates](../admin/updat
 | `omzero server update settings` | `server_update_settings` | `platform:admin` | How often the server checks, automatic installs, and the maintenance window. |
 | `omzero server update settings set [--check on\|off] [--check-every-hours <1-24>] [--auto-install on\|off] [--window HH:MM]` | `server_update_settings_set` | `platform:admin` | Changes them; what you leave out stays. |
 
-`apply` refuses with `409` and a code: `update_running`, `update_unavailable` (nothing newer), `update_manual` (a new major version, or a release marked for the installer), `update_unsupported` (the server does not run from the installer's layout) or `update_version_changed` (`--version` is not the latest release).
+`apply` refuses with `409` and one of these codes:
+
+| Code | Why |
+|------|-----|
+| `update_running` | An update runs. |
+| `update_unavailable` | Nothing newer, or the check failed. |
+| `update_manual` | A new major version, or a release marked for the installer. |
+| `update_unsupported` | The server does not run from the installer's layout. |
+| `update_version_changed` | `--version` is not the latest release. |
 
 ```sh
 sudo omzero server update status

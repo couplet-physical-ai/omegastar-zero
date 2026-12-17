@@ -1,6 +1,7 @@
-// Settings › Server › Updates: the version this server runs, the latest release with its notes, when it was checked,
-// Check now and Update now, how often to check, and automatic installs in a maintenance window. While an update runs
-// the group follows it through the restart; the page reloads itself when the new version answers (serverVersion.ts).
+// Settings › Server › Updates: the version this server runs, and the latest release with its notes.
+// When it was checked, Check now and Update now, how often to check, and automatic installs in a maintenance window.
+// While an update runs, the group follows it through the restart.
+// The page reloads itself when the new version answers (serverVersion.ts).
 import { type ReactNode, useEffect, useState } from "react";
 
 import { errorText } from "../setup/screens";

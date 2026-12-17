@@ -246,7 +246,15 @@ Asks the source for the latest release now and answers the status. Audited as `s
 
 Body optional: `{"version": "0.2.5"}`, the version the caller expects. Checks again, then starts the update in the background and answers `202` with the status, `run.phase` `downloading`. Audited as `server.update.apply`; how it ended is audited when the daemon starts again, as `server.update.done`, `server.update.rolled_back` or `server.update.failed`, with `from`, `to` and `reason`, and every admin is notified.
 
-The update: downloads `SHA256SUMS` and `omzero-<target>.tar.gz` (for example `omzero-x86_64-unknown-linux-gnu.tar.gz`), checks the archive's SHA-256, unpacks it to `<root>/versions/<version>+<sha8>/` (regular files and directories only), runs `omzero version` from it, writes `<data_dir>/update/job.json` and starts `<unit>-update.service`. That unit points `<root>/current` at the new release, restarts the daemon's unit, and waits up to `OMZ_UPDATE_HEALTH_SECS` (120 by default) for `/healthz` to answer the new version twice in a row; otherwise it points `current` back, restarts again, and finishes the job as `rolled_back` (or `failed` when the old release does not come back either) with the unit's state and last log lines as the reason.
+The update runs in these steps:
+
+1. Download `SHA256SUMS` and `omzero-<target>.tar.gz`, such as `omzero-x86_64-unknown-linux-gnu.tar.gz`, and check the archive's SHA-256.
+2. Unpack it to `<root>/versions/<version>+<sha8>/`, regular files and directories only, and run `omzero version` from it.
+3. Write `<data_dir>/update/job.json` and start `<unit>-update.service`.
+4. That unit points `<root>/current` at the new release and restarts the daemon's unit.
+5. It waits up to `OMZ_UPDATE_HEALTH_SECS` (120 by default) for `/healthz` to answer the new version twice in a row.
+
+When the new version does not answer, the unit points `current` back and restarts again. The job ends as `rolled_back`, with the unit's state and last log lines as the reason. It ends as `failed` when the old release does not come back either.
 
 Errors, all `409`: `update_running`, `update_unavailable` (nothing newer, or the check failed), `update_manual` (see `blocked`), `update_unsupported` (see `self_update.reason`), `update_version_changed` (the latest release is not `version`).
 

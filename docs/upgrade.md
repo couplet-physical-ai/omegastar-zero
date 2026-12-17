@@ -1,6 +1,8 @@
 # Upgrade
 
-**From v0.2.4 on, update from Settings → Server → Updates.** The server checks for new releases every 6 hours and tells admins; **Update now** downloads the release, checks it against `SHA256SUMS`, switches to it, restarts and rolls back by itself if the new version does not start. Open browser tabs reload, the desktop app offers its own update, and `omzero self-update` updates the CLI. See [Updates](admin/updates.md). The installer below is for getting to v0.2.4, for a new major version, and for a release whose notes say it needs a manual upgrade.
+**From v0.2.4 on, update from Settings → Server → Updates.** The server checks for new releases every 6 hours and tells admins. **Update now** downloads the release, checks it against `SHA256SUMS` and switches to it. It restarts the server and rolls back by itself if the new version does not start. Open browser tabs reload, the desktop app offers its own update, and `omzero self-update` updates the CLI. See [Updates](admin/updates.md).
+
+The installer below is for getting to v0.2.4, for a new major version, and for a release marked for a manual upgrade.
 
 ## v0.2.2 to v0.2.3
 

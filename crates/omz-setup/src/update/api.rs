@@ -1,5 +1,5 @@
-//! The `server.update.*` operations: the version this server runs and the latest release, Check now, Update now and
-//! the settings. Admins, agents over MCP and `omzero server update …` all use them.
+//! The `server.update.*` operations: the version this server runs, the latest release, Check now, Update now.
+//! And the settings. Admins, agents over MCP and `omzero server update …` all use them.
 
 use axum::extract::State;
 use axum::http::StatusCode;

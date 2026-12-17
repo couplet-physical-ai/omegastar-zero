@@ -197,8 +197,8 @@ impl Layout {
         Ok(dir)
     }
 
-    /// Copies a release from loose files (`binary`, and the progress view and web app when given) into `versions/`,
-    /// as the installer does with what sits next to it and an older install with what it has in place.
+    /// Copies a release from loose files into `versions/`: `binary`, and the progress view and web app when given.
+    /// The installer copies what sits next to it; an older install copies what it has in place.
     pub fn copy_in(&self, version: &str, files: Loose<'_>) -> Result<PathBuf, UpdateError> {
         let staging = self
             .staging()

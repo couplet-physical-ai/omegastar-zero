@@ -1,14 +1,16 @@
-//! Updates without the installer: the server and `omzero self-update` find the latest release, check its
-//! archive against `SHA256SUMS`, unpack it next to the running one and switch to it.
+//! Updates without the installer.
+//! The server and `omzero self-update` find the latest release and check its archive against `SHA256SUMS`.
+//! The server unpacks it next to the running release and switches to it.
 //!
-//! A server keeps every release it ran in a versioned directory, `<root>/versions/<version>+<id>/`, with
-//! `<root>/current` pointing at the one that runs and `<root>/previous` at the one before. The executable on the
-//! `PATH`, the progress view and the web app's directory are links through `current`, so one rename moves all of
-//! them at once and the same rename puts the previous release back ([`layout`]).
+//! A server keeps each release in a versioned directory, `<root>/versions/<version>+<id>/`.
+//! `<root>/current` points at the one that runs, and `<root>/previous` at the one before.
+//! The executable on the `PATH`, the progress view and the web app are links through `current`.
+//! So one rename moves all of them, and the same rename puts the previous release back ([`layout`]).
 //!
-//! The daemon cannot restart itself and then check on the result, so a separate one-shot systemd unit
-//! (`<unit>-update.service`) does the switch, restarts the daemon, waits for it to answer as the new version and
-//! rolls back when it does not ([`finish`]). The daemon and that unit share one job file ([`job`]).
+//! The daemon cannot restart itself and then check on the result.
+//! A one-shot systemd unit, `<unit>-update.service`, switches, restarts the daemon and waits for the new version.
+//! It rolls back when that version does not answer ([`finish`]).
+//! The daemon and that unit share one job file ([`job`]).
 
 pub mod finish;
 pub mod job;

@@ -271,9 +271,9 @@ sudo -i
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install --yes
 ```
 
-It lays out the new release next to the old one, points `/usr/local/bin/omzero` at it when the release changed and restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
+It lays out the new release next to the old one and points `/usr/local/bin/omzero` at it. When the release changed it restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
 
-Upgrade the CLI on your computer with `omzero self-update`, or with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself every 6 hours: **Settings → About → Update now** downloads and installs a new version and restarts the app, and the app says so when its server runs a newer version. The update is signed, and the app installs only what the project's update key signed.
+Upgrade the CLI on your computer with `omzero self-update`, or with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself every 6 hours. **Settings → About → Update now** downloads and installs a new version and restarts the app. The app also says so when its server runs a newer version. The update is signed, and the app installs only what the project's update key signed.
 
 ## Back up
 

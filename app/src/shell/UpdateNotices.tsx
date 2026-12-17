@@ -1,5 +1,6 @@
-// The update lines above every page: "reloading" when the server was updated (everyone), a new server release or a
-// running update (admins), and on the desktop app a newer app, or a server newer than the app, with Update now.
+// The update lines above every page.
+// Everyone sees "reloading" when the server was updated. Admins see a new server release or a running update.
+// The desktop app shows a newer app, or a server newer than the app, with Update now.
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 import { appVersion, desktopUpdates, scheduleDesktopUpdates, selfUpdates } from "../settings/updates";

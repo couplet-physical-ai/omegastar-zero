@@ -1,8 +1,11 @@
-// Every open tab follows the version its server runs. Answers carry it (`x-omz-version`) and `/healthz` says it; the
-// tab asks `/healthz` every minute while it is visible, when it comes back into view, and every two seconds once the
-// server stopped answering (a restart), until it answers again. When the version changes, a web tab says so and
-// reloads to the new bundle (form drafts live in sessionStorage and survive); a bundle older than the server's API
-// reloads at once. The desktop app keeps its own bundle and offers to update itself instead (../settings/updates.ts).
+// Every open tab follows the version its server runs.
+// Answers carry it (`x-omz-version`), and `/healthz` says it.
+// The tab asks `/healthz` every minute while it is visible, and when it comes back into view.
+// Once the server stops answering (a restart), the tab asks every two seconds until it answers again.
+// When the version changes, a web tab says so and reloads to the new bundle.
+// Form drafts live in sessionStorage, so they survive.
+// A bundle older than the server's API reloads at once.
+// The desktop app keeps its own bundle and offers to update itself instead (../settings/updates.ts).
 import { useSyncExternalStore } from "react";
 
 import { api, listenToServer } from "../api/client";

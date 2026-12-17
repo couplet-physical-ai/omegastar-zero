@@ -106,8 +106,9 @@ pub fn router(state: AppState) -> Router {
         .layer(TraceLayer::new_for_http())
 }
 
-/// Every answer says the server's version, so open apps and the CLI notice an update. Pages of the web app are
-/// revalidated on every load, so a reload after an update gets the new bundle; its assets have hashed names.
+/// Every answer says the server's version, so open apps and the CLI notice an update.
+/// Pages of the web app are revalidated on every load, so a reload after an update gets the new bundle.
+/// Its assets have hashed names.
 async fn stamp(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();

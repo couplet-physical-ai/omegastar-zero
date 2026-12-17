@@ -71,7 +71,7 @@ pub(crate) fn parse_window(text: &str) -> Option<NaiveTime> {
 }
 
 impl SettingsChange {
-    /// `settings` with this change, or the first field that is out of range.
+    /// `settings` with the fields given here, or the first field that is out of range.
     pub(crate) fn apply_to(&self, settings: &UpdateSettings) -> Result<UpdateSettings, Error> {
         let mut next = settings.clone();
         if let Some(check) = self.check {

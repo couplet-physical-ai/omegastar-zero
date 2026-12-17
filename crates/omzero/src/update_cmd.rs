@@ -125,7 +125,7 @@ fn on(value: &Value, pointer: &str) -> bool {
     value.pointer(pointer) == Some(&Value::Bool(true))
 }
 
-/// `downloading 0.2.5 (45%)`, `finished: rolled_back — why`.
+/// `0.2.4 → 0.2.5: downloading (45%)`, or `0.2.4 → 0.2.5: rolled back: <why>`.
 pub(crate) fn run_line(run: &Value) -> String {
     let phase = text(run, "/phase").replace('_', " ");
     let progress = run

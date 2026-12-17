@@ -1,8 +1,9 @@
 //! The daemon's systemd unit and the one-shot update unit beside it.
 //!
-//! The daemon runs as root under its unit, so it may start the update unit itself: no polkit rule and no sudoers
-//! entry. The update unit runs outside the daemon's process group, so it lives through the restart it asks for and
-//! can still roll back after it.
+//! The daemon runs as root under its unit, so it may start the update unit itself.
+//! That needs no polkit rule and no sudoers entry.
+//! The update unit runs outside the daemon's process group, so it lives through the restart it asks for.
+//! It can then still roll back.
 
 use std::fs;
 use std::path::{Path, PathBuf};

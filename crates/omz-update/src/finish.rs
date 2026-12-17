@@ -58,7 +58,7 @@ pub struct Finisher<U, P> {
 }
 
 impl<U: Units + Sync, P: Probe + Sync> Finisher<U, P> {
-    /// Finishes the job at `path` and answers it as it ended. A job that already ended is left alone.
+    /// Finishes the job at `path` and answers it as it ended. A job that has an outcome stays as it is.
     pub async fn run(&self, path: &Path) -> Result<Job, UpdateError> {
         let mut job = Job::load(path)?.ok_or_else(|| UpdateError::NoJob {
             path: path.to_owned(),
@@ -139,7 +139,7 @@ impl<U: Units + Sync, P: Probe + Sync> Finisher<U, P> {
         Ok(job)
     }
 
-    /// Points `current` at the release before, restores `previous`, restarts and waits for the old version.
+    /// Points `current` at the release before, restores `previous`, restarts and waits for that release.
     async fn back(&self, job: &Job, layout: &Layout) -> Result<(), String> {
         let relinked = layout
             .point_current(&job.from.dir)
