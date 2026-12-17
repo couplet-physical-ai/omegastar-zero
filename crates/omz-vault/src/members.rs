@@ -1,10 +1,10 @@
 //! Taking people out of Passwords: their vault account, their place in `Shared` and their admin role there.
 //!
-//! Vaultwarden's admin API deletes accounts and changes a member's role, but it cannot take a member out of an
-//! organization; only an organization admin's own client can. So `passwords.shared_remove` does in the vault's
-//! tables (schema `vault` of the server's database, which Vaultwarden shares) what Vaultwarden's own removal
-//! does: the member's collection and group rows go, then the membership, and the account's revision date moves
-//! so its apps sync.
+//! Vaultwarden's admin API deletes accounts and changes a member's role.
+//! It cannot take a member out of an organization; only an organization admin's own client can.
+//! So `passwords.shared_remove` works in the vault's tables (schema `vault` of the server's database).
+//! It does what Vaultwarden's own removal does: the member's collection and group rows go, then the membership.
+//! The account's revision date moves so its apps sync.
 
 use axum::Json;
 use axum::extract::{Path, State};

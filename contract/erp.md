@@ -125,7 +125,7 @@ Before an admin installs the books, `erp.info` answers `404` with code `erp_not_
 | `erp.files_list` | GET `/{doctype}/{id}/files` | | `Items<File>` |
 | `erp.search` | GET `/search` | `q`, `types?` (comma-separated doctypes), `limit?` (per type, 10 by default, at most 50) | `Items<Hit>` |
 
-Deleting a supplier, customer or item works only while nothing in the books uses it; otherwise disable it by sending `{"disabled": true}` to its update, and it stays on the documents that name it but is no longer offered for new ones. Deleting a document works only on a draft; a submitted one is cancelled and a cancelled one stays. Every delete is written to the audit log.
+Deleting a supplier, customer or item works only while nothing in the books uses it. Otherwise disable it: send `{"disabled": true}` to its update. It stays on the documents that name it but is no longer offered for new ones. Deleting a document works only on a draft; a submitted one is cancelled and a cancelled one stays. Every delete is written to the audit log.
 
 Submit, cancel, receive, pay and approval actions post to the books and cannot be repeated safely. They carry `x-omz-destructive`. `erp.reports_run` carries `x-omz-read-only`.
 

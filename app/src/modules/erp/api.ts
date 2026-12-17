@@ -60,7 +60,7 @@ export interface WriteTypes {
 }
 
 export type Submittable = "purchase_order" | "bill" | "invoice";
-/** What can be deleted: a draft document, or a supplier, customer or item nothing uses yet. */
+/** The types `erp.*_delete` takes: purchase orders, bills and invoices (drafts only), suppliers, customers and items. */
 export type Deletable = Submittable | "supplier" | "customer" | "item";
 /** What can be disabled instead of deleted. */
 export type Party = "supplier" | "customer" | "item";

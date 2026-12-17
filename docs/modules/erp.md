@@ -49,7 +49,7 @@ An empty `hook_url` (or `url`) goes back to the default.
 
 ## Deleting
 
-A supplier, customer or item that nothing in the books uses can be deleted. **Delete** on its page asks for its id typed, and the API, MCP and CLI have `erp.suppliers_delete`, `erp.customers_delete` and `erp.items_delete`. Once a document names it, the books keep it and the delete answers `409 erp_linked`. Disable it instead, with **Disable** on its page (the delete dialog offers it too) or `{"disabled": true}` to its update. It stays on old documents and is no longer offered for new ones.
+Suppliers, customers and items each have a tab in the app. One that nothing in the books uses can be deleted: **Delete** on its page asks for its id typed, and agents call `erp.suppliers_delete`, `erp.customers_delete` or `erp.items_delete`. Once a document names it, the books keep it, and the delete answers `409 erp_linked`. Disable it then. **Disable** is on its page and in the answer to a refused delete; agents send `{"disabled": true}` to its update. A disabled record stays on old documents and is not offered for new ones.
 
 Draft purchase orders, bills and invoices can be deleted (`erp.pos_delete`, `erp.bills_delete`, `erp.invoices_delete`). A submitted document is cancelled instead, and a cancelled one stays in the books, so deleting either answers `409 erp_not_draft`.
 
