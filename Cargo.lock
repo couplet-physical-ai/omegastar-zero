@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "omz-update"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "chrono",
  "flate2",

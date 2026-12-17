@@ -1,6 +1,6 @@
 [package]
 name = "omz-update"
-version = "0.2.2"
+version = "0.2.3"
 description = "Omegastar Zero updates: finding the latest release, checking its checksums, the versioned install and the restart with rollback"
 license = "Apache-2.0"
 publish = false
