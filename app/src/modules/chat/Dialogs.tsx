@@ -279,3 +279,20 @@ export function ConfirmDelete({ onClose, onConfirm }: { onClose(): void; onConfi
     </Modal>
   );
 }
+
+/** Archiving a channel asks for its name, typed (`chat.channel_archive`). Only chat admins get here. */
+export function ArchiveChannel({ name, onArchive, onClose, onArchived }: { name: string; onArchive(): Promise<void>; onClose(): void; onArchived(): void }) {
+  // No draft: the dialog keeps the typed name itself and never stores it.
+  const form = useForm({ formKey: null, initial: {}, onSubmit: onArchive, onSuccess: onArchived });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Archive #${name}?`}
+      description="Nobody can post in it, and it leaves everyone's channel list. Its messages are kept, and an admin can bring it back."
+      submit="Archive channel"
+      confirm={{ text: name }}
+      onClose={onClose}
+    />
+  );
+}

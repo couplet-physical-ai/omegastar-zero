@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 
+import { api } from "../../api/client";
 import { haptic } from "../../mobile/native";
 import { type LinkStatus, startEventLoop } from "./events";
 import { buildNarrow, type SearchLookup, type View, viewKey } from "./narrow";
@@ -28,6 +29,8 @@ export interface ChatApi {
   setMuted(streamId: number, muted: boolean): Promise<void>;
   join(name: string): Promise<void>;
   leave(name: string): Promise<void>;
+  /** Archives a channel for everyone (`chat.channel_archive`, chat admins). */
+  archive(streamId: number): Promise<void>;
   loadStreams(): Promise<void>;
   typing(target: SendTarget, op: "start" | "stop"): void;
   upload(file: File): Promise<string>;
@@ -202,6 +205,9 @@ export function useChatStore(): ChatApi {
       },
       async leave(name) {
         await zulip.del("/users/me/subscriptions", { subscriptions: [name] });
+      },
+      async archive(streamId) {
+        await api.del(`/api/v1/chat-channels/${streamId}`);
       },
       async loadStreams() {
         const res = await zulip.get<{ streams: Stream[] }>("/streams", { include_public: true, include_subscribed: true });

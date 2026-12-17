@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { PermissionsProvider } from "../../ui";
 import { button, click, fakeApi, fieldError, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
-import { ChannelBrowser, NewChannel, NewDm, type NewStream } from "./Dialogs";
+import { ArchiveChannel, ChannelBrowser, NewChannel, NewDm, type NewStream } from "./Dialogs";
 import type { ChatState } from "./reducer";
 import { refused } from "./testing";
 
@@ -13,6 +13,29 @@ beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   await unmount();
   document.body.innerHTML = "";
+});
+
+describe("Archive a channel", () => {
+  it("asks for the channel name, typed, before it archives, and shows a refusal in the dialog", async () => {
+    let attempts = 0;
+    let archived = 0;
+    const archive = () => {
+      attempts += 1;
+      return attempts === 1 ? Promise.reject(new Error("Invalid channel ID")) : Promise.resolve();
+    };
+    await render(<ArchiveChannel name="ops" onArchive={archive} onClose={() => undefined} onArchived={() => (archived += 1)} />);
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    const go = button(dialog, "Archive channel") as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await type(dialog.querySelector("input[name=confirm]"), "ops");
+    expect(go.disabled).toBe(false);
+    await submit(go);
+    expect(dialog.textContent).toContain("Invalid channel ID");
+    expect(archived).toBe(0);
+    await submit(go);
+    expect([attempts, archived]).toEqual([2, 1]);
+  });
 });
 
 describe("Create a channel", () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Composer } from "./Composer";
-import { ChannelBrowser, ConfirmDelete, NewChannel, NewDm } from "./Dialogs";
+import { ArchiveChannel, ChannelBrowser, ConfirmDelete, NewChannel, NewDm } from "./Dialogs";
 import { type EmojiCatalog, QUICK, loadCatalog } from "./emoji";
 import type { MessageActions } from "./MessageItem";
 import { MessageList } from "./MessageList";
@@ -11,6 +11,8 @@ import { EditProfile, ProfilePopover } from "./Profile";
 import { RenderedHtml } from "./Rendered";
 import { type ChatState, dmKey, presenceOf, unreadCounts } from "./reducer";
 import { useRouter } from "../../shell/router";
+import { useSession } from "../../shell/session";
+import { holds } from "../../ui";
 import { type Route, pathToRoute, routeToPath } from "./route";
 import { avatarUrl, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
 import { Sidebar, dmLabel } from "./Sidebar";
@@ -310,8 +312,11 @@ function Conversation({
   const { list, messages, error, firstUnread, onSeen, onLoadOlder, key } = useViewMessages(chat, view);
   const users = useMemo(() => Object.values(state.users), [state.users]);
   const [leaving, setLeaving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const { me } = useSession();
   const sub = view.kind !== "dm" ? state.subscriptions[view.streamId] : undefined;
   const stream = view.kind !== "dm" ? state.streams[view.streamId] : undefined;
+  const archivable = view.kind !== "dm" && (sub || stream) && holds(me.permissions, me.roles, "chat:admin") ? view.streamId : null;
   const name = view.kind === "dm" ? dmLabel(state, view.userIds) : (sub?.name ?? stream?.name ?? "channel");
   const single = view.kind === "dm" && view.userIds.length === 1 ? state.users[view.userIds[0] ?? 0] : undefined;
   const status = single ? state.statuses[single.user_id] : undefined;
@@ -349,40 +354,52 @@ function Conversation({
             </span>
           ) : null}
         </div>
-        {sub ? (
+        {sub || archivable !== null ? (
           <div className="chat-head-actions">
-            {sub.subscriber_count !== undefined ? (
+            {sub?.subscriber_count !== undefined ? (
               <span className="chat-muted chat-small chat-members" title="Members">
                 <Icon name="users" size={14} /> {sub.subscriber_count}
               </span>
             ) : null}
-            <button
-              type="button"
-              className="ui-btn ui-btn--sm"
-              onClick={() => void chat.setMuted(sub.stream_id, !sub.is_muted)}
-              aria-pressed={sub.is_muted}
-              aria-label={sub.is_muted ? "Muted" : "Mute"}
-            >
-              <Icon name={sub.is_muted ? "bellOff" : "bell"} size={14} /> <span className="chat-head-label">{sub.is_muted ? "Muted" : "Mute"}</span>
-            </button>
-            <button
-              type="button"
-              className="ui-btn ui-btn--sm"
-              disabled={leaving}
-              aria-label="Leave"
-              onClick={() => {
-                setLeaving(true);
-                chat
-                  .leave(sub.name)
-                  .then(onLeft)
-                  .catch(() => setLeaving(false));
-              }}
-            >
-              <Icon name="leave" size={14} /> <span className="chat-head-label">Leave</span>
-            </button>
+            {sub ? (
+              <>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm"
+                  onClick={() => void chat.setMuted(sub.stream_id, !sub.is_muted)}
+                  aria-pressed={sub.is_muted}
+                  aria-label={sub.is_muted ? "Muted" : "Mute"}
+                >
+                  <Icon name={sub.is_muted ? "bellOff" : "bell"} size={14} /> <span className="chat-head-label">{sub.is_muted ? "Muted" : "Mute"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm"
+                  disabled={leaving}
+                  aria-label="Leave"
+                  onClick={() => {
+                    setLeaving(true);
+                    chat
+                      .leave(sub.name)
+                      .then(onLeft)
+                      .catch(() => setLeaving(false));
+                  }}
+                >
+                  <Icon name="leave" size={14} /> <span className="chat-head-label">Leave</span>
+                </button>
+              </>
+            ) : null}
+            {archivable !== null ? (
+              <button type="button" className="ui-btn ui-btn--sm" aria-label="Archive channel" onClick={() => setArchiving(true)}>
+                <Icon name="archive" size={14} /> <span className="chat-head-label">Archive</span>
+              </button>
+            ) : null}
           </div>
         ) : null}
       </header>
+      {archiving && archivable !== null ? (
+        <ArchiveChannel name={name} onArchive={() => chat.archive(archivable)} onClose={() => setArchiving(false)} onArchived={onLeft} />
+      ) : null}
       {error ? <p className="chat-error-text chat-pad">{error}</p> : null}
       <MessageList
         messages={messages}
