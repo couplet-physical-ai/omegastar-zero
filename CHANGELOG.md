@@ -2,6 +2,14 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.5
+
+Update from **Settings → Server → Updates** (v0.2.4 servers), or run the installer as for v0.2.4.
+
+### Fixes
+
+- Desktop app: the macOS app builds again. Two Settings files had names that differed only in letter case, which macOS treats as the same file, so v0.2.4 shipped without the Mac app.
+
 ## v0.2.4
 
 To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v023-to-v024) describes. From v0.2.4 on, update from **Settings → Server → Updates**.
