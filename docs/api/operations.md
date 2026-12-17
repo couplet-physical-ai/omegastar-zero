@@ -111,6 +111,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `connections.request_access` | POST | `/api/v1/connections/requests` | Request access to a service |
 | `connections.request_approve` | POST | `/api/v1/connections/requests/{id}/approve` | Approve an access request and create its grant |
 | `connections.request_deny` | POST | `/api/v1/connections/requests/{id}/deny` | Deny an access request |
+| `connections.request_withdraw` | DELETE | `/api/v1/connections/requests/{id}` | Withdraw your own pending access request |
 | `connections.requests_list` | GET | `/api/v1/connections/requests` | List requests visible to the caller |
 | `connections.secret_set` | PUT | `/api/v1/connections/{slug}/secret` | Replace the encrypted upstream secret |
 | `connections.update` | PUT | `/api/v1/connections/{slug}` | Update service metadata |
@@ -241,6 +242,7 @@ Each installed service module adds its own operations, with ids `<module>.<name>
 | `platform.plugins.put` | PUT | `/api/v1/platform/plugins/{id}` | Register a plugin, or rename it (admin) |
 | `platform.plugins.update` | PATCH | `/api/v1/platform/plugins/{id}` | Enable or disable a plugin, set its audience or its current version (admin) |
 | `platform.plugins.version_add` | POST | `/api/v1/platform/plugins/{id}/versions` | Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin) |
+| `platform.plugins.version_delete` | DELETE | `/api/v1/platform/plugins/{id}/versions/{version}` | Delete one version of a plugin; the current version cannot be deleted (admin) |
 | `platform.settings.get` | GET | `/api/v1/platform/settings/{key}` | Get one platform setting |
 | `platform.settings.list` | GET | `/api/v1/platform/settings` | List the platform settings with their values and schemas |
 | `platform.settings.reset` | DELETE | `/api/v1/platform/settings/{key}` | Reset a platform setting to its default (admin) |
