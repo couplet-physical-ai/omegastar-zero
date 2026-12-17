@@ -791,6 +791,68 @@ async fn a_request_from_someone_who_left_is_stale() {
 }
 
 #[tokio::test]
+async fn a_requester_withdraws_only_their_own_pending_request() {
+    let Some(fx) = Fixture::create().await else {
+        return;
+    };
+    let (ada, carol) = (fx.caller(ADA).await, fx.caller(CAROL).await);
+    let ask = AskIn {
+        level: Level::Edit,
+        message: String::new(),
+    };
+    access_requests::ask(&fx.state, &carol, fx.page, &ask)
+        .await
+        .unwrap();
+    let app = router(&fx.state);
+    let path = format!("/api/v1/docs/pages/{}/access-requests", fx.page);
+    let by_admin = call(&app, ADA, "DELETE", &path, Value::Null).await;
+    assert_eq!(by_admin.0, StatusCode::NO_CONTENT);
+    assert_eq!(pending(&fx).await.len(), 1, "only the requester withdraws");
+    let unknown = format!("/api/v1/docs/pages/{}/access-requests", Uuid::now_v7());
+    assert_eq!(
+        call(&app, CAROL, "DELETE", &unknown, Value::Null).await.0,
+        StatusCode::NO_CONTENT,
+        "an unknown page answers the same"
+    );
+    assert_eq!(pending(&fx).await.len(), 1);
+    let withdrawn = call(&app, CAROL, "DELETE", &path, Value::Null).await;
+    assert_eq!(withdrawn.0, StatusCode::NO_CONTENT);
+    assert_eq!(pending(&fx).await, Vec::<Uuid>::new());
+    assert_eq!(fx.audits("doc_access_request.withdrawn").await, 1);
+    access_requests::ask(&fx.state, &carol, fx.page, &ask)
+        .await
+        .unwrap();
+    let id = *pending(&fx).await.first().unwrap();
+    access_requests::deny(&fx.state, &ada, id).await.unwrap();
+    assert!(
+        !access_requests::withdraw(&fx.state, &carol, fx.page)
+            .await
+            .unwrap()
+    );
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM omz.docs_access_requests WHERE id = $1")
+            .bind(id)
+            .fetch_one(fx.state.db().unwrap().pool())
+            .await
+            .unwrap();
+    assert_eq!(status, "denied", "a decided request stays");
+    assert_eq!(
+        call(
+            &app,
+            ADA,
+            "POST",
+            &format!("/api/v1/docs/access-requests/{id}/grant"),
+            json!({})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(fx.audits("doc_access_request.withdrawn").await, 1);
+    fx.close().await;
+}
+
+#[tokio::test]
 async fn watchers_hear_of_new_threads_and_edits_once_while_unread() {
     let Some(fx) = Fixture::create().await else {
         return;

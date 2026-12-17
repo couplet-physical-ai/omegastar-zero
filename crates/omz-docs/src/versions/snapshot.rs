@@ -135,3 +135,40 @@ pub async fn named(state: &AppState, caller: &Caller, page: Uuid, label: &str) -
     events::publish_page(state, page, space, "version");
     Ok(version)
 }
+
+/// Takes the name off version `n` of `page`. The snapshot itself stays as it was.
+pub async fn unname(state: &AppState, caller: &Caller, page: Uuid, n: i32) -> Result<Version> {
+    let (mut tx, space) = locked(state, caller, page).await?;
+    let was: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT label FROM omz.docs_page_versions WHERE page_id = $1 AND number = $2 FOR UPDATE",
+    )
+    .bind(page)
+    .bind(n)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let was = was.ok_or(Error::NotFound { what: "version" })?;
+    let version: Version = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE omz.docs_page_versions v SET label = NULL WHERE v.page_id = $1 AND v.number = $2 \
+         RETURNING {VERSION_COLUMNS}"
+    )))
+    .bind(page)
+    .bind(n)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(label) = was {
+        let mut data = Map::new();
+        data.insert("number".to_owned(), Value::from(n));
+        data.insert("label".to_owned(), Value::from(label));
+        db::audit(
+            &mut tx,
+            caller,
+            "docs.version_unnamed",
+            &format!("page:{page}"),
+            data,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    events::publish_page(state, page, space, "version");
+    Ok(version)
+}

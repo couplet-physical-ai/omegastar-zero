@@ -4,6 +4,7 @@
 
 mod ask;
 mod decide;
+mod withdraw;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -21,6 +22,7 @@ use crate::caller::{Caller, Level};
 
 pub use ask::ask;
 pub use decide::{deny, grant};
+pub use withdraw::withdraw;
 
 macro_rules! request_columns {
     () => {
@@ -130,6 +132,23 @@ pub async fn access_request_create(
     caller.read()?;
     ask(&state, &caller, id, &input).await?;
     Ok((StatusCode::ACCEPTED, Json(Asked { requested: true })))
+}
+
+#[utoipa::path(delete, path = "/api/v1/docs/pages/{id}/access-requests", operation_id = "docs.access_request_withdraw",
+    tag = "docs", summary = "Withdraw your pending access request on a page",
+    description = "Take back the access request you have pending on a page, before its admins decide it. Only your \
+own request, and only while it is pending: a granted or denied one stays as it was. The answer is 204 whether or not \
+you had one, so withdrawing reveals nothing about the page.",
+    params(("id" = Uuid, Path)),
+    responses((status = 204, description = "Nothing of yours is pending on the page now")))]
+pub async fn access_request_withdraw(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    caller.read()?;
+    withdraw(&state, &caller, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/access-requests", operation_id = "docs.access_requests_list", tag = "docs",
