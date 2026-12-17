@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { ApiError } from "../../api/client";
 import { describeAudience } from "../../platform/layout";
 import { refreshPlatform } from "../../platform/nav";
-import { addPluginFromUrl, deletePlugin, listPlugins, patchPlugin, putPlugin, uploadPluginBundle } from "../../platform/api";
+import { addPluginFromUrl, deletePlugin, deletePluginVersion, listPlugins, patchPlugin, putPlugin, uploadPluginBundle } from "../../platform/api";
 import { emptyAudience, type Audience, type PluginSummary } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import {
@@ -98,9 +98,34 @@ function RegisterDialog({ onClose, onDone }: { onClose: () => void; onDone: () =
   );
 }
 
+function DeleteVersionDialog({ plugin, version, onClose, onDone }: { plugin: PluginSummary; version: string; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => deletePluginVersion(plugin.id, version),
+    onSuccess: () => {
+      toast({ message: `Deleted version ${version}`, tone: "ok" });
+      onDone();
+      onClose();
+    },
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Delete version ${version} of ${plugin.name}?`}
+      description="Its stored files go too. The current version and the others stay."
+      submit="Delete version"
+      onClose={onClose}
+    />
+  );
+}
+
 function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const form = useForm({
     formKey: formKey("builder", "plugin", plugin.id, "audience"),
     initial: { audience: plugin.audience ?? emptyAudience() },
@@ -182,9 +207,14 @@ function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; o
                   {v.version === plugin.current_version ? (
                     <StatusDot tone="ok" label="Current" />
                   ) : (
-                    <Button size="sm" disabled={busy} onClick={() => void run(`Now on ${v.version}`, () => patchPlugin(plugin.id, { current_version: v.version }))}>
-                      Make current
-                    </Button>
+                    <>
+                      <Button size="sm" disabled={busy} onClick={() => void run(`Now on ${v.version}`, () => patchPlugin(plugin.id, { current_version: v.version }))}>
+                        Make current
+                      </Button>
+                      <Button size="sm" variant="ghost" icon="trash" disabled={busy} aria-label={`Delete version ${v.version}`} onClick={() => setDeleting(v.version)}>
+                        Delete
+                      </Button>
+                    </>
                   )}
                 </li>
               ))}
@@ -192,6 +222,7 @@ function PluginDrawer({ plugin, onClose, onChanged }: { plugin: PluginSummary; o
           </>
         ) : null}
       </div>
+      {deleting ? <DeleteVersionDialog plugin={plugin} version={deleting} onClose={() => setDeleting(null)} onDone={onChanged} /> : null}
     </Drawer>
   );
 }

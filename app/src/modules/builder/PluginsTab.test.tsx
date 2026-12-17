@@ -13,6 +13,37 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
+describe("Plugin versions", () => {
+  it("deletes a version that is not current after asking, and offers no Delete on the current one", async () => {
+    let gone = false;
+    const versions = () => [
+      { version: "2.0.0", digest: "b", source: { kind: "upload" }, created_at: "2026-12-02T10:00:00Z" },
+      ...(gone ? [] : [{ version: "1.0.0", digest: "a", source: { kind: "upload" }, created_at: "2026-12-01T10:00:00Z" }]),
+    ];
+    const calls = fakeApi(({ method, path }) => {
+      if (method === "GET" && path === "/api/v1/platform/plugins") {
+        return { status: 200, body: { items: [{ id: "acme.board", name: "Board", enabled: true, audience: { everyone: true, people: [], roles: [], groups: [] }, current_version: "2.0.0", versions: versions() }] } };
+      }
+      if (method === "DELETE" && path === "/api/v1/platform/plugins/acme.board/versions/1.0.0") {
+        gone = true;
+        return { status: 204, body: null };
+      }
+      return undefined;
+    });
+    const host = await render(<PluginsTab />);
+    await settle();
+    await click(host.querySelector("tbody tr"));
+    expect(document.body.querySelector('[aria-label="Delete version 2.0.0"]')).toBeNull();
+    await click(document.body.querySelector('[aria-label="Delete version 1.0.0"]'));
+    const confirm = document.body.querySelector('dialog[role="alertdialog"]');
+    expect(confirm?.textContent).toContain("Delete version 1.0.0 of Board?");
+    await submit(confirm?.querySelector("form") ?? null);
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/platform/plugins/acme.board/versions/1.0.0"]);
+    expect(document.body.querySelector('[aria-label="Delete version 1.0.0"]')).toBeNull();
+  });
+});
+
 describe("Register a plugin", () => {
   it("keeps what was typed when the server refuses the URL and shows why on the URL field", async () => {
     const calls = fakeApi(({ method, path }) => {

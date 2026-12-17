@@ -77,6 +77,8 @@ export const addPluginFromUrl = (id: string, url: string) =>
   api.post<PluginIngest>(`${BASE}/plugins/${enc(id)}/versions`, { url });
 export const uploadPluginBundle = (id: string, file: Blob) =>
   api.upload<PluginIngest>(`${BASE}/plugins/${enc(id)}/versions`, file, "bundle");
+/** Deletes one version; the server refuses the current one with `409 version_current`. */
+export const deletePluginVersion = (id: string, version: string) => api.del<void>(`${BASE}/plugins/${enc(id)}/versions/${enc(version)}`);
 
 
 export const listSettings = () => api.get<Page<Setting>>(`${BASE}/settings`);
