@@ -35,7 +35,7 @@ function Recipients({ doc }: { doc: SignDocument }) {
             </div>
             {person.rejection_reason ? <p className="sign-recipient__reason">Declined: “{person.rejection_reason}”</p> : null}
           </div>
-          {person.signing_url ? <CopyLink text={person.signing_url} label={`Copy signing link for ${person.name}`} /> : null}
+          {person.signing_url ? <CopyLink text={person.signing_url} label={`Copy link for ${person.name}`} /> : null}
         </li>
       ))}
     </ul>
@@ -313,7 +313,7 @@ function Body({ doc, reload }: { doc: SignDocument; reload: () => void }) {
             title={doc.signing_order === "sequential" ? "Recipients, in signing order" : "Recipients"}
             actions={
               doc.recipients.filter((person) => person.signing_url).length > 1 ? (
-                <CopyLink text={allLinksText(doc.recipients)} label="Copy all signing links">
+                <CopyLink text={allLinksText(doc.recipients)} label="Copy all links">
                   Copy all links
                 </CopyLink>
               ) : null

@@ -22,7 +22,7 @@ export function SigningLinks({ recipients }: { recipients: readonly Recipient[] 
     <div className="sign-stack">
       {linked.length > 1 ? (
         <div>
-          <CopyLink text={allLinksText(linked)} label="Copy all signing links">
+          <CopyLink text={allLinksText(linked)} label="Copy all links">
             Copy all links
           </CopyLink>
         </div>
@@ -39,7 +39,7 @@ export function SigningLinks({ recipients }: { recipients: readonly Recipient[] 
             </span>
           </span>
           <code className="sign-links__url">{person.signing_url}</code>
-          <CopyLink text={person.signing_url ?? ""} label={`Copy signing link for ${person.name}`} />
+          <CopyLink text={person.signing_url ?? ""} label={`Copy link for ${person.name}`} />
         </li>
       ))}
     </ul>

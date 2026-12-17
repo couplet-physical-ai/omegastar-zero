@@ -292,7 +292,7 @@ describe("documents list", () => {
 describe("document detail", () => {
   it("copies signing links, shows the history and voids", async () => {
     const host = await render("/sign/documents/doc-nda");
-    const copy = await until(() => byLabel("Copy signing link for Ada Lovelace"), "copy button");
+    const copy = await until(() => byLabel("Copy link for Ada Lovelace"), "copy button");
     await until(() => byText("li", /Ada Lovelace signed/), "history");
     expect(await violations(host)).toEqual([]);
     await click(copy);
@@ -311,7 +311,7 @@ describe("document detail", () => {
 
   it("copies every signing link at once, one line per person", async () => {
     await render("/sign/documents/doc-nda");
-    await click(await until(() => byLabel("Copy all signing links"), "copy all"));
+    await click(await until(() => byLabel("Copy all links"), "copy all"));
     expect(copied).toEqual(["Ada Lovelace — https://sign.zero.example.com/sign/tok-11\nGrace Hopper — https://sign.zero.example.com/sign/tok-12"]);
   });
 
@@ -458,7 +458,7 @@ describe("send dialog", () => {
     expect(box.querySelector<HTMLInputElement>('input[value="link"]')?.checked).toBe(true);
     expect(await violations(host)).toEqual([]);
     await click(button("Send", box) as HTMLElement);
-    const copy = await until(() => byLabel("Copy signing link for Ada Lovelace"), "link");
+    const copy = await until(() => byLabel("Copy link for Ada Lovelace"), "link");
     expect(calls(fake, "POST", /\/send$/)[0]?.body).toEqual({ distribution: "link" });
     await click(copy);
     expect(copied[0]).toMatch(/^https:\/\/sign\.zero\.example\.com\/sign\//);
