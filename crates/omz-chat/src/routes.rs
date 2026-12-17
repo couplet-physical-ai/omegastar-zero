@@ -27,6 +27,7 @@ pub(super) fn router(state: AppState) -> Router {
         .route("/api/v1/chat-send", post(chat_send))
         .route("/api/v1/chat-messages", post(chat_messages))
         .route("/api/v1/chat-channels", get(chat_channels))
+        .route("/api/v1/chat-channels/archived", get(channels::archived))
         .route("/api/v1/chat-channels/{id}", delete(channels::archive))
         .route(
             "/api/v1/chat-channels/{id}/unarchive",
@@ -91,6 +92,7 @@ pub(crate) struct ChatMessages {
         chat_send,
         chat_messages,
         chat_channels,
+        channels::archived,
         channels::archive,
         channels::unarchive
     ),
@@ -100,7 +102,8 @@ pub(crate) struct ChatMessages {
         ChatResponse,
         ChatTarget,
         ChatSend,
-        ChatMessages
+        ChatMessages,
+        channels::ArchivedChannel
     )),
     tags((name = "chat", description = "Chat accounts and Zulip access"))
 )]
@@ -650,6 +653,7 @@ mod tests {
             "chat.send",
             "chat.messages",
             "chat.channels",
+            "chat.channels_archived",
             "chat.channel_archive",
             "chat.channel_unarchive",
         ] {

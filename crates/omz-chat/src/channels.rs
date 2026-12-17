@@ -1,17 +1,72 @@
-//! Typed channel archive and unarchive: run as the chat owner account, which Zulip lets archive any channel.
+//! Typed channel archive, unarchive and the archived list: run as the chat owner account, which Zulip lets archive any channel.
 
 use std::collections::BTreeMap;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{Method, StatusCode};
 use omz_core::{Actor, AppState, Result, audit};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use utoipa::ToSchema;
 
 use crate::api::{authenticated_request, upstream};
 use crate::storage::owner_account;
 use crate::zulip::{json_response, send_form};
 
 const ADMIN: &str = "chat:admin";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub(crate) struct ArchivedChannel {
+    pub stream_id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub invite_only: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListedChannel {
+    #[serde(flatten)]
+    channel: ArchivedChannel,
+    #[serde(default)]
+    is_archived: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListedChannels {
+    streams: Vec<ListedChannel>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/chat-channels/archived",
+    operation_id = "chat.channels_archived",
+    tag = "chat",
+    summary = "List archived channels, public and private (chat admin); chat.channel_unarchive brings one back",
+    responses((status = 200, description = "Archived channels, by name", body = [ArchivedChannel]))
+)]
+pub(crate) async fn archived(
+    State(state): State<AppState>,
+    actor: Actor,
+) -> Result<Json<Vec<ArchivedChannel>>> {
+    actor.require(ADMIN)?;
+    let owner = owner_account(&state).await?;
+    let query = Some("include_all=true&exclude_archived=false");
+    let request =
+        authenticated_request(&state, &owner, Method::GET, "/api/v1/streams", query).await?;
+    let (_, body) = json_response(request.send().await.map_err(upstream)?).await?;
+    let listed: ListedChannels = serde_json::from_value(body)?;
+    let mut channels: Vec<ArchivedChannel> = listed
+        .streams
+        .into_iter()
+        .filter(|listed| listed.is_archived)
+        .map(|listed| listed.channel)
+        .collect();
+    channels.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Json(channels))
+}
 
 #[utoipa::path(
     delete,
@@ -79,10 +134,11 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use axum::body::Body;
-    use axum::extract::{Path, State};
+    use axum::body::to_bytes;
+    use axum::extract::{Path, Query, State};
     use axum::http::header::AUTHORIZATION;
     use axum::http::{HeaderMap, Method, Request, StatusCode};
-    use axum::routing::delete;
+    use axum::routing::{delete, get};
     use axum::{Form, Json, Router};
     use omz_core::auth::setup_authenticator;
     use omz_core::config::Service;
@@ -130,6 +186,21 @@ mod tests {
         Json(json!({"result": "success", "msg": ""}))
     }
 
+    async fn list_route(
+        State(seen): State<Seen>,
+        headers: HeaderMap,
+        Query(query): Query<Vec<(String, String)>>,
+    ) -> Json<Value> {
+        seen.lock()
+            .unwrap()
+            .push(("GET".to_owned(), 0, auth(&headers), query));
+        Json(json!({"result": "success", "msg": "", "streams": [
+            {"stream_id": 3, "name": "general", "description": "Everyone", "invite_only": false, "is_archived": false},
+            {"stream_id": 9, "name": "ops", "description": "On call", "invite_only": true, "is_archived": true},
+            {"stream_id": 7, "name": "launch", "description": "", "invite_only": false, "is_archived": true},
+        ]}))
+    }
+
     fn user(roles: &[&str]) -> Actor {
         Actor::User {
             id: Uuid::now_v7(),
@@ -159,6 +230,7 @@ mod tests {
         let mut url = PgConnectOptions::from_str(&base).unwrap().to_url_lossy();
         url.set_path(&name);
         let mock = Router::new()
+            .route("/api/v1/streams", get(list_route))
             .route(
                 "/api/v1/streams/{id}",
                 delete(archive_route).patch(update_route),
@@ -190,6 +262,50 @@ mod tests {
             .await
             .unwrap();
         Some(state)
+    }
+
+    #[tokio::test]
+    async fn admins_list_only_archived_channels_by_name_as_the_owner() {
+        let seen = Seen::default();
+        let Some(state) = state_with_mock(&seen).await else {
+            return;
+        };
+        let app = router(state);
+        let uri = "/api/v1/chat-channels/archived";
+
+        let member = user(&["chat:read", "chat:write"]);
+        assert_eq!(
+            call(&app, member, Method::GET, uri).await,
+            StatusCode::FORBIDDEN
+        );
+        assert!(seen.lock().unwrap().is_empty());
+
+        let mut request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        request.extensions_mut().insert(user(&["chat:admin"]));
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(
+            body,
+            json!([
+                {"stream_id": 7, "name": "launch", "description": "", "invite_only": false},
+                {"stream_id": 9, "name": "ops", "description": "On call", "invite_only": true},
+            ])
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![(
+                "GET".to_owned(),
+                0,
+                "Basic b3duZXJAZXhhbXBsZS5jb206b3duZXIta2V5".to_owned(),
+                vec![
+                    ("include_all".to_owned(), "true".to_owned()),
+                    ("exclude_archived".to_owned(), "false".to_owned()),
+                ]
+            )]
+        );
     }
 
     #[tokio::test]

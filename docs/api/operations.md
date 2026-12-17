@@ -130,6 +130,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `chat.channel_archive` | DELETE | `/api/v1/chat-channels/{id}` | Archive a channel for everyone (chat admin); its messages are kept and chat.channel_unarchive brings it back |
 | `chat.channel_unarchive` | POST | `/api/v1/chat-channels/{id}/unarchive` | Bring an archived channel back (chat admin) |
 | `chat.channels` | GET | `/api/v1/chat-channels` | List Zulip channels available to the caller |
+| `chat.channels_archived` | GET | `/api/v1/chat-channels/archived` | List archived channels, public and private (chat admin); chat.channel_unarchive brings one back |
 | `chat.info` | GET | `/api/v1/chat-info` | Get the caller's chat account |
 | `chat.messages` | POST | `/api/v1/chat-messages` | Read messages matching a Zulip narrow |
 | `chat.request` | POST | `/api/v1/chat-request` | Send a request to the caller's Zulip API |
