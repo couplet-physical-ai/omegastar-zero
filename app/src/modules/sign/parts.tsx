@@ -153,7 +153,7 @@ export function CopyLink({ text, label, children = "Copy link" }: { text: string
   );
 }
 
-/** Every signing link as one line per person, "Name — url", for pasting into a chat or a text. */
+/** Every signing link as one line per person, name and url joined by a dash, for pasting into a chat or a text. */
 export const allLinksText = (people: ReadonlyArray<{ name: string; signing_url: string | null }>): string =>
   people
     .filter((person) => person.signing_url)

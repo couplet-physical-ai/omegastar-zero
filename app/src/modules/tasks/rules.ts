@@ -1,6 +1,7 @@
 // The Tasks forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-tasks/src/api.rs` (`KEYS` and `key_of`, `name_of`, `title_of`, `body_of`). `rules.test.ts` reads that
-// file and fails when a rule here drifts from it. The length caps on names, titles and labels are the app's own.
+// `crates/omz-tasks/src/api.rs` (`KEYS` and `key_of`, `name_of`, `title_of`, `body_of`).
+// `rules.test.ts` reads that file and fails when a rule here drifts from it.
+// The length caps on names, titles and labels are the app's own.
 import type { FieldRule } from "../../ui";
 
 export const KEY_MIN = 2;
@@ -30,7 +31,7 @@ export const commentBody: FieldRule = { label: "Comment", required: true };
 export const labelName: FieldRule = { label: "Name", required: true, maxLength: MAX_LABEL_NAME };
 
 /**
- * Where the server's codes land on the project form, for the answer that names no field: a taken key is a 409. The
- * rest (`invalid_name`, `invalid_key`) name their field in `error.fields`.
+ * Where the server's codes land on the project form, for the answer that names no field: a taken key is a 409.
+ * The rest (`invalid_name`, `invalid_key`) name their field in `error.fields`.
  */
 export const projectServerCodes = { project_key_taken: "key" } as const;

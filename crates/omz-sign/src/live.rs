@@ -1,5 +1,6 @@
-//! Live updates for the app's open Sign screens: `GET /api/v1/sign/events` streams server-sent events naming the
-//! document that changed, so a screen loads it again. It is not an operation, since MCP and the CLI do not stream.
+//! Live updates for the app's open Sign screens.
+//! `GET /api/v1/sign/events` streams server-sent events naming the document that changed, so a screen loads it again.
+//! It is not an operation, since MCP and the CLI do not stream.
 //! Each person hears only about their own documents.
 
 use std::convert::Infallible;

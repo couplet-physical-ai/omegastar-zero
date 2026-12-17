@@ -1,5 +1,5 @@
-// Helpers for form tests (happy-dom): render, type like a browser, submit, and answer API calls. Only tests import
-// this file.
+// Helpers for form tests (happy-dom): render, type like a browser, submit, and answer API calls.
+// Only tests import these helpers, so they may patch globals that a real page must not touch.
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -139,10 +139,11 @@ const CONTROLS = "input:not([type=hidden]):not([type=submit]):not([type=button])
 const marked = (element: Element | null | undefined): boolean => Boolean(element?.querySelector(".ui-field__mark"));
 
 /**
- * The controls of the forms under `root` (open dialogs included) whose visible label does not say Required or
- * Optional: a field's own label, the legend of the fieldset around a radio or checkbox list, or the element named by
- * `aria-labelledby`. A box with no visible label at all (a composer with only a placeholder) is not listed; check it
- * has `aria-required` instead.
+ * The controls of the forms under `root`, open dialogs included, whose visible label does not say Required or Optional.
+ * The label is a field's own label, the legend of the fieldset around a radio or checkbox list,
+ * or the element named by `aria-labelledby`.
+ * A box with no visible label at all, such as a composer with only a placeholder, is not listed.
+ * Check that it has `aria-required` instead.
  */
 export function unmarkedFields(root: ParentNode = document.body): string[] {
   const found: string[] = [];

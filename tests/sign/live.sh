@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Live check of the Sign module on a server that tests/runtime/live.sh set up on K3s.
-# It installs Sign through omzero, then puts documents out for signature over the CLI (`omzero sign ...`) and MCP
-# (`omzero mcp`), checks every completed document's signed PDF carries a valid digital signature, and backs the
-# engine's database up and restores it. Signing itself happens in a browser at the links these commands print.
+# It installs Sign through omzero.
+# Then it puts documents out for signature over the CLI (`omzero sign ...`) and MCP (`omzero mcp`).
+# It checks that every completed document's signed PDF carries a valid digital signature.
+# It backs the engine's database up and restores it.
+# Signing itself happens in a browser at the links these commands print.
 #
 #   tests/sign/live.sh install   # sign.admin_install until installed; prints public_url and the certificate.
 #   tests/sign/live.sh cli       # a sequential document over the CLI: upload, recipients, fields, send, links.

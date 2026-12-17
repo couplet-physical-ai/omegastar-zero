@@ -1,5 +1,6 @@
-// `<Form>` and its fields: every form in the app and in plugins renders through these, so each one keeps a draft,
-// checks its rules on the page, shows the server's field errors inline and keeps its values when a save fails.
+// `<Form>` and its fields: every form in the app and in plugins renders through these.
+// So each form keeps a draft, checks its rules on the page, shows the server's field errors inline,
+// and keeps its values when a save fails.
 import {
   createContext,
   type ReactNode,
@@ -172,8 +173,8 @@ export function FormField({ name, label, hint, className, form: explicit, secret
 }
 
 /**
- * "Required" or "Optional" beside every label, read from the same rule that validates the field. It stays out of the
- * field's accessible name: a screen reader hears "required" from the control's own attribute.
+ * "Required" or "Optional" beside every label, read from the same rule that validates the field.
+ * It stays out of the field's accessible name: a screen reader hears "required" from the control's own attribute.
  */
 export function FieldMark({ required }: { required: boolean }) {
   return (
@@ -369,8 +370,8 @@ export interface FieldGroupProps {
   className?: string;
   form?: FormApi<never> | AnyForm;
   /**
-   * The controls: a checkbox list, radios, a matrix. Put `field.id` and the aria props on the first control, so the
-   * focus lands there when the group has an error.
+   * The controls: a checkbox list, radios, a matrix.
+   * Put `field.id` and the aria props on the first control, so the focus lands there when the group has an error.
    */
   children: (field: FieldBinding) => ReactNode;
 }
@@ -677,8 +678,9 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
 const NOT_FIELDS = "[type=hidden], [type=button], [type=submit], [type=reset], [type=image]";
 
 /**
- * The first field a person can type in: enabled, editable and shown. A file input drawn as a button, a field in a
- * closed section or one hidden with `hidden` or `display: none` is skipped.
+ * The first field a person can type in: enabled, editable and shown.
+ * A file input drawn as a button, a field in a closed section, or one hidden with `hidden` or `display: none`,
+ * is skipped.
  */
 export function firstField(root: HTMLElement | null): HTMLElement | null {
   if (!root) return null;

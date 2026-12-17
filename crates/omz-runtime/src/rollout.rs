@@ -134,8 +134,8 @@ fn waiting(why: impl Into<String>) -> Rollout {
     Rollout::Waiting(why.into())
 }
 
-/// Where the rollout of `deployment` stands, from its `ReplicaSets`, its pods and, when it has a Service,
-/// that Service's endpoint slices (`None` when it has none or they cannot be read).
+/// Where the rollout of `deployment` stands, from its `ReplicaSets`, its pods and its Service's endpoint slices.
+/// The slices are `None` when it has no Service or they cannot be read.
 pub(crate) fn state(
     deployment: Option<&Deployment>,
     sets: &[ReplicaSet],

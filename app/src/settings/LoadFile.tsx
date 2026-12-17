@@ -3,8 +3,8 @@ import { type ChangeEvent, useRef } from "react";
 import { Button } from "../ui";
 
 /**
- * A button that reads a text file (a PEM chain, a .p8 key) into a field, since pasting one on a phone is awkward. The
- * file input stays hidden: it is a way to fill the field beside it, not a field of the form.
+ * A button that reads a text file (a PEM chain, a .p8 key) into a field, since pasting one on a phone is awkward.
+ * The file input stays hidden. It only fills the field beside it and is no field of the form itself.
  */
 export function LoadFile({ label, field, accept, onText, className, size = "sm" }: {
   label: string;

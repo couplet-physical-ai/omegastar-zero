@@ -1,5 +1,6 @@
-// The one form engine of the app and its plugins: values, a sessionStorage draft, client rules, server errors on
-// their fields, and the submit state. `<Form>` and the field components in `Form.tsx` render on top of it.
+// The one form engine of the app and its plugins:
+// values, a sessionStorage draft, client rules, server errors on their fields, and the submit state.
+// `<Form>` and the field components in `Form.tsx` render on top of it.
 import { type ChangeEvent, type FormEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { clearDraft, readDraft, restoreDraft, writeDraft } from "./draft";
@@ -10,8 +11,8 @@ export type FieldName<V> = keyof V & string;
 
 export interface UseFormOptions<V extends FormValues, R = unknown> {
   /**
-   * Where the draft lives: module, form and record id, as `formKey("people", "edit", id)` makes it. A form that
-   * passes null keeps no draft.
+   * Where the draft lives: module, form and record id, as `formKey("people", "edit", id)` makes it.
+   * A form that passes null keeps no draft.
    */
   formKey: string | null;
   /** The values the form starts from; a draft is laid over them. Read when the form mounts and when `formKey` changes. */

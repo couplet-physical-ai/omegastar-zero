@@ -1,8 +1,11 @@
-// The Docs forms' field rules. They mirror the server, which stays the source of truth:
-// spaces: `insert` and `check_text` in `crates/omz-docs/src/spaces.rs`, the key `is_team_key` in
-// `crates/omz-docmodel/src/keys.rs`; page titles: `MAX_TITLE` in `crates/omz-docs/src/limits.rs` (`check_lengths` in
-// `pages.rs`, `copy.rs`); templates: `check_fields` in `templates.rs`; version names: `label` in `versions.rs`;
-// comments: `parse` in `m3/comments/body.rs`; access requests: `ask` in `m3/access_requests/ask.rs`.
+// The Docs forms' field rules. They mirror the server, which stays the source of truth.
+// - Spaces: `insert` and `check_text` in `crates/omz-docs/src/spaces.rs`.
+//   The key: `is_team_key` in `crates/omz-docmodel/src/keys.rs`.
+// - Page titles: `MAX_TITLE` in `crates/omz-docs/src/limits.rs`, used by `check_lengths` in `pages.rs` and `copy.rs`.
+// - Templates: `check_fields` in `templates.rs`.
+// - Version names: `label` in `versions.rs`.
+// - Comments: `parse` in `m3/comments/body.rs`.
+// - Access requests: `ask` in `m3/access_requests/ask.rs`.
 // `rules.test.ts` reads those files and fails when a limit here drifts from them.
 import type { FieldRule, FormRules } from "../../ui";
 
@@ -27,7 +30,7 @@ export const keyTakenWords = (key: string) => `Another space already uses ${key 
 export interface SpaceValues {
   name: string;
   key: string;
-  /** The key was typed, so the name no longer rewrites it. */
+  /** The key was typed, so it stays as typed when the name changes. */
   keyEdited: boolean;
   description: string;
 }

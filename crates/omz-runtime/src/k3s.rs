@@ -227,8 +227,9 @@ impl K3s {
         })
     }
 
-    /// Where the rollout of the Deployment `name` stands: done once its newest pod generation alone is ready
-    /// and its Service sends to that generation only, so a health check through the Service reaches a new pod.
+    /// Where the rollout of the Deployment `name` stands.
+    /// It is done once its newest pod generation alone is ready and its Service sends to that generation only.
+    /// Then a health check through the Service reaches a new pod.
     /// When the endpoint slices cannot be read, only the pods are checked.
     #[cfg_attr(test, mutants::skip)]
     pub async fn rollout(&self, name: &str) -> Result<Rollout, RuntimeError> {

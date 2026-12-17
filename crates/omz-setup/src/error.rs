@@ -160,8 +160,8 @@ fn field_advice(code: &str) -> Option<&'static str> {
     }
 }
 
-/// A field's message followed by what to do about it, so a form shows the advice under the field; an
-/// [`omz_core::Error::Invalid`] answer's own hint only points API callers at `error.fields`.
+/// A field's message followed by what to do about it, so a form shows the advice under the field.
+/// An [`omz_core::Error::Invalid`] answer's own hint only points API callers at `error.fields`.
 fn with_advice(message: &str, advice: Option<&str>) -> String {
     let Some(advice) = advice.filter(|advice| *advice != API_REFERENCE_HINT) else {
         return message.to_owned();

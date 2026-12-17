@@ -1,8 +1,10 @@
-// Where the platform's answers land on a form. A value that does not fit its type comes back as `invalid_input` with
-// `error.fields` naming its path (`crates/omz-platform/src/error.rs`): `tags[1]` written `tags.1`, and inside a batch
-// `ops.N.<path>` (`at_op` in `apis/batch.rs`). A bad spec, layout or plugin document still comes back as
-// `invalid_spec` with no `error.fields`, naming the path only in the message as `<path>: <reason>` (several joined by
-// `; ` after `spec: ` for a whole spec).
+// Where the platform's answers land on a form.
+// A value that does not fit its type comes back as `invalid_input`,
+// with `error.fields` naming its path (`crates/omz-platform/src/error.rs`).
+// `tags[1]` is written `tags.1`, and inside a batch the path is `ops.N.<path>` (`at_op` in `apis/batch.rs`).
+// A bad spec, layout or plugin document still comes back as `invalid_spec` with no `error.fields`.
+// Only its message names the path, as `<path>: <reason>`.
+// For a whole spec, several of those follow `spec: `, joined by `; `.
 import { ApiError } from "../api/client";
 
 /** Which form field a path belongs to; null when it belongs to none. */
@@ -42,8 +44,9 @@ function itemReason(rest: string, reason: string): string {
 }
 
 /**
- * A record write's `error.fields` with each path on the form field it belongs to: `tags.1` and `ops.0.tags.1` on
- * `tags`, saying which item. A path that belongs to no field stays as it is, so the form tells it at the top.
+ * A record write's `error.fields` with each path on the form field it belongs to:
+ * `tags.1` and `ops.0.tags.1` land on `tags`, saying which item.
+ * A path that belongs to no field stays as it is, so the form tells it at the top.
  */
 export function recordFields(error: ApiError, fieldOf: FieldOf): ApiError {
   const fields: Record<string, string> = {};

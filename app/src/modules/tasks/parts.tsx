@@ -5,8 +5,8 @@ import { dueState, dueText, isoDay, listMove, priorityInfo } from "./state";
 import type { Label, Priority, Status, Task } from "./types";
 
 /**
- * A typed field as the shared `FieldError` takes it. Its props are typed `FieldBinding<unknown>`, which a
- * `FieldBinding<string>` does not fit because of its `onChange`; `FieldError` reads only the id and the error.
+ * A typed field as the shared `FieldError` takes it. Its props are typed `FieldBinding<unknown>`,
+ * which a `FieldBinding<string>` does not fit because of its `onChange`. `FieldError` reads only the id and the error.
  */
 export const bound = <T,>(field: FieldBinding<T>): FieldBinding => field as unknown as FieldBinding;
 

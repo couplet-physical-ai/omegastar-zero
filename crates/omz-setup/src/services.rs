@@ -444,8 +444,9 @@ pub(crate) async fn start(
     Ok(applied)
 }
 
-/// Waits until the service's rollout is done, then polls its health URL until it answers 2xx while the same
-/// new pod is the only one its Service sends to, so the answer cannot come from the pod being replaced.
+/// Waits until the service's rollout is done, then polls its health URL.
+/// It waits for a 2xx answer while the same new pod is the only one its Service sends to,
+/// so the answer cannot come from the pod being replaced.
 /// Gives up after 15 minutes with what it waited for and the container's last log lines.
 #[cfg_attr(test, mutants::skip)]
 pub(crate) async fn wait_healthy(

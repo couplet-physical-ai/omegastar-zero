@@ -42,8 +42,8 @@ pub(crate) struct Step {
     pub(crate) role: String,
 }
 
-/// Each recipient's step in the webhook's document. Copies are left out: the engine marks a copy signed from
-/// the start, and it does nothing itself.
+/// Each recipient's step in the webhook's document. Copies are left out:
+/// the engine marks a copy signed from the start, and it does nothing itself.
 pub(crate) fn steps(document: &Value) -> Vec<Step> {
     document
         .get("recipients")

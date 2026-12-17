@@ -1,7 +1,8 @@
 //! Sign: documents out for electronic signature, templates, and links to sign or to share a signed PDF.
 //!
-//! The work runs on a bundled signing engine, Documenso Community Edition (AGPL-3.0), run unmodified from its
-//! official image (see [`engine`]). An admin installs it; the server then keeps it running on K3s.
+//! The work runs on a bundled signing engine, Documenso Community Edition (AGPL-3.0),
+//! run unmodified from its official image (see [`engine`]).
+//! An admin installs it; the server then keeps it running on K3s.
 //!
 //! - Every OMZ person gets an account in the engine and an API token that the server keeps and never shows
 //!   (see [`people`]). Calls run with the caller's own token, so the engine's audit trail names them.

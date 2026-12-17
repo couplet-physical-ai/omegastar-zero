@@ -1,7 +1,9 @@
-// The sign-in forms' field rules. The server stays the source of truth: `login` and `change_temporary` in
-// `crates/omz-identity/src/http.rs` (the email is trimmed, a wrong pair is 401 `invalid_credentials`) and
-// `check_new_password` in `crates/omz-identity/src/credentials.rs` (a new password is not blank, 400
-// `invalid_password`). The 8-character floor for a new password is the one the setup wizard's admin password has
+// The sign-in forms' field rules. The server stays the source of truth.
+// - `login` and `change_temporary` in `crates/omz-identity/src/http.rs`:
+//   the email is trimmed, and a wrong pair is 401 `invalid_credentials`.
+// - `check_new_password` in `crates/omz-identity/src/credentials.rs`:
+//   a new password is not blank, else 400 `invalid_password`.
+// A new password needs at least 8 characters, like the setup wizard's admin password
 // (`check_admin` in `crates/omz-setup/src/api.rs`).
 import type { FormRules } from "../ui";
 

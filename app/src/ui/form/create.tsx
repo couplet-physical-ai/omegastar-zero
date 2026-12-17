@@ -1,7 +1,8 @@
-// "Add new …" at the end of every list of things people can create: a department in Add person, a supplier in a
-// purchase order. The entry opens the entity's own small create form in a dialog, and the new entity is picked in the
-// list when it is saved; the form behind keeps everything typed in it. Lists show the entry only to people who hold
-// the permission the server checks.
+// "Add new …" at the end of every list of things people can create:
+// a department in Add person, a supplier in a purchase order.
+// The entry opens the entity's own small create form in a dialog.
+// When it is saved, the list picks the new entity, and the form behind keeps everything typed in it.
+// Lists show the entry only to people who hold the permission the server checks.
 import { type ComponentType, createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -61,8 +62,8 @@ export interface CreateRow {
 }
 
 /**
- * The "Add new …" rows of a list that holds several kinds of thing (people, departments, teams and roles in a share
- * list): one row per creator, and the dialog of whichever row was chosen.
+ * The "Add new …" rows of a list that holds several kinds of thing, such as people, departments, teams and roles
+ * in a share list. There is one row per creator, and the dialog of whichever row was chosen.
  */
 export function useCreateEntries<T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode } {
   const can = useCan();

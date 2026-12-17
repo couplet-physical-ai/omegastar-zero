@@ -5,8 +5,10 @@ The engine is Documenso Community Edition, run unmodified from its official imag
 screens and the `sign.*` operations, which the MCP server (`sign_*` tools) and the CLI (`omzero sign …`) also
 offer. Documenso's own screens are not shown to people; recipients sign on its signing pages, at the links below.
 
-Every operation lives under `/api/v1/sign`, has the tag `sign` and an operation id `sign.<verb>`. Errors use
-[errors.md](errors.md). Lists use keyset pagination: `?limit=` (1-100, default 50) and `?cursor=`, answering
+Every operation lives under `/api/v1/sign`, has the tag `sign` and an operation id `sign.<verb>`.
+Errors use [errors.md](errors.md).
+
+Lists use keyset pagination: `?limit=` (1-100, default 50) and `?cursor=`, answering
 `Items<T> = {items: T[], next_cursor: string|null}`.
 
 ## Permissions
@@ -117,8 +119,8 @@ interface PublicLink {          // Documenso direct template link: anyone with i
 
 Recipient input: `{id?: string, name: string, email: string, role: Role, order?: number}`.
 Field input: `{id?: string, recipient_id?: string, recipient_email?: string, type, page, x, y, width, height,
-required?: boolean, label?: string, placeholder?: string, options?: string[]}`; one of `recipient_id` or
-`recipient_email` names the recipient.
+required?: boolean, label?: string, placeholder?: string, options?: string[]}`.
+One of `recipient_id` or `recipient_email` names the recipient.
 
 ## Operations
 
@@ -190,17 +192,20 @@ interface Smtp { host: string; port: number; username: string | null; password?:
 interface Certificate { source: "self_signed" | "custom"; subject: string; issuer: string; not_after: string; sha256: string }
 ```
 
-Error codes: 404 `sign_not_installed`, 409 `sign_not_ready` (installing or off), 409 `sign_not_draft`,
-409 `sign_not_pending`, 409 `sign_not_completed`, 409 `sign_not_ready_to_send` (a signer without a field), 409 `sign_link_only`, 409 `sign_busy`, 422 `sign_invalid`
-with `error.fields`, 502 `sign_engine` (Documenso refused or failed; message carries its words).
+Error codes: 404 `sign_not_installed`, and 409 `sign_not_ready` while installing or off.
+Other 409s: `sign_not_draft`, `sign_not_pending`, `sign_not_completed`, `sign_link_only`, `sign_busy`,
+and `sign_not_ready_to_send` for a signer without a field.
+422 `sign_invalid` comes with `error.fields`.
+502 `sign_engine` means Documenso refused or failed, and its message carries Documenso's words.
 
 ## Not operations
 
 - `GET /api/v1/sign/events`: server-sent events for open screens (`sign:read`). Event names
   `document.created|updated|sent|viewed|signed|completed|declined|voided|deleted`, data
   `{document_id, recipient_id?, actor_name?}`; `lagged` with the number missed. The app reloads what changed.
-- `POST /api/v1/sign/hooks`: Documenso's webhooks (header `X-Documenso-Secret`), turned into notifications to the
-  sender (kind module, url `/sign/documents/<id>`) for viewed, signed, completed and declined, and into events.
+- `POST /api/v1/sign/hooks`: Documenso's webhooks (header `X-Documenso-Secret`).
+  They turn into events, and into notifications to the sender (kind module, url `/sign/documents/<id>`)
+  for viewed, signed, completed and declined.
 - `GET /api/v1/sign/shared/{token}`: anonymous; the signed PDF of a share, inline (`?download=1` attaches it),
   404 once expired or revoked.
 

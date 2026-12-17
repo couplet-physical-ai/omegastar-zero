@@ -25,7 +25,7 @@ export function joinToken(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
-/** What to say when a link no longer works, from the server's error code. */
+/** What to say when an invite link cannot be used: used, expired, revoked or unknown, from the server's error code. */
 export function linkProblem(failure: unknown): { title: string; text: string } {
   const code = failure instanceof ApiError ? failure.code : "";
   if (code === "invite_used") return { title: "This invite link was already used", text: "Sign in with your email and the password you chose." };

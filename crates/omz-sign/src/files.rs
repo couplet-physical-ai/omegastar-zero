@@ -1,5 +1,6 @@
-//! A document's PDFs: the original, the signed copy and the signing certificate. OMZ keeps its own copy of the
-//! signed PDF and the certificate once a document completes, and shares them through links that expire.
+//! A document's PDFs: the original, the signed copy and the signing certificate.
+//! OMZ keeps its own copy of the signed PDF and the certificate once a document completes,
+//! and shares them through links that expire.
 
 use axum::body::Body;
 use axum::extract::{Path, Query, State};

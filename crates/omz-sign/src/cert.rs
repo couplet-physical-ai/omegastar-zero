@@ -1,5 +1,6 @@
-//! The certificate the engine signs completed documents with: a self-signed one made for this server on
-//! install, or one an admin brings from a certificate authority. Both are PKCS#12, kept as module secrets.
+//! The certificate the engine signs completed documents with.
+//! It is a self-signed one made for this server on install, or one an admin brings from a certificate authority.
+//! Both are PKCS#12, kept as module secrets.
 
 use std::fmt::Display;
 

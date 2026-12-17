@@ -1,7 +1,9 @@
 // The Access forms' field rules. They mirror the identity handlers, which stay the source of truth:
-// `check_role` and `create_group` in `crates/omz-identity/src/access.rs`, `BUILTIN_ROLES` in
-// `crates/omz-identity/src/bootstrap.rs`, `is_internal` in `crates/omz-identity/src/auth.rs` and `check_new_password`
-// in `crates/omz-identity/src/credentials.rs`. `rules.test.ts` reads those files and fails when they drift apart.
+// `check_role` and `create_group` in `crates/omz-identity/src/access.rs`,
+// `BUILTIN_ROLES` in `crates/omz-identity/src/bootstrap.rs`,
+// `is_internal` in `crates/omz-identity/src/auth.rs`,
+// and `check_new_password` in `crates/omz-identity/src/credentials.rs`.
+// `rules.test.ts` reads those files and fails when they drift apart.
 import type { FieldRule, FormRules } from "../../ui";
 
 export const MAX_ROLE_NAME = 63;

@@ -216,8 +216,9 @@ async function sendingLines<T>(rows: readonly LineDraft[], send: (lines: LineWri
 }
 
 /**
- * One cell of a line, labelled with its Required or Optional mark. The cells live inside the `lines` array, so no
- * rule of their own gives the mark: a used line needs its item and quantity, and a blank rate takes the item's price.
+ * One cell of a line, labelled with its Required or Optional mark.
+ * The cells live inside the `lines` array, so no rule of their own gives the mark.
+ * A used line needs its item and quantity, and a blank rate takes the item's price.
  */
 function LineCell({ field, label, required, children }: { field: FieldBinding; label: string; required: boolean; children: ReactNode }) {
   return (

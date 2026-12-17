@@ -38,8 +38,9 @@ export function chatErrorMessage(error: unknown): string {
 }
 
 /**
- * A failed chat call as a form shows it: the chat server answers `{"result":"error","msg","code","var_name"}` through
- * the proxy, which becomes the error's message, its code and, when it names a parameter, that field.
+ * A failed chat call as a form shows it.
+ * Through the proxy, the chat server answers `{"result":"error","msg","code","var_name"}`.
+ * That becomes the error's message, its code and, when it names a parameter, that field.
  */
 export function chatFailure(error: unknown): unknown {
   if (!(error instanceof ApiError) || isChatStarting(error)) return error;

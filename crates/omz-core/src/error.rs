@@ -11,8 +11,8 @@ use sqlx::migrate::MigrateError;
 use tracing::error;
 
 /// A failure any handler can return.
-/// It answers with its HTTP status and the JSON body `{"error":{"code","message","hint"}}`, plus `fields` for
-/// [`Error::Invalid`], as described in `contract/errors.md`.
+/// It answers with its HTTP status and the JSON body `{"error":{"code","message","hint"}}`,
+/// plus `fields` for [`Error::Invalid`], as described in `contract/errors.md`.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{message}")]

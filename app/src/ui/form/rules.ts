@@ -1,7 +1,8 @@
-// Field rules: what a value must be before a form sends it. Each form's rules mirror the server's checks, so a
-// person sees the problem on the field before the request goes out; the server stays the source of truth and its
-// `error.fields` answer lands on the same fields. A module keeps its rules in one file beside the form (for People,
-// `modules/people/rules.ts`) with a comment naming the Rust function they mirror.
+// Field rules: what a value must be before a form sends it.
+// Each form's rules mirror the server's checks, so a person sees the problem on the field before the request goes out.
+// The server stays the source of truth, and its `error.fields` answer lands on the same fields.
+// A module keeps its rules in one file beside the form, with a comment naming the Rust function they mirror.
+// For People, that file is `modules/people/rules.ts`.
 
 /** A form's values by field name. `any` rather than `unknown`, so an interface without an index signature fits. */
 export type FormValues = Record<string, any>;

@@ -168,7 +168,7 @@ fn gone(code: &'static str, message: &str, hint: &'static str) -> Error {
 
 const ASK_AGAIN: &str = "Ask the person who invited you for a new link.";
 
-/// Why a link no longer works, if it does not.
+/// `Ok` while the invite link works; else why it does not: used, replaced or withdrawn, or expired.
 fn check(row: &InviteRow, person: &Person, now: DateTime<Utc>) -> Result<()> {
     if row.used_at.is_some() {
         Err(gone(

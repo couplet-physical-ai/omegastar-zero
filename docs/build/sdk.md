@@ -69,8 +69,9 @@ Build every form with the app's shared form, so a plugin's forms behave like the
 - What a person types stays as a draft in the tab's `sessionStorage`, kept apart per plugin and per `formKey`. A failed save, a reload, Back or a dialog that closed gives the form back filled. A successful save or Cancel forgets it. Password inputs, `SecretField`s, fields in `secret` and names that read as secrets (`password`, `token`, `apiKey`, `clientSecret`, `totp`, …) are never stored; a file keeps only its name.
 - Every label says "Required" or "Optional", read from `rules`, so the mark and the check cannot disagree.
 - `rules` are checked on the page before anything is sent. Errors show under their fields (`aria-invalid`, `aria-describedby`), the focus moves to the first one, and a form of five fields or more lists them at the top.
-- A failed save shows on the same form with every value kept: the server's `error.fields` on their fields (rename them with `serverFields`, or point codes that name no field at one with `serverCodes`), anything else above the form.
-- A list of things people can create ends with "Add new …" when you pass `create`. The entry shows only to people who hold `creator.permission`; it opens your small create form in a dialog and picks what it created.
+- A failed save shows on the same form with every value kept. The server's `error.fields` show on their fields, and anything else above the form. Rename the fields with `serverFields`, or point codes that name no field at one with `serverCodes`.
+- A list of things people can create ends with "Add new …" when you pass `create`.
+- The entry shows only to people who hold `creator.permission`. It opens your small create form in a dialog and picks what it created.
 
 ```tsx
 import { Form, FormActions, formKey, SelectField, TextField, useApi, useForm, type Creator } from "@omegastar-zero/sdk";
@@ -105,7 +106,7 @@ export function NewOrder({ suppliers, supplierCreator }: { suppliers: { value: s
 | Export | Use |
 |--------|-----|
 | `useForm(options)` | `formKey`, `initial`, `rules`, `onSubmit` (throw to fail; the values stay), `onSuccess`, `serverFields`, `serverCodes`, `secret`, `afterSuccess` (`keep` or `reset`). Returns the form: `values`, `errors`, `message`, `submitting`, `restored`, `set`, `field(name)`, `input(name)`, `submit`, `discard`, `reset`. |
-| `Form` | The `<form>`, with the restored-draft note (and its Discard), the failure that names no field and the error summary on top. |
+| `Form` | The `<form>`, with the restored-draft note and its Discard button, the failure that names no field and the error summary on top. |
 | `TextField`, `TextAreaField`, `SelectField`, `CheckboxField`, `DateField`, `SecretField`, `PickerField`, `FileField` | Labelled fields with their hint and error. `SelectField` and `PickerField` take `create`. |
 | `FormField` | A labelled field around any control; `children(field)` gets `id`, `value`, `onChange`, `error` and `describedBy`. |
 | `FormActions`, `SubmitButton`, `FormDialog` | Cancel (which forgets the draft) and submit; a form in a dialog whose close button keeps the draft. |
@@ -114,7 +115,7 @@ export function NewOrder({ suppliers, supplierCreator }: { suppliers: { value: s
 | `useCreateEntries(creators, onCreated)`, `mapCreator(creator, convert)` | Several "Add new …" rows in one list, and a creator turned into one that hands back another shape. |
 | `formKey(...parts)` | Joins the parts of a draft key. |
 
-Rules take `required` (or a function of all the values, for a field needed only for some choices), `requiredMessage`, `minLength`, `maxLength` (in characters, as the server counts them), `min`, `max`, `format` (`email`, `url`, `slug`, `hostname`, `uuid`, `date`, `integer`), `pattern` with `message`, `check(value, values)` and `label`. Mirror the checks your server makes and say in a comment where they live; the server stays the source of truth. These exports need SDK 1.2: declare `requiredVersion: "^1.2.0"`.
+Rules take `required`, `requiredMessage`, `minLength`, `maxLength`, `min`, `max`, `format`, `pattern` with `message`, `check(value, values)` and `label`. `required` may also be a function of all the values, for a field needed only for some choices. `maxLength` counts characters, as the server counts them. `format` is one of `email`, `url`, `slug`, `hostname`, `uuid`, `date` or `integer`. Mirror the checks your server makes and say in a comment where they live; the server stays the source of truth. These exports need SDK 1.2: declare `requiredVersion: "^1.2.0"`.
 
 ## The person and the shell
 

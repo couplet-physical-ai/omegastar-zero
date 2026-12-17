@@ -23,8 +23,8 @@ function ErrorLine({ text }: { text: string }) {
   ) : null;
 }
 
-// "Load file" comes after its field in the page, though CSS puts it on the field's label line: the dialog focuses its
-// first input, which must be the field, not the hidden file input.
+// "Load file" comes after its field in the page, though CSS puts it on the field's label line.
+// The dialog focuses its first input, and that must be the field rather than the hidden file input.
 const PEM_FILES = ".pem,.crt,.cer,.key,text/plain";
 
 export function CertificateDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {

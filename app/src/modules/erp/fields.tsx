@@ -67,8 +67,9 @@ export function LookupField({ name, label, hint, search, placeholder, create, on
 
 
 /**
- * What the first radio of a `FieldGroup` takes from its field: the id the error summary and the focus aim at, and
- * `required`, `aria-invalid` and `aria-describedby`. A radio takes no `aria-required`; the legend's mark says it.
+ * What the first radio of a `FieldGroup` takes from its field:
+ * the id the error summary and the focus aim at, plus `required`, `aria-invalid` and `aria-describedby`.
+ * A radio takes no `aria-required`; the legend's mark says it.
  */
 export const firstRadio = (field: FieldBinding) => ({
   id: field.id,

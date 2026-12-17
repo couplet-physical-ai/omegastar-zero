@@ -340,8 +340,9 @@ async fn admin_remove(State(app): State<AppState>, actor: Actor) -> Result<Json<
 pub(crate) struct Reconfigure {
     /// Where the engine sends webhooks; empty goes back to the daemon's own address.
     pub(crate) hook_url: Option<String>,
-    /// Where recipients open signing links, when they reach the Sign host at another address, such as through
-    /// a router's port forward or a proxy in front of the server; empty goes back to the Sign host's own address.
+    /// Where recipients open signing links, when they reach the Sign host at another address.
+    /// That can be a router's port forward or a proxy in front of the server.
+    /// Empty goes back to the Sign host's own address.
     pub(crate) public_url: Option<String>,
     /// The SMTP server for email distribution; `null` keeps it, `{}` without host forgets it.
     pub(crate) smtp: Option<Value>,

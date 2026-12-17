@@ -1,6 +1,7 @@
-// The Passwords forms' field rules. `crates/omz-vault/src` checks none of these fields: it proxies the vault
-// (`proxy.rs`), and item fields reach it end-to-end encrypted. The master password never leaves the device, so its
-// length floor is this page's own. A wrong master password is `WrongPasswordError` in `vault.ts`.
+// The Passwords forms' field rules. `crates/omz-vault/src` checks none of these fields:
+// it proxies the vault (`proxy.rs`), and item fields reach it end-to-end encrypted.
+// The master password never leaves the device, so its length floor is this page's own.
+// A wrong master password is `WrongPasswordError` in `vault.ts`.
 import type { FormRules } from "../../ui";
 import type { ItemKind } from "./vault";
 

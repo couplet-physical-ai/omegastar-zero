@@ -1,14 +1,15 @@
-// The field rules of the Settings forms and of Settings → Notifications. They mirror the server, which stays the
-// source of truth; `rules.test.ts` reads the Rust files and fails when a limit here drifts from them.
+// The field rules of the Settings forms and of Settings → Notifications.
+// They mirror the server, which stays the source of truth.
+// `rules.test.ts` reads the Rust files and fails when a limit here drifts from them.
 // - API keys: `create_key` and `check_scopes` in `crates/omz-identity/src/http.rs` (`MAX_NAME`).
-// - Passkey names: `label` in `crates/omz-identity/src/credentials.rs` (`MAX_LABEL`). New passwords:
-//   `check_new_password` there and `set_password` in `crates/omz-identity/src/security.rs`; the length is the
-//   app's own floor, Keycloak's policy checks the rest.
+// - Passkey names: `label` in `crates/omz-identity/src/credentials.rs` (`MAX_LABEL`).
+// - New passwords: `check_new_password` there, and `set_password` in `crates/omz-identity/src/security.rs`.
+//   The length is the app's own floor. Keycloak's policy checks the rest.
 // - Domain: `valid_domain` in `crates/omz-setup/src/api.rs`, called by `check` and `set_domain` in `server_api.rs`.
 // - Own certificate: `parse_custom` in `crates/omz-setup/src/tls.rs`. Google: `set_google` in `server_api.rs`.
 // - Service modules: `install` in `crates/omz-services/src/http.rs`.
-// - Quiet hours: `check` in `crates/omz-notify/src/quiet.rs`. Apple push: `set_apns` in
-//   `crates/omz-notify/src/handlers.rs` and `Signer::new` in `crates/omz-notify/src/apns.rs`.
+// - Quiet hours: `check` in `crates/omz-notify/src/quiet.rs`.
+// - Apple push: `set_apns` in `crates/omz-notify/src/handlers.rs` and `Signer::new` in `crates/omz-notify/src/apns.rs`.
 import { isDomainName, normalizeDomain } from "../api/server";
 import type { FieldRule, FormRules } from "../ui";
 import { passwordProblem } from "./credentials";
@@ -112,8 +113,8 @@ export interface InstallValues {
 }
 
 /**
- * A source or a pasted manifest, not both, and a manifest that reads as a JSON object. Each field is required while the
- * other is blank, so both say Required until one is filled.
+ * A source or a pasted manifest, not both, and a manifest that reads as a JSON object.
+ * Each field is required while the other is blank, so both say Required until one is filled.
  */
 export const installRules: FormRules<InstallValues> = {
   source: {

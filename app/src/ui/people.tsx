@@ -368,8 +368,8 @@ export interface PeoplePickerProps {
   /** Ends the list with "Add new person…" for people who may create one; the new person is picked. People only. */
   create?: Creator<PersonRef>;
   /**
-   * With `kinds`: ends the list with one "Add new …" row per creator (person, department, team, role) for people who
-   * may create one; what is created is picked. Turn each module's creator into one with `mapCreator`.
+   * With `kinds`: ends the list with one "Add new …" row per creator (person, department, team, role),
+   * for people who may create one. What is created is picked. Turn each module's creator into one with `mapCreator`.
    */
   createPrincipals?: readonly Creator<PrincipalRef>[];
   /** The field has an error: sets `aria-invalid` on the search field. */

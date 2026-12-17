@@ -13,8 +13,8 @@ pub(crate) fn invalid_spec(path: &str, reason: &str) -> Error {
     }
 }
 
-/// `400 invalid_input`: a value does not fit its declared type; the message is `<path>: <reason>`, and
-/// `error.fields` maps the path, with `lines[0].qty` written `lines.0.qty`, to the reason.
+/// `400 invalid_input`: a value does not fit its declared type. The message is `<path>: <reason>`,
+/// and `error.fields` maps the path, with `lines[0].qty` written `lines.0.qty`, to the reason.
 pub(crate) fn invalid_input(path: &str, reason: &str) -> Error {
     Error::Invalid {
         code: "invalid_input",

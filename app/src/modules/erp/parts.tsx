@@ -172,9 +172,9 @@ export interface LookupProps {
 }
 
 /**
- * A search-as-you-type picker for suppliers, customers, items and documents. The arrow keys move,
- * Enter or Tab picks, Escape closes the list and then puts back the last pick. With `create`, the
- * last entry opens a small form that adds one, starting from what was typed.
+ * A search-as-you-type picker for suppliers, customers, items and documents.
+ * The arrow keys move, Enter or Tab picks, Escape closes the list and then puts back the last pick.
+ * With `create`, the last entry opens a small form that adds one, starting from what was typed.
  */
 export function Lookup({ id, name, value, onChange, search, placeholder, invalid, required, describedBy, disabled, autoFocus, create, ...aria }: LookupProps) {
   const [typed, setTyped] = useState<string | null>(null);

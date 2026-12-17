@@ -38,8 +38,9 @@ const unitRef =
   (made: SelectOption): PrincipalRef => ({ key: `${kind}:${made.value}`, kind, label: made.label, detail: null, photo_url: null });
 
 /**
- * "Add new …" at the end of the list, for each kind it offers that can be made here: a person, a department or a team
- * (People), a group or a role (Access). Each hands back the principal as the server keys it; `made` hears about it.
+ * "Add new …" at the end of the list, for each kind it offers that can be made here.
+ * People makes a person, a department or a team. Access makes a group or a role.
+ * Each hands back the principal as the server keys it; `made` hears about it.
  */
 export function shareCreators(made: (ref: PrincipalRef) => void): Creator<PrincipalRef>[] {
   const tell = (ref: PrincipalRef) => (made(ref), ref);

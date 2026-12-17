@@ -10,8 +10,8 @@ export interface GroupRef {
 }
 
 /**
- * Picks groups from the identity groups (teams and departments), as the checkboxes of a `FieldGroup`: the first one
- * takes the field's id and aria, so the focus lands there when the group has an error.
+ * Picks groups from the identity groups (teams and departments), as the checkboxes of a `FieldGroup`.
+ * The first checkbox takes the field's id and aria, so the focus lands there when the group has an error.
  */
 export function GroupPicker({ groups, field }: { groups: GroupRef[]; field: FieldBinding }) {
   const choices = approverGroups(groups);

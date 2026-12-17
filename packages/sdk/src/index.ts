@@ -149,7 +149,7 @@ function forms(): FormKit {
   return kit;
 }
 
-/** A draft key: the parts that name one form (and its record), joined with `/`; empty parts are left out. */
+/** A draft key: the parts that name one form and its record, joined with `/`; empty parts are left out. */
 export function formKey(...parts: Array<string | number | null | undefined>): string {
   return parts
     .filter((part) => part !== null && part !== undefined && part !== "")
@@ -158,8 +158,9 @@ export function formKey(...parts: Array<string | number | null | undefined>): st
 }
 
 /**
- * The app's form: the values stay as a draft (in the tab's sessionStorage, never secrets) until a save succeeds or
- * the person cancels; `rules` are checked on the page; a failed save shows the server's `error.fields` on the fields.
+ * The app's form. The values stay as a draft in the tab's sessionStorage, never secrets,
+ * until a save succeeds or the person cancels.
+ * `rules` are checked on the page, and a failed save shows the server's `error.fields` on the fields.
  */
 export const useForm = <V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V> => forms().useForm(options);
 /** The "Add new …" entry of a custom list: whether to show it, its words, and the create dialog it opens. */

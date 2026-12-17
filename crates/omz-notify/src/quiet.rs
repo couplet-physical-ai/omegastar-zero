@@ -15,8 +15,8 @@ fn clock(text: &str) -> Option<Time> {
     Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
 }
 
-/// `Ok` when both times are `HH:MM` and the zone is a known IANA name; else each wrong one is named in
-/// `error.fields` as `quiet_hours.start`, `quiet_hours.end` or `quiet_hours.tz`.
+/// `Ok` when both times are `HH:MM` and the zone is a known IANA name.
+/// Else each wrong one is named in `error.fields` as `quiet_hours.start`, `quiet_hours.end` or `quiet_hours.tz`.
 pub(crate) fn check(quiet: &QuietHours) -> Result<()> {
     let time = "Use a time as HH:MM, such as 22:00";
     let fields: BTreeMap<String, String> = [

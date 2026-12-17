@@ -88,9 +88,11 @@ export const requestRules: FormRules<RequestValues> = {
 };
 
 /**
- * Where the server's answers that name no field land on the connection form. Every other refusal (`invalid_name`,
- * `invalid_slug`, `invalid_description`, `invalid_base_url`, `invalid_auth_parameter`, `invalid_secret`) names its
- * field in `error.fields`, under the same names as the form's, as does `invalid_reason` on the request form.
+ * Where the server's answers that name no field land on the connection form.
+ * Every other refusal names its field in `error.fields`, under the same names as the form's:
+ * `invalid_name`, `invalid_slug`, `invalid_description`,
+ * `invalid_base_url`, `invalid_auth_parameter` and `invalid_secret`.
+ * So does `invalid_reason` on the request form.
  */
 export const connectionServerCodes = {
   already_exists: "slug",

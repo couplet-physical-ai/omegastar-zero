@@ -1,6 +1,7 @@
-// The layout editor's settings of a layer, a page or a view. Each edit is an op on the selected layer, so they are
-// parts of the layout form's one `overlays` value rather than fields with rules of their own, and none of them is
-// needed: they say "Optional" the way the form fields beside them say Required or Optional.
+// The layout editor's settings of a layer, a page or a view.
+// Each edit is an op on the selected layer, so the settings are parts of the layout form's one `overlays` value.
+// They have no rules of their own, and none of them is needed.
+// They say "Optional", the way the form fields beside them say Required or Optional.
 import { type ReactNode, useId } from "react";
 
 import { Checkbox, cx, FieldMark } from "../../ui";

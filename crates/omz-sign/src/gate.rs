@@ -95,9 +95,10 @@ fn upstream() -> Option<Upstream> {
 }
 
 /// The `Origin` to pass on. The engine accepts changes only from its own origin, the Sign host's canonical
-/// address. A page the browser opened under another name of the same host, such as its IP address and port
-/// next to `sign.<domain>`, sends that name as its origin; the request is still same-origin, so it passes on
-/// as the canonical origin. Any other origin passes on unchanged and the engine refuses it.
+/// address. A page can be opened under another name of the same host, such as its IP address and port
+/// next to `sign.<domain>`. The browser then sends that name as its origin.
+/// The request is still same-origin, so it passes on as the canonical origin.
+/// Any other origin passes on unchanged, and the engine refuses it.
 pub(crate) fn origin_for(
     origin: Option<&str>,
     host: Option<&str>,

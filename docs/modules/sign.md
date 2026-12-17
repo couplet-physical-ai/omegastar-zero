@@ -6,9 +6,11 @@ The bundled signing engine is [Documenso](https://github.com/documenso/documenso
 
 ## How it works
 
-The server runs the engine as one service, `omz-sign`: on K3s a Deployment with one replica, a `Recreate` strategy, a ClusterIP Service on port 8780 and a Secret with its settings. It has no volume. The engine keeps everything, PDFs included, in a database of its own on the server's PostgreSQL, `<server database>_sign`, owned by a role of its own, as the Tasks and ERP engines do. Its connection uses the server's TLS settings, in the engine's own words. The image is pinned in `crates/omz-runtime/src/images.rs`: `docker.io/documenso/documenso:v2.23.1`. A release that moves the pin rolls the engine out on upgrade. `deploy/k3s/sign/sign.yaml` shows what the server applies.
+The server runs the engine as one service, `omz-sign`. On K3s, that is a Deployment with one replica, a `Recreate` strategy, a ClusterIP Service on port 8780 and a Secret with its settings. It has no volume.
 
-Every person gets an account in the engine and an API token on their first Sign call (or when an admin installs Sign). The server keeps the token encrypted and never shows it, and calls the engine as that person, so the engine's audit trail and signing certificate name the real sender. The engine has no API for accounts, so the server makes them as the engine does: through its own sign-up, then rows in the engine's database for the verified email, the token and the webhook. When someone leaves or is deactivated, their token and webhook go within a minute.
+The engine keeps everything, PDFs included, in a database of its own on the server's PostgreSQL, `<server database>_sign`. A role of its own owns that database, as with the Tasks and ERP engines. Its connection uses the server's TLS settings, in the engine's own words. The image is pinned in `crates/omz-runtime/src/images.rs`: `docker.io/documenso/documenso:v2.23.1`. A release that moves the pin rolls the engine out on upgrade. `deploy/k3s/sign/sign.yaml` shows what the server applies.
+
+Every person gets an account in the engine and an API token on their first Sign call (or when an admin installs Sign). The server keeps the token encrypted and never shows it, and calls the engine as that person, so the engine's audit trail and signing certificate name the real sender. The engine has no API for accounts, so the server makes them as the engine does. It goes through the engine's own sign-up, then adds rows in the engine's database for the verified email, the token and the webhook. When someone leaves or is deactivated, their token and webhook go within a minute.
 
 Nobody signs in to the engine. Its sign-in, sign-up, settings, admin and API pages answer 404 on the Sign host.
 
@@ -18,9 +20,9 @@ Only Community Edition features are used. Sign never enables or calls anything u
 
 Sign has three kinds of link. The app shows each with a **Copy** button, and the CLI and MCP answer the URLs.
 
-- **Signing links.** Each recipient has their own link once the document is sent, `https://sign.<domain>/sign/<token>`. With the default distribution, **Share links myself** (`link`), nobody is emailed: copy each link into a chat, a text message or an email. Whoever holds a link signs as that recipient, so send each only to its person. `omzero sign documents-links 7` lists them.
-- **Public links.** A template's public link, `https://sign.<domain>/d/<token>`, lets anyone who opens it type their name and email, sign, and get a completed document of their own. Use it for one-off forms such as a waiver or a consent. Turn it off and on again, or delete it.
-- **Share links.** A link to a completed document's signed PDF, `https://<server>/api/v1/sign/shared/<token>`, that anyone can open to view and download the PDF without signing in. It expires after 1 to 90 days (7 by default) and can be revoked at once. Opening it counts a view.
+- Signing links: each recipient has their own link once the document is sent, `https://sign.<domain>/sign/<token>`. With the default distribution, **Share links myself** (`link`), nobody is emailed: copy each link into a chat, a text message or an email. Whoever holds a link signs as that recipient, so send each only to its person. `omzero sign documents-links 7` lists them.
+- Public links: a template's public link, `https://sign.<domain>/d/<token>`, lets anyone who opens it type their name and email, sign, and get a completed document of their own. Use it for one-off forms such as a waiver or a consent. Turn it off and on again, or delete it.
+- Share links: a link to a completed document's signed PDF, `https://<server>/api/v1/sign/shared/<token>`, that anyone can open to view and download the PDF without signing in. It expires after 1 to 90 days (7 by default) and can be revoked at once. Opening it counts a view.
 
 Signing and public links open on the **Sign host**. With a domain it is `sign.<domain>`, with a certificate the server gets like the others. Without a domain it is the server's address on Sign's dedicated port (one of 7446-7499, shown by `omzero sign admin status` as `public_url`). Browsers warn about its certificate there, since no trusted authority signed it; recipients outside your network need the port open. The daemon serves that host itself and passes only the recipients' pages to the engine.
 
@@ -54,7 +56,9 @@ Installing runs in the background. It makes the engine's database and role, a se
 
 ### Email
 
-Signing works without email, by link. To have the engine email recipients their links, reminders and the signed copy, give it an SMTP server; `sign.info` then says `email: true` and the send dialog offers **Email recipients**.
+Signing works without email, by link.
+
+To have the engine email recipients their links, reminders and the signed copy, give it an SMTP server; `sign.info` then says `email: true` and the send dialog offers **Email recipients**.
 
 ```sh
 omzero sign admin reconfigure --data '{"smtp": {"host": "smtp.example.com", "port": 587, "username": "sign@example.com", "password": "…", "secure": false, "from_address": "sign@example.com", "from_name": "Sign"}}'

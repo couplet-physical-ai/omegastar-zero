@@ -1,5 +1,6 @@
-// Drafts: what a person typed into a form, kept in sessionStorage per form key so a failed save, a reload, Back or
-// a dialog that closed gives the form back filled. Secrets never reach storage, and files keep only their name.
+// Drafts: what a person typed into a form, kept in sessionStorage per form key.
+// After a failed save, a reload, Back or a dialog that closed, the form comes back filled.
+// Secrets never reach storage, and files keep only their name.
 
 const PREFIX = "omz.draft.";
 
@@ -14,7 +15,7 @@ const SECRET_WORDS = new Set([
 /** Two words that make a secret together, though each alone does not (a space `key`, an item `code`). */
 const SECRET_PAIRS = new Set(["api key", "private key", "access key", "secret key", "ssh key", "signing key", "recovery code", "backup code"]);
 
-/** Words after a secret's name that make the field about the secret, not the secret itself: `tokenId`, `apiKeyName`. */
+/** Words after a secret's name that make the field describe the secret without holding it: `tokenId`, `apiKeyName`. */
 const ABOUT_A_SECRET = new Set(["id", "name", "label", "type", "kind", "hint", "url", "expiry", "expires"]);
 
 /** Whether a field named `name` holds a secret, judged by its name alone: `newPassword`, `api_key`, `totpCode`, not `tokenId`. */

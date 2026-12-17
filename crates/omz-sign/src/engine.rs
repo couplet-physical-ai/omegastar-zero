@@ -1,7 +1,7 @@
 //! The signing engine: Documenso Community Edition (AGPL-3.0), run unmodified from its official image in one
 //! K3s pod. It keeps its data in a database of its own on the server's PostgreSQL, `<server database>_sign`.
-//! Only the server and recipients' browsers reach it: the server through its K3s address, recipients through
-//! the Sign host, which the [`crate::gate`] filters.
+//! Only the server and recipients' browsers reach it.
+//! The server goes through its K3s address, and recipients through the Sign host, which the [`crate::gate`] filters.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -353,8 +353,8 @@ pub(crate) async fn has_smtp(app: &AppState) -> Result<bool> {
     Ok(smtp.is_some())
 }
 
-/// Where the engine sends webhooks: the `sign.hook_url` setting, else the daemon's internal listener at
-/// the daemon's address. Without either, no webhooks.
+/// Where the engine sends webhooks: the `sign.hook_url` setting,
+/// else the daemon's internal listener at the daemon's address. Without either, no webhooks.
 pub(crate) async fn hook_url(app: &AppState) -> Result<Option<String>> {
     if let Some(url) = settings::get::<String>(app.db()?.pool(), HOOK_URL_SETTING)
         .await?

@@ -6,14 +6,14 @@ People is the directory: everyone with an account, their profile, teams, departm
 
 ## What it does
 
-- **Directory.** Search by name, title or email, and filter by team, department and manager. Switch between cards and a list.
-- **Profiles.** Name, title, department, teams, manager, phone, location, time zone, pronouns, a short bio, a status with an emoji, a start date and a photo. Without a photo, the server draws initials.
-- **Org chart.** The tree of active people built from manager links. Expand or collapse a person's reports.
-- **Teams and departments.** Each one is a group in Keycloak, so it can carry roles in [Access](access.md). Each can have a description and a lead.
-- **Adding people.** Creating a person creates the sign-in account, the profile, the chat account and the vault invite in one step. When the chat or vault step fails, the person is still created and their profile shows the provisioning status.
-- **Invite links.** Add a person without a password and you get one link to send them. It opens a page that says they were invited, shows their email, and asks them to choose their own password; then they are signed in and can add a passkey. See [Inviting people](#inviting-people).
-- **More than one email.** A person can have several emails. One is primary; every one of them signs in and finds the person in search. See [Emails](#emails).
-- **Deactivating people.** Disables sign-in and the bundled service accounts, and hides the person from the directory unless you ask for inactive people.
+- Directory: search by name, title or email, and filter by team, department and manager. Switch between cards and a list.
+- Profiles: name, title, department, teams, manager, phone, location, time zone, pronouns, a short bio, a status with an emoji, a start date and a photo. Without a photo, the server draws initials.
+- Org chart: the tree of active people built from manager links. Expand or collapse a person's reports.
+- Teams and departments: each one is a group in Keycloak, so it can carry roles in [Access](access.md). Each can have a description and a lead.
+- Adding people: creating a person creates the sign-in account, the profile, the chat account and the vault invite in one step. When the chat or vault step fails, the person is still created and their profile shows the provisioning status.
+- Invite links: add a person without a password and you get one link to send them. It opens a page that says they were invited, shows their email, and asks them to choose their own password. Then they are signed in and can add a passkey. See [Inviting people](#inviting-people).
+- More than one email: a person can have several emails. One is primary; every one of them signs in and finds the person in search. See [Emails](#emails).
+- Deactivating people disables sign-in and the bundled service accounts, and hides the person from the directory unless you ask for inactive people.
 
 ![Org chart](../assets/screens/people-org-chart.png)
 
@@ -21,8 +21,8 @@ People is the directory: everyone with an account, their profile, teams, departm
 
 **People → Add person** offers two ways to sign in the first time:
 
-- **Invite link** (the default). After **Add and get link** the page shows the link with a **Copy link** button. Send it however you like. Choose how long it works (1 to 30 days, 7 by default) and whether the person may use another email than the one you typed.
-- **A password I share.** The page shows a password once, for you to hand over.
+- With **Invite link**, the default, the page shows the link with a **Copy link** button after **Add and get link**. Send it however you like. Choose how long it works (1 to 30 days, 7 by default) and whether the person may use another email than the one you typed.
+- With **A password I share**, the page shows a password once, for you to hand over.
 
 The link looks like `https://work.example.com/join/<token>`. On a server without a domain it uses the server's address, such as `https://203.0.113.7:7443/join/<token>`. Opening it shows "You've been invited to work.example.com" with the email. **Continue** asks for a new password, then signs the person in, offers to add a passkey when the server has a domain, and opens the app.
 

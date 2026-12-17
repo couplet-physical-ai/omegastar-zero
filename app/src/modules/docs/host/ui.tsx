@@ -242,8 +242,8 @@ export interface FieldProps {
 const textOf = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
 /**
- * A labelled field of a shared form, drawn the Docs way; its value, rule, hint and error come from the form, and its
- * label says Required or Optional from the same rule (`FormField`).
+ * A labelled field of a shared form, drawn the Docs way. Its value, rule, hint and error come from the form.
+ * Its label says Required or Optional from the same rule (`FormField`).
  */
 export function Field({ name, label, hint, placeholder, type = "text", options = [], rows, className, autoFocus, list, clean, onValue, form }: FieldProps) {
   return (
