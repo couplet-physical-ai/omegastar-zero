@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { loadProviders } from "../api/auth";
 import { api } from "../api/client";
-import { type DomainState, loadDomain, setMeetings } from "../api/server";
+import { type DomainState, loadDomain, type ServiceHost, setMeetings } from "../api/server";
 import { errorText } from "../setup/screens";
 import { useLoad } from "../shell/useLoad";
 import { Button, CopyField, EmptyState, GroupHeader, Icon, List, ListItem, Spinner, StatusDot, Switch } from "../ui";
@@ -19,7 +19,7 @@ import {
 import { DomainDialog, RemoveDomainDialog } from "./DomainDialogs";
 import { DomainSwitch } from "./DomainSwitch";
 import { formatDate } from "./format";
-import { CertificateDialog, GoogleDialog, RemoveCertificateDialog, RemoveGoogleDialog } from "./ServerDialogs";
+import { CertificateDialog, GoogleDialog, HostnameDialog, RemoveCertificateDialog, RemoveGoogleDialog, RemoveHostnameDialog } from "./ServerDialogs";
 import "./server.css";
 
 interface Health {
@@ -281,25 +281,53 @@ function MeetingsGroup({ state, onChanged }: { state: DomainState; onChanged: ()
   );
 }
 
-function HostsGroup({ state }: { state: DomainState }) {
-  if (!state.hostnames.length) return null;
+function HostsGroup({ state, onChanged }: { state: DomainState; onChanged: () => void }) {
+  const [open, setOpen] = useState<{ kind: "set"; host: ServiceHost | null } | { kind: "remove"; host: ServiceHost } | null>(null);
+  const done = () => {
+    setOpen(null);
+    onChanged();
+  };
   return (
     <section className="settings__group" aria-labelledby="server-hosts-title">
-      <GroupHeader label={<span id="server-hosts-title">Service addresses</span>} count={state.hostnames.length} />
-      <List label="Service addresses">
-        {state.hostnames.map((host) => {
-          const line = hostLine(host);
-          return (
-            <ListItem
-              key={host.service}
-              title={serviceName(host.service)}
-              meta={<span className="server__mono">{line.detail}</span>}
-              trailing={host.status === "port" ? null : <StatusDot tone={line.tone} label={line.label} />}
-            />
-          );
-        })}
-      </List>
-      {state.domain && state.status === "active" ? (
+      <GroupHeader
+        label={<span id="server-hosts-title">Service addresses</span>}
+        count={state.hostnames.length}
+        action={
+          <Button size="sm" variant="ghost" icon="plus" onClick={() => setOpen({ kind: "set", host: null })}>
+            Add
+          </Button>
+        }
+      />
+      {state.hostnames.length ? (
+        <List label="Service addresses">
+          {state.hostnames.map((host) => {
+            const line = hostLine(host);
+            return (
+              <ListItem
+                key={host.service}
+                title={serviceName(host.service)}
+                meta={<span className="server__mono">{line.detail}</span>}
+                trailing={
+                  <span className="server__host-actions">
+                    {host.status === "port" ? null : <StatusDot tone={line.tone} label={line.label} />}
+                    <Button size="sm" variant="ghost" aria-label={`Change ${host.service}`} onClick={() => setOpen({ kind: "set", host })}>
+                      Change
+                    </Button>
+                    <Button size="sm" variant="ghost" aria-label={`Remove ${host.service}`} onClick={() => setOpen({ kind: "remove", host })}>
+                      Remove
+                    </Button>
+                  </span>
+                }
+              />
+            );
+          })}
+        </List>
+      ) : (
+        <p className="settings__group-empty">No service has an address of its own. Add one to serve a service, such as an ERP, at its own name.</p>
+      )}
+      {open?.kind === "set" ? <HostnameDialog host={open.host} domain={state.status === "active" ? state.domain : null} onClose={() => setOpen(null)} onSaved={done} /> : null}
+      {open?.kind === "remove" ? <RemoveHostnameDialog host={open.host} onClose={() => setOpen(null)} onRemoved={done} /> : null}
+      {!state.hostnames.length ? null : state.domain && state.status === "active" ? (
         <p className="settings__group-empty">
           Each service gets its own name under {state.domain}. A wildcard record for <code>*.{state.domain}</code> covers them all.
         </p>
@@ -352,7 +380,7 @@ export function Server() {
       <CertificateGroup state={state} onOpen={setOpen} />
       <GoogleGroup state={state} onOpen={setOpen} />
       <MeetingsGroup state={state} onChanged={reload} />
-      <HostsGroup state={state} />
+      <HostsGroup state={state} onChanged={reload} />
       <StatusFacts />
       {open === "domain" ? <DomainDialog state={state} onClose={close} onSaved={done} /> : null}
       {open === "remove-domain" && state.domain ? <RemoveDomainDialog domain={state.domain} onClose={close} onRemoved={done} /> : null}

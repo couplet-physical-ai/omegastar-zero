@@ -14,6 +14,8 @@ export interface Certificate {
 export interface ServiceHost {
   service: string;
   prefix: string | null;
+  /** Plain-HTTP `host:port` the server proxies the host to. */
+  upstream: string | null;
   url: string | null;
   port: number | null;
   status: string;
@@ -95,6 +97,7 @@ function asHost(value: unknown): ServiceHost[] {
     {
       service,
       prefix: text(raw.prefix),
+      upstream: text(raw.upstream),
       url: text(raw.url),
       port: typeof raw.port === "number" ? raw.port : null,
       status: text(raw.status) ?? "unknown",
@@ -166,6 +169,18 @@ export const removeCertificate = (): Promise<unknown> => api.del("/api/v1/server
 export const setGoogle = (clientId: string, clientSecret: string): Promise<unknown> =>
   api.put("/api/v1/server/sso/google", { client_id: clientId, client_secret: clientSecret });
 export const removeGoogle = (): Promise<unknown> => api.del("/api/v1/server/sso/google");
+
+export interface HostnameInput {
+  prefix: string;
+  upstream: string;
+  port?: number;
+}
+
+const hostnamePath = (service: string) => `/api/v1/server/hostnames/${encodeURIComponent(service)}`;
+/** `server.hostnames.set`: gives a service its own host, or changes it. */
+export const setHostname = (service: string, input: HostnameInput): Promise<unknown> => api.put(hostnamePath(service), input);
+/** `server.hostnames.remove`: the service stops being served at its own host and port. */
+export const removeHostname = (service: string): Promise<unknown> => api.del(hostnamePath(service));
 
 /** Lowercases and strips a scheme, path or trailing dot someone pasted along with the name. */
 export function normalizeDomain(input: string): string {

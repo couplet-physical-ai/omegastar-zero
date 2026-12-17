@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { removeCertificate, removeGoogle, setCertificate, setGoogle } from "../api/server";
+import { removeCertificate, removeGoogle, removeHostname, type ServiceHost, setCertificate, setGoogle, setHostname } from "../api/server";
 import { errorText } from "../setup/screens";
 import { Button, CopyField, Dialog, FormDialog, formKey, SecretField, TextAreaField, TextField, useForm, useToast } from "../ui";
 import { LoadFile } from "./LoadFile";
@@ -13,6 +13,9 @@ import {
   googleServerCodes,
   googleServerFields,
   type GoogleValues,
+  hostnameRules,
+  hostnameServerCodes,
+  type HostnameValues,
 } from "./rules";
 
 function ErrorLine({ text }: { text: string }) {
@@ -180,5 +183,61 @@ export function RemoveGoogleDialog({ onClose, onRemoved }: { onClose: () => void
       <p className="settings__note">The Google button leaves the sign-in page. People who only ever signed in with Google will need a password or a passkey.</p>
       <ErrorLine text={error} />
     </Dialog>
+  );
+}
+
+/** Gives a service its own host (`server.hostnames.set`), or changes the one it has. */
+export function HostnameDialog({ host, domain, onClose, onSaved }: { host: ServiceHost | null; domain: string | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const form = useForm({
+    formKey: formKey("settings", "hostname", host?.service ?? "new"),
+    initial: { service: host?.service ?? "", prefix: host?.prefix ?? "", upstream: host?.upstream ?? "", port: host?.port ? String(host.port) : "" },
+    rules: hostnameRules,
+    serverCodes: hostnameServerCodes,
+    onSubmit: (values: HostnameValues) => {
+      const port = values.port.trim();
+      return setHostname(values.service.trim(), { prefix: values.prefix.trim().toLowerCase(), upstream: values.upstream.trim(), ...(port ? { port: Number(port) } : {}) });
+    },
+    onSuccess: () => {
+      toast({ message: host ? "Service address saved" : "Service address added", tone: "ok" });
+      onSaved();
+    },
+  });
+  const prefix = form.values.prefix.trim().toLowerCase() || "<name>";
+  return (
+    <FormDialog form={form} title={host ? `Change ${host.service}` : "Add a service address"} submit="Save" onClose={onClose} className="stack">
+      <p className="settings__note">
+        The server forwards the address to the service, websockets included; the service does its own sign-in.
+        {domain ? ` A DNS record for ${prefix}.${domain} (or *.${domain}) must point at this server.` : " Without a domain, the service gets a port of its own."}
+      </p>
+      {host ? null : <TextField name="service" label="Service" mono hint="Its id, such as erp." autoComplete="off" spellCheck={false} />}
+      <TextField name="prefix" label="Name" mono hint={domain ? `Served at ${prefix}.${domain}` : "Used once the server has a domain."} autoComplete="off" spellCheck={false} />
+      <TextField name="upstream" label="Upstream" mono hint="Plain-HTTP host:port of the service." placeholder="10.0.0.5:8080" autoComplete="off" spellCheck={false} />
+      <TextField name="port" label="Port" mono hint="Without a domain. Leave it empty for the first free one from 7446." inputMode="numeric" autoComplete="off" />
+    </FormDialog>
+  );
+}
+
+/** Asks before a service loses its own host (`server.hostnames.remove`). */
+export function RemoveHostnameDialog({ host, onClose, onRemoved }: { host: ServiceHost; onClose: () => void; onRemoved: () => void }) {
+  const toast = useToast();
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => removeHostname(host.service),
+    onSuccess: () => {
+      toast({ message: `${host.service} no longer has its own address`, tone: "ok" });
+      onRemoved();
+    },
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Remove the address of ${host.service}?`}
+      description={`${host.url ?? "Its address"} stops answering. The service itself keeps running.`}
+      submit="Remove"
+      onClose={onClose}
+    />
   );
 }

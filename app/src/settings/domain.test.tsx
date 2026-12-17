@@ -156,7 +156,7 @@ describe("reading the domain answers", () => {
       public_ip: "203.0.113.7",
       error: null,
       google: { enabled: true, redirect_uri: "https://work.example.com/kc/realms/omz/broker/google/endpoint" },
-      hostnames: [{ service: "chat", prefix: "chat", url: "https://chat.work.example.com", status: "active" }],
+      hostnames: [{ service: "chat", prefix: "chat", upstream: "chat.omz.svc:9991", url: "https://chat.work.example.com", status: "active" }],
       apply: { status: "running", detail: "turning on Meetings" },
       services: [{ id: "meet", label: "Meetings", enabled: true }, { label: "No id" }, { id: "x", enabled: "yes" }],
     });
@@ -167,7 +167,7 @@ describe("reading the domain answers", () => {
       { id: "x", label: "x", enabled: false },
     ]);
     expect(asDomainState({ apply: { status: "later" } }).apply.status).toBe("idle");
-    expect(state.hostnames[0]).toEqual({ service: "chat", prefix: "chat", url: "https://chat.work.example.com", port: null, status: "active" });
+    expect(state.hostnames[0]).toEqual({ service: "chat", prefix: "chat", upstream: "chat.omz.svc:9991", url: "https://chat.work.example.com", port: null, status: "active" });
   });
 
   it("reads a check answer and keeps unknown port states unknown", () => {
@@ -215,11 +215,11 @@ describe("certificates, hosts and Google", () => {
   });
 
   it("shows a service host name or its port", () => {
-    expect(hostLine({ service: "chat", prefix: "chat", url: "https://chat.work.example.com", port: null, status: "active" })).toMatchObject({
+    expect(hostLine({ service: "chat", prefix: "chat", upstream: null, url: "https://chat.work.example.com", port: null, status: "active" })).toMatchObject({
       tone: "ok",
       detail: "https://chat.work.example.com",
     });
-    expect(hostLine({ service: "chat", prefix: "chat", url: null, port: 7444, status: "port" })).toMatchObject({ tone: "neutral", detail: "port 7444" });
+    expect(hostLine({ service: "chat", prefix: "chat", upstream: null, url: null, port: 7444, status: "port" })).toMatchObject({ tone: "neutral", detail: "port 7444" });
   });
 
   it("prefers the server's redirect URI", () => {

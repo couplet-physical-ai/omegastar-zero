@@ -178,3 +178,9 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
+
+.server__host-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
