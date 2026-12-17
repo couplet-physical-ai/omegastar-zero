@@ -88,16 +88,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let port = free_port();
         let config = dir.path().join("server.toml");
-        // Fill runtime URLs with test cluster addresses; these server tests do not run K3s.
         fs::write(
             &config,
             format!(
-                "listen = \"127.0.0.1:{port}\"\ndata_dir = \"{}\"\n\
-                 [runtime]\ndaemon_address = \"127.0.0.1\"\n\
-                 keycloak_health_url = \"http://10.43.0.6:9180/kc/health/ready\"\n\
-                 [keycloak]\nurl = \"http://10.43.0.6:8180/kc\"\n\
-                 [vault]\nurl = \"http://10.43.0.7:8280/vault\"\n\
-                 [zulip]\nurl = \"http://10.43.0.8:80\"\n",
+                "listen = \"127.0.0.1:{port}\"\ndata_dir = \"{}\"\n",
                 dir.path().display()
             ),
         )
