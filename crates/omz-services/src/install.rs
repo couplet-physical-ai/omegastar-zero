@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use omz_core::config::DAEMON_HOST;
-use omz_core::{AppState, Config, Error, ModuleState, PersonRef, Result, settings};
+use omz_core::{Actor, AppState, Config, Error, ModuleState, PersonRef, Result, audit, settings};
 use omz_identity::kc::{Enabled, KcUser, Keycloak, NewUser, PasswordKind};
 use omz_identity::{
     ModuleAccess, PUBLIC_URL_SETTING, create_api_key, register_module, revoke_keys,
@@ -18,7 +18,7 @@ use omz_platform::{
     set_hosted_state,
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tracing::warn;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -526,6 +526,38 @@ pub(crate) async fn set_secret(state: &AppState, id: &str, name: &str, value: &s
         ));
     }
     store::put_secret(state, id, name, value).await?;
+    if row.enabled && matches!(row.status(), Status::Running | Status::Unhealthy) {
+        bring_up(state, &row.manifest, Fetch::IfMissing).await?;
+    }
+    store::get(pool, id).await
+}
+
+/// Forgets the value of declared secret `name`, so the module starts again with a newly generated one.
+pub(crate) async fn unset_secret(
+    state: &AppState,
+    actor: &Actor,
+    id: &str,
+    name: &str,
+) -> Result<Row> {
+    let pool = state.db()?.pool();
+    let row = store::get(pool, id).await?;
+    if !row.manifest.secrets.iter().any(|s| s == name) {
+        return Err(bad(
+            "unknown_secret",
+            format!("{id} declares no secret {name}; its manifest lists the secrets"),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    store::delete_secret(&mut *tx, id, name).await?;
+    audit::record(
+        &mut *tx,
+        actor,
+        "services.secret_unset",
+        &format!("services:{id}"),
+        &json!({"name": name}),
+    )
+    .await?;
+    tx.commit().await?;
     if row.enabled && matches!(row.status(), Status::Running | Status::Unhealthy) {
         bring_up(state, &row.manifest, Fetch::IfMissing).await?;
     }

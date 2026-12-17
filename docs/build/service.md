@@ -61,7 +61,7 @@ The [Hello service example](https://github.com/couplet-physical-ai/omegastar-zer
 | `roles` | no | Permissions of this module the built-in `member` and `guest` roles get. `admin` always holds them all. |
 | `database` | no | `true` gives the module a schema of its own and `DATABASE_URL`. |
 | `database_driver` | no | With `database: true`: how the module's PostgreSQL driver reads `sslmode`, so `DATABASE_URL` asks for TLS in its words. `node-postgres` (the default, for `pg`) or `libpq` (libpq itself and the drivers that read it the same way: Bun's SQL, sqlx, pgx, psycopg, JDBC, Prisma). See [Database TLS](#database-tls). |
-| `secrets` | no | Environment variables the server generates once (64 hex characters) and keeps encrypted, such as encryption keys; `services.secret_set` replaces one. Upper case; not `PORT`, `HOST`, `DATABASE_URL`, `DATABASE_CA`, `PATH` or `OMZ_…`. |
+| `secrets` | no | Environment variables the server generates once (64 hex characters) and keeps encrypted, such as encryption keys; `services.secret_set` replaces one, and `services.secret_unset` forgets that value so the module starts again with a newly generated one. Upper case; not `PORT`, `HOST`, `DATABASE_URL`, `DATABASE_CA`, `PATH` or `OMZ_…`. |
 | `connections` | no | The [connections](../modules/connections.md) the module uses, for admins to read. |
 | `events.webhook` | no | A path the server posts events to; see [Events](#events). |
 | `events.types` | no | Which events; all of them when left out. |
@@ -86,7 +86,7 @@ omzero modules remove procure                     # keeps its schema, role passw
 omzero modules remove procure --purge             # also drops its schema, role and secrets
 ```
 
-The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one. The same page lists the add-ons of `services.catalog` that are not installed yet, each with an Install button.
+The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.secret_unset`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. `services.backup` writes a backup of a module's data under the server's data directory, `services.backups_list` lists the backups kept there, `services.backup_delete` deletes one and `services.restore` puts one back. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one. The same page lists the add-ons of `services.catalog` that are not installed yet, each with an Install button.
 
 Installing runs these steps and stops at the first failure, which `services.get` then shows as `status: failed` with the reason in `detail`:
 

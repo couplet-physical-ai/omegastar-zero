@@ -26,7 +26,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
 use axum::Router;
-use axum::routing::{any, get, post, put};
+use axum::routing::{any, delete, get, post, put};
 use omz_core::{AppState, ModuleSpec, ModuleState, Result};
 use serde::Serialize;
 use sqlx::migrate::Migrator;
@@ -68,8 +68,11 @@ pub struct AgentCall;
         http::set_enabled,
         http::remove,
         http::secret_set,
+        http::secret_unset,
         http::logs,
+        backup::backups_list,
         backup::backup,
+        backup::backup_delete,
         backup::restore,
     ),
     tags((name = "services", description = "Service modules: install, update, switch and remove modules that run next to the server"))
@@ -91,6 +94,7 @@ fn routes(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/services", get(http::list).post(http::install))
         .route("/api/v1/services/catalog", get(http::catalog))
+        .route("/api/v1/services/backups", get(backup::backups_list))
         .route(
             "/api/v1/services/{id}",
             get(http::get)
@@ -100,10 +104,14 @@ fn routes(state: AppState) -> Router {
         )
         .route("/api/v1/services/{id}/logs", get(http::logs))
         .route("/api/v1/services/{id}/backups", post(backup::backup))
+        .route(
+            "/api/v1/services/{id}/backups/{file}",
+            delete(backup::backup_delete),
+        )
         .route("/api/v1/services/{id}/restore", post(backup::restore))
         .route(
             "/api/v1/services/{id}/secrets/{name}",
-            put(http::secret_set),
+            put(http::secret_set).delete(http::secret_unset),
         )
         .route(JWKS_PATH, get(http::jwks))
         .route("/modules/{id}/ui/{*rest}", any(proxy::ui))

@@ -295,6 +295,19 @@ pub async fn ensure_secret(state: &AppState, module: &str, name: &str) -> Result
     Ok(value)
 }
 
+pub(crate) async fn delete_secret(
+    conn: impl PgExecutor<'_>,
+    module: &str,
+    name: &str,
+) -> Result<()> {
+    sqlx::query("DELETE FROM omz.services_secrets WHERE module = $1 AND name = $2")
+        .bind(module)
+        .bind(name)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn purge_secrets(conn: impl PgExecutor<'_>, module: &str) -> Result<()> {
     sqlx::query("DELETE FROM omz.services_secrets WHERE module = $1")
         .bind(module)

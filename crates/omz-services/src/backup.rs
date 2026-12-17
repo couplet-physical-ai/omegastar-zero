@@ -10,12 +10,13 @@ use std::process::Stdio;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
-use omz_core::{Actor, AppState, Error, Result};
+use chrono::{DateTime, NaiveDateTime, Utc};
+use omz_core::{Actor, AppState, Error, Result, audit};
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::fs;
 use tokio::process::Command;
 use tokio::spawn;
@@ -39,6 +40,21 @@ pub struct Backup {
     pub file: String,
     pub bytes: u64,
     pub created_at: DateTime<Utc>,
+}
+
+/// Every kept backup, newest first; there is only ever one page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub(crate) struct BackupList {
+    items: Vec<Backup>,
+    next_cursor: Option<String>,
+}
+
+/// Which module's backups to list.
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ListQuery {
+    /// Only this module's backups.
+    module: Option<String>,
 }
 
 /// Which backup to restore.
@@ -112,6 +128,143 @@ pub(crate) async fn restore(
         })?;
     let restored = finish(async move { put_back(&state, &id, &wanted.file).await }).await?;
     Ok(Json(restored))
+}
+
+#[utoipa::path(get, path = "/api/v1/services/backups", tag = "services", operation_id = "services.backups_list",
+    summary = "List the backups kept on the server, newest first, for every module or one (admin)",
+    params(ListQuery),
+    responses((status = 200, body = BackupList)))]
+pub(crate) async fn backups_list(
+    State(state): State<AppState>,
+    actor: Actor,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<BackupList>> {
+    actor.require(ADMIN)?;
+    let root = state.config().data_dir.join("backups");
+    let ids = match query.module {
+        Some(id) => vec![id],
+        None => module_dirs(&root).await?,
+    };
+    let mut items = Vec::new();
+    for id in ids.iter().filter(|id| is_id(id)) {
+        items.extend(kept(&root, id).await?);
+    }
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.file.cmp(&b.file)));
+    Ok(Json(BackupList {
+        items,
+        next_cursor: None,
+    }))
+}
+
+#[utoipa::path(delete, path = "/api/v1/services/{id}/backups/{file}", tag = "services", operation_id = "services.backup_delete",
+    summary = "Delete a backup services.backup made (admin)",
+    params(("id" = String, Path, description = "Module id"), ("file" = String, Path, description = "The file name services.backup answered")),
+    responses((status = 204, description = "Deleted"), (status = 400, description = "invalid_backup: not the name of a backup of the module"),
+        (status = 404, description = "No such backup")))]
+pub(crate) async fn backup_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, file)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    actor.require(ADMIN)?;
+    let path = existing(&state, &id, &file).await?;
+    fs::remove_file(&path)
+        .await
+        .map_err(|error| Error::Domain {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            code: "backup_failed",
+            message: format!("cannot delete {file}: {error}"),
+            hint: "Check that the server may write to its data directory.",
+        })?;
+    info!(module = id, file, "backup deleted");
+    audit::record(
+        state.db()?.pool(),
+        &actor,
+        "services.backup_deleted",
+        &format!("services:{id}"),
+        &json!({"file": file}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The directories under `root`, one per module that has backups.
+async fn module_dirs(root: &FsPath) -> Result<Vec<String>> {
+    let mut entries = match fs::read_dir(root).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(&error)),
+    };
+    let mut ids = Vec::new();
+    while let Some(entry) = entries.next_entry().await.map_err(|e| unreadable(&e))? {
+        if entry.file_type().await.is_ok_and(|kind| kind.is_dir())
+            && let Some(name) = entry.file_name().to_str()
+        {
+            ids.push(name.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
+/// The backups of `id` under `root`.
+async fn kept(root: &FsPath, id: &str) -> Result<Vec<Backup>> {
+    let mut entries = match fs::read_dir(root.join(id)).await {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(&error)),
+    };
+    let mut found = Vec::new();
+    while let Some(entry) = entries.next_entry().await.map_err(|e| unreadable(&e))? {
+        let Some(file) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata().await else {
+            continue;
+        };
+        if !meta.is_file() || !is_backup_of(id, &file) {
+            continue;
+        }
+        let created_at = made_at(id, &file)
+            .or_else(|| meta.modified().ok().map(DateTime::<Utc>::from))
+            .unwrap_or_default();
+        found.push(Backup {
+            id: id.to_owned(),
+            bytes: meta.len(),
+            file,
+            created_at,
+        });
+    }
+    Ok(found)
+}
+
+/// When `services.backup` made `file`, read from its name.
+pub(crate) fn made_at(id: &str, file: &str) -> Option<DateTime<Utc>> {
+    let stamp = file
+        .strip_prefix(id)?
+        .strip_prefix('-')?
+        .strip_suffix(".dump")?;
+    NaiveDateTime::parse_from_str(stamp, "%Y%m%dT%H%M%S%3fZ")
+        .ok()
+        .map(|at| at.and_utc())
+}
+
+/// Whether `id` can name a module: lower case letters, digits and `_`, starting with a letter.
+pub(crate) fn is_id(id: &str) -> bool {
+    id.len() >= 2
+        && id.len() <= 31
+        && id.starts_with(|c: char| c.is_ascii_lowercase())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn unreadable(error: &io::Error) -> Error {
+    Error::Domain {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        code: "backup_failed",
+        message: format!("cannot read the backups: {error}"),
+        hint: "Check that the server may read its data directory.",
+    }
 }
 
 /// Runs `work` to its end even when the caller goes away, since stopping halfway leaves a module down.
@@ -237,7 +390,7 @@ async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
 
 /// The path of the backup `file` of `id`, which must be one `services.backup` made.
 async fn existing(state: &AppState, id: &str, file: &str) -> Result<PathBuf> {
-    if !is_backup_of(id, file) {
+    if !is_id(id) || !is_backup_of(id, file) {
         return Err(Error::field(
             "invalid_backup",
             "file",
@@ -375,7 +528,9 @@ mod tests {
     use omz_core::auth::setup_authenticator;
     use omz_core::{AppState, Config};
 
-    use super::{backup_dir, existing, file_name, for_libpq, is_backup_of, split_password};
+    use super::{
+        backup_dir, existing, file_name, for_libpq, is_backup_of, is_id, made_at, split_password,
+    };
 
     #[tokio::test]
     async fn a_name_that_is_no_backup_fails_on_the_file_field() {
@@ -389,10 +544,46 @@ mod tests {
         assert_eq!(error.fields.into_keys().collect::<Vec<_>>(), ["file"]);
     }
 
+    #[tokio::test]
+    async fn a_module_id_that_climbs_out_is_no_backup() {
+        let state = AppState::new(Config::default(), Vec::new(), setup_authenticator).unwrap();
+        for (id, file) in [
+            ("..", "..-1.dump"),
+            ("a/b", "a/b-1.dump"),
+            ("Tasks", "Tasks-1.dump"),
+        ] {
+            let error = existing(&state, id, file).await.unwrap_err().body().error;
+            assert_eq!(error.code, "invalid_backup", "{id}");
+        }
+    }
+
+    #[test]
+    fn module_ids_are_plain_words() {
+        for good in ["erp", "tasks", "zz_keeping2"] {
+            assert!(is_id(good), "{good}");
+        }
+        for bad in [
+            "",
+            "e",
+            "..",
+            "a/b",
+            "Erp",
+            "2fa",
+            "_x",
+            "a-b",
+            &"x".repeat(32),
+        ] {
+            assert!(!is_id(bad), "{bad}");
+        }
+    }
+
     #[test]
     fn backups_are_named_by_module_and_time() {
         let at = Utc.with_ymd_and_hms(2026, 12, 16, 9, 30, 5).unwrap();
         assert_eq!(file_name("tasks", at), "tasks-20261216T093005000Z.dump");
+        assert_eq!(made_at("tasks", &file_name("tasks", at)), Some(at));
+        assert_eq!(made_at("tasks", "tasks-x.dump"), None);
+        assert_eq!(made_at("erp", "tasks-20261216T093005000Z.dump"), None);
         assert_eq!(
             backup_dir(Path::new("/srv/omz"), "tasks"),
             Path::new("/srv/omz/backups/tasks")

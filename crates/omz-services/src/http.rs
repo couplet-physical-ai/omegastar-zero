@@ -287,6 +287,22 @@ pub(crate) async fn secret_set(
     Ok(Json(ServiceView::new(row)))
 }
 
+#[utoipa::path(delete, path = "/api/v1/services/{id}/secrets/{name}", tag = "services",
+    operation_id = "services.secret_unset",
+    summary = "Forget the value set for one of a service module's declared secrets; it restarts with a newly generated one (admin)",
+    params(("id" = String, Path, description = "Module id"), ("name" = String, Path, description = "Secret name")),
+    responses((status = 200, body = ServiceView), (status = 400, description = "unknown_secret: the manifest declares no such secret")))]
+pub(crate) async fn secret_unset(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, name)): Path<(String, String)>,
+) -> Result<Json<ServiceView>> {
+    actor.require(ADMIN)?;
+    let row =
+        to_the_end(async move { install::unset_secret(&state, &actor, &id, &name).await }).await?;
+    Ok(Json(ServiceView::new(row)))
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct LogQuery {
     lines: Option<u32>,

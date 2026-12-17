@@ -21,7 +21,7 @@ pub const EVENTS: [&str; 5] = [
     "group.member_removed",
 ];
 /// Ids a service may not take: built-in modules, API words and database schemas of the server.
-const RESERVED: [&str; 25] = [
+const RESERVED: [&str; 26] = [
     "setup",
     "access",
     "platform",
@@ -47,6 +47,7 @@ const RESERVED: [&str; 25] = [
     "plugins",
     "admin",
     "catalog",
+    "backups",
 ];
 /// Environment variables the server sets itself, which declared secrets may not shadow.
 const SERVER_ENV: [&str; 5] = ["PORT", "HOST", "DATABASE_URL", "DATABASE_CA", "PATH"];
@@ -583,6 +584,7 @@ mod tests {
             "people",
             "services",
             "catalog",
+            "backups",
             "omz",
             "pg_stat",
             longer.as_str(),
