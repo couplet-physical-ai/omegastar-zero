@@ -14,6 +14,7 @@ People is the directory: everyone with an account, their profile, teams, departm
 - Invite links: add a person without a password and you get one link to send them. It opens a page that says they were invited, shows their email, and asks them to choose their own password. Then they are signed in and can add a passkey. See [Inviting people](#inviting-people).
 - More than one email: a person can have several emails. One is primary; every one of them signs in and finds the person in search. See [Emails](#emails).
 - Deactivating people disables sign-in and the bundled service accounts, and hides the person from the directory unless you ask for inactive people.
+- Deleting people removes them for good. See [Deleting people](#deleting-people).
 
 ![Org chart](../assets/screens/people-org-chart.png)
 
@@ -30,6 +31,24 @@ The link looks like `https://work.example.com/join/<token>`. On a server without
 - Until the person joins, the directory shows them as **Invited** (or **Invite expired**) instead of **Joined**. **Copy invite link** in their row, or on their profile, makes a new link; the old one stops working at once. **Withdraw invite link** on the profile stops it without a new one.
 - The server keeps only a hash of the link's token. The link carries a one-time password derived from the token; neither the database nor Keycloak holds it, so an old link cannot sign anyone in.
 - Making, using and withdrawing links are in the audit log, without the link.
+
+## Deleting people
+
+**Delete person…** on a profile, or in the menu of a person's row in the directory, deletes them for good. Admins also see it for people in **Show inactive**. The dialog asks you to type the person's name or one of their emails first. Then the app goes back to the directory and says the person was deleted.
+
+- The sign-in account goes, so the person is signed out at once and cannot sign in again. Their sessions and API keys go too. An active person can be deleted without being deactivated first.
+- Their chat account is deactivated (Zulip cannot delete accounts) and their password vault account is deleted, with its personal items; items in shared collections stay. Tasks switches their engine user off at its next people sync, and the ERP's users sync (`omzero erp admin users sync`) turns off their ERP user. Sign and Meetings are reached only through the server, so their accounts there can no longer be used.
+- Their profile, photo, emails, invite links and team and department places are deleted. People who reported to them have no manager, and teams or departments they led have no lead.
+- What they made stays: pages, comments, versions, files, tasks and documents. Docs shows **Deleted user** as the author.
+- Service modules that follow people get `person.deleted`.
+- You cannot delete yourself (`409 self`), or the last active admin (`409 last_admin`): make someone else an admin first.
+- The audit log records `people.delete` with who did it, the person's id and the time, and nothing else about the person.
+
+```sh
+omzero people delete lin@example.com
+```
+
+The MCP tool is `people_delete`.
 
 ## Emails
 
@@ -50,7 +69,7 @@ People who existed before v0.2.2 keep their email as the primary one.
 |------------|--------|
 | `people:read` | Read the directory, profiles, photos, teams, departments and the org chart. |
 | `people:write` | Add people, make and withdraw invite links, edit any profile and its emails, upload photos, create and edit teams and departments, and change their members. |
-| `people:admin` | Deactivate people, delete teams and departments. |
+| `people:admin` | Deactivate and delete people, delete teams and departments. |
 
 Everyone may edit their own profile and emails, apart from department, manager and start date, which need `people:write`. Opening and accepting an invite link needs no sign-in.
 

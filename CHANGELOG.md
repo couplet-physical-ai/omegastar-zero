@@ -2,6 +2,16 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.3
+
+To upgrade a v0.2.2, v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v022-to-v023): run the installer again.
+
+### Fixes
+
+- People: people can be deleted, with **Delete person…** on a profile, in a person's row menu and under **Show inactive**.
+- People: a delete removes their account, chat and vault accounts, emails, invite links, photo and team places, after you type their name or email. What they made stays; Docs shows **Deleted user** as its author. It refuses yourself (`409 self`) and the last active admin (`409 last_admin`) and needs `people:admin`. It is audited as `people.delete` with no personal data.
+- People: `people.delete` (`DELETE /api/v1/people/{id}`) is also `omzero people delete <person>` and the `people_delete` MCP tool. Service modules get `person.deleted`. Migration 8023 lets deletes through Docs.
+
 ## v0.2.2
 
 To upgrade a v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v021-to-v022): run the installer again, then install Sign if you want it. Invite links and extra emails need no setup.

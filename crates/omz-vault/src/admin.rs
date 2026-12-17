@@ -209,6 +209,11 @@ impl<'a> VaultAdmin<'a> {
         self.send(|http| http.post(&url)).await.map(drop)
     }
 
+    async fn delete(&self, user: &VaultUser) -> Result<()> {
+        let url = format!("{}/admin/users/{}/delete", self.base, user.id);
+        self.send(|http| http.post(&url)).await.map(drop)
+    }
+
     async fn find(&self, email: &str) -> Result<Option<VaultUser>> {
         Ok(self.users().await?.into_iter().find(|user| user.is(email)))
     }
@@ -288,6 +293,15 @@ pub async fn deactivate(state: &AppState, person: &PersonRef) -> Result<()> {
             admin.switch(&user, Switch::Disable).await
         }
         Some(_) | None => Ok(()),
+    }
+}
+
+/// Deletes the person's Vaultwarden account and their personal vault. Items in shared organizations stay.
+pub async fn delete(state: &AppState, person: &PersonRef) -> Result<()> {
+    let admin = VaultAdmin::new(state)?;
+    match admin.find(&person.email).await? {
+        Some(user) => admin.delete(&user).await,
+        None => Ok(()),
     }
 }
 

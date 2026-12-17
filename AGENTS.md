@@ -23,6 +23,7 @@ Database tests read `OMZ_TEST_DATABASE_URL`, a connection string for a native Po
 - Keep the code free of any company, product, host name, account id or person tied to a particular organization. `scripts/scrub-check.sh` fails on a hashed denylist.
 - Sign off every commit with `git commit -s`. Keep commits small and rebase onto `main` before you push.
 - Each worker owns its own paths. Shared files take one-line additions only: `[workspace.dependencies]` in `Cargo.toml`, `crates/omz-server/src/modules.rs`, `crates/omz-server/Cargo.toml` and `app/src/modules/registry.ts`.
+- Every entity a person can create must be deletable (UI, CLI, MCP) unless explicitly immutable.
 - Command handlers in `omzero` use `anyhow`. Libraries use `thiserror` enums with named fields.
 - Tests in a crate's `tests/` directory sit inside `#[cfg(test)] mod tests { … }`, which the lints require.
 

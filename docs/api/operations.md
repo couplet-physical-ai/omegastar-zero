@@ -62,6 +62,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 |-----------|--------|------|---------|
 | `people.create` | POST | `/api/v1/people` | Create an identity account and directory profile |
 | `people.deactivate` | POST | `/api/v1/people/{id}/deactivate` | Deactivate a person and bundled service accounts |
+| `people.delete` | DELETE | `/api/v1/people/{id}` | Delete a person, their account and their bundled service accounts |
 | `people.departments_create` | POST | `/api/v1/people/departments` | Create a department identity group and metadata row |
 | `people.departments_delete` | DELETE | `/api/v1/people/departments/{id}` | Delete a department group and metadata row |
 | `people.departments_list` | GET | `/api/v1/people/departments` | List departments from identity groups |

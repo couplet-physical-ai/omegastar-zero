@@ -1350,3 +1350,20 @@
   padding-top: 0;
   border-top: 0;
 }
+
+.people-filter--switch {
+  gap: var(--s-2);
+  padding-right: 8px;
+}
+
+.people-card-actions {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+}
+
+.people-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

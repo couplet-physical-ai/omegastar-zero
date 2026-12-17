@@ -219,6 +219,7 @@ With `events` in the manifest, the server posts each matching event to the webho
 | Type | When |
 |------|------|
 | `person.created`, `person.updated`, `person.deactivated` | Someone was added to People, changed (including a new primary email, with `data.fields` `["email"]`) or switched off. |
+| `person.deleted` | Someone was deleted for good. `data` is `null`; the person can no longer be fetched, so drop or anonymize what the module keeps for `person_id`. |
 | `group.member_added`, `group.member_removed` | Someone joined or left a group; the event also has `group_id`. |
 
 The request carries an `X-Omz-Actor` token with `actor_type: "system"`, so the module can tell it came from the server.

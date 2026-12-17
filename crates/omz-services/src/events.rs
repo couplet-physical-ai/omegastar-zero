@@ -16,11 +16,12 @@ use crate::store::{self, Row, Status};
 use crate::token::{Who, claims, signer};
 
 /// Audit actions and the events they become.
-const ACTIONS: [(&str, &str); 6] = [
+const ACTIONS: [(&str, &str); 7] = [
     ("people.create", "person.created"),
     ("people.update", "person.updated"),
     ("people.email_primary", "person.updated"),
     ("people.deactivate", "person.deactivated"),
+    ("people.delete", "person.deleted"),
     ("access.group.member_add", "group.member_added"),
     ("access.group.member_remove", "group.member_removed"),
 ];
@@ -185,6 +186,7 @@ mod tests {
             ("people.update", "person.updated"),
             ("people.email_primary", "person.updated"),
             ("people.deactivate", "person.deactivated"),
+            ("people.delete", "person.deleted"),
         ] {
             assert_eq!(
                 event(entry(action, &format!("person:{person}"), json!({})))

@@ -13,10 +13,11 @@ pub const MANIFEST_FILE: &str = "omz-module.json";
 /// Permission levels every module has.
 pub const LEVELS: [&str; 3] = ["read", "write", "admin"];
 /// Events a service may subscribe to.
-pub const EVENTS: [&str; 5] = [
+pub const EVENTS: [&str; 6] = [
     "person.created",
     "person.updated",
     "person.deactivated",
+    "person.deleted",
     "group.member_added",
     "group.member_removed",
 ];

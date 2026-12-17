@@ -154,6 +154,20 @@ pub(crate) async fn deactivate(conn: &mut PgConnection, id: Uuid) -> Result<()> 
     Ok(())
 }
 
+/// Deletes the profile row. Emails and invites go with it.
+/// Reports keep a blank manager, and teams and departments a blank lead.
+pub(crate) async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<()> {
+    let deleted = sqlx::query("DELETE FROM omz.people WHERE id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(Error::NotFound { what: "person" });
+    }
+    Ok(())
+}
+
 pub(crate) async fn provisioning_status(
     conn: &mut PgConnection,
     id: Uuid,

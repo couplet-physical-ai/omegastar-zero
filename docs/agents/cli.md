@@ -185,6 +185,7 @@ $ omzero people
 error: unknown command `people`. Commands:
   people create                    Create an identity account and directory profile
   people deactivate                Deactivate a person and bundled service accounts
+  people delete                    Delete a person, their account and their bundled service accounts
   people departments create        Create a department identity group and metadata row
   …
 ```

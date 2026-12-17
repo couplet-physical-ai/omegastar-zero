@@ -32,7 +32,7 @@ An email belongs to at most one person, as primary or secondary: anything else i
 
 ## Operations
 
-All under `/api/v1/people`. Errors use the [error envelope](errors.md). `{id}` in the invite and email routes is a person id or any of the person's emails.
+All under `/api/v1/people`. Errors use the [error envelope](errors.md). `{id}` in the invite, email and delete routes is a person id or any of the person's emails.
 
 | Op | Method and path | Body | Answer |
 |----|-----------------|------|--------|
@@ -45,6 +45,7 @@ All under `/api/v1/people`. Errors use the [error envelope](errors.md). `{id}` i
 | `people.email_add` | `POST /{id}/emails` | `{email}` | `201` page of PersonEmail. |
 | `people.email_remove` | `DELETE /{id}/emails/{email}` | | page of PersonEmail. `409 primary_email` for the primary one; `404` when the person has no such email. |
 | `people.email_primary` | `POST /{id}/emails/{email}/primary` | | page of PersonEmail. The old primary email stays as a secondary one. `404` when it is not one of the person's emails. |
+| `people.delete` | `DELETE /{id}` | | `204`. Deletes the person for good: see [Deleting a person](#deleting-a-person). `409 self` for the caller, `409 last_admin` for the last active admin, `404` for no such person. Needs `people:admin`. |
 
 The person themself or anyone with `people:write` may add, remove and promote emails. The server does not send a confirmation message to a new address.
 
@@ -62,6 +63,17 @@ The person themself or anyone with `people:write` may add, remove and promote em
 | `400 email_locked` | `email` differs and the invite does not let the person change it. | |
 | `409 email_taken` | The new `email` is already someone's. | |
 
+## Deleting a person
+
+`people.delete` works on active and inactive people alike. In order:
+
+1. Refuses the caller (`409 self`), and a person who is an active admin when no other active person is one (`409 last_admin`).
+2. Deletes the Keycloak user; a user Keycloak no longer has counts as deleted.
+3. Deactivates the chat account and deletes the Vaultwarden account. A failure there is logged and does not stop the delete.
+4. Runs one transaction. It deletes the person's sessions, API keys, notification devices, inbox and preferences, and their own sidebar and layout. It deletes the `omz.people` row, and its `people_emails` and `people_invites` rows go with it. `manager_id` and team and department `lead_id` become null where they named the person. It records `people.delete` with target `person:<id>` and data `null`.
+
+Docs keeps what the person made with the person column set to null (`ON DELETE SET NULL`, migration 8023). Their reactions, stars, watches, visits, mentions of them and access requests are deleted. The app shows a null author as "Deleted user". Tasks switches the person's engine user off at its next people sync and `erp.admin_users_sync` turns off their ERP user; Sign and Meetings are reached only through the server. Service modules subscribed to `person.deleted` get it, from the audit entry.
+
 ## The join page
 
 `/join/<token>` is a page of the web app. It calls `people.invite_open`, shows "You've been invited to `<server>`" with the email (read-only unless `email_editable`) and keeps `password` in a hidden field. Continue calls `people.invite_accept` without `new_password`; on `403 password_change_required` it asks for the person's own password and calls it again with `new_password`. Once signed in it offers to add a passkey when `auth.providers` says passkeys work (`me.passkey_register` with `return: "/"`), else it opens the app.
@@ -72,4 +84,4 @@ The person themself or anyone with `people:write` may add, remove and promote em
 
 ## Audit
 
-`people.invite_create` (`invite_id`, `expires_at`, `email_editable`, `replaced`), `people.invite_revoke`, `people.invite_accept` (`invite_id`, `email_changed`), `people.email_add` and `people.email_remove` (`email`), `people.email_primary` (`fields: ["email"]`, `from`, `to`; also when a person changes the email while accepting an invite). Service modules that follow people get `people.email_primary` as `person.updated`. No entry holds a token or a password.
+`people.invite_create` (`invite_id`, `expires_at`, `email_editable`, `replaced`), `people.invite_revoke`, `people.invite_accept` (`invite_id`, `email_changed`), `people.email_add` and `people.email_remove` (`email`), `people.email_primary` (`fields: ["email"]`, `from`, `to`; also when a person changes the email while accepting an invite). Service modules that follow people get `people.email_primary` as `person.updated`. `people.delete` (no data: only the actor, the person's id in the target and the time) reaches them as `person.deleted`. No entry holds a token or a password.

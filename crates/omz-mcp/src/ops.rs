@@ -661,8 +661,8 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::{
-        ApiRequest, Location, MAX_FILES_BYTES, OpsError, Part, Payload, Required, guess_type,
-        multipart, operations, resolve,
+        ApiRequest, Effect, Location, MAX_FILES_BYTES, OpsError, Part, Payload, Required,
+        guess_type, multipart, operations, resolve,
     };
 
     fn spec() -> Value {
@@ -738,6 +738,21 @@ mod tests {
             panic!("arguments are an object")
         };
         map
+    }
+
+    #[test]
+    fn people_delete_is_a_destructive_tool() {
+        let doc = serde_json::to_value((omz_people::spec().openapi)()).unwrap();
+        let op = operations(&doc)
+            .into_iter()
+            .find(|op| op.id == "people.delete")
+            .expect("people.delete is an operation");
+        assert_eq!(op.tool_name(), "people_delete");
+        assert_eq!(
+            (op.method.as_str(), op.path.as_str(), op.effect),
+            ("DELETE", "/api/v1/people/{id}", Effect::Destructive)
+        );
+        assert!(op.params.iter().any(|param| param.name == "id"));
     }
 
     #[test]

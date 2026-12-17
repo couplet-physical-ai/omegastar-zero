@@ -581,9 +581,10 @@ export interface FormDialogProps<V extends FormValues> extends ViewProps<V> {
   danger?: boolean;
   /**
    * A typed confirmation: the dialog asks for `text` (a space key, a name) and keeps submit disabled until it is typed.
+   * `also` lists other words that confirm too, such as a person's email; they match without regard to case.
    * What is typed is never kept in the draft.
    */
-  confirm?: { text: string; label?: ReactNode };
+  confirm?: { text: string; also?: string[]; label?: ReactNode };
   /** Words under the title, such as what deleting takes with it; the dialog's description for screen readers. */
   description?: ReactNode;
   form: FormApi<V>;
@@ -605,7 +606,7 @@ export function FormDialog<V extends FormValues>({ form, title, submit, onClose,
   const confirmId = useId();
   const confirmRef = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState("");
-  const confirmed = !confirm || typed.trim() === confirm.text;
+  const confirmed = !confirm || typed.trim() === confirm.text || (confirm.also ?? []).some((word) => word.toLowerCase() === typed.trim().toLowerCase());
   // showModal moves the focus to the dialog's first control, its Close button; a form starts at its first field.
   useEffect(() => {
     if (!open) return;

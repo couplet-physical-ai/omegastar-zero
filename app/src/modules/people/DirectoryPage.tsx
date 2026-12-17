@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, Icon, IconButton, PeoplePicker, SearchField, Select, Table as UiTable } from "../../ui";
+import { Button, Icon, IconButton, PeoplePicker, SearchField, Select, Switch, Table as UiTable } from "../../ui";
 import { useSession } from "../../shell/session";
-import { canWritePeople } from "./access";
+import { canAdminPeople, canWritePeople } from "./access";
+import { DeletePersonDialog, PersonMenu, deleteEntry } from "./delete-person";
 import { AccessStatus, InviteLinkDialog, accessLabel, invitable } from "./access-ui";
 import { appendPage, type DirectoryFilters } from "./directory-state";
 import { EmptyState, ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
@@ -16,6 +17,8 @@ type View = "grid" | "list";
 export function DirectoryPage() {
   const { me } = useSession();
   const canWrite = canWritePeople(me.permissions);
+  const canAdmin = canAdminPeople(me.permissions);
+  const [deleting, setDeleting] = useState<Person | null>(null);
   const [filters, setFilters] = useState<DirectoryFilters>(EMPTY_FILTERS);
   const [people, setPeople] = useState<Person[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -131,6 +134,12 @@ export function DirectoryPage() {
           <label className="people-filter"><span>Team</span><Select value={filters.team} onChange={(value) => updateFilter("team", value)} options={[{ value: "", label: "All teams" }, ...teams.map((team) => ({ value: team.id, label: team.name }))]} /></label>
           <label className="people-filter"><span>Department</span><Select value={filters.department} onChange={(value) => updateFilter("department", value)} options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({ value: department.id, label: department.name }))]} /></label>
           <div className="people-filter people-filter--person"><span aria-hidden="true">Manager</span><PeoplePicker label="Manager" multiple={false} placeholder="All managers" value={filters.manager ? [filters.manager] : []} onChange={(next) => updateFilter("manager", next[0] ?? "")} /></div>
+          {canAdmin ? (
+            <label className="people-filter people-filter--switch">
+              <span>Show inactive</span>
+              <Switch label="Show inactive people only" checked={Boolean(filters.inactive)} onChange={(on) => { setLoading(true); setError(null); setMoreError(null); setFilters((current) => ({ ...current, inactive: on })); }} />
+            </label>
+          ) : null}
           <div className="people-view-toggle" role="group" aria-label="Directory layout">
             <Button variant="ghost" size="sm" aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={15} /><span className="sr-only">Grid view</span></Button>
             <Button variant="ghost" size="sm" aria-pressed={view === "list"} onClick={() => setView("list")}><Icon name="list" size={15} /><span className="sr-only">List view</span></Button>
@@ -161,6 +170,7 @@ export function DirectoryPage() {
                   <span className="people-card-team">{(person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "No team"}</span>
                 </div>
                 <AccessStatus person={person} />
+                {canAdmin ? <div className="people-card-actions"><PersonMenu person={person} items={deleteEntry(person, me.id, () => setDeleting(person))} /></div> : null}
                 {invitable(person) ? (
                   <div className="people-card-invite">
                     <span>{accessLabel(person)}</span>
@@ -187,14 +197,18 @@ export function DirectoryPage() {
                 { key: "teams", header: "Teams", render: (person) => (person.team_ids ?? []).map((id) => teamNames.get(id) ?? "Team").join(", ") || "—" },
                 { key: "location", header: "Location", render: (person) => person.location || "—" },
                 { key: "status", header: "Status", render: (person) => <AccessStatus person={person} /> },
-                ...(canWrite
+                ...(canWrite || canAdmin
                   ? [{
                       key: "actions",
                       header: <span className="sr-only">Actions</span>,
-                      render: (person: Person) =>
-                        invitable(person) ? (
-                          <IconButton icon="link" size="sm" label={`Copy invite link for ${person.name}`} onClick={() => setInviting(person)} />
-                        ) : null,
+                      render: (person: Person) => (
+                        <span className="people-row-actions">
+                          {canWrite && invitable(person) ? (
+                            <IconButton icon="link" size="sm" label={`Copy invite link for ${person.name}`} onClick={() => setInviting(person)} />
+                          ) : null}
+                          {canAdmin ? <PersonMenu person={person} items={deleteEntry(person, me.id, () => setDeleting(person))} /> : null}
+                        </span>
+                      ),
                     }]
                   : []),
               ]}
@@ -210,6 +224,17 @@ export function DirectoryPage() {
           </div>
         ) : null}
       </section>
+      {deleting ? (
+        <DeletePersonDialog
+          person={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            const gone = deleting.id;
+            setDeleting(null);
+            setPeople((current) => current.filter((person) => person.id !== gone));
+          }}
+        />
+      ) : null}
       {inviting ? (
         <InviteLinkDialog
           person={inviting}

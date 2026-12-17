@@ -40,6 +40,9 @@ mod tests {
     static KC_REMOVE_MEMBER_CALLS: AtomicUsize = AtomicUsize::new(0);
     static KC_DELETE_GROUP_CALLS: AtomicUsize = AtomicUsize::new(0);
     static KC_GRANT_ROLE_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static KC_DELETED_USERS: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+    /// The one person the fake identity provider says is an admin.
+    const TEST_ADMIN_ID: Uuid = Uuid::from_u128(0x109);
     static LAST_USER_UPDATE: Mutex<Option<(Uuid, Value)>> = Mutex::new(None);
 
     struct FakeKeycloak {
@@ -81,7 +84,17 @@ mod tests {
                 )
                 .route(
                     "/kc/admin/realms/omz/users/{id}",
-                    route_get(kc_get_user).put(kc_update_user),
+                    route_get(kc_get_user)
+                        .put(kc_update_user)
+                        .delete(kc_delete_user),
+                )
+                .route(
+                    "/kc/admin/realms/omz/users/{id}/role-mappings/realm/composite",
+                    route_get(kc_effective_roles),
+                )
+                .route(
+                    "/kc/admin/realms/omz/roles/{name}/users",
+                    route_get(kc_role_users),
                 )
                 .route(
                     "/kc/admin/realms/omz/users/{id}/role-mappings/realm",
@@ -251,6 +264,25 @@ mod tests {
             "enabled": true,
             "attributes": {"photo_version": ["1"], "title": ["Engineer"]},
         }))
+    }
+
+    async fn kc_delete_user(Path(id): Path<Uuid>) -> StatusCode {
+        KC_DELETED_USERS.lock().unwrap().push(id);
+        StatusCode::NO_CONTENT
+    }
+
+    async fn kc_effective_roles(Path(id): Path<Uuid>) -> Json<Vec<Value>> {
+        let mut roles = vec![json!({"id": "member-id", "name": "member"})];
+        if id == TEST_ADMIN_ID {
+            roles.push(json!({"id": "admin-id", "name": "admin"}));
+        }
+        Json(roles)
+    }
+
+    async fn kc_role_users() -> Json<Vec<Value>> {
+        Json(vec![
+            json!({"id": TEST_ADMIN_ID, "email": "admin@example.org", "enabled": true}),
+        ])
     }
 
     async fn kc_update_user(Path(id): Path<Uuid>, Json(update): Json<Value>) -> StatusCode {
@@ -1215,6 +1247,177 @@ mod tests {
         delete_photo(&state, &router, &self_actor, morgan_id).await;
         check_self_profile_patch(&router, morgan_id).await;
         check_deactivation(&state, &router, &actor, morgan_id).await;
+        drop(router);
+        drop(state);
+        drop(fake);
+        test_db.close().await;
+    }
+
+    async fn delete_status(
+        router: &Router,
+        actor: &omz_core::Actor,
+        who: &str,
+    ) -> (StatusCode, Value) {
+        let response = send(
+            router,
+            actor,
+            ApiRequest {
+                method: "DELETE",
+                path: format!("/api/v1/people/{who}"),
+                content_type: None,
+                if_none_match: None,
+                body: Body::empty(),
+            },
+        )
+        .await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn count(pool: &PgPool, sql: &'static str, id: Uuid) -> i64 {
+        sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "one deletion walked step by step")]
+    async fn delete_refuses_self_and_the_last_admin_and_removes_what_is_theirs() {
+        let Some(test_db) = TestDb::create().await else {
+            return;
+        };
+        let fake = FakeKeycloak::start().await;
+        let (state, router) = test_app(&test_db, &fake).await;
+        let pool = state.db().unwrap().pool().clone();
+        let leaver = Uuid::now_v7();
+        let report = Uuid::now_v7();
+        insert_person(&test_db.db, TEST_ADMIN_ID, "Ada Admin", None).await;
+        insert_person(&test_db.db, leaver, "Lee Leaver", None).await;
+        insert_person(&test_db.db, report, "Rae Report", Some(leaver)).await;
+        assign_department(&test_db.db, leaver).await;
+        sqlx::query("UPDATE omz.people_departments SET lead_id = $1")
+            .bind(leaver)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO omz.people_teams (id, name, lead_id) VALUES ($1, 'Ops', $2)")
+            .bind(TEST_CREATED_TEAM_ID)
+            .bind(leaver)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO omz.people_emails (email, person_id) VALUES ('lee.second@example.org', $1)")
+            .bind(leaver)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO omz.people_invites (id, person_id, token_hash, expires_at) \
+             VALUES ($1, $2, '\\x01', now() + interval '1 day')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(leaver)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE omz.people SET photo = '\\x02', photo_content_type = 'image/png' WHERE id = $1",
+        )
+        .bind(leaver)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let member = person_actor(leaver);
+        assert_eq!(
+            delete_status(&router, &member, &leaver.to_string()).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let own = omz_core::Actor::User {
+            id: leaver,
+            email: "lee@example.org".to_owned(),
+            roles: vec!["admin".to_owned()],
+        };
+        let (status, answer) = delete_status(&router, &own, &leaver.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["error"]["code"], "self");
+
+        let actor = admin_actor();
+        let (status, answer) = delete_status(&router, &actor, &TEST_ADMIN_ID.to_string()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["error"]["code"], "last_admin");
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM omz.people WHERE id = $1",
+                TEST_ADMIN_ID
+            )
+            .await,
+            1
+        );
+        let unknown = Uuid::now_v7().to_string();
+        assert_eq!(
+            delete_status(&router, &actor, &unknown).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (status, answer) = delete_status(&router, &actor, "LEE.SECOND@example.org").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        assert!(KC_DELETED_USERS.lock().unwrap().contains(&leaver));
+        assert!(!KC_DELETED_USERS.lock().unwrap().contains(&TEST_ADMIN_ID));
+        for sql in [
+            "SELECT count(*) FROM omz.people WHERE id = $1",
+            "SELECT count(*) FROM omz.people_emails WHERE person_id = $1",
+            "SELECT count(*) FROM omz.people_invites WHERE person_id = $1",
+            "SELECT count(*) FROM omz.people WHERE manager_id = $1",
+            "SELECT count(*) FROM omz.people_teams WHERE lead_id = $1",
+            "SELECT count(*) FROM omz.people_departments WHERE lead_id = $1",
+        ] {
+            assert_eq!(count(&pool, sql, leaver).await, 0, "{sql}");
+        }
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM omz.people WHERE id = $1",
+                report
+            )
+            .await,
+            1
+        );
+        let (action, target, data): (String, String, Value) = sqlx::query_as(
+            "SELECT action, target, data FROM omz.audit_log WHERE action LIKE 'people.delete%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (action.as_str(), target),
+            ("people.delete", format!("person:{leaver}"))
+        );
+        assert_eq!(data, Value::Null);
+        assert_eq!(
+            delete_status(&router, &actor, &leaver.to_string()).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        insert_person(&test_db.db, leaver, "Lee Again", None).await;
+        sqlx::query("UPDATE omz.people SET active = false WHERE id = $1")
+            .bind(TEST_ADMIN_ID)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, answer) = delete_status(&router, &actor, &TEST_ADMIN_ID.to_string()).await;
+        assert_eq!(
+            status,
+            StatusCode::NO_CONTENT,
+            "inactive admins can go: {answer}"
+        );
         drop(router);
         drop(state);
         drop(fake);

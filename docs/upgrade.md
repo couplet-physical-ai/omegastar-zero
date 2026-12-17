@@ -1,5 +1,33 @@
 # Upgrade
 
+## v0.2.2 to v0.2.3
+
+v0.2.3 adds deleting people. The configuration, the data and the pinned certificate stay, and no service image changes.
+
+Back up first, as for any upgrade:
+
+```sh
+pg_dump --format=custom --file=omz-v0.2.2.dump 'postgres://omz:…@db.example.com:5432/omz'
+sudo tar -czf omz-v0.2.2-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
+```
+
+Then run the installer on the server:
+
+```sh
+sudo -i
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.2.3/omegastar-zero.tgz install --yes
+omzero --version              # omzero 0.2.3
+omzero status                 # mode: ready, the same fingerprint as before
+```
+
+The daemon runs the new migration as it starts: 8023 changes Docs' references to people so a delete keeps pages and comments and blanks their author.
+
+**From v0.2.0 or v0.2.1.** The same command takes a v0.2.0 or v0.2.1 server straight to v0.2.3; migrations add up. Read [v0.2.1 to v0.2.2](#v021-to-v022) for what that step changes and sets up. From v0.2.0, read [v0.2.0 to v0.2.1](#v020-to-v021) too.
+
+### What's new
+
+- People → **Delete person…**: on a profile and in a person's row menu in the directory, and for deactivated people under **Show inactive**. Type the person's name or email to confirm. Their account and their chat and vault accounts go, with their emails, invite links, photo and team places; what they made stays and shows **Deleted user** as its author. You cannot delete yourself or the last active admin. Agents use `omzero people delete <person>` or the `people_delete` MCP tool. See [Deleting people](modules/people.md#deleting-people).
+
 ## v0.2.1 to v0.2.2
 
 v0.2.2 adds Sign, invite links and more than one email per person, puts every form on one shared form, and fixes restarts, the installer's output and ERP image moves. The configuration, the data and the pinned certificate stay. The upgrade itself takes seconds: no service image changes, so nothing is downloaded and the running pods carry on.

@@ -25,9 +25,12 @@ export function Restricted({ size = 12, label = "Only some people can see this p
   );
 }
 
+/** Who wrote something whose author was deleted (People keeps nothing about them). */
+export const DELETED_USER = "Deleted user";
+
 /** A person's photo, else their initials, at `size` px. */
 export function Avatar({ person, size = 20, className }: { person: Pick<PersonRef, "name" | "email" | "avatar_url"> | null | undefined; size?: number; className?: string }) {
-  const name = person?.name || person?.email || "Someone";
+  const name = person?.name || person?.email || DELETED_USER;
   const style = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.42)) };
   if (person?.avatar_url) return <img className={cx("dx-avatar", className)} src={person.avatar_url} alt="" style={style} title={name} draggable={false} />;
   return (
@@ -37,8 +40,8 @@ export function Avatar({ person, size = 20, className }: { person: Pick<PersonRe
   );
 }
 
-/** A person's name as people say it (else their email). */
-export const personLabel = (p: Pick<PersonRef, "name" | "email"> | null | undefined) => (p?.name || p?.email || "Someone").trim();
+/** A person's name as people say it (else their email); a deleted author is a deleted user. */
+export const personLabel = (p: Pick<PersonRef, "name" | "email"> | null | undefined) => (p?.name || p?.email || DELETED_USER).trim();
 
 /** Who wrote something: "Ada", "Scribe for Ada", or the agent alone when it writes for no person (candidate A:
  *  a service key bound to an agent); never empty or "undefined". */

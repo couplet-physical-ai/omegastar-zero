@@ -26,7 +26,7 @@ use crate::model::{
 };
 use crate::org::build_org_chart;
 use crate::photo::{self, etag, initials_svg};
-use crate::service::{create_person, deactivate_person};
+use crate::service::{create_person, deactivate_person, delete_person};
 use crate::store::{self, GroupTable, ListFilters};
 use crate::validation::{create_request, validate_group_name, validate_update};
 use crate::{emails, groups, invites};
@@ -59,7 +59,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         )
         .route("/api/v1/people/invites/open", post(invite_open))
         .route("/api/v1/people/invites/accept", post(invite_accept))
-        .route("/api/v1/people/{id}", get(get_person).patch(update_person))
+        .route(
+            "/api/v1/people/{id}",
+            get(get_person).patch(update_person).delete(remove_person),
+        )
         .route("/api/v1/people/{id}/deactivate", post(deactivate))
         .route(
             "/api/v1/people/{id}/invite",
@@ -97,7 +100,7 @@ impl ListParams {
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        list_people, get_person, create, update_person, deactivate, upload_photo, get_photo,
+        list_people, get_person, create, update_person, deactivate, remove_person, upload_photo, get_photo,
         delete_photo,
         direct_reports, org_chart, departments, create_department, update_department,
         delete_department, teams, create_team, update_team, delete_team, team_members,
@@ -388,6 +391,35 @@ async fn deactivate(
         &Value::Null,
     )
     .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/people/{id}",
+    operation_id = "people.delete",
+    tag = "people",
+    summary = "Delete a person, their account and their bundled service accounts",
+    description = "For good: the identity account, the chat and vault accounts, the profile with its emails, invites, \
+                   photo and team and department places. Reports keep a blank manager. Pages, comments and other \
+                   things the person made stay and show a deleted user as their author. An active person can be \
+                   deleted without being deactivated first.",
+    extensions(("x-omz-destructive" = json!(true))),
+    params(("id" = String, Path, description = "Person id or one of their emails")),
+    responses(
+        (status = 204, description = "Person deleted"),
+        (status = 404, description = "Person not found"),
+        (status = 409, description = "self: you cannot delete yourself; last_admin: the last active admin"),
+    )
+)]
+async fn remove_person(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    actor.require("people:admin")?;
+    let id = resolve_person(&state, &id).await?;
+    delete_person(&state, &actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

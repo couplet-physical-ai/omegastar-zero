@@ -1,7 +1,8 @@
 //! Invite links and secondary emails against a real Keycloak, through the server's own routes.
 //! Runs when `OMZ_TEST_KEYCLOAK_URL` (such as `http://127.0.0.1:8180/kc`), `OMZ_TEST_KEYCLOAK_ADMIN_USER`,
 //! `OMZ_TEST_KEYCLOAK_ADMIN_PASSWORD` and `OMZ_TEST_DATABASE_URL` are set. It makes the realm
-//! `dev-people-<pid>` and a database of its own, and removes both at the end.
+//! `dev-people-<pid>` (`dev-people-delete-<pid>` for deletion) and a database of its own, and removes both
+//! at the end.
 
 #[cfg(test)]
 mod tests {
@@ -30,8 +31,8 @@ mod tests {
     const ADMIN_PASSWORD: &str = "correct horse battery staple";
     const LIN_PASSWORD: &str = "a fresh password 42";
 
-    fn realm() -> String {
-        format!("dev-people-{}", process::id())
+    fn realm(kind: &str) -> String {
+        format!("dev-people{kind}-{}", process::id())
     }
 
     fn config() -> Option<Config> {
@@ -160,7 +161,7 @@ mod tests {
         url.rsplit('/').next().unwrap().to_owned()
     }
 
-    async fn start() -> Option<(AppState, Database)> {
+    async fn start(kind: &str) -> Option<(AppState, Database)> {
         let config = config()?;
         let db = Database::create().await?;
         let state = AppState::new(
@@ -174,7 +175,9 @@ mod tests {
             .await
             .unwrap();
         let pool = state.db().unwrap().pool();
-        settings::set(pool, REALM_SETTING, &realm()).await.unwrap();
+        settings::set(pool, REALM_SETTING, &realm(kind))
+            .await
+            .unwrap();
         drop_realm(&state).await;
         omz_identity::bootstrap(&state).await.unwrap();
         omz_identity::set_public_url(&state, PUBLIC).await.unwrap();
@@ -202,7 +205,7 @@ mod tests {
 
     #[tokio::test]
     async fn invites_and_secondary_emails_against_keycloak() {
-        let Some((state, db)) = start().await else {
+        let Some((state, db)) = start("").await else {
             eprintln!("skipped: Keycloak or database settings are not set");
             return;
         };
@@ -555,6 +558,140 @@ mod tests {
         let (status, answer) =
             call(app, Method::POST, opened, None, Some(open("not-a-token"))).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    }
+
+    async fn person(app: &Router, admin: &str, name: &str, email: &str, roles: &[&str]) -> Uuid {
+        let body = json!({"name": name, "email": email, "roles": roles, "password": LIN_PASSWORD});
+        let (status, created) =
+            call(app, Method::POST, "/api/v1/people", Some(admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    #[tokio::test]
+    #[expect(clippy::too_many_lines, reason = "one scenario, checked step by step")]
+    async fn delete_removes_the_account_against_keycloak() {
+        let Some((state, db)) = start("-delete").await else {
+            eprintln!("skipped: Keycloak or database settings are not set");
+            return;
+        };
+        let app = app(&state);
+        let admin = admin_session(&state, &app).await;
+        let pool = state.db().unwrap().pool().clone();
+        let grace: Uuid =
+            sqlx::query_scalar("SELECT id FROM omz.people WHERE email = 'grace@example.com'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let (status, answer) = call(
+            &app,
+            Method::DELETE,
+            &format!("/api/v1/people/{grace}"),
+            Some(&admin),
+            None,
+        )
+        .await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "self"),
+            "{answer}"
+        );
+
+        let hr = person(
+            &app,
+            &admin,
+            "Hana People",
+            "hana@example.com",
+            &["people:admin"],
+        )
+        .await;
+        let (status, hr_login) = login(&app, "hana@example.com", LIN_PASSWORD).await;
+        assert_eq!(status, StatusCode::OK, "{hr_login}");
+        let hr_session = hr_login["session"].as_str().unwrap().to_owned();
+        let (status, answer) = call(
+            &app,
+            Method::DELETE,
+            "/api/v1/people/grace@example.com",
+            Some(&hr_session),
+            None,
+        )
+        .await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::CONFLICT, "last_admin"),
+            "{answer}"
+        );
+
+        let dee = person(&app, &admin, "Dee Leaving", "dee@example.com", &["member"]).await;
+        let (status, listed) = call(
+            &app,
+            Method::POST,
+            &format!("/api/v1/people/{dee}/emails"),
+            Some(&admin),
+            Some(json!({"email": "dee.alt@example.com"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{listed}");
+        sqlx::query("UPDATE omz.people SET manager_id = $1 WHERE id = $2")
+            .bind(dee)
+            .bind(hr)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, _) = login(&app, "dee@example.com", LIN_PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, answer) = call(
+            &app,
+            Method::DELETE,
+            "/api/v1/people/DEE.ALT@example.com",
+            Some(&hr_session),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let kc = Keycloak::new(&state).await.unwrap();
+        assert!(matches!(
+            kc.get_user(dee).await,
+            Err(omz_core::Error::NotFound { .. })
+        ));
+        assert!(
+            kc.user_by_alias("dee.alt@example.com")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let (status, _) = login(&app, "dee@example.com", LIN_PASSWORD).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = call(
+            &app,
+            Method::GET,
+            &format!("/api/v1/people/{dee}"),
+            Some(&admin),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let left: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM omz.people_emails WHERE person_id = $1) \
+                  + (SELECT count(*) FROM omz.people WHERE manager_id = $1)",
+        )
+        .bind(dee)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, 0);
+        let (actor_id, data): (Option<Uuid>, Value) = sqlx::query_as(
+            "SELECT actor_id, data FROM omz.audit_log WHERE action = 'people.delete' AND target = $1",
+        )
+        .bind(format!("person:{dee}"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((actor_id, data), (Some(hr), Value::Null));
+        drop(kc);
+        drop_realm(&state).await;
+        db.drop().await;
     }
 
     async fn audited(state: &AppState) {

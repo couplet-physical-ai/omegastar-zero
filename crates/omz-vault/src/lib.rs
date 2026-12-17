@@ -10,7 +10,7 @@ use axum::Router;
 use omz_core::{AppState, ModuleSpec};
 use sqlx::migrate::Migrator;
 
-pub use admin::{bootstrap, deactivate, provision};
+pub use admin::{bootstrap, deactivate, delete, provision};
 
 /// Migrations of this crate, versions 6000 to 6999.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");

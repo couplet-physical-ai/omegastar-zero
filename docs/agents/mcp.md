@@ -146,6 +146,8 @@ The second answers `{"password": "…", "temporary": true}`. The person signs in
 
 `people_emails`, `people_email_add`, `people_email_remove` and `people_email_primary` list and change a person's emails. Each email signs in; the primary one gets notifications. Any of them names the person in `id`. An email that is already someone's is `409 email_taken`. The rules are in [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
 
+`people_delete` deletes a person for good, by id or any email: their account, chat and vault accounts, emails, invites and memberships. What they made stays and shows a deleted user. It refuses the caller (`409 self`) and the last active admin (`409 last_admin`), and needs `people:admin`. Clients see it as destructive; confirm with the person first.
+
 ## Meetings
 
 The `meet_*` tools make video call rooms on the server's Jitsi Meet and hand out links into them ([Meetings](../modules/meet.md)):

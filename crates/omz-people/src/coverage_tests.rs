@@ -16,7 +16,7 @@ mod tests {
 
     const METHODS: [&str; 5] = ["get", "put", "post", "delete", "patch"];
 
-    /// The invite and email operations of v0.2.2, with the command that runs each.
+    /// The invite and email operations of v0.2.2 and the delete of v0.2.3, with the command that runs each.
     const ADDED: &[(&str, &str, &str, &str)] = &[
         (
             "POST",
@@ -65,6 +65,12 @@ mod tests {
             "/api/v1/people/{id}/emails/{email}/primary",
             "people.email_primary",
             "omzero people email primary <id> <email>",
+        ),
+        (
+            "DELETE",
+            "/api/v1/people/{id}",
+            "people.delete",
+            "omzero people delete <id>",
         ),
     ];
 

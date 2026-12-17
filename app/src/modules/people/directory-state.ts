@@ -5,6 +5,8 @@ export interface DirectoryFilters {
   team: string;
   department: string;
   manager: string;
+  /** Admins' "Show inactive": only people who were deactivated. */
+  inactive?: boolean;
 }
 
 export type DirectoryQuery = Record<string, string>;
@@ -23,6 +25,7 @@ export function queryForDirectory(
   for (const [, parameter, value] of values) {
     if (value) query[parameter] = value;
   }
+  if (filters.inactive) query.active = "false";
   if (cursor) query.cursor = cursor;
   return query;
 }

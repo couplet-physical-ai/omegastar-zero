@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
-use omz_core::{AppState, PersonRef, Result};
+use omz_core::actor::ADMIN;
+use omz_core::{Actor, AppState, Error, PersonRef, Result, audit};
 use omz_identity::kc::{Enabled, Keycloak, NewUser, PasswordKind as KeycloakPasswordKind};
-use sqlx::Acquire;
+use serde_json::Value;
+use sqlx::{Acquire, AssertSqlSafe, PgConnection};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -173,6 +175,121 @@ fn log_deactivation_result(person_id: Uuid, service: &str, result: Result<()>) -
         Ok(()) => false,
         Err(error) => {
             warn!(person_id = %person_id, service, error = ?error, "service account deactivation failed");
+            true
+        }
+    }
+}
+
+/// Rows of other modules that belong to a person and go with them: sessions, devices, inboxes, settings.
+/// A table is skipped when its module is not part of this server.
+const PERSONAL_ROWS: [(&str, &str); 7] = [
+    ("omz.access_sessions", "user_id"),
+    ("omz.access_api_keys", "owner"),
+    ("omz.notify_devices", "person_id"),
+    ("omz.notify_inbox", "person_id"),
+    ("omz.notify_preferences", "person_id"),
+    ("omz.platform_layout_overlays", "person_id"),
+    ("omz.ui_sidebars", "owner"),
+];
+
+/// Deletes a person for good: their identity account and their bundled service accounts,
+/// their profile with its emails, invites, photo and memberships,
+/// and what other modules keep for them alone.
+/// What they wrote stays; its author becomes empty and shows as a deleted user.
+/// Refused for the caller and for the last active admin.
+pub async fn delete_person(state: &AppState, actor: &Actor, id: Uuid) -> Result<()> {
+    let person = store::find_person(state.db()?.pool(), id).await?;
+    if actor.person() == Some(id) {
+        return Err(Error::Conflict {
+            code: "self",
+            message: "You cannot delete yourself; ask another admin".to_owned(),
+        });
+    }
+    let keycloak = Keycloak::new(state).await?;
+    if person.active
+        && is_admin(&keycloak, id).await?
+        && !another_admin(state, &keycloak, id).await?
+    {
+        return Err(Error::Conflict {
+            code: "last_admin",
+            message: format!(
+                "{} is the last active admin; make someone else an admin first",
+                person.name
+            ),
+        });
+    }
+    match keycloak.delete_user(id).await {
+        Ok(()) | Err(Error::NotFound { .. }) => {}
+        Err(error) => return Err(error),
+    }
+    let reference = person.reference();
+    log_deletion_result(id, "chat", omz_chat::deactivate(state, &reference).await);
+    log_deletion_result(id, "vault", omz_vault::delete(state, &reference).await);
+    let mut tx = state.db()?.pool().begin().await?;
+    remove_personal_rows(&mut tx, id).await?;
+    store::delete(&mut tx, id).await?;
+    audit::record(
+        &mut *tx,
+        actor,
+        "people.delete",
+        &format!("person:{id}"),
+        &Value::Null,
+    )
+    .await?;
+    tx.commit().await?;
+    omz_identity::forget_user(id);
+    Ok(())
+}
+
+async fn is_admin(keycloak: &Keycloak, id: Uuid) -> Result<bool> {
+    match keycloak.effective_roles(id).await {
+        Ok(roles) => Ok(roles.iter().any(|role| role == ADMIN)),
+        Err(Error::NotFound { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether an active person other than `id` is an admin: a direct holder first, then anyone through a group.
+async fn another_admin(state: &AppState, keycloak: &Keycloak, id: Uuid) -> Result<bool> {
+    let active: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM omz.people WHERE active AND id <> $1 ORDER BY id")
+            .bind(id)
+            .fetch_all(state.db()?.pool())
+            .await?;
+    let direct = keycloak.role_users(ADMIN).await?;
+    if direct
+        .iter()
+        .any(|user| user.enabled && user.id != id && active.contains(&user.id))
+    {
+        return Ok(true);
+    }
+    for other in active {
+        if is_admin(keycloak, other).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+async fn remove_personal_rows(conn: &mut PgConnection, id: Uuid) -> Result<()> {
+    for (table, column) in PERSONAL_ROWS {
+        let present: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+            .bind(table)
+            .fetch_one(&mut *conn)
+            .await?;
+        if present {
+            let sql = AssertSqlSafe(format!("DELETE FROM {table} WHERE {column} = $1"));
+            sqlx::query(sql).bind(id).execute(&mut *conn).await?;
+        }
+    }
+    Ok(())
+}
+
+fn log_deletion_result(person_id: Uuid, service: &str, result: Result<()>) -> bool {
+    match result {
+        Ok(()) => false,
+        Err(error) => {
+            warn!(person_id = %person_id, service, error = ?error, "service account removal failed");
             true
         }
     }

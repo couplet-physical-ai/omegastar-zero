@@ -22,7 +22,7 @@ use sqlx::migrate::Migrator;
 use utoipa::OpenApi;
 
 pub use model::{NewPerson, PasswordKind};
-pub use service::{create_person, deactivate_person};
+pub use service::{create_person, deactivate_person, delete_person};
 
 /// Migrations of this crate, versions 4000 to 4999.
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");

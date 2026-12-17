@@ -18,7 +18,7 @@ describe("an agent writing for no person", () => {
     expect(writerLabel(ADA, SCRIBE)).toBe("Scribe for Ada Lovelace");
     expect(writerLabel(null, SCRIBE)).toBe("Scribe");
     expect(writerLabel(null, { name: " " })).toBe("An agent");
-    expect(writerLabel(null, null)).toBe("Someone");
+    expect(writerLabel(null, null)).toBe("Deleted user");
     expect(versionAuthor({ author: null, agent: SCRIBE })).toBe("Scribe");
     expect(versionAuthor({ author: ADA, agent: SCRIBE })).toBe("Scribe for Ada Lovelace");
   });

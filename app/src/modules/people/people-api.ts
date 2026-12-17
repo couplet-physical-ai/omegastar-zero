@@ -88,6 +88,10 @@ export const peopleApi = {
   update(id: string, patch: PersonPatch): Promise<Person> {
     return api.patch<Person>(personPath(id), patch);
   },
+  /** Deletes the person for good: `DELETE /api/v1/people/{id}`. */
+  remove(id: string): Promise<void> {
+    return api.del<void>(personPath(id));
+  },
   deactivate(id: string): Promise<void> {
     return api.post<void>(`${personPath(id)}/deactivate`);
   },

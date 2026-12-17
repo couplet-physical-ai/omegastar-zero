@@ -795,6 +795,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deleting_a_person_keeps_what_they_wrote_with_no_author() {
+        let Some(app) = app().await else {
+            return;
+        };
+        app.space(ADA, "ENG", None).await;
+        let page = app.page(BOB, "ENG", "Written by Bob", None).await;
+        let star = format!("/api/v1/docs/pages/{page}/star");
+        app.ok(BOB, Method::PUT, &star, None).await;
+        let comment = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO omz.docs_comments (id, page_id, thread_id, kind, body_json, author_id) \
+             VALUES ($1, $2, $1, 'page', '{}'::jsonb, $3)",
+        )
+        .bind(comment)
+        .bind(page)
+        .bind(BOB)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM omz.people WHERE id = $1")
+            .bind(BOB)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let author: Option<Uuid> =
+            sqlx::query_scalar("SELECT author_id FROM omz.docs_comments WHERE id = $1")
+                .bind(comment)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(author, None);
+        let creator: Option<Uuid> =
+            sqlx::query_scalar("SELECT created_by FROM omz.docs_pages WHERE id = $1")
+                .bind(page)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(creator, None);
+        let stars: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM omz.docs_stars WHERE person_id = $1")
+                .bind(BOB)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(stars, 0);
+        let read = app
+            .ok(
+                ADA,
+                Method::GET,
+                &format!("/api/v1/docs/pages/{page}"),
+                None,
+            )
+            .await;
+        assert_eq!(read["title"], "Written by Bob");
+        app.db.close().await;
+    }
+
+    #[tokio::test]
     async fn stars_and_visits_are_per_person() {
         let Some(app) = app().await else {
             return;
