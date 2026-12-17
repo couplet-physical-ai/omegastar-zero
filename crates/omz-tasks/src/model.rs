@@ -2,7 +2,7 @@
 //! People are OMZ person ids, and text carries OMZ mention markup.
 //! The engine's own user ids never leave this crate.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,9 @@ pub struct Label {
     pub name: String,
     /// A `#rrggbb` colour.
     pub color: String,
+    /// How many tasks carry it; only in `tasks.labels` and on label writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_count: Option<usize>,
 }
 
 /// A link from a task to something outside it.
@@ -284,7 +287,43 @@ pub(crate) fn label(value: &Value) -> Label {
         id: text(value, "id"),
         name: text(value, "name"),
         color: text(value, "color"),
+        task_count: None,
     }
+}
+
+/// The engine keeps a copy of a label on each task that carries it.
+fn is_copy(label: &Value) -> bool {
+    label.get("taskId").is_some_and(|task| !task.is_null())
+}
+
+/// The labels people pick from in an engine workspace list, each with how many tasks carry it.
+pub(crate) fn workspace_labels(all: &[Value]) -> Vec<Label> {
+    all.iter()
+        .filter(|raw| !is_copy(raw))
+        .map(|raw| {
+            let mut found = label(raw);
+            let tasks: BTreeSet<String> = all
+                .iter()
+                .filter(|copy| is_copy(copy) && text(copy, "name") == found.name)
+                .map(|copy| text(copy, "taskId"))
+                .collect();
+            found.task_count = Some(tasks.len());
+            found
+        })
+        .collect()
+}
+
+/// The ids of the task copies of label `name` that are not yet `wanted` (a name and colour).
+pub(crate) fn stale_copies(all: &[Value], name: &str, wanted: Option<(&str, &str)>) -> Vec<String> {
+    all.iter()
+        .filter(|copy| is_copy(copy) && text(copy, "name") == name)
+        .filter(|copy| {
+            wanted.is_none_or(|(name, color)| {
+                text(copy, "name") != name || !text(copy, "color").eq_ignore_ascii_case(color)
+            })
+        })
+        .map(|copy| text(copy, "id"))
+        .collect()
 }
 
 pub(crate) fn link(value: &Value) -> Link {
@@ -382,7 +421,7 @@ mod tests {
 
     use super::{
         Directory, Priority, activity, comment, creator, day, hit, is_task_ref, items, label,
-        maybe_text, project, status, task, timestamp,
+        maybe_text, project, stale_copies, status, task, timestamp, workspace_labels,
     };
 
     const ADA: Uuid = Uuid::from_u128(0xada);
@@ -545,5 +584,52 @@ mod tests {
         assert_eq!(items(&json!([1, 2])).len(), 2);
         assert_eq!(items(&Value::Null).len(), 0);
         assert_eq!(maybe_text(&json!({"a": ""}), "a"), None);
+    }
+
+    fn engine_labels() -> Vec<Value> {
+        let raw = json!([
+            {"id": "ws1", "name": "bug", "color": "#ff0000", "taskId": null},
+            {"id": "ws2", "name": "ui", "color": "#00ff00"},
+            {"id": "c1", "name": "bug", "color": "#ff0000", "taskId": "t1"},
+            {"id": "c2", "name": "bug", "color": "#FF0000", "taskId": "t2"},
+            {"id": "c3", "name": "bug", "color": "#ff0000", "taskId": "t2"},
+            {"id": "c4", "name": "ui", "color": "#0000ff", "taskId": "t1"},
+        ]);
+        items(&raw).to_vec()
+    }
+
+    #[test]
+    fn workspace_labels_count_the_tasks_that_carry_them() {
+        let found: Vec<(String, Option<usize>)> = workspace_labels(&engine_labels())
+            .into_iter()
+            .map(|label| (label.id, label.task_count))
+            .collect();
+        assert_eq!(
+            found,
+            [("ws1".to_owned(), Some(2)), ("ws2".to_owned(), Some(1))]
+        );
+    }
+
+    #[test]
+    fn stale_copies_are_the_ones_not_yet_renamed_or_recoloured() {
+        let all = engine_labels();
+        assert_eq!(stale_copies(&all, "bug", None), ["c1", "c2", "c3"]);
+        assert_eq!(
+            stale_copies(&all, "bug", Some(("bug", "#ff0000"))),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            stale_copies(&all, "bug", Some(("bug", "#3366ff"))),
+            ["c1", "c2", "c3"]
+        );
+        assert_eq!(
+            stale_copies(&all, "bug", Some(("defect", "#ff0000"))),
+            ["c1", "c2", "c3"]
+        );
+        assert_eq!(
+            stale_copies(&all, "ui", Some(("ui", "#0000ff"))),
+            Vec::<String>::new()
+        );
+        assert_eq!(stale_copies(&all, "gone", None), Vec::<String>::new());
     }
 }

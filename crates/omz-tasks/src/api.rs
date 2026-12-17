@@ -7,10 +7,10 @@ use std::result::Result as StdResult;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use omz_core::page::{DEFAULT_LIMIT, MAX_LIMIT, decode_cursor, encode_cursor};
-use omz_core::{Actor, AppState, Error, ListQuery, Result, settings};
+use omz_core::{Actor, AppState, Error, ListQuery, Result, audit, settings};
 use omz_mentions::markup;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -46,13 +46,14 @@ const KEYS: RangeInclusive<usize> = 2..=10;
         workspaces, projects_list, project_create, project_get, project_update, project_delete,
         statuses_list, list, create, get_task, update, delete_task, mine, search, comments_list,
         comment_create, comment_update, comment_delete, activity_list, labels_list, label_create,
-        label_attach, label_detach, link_add, admin_status, admin_sync
+        label_update, label_delete, label_attach, label_detach, link_add, link_remove,
+        admin_status, admin_sync
     ),
     components(schemas(
         Workspace, WorkspacePage, Project, ProjectPage, Status, StatusPage, Task, TaskPage, Comment,
         CommentPage, Activity,
         ActivityPage, Label, LabelPage, Link, Hit, HitPage, Priority, NewProject, ProjectPatch,
-        NewTask, TaskPatch, NewComment, NewLabel, NewLink, EngineStatus, Synced, TaskSort, SortOrder
+        NewTask, TaskPatch, NewComment, NewLabel, LabelPatch, NewLink, EngineStatus, Synced, TaskSort, SortOrder
     )),
     tags((name = "tasks", description = "Projects, tasks, comments and labels"))
 )]
@@ -64,6 +65,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         .route(
             "/api/v1/tasks/workspaces/{workspace}/labels",
             get(labels_list).post(label_create),
+        )
+        .route(
+            "/api/v1/tasks/workspaces/{workspace}/labels/{label}",
+            patch(label_update).delete(label_delete),
         )
         .route(
             "/api/v1/tasks/projects",
@@ -97,6 +102,10 @@ pub(crate) fn routes(state: AppState) -> Router {
             put(label_attach).delete(label_detach),
         )
         .route("/api/v1/tasks/items/{task}/links", post(link_add))
+        .route(
+            "/api/v1/tasks/items/{task}/links/{link}",
+            delete(link_remove),
+        )
         .route(
             "/api/v1/tasks/comments/{comment}",
             patch(comment_update).delete(comment_delete),
@@ -215,6 +224,33 @@ impl Caller {
     }
 
     /// Tells open Tasks screens that `kind` happened.
+    /// Tells live clients the workspace's labels changed.
+    fn tell_labels(&self, kind: &'static str) {
+        live::publish(Change {
+            kind,
+            project_id: None,
+            task_id: None,
+            reference: None,
+            actor_id: self.person,
+        });
+    }
+
+    /// Deletes label `id` the way the engine does it: repeated while it answers `pendingDeletion`.
+    async fn drop_label(&self, state: &AppState, id: &str) -> Result<()> {
+        for _ in 0..LABEL_DELETE_ROUNDS {
+            let answer = self
+                .run(state, &Call::delete(&["label", id]).what("label"))
+                .await?;
+            if !pending_deletion(&answer) {
+                return Ok(());
+            }
+        }
+        Err(Error::Conflict {
+            code: "tasks_label_deleting",
+            message: "the label is still being taken off its tasks; delete it again".to_owned(),
+        })
+    }
+
     fn tell(&self, kind: &'static str, project_id: &str, task: Option<&Task>) {
         live::publish(Change {
             kind,
@@ -260,19 +296,20 @@ impl Caller {
         self.run(state, &call.what("task")).await
     }
 
-    /// The labels people pick from, without the per-task copies the engine keeps.
-    async fn labels(&self, state: &AppState) -> Result<Vec<Label>> {
+    /// The workspace's labels as the engine keeps them: the ones people pick from and their per-task copies.
+    async fn engine_labels(&self, state: &AppState) -> Result<Vec<Value>> {
         let all = self
             .run(
                 state,
                 &Call::get(&["label", "workspace", self.workspace()]).what("label"),
             )
             .await?;
-        Ok(items(&all)
-            .iter()
-            .filter(|label| label.get("taskId").is_none_or(Value::is_null))
-            .map(model::label)
-            .collect())
+        Ok(items(&all).to_vec())
+    }
+
+    /// The labels people pick from, without the per-task copies the engine keeps.
+    async fn labels(&self, state: &AppState) -> Result<Vec<Label>> {
+        Ok(model::workspace_labels(&self.engine_labels(state).await?))
     }
 
     /// The whole task: its project key, labels and links.
@@ -337,6 +374,11 @@ impl Caller {
             }
         })
     }
+}
+
+/// The engine answers a label deletion it has not finished with `pendingDeletion: true`.
+fn pending_deletion(answer: &Value) -> bool {
+    answer.get("pendingDeletion").and_then(Value::as_bool) == Some(true)
 }
 
 /// Gives the engine's per-task label copies the ids of the labels people pick from, by name.
@@ -1369,10 +1411,7 @@ async fn label_create(
         .iter()
         .any(|label| label.name == name)
     {
-        return Err(Error::Conflict {
-            code: "label_exists",
-            message: format!("there is already a label {name}"),
-        });
+        return Err(label_exists(&name));
     }
     let made = caller
         .run(
@@ -1384,14 +1423,126 @@ async fn label_create(
             .what("label"),
         )
         .await?;
-    live::publish(Change {
-        kind: "label.created",
-        project_id: None,
-        task_id: None,
-        reference: None,
-        actor_id: caller.person,
-    });
+    caller.tell_labels("label.created");
     Ok((StatusCode::CREATED, Json(model::label(&made))))
+}
+
+fn label_exists(name: &str) -> Error {
+    Error::Conflict {
+        code: "label_exists",
+        message: format!("there is already a label {name}"),
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LabelPatch {
+    name: Option<String>,
+    /// A `#rrggbb` colour.
+    color: Option<String>,
+}
+
+#[utoipa::path(patch, path = "/api/v1/tasks/workspaces/{workspace}/labels/{label}", operation_id = "tasks.label_update", tag = "tasks",
+    summary = "Rename or recolour a label",
+    description = "The tasks that carry it change with it. Fields left out stay as they are. `409 label_exists` when another label has the name.",
+    params(
+        ("workspace" = String, Path, description = "Workspace id from tasks.workspaces"),
+        ("label" = String, Path, description = "Label id from tasks.labels"),
+    ),
+    request_body = LabelPatch,
+    responses((status = 200, body = Label)))]
+async fn label_update(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((workspace, label)): Path<(String, String)>,
+    Json(input): Json<LabelPatch>,
+) -> Result<Json<Label>> {
+    let name = input.name.as_deref().map(name_of).transpose()?;
+    let color = input.color.as_deref().map(color_of).transpose()?;
+    let caller = caller(&state, &actor, Need::Write).await?;
+    caller.in_workspace(Some(workspace.as_str()))?;
+    let known = caller.labels(&state).await?;
+    let old = known
+        .iter()
+        .find(|known| known.id == label)
+        .ok_or(Error::NotFound { what: "label" })?;
+    let new = Label {
+        name: name.unwrap_or_else(|| old.name.clone()),
+        color: color.unwrap_or_else(|| old.color.clone()),
+        ..old.clone()
+    };
+    if known
+        .iter()
+        .any(|other| other.id != new.id && other.name == new.name)
+    {
+        return Err(label_exists(&new.name));
+    }
+    let body = json!({"name": new.name, "color": new.color});
+    caller
+        .run(
+            &state,
+            &Call::put(&["label", &new.id], body.clone()).what("label"),
+        )
+        .await?;
+    let all = caller.engine_labels(&state).await?;
+    for copy in model::stale_copies(&all, &old.name, Some((&new.name, &new.color))) {
+        caller
+            .run(
+                &state,
+                &Call::put(&["label", &copy], body.clone()).what("label"),
+            )
+            .await?;
+    }
+    let data = json!({"name": new.name, "color": new.color, "was": old.name});
+    audit::record(
+        state.db()?.pool(),
+        &actor,
+        "tasks.label.update",
+        &format!("tasks/labels/{}", new.id),
+        &data,
+    )
+    .await?;
+    caller.tell_labels("label.updated");
+    Ok(Json(new))
+}
+
+/// The engine takes a big label off its tasks a batch at a time; past this many rounds the caller asks again.
+const LABEL_DELETE_ROUNDS: usize = 200;
+
+#[utoipa::path(delete, path = "/api/v1/tasks/workspaces/{workspace}/labels/{label}", operation_id = "tasks.label_delete", tag = "tasks",
+    summary = "Delete a label and take it off every task",
+    description = "`409 tasks_label_deleting` when the label is on so many tasks that the engine is still taking it off them: delete it again.",
+    params(
+        ("workspace" = String, Path, description = "Workspace id from tasks.workspaces"),
+        ("label" = String, Path, description = "Label id from tasks.labels"),
+    ),
+    responses((status = 204)))]
+async fn label_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((workspace, label)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let caller = caller(&state, &actor, Need::Write).await?;
+    caller.in_workspace(Some(workspace.as_str()))?;
+    let label = known_label(&state, &caller, &label).await?;
+    caller.drop_label(&state, &label.id).await?;
+    let all = caller.engine_labels(&state).await?;
+    for copy in model::stale_copies(&all, &label.name, None) {
+        caller
+            .run(&state, &Call::delete(&["label", &copy]).what("label"))
+            .await?;
+    }
+    let data = json!({"name": label.name, "tasks": label.task_count});
+    audit::record(
+        state.db()?.pool(),
+        &actor,
+        "tasks.label.delete",
+        &format!("tasks/labels/{}", label.id),
+        &data,
+    )
+    .await?;
+    caller.tell_labels("label.deleted");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The label people pick from with id `wanted`.
@@ -1523,6 +1674,45 @@ async fn link_add(
     Ok((StatusCode::CREATED, Json(model::link(&made))))
 }
 
+#[utoipa::path(delete, path = "/api/v1/tasks/items/{task}/links/{link}", operation_id = "tasks.link_remove", tag = "tasks",
+    summary = "Remove a link from a task",
+    params(
+        ("task" = String, Path, description = "Task id or ref, such as LAU-2"),
+        ("link" = String, Path, description = "Link id from the task's links"),
+    ),
+    responses((status = 204)))]
+async fn link_remove(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((task, link)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let caller = caller(&state, &actor, Need::Write).await?;
+    let raw = caller.task(&state, &task).await?;
+    let id = text(&raw, "id");
+    caller
+        .run(
+            &state,
+            &Call::delete(&["external-link", "task", &id, &link]).what("link"),
+        )
+        .await?;
+    audit::record(
+        state.db()?.pool(),
+        &actor,
+        "tasks.link.remove",
+        &format!("tasks/items/{id}"),
+        &json!({"link": link}),
+    )
+    .await?;
+    live::publish(Change {
+        kind: "task.updated",
+        project_id: maybe_text(&raw, "projectId"),
+        task_id: Some(id),
+        reference: None,
+        actor_id: caller.person,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// How the task engine is doing.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub(crate) struct EngineStatus {
@@ -1607,8 +1797,8 @@ mod tests {
 
     use super::{
         ADMIN, Field, READ, SortOrder, TaskPatch, TaskSort, TasksQuery, WRITE, changes, color_of,
-        key_of, key_taken, may_read, may_write, name_of, relabel, same_workspace, slice, slice_or,
-        tasks_call, title_of,
+        key_of, key_taken, may_read, may_write, name_of, pending_deletion, relabel, same_workspace,
+        slice, slice_or, tasks_call, title_of,
     };
     use crate::kaneo::Call;
     use crate::model::{Directory, Label};
@@ -1912,9 +2102,25 @@ mod tests {
             id: id.to_owned(),
             name: name.to_owned(),
             color: "#ff0000".to_owned(),
+            task_count: None,
         };
         let mut on_task = vec![label("copy1", "bug"), label("copy2", "gone")];
         relabel(&mut on_task, &[label("ws1", "bug"), label("ws2", "ui")]);
         assert_eq!(on_task, [label("ws1", "bug"), label("copy2", "gone")]);
+    }
+
+    #[test]
+    fn only_a_pending_deletion_asks_for_another_round() {
+        assert!(pending_deletion(
+            &json!({"id": "l1", "pendingDeletion": true})
+        ));
+        for done in [
+            json!({"id": "l1"}),
+            json!({"id": "l1", "pendingDeletion": false}),
+            json!({"id": "l1", "pendingDeletion": "true"}),
+            Value::Null,
+        ] {
+            assert!(!pending_deletion(&done), "{done}");
+        }
     }
 }
