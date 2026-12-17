@@ -497,6 +497,30 @@ input[type="radio"] {
   outline: 2px solid var(--focus);
 }
 
+/* Update lines above the page: a quiet strip, not a card */
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--content-px);
+  border-bottom: var(--hair) solid var(--hairline);
+  background: var(--bg);
+  font-size: var(--fs-sm);
+}
+
+.update-notice__text {
+  flex: 1 1 24rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.update-notice__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
 .content {
   flex: 1;
   min-height: 0;

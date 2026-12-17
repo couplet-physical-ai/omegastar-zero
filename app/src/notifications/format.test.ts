@@ -51,7 +51,7 @@ describe("labels", () => {
   });
 
   it("lists every preference the server knows", () => {
-    expect(KINDS.map((kind) => kind.key)).toEqual(["chat_direct", "chat_mention", "chat_followed", "connections", "docs", "passwords", "access", "modules"]);
+    expect(KINDS.map((kind) => kind.key)).toEqual(["chat_direct", "chat_mention", "chat_followed", "connections", "docs", "passwords", "access", "modules", "server"]);
   });
 
   it.each([

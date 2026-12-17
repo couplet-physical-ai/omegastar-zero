@@ -2,6 +2,24 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.2.4
+
+To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md) describes. From v0.2.4 on, update from **Settings → Server → Updates**.
+
+### Updates
+
+- Server: **Settings → Server → Updates** shows the version the server runs, the latest release with its notes, and the last check. **Check now** looks at once. **Update now** installs the latest release without SSH or `npx`. See [Updates](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/admin/updates.md).
+- Server: it checks GitHub Releases every 6 hours (Off, or every 1 to 24 hours). Every admin gets a notification and a line at the top of the app, once per new version. `OMZ_RELEASE_BASE` and `OMZ_RELEASE_API` point it at a mirror, as for the installer.
+- Server: **Update now** downloads `SHA256SUMS` and the platform's `omzero-<target>.tar.gz`, and checks the archive. It unpacks the binary, web app and progress view next to the running release, switches with one rename and restarts. When the new version does not answer within 2 minutes (`OMZ_UPDATE_HEALTH_SECS`), the server goes back to the previous release by itself and records why. The app shows each step: downloading, verifying, restarting, done or rolled back.
+- Server: **Install updates automatically** (off by default) installs a new release in the hour after the maintenance window, 03:00 server time by default.
+- Server: only newer releases of the same major version install from the app. A release marked `manual` in its new `update.json` asset, or with `manual_upgrade` in its notes, or with a `min_from` above the running version, says why and needs the installer. `scripts/release.sh --manual` and `--min-from` set it.
+- Server: checks, updates, rollbacks and settings changes are audited (`server.update.check`, `.apply`, `.done`, `.rolled_back`, `.failed`, `.settings`). New notification kind `server.update`, with its own switch under Notifications.
+- Server: the installer now keeps releases in `/usr/local/lib/omegastar-zero/versions/`, with `current` and `previous` links, and links `/usr/local/bin/omzero` and the web app through `current`. It also writes `omegastar-zero-update.service`, the one-shot unit that switches, restarts and rolls back. The daemon starts it as root, as it already runs: no sudoers or polkit rule.
+- Agents: `omzero server update status|check|apply|settings [set]` and the MCP tools `server_update_status`, `server_update_check`, `server_update_apply`, `server_update_settings` and `server_update_settings_set`. `apply` follows the update through the restart.
+- Web app: every answer carries the server's version (`x-omz-version`), and open tabs also ask `/healthz` every minute and while the server restarts. When the version changes, a tab says *Omegastar Zero was updated, reloading…* and reloads to the new web app; drafts survive. A tab older than the server reloads at once.
+- Desktop app: it checks for a new version every 6 hours. **Update now**, in Settings → About and the command palette, downloads, installs and relaunches it. The app offers the update when its server runs a newer version.
+- CLI: `omzero self-update` replaces `omzero` with the latest release's for your platform after checking `SHA256SUMS`; `--check` only looks. Every command prints one line when the server is newer than the CLI.
+
 ## v0.2.3
 
 To upgrade a v0.2.2, v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v022-to-v023): run the installer again.

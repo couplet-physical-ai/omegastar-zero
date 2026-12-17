@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, patch};
@@ -24,6 +25,7 @@ use axum_server::tls_rustls::RustlsConfig;
 use omz_core::{AppState, Config, Db, Error};
 use omz_setup::hostnames::{self, Entry};
 use omz_setup::{Setup, SetupError, local_admin};
+use omz_update::{CURRENT, VERSION_HEADER};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -100,7 +102,28 @@ pub fn router(state: AppState) -> Router {
     };
     app.layer(from_fn_with_state(state, authenticate))
         .layer(from_fn(rejections::json_rejections))
+        .layer(from_fn(stamp))
         .layer(TraceLayer::new_for_http())
+}
+
+/// Every answer says the server's version, so open apps and the CLI notice an update.
+/// Pages of the web app are revalidated on every load, so a reload after an update gets the new bundle.
+/// Its assets have hashed names.
+async fn stamp(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        HeaderName::from_static(VERSION_HEADER),
+        HeaderValue::from_static(CURRENT),
+    );
+    let html = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|kind| kind.starts_with("text/html"));
+    if html && !headers.contains_key(CACHE_CONTROL) {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    response
 }
 
 /// Serves HTTPS on `config.listen` until SIGINT or SIGTERM, then drains connections.
@@ -342,10 +365,38 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::middleware::from_fn;
+    use axum::response::Html;
+    use axum::routing::get;
     use tokio::sync::watch;
     use tokio::time::{sleep, timeout};
+    use tower::ServiceExt;
 
-    use super::{changes_to, joined, stopped, until};
+    use super::{changes_to, joined, stamp, stopped, until};
+
+    #[tokio::test]
+    async fn every_answer_carries_the_version_and_pages_are_revalidated() {
+        let app = Router::new()
+            .route("/page", get(|| async { Html("<html></html>") }))
+            .route("/data", get(|| async { "text" }))
+            .layer(from_fn(stamp));
+        let call = |path: &'static str| {
+            let app = app.clone();
+            async move {
+                let request = Request::get(path).body(Body::empty()).unwrap();
+                app.oneshot(request).await.unwrap()
+            }
+        };
+        let page = call("/page").await;
+        assert_eq!(page.headers()["x-omz-version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(page.headers()["cache-control"], "no-cache");
+        let data = call("/data").await;
+        assert_eq!(data.headers()["x-omz-version"], env!("CARGO_PKG_VERSION"));
+        assert!(data.headers().get("cache-control").is_none());
+    }
 
     const SOON: Duration = Duration::from_millis(50);
 

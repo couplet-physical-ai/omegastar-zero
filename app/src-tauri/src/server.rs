@@ -10,6 +10,9 @@ use reqwest::{Client, Method, RequestBuilder, Response};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
+/// The header that carries the server's version on every answer.
+const VERSION_HEADER: &str = "x-omz-version";
+
 /// Why a command failed; the web view receives the message as a string.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AppError {
@@ -65,6 +68,8 @@ pub(crate) struct ResponseOut {
     pub(crate) status: u16,
     pub(crate) content_type: String,
     pub(crate) body: String,
+    /// The server's version (`x-omz-version`), so the app notices an update of its server.
+    pub(crate) version: Option<String>,
 }
 
 /// The paired server: its base URL, the client pinned to its certificate and the session to send.
@@ -150,11 +155,17 @@ impl Server {
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_owned();
+        let version = response
+            .headers()
+            .get(VERSION_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let body = STANDARD.encode(response.bytes().await?);
         Ok(ResponseOut {
             status,
             content_type,
             body,
+            version,
         })
     }
 

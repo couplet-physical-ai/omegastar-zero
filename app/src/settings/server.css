@@ -178,3 +178,22 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
+
+.server__updates-latest,
+.server__updates-auto,
+.server__updates-run {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.server__updates-window {
+  width: 6rem;
+}
+
+.server__updates-notes p {
+  margin: 0 0 var(--s-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -268,6 +268,20 @@ jobs:
             echo "no signed desktop update in this run: no latest.json"
           fi
           cp artifacts/installer/*.tgz artifacts/web/omegastar-zero-web.tar.gz release/
+          # update.json: whether servers may install this release from the app (docs/admin/updates.md).
+          # scripts/release.sh writes deploy/update.json; a tag without it gets the default, in place from any
+          # 0.x or same-major version.
+          version="${REF_VERSION#v}"
+          if [ -f deploy/update.json ]; then
+            jq -e --arg version "$version" '.version == $version and (.manual | type) == "boolean"' deploy/update.json \
+              || { echo "deploy/update.json is not for $version"; exit 1; }
+            cp deploy/update.json release/update.json
+          else
+            jq -n --arg version "$version" \
+              --arg notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$version" \
+              '{version: $version, min_from: null, manual: false, notes_url: $notes}' > release/update.json
+          fi
+          cat release/update.json
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
           cat release/SHA256SUMS

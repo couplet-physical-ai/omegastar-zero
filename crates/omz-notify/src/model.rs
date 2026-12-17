@@ -39,6 +39,9 @@ pub enum Kind {
     AccessRole,
     #[serde(rename = "notify.test")]
     Test,
+    /// A new server release, or how an update ended; admins only.
+    #[serde(rename = "server.update")]
+    ServerUpdate,
     /// From a service module, through `notify.send`.
     #[serde(rename = "module")]
     Module,
@@ -62,6 +65,7 @@ impl Kind {
             Self::DocsWatch => "docs.watch",
             Self::AccessRole => "access.role",
             Self::Test => "notify.test",
+            Self::ServerUpdate => "server.update",
             Self::Module => "module",
         }
     }
@@ -82,6 +86,7 @@ impl Kind {
             | Self::DocsWatch
             | Self::AccessRole
             | Self::Test
+            | Self::ServerUpdate
             | Self::Module => Category::Generic,
         }
     }
@@ -260,6 +265,8 @@ pub struct Preferences {
     pub access: bool,
     /// Notifications from service modules.
     pub modules: bool,
+    /// New server releases and how updates ended (admins).
+    pub server: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
 }
@@ -275,6 +282,7 @@ impl Default for Preferences {
             passwords: true,
             access: true,
             modules: true,
+            server: true,
             quiet_hours: None,
         }
     }
@@ -298,6 +306,7 @@ impl Preferences {
             | Kind::DocsWatch => self.docs,
             Kind::AccessRole => self.access,
             Kind::Module => self.modules,
+            Kind::ServerUpdate => self.server,
             Kind::Test => true,
         }
     }

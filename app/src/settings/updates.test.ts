@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canSelfUpdate, countBytes, NO_BYTES, nextUpdate, type UpdateState } from "./updates";
+import { canSelfUpdate, countBytes, createDesktopUpdates, NO_BYTES, nextUpdate, type UpdateEvent, type UpdateState } from "./updates";
 
 const found: UpdateState = { phase: "available", version: "0.2.0", notes: "" };
 
@@ -55,5 +55,49 @@ describe("canSelfUpdate", () => {
     expect(canSelfUpdate(false, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe(false);
     expect(canSelfUpdate(true, "Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe(false);
     expect(canSelfUpdate(true, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe(false);
+  });
+});
+
+describe("desktop updates", () => {
+  type Emit = (event: UpdateEvent) => void;
+  function desktop(newer: string | null) {
+    const calls: string[] = [];
+    const updates = createDesktopUpdates({
+      check: async (emit: Emit) => {
+        calls.push("check");
+        emit({ kind: "check" });
+        emit(newer ? { kind: "found", version: newer, notes: "" } : { kind: "none" });
+      },
+      install: async (emit: Emit) => {
+        calls.push("install");
+        emit({ kind: "download" });
+        emit({ kind: "installed" });
+      },
+      restart: async () => {
+        calls.push("restart");
+      },
+    });
+    return { updates, calls };
+  }
+
+  it("Update now checks, installs and restarts in one go", async () => {
+    const { updates, calls } = desktop("0.2.5");
+    await updates.updateNow();
+    expect(calls).toEqual(["check", "install", "restart"]);
+    expect(updates.get()).toEqual({ phase: "ready", version: "0.2.5" });
+  });
+
+  it("installs what a scheduled check found without asking again, and stops when nothing is newer", async () => {
+    const { updates, calls } = desktop("0.2.5");
+    await updates.check();
+    expect(updates.get().phase).toBe("available");
+    await updates.updateNow();
+    expect(calls).toEqual(["check", "install", "restart"]);
+    await updates.check();
+    expect(calls).toHaveLength(3);
+    const none = desktop(null);
+    await none.updates.updateNow();
+    expect(none.calls).toEqual(["check"]);
+    expect(none.updates.get().phase).toBe("current");
   });
 });

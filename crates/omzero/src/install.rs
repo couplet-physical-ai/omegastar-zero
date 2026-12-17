@@ -17,6 +17,10 @@ use omz_setup::pairing::{self, PairingCode};
 use omz_setup::serverfile;
 use omz_setup::state::{Need, SetupState, Status, StepId};
 use omz_setup::tls::fingerprint;
+use omz_update::job::Job;
+use omz_update::layout::{Layout, Loose};
+use omz_update::systemd;
+use omz_update::unpack::BINARY;
 use tokio::time::{sleep, timeout};
 
 const BIN: &str = "/usr/local/bin/omzero";
@@ -30,8 +34,10 @@ const UNIT: &str = "omegastar-zero.service";
 const FIRST_START: Duration = Duration::from_mins(15);
 /// How often the wait for the pairing code says it is still waiting.
 const PROGRESS_EVERY: Duration = Duration::from_secs(30);
-/// Where the web app from the release archive goes; the archive has it in `web/` next to the binary.
+/// Where the server finds the web app: a link to `web/` of the current release.
 const WEB: &str = "/usr/local/share/omegastar-zero/web";
+/// The web app's directory in the release archive, next to the binary.
+const WEB_NAME: &str = "web";
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Args {
@@ -274,15 +280,8 @@ fn install_k3s() -> Result<()> {
 fn install_daemon(args: &Args, config_path: &Path) -> Result<()> {
     step("Installing the omzero binary");
     let current = env::current_exe().context("finding this executable")?;
-    let mut changed = install_file(&current, Path::new(BIN))?;
-    let tui = current.with_file_name(TUI_NAME);
-    if tui.is_file() {
-        install_file(&tui, Path::new(TUI))?;
-    }
-    let web = env::current_exe()
-        .context("finding this executable")?
-        .with_file_name("web");
-    let web_dir = install_web(&web, Path::new(WEB))?.then_some(Path::new(WEB));
+    let mut changed = lay_out(&Layout::standard(), &current, &Links::standard())?;
+    let web_dir = Path::new(WEB).is_dir().then_some(Path::new(WEB));
     for dir in [ETC, "/var/lib/omegastar-zero"] {
         fs::create_dir_all(dir).with_context(|| format!("creating {dir}"))?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -294,13 +293,17 @@ fn install_daemon(args: &Args, config_path: &Path) -> Result<()> {
         changed |= write_if_changed(&PathBuf::from(ETC).join("env"), &env, 0o600)?;
     }
     changed |= write_if_changed(Path::new(UNIT_FILE), &unit(config_path), 0o644)?;
+    let data_dir = Config::load(config_path)?.data_dir;
+    let finisher = Layout::standard().current().join(BINARY);
+    systemd::write_update_unit(UNIT, &finisher, &Job::path(&data_dir))
+        .context("writing the update unit")?;
     step("Starting the omegastar-zero service");
     sh("systemctl", &["daemon-reload"], 120)?;
     sh("systemctl", &["enable", UNIT], 120)?;
     if !changed {
         return sh("systemctl", &["start", UNIT], 120);
     }
-    let stale = pairing::path(&Config::load(config_path)?.data_dir);
+    let stale = pairing::path(&data_dir);
     if let Err(error) = fs::remove_file(&stale)
         && error.kind() != io::ErrorKind::NotFound
     {
@@ -309,17 +312,53 @@ fn install_daemon(args: &Args, config_path: &Path) -> Result<()> {
     sh("systemctl", &["restart", UNIT], 120)
 }
 
-/// Copies the executable `source` to `target` (mode 0755) unless it is already there; true when it was different.
-fn install_file(source: &Path, target: &Path) -> Result<bool> {
-    let bytes = fs::read(source).with_context(|| format!("reading {}", source.display()))?;
-    if fs::read(target).is_ok_and(|installed| installed == bytes) {
-        return Ok(false);
+/// Where the command, the progress view and the web app are linked from.
+#[derive(Debug, Clone)]
+pub(crate) struct Links {
+    pub(crate) bin: PathBuf,
+    pub(crate) tui: PathBuf,
+    pub(crate) web: PathBuf,
+}
+
+impl Links {
+    fn standard() -> Self {
+        Self {
+            bin: PathBuf::from(BIN),
+            tui: PathBuf::from(TUI),
+            web: PathBuf::from(WEB),
+        }
     }
-    let partial = target.with_extension("new");
-    fs::write(&partial, &bytes).with_context(|| format!("writing {}", partial.display()))?;
-    fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
-    fs::rename(&partial, target).with_context(|| format!("installing {}", target.display()))?;
-    Ok(true)
+}
+
+/// Puts the release `exe` came from under `versions/`, with the progress view and the web app beside it, and makes it
+/// current.
+/// Links the command, the progress view and the web app through `current`, so the server can later switch it.
+/// True when the release that runs changed.
+pub(crate) fn lay_out(layout: &Layout, exe: &Path, links: &Links) -> Result<bool> {
+    let before = layout.current_dir();
+    let tui = exe.with_file_name(TUI_NAME);
+    let web = exe.with_file_name(WEB_NAME);
+    let files = Loose {
+        binary: exe,
+        tui: Some(&tui),
+        web: Some(&web),
+    };
+    let dir = layout
+        .copy_in(env!("CARGO_PKG_VERSION"), files)
+        .context("laying out the release")?;
+    layout.switch(&dir)?;
+    let mut changed = before.as_ref() != Some(&dir);
+    changed |= layout.link(&links.bin, BINARY)?;
+    if dir.join(TUI_NAME).is_file() {
+        layout.link(&links.tui, TUI_NAME)?;
+    }
+    if dir.join(WEB_NAME).is_dir() {
+        changed |= layout.link(&links.web, WEB_NAME)?;
+    }
+    if let Err(error) = layout.prune() {
+        println!("Could not remove old releases: {}", error.chain());
+    }
+    Ok(changed)
 }
 
 /// The progress view: next to this executable, else where `omzero install` puts it.
@@ -359,44 +398,6 @@ fn screen(code: &PairingCode, base: &str) -> bool {
             false
         }
     }
-}
-
-/// Replaces `target` with a copy of the directory `source`; false, touching nothing, when there is no `source`.
-fn install_web(source: &Path, target: &Path) -> Result<bool> {
-    if !source.is_dir() {
-        return Ok(false);
-    }
-    let partial = target.with_extension("new");
-    remove_dir(&partial)?;
-    copy_tree(source, &partial)?;
-    remove_dir(target)?;
-    fs::rename(&partial, target).with_context(|| format!("installing {}", target.display()))?;
-    Ok(true)
-}
-
-fn remove_dir(dir: &Path) -> Result<()> {
-    match fs::remove_dir_all(dir) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("removing {}", dir.display()))
-        }
-        Ok(()) | Err(_) => Ok(()),
-    }
-}
-
-fn copy_tree(source: &Path, target: &Path) -> Result<()> {
-    fs::create_dir_all(target).with_context(|| format!("creating {}", target.display()))?;
-    fs::set_permissions(target, fs::Permissions::from_mode(0o755))?;
-    for entry in fs::read_dir(source).with_context(|| format!("reading {}", source.display()))? {
-        let entry = entry?;
-        let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &to)?;
-        } else {
-            fs::copy(entry.path(), &to)
-                .with_context(|| format!("copying {}", entry.path().display()))?;
-        }
-    }
-    Ok(())
 }
 
 fn write_if_changed(path: &Path, contents: &str, mode: u32) -> Result<bool> {
@@ -629,9 +630,11 @@ mod tests {
 
     use clap::Parser;
 
+    use omz_update::layout::Layout;
+
     use super::{
-        Args, FIRST_START, Printer, UPGRADED, check_platform, install_file, install_web, minutes,
-        quiet_result, remove_dir, set_up_before, still_starting, tui_path, unit, wait_for_code,
+        Args, FIRST_START, Links, Printer, UPGRADED, check_platform, lay_out, minutes,
+        quiet_result, set_up_before, still_starting, tui_path, unit, wait_for_code,
         write_if_changed,
     };
 
@@ -700,43 +703,40 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_missing_dir_is_fine_but_other_failures_are_not() {
+    fn the_installer_lays_the_release_out_and_links_through_current() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(remove_dir(&dir.path().join("missing")).is_ok());
-        let file = dir.path().join("file");
-        fs::write(&file, "x").unwrap();
-        assert!(remove_dir(&file.join("below")).is_err());
-    }
-
-    #[test]
-    fn the_web_app_is_replaced_as_a_whole() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("web");
-        let target = dir.path().join("share/web");
-        assert!(!install_web(&source, &target).unwrap());
-        assert!(!target.exists());
-        fs::create_dir_all(source.join("assets")).unwrap();
-        fs::write(source.join("index.html"), "v1").unwrap();
-        fs::write(source.join("assets/app.js"), "js").unwrap();
-        fs::create_dir_all(target.join("old")).unwrap();
-        fs::write(target.join("old/stale.js"), "x").unwrap();
-        assert!(install_web(&source, &target).unwrap());
-        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "v1");
+        let release = dir.path().join("cache");
+        fs::create_dir_all(release.join("web")).unwrap();
+        fs::write(release.join("omzero"), "v1").unwrap();
+        fs::write(release.join("omzero-tui"), "tui").unwrap();
+        fs::write(release.join("web/index.html"), "web v1").unwrap();
+        let links = Links {
+            bin: dir.path().join("bin/omzero"),
+            tui: dir.path().join("bin/omzero-tui"),
+            web: dir.path().join("share/web"),
+        };
+        fs::create_dir_all(dir.path().join("bin")).unwrap();
+        fs::write(&links.bin, "old binary").unwrap();
+        fs::create_dir_all(&links.web).unwrap();
+        fs::write(links.web.join("index.html"), "old web").unwrap();
+        let layout = Layout::new(dir.path().join("lib"));
+        assert!(lay_out(&layout, &release.join("omzero"), &links).unwrap());
+        assert_eq!(fs::read_to_string(&links.bin).unwrap(), "v1");
+        assert_eq!(fs::read_to_string(&links.tui).unwrap(), "tui");
         assert_eq!(
-            fs::read_to_string(target.join("assets/app.js")).unwrap(),
-            "js"
+            fs::read_to_string(links.web.join("index.html")).unwrap(),
+            "web v1"
         );
-        assert!(!target.join("old").exists());
-        assert!(!dir.path().join("share/web.new").exists());
-        let mode = fs::metadata(target.join("assets"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o755);
-        fs::write(source.join("index.html"), "v2").unwrap();
-        assert!(install_web(&source, &target).unwrap());
-        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "v2");
+        assert!(fs::read_link(&links.bin).is_ok());
+        assert!(
+            !lay_out(&layout, &release.join("omzero"), &links).unwrap(),
+            "the same release changes nothing"
+        );
+        let first = layout.current_dir().unwrap();
+        fs::write(release.join("omzero"), "v2").unwrap();
+        assert!(lay_out(&layout, &release.join("omzero"), &links).unwrap());
+        assert_eq!(fs::read_to_string(&links.bin).unwrap(), "v2");
+        assert_eq!(layout.previous_dir(), Some(first));
     }
 
     #[test]
@@ -752,25 +752,6 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "A=2\n");
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o644);
-    }
-
-    #[test]
-    fn executables_are_copied_only_when_they_differ() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("omzero-tui");
-        let target = dir.path().join("bin/omzero-tui");
-        fs::create_dir_all(dir.path().join("bin")).unwrap();
-        fs::write(&source, "v1").unwrap();
-        assert!(install_file(&source, &target).unwrap());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "v1");
-        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o755);
-        assert!(!dir.path().join("bin/omzero-tui.new").exists());
-        assert!(!install_file(&source, &target).unwrap());
-        fs::write(&source, "v2").unwrap();
-        assert!(install_file(&source, &target).unwrap());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "v2");
-        assert!(install_file(&dir.path().join("missing"), &target).is_err());
     }
 
     #[test]

@@ -20,6 +20,7 @@ Notifications gives every person an inbox, a live stream of what lands in it, an
 | `docs.access_request` | Someone asks for access to a page you administer | Docs |
 | `access.role` | An admin gave you a role | Access |
 | `notify.test` | You pressed **Send a test notification** | Notifications |
+| `server.update` | A new server release is out, or an update finished, rolled back or failed (admins); see [Updates](../admin/updates.md) | Server updates (admins) |
 | `module` | A [service module](../build/service.md) told you something, through `notify.send` | Service modules |
 
 In Docs, typing `@` offers people, and picking one stores a mention of that person (see [contract/mentions.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/mentions.md)). Text typed by hand works too: `@name` is the part of a person's email before the `@`, so `@mara` reaches `mara@example.com`, and `@mara@example.com` works as well. People only hear about pages in spaces they can read. Other text can notify the people it mentions through `mentions.notify`, which sends a `module` notification.

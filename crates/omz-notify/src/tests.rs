@@ -453,7 +453,7 @@ async fn the_event_stream_starts_with_the_count_then_carries_each_change() {
 fn everything() -> Value {
     json!({
         "chat_direct": true, "chat_mention": true, "chat_followed": true, "connections": true,
-        "docs": true, "passwords": true, "access": true, "modules": true
+        "docs": true, "passwords": true, "access": true, "modules": true, "server": true
     })
 }
 
@@ -466,7 +466,7 @@ async fn preferences_default_to_everything_and_quiet_hours_are_checked() {
     assert_eq!(fx.get(&ada, PREFERENCES).await.1, everything());
     let chosen = json!({
         "chat_direct": true, "chat_mention": false, "chat_followed": true, "connections": true,
-        "docs": false, "passwords": true, "access": true, "modules": false,
+        "docs": false, "passwords": true, "access": true, "modules": false, "server": false,
         "quiet_hours": {"start": "22:00", "end": "07:00", "tz": "Europe/Berlin"}
     });
     let (status, saved) = fx.put(&ada, PREFERENCES, chosen.clone()).await;

@@ -13,6 +13,7 @@ mod render;
 mod server_cmd;
 mod setup_cmd;
 mod status;
+mod update_cmd;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -115,6 +116,15 @@ enum Command {
         #[arg(long, value_name = "NAME=VALUE")]
         field: Vec<String>,
     },
+    /// Replace this omzero with the latest release's, checked against the release's SHA256SUMS
+    SelfUpdate(update_cmd::SelfUpdateArgs),
+    /// The server update unit's step: switch to the downloaded release, restart, check, roll back
+    #[command(hide = true)]
+    UpdateFinish {
+        /// The update job the server wrote
+        #[arg(long)]
+        job: PathBuf,
+    },
     /// Any API operation: `omzero <tag> <op> [--<param> value]... [--data json|@file]`
     #[command(external_subcommand)]
     Dynamic(Vec<String>),
@@ -154,6 +164,10 @@ async fn main() -> ExitCode {
     }
 }
 
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "one flat arm per subcommand, each a single call"
+)]
 async fn run(cli: Cli) -> Result<()> {
     let output = if cli.json {
         Output::Json
@@ -195,6 +209,8 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Modules { command } => modules_cmd::run(command, output).await?,
         Command::Server { command } => return server_cmd::run(command, output).await,
+        Command::SelfUpdate(args) => update_cmd::self_update(&args).await?,
+        Command::UpdateFinish { job } => update_cmd::finish(&job).await?,
         Command::Dynamic(args) => dynamic::run(&args, output).await?,
     }
     Ok(())

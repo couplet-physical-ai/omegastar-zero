@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { PullToRefresh } from "../mobile/pull";
+import { desktopUpdates, selfUpdates } from "../settings/updates";
 import { type ModuleEntry, moduleForPath, modules as registry } from "../modules/registry";
 import { NotificationBell } from "../notifications/Bell";
 import { isPlatformPath, PlatformRoutes, type PlatformSpace, usePlatformNav } from "../platform";
@@ -14,6 +15,7 @@ import { Link, useRouter } from "./router";
 import { useSession } from "./session";
 import { moreOpen, phoneTabs, reloadSidebar, rememberMoreOpen, useSidebarLayout } from "./sidebar";
 import { applyTheme, effectiveTheme, storedTheme } from "./theme";
+import { UpdateNotices } from "./UpdateNotices";
 import { useMedia } from "./useMedia";
 import "./shell-nav.css";
 
@@ -324,6 +326,12 @@ function useCommands(entries: ModuleEntry[], spaces: PlatformSpace[], toggleThem
         ? ([
             { id: "modules", title: "Turn modules on or off", group: "Actions", icon: "grid", keywords: "settings modules enable disable", run: () => navigate("/settings/modules") },
             { id: "server", title: "Server settings", group: "Actions", icon: "server", keywords: "domain sso google", run: () => navigate("/settings/server") },
+            { id: "server-update", title: "Update the server", group: "Actions", icon: "server", keywords: "updates upgrade release version", run: () => navigate("/settings/server") },
+          ] satisfies Command[])
+        : []),
+      ...(selfUpdates()
+        ? ([
+            { id: "app-update", title: "Update the app now", group: "Actions", icon: "download", keywords: "updates upgrade release version desktop", run: () => void desktopUpdates.updateNow() },
           ] satisfies Command[])
         : []),
       { id: "theme", title: "Switch theme", group: "Actions", icon: "moon", keywords: "dark light appearance", run: toggleTheme },
@@ -425,6 +433,7 @@ export function Shell() {
             <UserMenu onTheme={toggleTheme} />
           </header>
         ) : null}
+        <UpdateNotices />
         <main className="content" id="main" data-path={path}>
           <PullToRefresh />
           <Content entries={entries} layout={layout ?? undefined} />

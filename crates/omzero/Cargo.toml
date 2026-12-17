@@ -15,6 +15,7 @@ omz-mcp.workspace = true
 omz-profile.workspace = true
 omz-server.workspace = true
 omz-setup.workspace = true
+omz-update.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

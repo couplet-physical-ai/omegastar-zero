@@ -20,6 +20,7 @@ pub mod serverfile;
 pub mod services;
 pub mod state;
 pub mod tls;
+mod update;
 mod upgrade;
 
 #[cfg(test)]
@@ -69,17 +70,19 @@ pub fn spec() -> ModuleSpec {
                 api::router(setup.clone())
                     .merge(server_api::router(setup.clone()))
                     .merge(runtime_api::router(setup.clone()))
+                    .merge(update::router(setup.clone()))
             })
         },
         openapi,
     }
 }
 
-/// The setup, `server.*` and `server.runtime.*` operations.
+/// The setup, `server.*`, `server.runtime.*` and `server.update.*` operations.
 fn openapi() -> OpenApiDoc {
     let mut doc = api::SetupApi::openapi();
     doc.merge(server_api::ServerApi::openapi());
     doc.merge(runtime_api::RuntimeApi::openapi());
+    doc.merge(update::UpdateApi::openapi());
     doc
 }
 
@@ -159,6 +162,7 @@ pub async fn start(app: &AppState, prepared: Prepared) -> Result<Setup, SetupErr
     if SETUP.set(setup.clone()).is_err() {
         warn!("setup was already started in this process");
     }
+    tokio::spawn(update::schedule(setup.clone()));
     if app.mode() == Mode::Setup {
         run_setup(&setup, &code).await?;
     } else {

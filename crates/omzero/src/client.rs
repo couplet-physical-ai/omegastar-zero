@@ -1,3 +1,4 @@
+use std::env;
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
 use std::str;
@@ -9,12 +10,14 @@ use omz_profile::{
     Overrides, PUBLIC_URL_HEADER, Profile, Profiles, Resolved, Secret, domain_switch, pinned_client,
 };
 use omz_setup::local_admin::SCHEME;
+use omz_update::{CURRENT, VERSION_HEADER};
 use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 
 use crate::local;
 use crate::render::{Output, render};
+use crate::update_cmd::older_hint;
 
 /// A failed API call, shown as code, message and hint; exits 1.
 #[derive(Debug, thiserror::Error)]
@@ -251,6 +254,13 @@ impl Client {
             .await
             .with_context(|| format!("cannot reach {url}"))?;
         let status = response.status();
+        if let Some(version) = response
+            .headers()
+            .get(VERSION_HEADER)
+            .and_then(|value| value.to_str().ok())
+        {
+            hint_if_older(version);
+        }
         let public_url = response
             .headers()
             .get(PUBLIC_URL_HEADER)
@@ -272,6 +282,21 @@ impl Client {
         } else {
             Err(api_error(status.as_u16(), &answer.into_value()).into())
         }
+    }
+}
+
+/// Whether this process already said the server is newer.
+static HINTED: AtomicBool = AtomicBool::new(false);
+
+/// Says once per run, on standard error, when the server is newer than this command.
+#[cfg_attr(test, mutants::skip)]
+fn hint_if_older(server: &str) {
+    if HINTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let exe = env::current_exe().unwrap_or_default();
+    if let Some(hint) = older_hint(&exe, CURRENT, server) {
+        eprintln!("{hint}");
     }
 }
 

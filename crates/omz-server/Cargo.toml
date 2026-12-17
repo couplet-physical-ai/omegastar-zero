@@ -29,6 +29,7 @@ omz-setup.workspace = true
 omz-tasks.workspace = true
 omz-vault.workspace = true
 omz-ui.workspace = true
+omz-update.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
