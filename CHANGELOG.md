@@ -4,11 +4,15 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.2.2
 
+To upgrade a v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v021-to-v022): run the installer again, then install Sign if you want it. Invite links and extra emails need no setup.
+
 ### Fixes
 
 - People: adding a person with Department set to "No department" no longer fails with "1 to 100 characters and cannot contain a slash". The form leaves out an unset department and a blank job title. The server treats a blank `department` or `title` as none, so the API, `omzero people create` and the `people_create` MCP tool accept them too. Creating a person also takes `department_id`, as editing one does; it wins over `department`, and an id that is not a department answers `400 unknown_department`. A blank team or department name now says "A name is required", apart from the too-long and slash messages.
 - Runtime: `omzero server runtime restart`, `reconcile` and setup report a service healthy only once its rollout is done. The Deployment must have the new generation with every replica updated, ready and available. No old pod may be left or terminating. Its Service must send only to the new pod. Before, the old pod could answer the health check, so a restart reported done before the new pod was up.
 - Installer: releasing the leftover Traefik service no longer prints kubectl's `service/traefik patched`. The installer says `Released Traefik's leftover service` and shows kubectl's output only when the release fails.
+- Setup: a refused connection string or certificate says what to check under its field again. v0.2.1 showed that advice above the form, for example "Check the host, port, user and password, and that the database accepts connections from this server." A database step that fails after it starts ends its detail with the same advice. The wizard's brand is a banner landmark.
+- Forms: a refusal that starts with an email address or a domain keeps its case, and hints meant for API callers ("Reload the resource and try again.") stay out of forms.
 - ERP: moving an existing install to a new pinned image, such as `omz-erp:16.63.0-2` to `16.63.0-3`, pulls the image while the old pod runs. The migration then runs once, in the new pod. Before, the migration could start in the pod being replaced. A failed migration keeps the old image recorded, so the next start migrates again.
 
 ### Forms
@@ -20,6 +24,7 @@ Every form in the app, and in plugins, is built on one shared form.
 - Every field says Required or Optional next to its label, read from the same rule that checks it, and required controls carry `required` and `aria-required`. A field needed only for some choices (a password you type yourself, a header name for header sign-in) changes its mark with the choice.
 - A refused save shows on the same form with every value kept: the server's reason under the field it names, anything else above the form. Validation failures across People, Access, Docs, Tasks, Proxmox, ERP, setup, Settings, Connections, Notifications, Meetings and platform records now answer `400` with `error.fields` naming the body field. The app shows them on that field. Unknown departments, teams, managers and leads moved from `404`, `409` or `403` to `400` with their field. So did a taken Docs space key, unknown task labels and an inactive assignee. Their codes did not change.
 - Lists of things you can create end with "Add new …". In People, that is departments, teams and managers; in Access, groups and roles. The same goes for Docs spaces, Tasks projects and labels, ERP suppliers, customers and items, password collections, chat channels and record references in built APIs. In Docs sharing, it covers people, departments, teams and roles. The entry opens a small create form, picks what it created and leaves the form behind as it was. It shows only to people who may create one, and works with the keyboard and screen readers.
+- Dialogs start at the first field a person can type in, past hidden, disabled and collapsed inputs. A dialog that deletes something is an `alertdialog` with a description. It can ask for a typed confirmation: the button stays off until the key is typed, and what is typed is never kept in a draft. Deleting a Docs space uses it.
 - Plugins get the same form from SDK 1.2 (`useForm`, the fields, `FormDialog`, `FieldLabel`, `useCreateEntry`); their drafts are kept apart per plugin. See [the SDK guide](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/build/sdk.md#forms).
 
 ### People
@@ -45,6 +50,7 @@ Every form in the app, and in plugins, is built on one shared form.
 - Sign: `omzero services backup --id sign` and `restore` back up and restore the engine's database.
 - Sign: recipients open their links on the Sign host, `sign.<domain>` or a port of its own without a domain. Behind a port forward or a proxy, admins give the address recipients reach with `omzero sign admin reconfigure`.
 - Sign: a voided document's signing link tells the recipient it was voided.
+- Sign: a share link's Copy button names its visible words for screen readers.
 
 ## v0.2.1
 

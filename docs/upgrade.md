@@ -1,5 +1,71 @@
 # Upgrade
 
+## v0.2.1 to v0.2.2
+
+v0.2.2 adds Sign, invite links and more than one email per person, puts every form on one shared form, and fixes restarts, the installer's output and ERP image moves. The configuration, the data and the pinned certificate stay. The upgrade itself takes seconds: no service image changes, so nothing is downloaded and the running pods carry on.
+
+Back up first, as for any upgrade:
+
+```sh
+pg_dump --format=custom --file=omz-v0.2.1.dump 'postgres://omz:…@db.example.com:5432/omz'
+sudo tar -czf omz-v0.2.1-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
+```
+
+Then run the installer on the server:
+
+```sh
+sudo -i
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.2.2/omegastar-zero.tgz install --yes
+omzero --version              # omzero 0.2.2
+omzero status                 # mode: ready, the same fingerprint as before
+omzero server runtime show    # rollout status: done
+```
+
+It replaces the binary, restarts the service and exits with no pairing code to wait for. The daemon runs the new migrations as it starts. In our test runs it took 6 seconds, and every service was ready again within 10.
+
+**From v0.2.0.** A v0.2.0 server goes straight to v0.2.2 with the same command; migrations add up, so nothing from v0.2.1 is skipped. On the way, the installer turns off K3s's Traefik, as v0.2.1 does. It prints `Restarting K3s without Traefik and its load balancer, which hold ports 80 and 443` and `Released Traefik's leftover service`, and takes about 15 seconds. An installed ERP moves to `omz-erp:16.63.0-3`. Proxmox and the default sidebar are set up as [v0.2.0 to v0.2.1](#v020-to-v021) says.
+
+### What changes on its own
+
+- Restarts: `omzero server runtime restart`, `reconcile` and setup say a service is done only once its new pod is ready and the old one is gone. Before, a restart could report done while the old pod still answered. Follow one with `omzero server runtime show`: `rollout.status` stays `running` until then.
+- ERP: when a release pins a new ERP image, the server pulls it while the old pod still runs, then migrates once, in the new pod. A failed migration keeps the old image recorded, so the next start tries again.
+- Installer: the leftover Traefik service is released with its own line, `Released Traefik's leftover service`, instead of kubectl's `service/traefik patched`.
+- People: everyone who exists already counts as joined, keeps their email as the primary one and signs in as before.
+- Forms: what people type is kept as a draft in the tab, checked on the page, and a refused save shows the server's reason on its field. Nothing to turn on.
+
+### What to set up
+
+**Sign.** The module is on, but nothing runs until an admin installs it. Installing downloads the Documenso image and makes the engine's database and a signing account for everyone, in the background:
+
+```sh
+omzero sign admin install
+omzero sign admin status      # phase: installed, health: ready, public_url
+```
+
+The database user needs `CREATEROLE CREATEDB`, as for Tasks and the ERP. Recipients open their links on the Sign host:
+
+- With a domain, the Sign host is `https://sign.<domain>`, with a Let's Encrypt certificate like the other service hosts. The name must resolve to the server: a wildcard `*.<domain>` record covers it.
+- Without a domain, the Sign host is the server's address on a port of its own (7446 to 7499), with the pinned certificate. Open that port to recipients outside your network.
+- Behind a port forward or a proxy, give the address recipients reach: `omzero sign admin reconfigure --data '{"public_url": "https://sign.example.com:8446"}'`.
+
+Completed documents carry a digital signature from a self-signed certificate made on install. To sign with one from a certificate authority instead: `omzero sign admin certificate-set --data "{\"p12_base64\": \"$(base64 -w0 signing.p12)\", \"passphrase\": \"…\"}"`. Email is optional: the default distribution hands you each recipient's link to send yourself. See [Sign](modules/sign.md).
+
+**Invite links.** Nothing to set up. Under **People → Add person**, First sign-in now offers **Invite link**, and it is the default. The new person gets one link, `https://<server>/join/<token>`, that works once and asks them to choose their own password. From the CLI:
+
+```sh
+omzero people create --data '{"name": "Lin Example", "email": "lin@example.com", "roles": ["member"]}'   # answers invite_link
+omzero people invite lin@example.com --expires-in-days 14                                            # a new link; the old one stops
+```
+
+Without a domain the link uses the server's address, so the person needs to reach it. **A password I share** still works as before.
+
+**More than one email.** Nothing to set up. Admins, and each person for themself, add emails under the profile's **Emails** (or **Edit my profile**). Every email signs in with the same password, and **Make primary** chooses the one notifications, the ERP and Sign use. From the CLI:
+
+```sh
+omzero people email add lin@example.com --data '{"email": "lin@home.example"}'
+omzero people email primary lin@example.com lin@home.example
+```
+
 ## v0.2.0 to v0.2.1
 
 v0.2.1 fixes what upgrades and fresh installs of v0.2.0 ran into, and adds the Proxmox module and a sidebar that admins and people arrange. The configuration, the data and the pinned certificate stay. It takes a few minutes; an installed ERP also downloads its new image.
