@@ -1,6 +1,6 @@
 [package]
 name = "omz-setup"
-version = "0.2.1"
+version = "0.2.2"
 description = "Omegastar Zero Setup module"
 license = "Apache-2.0"
 publish = false

@@ -1,6 +1,6 @@
 [package]
 name = "omz-runtime"
-version = "0.2.1"
+version = "0.2.2"
 description = "Omegastar Zero container runtime: runs the services in a K3s namespace"
 license = "Apache-2.0"
 publish = false

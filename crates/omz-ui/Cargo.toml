@@ -1,6 +1,6 @@
 [package]
 name = "omz-ui"
-version = "0.2.1"
+version = "0.2.2"
 description = "Omegastar Zero app layout: the server default sidebar and each person's own"
 license = "Apache-2.0"
 publish = false
