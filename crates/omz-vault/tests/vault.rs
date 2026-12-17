@@ -137,8 +137,21 @@ mod tests {
         if !signed_in(&mock, &headers) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
+        // Vaultwarden's admin routes carry `format = "application/json"`: Rocket matches them only
+        // for a JSON body, and anything else falls through to 404.
+        let json = headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json"));
+        if !json {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         let mut vault = mock.lock().unwrap();
         vault.calls.push(format!("{action} {id}"));
+        if action == "delete" {
+            vault.users.retain(|u| u["id"] != id.as_str());
+            return StatusCode::OK.into_response();
+        }
         let status = if action == "disable" { 2 } else { 0 };
         for u in &mut vault.users {
             if u["id"] == id.as_str() {
@@ -294,6 +307,33 @@ mod tests {
             omz_vault::deactivate(&state, &person(email)).await.unwrap();
         }
         assert_eq!(calls(&mock), ["login", "disable a", "disable i"]);
+    }
+
+    #[tokio::test]
+    async fn deactivate_and_delete_send_the_json_vaultwarden_routes_need() {
+        let (url, mock) = vaultwarden(vec![
+            user("a", "ada@example.com", 0, &[]),
+            user("b", "bo@example.com", 0, &[]),
+        ])
+        .await;
+        let state = state(Some(&url), TOKEN);
+        omz_vault::deactivate(&state, &person("ada@example.com"))
+            .await
+            .unwrap();
+        omz_vault::delete(&state, &person("bo@example.com"))
+            .await
+            .unwrap();
+        omz_vault::delete(&state, &person("nobody@example.com"))
+            .await
+            .unwrap();
+        assert_eq!(calls(&mock), ["login", "disable a", "delete b"]);
+        let vault = mock.lock().unwrap();
+        let ada = vault.users.iter().find(|u| u["id"] == "a").unwrap();
+        assert_eq!(ada["_status"], json!(2), "ada's account is disabled");
+        assert!(
+            vault.users.iter().all(|u| u["id"] != "b"),
+            "bo's account is gone"
+        );
     }
 
     #[tokio::test]

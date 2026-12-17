@@ -44,6 +44,10 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 - Passwords: admins can take someone out of the Shared vault (`passwords.shared_remove`) or make an admin of Shared a plain member again (`passwords.shared_admin_remove`). They can also unenroll a vault account with all of its own items (`passwords.unenroll`). All three are under the new **Access** button in Passwords. The last admin of Shared cannot be removed. When its only owner steps down, another admin becomes its owner.
 - Every delete above is written to the audit log.
 
+### Fixes
+
+- Passwords: deactivating or deleting a person now really disables or deletes their Vaultwarden account. The admin calls went out without a JSON body, and Vaultwarden 1.37, whose admin routes only take JSON, answered 404, so the account stayed enabled; the person's deactivation or delete only logged a warning.
+
 ## v0.2.3
 
 To upgrade a v0.2.2, v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v022-to-v023): run the installer again.

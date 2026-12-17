@@ -214,12 +214,18 @@ impl<'a> VaultAdmin<'a> {
             Switch::Disable => "disable",
         };
         let url = format!("{}/admin/users/{}/{action}", self.base, user.id);
-        self.send(|http| http.post(&url)).await.map(drop)
+        self.send(|http| http.post(&url).json(&json!({})))
+            .await
+            .map(drop)
     }
 
+    // Vaultwarden routes these posts only with `Content-Type: application/json` (`format =
+    // "application/json"`); without a JSON body it answers 404 and the account stays as it was.
     async fn delete(&self, user: &VaultUser) -> Result<()> {
         let url = format!("{}/admin/users/{}/delete", self.base, user.id);
-        self.send(|http| http.post(&url)).await.map(drop)
+        self.send(|http| http.post(&url).json(&json!({})))
+            .await
+            .map(drop)
     }
 
     async fn find(&self, email: &str) -> Result<Option<VaultUser>> {
