@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 import { appVersion, desktopUpdates, scheduleDesktopUpdates, selfUpdates } from "../settings/updates";
-import { DISMISSED_KEY, runLine, running, type UpdateStatus, updatesApi } from "../settings/serverUpdates";
+import { DISMISSED_KEY, runLine, running, type UpdateStatus, updatesApi } from "../settings/server-updates";
 import { Button, Spinner } from "../ui";
 import { useRouter } from "./router";
 import { compareVersions, useServerVersion, watchServerVersion } from "./serverVersion";

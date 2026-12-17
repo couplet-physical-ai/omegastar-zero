@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { adminNotice, desktopNotice } from "../shell/UpdateNotices";
-import { intervalChange, intervalOptions, latestLine, runLine, sentence, type UpdateRun, type UpdateStatus, validWindow } from "./serverUpdates";
+import { intervalChange, intervalOptions, latestLine, runLine, sentence, type UpdateRun, type UpdateStatus, validWindow } from "./server-updates";
 
 const settings = { check: true, check_every_hours: 6, auto_install: false, window: "03:00" };
 

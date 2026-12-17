@@ -18,7 +18,7 @@ import {
   type UpdateStatus,
   updatesApi,
   validWindow,
-} from "./serverUpdates";
+} from "./server-updates";
 
 /** How often the group looks while an update runs. */
 const FOLLOW_MS = 2000;
