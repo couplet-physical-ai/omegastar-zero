@@ -144,16 +144,31 @@ async fn current(setup: &Setup) -> Answer<UpdateView> {
     Ok(view(app.config(), &checked, settings, &Machine::this()))
 }
 
+/// A `409` with its own hint.
+fn refuse(code: &'static str, message: String, hint: &'static str) -> Error {
+    Error::Domain {
+        status: StatusCode::CONFLICT,
+        code,
+        message,
+        hint,
+    }
+}
+
 fn ready(setup: &Setup) -> Answer<()> {
     if setup.app().mode() == Mode::Ready {
         Ok(())
     } else {
-        Err(Error::Conflict {
-            code: "setup_incomplete",
-            message: "the server is still being set up".to_owned(),
-        })
+        Err(refuse(
+            "setup_incomplete",
+            "the server is still being set up".to_owned(),
+            "Finish setup first.",
+        ))
     }
 }
+
+const FOLLOW: &str = "Follow it with server.update.status.";
+const INSTALLER: &str = "Update this server with the installer; see docs/upgrade.md.";
+const LATER: &str = "Check again later.";
 
 #[utoipa::path(get, path = "/api/v1/server/update", tag = "server", operation_id = "server.update.status",
     summary = "Show the version this server runs, the latest release, the update running or last run and the update \
@@ -212,47 +227,47 @@ pub(crate) async fn apply(
 ) -> Answer<(StatusCode, Json<UpdateView>)> {
     actor.require(ADMIN)?;
     ready(&setup)?;
-    let conflict = |code, message: String| Error::Conflict { code, message };
     if apply::running(setup.app().config()) {
-        return Err(conflict(
+        return Err(refuse(
             "update_running",
             "an update is already running".to_owned(),
+            FOLLOW,
         ));
     }
-    let install =
-        apply::install(&Machine::this()).map_err(|why| conflict("update_unsupported", why))?;
+    let install = apply::install(&Machine::this())
+        .map_err(|why| refuse("update_unsupported", why, INSTALLER))?;
     let checked = schedule::check(setup.app()).await?;
     let Some(release) = checked.release else {
         let why = checked
             .error
             .unwrap_or_else(|| "no release was found".to_owned());
-        return Err(conflict("update_unavailable", why));
+        return Err(refuse("update_unavailable", why, LATER));
     };
     let wanted = body.and_then(|Json(body)| body.version);
     if let Some(wanted) = wanted.filter(|wanted| wanted.trim_start_matches('v') != release.version)
     {
-        return Err(conflict(
+        return Err(refuse(
             "update_version_changed",
             format!("the latest release is {}, not {wanted}", release.version),
+            "Read server.update.status and ask for the version it names.",
         ));
     }
-    match judge(&release).map_err(|why| conflict("update_unavailable", why))? {
+    match judge(&release).map_err(|why| refuse("update_unavailable", why, LATER))? {
         Judgement::Newer => {}
         Judgement::UpToDate => {
-            return Err(conflict(
-                "update_unavailable",
-                format!(
-                    "this server already runs {CURRENT}, and the latest release is {}",
-                    release.version
-                ),
-            ));
+            let why = format!(
+                "this server already runs {CURRENT}, and the latest release is {}",
+                release.version
+            );
+            return Err(refuse("update_unavailable", why, LATER));
         }
-        Judgement::Manual { reason } => return Err(conflict("update_manual", reason)),
+        Judgement::Manual { reason } => return Err(refuse("update_manual", reason, INSTALLER)),
     }
     if !apply::start(&setup, install, release, requester(&actor)) {
-        return Err(conflict(
+        return Err(refuse(
             "update_running",
             "an update is already running".to_owned(),
+            FOLLOW,
         ));
     }
     Ok((StatusCode::ACCEPTED, Json(current(&setup).await?)))

@@ -134,16 +134,12 @@ pub(crate) fn run_line(run: &Value) -> String {
         .map_or_default(|percent| format!(" ({percent}%)"));
     let outcome = text(run, "/outcome").replace('_', " ");
     let detail = text(run, "/detail");
-    let head = if outcome.is_empty() {
-        format!("{phase}{progress}")
-    } else {
-        outcome
-    };
     let versions = format!("{} → {}", text(run, "/from"), text(run, "/to"));
-    if detail.is_empty() {
-        format!("{versions}: {head}")
-    } else {
-        format!("{versions}: {head}: {detail}")
+    match (outcome.is_empty(), detail.is_empty()) {
+        (true, true) => format!("{versions}: {phase}{progress}"),
+        (true, false) => format!("{versions}: {detail}{progress}"),
+        (false, true) => format!("{versions}: {outcome}"),
+        (false, false) => format!("{versions}: {outcome}: {detail}"),
     }
 }
 
@@ -270,11 +266,13 @@ async fn follow(started: Value, limit: Duration, output: Output) -> Result<()> {
                 println!("{}", render(&view, output));
             }
             let line = view.get("run").map_or_default(run_line);
-            if done {
-                eprintln!("{line}");
-                return Ok(());
+            if !done {
+                bail!("{line}");
             }
-            bail!("{line}");
+            if line != said {
+                eprintln!("{line}");
+            }
+            return Ok(());
         }
         if Instant::now() >= deadline {
             bail!("the update is still running; follow it with `omzero server update status`");
@@ -287,10 +285,11 @@ async fn follow(started: Value, limit: Duration, output: Output) -> Result<()> {
             }
             Err(_restarting) => "the server is restarting…".to_owned(),
         };
-        if now != said {
+        let finished = ended(&view, &target) == Some(false);
+        if now != said && !finished {
             eprintln!("{now}");
-            said = now;
         }
+        said = now;
     }
 }
 
@@ -412,7 +411,7 @@ pub(crate) async fn self_update(args: &SelfUpdateArgs) -> Result<()> {
     {
         eprintln!("warning: cannot remove {}: {error}", archive.display());
     }
-    replaced.with_context(|| writable_hint(dir))?;
+    replaced?;
     println!("omzero {CURRENT} → {newest}: {}", exe.display());
     Ok(())
 }
@@ -460,7 +459,8 @@ async fn replace(
     }
     let binary = read_file(archive, BINARY)?;
     let fresh = PathBuf::from(format!("{}.new", exe.display()));
-    fs::write(&fresh, binary).with_context(|| format!("writing {}", fresh.display()))?;
+    let dir = exe.parent().unwrap_or(exe);
+    fs::write(&fresh, binary).with_context(|| writable_hint(dir))?;
     fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755))?;
     let said = Command::new(&fresh).arg("version").output();
     let said = said.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned());
@@ -468,23 +468,29 @@ async fn replace(
         fs::remove_file(&fresh)?;
         bail!("the downloaded omzero does not run here ({said:?})");
     }
-    fs::rename(&fresh, exe).with_context(|| format!("replacing {}", exe.display()))?;
+    fs::rename(&fresh, exe).with_context(|| writable_hint(dir))?;
     Ok(())
 }
 
-/// The one-line hint for a CLI older than the server it talks to.
-pub(crate) fn older_hint(cli: &str, server: &str) -> Option<String> {
+/// The one-line hint for a CLI at `exe` older than the server it talks to.
+/// The server's own omzero follows the server, so it gets none.
+pub(crate) fn older_hint(exe: &Path, cli: &str, server: &str) -> Option<String> {
     let (Ok(mine), Ok(theirs)) = (cli.parse::<Version>(), server.parse::<Version>()) else {
         return None;
     };
-    (mine < theirs).then(|| {
-        let how = if env::var(BASE_ENV).is_ok() {
-            "`omzero self-update`"
-        } else {
-            "`omzero self-update` (or `npx omegastar-zero@latest`)"
-        };
-        format!("note: the server runs {theirs} and this omzero is {mine}; update it with {how}")
-    })
+    if mine >= theirs || Layout::of_exe(exe).is_some() {
+        return None;
+    }
+    let how = if self_update_refusal(exe).is_some() {
+        "`npx omegastar-zero@latest`"
+    } else if env::var(BASE_ENV).is_ok() {
+        "`omzero self-update`"
+    } else {
+        "`omzero self-update` (or `npx omegastar-zero@latest`)"
+    };
+    Some(format!(
+        "note: the server runs {theirs} and this omzero is {mine}; update it with {how}"
+    ))
 }
 
 #[cfg(test)]
@@ -653,6 +659,18 @@ mod tests {
             ),
             "0.2.4 → 0.2.5: health check"
         );
+        assert_eq!(
+            run_line(
+                &json!({"from": "0.2.4", "to": "0.2.5", "phase": "downloading", "progress": 7, "detail": "downloading 0.2.5"})
+            ),
+            "0.2.4 → 0.2.5: downloading 0.2.5 (7%)"
+        );
+        assert_eq!(
+            run_line(
+                &json!({"from": "0.2.4", "to": "0.2.5", "phase": "finished", "outcome": "done", "detail": ""})
+            ),
+            "0.2.4 → 0.2.5: done"
+        );
     }
 
     #[test]
@@ -672,10 +690,23 @@ mod tests {
             self_update_refusal(Path::new("/home/me/.local/bin/omzero")),
             None
         );
-        let hint = older_hint("0.2.4", "0.2.5").unwrap();
+        let mine = Path::new("/home/me/.local/bin/omzero");
+        let hint = older_hint(mine, "0.2.4", "0.2.5").unwrap();
         assert!(hint.starts_with("note: the server runs 0.2.5 and this omzero is 0.2.4; update it with `omzero self-update`"), "{hint}");
-        assert_eq!(older_hint("0.2.5", "0.2.5"), None);
-        assert_eq!(older_hint("0.2.6", "0.2.5"), None);
-        assert_eq!(older_hint("0.2.4", "garbage"), None);
+        assert_eq!(older_hint(mine, "0.2.5", "0.2.5"), None);
+        assert_eq!(older_hint(mine, "0.2.6", "0.2.5"), None);
+        assert_eq!(older_hint(mine, "0.2.4", "garbage"), None);
+        let servers = Path::new("/usr/local/lib/omegastar-zero/versions/0.2.4+aaaaaaaa/omzero");
+        assert_eq!(
+            older_hint(servers, "0.2.4", "0.2.5"),
+            None,
+            "the server's own omzero follows the server"
+        );
+        let npx = Path::new("/root/.cache/omegastar-zero/bin/0.2.4/omzero");
+        assert!(
+            older_hint(npx, "0.2.4", "0.2.5")
+                .unwrap()
+                .ends_with("update it with `npx omegastar-zero@latest`")
+        );
     }
 }

@@ -1,3 +1,4 @@
+use std::env;
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
 use std::str;
@@ -290,9 +291,11 @@ static HINTED: AtomicBool = AtomicBool::new(false);
 /// Says once per run, on standard error, when the server is newer than this command.
 #[cfg_attr(test, mutants::skip)]
 fn hint_if_older(server: &str) {
-    if let Some(hint) = older_hint(CURRENT, server)
-        && !HINTED.swap(true, Ordering::Relaxed)
-    {
+    if HINTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let exe = env::current_exe().unwrap_or_default();
+    if let Some(hint) = older_hint(&exe, CURRENT, server) {
         eprintln!("{hint}");
     }
 }

@@ -149,8 +149,7 @@ export function useServerVersion(): ServerVersionState {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
-let retryUntil = 0;
-let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retrying = false;
 let lastAsked = 0;
 
 async function ask(): Promise<boolean> {
@@ -165,17 +164,21 @@ async function ask(): Promise<boolean> {
   }
 }
 
-/** Asks every two seconds until the server answers, for a while. */
+/** Asks every two seconds until the server answers, for a while; the failed asks do not start another round. */
 export function askSoon(): void {
-  retryUntil = Date.now() + RETRY_FOR_MS;
-  if (retryTimer) return;
+  if (retrying) return;
+  retrying = true;
+  const until = Date.now() + RETRY_FOR_MS;
   const step = () => {
-    retryTimer = null;
     void ask().then((answered) => {
-      if (!answered && Date.now() < retryUntil) retryTimer = setTimeout(step, RETRY_MS);
+      if (!answered && Date.now() < until) {
+        setTimeout(step, RETRY_MS);
+      } else {
+        retrying = false;
+      }
     });
   };
-  retryTimer = setTimeout(step, RETRY_MS);
+  setTimeout(step, RETRY_MS);
 }
 
 let watching = false;
