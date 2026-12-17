@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { ApiError } from "../../api/client";
-import { type CreateFormProps, type Creator, fieldAria, FormDialog, FormField, formKey, Input, type SelectOption, TextAreaField, TextField, useForm } from "../../ui";
+import { type CreateFormProps, type Creator, fieldAria, FormDialog, FormField, formKey, Input, type SelectOption, TextAreaField, TextField, useCan, useForm } from "../../ui";
 import { tasksApi } from "./api";
 import { useTasks } from "./data";
 import { labelName, projectKey, projectName, projectServerCodes } from "./rules";
@@ -11,6 +11,12 @@ import { nextLabelColor, suggestKey } from "./state";
 import type { Label, Project } from "./types";
 
 const MAY_WRITE = ["tasks:write", "tasks:admin"] as const;
+
+/** Whether the signed-in person may write: change tasks, their links and the workspace's labels. */
+export function useMayWrite(): boolean {
+  const can = useCan();
+  return MAY_WRITE.some((permission) => can(permission));
+}
 
 const keyTaken = (key: string) => `Another project uses ${key}. Pick another key.`;
 

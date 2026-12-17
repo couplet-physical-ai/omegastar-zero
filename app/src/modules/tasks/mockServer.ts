@@ -3,7 +3,7 @@
  * for the tests and the visual QA mock. It follows contract/tasks.md; it is never part of the app bundle.
  */
 import { COMMENTS, LABELS, ME, PEOPLE, PROJECTS, STATUSES, sampleTasks } from "./fixtures";
-import type { Comment, Label, Project, Task, TaskDraft, TaskEvent, TaskPatch } from "./types";
+import type { Comment, Label, Link, Project, Task, TaskDraft, TaskEvent, TaskPatch } from "./types";
 
 /** `on`: Tasks runs. `off`: installed but switched off. `absent`: not installed. `engine`: on, engine down. */
 export type MockMode = "on" | "off" | "absent" | "engine" | "empty";
@@ -61,12 +61,35 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     return next;
   }
 
+  const counted = (label: Label): Label => ({ ...label, task_count: tasks.filter((task) => task.labels.some((one) => one.id === label.id)).length });
+
+  /** `PATCH` and `DELETE /workspaces/{id}/labels/{label}`: a rename or recolour reaches the tasks that carry it, a delete takes it off them. */
+  function labelRoute(method: string, id: string, body: unknown): MockAnswer {
+    const label = labels.find((one) => one.id === id);
+    if (!label) return fail(404, "not_found", "No such label.");
+    const onTasks = (change: (list: Label[]) => Label[]) => {
+      tasks = tasks.map((task) => (task.labels.some((one) => one.id === id) ? { ...task, labels: change(task.labels) } : task));
+    };
+    if (method === "DELETE") {
+      labels = labels.filter((one) => one.id !== id);
+      onTasks((list) => list.filter((one) => one.id !== id));
+      return ok(null, 204);
+    }
+    const patch = body as { name?: string; color?: string };
+    if (patch.name !== undefined && labels.some((one) => one.id !== id && one.name === patch.name)) return fail(409, "label_exists", `there is already a label ${patch.name}`);
+    const saved = { ...label, ...patch };
+    labels = labels.map((one) => (one.id === id ? saved : one));
+    onTasks((list) => list.map((one) => (one.id === id ? saved : one)));
+    return ok(counted(saved));
+  }
+
   function tasksRoute(method: string, path: string, body: unknown): MockAnswer {
     const rest = path.slice("/api/v1/tasks/".length).split("/").map(decodeURIComponent);
     const [head, id, tail] = rest;
     if (method === "GET" && head === "workspaces" && rest.length === 1) return items([{ id: "w-1", name: "Everyone" }]);
+    if (head === "workspaces" && tail === "labels" && rest[3]) return labelRoute(method, rest[3], body);
     if (head === "workspaces" && tail === "labels") {
-      if (method === "GET") return items(labels);
+      if (method === "GET") return items(labels.map(counted));
       const draft = body as { name: string; color: string };
       if (labels.some((label) => label.name === draft.name)) return fail(409, "label_exists", `there is already a label ${draft.name}`);
       const label = { id: `l-${counter++}`, name: draft.name, color: draft.color };
@@ -123,6 +146,11 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
         const comment: Comment = { id: `c-${counter++}`, task_id: task.id, author_id: ME, body: (body as { body: string }).body, created_at: now(), updated_at: now() };
         comments = [...comments, comment];
         return ok(comment, 201);
+      }
+      if (method === "DELETE" && tail === "links" && rest[3]) {
+        if (!task.links.some((link) => link.id === rest[3])) return fail(404, "not_found", "No such link.");
+        tasks = tasks.map((one) => (one.id === task.id ? { ...one, links: one.links.filter((link) => link.id !== rest[3]) } : one));
+        return ok(null, 204);
       }
       if (method === "GET") return ok(task);
       if (method === "PATCH") {
@@ -197,6 +225,10 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     addLabel: (name: string) => {
       labels = [...labels, { id: `l-${counter++}`, name, color: "#5b6b7a" }];
     },
+    addLink: (ref: string, link: Link) => {
+      const task = findTask(ref);
+      if (task) tasks = tasks.map((one) => (one.id === task.id ? { ...one, links: [...one.links, link] } : one));
+    },
   };
 
   return {
@@ -206,5 +238,6 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     emit,
     elsewhere,
     tasks: () => tasks,
+    labels: () => labels,
   };
 }

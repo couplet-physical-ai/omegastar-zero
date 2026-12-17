@@ -31,6 +31,8 @@ export interface Label {
   id: string;
   name: string;
   color: string;
+  /** How many tasks carry it: in the workspace's label list and on label writes. */
+  task_count?: number;
 }
 
 export interface Link {

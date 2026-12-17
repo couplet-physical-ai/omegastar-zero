@@ -54,6 +54,11 @@ export const tasksApi = {
   labels: (workspace: string) => api.get<Items<Label>>(`${root}/workspaces/${part(workspace)}/labels`).then((answer) => answer.items),
   createLabel: (workspace: string, name: string, color: string) =>
     api.post<Label>(`${root}/workspaces/${part(workspace)}/labels`, { name, color }),
+  updateLabel: (workspace: string, id: string, patch: { name?: string; color?: string }) =>
+    api.patch<Label>(`${root}/workspaces/${part(workspace)}/labels/${part(id)}`, patch),
+  /** Deletes the label and takes it off every task. */
+  removeLabel: (workspace: string, id: string) => api.del<void>(`${root}/workspaces/${part(workspace)}/labels/${part(id)}`),
+  removeLink: (ref: string, link: string) => api.del<void>(`${root}/items/${part(ref)}/links/${part(link)}`),
   /** Follows `GET /events` until the returned function runs: a TaskEvent each, or how many were missed for `lagged`. */
   events: (onData: (data: unknown) => void) => api.events(`${root}/events`, onData),
 };

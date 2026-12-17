@@ -446,6 +446,58 @@ describe("task panel", () => {
     expect(mock.tasks().some((task) => task.ref === "OPS-1")).toBe(false);
   });
 
+  it("removes a link after asking", async () => {
+    await mount("/tasks");
+    mock.elsewhere.addLink("OPS-3", { id: "k-1", url: "https://example.org/checklist", title: "First site checklist" });
+    await click(await until(() => byText("Write the commissioning checklist"), "task row"));
+    const dialog = await until(panel, "panel");
+    const anchor = await until(() => dialog.querySelector<HTMLAnchorElement>(".tasks-link a"), "link");
+    expect(anchor.getAttribute("href")).toBe("https://example.org/checklist");
+    await click(await until(() => dialog.querySelector('[aria-label="Remove link First site checklist"]'), "remove"));
+    const confirm = await until(() => document.querySelector('dialog[role="alertdialog"][open]'), "confirm");
+    expect(confirm.textContent).toContain("Remove this link?");
+    await act(async () => confirm.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await until(() => !dialog.querySelector(".tasks-link"), "link gone");
+    expect(mock.log.filter((request) => request.method === "DELETE").at(-1)?.path).toBe("/api/v1/tasks/items/OPS-3/links/k-1");
+    expect(mock.tasks().find((task) => task.ref === "OPS-3")?.links).toEqual([]);
+  });
+
+  it("renames, recolours and deletes a workspace label, saying how many tasks carry it", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    await click(await until(() => [...dialog.querySelectorAll<HTMLButtonElement>(".tasks-label-picker button")].find((one) => one.textContent === "Edit labels"), "edit labels"));
+    const manager = await until(() => [...document.querySelectorAll("dialog[open]")].find((one) => one.textContent?.startsWith("Labels")), "labels dialog");
+    expect(manager.textContent).toContain("on 1 task");
+    await click(manager.querySelector('[aria-label="Edit label Docs"]') as Element);
+    const editor = await until(() => [...document.querySelectorAll("dialog[open]")].find((one) => one.textContent?.includes("Edit label Docs")), "edit dialog");
+    await type(editor.querySelector<HTMLInputElement>('input[name="name"]') as HTMLInputElement, "Manuals");
+    await click(editor.querySelector('input[value="#6e5fae"]') as Element);
+    await act(async () => editor.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await wait(80);
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)).toEqual({ method: "PATCH", path: "/api/v1/tasks/workspaces/w-1/labels/l-docs", body: { name: "Manuals", color: "#6e5fae" } });
+    const back = await until(() => [...document.querySelectorAll("dialog[open]")].find((one) => one.textContent?.startsWith("Labels")), "labels dialog again");
+    await until(() => back.textContent?.includes("Manuals"), "renamed");
+    await click(back.querySelector('[aria-label="Delete label Manuals"]') as Element);
+    const confirm = await until(() => document.querySelector('dialog[role="alertdialog"][open]'), "confirm");
+    expect(confirm.textContent).toContain("It is on 1 task.");
+    await act(async () => confirm.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await wait(80);
+    expect(mock.log.filter((request) => request.method === "DELETE").at(-1)?.path).toBe("/api/v1/tasks/workspaces/w-1/labels/l-docs");
+    expect(mock.labels().map((label) => label.id)).toEqual(["l-bug", "l-site"]);
+    expect(mock.tasks().find((task) => task.ref === "OPS-3")?.labels).toEqual([]);
+    await until(() => !document.querySelector('[aria-label="Delete label Manuals"]'), "label gone from the list");
+  });
+
+  it("hides label and link edits from people who may only read", async () => {
+    await mount("/tasks", { admin: false });
+    mock.elsewhere.addLink("OPS-3", { id: "k-1", url: "https://example.org/checklist", title: "First site checklist" });
+    await click(await until(() => byText("Write the commissioning checklist"), "task row"));
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelector(".tasks-link a"), "link");
+    expect(dialog.querySelector('[aria-label^="Remove link"]')).toBeNull();
+    expect(button("Edit labels")).toBeNull();
+  });
+
   it("says when a task is gone", async () => {
     await mount("/tasks?task=OPS-999");
     await until(() => byText("Task not found"), "not found");
