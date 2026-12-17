@@ -8,7 +8,7 @@ import { Avatar, Icon, Modal } from "./parts";
 import type { ChatState } from "./reducer";
 import { CHAT_WRITE, type ChannelValues, channelRules, channelServerFields, type NewDmValues, newDmRules } from "./rules";
 import { avatarUrl, htmlToText, type RewriteOptions } from "./sanitize";
-import { chatErrorMessage, chatFailure, type User, zulip } from "./zulip";
+import { type ArchivedChannel, chatErrorMessage, chatFailure, type User, zulip } from "./zulip";
 
 export function ChannelBrowser({
   state,
@@ -294,5 +294,65 @@ export function ArchiveChannel({ name, onArchive, onClose, onArchived }: { name:
       confirm={{ text: name }}
       onClose={onClose}
     />
+  );
+}
+
+/** Archived channels, each with Unarchive (`chat.channels_archived`, `chat.channel_unarchive`). Only chat admins get here. */
+export function ArchivedChannels({
+  onClose,
+  onLoad,
+  onUnarchive,
+  onUnarchived,
+}: {
+  onClose(): void;
+  onLoad(): Promise<ArchivedChannel[]>;
+  onUnarchive(streamId: number): Promise<void>;
+  onUnarchived(): void;
+}) {
+  const [channels, setChannels] = useState<ArchivedChannel[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    onLoad().then(setChannels, (e: unknown) => {
+      setError(chatErrorMessage(e));
+      setChannels([]);
+    });
+  }, [onLoad]);
+
+  const unarchive = async (streamId: number) => {
+    setBusy(streamId);
+    setError("");
+    try {
+      await onUnarchive(streamId);
+      setChannels((list) => list?.filter((c) => c.stream_id !== streamId) ?? null);
+      onUnarchived();
+    } catch (e) {
+      setError(chatErrorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Modal title="Archived channels" onClose={onClose} width={560}>
+      {error ? <p className="chat-error-text">{error}</p> : null}
+      <ul className="chat-browse-list">
+        {(channels ?? []).map((c) => (
+          <li key={c.stream_id}>
+            <span className="chat-browse-main">
+              <span className="chat-browse-name">
+                <Icon name={c.invite_only ? "lock" : "hash"} size={14} /> {c.name}
+              </span>
+              <span className="chat-muted chat-small">{c.description || "No description"}</span>
+            </span>
+            <button type="button" className="ui-btn ui-btn--sm" disabled={busy === c.stream_id} onClick={() => void unarchive(c.stream_id)}>
+              Unarchive
+            </button>
+          </li>
+        ))}
+        {channels === null ? <li className="chat-muted chat-pad">Loading…</li> : null}
+        {channels?.length === 0 && !error ? <li className="chat-muted chat-pad">No archived channels.</li> : null}
+      </ul>
+    </Modal>
   );
 }

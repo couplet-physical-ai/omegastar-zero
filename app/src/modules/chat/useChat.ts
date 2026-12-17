@@ -6,7 +6,7 @@ import { type LinkStatus, startEventLoop } from "./events";
 import { buildNarrow, type SearchLookup, type View, viewKey } from "./narrow";
 import { type Action, type ChatState, initialState, reducer } from "./reducer";
 import { type RewriteOptions } from "./sanitize";
-import { type Message, type Presence, type Stream, zulip } from "./zulip";
+import { type ArchivedChannel, type Message, type Presence, type Stream, type Subscription, zulip } from "./zulip";
 
 const PAGE = 100;
 
@@ -31,6 +31,12 @@ export interface ChatApi {
   leave(name: string): Promise<void>;
   /** Archives a channel for everyone (`chat.channel_archive`, chat admins). */
   archive(streamId: number): Promise<void>;
+  /** Archived channels (`chat.channels_archived`, chat admins). */
+  archivedChannels(): Promise<ArchivedChannel[]>;
+  /** Brings an archived channel back (`chat.channel_unarchive`, chat admins). */
+  unarchive(streamId: number): Promise<void>;
+  /** Reloads the channels and your subscriptions, as after a channel comes back. */
+  reloadChannels(): Promise<void>;
   loadStreams(): Promise<void>;
   typing(target: SendTarget, op: "start" | "stop"): void;
   upload(file: File): Promise<string>;
@@ -212,6 +218,20 @@ export function useChatStore(): ChatApi {
       async loadStreams() {
         const res = await zulip.get<{ streams: Stream[] }>("/streams", { include_public: true, include_subscribed: true });
         dispatch({ type: "streams", streams: res.streams });
+      },
+      archivedChannels() {
+        return api.get<ArchivedChannel[]>("/api/v1/chat-channels/archived");
+      },
+      async unarchive(streamId) {
+        await api.post(`/api/v1/chat-channels/${streamId}/unarchive`);
+      },
+      async reloadChannels() {
+        const [streams, subs] = await Promise.all([
+          zulip.get<{ streams: Stream[] }>("/streams", { include_public: true, include_subscribed: true }),
+          zulip.get<{ subscriptions: Subscription[] }>("/users/me/subscriptions"),
+        ]);
+        dispatch({ type: "streams", streams: streams.streams });
+        dispatch({ type: "subscriptions", subscriptions: subs.subscriptions });
       },
       typing(target, op) {
         const key = JSON.stringify(target);

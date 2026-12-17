@@ -78,6 +78,7 @@ export type Action =
     }
   | { type: "events"; events: ChatEvent[]; now: number }
   | { type: "streams"; streams: Stream[] }
+  | { type: "subscriptions"; subscriptions: Subscription[] }
   | { type: "presences"; presences: Record<string, Presence>; serverNow: number }
   | { type: "typingExpire"; now: number };
 
@@ -510,6 +511,11 @@ export function reducer(state: ChatState, action: Action): ChatState {
       const streams = { ...state.streams };
       for (const s of action.streams) streams[s.stream_id] = s;
       return { ...state, streams };
+    }
+    case "subscriptions": {
+      const subscriptions = { ...state.subscriptions };
+      for (const sub of action.subscriptions) subscriptions[sub.stream_id] = sub;
+      return { ...state, subscriptions };
     }
     case "presences": {
       const presences = { ...state.presences };
