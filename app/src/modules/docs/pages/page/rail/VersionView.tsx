@@ -7,6 +7,8 @@ import { AlertCircle, X } from "lucide-react";
 import { asConnectError } from "../../../host/connect";
 import { CUT_WHY, sayError } from "../../../data/codeWords";
 import { Button, ConfirmDialog } from "../../../host/ui";
+import { FormDialog as SharedFormDialog, useForm } from "../../../../../ui";
+import { withWords } from "../../../host/connect";
 import { useDocsQuery } from "../../../data/hooks";
 import { paths } from "../../../data/client";
 import { docs } from "../../../data/store";
@@ -14,7 +16,7 @@ import { atLeast, writeStored, type BlockChange, type Page, type Version, type V
 import { loadEditor, type DocServices, type DocStaticProps } from "../../../shell/editorApi";
 import { Ago, Skeleton } from "../../../shell/ui";
 import { kindWord, RailError, versionAuthor, versionTitle } from "./words";
-import { restoreVersion } from "./writes";
+import { restoreVersion, unnameVersion } from "./writes";
 import { useDocsPerson } from "../../../data/person";
 
 const IMMUTABLE = { maxAgeMs: 86_400_000 };
@@ -39,14 +41,43 @@ export interface VersionViewProps {
   onClose(): void;
   /** `saving`: the server holds it live but hasn't stored it yet (202, `stored: false`). */
   onRestored(n: number, saving: boolean): void;
+  /** The version as it is once its name was taken off. */
+  onUnnamed?(version: Version): void;
 }
 
-export function VersionView({ page, version, services, onClose, onRestored }: VersionViewProps) {
+/** Asks before taking a version's name off; the version itself stays in the history. */
+function UnnameVersion({ pageId, version, onClose, onUnnamed }: { pageId: string; version: Version; onClose(): void; onUnnamed(v: Version): void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: async () => {
+      try {
+        return await unnameVersion(pageId, version.number);
+      } catch (x) {
+        throw withWords(x, sayError(x, "Couldn't remove the name."));
+      }
+    },
+    onSuccess: (v) => (onClose(), onUnnamed(v)),
+  });
+  return (
+    <SharedFormDialog
+      danger
+      form={form}
+      title={`Remove the name “${versionTitle(version)}”?`}
+      description={`The version stays in the history as version ${version.number}. Only its name goes.`}
+      submit="Remove name"
+      onClose={onClose}
+    />
+  );
+}
+
+export function VersionView({ page, version, services, onClose, onRestored, onUnnamed }: VersionViewProps) {
   const anchor = useRef<HTMLSpanElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [compare, setCompare] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [unnaming, setUnnaming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const full = useDocsQuery<VersionFull>(paths.version(page.id, version.number), undefined, IMMUTABLE);
   useLayoutEffect(() => setHost(anchor.current?.closest(".dx-page")?.querySelector<HTMLElement>(".dx-page-main") ?? null), []);
@@ -85,6 +116,9 @@ export function VersionView({ page, version, services, onClose, onRestored }: Ve
         {atLeast(page.my_level, "edit") && (
           <Button size="sm" disabled={!!page.cut} title={page.cut ? `${CUT_WHY}, so it can't be restored.` : undefined} onClick={() => setAsking(true)}>Restore this version</Button>
         )}
+        {atLeast(page.my_level, "edit") && version.label && (
+          <Button size="sm" onClick={() => setUnnaming(true)}>Remove name</Button>
+        )}
         <button type="button" className="btn ghost icon" aria-label="Close version" title="Close (Esc)" onClick={onClose}>
           <X size={15} aria-hidden />
         </button>
@@ -114,6 +148,7 @@ export function VersionView({ page, version, services, onClose, onRestored }: Ve
     <>
       <span ref={anchor} hidden />
       {host ? createPortal(view, host) : view}
+      {unnaming && <UnnameVersion pageId={page.id} version={version} onClose={() => setUnnaming(false)} onUnnamed={(v) => onUnnamed?.(v)} />}
     </>
   );
 }

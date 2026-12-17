@@ -65,6 +65,7 @@
 .dx-ask-actions { display: flex; justify-content: flex-start; }
 .dx-ask-done { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs); }
 .dx-ask-done svg { flex: none; color: var(--ok); }
+.dx-ask-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 
 /* ---- the Info rail's line ---- */
 .dx-access-summary { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--ink-2); font-size: var(--fs); line-height: var(--lh); }

@@ -61,7 +61,7 @@ export function History({ page, services }: { page: Page; services?: Partial<Doc
       )}
       {older.failed && <p className="dx-rail-note" role="status">Couldn't load older versions. Try again.</p>}
       <StoringLine state={storing.state} onCheck={storing.check} />
-      {picked && <VersionView page={page} version={picked} services={services} onClose={close} onRestored={(_n, still) => (setPicked(null), still && storing.start(page.content_rev))} />}
+      {picked && <VersionView page={page} version={picked} services={services} onClose={close} onUnnamed={setPicked} onRestored={(_n, still) => (setPicked(null), still && storing.start(page.content_rev))} />}
     </div>
   );
 }

@@ -472,6 +472,26 @@ describe("RequestAccess", () => {
   });
 });
 
+describe("RequestAccess: withdrawing", () => {
+  it("takes back the pending request after asking, and the form is there to ask again", async () => {
+    HTMLDialogElement.prototype.showModal ??= showModal;
+    HTMLDialogElement.prototype.close ??= closeDialog;
+    s.addSpace("ENG", "Engineering", null);
+    const p = s.addPage("ENG", "Secret");
+    render(<RequestAccess pageId={p.id} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    await screen.findByText("Asked. The page's owners will see your request.");
+    expect(share.requests.filter((r) => r.status === "pending")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw request" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Withdraw your request?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Withdraw request" }));
+    expect(await screen.findByText("Request withdrawn.")).toBeTruthy();
+    expect(share.writes.map(({ call }) => call)).toEqual([`POST /pages/${p.id}/access-requests`, `DELETE /pages/${p.id}/access-requests`]);
+    expect(share.requests).toEqual([]);
+    expect(screen.getByRole("button", { name: "Send request" })).toBeTruthy();
+  });
+});
+
 describe("RequestAccess: a refusal", () => {
   it("keeps the level and the note, puts a refused note's reason under it, and checks its length first", async () => {
     s.addSpace("ENG", "Engineering", null);

@@ -2,7 +2,7 @@
 // "requested" (no existence leak), so the confirmation is the same for every page id.
 
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { type FieldBinding, fieldAria, FieldError, FieldGroup, FieldLabel, formKey, useForm } from "../../../../ui";
+import { type FieldBinding, fieldAria, FieldError, FieldGroup, FieldLabel, FormDialog, formKey, useForm } from "../../../../ui";
 import { Check } from "lucide-react";
 import { docs } from "../../data/store";
 import { asConnectError, withWords } from "../../host/connect";
@@ -31,9 +31,31 @@ interface AskValues {
   message: string;
 }
 
+/** Asks before taking back a pending request; the server answers the same whether or not there was one. */
+function WithdrawRequest({ pageId, onClose, onWithdrawn }: { pageId: string; onClose(): void; onWithdrawn(): void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => docs().withdrawRequest(pageId),
+    onSuccess: () => (onClose(), onWithdrawn()),
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title="Withdraw your request?"
+      description="The page's owners won't see it any more. You can ask again later."
+      submit="Withdraw request"
+      onClose={onClose}
+    />
+  );
+}
+
 export function RequestAccess({ pageId, current = null, onDone, autoFocus, className }: RequestAccessProps) {
   const options = ASKABLE.filter((l) => !current || rank(l) > rank(current));
   const [sent, setSent] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawn, setWithdrawn] = useState(false);
   // The refusal as the Share dialog words it (title and hint); the form holds the failure itself.
   const [said, setSaid] = useState<Refusal | null>(null);
   const form = useForm({
@@ -54,7 +76,7 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
         throw withWords(e, `${r.title} ${r.hint}`);
       }
     },
-    onSuccess: () => (setSent(true), onDone?.()),
+    onSuccess: () => (setSent(true), setWithdrawn(false), onDone?.()),
   });
   const levelId = form.field("level").id;
   const note = form.input("message");
@@ -64,10 +86,16 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
   }, [autoFocus, levelId]);
   if (sent) {
     return (
-      <p className={`dx-ask-done ${className ?? ""}`} role="status">
-        <Check size={14} aria-hidden />
-        Asked. The page's owners will see your request.
-      </p>
+      <div className={`dx-ask-sent ${className ?? ""}`}>
+        <p className="dx-ask-done" role="status">
+          <Check size={14} aria-hidden />
+          Asked. The page's owners will see your request.
+        </p>
+        <button type="button" className="btn" onClick={() => setWithdrawing(true)}>
+          Withdraw request
+        </button>
+        {withdrawing && <WithdrawRequest pageId={pageId} onClose={() => setWithdrawing(false)} onWithdrawn={() => (setSent(false), setWithdrawn(true))} />}
+      </div>
     );
   }
   if (!options.length) return null;
@@ -87,6 +115,11 @@ export function RequestAccess({ pageId, current = null, onDone, autoFocus, class
         <FieldError field={noteField} />
       </div>
       <RefusalLine refusal={problem} />
+      {withdrawn && !problem && (
+        <p className="dx-ask-done" role="status">
+          Request withdrawn.
+        </p>
+      )}
       <div className="dx-ask-actions">
         <button type="submit" className="btn primary" disabled={form.submitting}>
           {form.submitting ? "Sending…" : "Send request"}
