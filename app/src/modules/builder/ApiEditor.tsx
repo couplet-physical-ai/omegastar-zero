@@ -29,7 +29,7 @@ import {
   useForm,
   useToast,
 } from "../../ui";
-import { DRAFT_KEY, StatusWord } from "./ApisTab";
+import { DRAFT_KEY, PurgeApiDialog, StatusWord } from "./ApisTab";
 import { routePath } from "./route";
 import { apiFields, apiTitle } from "./rules";
 import {
@@ -405,6 +405,7 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
       toast({ message: "Could not archive", hint: errorText(e), tone: "error" });
     }
   };
+  const [purging, setPurging] = useState(false);
   const titleOptions = Object.keys(spec.fields);
   return (
     <div className="bd-editor">
@@ -433,6 +434,11 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
           {detail?.status === "live" ? (
             <Button variant="ghost" onClick={archive}>
               Archive
+            </Button>
+          ) : null}
+          {detail?.status === "archived" ? (
+            <Button variant="danger" onClick={() => setPurging(true)}>
+              Purge
             </Button>
           ) : null}
           <Button variant="primary" busy={form.submitting} disabled={!dirty && detail?.status !== "archived"} onClick={save}>
@@ -481,6 +487,16 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
         </section>
       </form>
       <Preview slug={slug} spec={spec} issues={issues} changes={check?.changes ?? null} />
+      {purging && detail ? (
+        <PurgeApiDialog
+          api={detail}
+          onClose={() => setPurging(false)}
+          onPurged={() => {
+            toast({ message: `Purged ${detail.spec.title}`, tone: "ok" });
+            navigate(routePath({ tab: "apis" }));
+          }}
+        />
+      ) : null}
       {confirm ? (
         <Dialog
           open

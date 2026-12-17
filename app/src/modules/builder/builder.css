@@ -518,3 +518,13 @@
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
 }
+
+.bd-archived {
+  margin-top: var(--s-5);
+}
+
+.bd-row-actions {
+  display: inline-flex;
+  gap: var(--s-2);
+  justify-content: flex-end;
+}
