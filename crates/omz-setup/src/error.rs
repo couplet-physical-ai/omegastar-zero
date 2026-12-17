@@ -108,6 +108,36 @@ impl SetupError {
         text
     }
 
+    /// The message with every source, then what to do about it when there is advice: a failed step's detail,
+    /// which the setup screens show beside the step.
+    pub fn advised(&self) -> String {
+        let code = match self {
+            Self::DatabaseUrl { .. } | Self::DatabaseUrlSyntax(_) => "invalid_database_url",
+            Self::DatabaseConnect(_) | Self::DatabaseTimeout { .. } => "database_unreachable",
+            Self::DatabaseCheck { code, .. }
+            | Self::Invalid { code, .. }
+            | Self::Field { code, .. } => code,
+            Self::File { .. }
+            | Self::Toml { .. }
+            | Self::Json { .. }
+            | Self::Spawn { .. }
+            | Self::Command { .. }
+            | Self::Timeout { .. }
+            | Self::NotRoot
+            | Self::Unhealthy { .. }
+            | Self::Random(_)
+            | Self::Certificate(_)
+            | Self::Pem { .. }
+            | Self::NoCertificate { .. }
+            | Self::Tls(_)
+            | Self::PinnedConfigured
+            | Self::WrongStep { .. }
+            | Self::Runtime(_)
+            | Self::Core(_) => return self.chain(),
+        };
+        with_advice(&self.chain(), field_advice(code))
+    }
+
     /// A refused value or a database URL that does not work, as a failure of the request body field `field`.
     pub(crate) fn on_field(self, field: &'static str) -> Self {
         let code = match &self {
@@ -405,6 +435,21 @@ mod tests {
         assert_eq!(plain.fields["x"], "bad");
         let kept = fields(SetupError::NotRoot.on_field("url"));
         assert_eq!((kept.code.as_str(), kept.fields.len()), ("setup_failed", 0));
+    }
+
+    #[test]
+    fn a_failed_step_says_what_to_check() {
+        let unreachable = SetupError::DatabaseConnect(sqlx::Error::PoolTimedOut).advised();
+        assert!(
+            unreachable.starts_with("cannot connect to the database"),
+            "{unreachable}"
+        );
+        assert!(
+            unreachable.ends_with(". Check the host, port, user and password, and that the database accepts connections from this server."),
+            "{unreachable}"
+        );
+        let plain = SetupError::NotRoot.advised();
+        assert_eq!(plain, SetupError::NotRoot.chain());
     }
 
     #[test]

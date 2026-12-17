@@ -360,7 +360,7 @@ impl Setup {
                     }
                     Err(error) => {
                         step.status = Status::Failed;
-                        step.detail = error.chain();
+                        step.detail = error.advised();
                     }
                 }
             }

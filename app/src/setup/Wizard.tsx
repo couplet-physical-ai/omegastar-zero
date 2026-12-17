@@ -297,10 +297,10 @@ export function Wizard({ host, onFinished }: { host: WizardHost; onFinished: () 
   return (
     <div className="wizard moment">
       <MarkBackdrop />
-      <div className="wizard__brand">
+      <header className="wizard__brand">
         <Logo size={26} />
         <span>Omegastar Zero</span>
-      </div>
+      </header>
       <div className={paired ? "wizard__body wizard__body--split" : "wizard__body"}>
         <main className="wizard__main">
           {screen === "connect" ? null : <StepRail desktopHost={host.kind === "desktop"} at={at} />}
