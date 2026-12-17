@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { asDomainState } from "../api/server";
 import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { DomainDialog } from "./DomainDialogs";
-import { CertificateDialog, GoogleDialog } from "./ServerDialogs";
+import { CertificateDialog, GoogleDialog, HostnameDialog, RemoveHostnameDialog } from "./ServerDialogs";
 
 const field = (name: string) => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`);
 const nothing = () => undefined;
@@ -16,6 +16,64 @@ beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   await unmount();
   document.body.innerHTML = "";
+});
+
+describe("Service addresses", () => {
+  const ERP = { service: "erp", prefix: "erp", upstream: "10.0.0.5:8080", url: "https://erp.work.example.com", port: 7446, status: "active" };
+
+  it("adds a service address, checking the fields first and showing a taken name on its field", async () => {
+    let attempt = 0;
+    const calls = fakeApi(({ method, path }) => {
+      if (method !== "PUT" || path !== "/api/v1/server/hostnames/erp") return undefined;
+      attempt += 1;
+      return attempt === 1 ? { status: 409, body: { error: { code: "hostname_taken", message: "prefix erp is taken by books", hint: "" } } } : { status: 200, body: ERP };
+    });
+    let saved = 0;
+    await render(<HostnameDialog host={null} domain="work.example.com" onClose={nothing} onSaved={() => (saved += 1)} />);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    await type(field("service"), "erp");
+    await type(field("prefix"), "www");
+    await type(field("upstream"), "http://10.0.0.5");
+    await type(field("port"), "80");
+    await submit(field("service"));
+    expect(fieldError(field("prefix"))).toBe("www is kept for the server itself. Pick another name.");
+    expect(fieldError(field("upstream"))).toBe("Enter host:port, such as 10.0.0.5:8080.");
+    expect(fieldError(field("port"))).toBe("A port from 1024 to 65535, or leave it empty.");
+    expect(calls).toHaveLength(0);
+
+    await type(field("prefix"), "ERP");
+    await type(field("upstream"), "10.0.0.5:8080");
+    await type(field("port"), "");
+    await submit(field("service"));
+    expect(fieldError(field("prefix"))).toBe("Prefix erp is taken by books.");
+    await submit(field("service"));
+    expect(calls.map((call) => call.body)).toEqual([
+      { prefix: "erp", upstream: "10.0.0.5:8080" },
+      { prefix: "erp", upstream: "10.0.0.5:8080" },
+    ]);
+    expect(saved).toBe(1);
+  });
+
+  it("changes an address with its upstream and port filled in, without asking for the service again", async () => {
+    const calls = fakeApi(({ method, path }) => (method === "PUT" && path === "/api/v1/server/hostnames/erp" ? { status: 200, body: ERP } : undefined));
+    await render(<HostnameDialog host={ERP} domain={null} onClose={nothing} onSaved={nothing} />);
+    expect(field("service")).toBeNull();
+    expect([field("prefix")?.value, field("upstream")?.value, field("port")?.value]).toEqual(["erp", "10.0.0.5:8080", "7446"]);
+    await type(field("upstream"), "10.0.0.6:8080");
+    await submit(field("upstream"));
+    expect(calls.map((call) => call.body)).toEqual([{ prefix: "erp", upstream: "10.0.0.6:8080", port: 7446 }]);
+  });
+
+  it("asks before removing an address", async () => {
+    const calls = fakeApi(({ method, path }) => (method === "DELETE" && path === "/api/v1/server/hostnames/erp" ? { status: 204 } : undefined));
+    let removed = 0;
+    await render(<RemoveHostnameDialog host={ERP} onClose={nothing} onRemoved={() => (removed += 1)} />);
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    await submit(button(dialog, "Remove"));
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(["DELETE /api/v1/server/hostnames/erp"]);
+    expect(removed).toBe(1);
+  });
 });
 
 describe("Add a domain", () => {

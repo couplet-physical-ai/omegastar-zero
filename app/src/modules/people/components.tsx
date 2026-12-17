@@ -1,7 +1,8 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import { Avatar, Button, EmptyState as UiEmptyState, Icon, PageHeader as UiPageHeader, Spinner, StatusDot } from "../../ui";
+import { Avatar, Button, EmptyState as UiEmptyState, FormDialog, Icon, PageHeader as UiPageHeader, Spinner, StatusDot, useForm } from "../../ui";
 import { peopleApi } from "./people-api";
+import type { Person } from "./types";
 
 export type Navigate = (path: string) => void;
 
@@ -52,13 +53,32 @@ export function PersonAvatar({
   id,
   name,
   size = "medium",
+  version = 0,
 }: {
   id: string;
   name: string;
   size?: "small" | "medium" | "large" | "profile";
+  /** Bumped after the photo changed here, so the browser asks for it again. */
+  version?: number;
 }) {
   const pixels = size === "small" ? 24 : size === "large" ? 40 : size === "profile" ? 72 : 32;
-  return <span className={`people-avatar people-avatar--${size}`}><Avatar name={name} src={peopleApi.photoUrl(id)} size={pixels} /></span>;
+  const src = peopleApi.photoUrl(id) + (version ? `?v=${version}` : "");
+  return <span className={`people-avatar people-avatar--${size}`}><Avatar name={name} src={src} size={pixels} /></span>;
+}
+
+/** Asks before removing a person's photo (`people.photo_delete`); their initials show again. */
+export function RemovePhotoDialog({ person, self, onClose, onRemoved }: { person: Pick<Person, "id" | "name">; self: boolean; onClose: () => void; onRemoved: () => void }) {
+  const form = useForm({ formKey: null, initial: {}, onSubmit: () => peopleApi.deletePhoto(person.id), onSuccess: onRemoved });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={self ? "Remove your photo?" : `Remove ${person.name}'s photo?`}
+      description="Their initials show in its place. A new photo can be added at any time."
+      submit="Remove photo"
+      onClose={onClose}
+    />
+  );
 }
 
 export function PersonStatus({ active }: { active: boolean }) {

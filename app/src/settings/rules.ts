@@ -10,6 +10,7 @@
 // - Service modules: `install` in `crates/omz-services/src/http.rs`.
 // - Quiet hours: `check` in `crates/omz-notify/src/quiet.rs`.
 // - Apple push: `set_apns` in `crates/omz-notify/src/handlers.rs` and `Signer::new` in `crates/omz-notify/src/apns.rs`.
+// - Service hosts: `place`, `is_label` and `valid_upstream` in `crates/omz-setup/src/hostnames.rs`.
 import { isDomainName, normalizeDomain } from "../api/server";
 import type { FieldRule, FormRules } from "../ui";
 import { passwordProblem } from "./credentials";
@@ -192,3 +193,61 @@ export function apnsRules(configured: boolean): FormRules<ApnsValues> {
 export const apnsServerFields = { team_id: "teamId", key_id: "keyId", bundle_id: "bundleId", key_p8: "keyP8" } as const;
 /** `invalid_apns_setup` names `team_id` or `key_id` itself; a key that does not read is always the .p8. */
 export const apnsServerCodes = { invalid_apns_key: "keyP8" } as const;
+
+/** One DNS label of lowercase letters, digits and dashes, as `is_label` checks a service id and a prefix. */
+export const isHostLabel = (text: string): boolean => text.length >= 1 && text.length <= 63 && !text.startsWith("-") && !text.endsWith("-") && /^[a-z0-9-]+$/.test(text);
+
+export const RESERVED_HOST_PREFIXES: readonly string[] = ["www", "api"];
+
+/** `host:port` and nothing else, as `valid_upstream` takes it. */
+export function isUpstream(text: string): boolean {
+  const at = text.lastIndexOf(":");
+  const port = Number(text.slice(at + 1));
+  if (at <= 0 || !/^\d+$/.test(text.slice(at + 1)) || port > 65535) return false;
+  try {
+    const url = new URL(`http://${text}/`);
+    return url.hostname !== "" && url.username === "" && url.password === "" && url.pathname === "/" && url.search === "" && url.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+export interface HostnameValues {
+  service: string;
+  prefix: string;
+  upstream: string;
+  port: string;
+}
+
+export const hostnameRules: FormRules<HostnameValues> = {
+  service: {
+    label: "Service",
+    required: true,
+    check: (value) => (isHostLabel(String(value).trim()) ? null : "Lowercase letters, digits and dashes, such as erp."),
+  },
+  prefix: {
+    label: "Name",
+    required: true,
+    check: (value) => {
+      const prefix = String(value).trim().toLowerCase();
+      if (!isHostLabel(prefix)) return "One name of lowercase letters, digits and dashes, such as erp.";
+      return RESERVED_HOST_PREFIXES.includes(prefix) ? `${prefix} is kept for the server itself. Pick another name.` : null;
+    },
+  },
+  upstream: {
+    label: "Upstream",
+    required: true,
+    check: (value) => (isUpstream(String(value).trim()) ? null : "Enter host:port, such as 10.0.0.5:8080."),
+  },
+  port: {
+    label: "Port",
+    check: (value) => {
+      const text = String(value).trim();
+      if (!text) return null;
+      const port = Number(text);
+      return /^\d+$/.test(text) && port >= 1024 && port <= 65535 ? null : "A port from 1024 to 65535, or leave it empty.";
+    },
+  },
+};
+
+export const hostnameServerCodes = { hostname_taken: "prefix" } as const;

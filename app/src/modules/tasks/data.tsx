@@ -36,6 +36,7 @@ export interface TasksData {
   /** A project's statuses, asked once per page load. */
   statuses: (project: string) => Promise<Status[]>;
   addProject: (project: Project) => void;
+  removeProject: (id: string) => void;
   addLabel: (label: Label) => void;
   publish: (change: TaskChange) => void;
   subscribe: (listener: (change: TaskChange) => void) => () => void;
@@ -109,6 +110,7 @@ export function TasksProvider({
       project: (id) => projects.find((project) => project.id === id),
       statuses,
       addProject: (project) => setProjects((all) => [...all.filter((other) => other.id !== project.id), project]),
+      removeProject: (id) => setProjects((all) => all.filter((other) => other.id !== id)),
       addLabel: (label) => setLabels((all) => [...all.filter((other) => other.id !== label.id), label]),
       publish: (change) => {
         for (const listener of listeners.current) listener(change);

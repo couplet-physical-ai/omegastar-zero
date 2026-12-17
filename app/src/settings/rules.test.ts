@@ -11,7 +11,11 @@ import {
   googleServerCodes,
   googleServerFields,
   installManifestCodes,
+  hostnameServerCodes,
   isClock,
+  isHostLabel,
+  isUpstream,
+  RESERVED_HOST_PREFIXES,
   isTimeZone,
   keyServerCodes,
   MAX_KEY_NAME,
@@ -42,6 +46,25 @@ describe("Settings rules follow the server", () => {
     expect(checkDomain("Work.Example.com.")).toBeNull();
     expect(checkDomain("203.0.113.7")).not.toBeNull();
     expect(checkDomain("localhost")).not.toBeNull();
+  });
+
+  it("reads a service address as hostnames.rs does", () => {
+    const rust = crate("omz-setup/src/hostnames.rs");
+    expect(rust).toContain("(1..=63).contains(&text.len())");
+    expect(rust).toContain(`const RESERVED_PREFIXES: [&str; 2] = [${RESERVED_HOST_PREFIXES.map((prefix) => `"${prefix}"`).join(", ")}];`);
+    expect(rust).toContain("Some(port) if port < 1024");
+    expect(codes(rust, hostnameServerCodes)).toEqual([]);
+    expect(["erp", "a-1", "-a", "a-", "Erp", "e_rp", ""].map(isHostLabel)).toEqual([true, true, false, false, false, false, false]);
+    expect(["10.0.0.5:8080", "erp.omz.svc:80", "[::1]:8080", "10.0.0.5", "http://a:80", "a:80/x", "a:99999", ":80"].map(isUpstream)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("reads quiet hours as quiet.rs does", () => {

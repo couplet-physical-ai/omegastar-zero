@@ -1309,6 +1309,10 @@
   cursor: default;
 }
 
+span.chat-browse-main {
+  display: flex;
+}
+
 .chat-browse-name {
   display: inline-flex;
   align-items: center;

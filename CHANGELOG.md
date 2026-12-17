@@ -20,6 +20,16 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 - Desktop app: it checks for a new version every 6 hours. **Update now**, in Settings → About and the command palette, downloads, installs and relaunches it. The app offers the update when its server runs a newer version.
 - CLI: `omzero self-update` replaces `omzero` with the latest release's for your platform after checking `SHA256SUMS`; `--check` only looks. Every command prints one line when the server is newer than the CLI.
 
+### Delete everywhere
+
+- People: Edit my profile and the profile page have **Remove photo**. It asks first, then the initials show again (`people.photo_delete`). You can remove your own photo, and people with People write can remove anyone's.
+- Tasks: admins delete a project from its page or from its card in Projects. The dialog asks for the project's key, typed, because every task in it goes too (`tasks.project_delete`, now `tasksApi.removeProject`).
+- Notifications: Settings, Notifications lists the phones that get your pushes, with **Remove** on each, so a lost phone can be dropped (`notify.device_list`, `notify.device_remove`). The phone you are on is turned off with its switch above the list.
+- Builder: **Delete layer** in Layout and pages deletes an audience layer after asking (`platform.layout.overlay_delete`). A layer that was never saved goes without asking.
+- Builder: archived APIs are listed apart under APIs, with **Restore** and **Purge**. Restore saves the stored spec again, so the API is live with its records as they were (`platform.apis.update`). Purge drops the table and every record in it, so it asks for the slug, typed (`platform.apis.delete` with `?mode=purge`). An archived API's editor has Purge too.
+- Settings, Server: service addresses can be added, changed and removed (`server.hostnames.set`, `server.hostnames.remove`). Remove asks first. The list shows even when no service has an address yet.
+- Chat: new operations `chat.channel_archive` and `chat.channel_unarchive`, as `omzero chat channel-archive <id>`, `omzero chat channel-unarchive <id>` and MCP tools, for `chat:admin`. They run as the chat owner account, so an admin can archive a channel they are not in, and each one is audited. Unarchive uses Zulip 11's `PATCH /streams/{id}` with `is_archived=false`. Chat admins see **Archive** in a channel's header; it asks for the channel's name, typed. An archived channel keeps its messages. **Archived channels** in the **+** menu next to Channels lists them for chat admins (`chat.channels_archived`, also `omzero chat channels-archived`), each with **Unarchive**, and the channel list refreshes after. See [contract/chat.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/chat.md).
+
 ## v0.2.3
 
 To upgrade a v0.2.2, v0.2.1 or v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v022-to-v023): run the installer again.

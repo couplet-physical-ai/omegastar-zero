@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { activeTransport, useTransport } from "../../api/client";
 import type { ApiDetail } from "../../platform/types";
 import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { ApiEditor } from "./ApiEditor";
@@ -31,6 +32,61 @@ beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   await unmount();
   document.body.innerHTML = "";
+});
+
+describe("Archived APIs", () => {
+  const OLD: ApiDetail = { ...TASKS, slug: "old", status: "archived", revision: 2, spec: { ...TASKS.spec, title: "Old requests" } };
+
+  function archivedServer() {
+    let apis: ApiDetail[] = [TASKS, OLD];
+    const calls = fakeApi(({ method, path, body }) => {
+      if (method === "GET" && path === "/api/v1/platform/apis") return { status: 200, body: { items: apis, next_cursor: null } };
+      if (method === "PUT" && path === "/api/v1/platform/apis/old") {
+        const api = { ...OLD, status: "live" as const, revision: 3 };
+        apis = [TASKS, api];
+        return { status: 200, body: { api, changes: [], sent: body } };
+      }
+      if (method === "DELETE" && path === "/api/v1/platform/apis/old") {
+        apis = [TASKS];
+        return { status: 204 };
+      }
+      return undefined;
+    });
+    const sent: string[] = [];
+    const inner = activeTransport();
+    useTransport({ ...inner, request: (method, path, headers, body) => (sent.push(`${method} ${path}`), inner.request(method, path, headers, body)) });
+    return { calls, sent };
+  }
+
+  it("lists archived APIs apart and restores one by saving its spec again", async () => {
+    const { calls } = archivedServer();
+    const host = await render(<ApisTab />);
+    await settle();
+    expect(host.querySelector('table[aria-label="APIs"]')?.textContent).not.toContain("Old requests");
+    expect(host.querySelector('table[aria-label="Archived APIs"]')?.textContent).toContain("Old requests");
+    await click(host.querySelector('[aria-label="Restore Old requests"]'));
+    await settle();
+    expect(calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([{ spec: OLD.spec, note: "Restored", revision: 2, drop: [] }]);
+    expect(host.querySelector('table[aria-label="Archived APIs"]')).toBeNull();
+    expect(host.querySelector('table[aria-label="APIs"]')?.textContent).toContain("Old requests");
+  });
+
+  it("purges an archived API only once its slug is typed", async () => {
+    const { sent } = archivedServer();
+    const host = await render(<ApisTab />);
+    await settle();
+    await click(host.querySelector('[aria-label="Purge Old requests"]'));
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    const purge = button(dialog, "Purge API") as HTMLButtonElement;
+    expect(purge.disabled).toBe(true);
+    await type(dialog.querySelector('input[name="confirm"]'), "old");
+    expect(purge.disabled).toBe(false);
+    await submit(purge);
+    await settle();
+    expect(sent.filter((call) => call.startsWith("DELETE"))).toEqual(["DELETE /api/v1/platform/apis/old?mode=purge"]);
+    expect(host.textContent).not.toContain("Old requests");
+  });
 });
 
 describe("API editor", () => {

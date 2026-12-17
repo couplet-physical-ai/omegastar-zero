@@ -117,6 +117,14 @@ export interface Subscription {
   pin_to_top?: boolean;
 }
 
+/** A channel `chat.channels_archived` lists. */
+export interface ArchivedChannel {
+  stream_id: number;
+  name: string;
+  description: string;
+  invite_only: boolean;
+}
+
 export interface Stream {
   stream_id: number;
   name: string;

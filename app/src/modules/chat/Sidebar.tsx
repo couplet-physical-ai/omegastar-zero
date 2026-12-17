@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useCan } from "../../ui";
 import type { LinkStatus } from "./events";
 import { type View, viewKey } from "./narrow";
 import { Avatar, EmojiGlyph, Icon, Popover } from "./parts";
@@ -17,6 +18,8 @@ interface Props {
   onSearch(query: string): void;
   onBrowse(): void;
   onCreate(): void;
+  /** Opens the archived channels; the menu offers it to chat admins only. */
+  onArchived(): void;
   onNewDm(): void;
   onToggleMute(streamId: number, muted: boolean): void;
   onEditProfile(): void;
@@ -32,6 +35,7 @@ export function Sidebar(props: Props) {
   const { state, counts, current } = props;
   const [query, setQuery] = useState("");
   const [addMenu, setAddMenu] = useState(false);
+  const chatAdmin = useCan()("chat:admin");
   const currentKey = viewKey(current.kind === "topic" ? { kind: "channel", streamId: current.streamId } : current);
   const subs = Object.values(state.subscriptions).toSorted(
     (a, b) => Number(Boolean(b.pin_to_top)) - Number(Boolean(a.pin_to_top)) || a.name.localeCompare(b.name),
@@ -87,6 +91,17 @@ export function Sidebar(props: Props) {
                 >
                   Create a channel
                 </button>
+                {chatAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenu(false);
+                      props.onArchived();
+                    }}
+                  >
+                    Archived channels
+                  </button>
+                ) : null}
               </Popover>
             ) : null}
           </div>

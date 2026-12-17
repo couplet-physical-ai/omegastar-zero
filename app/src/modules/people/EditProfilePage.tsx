@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useSession } from "../../shell/session";
-import { DateField, Form, FormActions, FormField, formKey, PickerField, SelectField, TextAreaField, TextField, useForm } from "../../ui";
+import { Button, DateField, Form, FormActions, FormField, formKey, PickerField, SelectField, TextAreaField, TextField, useForm } from "../../ui";
 import { canWritePeople } from "./access";
 import { EmailsEditor } from "./access-ui";
 import { CropPreview } from "./CropPreview";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, usePeopleNavigate } from "./components";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, usePeopleNavigate } from "./components";
 import { departmentCreator, personCreator } from "./creators";
 import { peopleApi } from "./people-api";
 import { profileRules, profileServerCodes, profileServerFields, type ProfileValues } from "./rules";
@@ -81,6 +81,9 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
   const [saved, setSaved] = useState(false);
   // The emails change on their own, outside the form; the aside follows the primary one.
   const [shown, setShown] = useState(person);
+  const [removingPhoto, setRemovingPhoto] = useState(false);
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const [photoNote, setPhotoNote] = useState("");
   const form = useForm({
     formKey: formKey("people", "edit-profile", person.id),
     initial: startValues(person),
@@ -151,11 +154,15 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
             <FormField name="photo" label="Profile photo" hint={photoHint}>
               {(field) => <CropPreview id={field.id} onCrop={acceptCrop} invalid={Boolean(field.error)} describedBy={field.describedBy} />}
             </FormField>
+            <div className="people-photo-remove">
+              <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button>
+              {photoNote ? <span className="people-muted" role="status">{photoNote}</span> : null}
+            </div>
           </div>
           <aside className="people-form-aside">
             <div className="people-profile-preview">
               <h2>Preview</h2>
-              {photoPreview ? <img src={photoPreview} alt="Cropped profile photo preview" /> : <PersonAvatar id={person.id} name={person.name} size="profile" />}
+              {photoPreview ? <img src={photoPreview} alt="Cropped profile photo preview" /> : <PersonAvatar id={person.id} name={person.name} size="profile" version={photoVersion} />}
               <strong>{form.values.name.trim() || "Your name"}</strong>
               <span>{form.values.title.trim() || "Job title"}</span>
             </div>
@@ -165,6 +172,18 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
         {saved ? <p className="people-inline-note" role="status">Profile saved.</p> : null}
         <FormActions submit={form.submitting ? "Saving…" : "Save changes"} onCancel={leave} className="people-form-actions" />
       </Form>
+      {removingPhoto ? (
+        <RemovePhotoDialog
+          person={person}
+          self
+          onClose={() => setRemovingPhoto(false)}
+          onRemoved={() => {
+            setRemovingPhoto(false);
+            setPhotoVersion(Date.now());
+            setPhotoNote("Photo removed.");
+          }}
+        />
+      ) : null}
       <section className="people-form people-emails-section" aria-labelledby="my-emails">
         <h2 id="my-emails">Emails</h2>
         <EmailsEditor person={shown} onChanged={(items) => setShown({ ...shown, email: items.find((item) => item.primary)?.email ?? shown.email, secondary_emails: items.filter((item) => !item.primary).map((item) => item.email) })} />

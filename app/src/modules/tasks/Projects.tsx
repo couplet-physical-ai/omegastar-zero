@@ -1,7 +1,9 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { Link, useRouter } from "../../shell/router";
-import { Button, EmptyState } from "../../ui";
+import { useSession } from "../../shell/session";
+import { Button, EmptyState, FormDialog, holds, IconButton, useForm } from "../../ui";
+import { tasksApi } from "./api";
 import { NewProjectForm } from "./creators";
 import { useTasks } from "./data";
 import { listMove } from "./state";
@@ -24,10 +26,45 @@ function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => voi
   );
 }
 
+/** Who may delete a project: the server checks `tasks:admin` (`project_delete` in `crates/omz-tasks/src/api.rs`). */
+export function useMayDeleteProjects(): boolean {
+  const { me } = useSession();
+  return holds(me.permissions, me.roles, "tasks:admin");
+}
+
+/** Deleting a project asks for its key, typed: every task in it goes too. */
+export function DeleteProjectDialog({ project, onClose, onDeleted }: { project: Project; onClose: () => void; onDeleted: () => void }) {
+  const { removeProject, announce } = useTasks();
+  // No draft: the dialog keeps the typed key itself and never stores it.
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => tasksApi.removeProject(project.id),
+    onSuccess: () => {
+      removeProject(project.id);
+      announce(`Deleted ${project.name}`);
+      onDeleted();
+    },
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Delete ${project.name}?`}
+      description="The project and every task in it, with their comments, are deleted for everyone. This cannot be undone."
+      submit="Delete project"
+      confirm={{ text: project.key }}
+      onClose={onClose}
+    />
+  );
+}
+
 /** Every project in the workspace. Arrow keys move between them. */
 export function Projects() {
   const { projects } = useTasks();
   const [creating, setCreating] = useState(() => new URLSearchParams(window.location.search).get("new") === "1");
+  const [deleting, setDeleting] = useState<Project | null>(null);
+  const mayDelete = useMayDeleteProjects();
   const list = useRef<HTMLUListElement>(null);
   const open = projects.filter((project) => !project.archived).toSorted((a, b) => a.name.localeCompare(b.name));
   const archived = projects.filter((project) => project.archived).toSorted((a, b) => a.name.localeCompare(b.name));
@@ -75,10 +112,12 @@ export function Projects() {
                 {project.description ? <span className="tasks-project__description">{project.description}</span> : null}
                 {project.archived ? <span className="tasks-project__archived">Archived</span> : null}
               </Link>
+              {mayDelete ? <IconButton className="tasks-project__delete" icon="trash" size="sm" label={`Delete ${project.name}`} onClick={() => setDeleting(project)} /> : null}
             </li>
           ))}
         </ul>
       )}
+      {deleting ? <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} onDeleted={() => setDeleting(null)} /> : null}
       <NewProjectDialog
         open={creating}
         onClose={() => {

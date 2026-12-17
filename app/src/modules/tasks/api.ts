@@ -39,6 +39,8 @@ export const tasksApi = {
     allPages<Project>((cursor) => api.get<Items<Project>>(`${root}/projects`, page(cursor, { workspace }))),
   project: (id: string) => api.get<Project>(`${root}/projects/${part(id)}`),
   createProject: (draft: ProjectDraft) => api.post<Project>(`${root}/projects`, draft),
+  /** `tasks.project_delete`: the project and every task in it (tasks:admin). */
+  removeProject: (id: string) => api.del<void>(`${root}/projects/${part(id)}`),
   statuses: (project: string) => api.get<Items<Status>>(`${root}/projects/${part(project)}/columns`).then((answer) => answer.items),
   tasks: (project: string) =>
     allPages<Task>((cursor) => api.get<Items<Task>>(`${root}/projects/${part(project)}/tasks`, taskPage(cursor))),

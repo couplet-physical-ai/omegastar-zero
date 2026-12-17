@@ -342,6 +342,32 @@ describe("projects", () => {
     expect(focused()).toBe(moved);
   });
 
+  it("deletes a project once its key is typed, then lists the rest", async () => {
+    await mount("/tasks/projects/pr-ops");
+    await click(await until(() => button("Delete project"), "delete button"));
+    const dialog = await until(() => document.querySelector<HTMLDialogElement>("dialog[open]"), "dialog");
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    const submit = await until(() => [...dialog.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Delete project"), "submit");
+    expect(submit.disabled).toBe(true);
+    await type(dialog.querySelector<HTMLInputElement>('input[name="confirm"]') as HTMLInputElement, "OPS");
+    expect(submit.disabled).toBe(false);
+    await act(async () => dialog.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await until(() => window.location.pathname === "/tasks/projects", "back to projects");
+    expect(mock.log.some((request) => request.method === "DELETE" && request.path === "/api/v1/tasks/projects/pr-ops")).toBe(true);
+    expect(mock.projects().some((project) => project.id === "pr-ops")).toBe(false);
+    expect(mock.tasks().some((task) => task.project_id === "pr-ops")).toBe(false);
+    await until(() => byText("Website"), "the other projects");
+    expect(byText("Site rollout")).toBeNull();
+    expect(document.querySelector('[aria-label="Delete Website"]')).not.toBeNull();
+  });
+
+  it("shows no Delete project to a member", async () => {
+    const host = await mount("/tasks/projects/pr-ops", { admin: false });
+    await until(() => host.querySelector(".tasks-card"), "cards");
+    expect(button("Delete project")).toBeNull();
+    expect(host.querySelector('[aria-label^="Delete "]')).toBeNull();
+  });
+
   it("switches to the list view and remembers it", async () => {
     const host = await mount("/tasks/projects/pr-ops");
     await until(() => host.querySelector(".tasks-card"), "cards");

@@ -360,6 +360,13 @@ describe("subscriptions and channels", () => {
     expect(s.streams[12]?.name).toBe("all-hands");
     expect(s.streams[4]?.name).toBe("engineering");
   });
+
+  it("puts a channel that came back into your list again, keeping the others", () => {
+    const back = { stream_id: 12, name: "launch", description: "", is_muted: false, invite_only: false };
+    const s = run(init(), { type: "subscriptions", subscriptions: [back] });
+    expect(s.subscriptions[12]).toEqual(back);
+    expect(s.subscriptions[4]?.name).toBe("engineering");
+  });
 });
 
 describe("typing", () => {

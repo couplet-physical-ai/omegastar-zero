@@ -86,6 +86,12 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
       const project = projects.find((one) => one.id === id);
       if (!project) return fail(404, "not_found", "No such project.");
       if (method === "GET" && !tail) return ok(project);
+      if (method === "DELETE" && !tail) {
+        if (!admin) return fail(403, "forbidden", "Needs tasks:admin.");
+        projects = projects.filter((one) => one.id !== id);
+        tasks = tasks.filter((task) => task.project_id !== id);
+        return ok(null, 204);
+      }
       if (method === "GET" && tail === "columns") return items(STATUSES);
       if (method === "GET" && tail === "tasks") return items(tasks.filter((task) => task.project_id === id));
       if (method === "POST" && tail === "tasks") {
@@ -206,5 +212,6 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     emit,
     elsewhere,
     tasks: () => tasks,
+    projects: () => projects,
   };
 }
