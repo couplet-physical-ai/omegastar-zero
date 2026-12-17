@@ -48,7 +48,7 @@ A body the books refuse answers `422` with code `erp_invalid`, and `error.fields
            "fields": {"due_date": "Due date cannot be before the bill date."}}}
 ```
 
-Field names are the body's own, with `lines.<index>.<field>` for a line, as `lines.0.qty`. A message the books do not tie to a field goes in `message` only. `403 forbidden`: the caller's ERP role does not allow it. `409 erp_not_draft` means the document is no longer a draft, and `409 erp_conflict` means someone else changed it while the caller was editing.
+Field names are the body's own, with `lines.<index>.<field>` for a line, as `lines.0.qty`. A message the books do not tie to a field goes in `message` only. `403 forbidden`: the caller's ERP role does not allow it. `409 erp_not_draft` means the document is no longer a draft, and `409 erp_conflict` means someone else changed it while the caller was editing. `409 erp_linked` means other records use the supplier, customer or item being deleted; the message gives the books' reason and the hint names the update that disables it instead.
 
 ## Service
 
@@ -74,17 +74,22 @@ Before an admin installs the books, `erp.info` answers `404` with code `erp_not_
 | `erp.suppliers_get` | GET `/suppliers/{id}` | | `Supplier` |
 | `erp.suppliers_create` | POST `/suppliers` | `SupplierWrite` | `Supplier` |
 | `erp.suppliers_update` | PATCH `/suppliers/{id}` | `SupplierWrite`, every field optional | `Supplier` |
+| `erp.suppliers_delete` | DELETE `/suppliers/{id}` | | 204; `409 erp_linked` when documents use it |
 | `erp.customers_list` | GET `/customers` | `q`, `cursor`, `limit` | `Items<Customer>` |
 | `erp.customers_get` | GET `/customers/{id}` | | `Customer` |
-| `erp.customers_create` | POST `/customers` | `{name, group?, email?, currency?}` | `Customer` |
+| `erp.customers_create` | POST `/customers` | `CustomerWrite` | `Customer` |
+| `erp.customers_update` | PATCH `/customers/{id}` | `CustomerWrite`, every field optional | `Customer` |
+| `erp.customers_delete` | DELETE `/customers/{id}` | | 204; `409 erp_linked` when documents use it |
 | `erp.items_list` | GET `/items` | `q`, `group`, `cursor`, `limit` | `Items<Item>` |
 | `erp.items_get` | GET `/items/{id}` | | `Item` |
 | `erp.items_create` | POST `/items` | `ItemWrite` | `Item` |
 | `erp.items_update` | PATCH `/items/{id}` | `ItemWrite` without `code`, every field optional | `Item` |
+| `erp.items_delete` | DELETE `/items/{id}` | | 204; `409 erp_linked` when documents or stock use it |
 | `erp.pos_list` | GET `/purchase-orders` | `status`, `supplier`, `q`, `cursor`, `limit` | `Items<PurchaseOrder>` without `lines` |
 | `erp.pos_get` | GET `/purchase-orders/{id}` | | `PurchaseOrder` |
 | `erp.pos_create` | POST `/purchase-orders` | `{supplier, date?, required_by, lines, notes?}` | `PurchaseOrder`, a draft |
 | `erp.pos_update` | PATCH `/purchase-orders/{id}` | the same fields, optional; a draft only | `PurchaseOrder` |
+| `erp.pos_delete` | DELETE `/purchase-orders/{id}` | a draft only | 204; `409 erp_not_draft` once submitted or cancelled |
 | `erp.pos_submit` | POST `/purchase-orders/{id}/submit` | | `PurchaseOrder` |
 | `erp.pos_cancel` | POST `/purchase-orders/{id}/cancel` | | `PurchaseOrder` |
 | `erp.pos_receive` | POST `/purchase-orders/{id}/receipts` | `{lines?: [{item, qty}]}`; without `lines`, everything still to receive | `PurchaseOrder` |
@@ -92,6 +97,7 @@ Before an admin installs the books, `erp.info` answers `404` with code `erp_not_
 | `erp.bills_get` | GET `/bills/{id}` | | `Bill` |
 | `erp.bills_create` | POST `/bills` | `{from_po}` or `{supplier, lines}`, plus `bill_no?`, `bill_date?`, `due_date?` | `Bill`, a draft |
 | `erp.bills_update` | PATCH `/bills/{id}` | `bill_no`, `bill_date`, `due_date`, `lines`, optional; a draft only | `Bill` |
+| `erp.bills_delete` | DELETE `/bills/{id}` | a draft only | 204; `409 erp_not_draft` once submitted or cancelled |
 | `erp.bills_submit` | POST `/bills/{id}/submit` | | `Bill` |
 | `erp.bills_cancel` | POST `/bills/{id}/cancel` | | `Bill` |
 | `erp.bills_pay` | POST `/bills/{id}/payments` | `PaymentWrite` | `Payment`, submitted |
@@ -99,6 +105,7 @@ Before an admin installs the books, `erp.info` answers `404` with code `erp_not_
 | `erp.invoices_get` | GET `/invoices/{id}` | | `Invoice` |
 | `erp.invoices_create` | POST `/invoices` | `{customer, posting_date?, due_date?, customer_ref?, lines}` | `Invoice`, a draft |
 | `erp.invoices_update` | PATCH `/invoices/{id}` | the same fields, optional; a draft only | `Invoice` |
+| `erp.invoices_delete` | DELETE `/invoices/{id}` | a draft only | 204; `409 erp_not_draft` once submitted or cancelled |
 | `erp.invoices_submit` | POST `/invoices/{id}/submit` | | `Invoice` |
 | `erp.invoices_cancel` | POST `/invoices/{id}/cancel` | | `Invoice` |
 | `erp.invoices_pay` | POST `/invoices/{id}/payments` | `PaymentWrite` | `Payment`, submitted |
@@ -114,8 +121,11 @@ Before an admin installs the books, `erp.info` answers `404` with code `erp_not_
 | `erp.links_delete` | DELETE `/{doctype}/{id}/links/{link}` | | 204 |
 | `erp.comments_list` | GET `/{doctype}/{id}/comments` | | `Items<Comment>` |
 | `erp.comments_create` | POST `/{doctype}/{id}/comments` | `{body}` | `Comment` |
+| `erp.comments_delete` | DELETE `/{doctype}/{id}/comments/{comment}` | the caller's own comment, or anyone's with `erp:admin` | 204; `403 forbidden` for someone else's |
 | `erp.files_list` | GET `/{doctype}/{id}/files` | | `Items<File>` |
 | `erp.search` | GET `/search` | `q`, `types?` (comma-separated doctypes), `limit?` (per type, 10 by default, at most 50) | `Items<Hit>` |
+
+Deleting a supplier, customer or item works only while nothing in the books uses it. Otherwise disable it: send `{"disabled": true}` to its update. It stays on the documents that name it but is no longer offered for new ones. Deleting a document works only on a draft; a submitted one is cancelled and a cancelled one stays. Every delete is written to the audit log.
 
 Submit, cancel, receive, pay and approval actions post to the books and cannot be repeated safely. They carry `x-omz-destructive`. `erp.reports_run` carries `x-omz-read-only`.
 
@@ -139,7 +149,7 @@ Submit, cancel, receive, pay and approval actions post to the books and cannot b
  "outstanding": {"amount": "22680.00", "currency": "USD"}, "modified": "…", "desk_url": "…"}
 ```
 
-`SupplierWrite` is `{name, group?, country?, tax_id?, email?, phone?, currency?, disabled?}`. `Customer` has `id`, `name`, `group`, `email`, `currency`, `disabled`, `outstanding`, `modified` and `desk_url`.
+`SupplierWrite` is `{name, group?, country?, tax_id?, email?, phone?, currency?, disabled?}`. `Customer` has `id`, `name`, `group`, `email`, `currency`, `disabled`, `outstanding`, `modified` and `desk_url`. `CustomerWrite` is `{name, group?, email?, currency?, disabled?}`; `name` is needed only to create one.
 
 `Item`:
 
@@ -207,9 +217,9 @@ A link ties a document to something in Omegastar Zero:
 | Permission | Allows |
 |------------|--------|
 | `erp:read` | every list, get, report, comment and link read, `erp.info` and `erp.search` |
-| `erp:write` | creating and changing drafts, submit, cancel, receive, pay, comments and links; also approval actions |
+| `erp:write` | creating, changing and deleting drafts, suppliers, customers and items; submit, cancel, receive, pay, comments and links; also approval actions |
 | `erp:approve` | `erp.approvals_act` without `erp:write` |
-| `erp:admin` | the `erp.admin_*` operations, and `services.backup` and `services.restore` of the module `erp` |
+| `erp:admin` | the `erp.admin_*` operations, deleting anyone's comment, and `services.backup` and `services.restore` of the module `erp` |
 
 Every call runs in the books as the caller, so the books may refuse it for the caller's ERP role (`403 forbidden`) even with the permission. A person with no `erp:*` permission gets `403` from every operation.
 

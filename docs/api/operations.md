@@ -123,7 +123,11 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 |-----------|--------|------|---------|
 | `passwords.enroll` | POST | `/api/v1/passwords/enroll` | Create your vault account invite so you can choose a master password |
 | `passwords.members` | GET | `/api/v1/passwords/members` | List vault accounts and whether each one is in the Shared vault |
+| `passwords.shared_admin` | POST | `/api/v1/passwords/shared-admin` | Make yourself an admin of the Shared vault so you can let people in (passwords admins already in Shared) |
+| `passwords.shared_admin_remove` | DELETE | `/api/v1/passwords/members/{id}/shared-admin` | Make an admin of the Shared vault a plain member again (admin) |
+| `passwords.shared_remove` | DELETE | `/api/v1/passwords/members/{id}/shared` | Take a person out of the Shared vault, invited or confirmed; their own vault stays (admin) |
 | `passwords.status` | GET | `/api/v1/passwords/status` | Show your vault account state and the Shared vault |
+| `passwords.unenroll` | DELETE | `/api/v1/passwords/members/{id}` | Delete a person's vault account and every item in their personal vault; they can enroll again (admin) |
 
 ## Chat
 
@@ -207,6 +211,8 @@ The mention markup, `@[Name](person:<id>)`, and who is notified are in [contract
 
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
+| `services.backup_delete` | DELETE | `/api/v1/services/{id}/backups/{file}` | Delete a backup services.backup made (admin) |
+| `services.backups_list` | GET | `/api/v1/services/backups` | List the backups kept on the server, newest first, for every module or one (admin) |
 | `services.catalog` | GET | `/api/v1/services/catalog` | List the add-on modules this server offers and whether each is installed |
 | `services.get` | GET | `/api/v1/services/{id}` | Get one service module |
 | `services.install` | POST | `/api/v1/services` | Install a service module from its manifest, a manifest URL or an image (admin) |
@@ -214,6 +220,7 @@ The mention markup, `@[Name](person:<id>)`, and who is notified are in [contract
 | `services.logs` | GET | `/api/v1/services/{id}/logs` | Read the last lines a service module wrote (admin) |
 | `services.remove` | DELETE | `/api/v1/services/{id}` | Remove a service module; with purge=true also drop its schema, database role and secrets (admin) |
 | `services.secret_set` | PUT | `/api/v1/services/{id}/secrets/{name}` | Set one of a service module's declared secrets and restart it with the value (admin) |
+| `services.secret_unset` | DELETE | `/api/v1/services/{id}/secrets/{name}` | Forget the value set for one of a service module's declared secrets; it restarts with a newly generated one (admin) |
 | `services.set_enabled` | PATCH | `/api/v1/services/{id}` | Turn a service module on or off, as Settings, Modules does (admin) |
 | `services.update` | PUT | `/api/v1/services/{id}` | Update a service module: a new manifest, or its source read again, then a redeploy (admin) |
 

@@ -7,7 +7,7 @@ import { compareDecimals, formatDate, formatMoney, formatNumber, todayDate } fro
 import { type ListKind, agentHint, listQuery } from "./kinds";
 import { Status, errorText, locale } from "./parts";
 import { type ErpColumn, ErpTable, rowElement } from "./table";
-import type { Bill, DoctypeSlug, Invoice, Item, Payment, PurchaseOrder, Supplier } from "./types";
+import type { Bill, Customer, DoctypeSlug, Invoice, Item, Payment, PurchaseOrder, Supplier } from "./types";
 
 type Row = DocTypes[DoctypeSlug];
 
@@ -94,14 +94,21 @@ export function columnsFor(doctype: DoctypeSlug): ErpColumn<Row>[] {
       ];
     case "supplier":
       return [
-        { key: "name", header: "Supplier", render: (row) => <Title main={(row as Supplier).name} sub={(row as Supplier).group} /> },
+        { key: "name", header: "Supplier", render: (row) => <Title main={(row as Supplier).name} sub={[(row as Supplier).group, (row as Supplier).disabled ? "Disabled" : null]} /> },
         { key: "email", header: "Billing email", render: (row) => (row as Supplier).email ?? "" },
         { key: "currency", header: "Currency", render: (row) => (row as Supplier).currency ?? "" },
         { key: "outstanding", header: "Outstanding", align: "right", render: (row) => ((row as Supplier).outstanding ? money((row as Supplier).outstanding) : "") },
       ];
+    case "customer":
+      return [
+        { key: "name", header: "Customer", render: (row) => <Title main={(row as Customer).name} sub={[(row as Customer).group, (row as Customer).disabled ? "Disabled" : null]} /> },
+        { key: "email", header: "Billing email", render: (row) => (row as Customer).email ?? "" },
+        { key: "currency", header: "Currency", render: (row) => (row as Customer).currency ?? "" },
+        { key: "outstanding", header: "Outstanding", align: "right", render: (row) => ((row as Customer).outstanding ? money((row as Customer).outstanding) : "") },
+      ];
     case "item":
       return [
-        { key: "name", header: "Item", render: (row) => <Title main={(row as Item).name} sub={row.id} mono /> },
+        { key: "name", header: "Item", render: (row) => <Title main={(row as Item).name} sub={[row.id, (row as Item).disabled ? "Disabled" : null]} mono /> },
         { key: "group", header: "Group", render: (row) => (row as Item).group ?? "" },
         { key: "uom", header: "Unit", render: (row) => (row as Item).uom },
         { key: "rate", header: "Price", align: "right", render: (row) => ((row as Item).rate ? money((row as Item).rate) : "") },

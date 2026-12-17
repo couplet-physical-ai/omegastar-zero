@@ -514,11 +514,36 @@ export function createFakeErp(options: { today?: string; info?: Partial<ErpInfo>
       if ("outstanding" in row) patch.outstanding = total(lines);
     }
     if (collection === "items" && typeof body.rate === "string") patch.rate = money(body.rate);
-    if (collection === "suppliers" && typeof body.name === "string" && !body.name.trim()) return invalid({ name: "Enter a name." });
+    if ((collection === "suppliers" || collection === "customers") && typeof body.name === "string" && !body.name.trim()) return invalid({ name: "Enter a name." });
     if ("due_date" in body && "bill_date" in row && body.due_date && String(body.due_date) < String(body.bill_date ?? row.bill_date ?? today))
       return invalid({ due_date: "Due date cannot be before the bill date." });
     Object.assign(row, patch, { modified: stamp });
     return ok(row);
+  }
+
+  /** Whether a document names this supplier, customer or item, so the books keep it. */
+  function used(collection: string, id: string): string | null {
+    const docs: Array<PurchaseOrder | Bill | Invoice> = [...pos, ...bills, ...invoices];
+    const user =
+      collection === "suppliers"
+        ? [...pos, ...bills].find((row) => row.supplier === id)
+        : collection === "customers"
+          ? invoices.find((row) => row.customer === id)
+          : docs.find((row) => (row.lines ?? []).some((line) => line.item === id));
+    return user?.id ?? null;
+  }
+
+  function remove(collection: string, row: Row): FakeAnswer {
+    if (collection === "payments") return fail(405, "method_not_allowed", "Payments are cancelled, not deleted.");
+    if ("state" in row) {
+      if (row.state !== "draft") return fail(409, "erp_not_draft", `only a draft can be deleted; ${row.id} is ${row.state}`);
+    } else {
+      const user = used(collection, row.id);
+      if (user) return fail(409, "erp_linked", `${row.id} is used by other records, so it cannot be deleted; disable it instead. Linked with ${user}`);
+    }
+    const table = tables[collection] ?? [];
+    table.splice(table.indexOf(row), 1);
+    return { status: 204 };
   }
 
   function pay(row: Bill | Invoice, body: Record<string, unknown>, kind: "bill" | "invoice"): FakeAnswer {
@@ -641,7 +666,7 @@ export function createFakeErp(options: { today?: string; info?: Partial<ErpInfo>
     if (!id) return method === "POST" ? create(head, data) : list(head, query);
     const row = tables[head]?.find((entry) => entry.id === id);
     if (!row) return fail(404, "not_found", `${id} does not exist.`);
-    if (!action) return method === "PATCH" ? update(head, row, data) : ok(row);
+    if (!action) return method === "PATCH" ? update(head, row, data) : method === "DELETE" ? remove(head, row) : ok(row);
     const docRow = row as PurchaseOrder & Bill & Invoice & Payment;
     if (action === "submit") {
       if (docRow.state !== "draft") return fail(409, "erp_not_draft", `${id} is already submitted.`);

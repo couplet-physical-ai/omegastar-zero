@@ -35,6 +35,14 @@ To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](h
 - Docs: Remove name takes the name off a named version (`docs.revision_unname`). The version stays in the history with its number and content.
 - Connections: Withdraw on your own pending access request takes it back (`connections.request_withdraw`). A request already approved or denied answers `409 request_already_decided`.
 - Builder: a plugin version that is not the current one can be deleted from the plugin drawer (`platform.plugins.version_delete`). The current version answers `409 version_current`.
+- ERP: suppliers, customers and items can be deleted while nothing in the books uses them. The operations are `erp.suppliers_delete`, `erp.customers_delete` and `erp.items_delete`; in the app, **Delete** on their page asks for the id typed. Once a document names one, the delete answers `409 erp_linked` and says to disable it instead, which the app then offers. Disable and Enable are on each page too.
+- ERP: the app has a Customers tab, and `erp.customers_update` changes or disables a customer, which before could only be created.
+- ERP: draft purchase orders, bills and invoices can be deleted with `erp.pos_delete`, `erp.bills_delete` and `erp.invoices_delete`, and **Delete** on the draft after a confirm. Submitted ones are still cancelled, and deleting a submitted or cancelled one answers `409 erp_not_draft`.
+- ERP: `erp.comments_delete` deletes a comment on a document: your own, or anyone's with `erp:admin`. The app has no comments view, so it is in the API, MCP and CLI only.
+- Services: `services.backups_list` lists the backups kept on the server and `services.backup_delete` deletes one. **Settings → Modules** lists them for admins, each with Delete. Module ids and file names are checked, so a request cannot reach outside a module's backup folder.
+- Services: `services.secret_unset` forgets the value set for a service module's declared secret, and the module restarts with a newly generated one. The app shows no service secrets, so it is in the API, MCP and CLI only.
+- Passwords: admins can take someone out of the Shared vault (`passwords.shared_remove`) or make an admin of Shared a plain member again (`passwords.shared_admin_remove`). They can also unenroll a vault account with all of its own items (`passwords.unenroll`). All three are under the new **Access** button in Passwords. The last admin of Shared cannot be removed. When its only owner steps down, another admin becomes its owner.
+- Every delete above is written to the audit log.
 
 ## v0.2.3
 

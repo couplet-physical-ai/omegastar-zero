@@ -17,6 +17,7 @@ import {
   Toolbar,
   useToast,
 } from "../../ui";
+import { AccessDialog, type Members } from "./AccessDialog";
 import { BiometricSwitch } from "./BiometricControls";
 import { ItemDetail } from "./ItemDetail";
 import { type CreateCollection, GeneratorDialog, ItemEditor } from "./ItemEditor";
@@ -25,11 +26,6 @@ import { lockVault, touchVault } from "./session";
 import { type Collection, type Item, type Organization, SHARED_ORG, type VaultData, type VaultSession, emptyItem } from "./vault";
 
 type Scope = "personal" | "shared";
-
-interface Members {
-  shared_org_id: string | null;
-  items: { email: string; account: string; in_shared: boolean }[];
-}
 
 export function hostOf(uri: string): string {
   try {
@@ -113,6 +109,7 @@ export function VaultView({
   const [editing, setEditing] = useState<Item | null>(null);
   const [generator, setGenerator] = useState(false);
   const [admitting, setAdmitting] = useState(false);
+  const [access, setAccess] = useState(false);
 
   const shared = data?.organizations.find((org) => org.name === SHARED_ORG);
   const sharedId = shared?.id;
@@ -194,6 +191,7 @@ export function VaultView({
           <>
             <IconButton icon="key" label="Password generator" onClick={() => setGenerator(true)} />
             <BiometricSwitch email={vault.email} />
+            {status.can_admin ? <IconButton icon="people" label="Access" onClick={() => setAccess(true)} /> : null}
             <IconButton icon="lock" label="Lock the vault" onClick={lockVault} />
             <Button variant="primary" icon="plus" onClick={newItem} disabled={scope === "shared" && !shared}>
               New item
@@ -325,6 +323,16 @@ export function VaultView({
         />
       ) : null}
       <GeneratorDialog open={generator} onClose={() => setGenerator(false)} />
+      {status.can_admin ? (
+        <AccessDialog
+          open={access}
+          onClose={() => setAccess(false)}
+          onChanged={() => {
+            loaded.reload();
+            onStatusChange();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

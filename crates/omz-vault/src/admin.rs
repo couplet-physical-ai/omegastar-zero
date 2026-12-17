@@ -200,6 +200,14 @@ impl<'a> VaultAdmin<'a> {
             .map(drop)
     }
 
+    /// Deletes the account with every item in its personal vault and its memberships.
+    pub(crate) async fn delete_user(&self, user: &str) -> Result<()> {
+        let url = format!("{}/admin/users/{user}/delete", self.base);
+        self.send(|http| http.post(&url).json(&json!({})))
+            .await
+            .map(drop)
+    }
+
     async fn switch(&self, user: &VaultUser, to: Switch) -> Result<()> {
         let action = match to {
             Switch::Enable => "enable",

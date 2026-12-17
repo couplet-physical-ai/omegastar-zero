@@ -41,6 +41,7 @@ pub(crate) struct CustomerWrite {
     pub(crate) group: Option<String>,
     pub(crate) email: Option<String>,
     pub(crate) currency: Option<String>,
+    pub(crate) disabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, ToSchema)]
@@ -291,16 +292,22 @@ pub(crate) fn supplier(body: &SupplierWrite, mode: Mode) -> ErpResult<Value> {
     Ok(Value::Object(doc))
 }
 
-pub(crate) fn customer(body: &CustomerWrite) -> ErpResult<Value> {
+pub(crate) fn customer(body: &CustomerWrite, mode: Mode) -> ErpResult<Value> {
+    let creating = mode == Mode::Create;
     let mut check = Check::default();
-    check.required("name", body.name.as_ref());
+    if creating {
+        check.required("name", body.name.as_ref());
+    }
     check.finish()?;
     let mut doc = Map::new();
     put(&mut doc, "customer_name", string(body.name.as_ref()));
-    put(&mut doc, "customer_type", Some(json!("Company")));
+    if creating {
+        put(&mut doc, "customer_type", Some(json!("Company")));
+    }
     put(&mut doc, "customer_group", string(body.group.as_ref()));
     put(&mut doc, "email_id", string(body.email.as_ref()));
     put(&mut doc, "default_currency", string(body.currency.as_ref()));
+    put(&mut doc, "disabled", bit(body.disabled));
     Ok(Value::Object(doc))
 }
 
@@ -625,21 +632,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(patch, json!({"mobile_no": "1"}));
-        assert_eq!(fields(customer(&CustomerWrite::default())), ["name"]);
-        let buyer = customer(&CustomerWrite {
-            name: Some("Acme".to_owned()),
-            group: Some("Commercial".to_owned()),
-            ..CustomerWrite::default()
-        })
+        assert_eq!(
+            fields(customer(&CustomerWrite::default(), Mode::Create)),
+            ["name"]
+        );
+        let buyer = customer(
+            &CustomerWrite {
+                name: Some("Acme".to_owned()),
+                group: Some("Commercial".to_owned()),
+                ..CustomerWrite::default()
+            },
+            Mode::Create,
+        )
         .unwrap();
         assert_eq!(buyer["customer_group"], "Commercial");
         assert_eq!(buyer["customer_type"], "Company");
-        let plain = customer(&CustomerWrite {
-            name: Some("Acme".to_owned()),
-            ..CustomerWrite::default()
-        })
+        let plain = customer(
+            &CustomerWrite {
+                name: Some("Acme".to_owned()),
+                ..CustomerWrite::default()
+            },
+            Mode::Create,
+        )
         .unwrap();
         assert_eq!(plain.get("customer_group"), None);
+        let off = customer(
+            &CustomerWrite {
+                disabled: Some(true),
+                ..CustomerWrite::default()
+            },
+            Mode::Update,
+        )
+        .unwrap();
+        assert_eq!(off, json!({"disabled": 1}));
     }
 
     #[test]

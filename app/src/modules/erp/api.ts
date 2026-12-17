@@ -35,6 +35,7 @@ export const COLLECTIONS = {
   invoice: "invoices",
   payment: "payments",
   supplier: "suppliers",
+  customer: "customers",
   item: "items",
 } as const satisfies Record<DoctypeSlug, string>;
 
@@ -44,6 +45,7 @@ export interface DocTypes {
   invoice: Invoice;
   payment: Payment;
   supplier: Supplier;
+  customer: Customer;
   item: Item;
 }
 
@@ -53,10 +55,15 @@ export interface WriteTypes {
   invoice: InvoiceWrite;
   payment: PaymentWrite;
   supplier: SupplierWrite;
+  customer: CustomerWrite;
   item: ItemWrite;
 }
 
 export type Submittable = "purchase_order" | "bill" | "invoice";
+/** The types `erp.*_delete` takes: purchase orders, bills and invoices (drafts only), suppliers, customers and items. */
+export type Deletable = Submittable | "supplier" | "customer" | "item";
+/** What can be disabled instead of deleted. */
+export type Party = "supplier" | "customer" | "item";
 
 export const docPath = (doctype: DoctypeSlug, id?: string): string =>
   id === undefined ? `${ERP_ROOT}/${COLLECTIONS[doctype]}` : `${ERP_ROOT}/${COLLECTIONS[doctype]}/${enc(id)}`;
@@ -70,6 +77,8 @@ export const erpApi = {
     api.patch<DocTypes[K]>(docPath(doctype, id), body),
   submit: <K extends Submittable>(doctype: K, id: string) => api.post<DocTypes[K]>(`${docPath(doctype, id)}/submit`),
   cancel: <K extends Submittable | "payment">(doctype: K, id: string) => api.post<DocTypes[K]>(`${docPath(doctype, id)}/cancel`),
+  remove: (doctype: Deletable, id: string) => api.del<void>(docPath(doctype, id)),
+  setDisabled: <K extends Party>(doctype: K, id: string, disabled: boolean) => api.patch<DocTypes[K]>(docPath(doctype, id), { disabled }),
   receive: (id: string) => api.post<PurchaseOrder>(`${docPath("purchase_order", id)}/receipts`, {}),
   pay: (doctype: "bill" | "invoice", id: string, body: PaymentWrite) => api.post<Payment>(`${docPath(doctype, id)}/payments`, body),
   customers: (query: Query = {}) => api.get<Items<Customer>>(`${ERP_ROOT}/customers`, query),

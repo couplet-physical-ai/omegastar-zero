@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::slice;
 
-use omz_core::{Actor, AppState, Error};
+use axum::http::StatusCode;
+use omz_core::{Actor, AppState, Error, audit};
 use serde_json::{Value, json};
 use sqlx::Row;
 
@@ -212,6 +213,71 @@ pub(crate) fn require(actor: &Actor, permission: &str) -> ErpResult<()> {
     actor.require(permission).map_err(ErpError::Core)
 }
 
+/// A draft that may be deleted, or `409 erp_not_draft`: submitted and cancelled documents stay in the books.
+pub(crate) fn deletable(kind: Kind, doc: &Value) -> ErpResult<()> {
+    let state = match doc.get("docstatus").and_then(Value::as_i64).unwrap_or(0) {
+        0 => return Ok(()),
+        1 => "submitted; cancel it instead",
+        _cancelled => "cancelled and stays in the books",
+    };
+    Err(ErpError::Core(Error::Conflict {
+        code: "erp_not_draft",
+        message: format!(
+            "only a draft can be deleted; {} {} is {state}",
+            kind.label(),
+            text(doc, "name")
+        ),
+    }))
+}
+
+/// `409 erp_linked` for a record other records use, with the reason the books gave and how to disable it instead.
+pub(crate) fn in_use(kind: Kind, id: &str, error: ErpError) -> ErpError {
+    let ErpError::Core(Error::Conflict {
+        code: "erp_linked",
+        message,
+    }) = error
+    else {
+        return error;
+    };
+    let hint = match kind {
+        Kind::Supplier => "Disable it with erp.suppliers_update and {\"disabled\": true}.",
+        Kind::Customer => "Disable it with erp.customers_update and {\"disabled\": true}.",
+        Kind::Item => "Disable it with erp.items_update and {\"disabled\": true}.",
+        Kind::PurchaseOrder | Kind::Bill | Kind::Invoice | Kind::Payment => {
+            "Remove what links to it first."
+        }
+    };
+    ErpError::Core(Error::Domain {
+        status: StatusCode::CONFLICT,
+        code: "erp_linked",
+        message: format!(
+            "{} {id} is used by other records, so it cannot be deleted; disable it instead. {message}",
+            kind.label()
+        ),
+        hint,
+    })
+}
+
+/// Writes `erp.<kind>_<what>` for `id` to the audit log, once the books took the change.
+#[cfg_attr(test, mutants::skip)]
+pub(crate) async fn record(
+    state: &AppState,
+    actor: &Actor,
+    (kind, what): (Kind, &str),
+    id: &str,
+    data: &Value,
+) -> ErpResult<()> {
+    audit::record(
+        state.db()?.pool(),
+        actor,
+        &format!("erp.{}_{what}", kind.slug()),
+        &format!("erp:{}:{id}", kind.slug()),
+        data,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Approvals: an approver or anyone who writes; the ERP's roles decide which actions they get.
 pub(crate) fn require_approver(actor: &Actor) -> ErpResult<()> {
     if actor.can(WRITE) {
@@ -235,7 +301,12 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{Query, currency, draft, kind, like_escape, require, require_approver, submitted};
+    use axum::http::StatusCode;
+
+    use super::{
+        Query, currency, deletable, draft, in_use, kind, like_escape, require, require_approver,
+        submitted,
+    };
     use crate::docs::Kind;
     use crate::model::ErpError;
     use crate::store::{Company, Engine};
@@ -290,6 +361,77 @@ mod tests {
         assert!(submitted(Kind::Bill, &json!({"docstatus": 1})).is_ok());
         assert!(submitted(Kind::Bill, &json!({"docstatus": 0})).is_err());
         assert!(submitted(Kind::Bill, &json!({"docstatus": 2})).is_err());
+    }
+
+    #[test]
+    fn only_drafts_are_deleted() {
+        assert!(
+            deletable(
+                Kind::PurchaseOrder,
+                &json!({"name": "PO-1", "docstatus": 0})
+            )
+            .is_ok()
+        );
+        assert!(deletable(Kind::PurchaseOrder, &json!({"name": "PO-1"})).is_ok());
+        for (docstatus, says) in [
+            (
+                1,
+                "only a draft can be deleted; invoice I-1 is submitted; cancel it instead",
+            ),
+            (
+                2,
+                "only a draft can be deleted; invoice I-1 is cancelled and stays in the books",
+            ),
+        ] {
+            let Err(ErpError::Core(Error::Conflict { code, message })) = deletable(
+                Kind::Invoice,
+                &json!({"name": "I-1", "docstatus": docstatus}),
+            ) else {
+                panic!("a posted invoice was deletable");
+            };
+            assert_eq!(code, "erp_not_draft");
+            assert_eq!(message, says);
+        }
+    }
+
+    #[test]
+    fn parties_in_use_say_to_disable_them() {
+        let linked = || {
+            ErpError::Core(Error::Conflict {
+                code: "erp_linked",
+                message: "Linked with PO-1".to_owned(),
+            })
+        };
+        for (kind, op) in [
+            (Kind::Supplier, "erp.suppliers_update"),
+            (Kind::Customer, "erp.customers_update"),
+            (Kind::Item, "erp.items_update"),
+        ] {
+            let ErpError::Core(error) = in_use(kind, "Acme", linked()) else {
+                panic!("not a conflict");
+            };
+            assert_eq!(error.status(), StatusCode::CONFLICT);
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{} Acme is used by other records, so it cannot be deleted; disable it instead. Linked with PO-1",
+                    kind.label()
+                )
+            );
+            let body = error.body().error;
+            assert_eq!(body.code, "erp_linked");
+            assert!(body.hint.contains(op), "{}", body.hint);
+        }
+        let ErpError::Core(draft) = in_use(Kind::Bill, "B-1", linked()) else {
+            panic!("not a conflict");
+        };
+        assert_eq!(draft.body().error.hint, "Remove what links to it first.");
+        let other = in_use(
+            Kind::Item,
+            "X",
+            ErpError::Core(Error::NotFound { what: "ERP record" }),
+        );
+        assert!(matches!(other, ErpError::Core(Error::NotFound { .. })));
     }
 
     #[test]

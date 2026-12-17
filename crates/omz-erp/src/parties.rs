@@ -3,6 +3,7 @@
 use std::slice;
 
 use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use omz_core::{Actor, AppState};
@@ -61,15 +62,25 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/erp/suppliers/{id}",
-            get(suppliers_get).patch(suppliers_update),
+            get(suppliers_get)
+                .patch(suppliers_update)
+                .delete(suppliers_delete),
         )
         .route(
             "/api/v1/erp/customers",
             get(customers_list).post(customers_create),
         )
-        .route("/api/v1/erp/customers/{id}", get(customers_get))
+        .route(
+            "/api/v1/erp/customers/{id}",
+            get(customers_get)
+                .patch(customers_update)
+                .delete(customers_delete),
+        )
         .route("/api/v1/erp/items", get(items_list).post(items_create))
-        .route("/api/v1/erp/items/{id}", get(items_get).patch(items_update))
+        .route(
+            "/api/v1/erp/items/{id}",
+            get(items_get).patch(items_update).delete(items_delete),
+        )
 }
 
 #[derive(OpenApi)]
@@ -78,13 +89,17 @@ pub(crate) fn routes() -> Router<AppState> {
     suppliers_get,
     suppliers_create,
     suppliers_update,
+    suppliers_delete,
     customers_list,
     customers_get,
     customers_create,
+    customers_update,
+    customers_delete,
     items_list,
     items_get,
     items_create,
-    items_update
+    items_update,
+    items_delete
 ))]
 pub(crate) struct PartiesApi;
 
@@ -265,6 +280,37 @@ async fn suppliers_update(
     .map(Json)
 }
 
+/// Deletes a supplier, customer or item nothing in the books uses; `409 erp_linked` says to disable it instead.
+async fn remove(state: &AppState, actor: &Actor, kind: Kind, id: String) -> ErpResult<StatusCode> {
+    api::require(actor, WRITE)?;
+    with_session(state, actor, |session| {
+        let id = id.clone();
+        async move {
+            session
+                .frappe
+                .delete(kind.doctype(), &id)
+                .await
+                .map_err(|error| api::in_use(kind, &id, error))
+        }
+    })
+    .await?;
+    api::record(state, actor, (kind, "deleted"), &id, &json!({})).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/suppliers/{id}", operation_id = "erp.suppliers_delete", tag = "erp",
+    summary = "Delete a supplier no document uses; one in use answers 409 erp_linked, so disable it instead",
+    params(("id" = String, Path, description = "The supplier's id")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such supplier"),
+        (status = 409, description = "erp_linked: documents use it; set disabled with erp.suppliers_update instead")))]
+async fn suppliers_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    remove(&state, &actor, Kind::Supplier, id).await
+}
+
 /// A list of customers.
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -361,7 +407,7 @@ async fn customers_create(
     Json(body): Json<CustomerWrite>,
 ) -> ErpResult<Json<Customer>> {
     api::require(&actor, WRITE)?;
-    let doc = writes::customer(&body)?;
+    let doc = writes::customer(&body, Mode::Create)?;
     with_session(&state, &actor, |session| {
         let (state, doc) = (state.clone(), doc.clone());
         async move {
@@ -374,6 +420,46 @@ async fn customers_create(
     })
     .await
     .map(Json)
+}
+
+#[utoipa::path(patch, path = "/api/v1/erp/customers/{id}", operation_id = "erp.customers_update", tag = "erp",
+    summary = "Change a customer, or disable one; fields left out stay as they are",
+    params(("id" = String, Path, description = "The customer's id")),
+    request_body = CustomerWrite,
+    responses((status = 200, description = "The customer", body = Customer), (status = 422, description = "A field is wrong; error.fields names it")))]
+async fn customers_update(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(body): Json<CustomerWrite>,
+) -> ErpResult<Json<Customer>> {
+    api::require(&actor, WRITE)?;
+    let doc = writes::customer(&body, Mode::Update)?;
+    with_session(&state, &actor, |session| {
+        let (state, id, doc) = (state.clone(), id.clone(), doc.clone());
+        async move {
+            let changed = session
+                .frappe
+                .update(Kind::Customer.doctype(), &id, &doc)
+                .await?;
+            customer_view(&state, &session, changed).await
+        }
+    })
+    .await
+    .map(Json)
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/customers/{id}", operation_id = "erp.customers_delete", tag = "erp",
+    summary = "Delete a customer no document uses; one in use answers 409 erp_linked, so disable it instead",
+    params(("id" = String, Path, description = "The customer's id")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such customer"),
+        (status = 409, description = "erp_linked: documents use it; set disabled with erp.customers_update instead")))]
+async fn customers_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    remove(&state, &actor, Kind::Customer, id).await
 }
 
 #[utoipa::path(get, path = "/api/v1/erp/items", operation_id = "erp.items_list", tag = "erp",
@@ -474,6 +560,19 @@ async fn items_update(
     })
     .await
     .map(Json)
+}
+
+#[utoipa::path(delete, path = "/api/v1/erp/items/{id}", operation_id = "erp.items_delete", tag = "erp",
+    summary = "Delete an item no document or stock uses; one in use answers 409 erp_linked, so disable it instead",
+    params(("id" = String, Path, description = "The item code")),
+    responses((status = 204, description = "Deleted"), (status = 404, description = "No such item"),
+        (status = 409, description = "erp_linked: documents use it; set disabled with erp.items_update instead")))]
+async fn items_delete(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<String>,
+) -> ErpResult<StatusCode> {
+    remove(&state, &actor, Kind::Item, id).await
 }
 
 #[cfg(test)]

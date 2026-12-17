@@ -26,7 +26,7 @@ import { firstRadio, LookupField, renameFields, withChecks } from "./fields";
 import { addDays, currencyDigits, formatDecimal, formatMoney, lineAmount, parseDecimal, sumDecimals, todayDate } from "./format";
 import { type LookupOption, Lookup, locale, useReturnFocus } from "./parts";
 import { amount, day, duplicateCodes, isUsed, type LineDraft, lineProblems, lines as linesRule, linesWhen, notBefore, price } from "./rules";
-import type { Bill, ErpInfo, Invoice, Item, Line, LineWrite, Money, Payment, PurchaseOrder, Supplier } from "./types";
+import type { Bill, Customer, ErpInfo, Invoice, Item, Line, LineWrite, Money, Payment, PurchaseOrder, Supplier } from "./types";
 
 export type { LineDraft } from "./rules";
 
@@ -99,6 +99,57 @@ export function SupplierForm({ info, existing, onClose, onSaved }: FormProps<Sup
         <TextField name="phone" label="Phone" type="tel" />
         <TextField name="country" label="Country" />
         <TextField name="tax_id" label="Tax id" />
+      </div>
+    </FormDialog>
+  );
+}
+
+// Customers
+
+interface CustomerValues {
+  name: string;
+  group: string;
+  email: string;
+  currency: string;
+}
+
+export function CustomerForm({ info, existing, onClose, onSaved }: FormProps<Customer>) {
+  useReturnFocus();
+  const [initial] = useState<CustomerValues>(() => ({
+    name: existing?.name ?? "",
+    group: existing?.group ?? "",
+    email: existing?.email ?? "",
+    currency: existing?.currency ?? info.currency ?? "",
+  }));
+  const form = useForm({
+    formKey: formKey("erp", "customer", existing?.id ?? "new"),
+    initial,
+    rules: { name: { required: true }, email: { format: "email" } },
+    onSubmit: (values: CustomerValues) => {
+      const body = {
+        name: values.name.trim(),
+        group: trimmed(values.group),
+        email: trimmed(values.email),
+        currency: trimmed(values.currency)?.toUpperCase(),
+      };
+      return existing ? erpApi.update("customer", existing.id, body) : erpApi.create("customer", body);
+    },
+    onSuccess: (saved) => onSaved(saved),
+    serverCodes: existing ? undefined : duplicateCodes("name"),
+  });
+  return (
+    <FormDialog
+      form={form}
+      title={existing ? `Edit ${existing.name}` : "New customer"}
+      submit={existing ? "Save" : "Add customer"}
+      onClose={onClose}
+      className="erp-form erp-form-box"
+    >
+      <TextField name="name" label="Name" autoComplete="off" />
+      <div className="erp-form__grid">
+        <TextField name="group" label="Group" hint="Such as Commercial." />
+        <TextField name="currency" label="Currency" hint="The currency you invoice them in." />
+        <TextField name="email" label="Billing email" type="email" />
       </div>
     </FormDialog>
   );

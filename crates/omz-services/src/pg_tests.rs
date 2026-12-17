@@ -2095,3 +2095,157 @@ async fn the_catalog_lists_add_ons_and_marks_the_installed_ones() {
     assert_eq!(installed(&body), [(json!("procure"), json!(true))]);
     h.temp.drop().await;
 }
+
+async fn audited(pool: &PgPool, action: &str) -> Vec<(String, Value)> {
+    sqlx::query_as("SELECT target, data FROM omz.audit_log WHERE action = $1 ORDER BY id")
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn backups_are_listed_newest_first_and_deleted_one_by_one() {
+    let Some(h) = harness().await else { return };
+    engines::register(&KEEPING);
+    let older = back_up(&h, "zzkeeping").await;
+    sleep(Duration::from_millis(5)).await;
+    let newer = back_up(&h, "zzkeeping").await;
+    std_fs::create_dir_all(h.data.path().join("backups/zzkeeping/sub")).unwrap();
+    std_fs::write(h.data.path().join("backups/zzkeeping/notes.txt"), b"x").unwrap();
+    std_fs::write(h.data.path().join("backups/README"), b"x").unwrap();
+    let list = "/api/v1/services/backups";
+    let member = Some("Bearer user:member");
+    let (status, _, _) = call(&h.app, "GET", list, member, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let files = |body: &Value| -> Vec<String> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| {
+                format!(
+                    "{}/{}",
+                    b["id"].as_str().unwrap(),
+                    b["file"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+    let (status, _, body) = call(&h.app, "GET", list, ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        files(&body),
+        [format!("zzkeeping/{newer}"), format!("zzkeeping/{older}")]
+    );
+    assert!(body["items"][0]["bytes"].as_u64().unwrap() > 0);
+    let one = format!("{list}?module=zzother");
+    let (_, _, body) = call(&h.app, "GET", &one, ADMIN_USER, None).await;
+    assert_eq!(files(&body), Vec::<String>::new());
+
+    let gone = format!("/api/v1/services/zzkeeping/backups/{older}");
+    let (status, _, _) = call(&h.app, "DELETE", &gone, member, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (uri, expected) in [
+        (
+            "/api/v1/services/zzkeeping/backups/notes.txt",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/v1/services/zzkeeping/backups/zzkeeping-1.dump",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/v1/services/%2E%2E/backups/..-1.dump",
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, _, answer) = call(&h.app, "DELETE", uri, ADMIN_USER, None).await;
+        assert_eq!(status, expected, "{uri}: {answer}");
+    }
+    let (status, _, _) = call(&h.app, "DELETE", &gone, ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(
+        !h.data
+            .path()
+            .join("backups/zzkeeping")
+            .join(&older)
+            .exists()
+    );
+    let (_, _, body) = call(&h.app, "GET", list, ADMIN_USER, None).await;
+    assert_eq!(files(&body), [format!("zzkeeping/{newer}")]);
+    let (status, _, _) = call(&h.app, "DELETE", &gone, ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let pool = h.state.db().unwrap().pool();
+    assert_eq!(
+        audited(pool, "services.backup_deleted").await,
+        [("services:zzkeeping".to_owned(), json!({"file": older}))]
+    );
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_server_without_backups_lists_none() {
+    let Some(h) = harness().await else { return };
+    let (status, _, body) = call(&h.app, "GET", "/api/v1/services/backups", ADMIN_USER, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"items": [], "next_cursor": null}));
+    h.temp.drop().await;
+}
+
+#[tokio::test]
+async fn a_set_secret_can_be_unset() {
+    let Some(h) = harness().await else { return };
+    let pool = h.state.db().unwrap().pool();
+    let manifest = manifest("hello", &json!({"secrets": ["SIGNING_KEY"]}));
+    store::save(pool, &manifest, &Source::Inline, 17991, None)
+        .await
+        .unwrap();
+    store::set_status(pool, "hello", Status::Failed, "")
+        .await
+        .unwrap();
+    store::put_secret(&h.state, "hello", "SIGNING_KEY", "mine")
+        .await
+        .unwrap();
+    let uri = "/api/v1/services/hello/secrets/SIGNING_KEY";
+    let (status, _, _) = call(
+        &h.app,
+        "DELETE",
+        uri,
+        Some("Bearer user:services:read"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, body) = call(
+        &h.app,
+        "DELETE",
+        "/api/v1/services/hello/secrets/OTHER",
+        ADMIN_USER,
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("unknown_secret"))
+    );
+    assert!(
+        store::secret(&h.state, "hello", "SIGNING_KEY")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let (status, _, view) = call(&h.app, "DELETE", uri, ADMIN_USER, None).await;
+    assert_eq!((status, &view["id"]), (StatusCode::OK, &json!("hello")));
+    assert_eq!(
+        store::secret(&h.state, "hello", "SIGNING_KEY")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        audited(pool, "services.secret_unset").await,
+        [("services:hello".to_owned(), json!({"name": "SIGNING_KEY"}))]
+    );
+    h.temp.drop().await;
+}

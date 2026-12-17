@@ -31,7 +31,7 @@ export interface ErpInfo {
   counts?: Partial<Record<Countable, number>>;
 }
 
-export type Countable = "purchase_orders" | "bills" | "invoices" | "payments" | "suppliers" | "items" | "approvals";
+export type Countable = "purchase_orders" | "bills" | "invoices" | "payments" | "suppliers" | "customers" | "items" | "approvals";
 
 interface Doc {
   id: string;
@@ -100,7 +100,7 @@ export interface Invoice extends Doc {
   lines?: Line[];
 }
 
-export type DoctypeSlug = "purchase_order" | "bill" | "invoice" | "payment" | "supplier" | "item";
+export type DoctypeSlug = "purchase_order" | "bill" | "invoice" | "payment" | "supplier" | "customer" | "item";
 
 export interface PaymentReference {
   doctype: DoctypeSlug;
@@ -220,6 +220,7 @@ export interface CustomerWrite {
   group?: string;
   email?: string;
   currency?: string;
+  disabled?: boolean;
 }
 
 export interface ItemWrite {

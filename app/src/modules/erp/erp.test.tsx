@@ -210,7 +210,7 @@ describe("the workspace", () => {
     const host = await render("/erp");
     await until(() => window.location.pathname === "/erp/approvals", "redirect");
     const tabs = [...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Approvals (2)", "Purchase orders (5)", "Bills (4)", "Invoices (2)", "Payments (2)", "Suppliers (5)", "Items (6)", "Reports"]);
+    expect(tabs).toEqual(["Approvals (2)", "Purchase orders (5)", "Bills (4)", "Invoices (2)", "Payments (2)", "Suppliers (5)", "Customers", "Items (6)", "Reports"]);
     await until(() => byText(".erp-approval__title", /Mesa Logistics/), "approval row");
     expect(host.textContent).toContain("Open in ERPNext");
     expect(host.textContent).toContain("omzero erp approvals-list");
@@ -446,6 +446,68 @@ describe("forms", () => {
     expect(title.value).toBe("Chase the invoice");
     await click(byText("button", "Link", open) as Element);
     await until(() => byText(".erp-link__title", "Chase the invoice"), "new link");
+  });
+});
+
+describe("deleting", () => {
+  it("deletes a draft after a plain confirm and goes back to the list", async () => {
+    await render("/erp/purchase-orders/PUR-ORD-2026-00004");
+    await until(() => byText("button", "Delete"), "delete button");
+    await click(byText("button", "Delete") as Element);
+    const open = await until(dialog, "delete dialog");
+    expect(open.getAttribute("role")).toBe("alertdialog");
+    expect(open.querySelector("input")).toBeNull();
+    await click(byText("button", "Delete purchase order", open) as Element);
+    await until(() => window.location.pathname === "/erp/purchase-orders", "back on the list");
+    expect(fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/purchase-orders/PUR-ORD-2026-00004"))).toBe(true);
+    await until(() => !rows().some((row) => row.dataset.rowKey === "PUR-ORD-2026-00004"), "row gone");
+  });
+
+  it("offers no Delete on a submitted document", async () => {
+    await render("/erp/bills/ACC-PINV-2026-00003");
+    await until(() => byText("button", "Cancel bill"), "cancel button");
+    expect(byText("button", "Delete")).toBeNull();
+  });
+
+  it("asks for the id typed, and offers Disable when documents use the record", async () => {
+    await render("/erp/suppliers/Mesa%20Logistics");
+    await until(() => byText("button", "Delete"), "delete button");
+    await click(byText("button", "Delete") as Element);
+    const open = await until(dialog, "delete dialog");
+    const submit = byText("button", "Delete supplier", open) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    const typed = open.querySelector<HTMLInputElement>("input");
+    if (!typed) throw new Error("no confirm field");
+    await type(typed, "Mesa Logistics");
+    await until(() => !submit.disabled, "submit enabled");
+    await click(submit);
+    const offer = await until(() => byText("dialog[open] h2, dialog[open] [id]", /is in use/), "disable offer");
+    expect(offer.textContent).toContain("Mesa Logistics is in use");
+    expect(dialog()?.textContent).toContain("disable it instead");
+    await click(byText("button", "Disable supplier") as Element);
+    await until(() => fake.calls.some((call) => call.method === "PATCH" && (call.body as { disabled?: boolean })?.disabled === true), "disabled");
+    await until(() => byText("button", "Enable"), "enable offered");
+  });
+
+  it("deletes a customer nothing uses from the new Customers tab", async () => {
+    fake.handle("POST", "/api/v1/erp/customers", new URLSearchParams(), { name: "Lone Customer" });
+    await render("/erp/customers/Lone%20Customer");
+    await until(() => byText("button", "Delete"), "delete button");
+    await click(byText("button", "Delete") as Element);
+    const open = await until(dialog, "delete dialog");
+    await type(open.querySelector("input") as HTMLInputElement, "Lone Customer");
+    await click(byText("button", "Delete customer", open) as Element);
+    await until(() => window.location.pathname === "/erp/customers", "back on the list");
+    expect(fake.handle("GET", "/api/v1/erp/customers/Lone%20Customer", new URLSearchParams(), undefined).status).toBe(404);
+  });
+
+  it("shows no Delete or Disable to readers", async () => {
+    fake = createFakeErp({ info: { can: { purchase: false, accounts: false, approve: false, admin: false } } });
+    useTransport(transport(fake, ERP_ON));
+    await render("/erp/suppliers/Mesa%20Logistics");
+    await until(() => document.querySelector(".erp-section"), "details");
+    expect(byText("button", "Delete")).toBeNull();
+    expect(byText("button", "Disable")).toBeNull();
   });
 });
 
@@ -685,12 +747,15 @@ describe("rules", () => {
     const fakeErp = createFakeErp();
     const get = (path: string) => fakeErp.handle("GET", path, new URLSearchParams(), undefined).body as never;
     const draft = get("/api/v1/erp/purchase-orders/PUR-ORD-2026-00004");
-    expect(actionsFor("purchase_order", draft, base)).toEqual({ actions: ["approve", "reject"], forms: ["edit"] });
+    expect(actionsFor("purchase_order", draft, base)).toEqual({ actions: ["approve", "reject"], forms: ["edit", "delete"] });
     const bill = get("/api/v1/erp/bills/ACC-PINV-2026-00003");
     expect(actionsFor("bill", bill, base)).toEqual({ actions: ["cancel"], forms: ["pay"] });
     const reader = { ...base, can: { purchase: false, accounts: false, approve: false, admin: false } };
     expect(actionsFor("bill", bill, reader)).toEqual({ actions: [], forms: [] });
     expect(actionsFor("supplier", get("/api/v1/erp/suppliers/Mesa%20Logistics"), reader)).toEqual({ actions: [], forms: [] });
+    expect(actionsFor("supplier", get("/api/v1/erp/suppliers/Mesa%20Logistics"), base)).toEqual({ actions: ["disable"], forms: ["edit", "delete"] });
+    const cancelled = { ...(bill as object), state: "cancelled" } as never;
+    expect(actionsFor("bill", cancelled, base).forms).not.toContain("delete");
   });
 
   it("reads pasted task and chat addresses", () => {
