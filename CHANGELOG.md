@@ -4,7 +4,7 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.2.4
 
-To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md) describes. From v0.2.4 on, update from **Settings → Server → Updates**.
+To upgrade a v0.2.3 or older server, run the installer once more, as [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v023-to-v024) describes. From v0.2.4 on, update from **Settings → Server → Updates**.
 
 ### Updates
 

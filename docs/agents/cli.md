@@ -316,7 +316,7 @@ omzero ui sidebar personal delete
 
 ## Worked example: Procurement
 
-The Procurement add-on (module id `procure`) adds 199 generated commands under `omzero procure`. An admin installs it from the catalog:
+The Procurement add-on (module id `procure`) adds 214 generated commands under `omzero procure`. An admin installs it from the catalog:
 
 ```sh
 omzero services catalog          # the add-ons this server offers

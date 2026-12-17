@@ -4,6 +4,50 @@
 
 The installer below is for getting to v0.2.4, for a new major version, and for a release marked for a manual upgrade.
 
+## v0.2.3 to v0.2.4
+
+v0.2.4 brings updates from the app and deletes for everything people create. The configuration, the data and the pinned certificate stay. This is the last upgrade that needs the installer: from v0.2.4 on, **Settings → Server → Updates** does it.
+
+Back up first, as for any upgrade:
+
+```sh
+pg_dump --format=custom --file=omz-v0.2.3.dump 'postgres://omz:…@db.example.com:5432/omz'
+sudo tar -czf omz-v0.2.3-files.tgz /etc/omegastar-zero /var/lib/omegastar-zero
+```
+
+Then run the installer on the server, once:
+
+```sh
+sudo -i
+npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/download/v0.2.4/omegastar-zero.tgz install --yes
+omzero --version              # omzero 0.2.4
+omzero status                 # mode: ready, the same fingerprint as before
+omzero server update status   # version 0.2.4, latest 0.2.4 (up to date)
+```
+
+In our test runs from v0.2.2 the installer finished in under 5 seconds, and the server was ready a few seconds later with every service up.
+
+**From v0.2.0, v0.2.1 or v0.2.2.** The same command takes the server straight to v0.2.4; migrations add up. Read the sections below for what each step in between changes and sets up.
+
+### What changes on its own
+
+- Releases: the installer now keeps each release in `/usr/local/lib/omegastar-zero/versions/`, with `current` and `previous` links. `/usr/local/bin/omzero` and the web app point through `current`. It also writes `omegastar-zero-update.service`, the one-shot unit the server starts to switch, restart and roll back.
+- Procurement: a server with the add-on moves it to `omz-procure:0.2.4` as it starts, and pulls the new image. It brings deletes for queues, request types, vendor sites and the other records people create. Nothing to run; `omzero modules get procure` shows the new version.
+- Passwords: deactivating a person now disables their Vaultwarden account, and deleting a person deletes it. v0.2.3 and earlier left it as it was. Making someone active again enables it again.
+- Open browser tabs: from now on they reload by themselves when the server's version changes.
+
+### From now on
+
+Updates come from **Settings → Server → Updates**:
+
+- The server checks GitHub Releases every 6 hours and tells admins when a new version is out. **Check now** looks at once.
+- After you click **Update now** and confirm, the server downloads the release, checks it against `SHA256SUMS`, switches and restarts. The page shows each step, and open tabs reload to the new version. In our tests it took about 6 seconds.
+- When the new version does not answer within 2 minutes, the server goes back to the one before by itself. The page says the update was rolled back and why.
+- `omzero server update status`, `check` and `apply` do the same from a terminal, and `omzero self-update` updates the CLI on your own machine.
+- A mirror or an air-gapped copy of the release works through `OMZ_RELEASE_BASE`, set with `sudo systemctl edit omegastar-zero`. See [Updates](admin/updates.md).
+
+A release marked for a manual upgrade, or a new major version, still uses the installer. The Updates page says so.
+
 ## v0.2.2 to v0.2.3
 
 v0.2.3 adds deleting people. The configuration, the data and the pinned certificate stay, and no service image changes.

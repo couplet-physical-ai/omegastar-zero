@@ -239,7 +239,7 @@ A personal layout lists the modules the person arranged. Modules it leaves out k
 
 ## Worked example: Procurement
 
-The Procurement add-on (module id `procure`) shows how a module's operations become tools. An admin installs it from the catalog with `omzero modules install procure`; `services_catalog` lists what else the server offers. Its 199 operations then join the API description, each as one tool:
+The Procurement add-on (module id `procure`) shows how a module's operations become tools. An admin installs it from the catalog with `omzero modules install procure`; `services_catalog` lists what else the server offers. Its 214 operations then join the API description, each as one tool:
 
 | Operation id | Tool | Method and path | Annotations |
 |--------------|------|-----------------|-------------|
@@ -249,6 +249,7 @@ The Procurement add-on (module id `procure`) shows how a module's operations bec
 | `procure.requests.approve` | `procure_requests_approve` | `POST /api/v1/procure/requests/{id}/approve` | none |
 | `procure.requests.cancel` | `procure_requests_cancel` | `POST /api/v1/procure/requests/{id}/cancel` | destructive (`x-omz-destructive`) |
 | `procure.vendors.delete` | `procure_vendors_delete` | `DELETE /api/v1/procure/vendors/{id}` | destructive, idempotent |
+| `procure.vendor_sites.delete` | `procure_vendor_sites_delete` | `DELETE /api/v1/procure/vendor-sites/{id}` | destructive, idempotent |
 
 A module marks its own destructive `POST` operations with `x-omz-destructive: true` in the OpenAPI document it serves. The server keeps the mark when it merges the document, so the tool carries the hint. Schemas the module leaves untyped, such as `{}`, reach the tool as "any value".
 
