@@ -138,26 +138,30 @@ async fn api_keys_are_created_with_held_scopes_and_listed_without_tokens() {
     let session = format!("Bearer {}", create_session(&state, owner).await.unwrap());
     let auth = [("authorization", session.as_str())];
 
-    for (body, status, code) in [
+    for (body, status, code, fields) in [
         (
             json!({"name": "x", "scopes": ["admin"]}),
             StatusCode::FORBIDDEN,
             "forbidden",
+            Value::Null,
         ),
         (
             json!({"name": "x", "scopes": ["chat:nope"]}),
             StatusCode::BAD_REQUEST,
             "invalid_scopes",
+            json!({"scopes": "chat:nope is not a scope"}),
         ),
         (
             json!({"name": " ", "scopes": ["member"]}),
             StatusCode::BAD_REQUEST,
             "invalid_name",
+            json!({"name": "Use 1 to 100 characters"}),
         ),
         (
             json!({"name": "x".repeat(101)}),
             StatusCode::BAD_REQUEST,
             "invalid_name",
+            json!({"name": "Use 1 to 100 characters"}),
         ),
     ] {
         let (got, _, answer) = call(&app, Method::POST, "/api/keys", &auth, Some(body)).await;
@@ -165,6 +169,7 @@ async fn api_keys_are_created_with_held_scopes_and_listed_without_tokens() {
             (got, answer["error"]["code"].as_str()),
             (status, Some(code))
         );
+        assert_eq!(answer["error"]["fields"], fields, "{code}");
     }
     let (status, _, created) = call(
         &app,
@@ -721,61 +726,79 @@ async fn public_urls_are_http_and_stored_without_a_trailing_slash() {
     db.drop().await;
 }
 
-fn invalid_admin_requests(user: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
+/// Method, path, body, the code and the field `error.fields` names.
+type AdminCase = (
+    Method,
+    String,
+    Option<Value>,
+    &'static str,
+    Option<&'static str>,
+);
+
+fn invalid_admin_requests(user: Uuid) -> Vec<AdminCase> {
     vec![
         (
             Method::PUT,
             format!("/api/v1/access/users/{user}/roles"),
             Some(json!({"roles": ["member", "offline_access"]})),
             "invalid_role",
+            Some("roles"),
         ),
         (
             Method::POST,
             "/api/v1/access/roles".to_owned(),
             Some(json!({"name": "Admin!", "permissions": []})),
             "invalid_role_name",
+            Some("name"),
         ),
         (
             Method::POST,
             "/api/v1/access/roles".to_owned(),
             Some(json!({"name": "ok", "permissions": ["x:read"]})),
             "unknown_permission",
+            Some("permissions"),
         ),
         (
             Method::DELETE,
             "/api/v1/access/roles/admin".to_owned(),
             None,
             "builtin_role",
+            None,
         ),
         (
             Method::PUT,
             "/api/v1/access/roles/auditor".to_owned(),
             Some(json!({"permissions": ["x:read"]})),
             "unknown_permission",
+            Some("permissions"),
         ),
         (
             Method::PUT,
             format!("/api/v1/access/groups/{user}/roles"),
             Some(json!({"roles": ["uma_authorization"]})),
             "invalid_role",
+            Some("roles"),
         ),
         (
             Method::DELETE,
             "/api/v1/access/roles/people:read".to_owned(),
             None,
             "builtin_role",
+            None,
         ),
         (
             Method::POST,
             "/api/v1/access/groups".to_owned(),
             Some(json!({"name": "a/b"})),
             "invalid_group_name",
+            Some("name"),
         ),
         (
             Method::POST,
             "/api/v1/access/groups".to_owned(),
             Some(json!({"name": " "})),
             "invalid_group_name",
+            Some("name"),
         ),
     ]
 }
@@ -793,13 +816,17 @@ async fn admin_requests_are_validated_before_keycloak() {
     let auth = [("authorization", session.as_str())];
     let user = Uuid::now_v7();
     let cases = invalid_admin_requests(user);
-    for (method, uri, body, code) in cases {
+    for (method, uri, body, code, field) in cases {
         let (status, _, answer) = call(&app, method, &uri, &auth, body).await;
         assert_eq!(
             (status, answer["error"]["code"].as_str()),
             (StatusCode::BAD_REQUEST, Some(code)),
             "{uri}"
         );
+        let fields = answer["error"]["fields"]
+            .as_object()
+            .map(|fields| fields.keys().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(fields, field.map(|name| vec![name]), "{uri}");
     }
     let name = "k".repeat(100);
     let (status, _, created) = call(

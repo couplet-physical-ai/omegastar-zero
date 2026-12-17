@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { SessionProvider, type Me } from "../../shell/session";
+import { button, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { EditProfilePage } from "./EditProfilePage";
+
+const ME: Me = { id: "p1", email: "lin@example.org", name: "Lin Wu", roles: ["member"], permissions: ["people:read"], photo_url: null };
+
+const PERSON = { id: "p1", name: "Lin Wu", email: "lin@example.org", title: "Engineer", timezone: "Europe/Lisbon", phone: "", bio: "" };
+
+function page(me: Me = ME) {
+  return (
+    <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
+      <EditProfilePage />
+    </SessionProvider>
+  );
+}
+
+const field = (host: HTMLElement, name: string) => host.querySelector(`[name="${name}"]`) as HTMLInputElement;
+
+function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof invalid> | { status: number; body: unknown }) {
+  return fakeApi(({ method, path, body }) => {
+    if (path === "/api/modules") return { status: 200, body: { items: [] } };
+    if (path === "/api/me") return { status: 200, body: { id: "p1" } };
+    if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: PERSON };
+    if (method === "GET" && path === "/api/v1/people/departments") return { status: 200, body: { items: [{ id: "d1", name: "Research" }] } };
+    if (method === "PATCH" && path === "/api/v1/people/p1") return patch(body as Record<string, unknown>);
+    return undefined;
+  });
+}
+
+beforeEach(() => sessionStorage.clear());
+afterEach(async () => {
+  await unmount();
+  document.body.innerHTML = "";
+});
+
+describe("Edit my profile", () => {
+  it("keeps what was typed when the save fails and shows the server's reason on its field", async () => {
+    let attempt = 0;
+    const calls = profileApi((body) => {
+      attempt += 1;
+      if (attempt === 1) return invalid("invalid_phone", "field is longer than allowed", { phone: "Use at most 80 characters" });
+      return { status: 200, body: { ...PERSON, ...body } };
+    });
+    const host = await render(page());
+    expect(field(host, "name").value).toBe("Lin Wu");
+    expect(unmarkedFields(host)).toEqual([]);
+    await type(field(host, "phone"), "+351 555 0100");
+    await type(field(host, "pronouns"), "they/them");
+    await submit(field(host, "phone"));
+
+    expect(fieldError(field(host, "phone"))).toBe("Use at most 80 characters.");
+    expect(field(host, "phone").value).toBe("+351 555 0100");
+    expect(field(host, "pronouns").value).toBe("they/them");
+    expect(storedDrafts()).toContain("they/them");
+
+    await submit(button(host, "Save changes"));
+    const sent = calls.filter((call) => call.method === "PATCH").map((call) => call.body as Record<string, unknown>);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ name: "Lin Wu", phone: "+351 555 0100", pronouns: "they/them", timezone: "Europe/Lisbon" });
+    expect(sent[1]).not.toHaveProperty("department_id");
+    expect(host.textContent).toContain("Profile saved.");
+    expect(storedDrafts()).toBe("");
+  });
+
+  it("shows a refused department on the department, for someone with People write", async () => {
+    profileApi(() => invalid("unknown_department", "no such department", { department_id: "no such department" }));
+    const host = await render(page({ ...ME, permissions: ["people:read", "people:write"] }));
+    expect(unmarkedFields(host)).toEqual([]);
+    await type(field(host, "location"), "Lisbon");
+    await submit(field(host, "location"));
+    expect(fieldError(field(host, "departmentId"))).toBe("No such department.");
+    expect(host.querySelector(".ui-form__message")).toBeNull();
+  });
+
+  it("maps an error code that names no field to its field", async () => {
+    profileApi(() => invalid("invalid_status_text", "field is longer than allowed"));
+    const host = await render(page());
+    await type(field(host, "status_text"), "Heads down");
+    await submit(field(host, "status_text"));
+    expect(fieldError(field(host, "status_text"))).toBe("Field is longer than allowed.");
+    expect(field(host, "status_text").value).toBe("Heads down");
+  });
+
+  it("checks the fields on the page before it sends anything", async () => {
+    const calls = profileApi(() => ({ status: 200, body: PERSON }));
+    const host = await render(page());
+    await type(field(host, "name"), " ");
+    await type(field(host, "status_text"), "x".repeat(141));
+    await submit(field(host, "name"));
+    expect(fieldError(field(host, "name"))).toBe("Name is required.");
+    expect(fieldError(field(host, "status_text"))).toBe("Status can be at most 140 characters.");
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  });
+
+  it("refills the form after a reload", async () => {
+    profileApi(() => ({ status: 200, body: PERSON }));
+    let host = await render(page());
+    await type(field(host, "location"), "Lisbon");
+    await unmount();
+    host = await render(page());
+    expect(field(host, "location").value).toBe("Lisbon");
+  });
+});

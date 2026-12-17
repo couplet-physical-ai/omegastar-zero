@@ -178,17 +178,30 @@ export function parseList(text: string): string[] {
   return out;
 }
 
-/** Problems the editor can see before asking the server. */
-export function localIssues(slug: string, spec: ApiSpec): string[] {
+/** Columns every stored record has, which no field may take (`META_COLUMNS` in `spec.rs`). */
+export const META_COLUMNS: readonly string[] = ["id", "created_at", "updated_at", "created_by", "updated_by"];
+export const MAX_FIELDS = 100;
+
+/** Problems of the field list the editor can see before asking the server. */
+export function fieldIssues(spec: ApiSpec): string[] {
   const out: string[] = [];
-  if (!SLUG.test(slug)) out.push("The slug needs 1-30 lowercase letters, digits or dashes, starting with a letter.");
-  if (!spec.title.trim()) out.push("The API needs a title.");
-  if (Object.keys(spec.fields).length === 0) out.push("Add at least one field.");
+  const count = Object.keys(spec.fields).length;
+  if (count === 0) out.push("Add at least one field.");
+  if (count > MAX_FIELDS) out.push(`An API holds at most ${MAX_FIELDS} fields.`);
   for (const [name, f] of Object.entries(spec.fields)) {
     if (!NAME.test(name)) out.push(`${name}: field names start with a letter and use lowercase letters, digits or _.`);
+    else if (META_COLUMNS.includes(name)) out.push(`${name}: every record already has this field; pick another name.`);
     if (f.type === "enum" && (f.values ?? []).length === 0) out.push(`${name}: an enum needs at least one value.`);
     if (f.type === "ref" && !f.to) out.push(`${name}: pick the API the reference points at.`);
     if (f.type === "enum" && typeof f.default === "string" && !(f.values ?? []).includes(f.default)) out.push(`${name}: the default must be one of the values.`);
   }
   return out;
+}
+
+/** Problems the editor can see before asking the server. */
+export function localIssues(slug: string, spec: ApiSpec): string[] {
+  const out: string[] = [];
+  if (!SLUG.test(slug)) out.push("The slug needs 1-30 lowercase letters, digits or dashes, starting with a letter.");
+  if (!spec.title.trim()) out.push("The API needs a title.");
+  return [...out, ...fieldIssues(spec)];
 }

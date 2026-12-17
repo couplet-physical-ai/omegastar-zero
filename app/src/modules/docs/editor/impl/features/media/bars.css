@@ -10,6 +10,8 @@
 .os-media-form-label { color: var(--ink-2); font-size: var(--fs-sm); white-space: nowrap; }
 .os-media-form .os-field { height: 28px; }
 .os-media-form .btn { height: 28px; }
+.os-media-form { flex-wrap: wrap; }
+.os-media-form-error { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); color: var(--bad); }
 .os-media-alt { width: min(300px, 60vw); }
 .os-media-num { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 .os-media-unit { margin-left: -2px; color: var(--ink-3); font-size: var(--fs-sm); }

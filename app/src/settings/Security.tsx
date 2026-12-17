@@ -1,6 +1,5 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { ApiError } from "../api/client";
 import { openExternal } from "../api/external";
 import {
   deletePasskey,
@@ -17,7 +16,22 @@ import { errorText } from "../setup/screens";
 import { useRouter } from "../shell/router";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
-import { Button, Dialog, EmptyState, Field, GroupHeader, Icon, Input, List, ListItem, Spinner, useToast } from "../ui";
+import {
+  Button,
+  Dialog,
+  EmptyState,
+  FormDialog,
+  formKey,
+  GroupHeader,
+  Icon,
+  List,
+  ListItem,
+  SecretField,
+  Spinner,
+  TextField,
+  useForm,
+  useToast,
+} from "../ui";
 import {
   canAddPasskey,
   canDeletePasskey,
@@ -28,10 +42,10 @@ import {
   passkeyMeta,
   passkeyResult,
   passkeyReturn,
-  passwordProblem,
   signInSummary,
 } from "./credentials";
 import { formatDate } from "./format";
+import { passkeyLabel, passkeyServerCodes, passwordRules, passwordSecrets, passwordServerCodes, passwordServerFields, type PasswordValues } from "./rules";
 import "./security.css";
 
 type Open =
@@ -46,43 +60,25 @@ function failureText(failure: unknown): string {
 }
 
 function RenameDialog({ passkey, onClose, onDone }: { passkey: Passkey; onClose: () => void; onDone: () => void }) {
-  const [label, setLabel] = useState(passkey.label);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const toast = useToast();
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await renamePasskey(passkey.id, label.trim());
+  const form = useForm({
+    formKey: formKey("settings", "passkey", passkey.id),
+    initial: { label: passkey.label },
+    rules: { label: passkeyLabel },
+    serverCodes: passkeyServerCodes,
+    onSubmit: async (values: { label: string }) => {
+      const label = values.label.trim();
+      if (label !== passkey.label) await renamePasskey(passkey.id, label);
+    },
+    onSuccess: () => {
       toast({ message: "Passkey renamed", tone: "ok" });
       onDone();
-    } catch (failure) {
-      setError(errorText(failure));
-      setBusy(false);
-    }
-  };
+    },
+  });
   return (
-    <Dialog
-      open
-      title="Rename passkey"
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="rename-passkey" busy={busy} disabled={!label.trim() || label.trim() === passkey.label}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      <form id="rename-passkey" className="stack" onSubmit={submit}>
-        <Field label="Name" hint="Such as the device or password manager it lives in." error={error || undefined}>
-          {(id) => <Input id={id} autoFocus maxLength={100} value={label} onChange={(event) => setLabel(event.target.value)} />}
-        </Field>
-      </form>
-    </Dialog>
+    <FormDialog form={form} title="Rename passkey" submit="Save" onClose={onClose} className="stack">
+      <TextField name="label" label="Name" hint="Such as the device or password manager it lives in." autoComplete="off" autoFocus />
+    </FormDialog>
   );
 }
 
@@ -137,65 +133,33 @@ function DeleteDialog({ passkey, security, onClose, onDone }: { passkey: Passkey
 }
 
 function PasswordDialog({ mode, onClose, onDone }: { mode: "change" | "set"; onClose: () => void; onDone: () => void }) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ field: "current" | "confirm"; text: string } | null>(null);
   const toast = useToast();
-  const problem = passwordProblem(next, confirm, mode === "change" ? current : undefined);
-  const ready = next.length >= MIN_PASSWORD && confirm === next && !problem && (mode === "set" || Boolean(current));
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!ready) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await savePassword(next, mode === "change" ? current : undefined);
+  const form = useForm({
+    formKey: formKey("settings", "password", mode),
+    initial: { currentPassword: "", newPassword: "", confirmPassword: "" },
+    rules: passwordRules(mode),
+    secret: passwordSecrets,
+    serverFields: passwordServerFields,
+    serverCodes: mode === "change" ? passwordServerCodes : { invalid_password: passwordServerCodes.invalid_password, rejected: passwordServerCodes.rejected },
+    onSubmit: (values: PasswordValues) => savePassword(values.newPassword, mode === "change" ? values.currentPassword : undefined),
+    onSuccess: () => {
       toast({ message: mode === "change" ? "Password changed" : "Password set", tone: "ok" });
       onDone();
-    } catch (failure) {
-      const wrongCurrent = failure instanceof ApiError && mode === "change" && (failure.code === "wrong_password" || failure.status === 401);
-      setError({ field: wrongCurrent ? "current" : "confirm", text: errorText(failure) });
-      setBusy(false);
-    }
-  };
+    },
+  });
   return (
-    <Dialog
-      open
+    <FormDialog
+      form={form}
       title={mode === "change" ? "Change your password" : "Set a password"}
+      submit={mode === "change" ? "Change password" : "Set password"}
       onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="password-form" busy={busy} disabled={!ready}>
-            {mode === "change" ? "Change password" : "Set password"}
-          </Button>
-        </>
-      }
+      className="stack"
     >
-      <form id="password-form" className="stack" onSubmit={submit}>
-        {mode === "set" ? <p className="settings__note">You can then sign in with your email and this password, as well as with a passkey.</p> : null}
-        {mode === "change" ? (
-          <Field label="Current password" error={error?.field === "current" ? error.text : undefined}>
-            {(id) => (
-              <Input id={id} type="password" autoFocus autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />
-            )}
-          </Field>
-        ) : null}
-        <Field label="New password" hint={`At least ${MIN_PASSWORD} characters.`} error={problem && problem !== "The two passwords do not match." ? problem : undefined}>
-          {(id) => (
-            <Input id={id} type="password" autoFocus={mode === "set"} autoComplete="new-password" value={next} onChange={(event) => setNext(event.target.value)} />
-          )}
-        </Field>
-        <Field
-          label="Confirm new password"
-          error={(error?.field === "confirm" ? error.text : undefined) ?? (problem === "The two passwords do not match." ? problem : undefined)}
-        >
-          {(id) => <Input id={id} type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />}
-        </Field>
-      </form>
-    </Dialog>
+      {mode === "set" ? <p className="settings__note">You can then sign in with your email and this password, as well as with a passkey.</p> : null}
+      {mode === "change" ? <SecretField name="currentPassword" label="Current password" autoComplete="current-password" autoFocus /> : null}
+      <SecretField name="newPassword" label="New password" hint={`At least ${MIN_PASSWORD} characters.`} autoFocus={mode === "set"} />
+      <SecretField name="confirmPassword" label="Confirm new password" />
+    </FormDialog>
   );
 }
 

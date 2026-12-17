@@ -331,10 +331,11 @@ async fn read(state: &AppState, c: &Caller, id: Uuid) -> Result<Template> {
 fn bounded(field: &'static str, v: &str, max: usize) -> Result<String> {
     let v = v.trim();
     if v.is_empty() || v.chars().count() > max {
-        return Err(Error::BadRequest {
-            code: "docs_template_invalid",
-            message: format!("{field} must be 1 to {max} characters"),
-        });
+        return Err(Error::field(
+            "docs_template_invalid",
+            field,
+            format!("Use 1 to {max} characters"),
+        ));
     }
     Ok(v.to_owned())
 }
@@ -351,13 +352,19 @@ fn check_fields(
     if let Some(c) = cat {
         bounded("category", c, 64)?;
     }
-    if desc.is_some_and(|d| d.chars().count() > 2000)
-        || icon.is_some_and(|i| i.chars().count() > 64)
-    {
-        return Err(Error::BadRequest {
-            code: "docs_template_invalid",
-            message: "description is at most 2000 and icon 64 characters".to_owned(),
-        });
+    if desc.is_some_and(|d| d.chars().count() > 2000) {
+        return Err(Error::field(
+            "docs_template_invalid",
+            "description",
+            "Use at most 2000 characters",
+        ));
+    }
+    if icon.is_some_and(|i| i.chars().count() > 64) {
+        return Err(Error::field(
+            "docs_template_invalid",
+            "icon",
+            "Use at most 64 characters",
+        ));
     }
     Ok(())
 }
@@ -655,6 +662,13 @@ mod tests {
 
     use super::{body_doc, check_fields};
 
+    fn failed_fields(result: omz_core::Result<()>) -> Vec<String> {
+        match result {
+            Err(omz_core::Error::Invalid { fields, .. }) => fields.into_keys().collect(),
+            other => panic!("expected an invalid field, got {other:?}"),
+        }
+    }
+
     #[test]
     fn fields_and_bodies_are_checked() {
         assert!(
@@ -666,11 +680,26 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(check_fields(Some(" "), None, None, None).is_err());
-        assert!(check_fields(Some(&"n".repeat(201)), None, None, None).is_err());
-        assert!(check_fields(None, Some(&"d".repeat(2001)), None, None).is_err());
-        assert!(check_fields(None, None, Some(&"i".repeat(65)), None).is_err());
-        assert!(check_fields(None, None, None, Some(&"c".repeat(65))).is_err());
+        assert_eq!(
+            failed_fields(check_fields(Some(" "), None, None, None)),
+            ["name"]
+        );
+        assert_eq!(
+            failed_fields(check_fields(Some(&"n".repeat(201)), None, None, None)),
+            ["name"]
+        );
+        assert_eq!(
+            failed_fields(check_fields(None, Some(&"d".repeat(2001)), None, None)),
+            ["description"]
+        );
+        assert_eq!(
+            failed_fields(check_fields(None, None, Some(&"i".repeat(65)), None)),
+            ["icon"]
+        );
+        assert_eq!(
+            failed_fields(check_fields(None, None, None, Some(&"c".repeat(65)))),
+            ["category"]
+        );
         assert!(body_doc(None, None).unwrap().is_none());
         assert!(body_doc(None, Some("# T".to_owned())).unwrap().is_some());
         assert!(

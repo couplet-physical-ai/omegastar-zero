@@ -1,8 +1,9 @@
 // The plugin's page: the default export of the "./Page" expose in omegastar-plugin.json.
 // Data goes through the SDK as the signed-in person. The app's own CSS classes (ui-btn, ui-input) and
 // tokens (var(--muted), var(--hairline)) are available because the plugin renders inside the app.
-import { useState, type FormEvent } from "react";
-import { toast, useActor, useApi, useCollection, type PluginPageProps } from "@omegastar-zero/sdk";
+// Forms use the app's shared form: what is typed stays as a draft until it is saved, the rules are checked on the
+// page, and a failed save shows the server's field errors on the field.
+import { Form, FormActions, formKey, TextField, toast, useActor, useApi, useCollection, useForm, type PluginPageProps } from "@omegastar-zero/sdk";
 
 /** The config API this plugin reads and writes: apis/__SLUG__.json. */
 export const API = "__SLUG__";
@@ -18,24 +19,17 @@ export default function Page({ node }: PluginPageProps) {
   const me = useActor();
   const notes = useCollection<Note>(API, { limit: 20 });
   const api = useApi(API);
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    if (!title.trim()) return;
-    setBusy(true);
-    try {
-      await api.create({ title: title.trim() });
-      setTitle("");
+  const form = useForm({
+    formKey: formKey(API, "new"),
+    initial: { title: "" },
+    rules: { title: { required: true, maxLength: 200 } },
+    afterSuccess: "reset",
+    onSubmit: (values: { title: string }) => api.create({ title: values.title.trim() }),
+    onSuccess: () => {
       notes.refresh();
       toast("Note added", { tone: "good" });
-    } catch (e) {
-      toast((e as { message?: string }).message ?? "Could not add the note", { tone: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
 
   if (notes.error?.status === 404) {
     return (
@@ -55,12 +49,10 @@ export default function Page({ node }: PluginPageProps) {
         <h1 style={{ margin: 0 }}>{node.title ?? "__NAME__"}</h1>
         {me ? <p style={{ color: "var(--muted)", margin: 0 }}>Signed in as {me.name}</p> : null}
       </header>
-      <form onSubmit={add} style={{ display: "flex", gap: 8 }}>
-        <input className="ui-input" aria-label="New note" placeholder="New note" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-        <button type="submit" className="ui-btn ui-btn--primary" disabled={busy || !title.trim()}>
-          Add
-        </button>
-      </form>
+      <Form form={form} aria-label="Add a note">
+        <TextField name="title" label="New note" placeholder="What to remember" />
+        <FormActions submit="Add" />
+      </Form>
       {notes.error ? <p>Could not load the notes: {notes.error.message}</p> : null}
       {notes.loading && notes.items.length === 0 ? <p>Loading…</p> : null}
       {!notes.loading && notes.items.length === 0 && !notes.error ? <p style={{ color: "var(--muted)" }}>No notes yet.</p> : null}

@@ -5,6 +5,7 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { fieldAria, Form, FormField, type FormApi, type FormValues, SubmitButton } from "../../../ui";
 
 const cx = (...c: (string | false | null | undefined)[]): string => c.filter(Boolean).join(" ");
 
@@ -215,67 +216,119 @@ export function ConfirmDialog({ open, title, message, confirmLabel = "Confirm", 
   );
 }
 
-type FieldProps = {
+type AnyForm = FormApi<FormValues>;
+
+export interface FieldProps {
+  /** The form field it shows: inside `<Form>`, or with `form`. */
+  name: string;
   label: ReactNode;
-  value: string;
-  onChange(v: string): void;
   hint?: ReactNode;
-  error?: ReactNode;
-  required?: boolean;
   placeholder?: string;
-  maxLength?: number;
   type?: "text" | "textarea" | "select";
   options?: readonly { value: string; label: string }[];
   rows?: number;
-  id?: string;
   className?: string;
+  /** First in the dialog's focus order (its focus trap reads data-autofocus). */
   autoFocus?: boolean;
-};
+  /** A datalist of suggestions. */
+  list?: string;
+  /** What typing keeps: a key field keeps capitals and digits only. */
+  clean?(value: string): string;
+  /** Takes the change instead of the field, for a value that moves others too (a name that suggests a key). */
+  onValue?(value: string): void;
+  form?: FormApi<never> | AnyForm;
+}
 
-/** A labelled text field. */
-export function Field({ label, value, onChange, hint, error, required, placeholder, maxLength, type = "text", rows, id: given, className, autoFocus, options = [] }: FieldProps) {
-  const auto = useId();
-  const id = given ?? `f${auto}`;
-  const hintId = hint ? `${id}-hint` : undefined;
-  const errId = error ? `${id}-error` : undefined;
-  const common = {
-    id,
-    value,
-    required,
-    placeholder,
-    maxLength,
-    autoFocus,
-    "aria-invalid": error ? true : undefined,
-    "aria-describedby": [hintId, errId].filter(Boolean).join(" ") || undefined,
-  };
+const textOf = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+
+/**
+ * A labelled field of a shared form, drawn the Docs way; its value, rule, hint and error come from the form, and its
+ * label says Required or Optional from the same rule (`FormField`).
+ */
+export function Field({ name, label, hint, placeholder, type = "text", options = [], rows, className, autoFocus, list, clean, onValue, form }: FieldProps) {
   return (
-    <div className={["ui-field", className].filter(Boolean).join(" ")}>
-      <label className="ui-field__label" htmlFor={id}>
-        {label}
-        {required ? <span aria-hidden> *</span> : null}
-      </label>
-      {type === "select" ? (
-        <select className="ui-select" id={id} value={value} required={required} onChange={(e) => onChange(e.target.value)}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      ) : type === "textarea" ? (
-        <textarea className="ui-input ui-textarea" rows={rows} {...common} onChange={(e) => onChange(e.target.value)} />
-      ) : (
-        <input className="ui-input" type="text" {...common} onChange={(e) => onChange(e.target.value)} />
+    <FormField name={name} label={label} hint={hint} className={className} form={form}>
+      {(f) => {
+        const change = (v: string) => {
+          const next = clean ? clean(v) : v;
+          if (onValue) onValue(next);
+          else f.onChange(next);
+        };
+        const common = {
+          id: f.id,
+          name: f.name,
+          value: textOf(f.value),
+          onBlur: f.onBlur,
+          ...fieldAria(f),
+          "data-autofocus": autoFocus ? "" : undefined,
+        };
+        if (type === "select") {
+          return (
+            <select className="ui-select" {...common} onChange={(e) => change(e.target.value)}>
+              {options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          );
+        }
+        if (type === "textarea") return <textarea className="ui-input ui-textarea" rows={rows} placeholder={placeholder} maxLength={f.maxLength} {...common} onChange={(e) => change(e.target.value)} />;
+        return <input className="ui-input" type="text" placeholder={placeholder} maxLength={f.maxLength} list={list} {...common} onChange={(e) => change(e.target.value)} />;
+      }}
+    </FormField>
+  );
+}
+
+export interface FormDialogProps<V extends FormValues> {
+  form: FormApi<V>;
+  title: ReactNode;
+  /** The submit button's words; null for none (nothing may be sent from here). */
+  submit: ReactNode | null;
+  /** Escape, the close button or the scrim: the draft stays for next time. Cancel discards it first. */
+  onClose(): void;
+  children?: ReactNode;
+  className?: string;
+  formClassName?: string;
+  /** More footer buttons, before Cancel. */
+  actions?: ReactNode;
+  tone?: "primary" | "danger";
+  submitDisabled?: boolean;
+  role?: "dialog" | "alertdialog";
+  open?: boolean;
+  description?: ReactNode;
+  /** Below the form, outside it: actions of their own (archive, delete). */
+  after?: ReactNode;
+}
+
+/** A Docs dialog holding one shared form: Cancel (which discards the draft) and submit along the bottom. */
+export function FormDialog<V extends FormValues>({ form, title, submit, onClose, children, className, formClassName, actions, tone = "primary", submitDisabled, role, open = true, description, after }: FormDialogProps<V>) {
+  const any = form as unknown as AnyForm;
+  const footer = (
+    <>
+      {actions}
+      <Button
+        onClick={() => {
+          form.discard();
+          onClose();
+        }}
+        disabled={form.submitting}
+      >
+        Cancel
+      </Button>
+      {submit !== null && (
+        <SubmitButton form={any} variant={tone} disabled={submitDisabled}>
+          {submit}
+        </SubmitButton>
       )}
-      {error ? (
-        <span className="ui-field__error" id={errId} role="alert">
-          {error}
-        </span>
-      ) : hint ? (
-        <span className="ui-field__hint" id={hintId}>
-          {hint}
-        </span>
-      ) : null}
-    </div>
+    </>
+  );
+  return (
+    <Dialog open={open} title={title} onClose={onClose} footer={footer} className={className} role={role} description={description}>
+      <Form form={any} className={formClassName}>
+        {children}
+      </Form>
+      {after}
+    </Dialog>
   );
 }

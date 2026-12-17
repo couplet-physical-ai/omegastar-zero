@@ -1,5 +1,6 @@
 //! Hosts, settings and enrollment: what `proxmox:admin` holders change, and the two public enrollment routes.
 
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::future::ready;
 use std::net::{IpAddr, SocketAddr};
@@ -53,13 +54,6 @@ fn host_header<'a>(headers: &'a HeaderMap, uri: &'a Uri) -> Option<&'a str> {
         .or_else(|| uri.authority().map(Authority::as_str))
 }
 
-fn invalid(code: &'static str, message: impl Into<String>) -> Error {
-    Error::BadRequest {
-        code,
-        message: message.into(),
-    }
-}
-
 #[utoipa::path(get, path = "/api/v1/proxmox/settings", operation_id = "proxmox.settings_get", tag = "proxmox",
     summary = "The poll interval, alert thresholds and whether alerts notify",
     description = "How often the daemon polls each host (`poll_s`), the CPU, memory and storage shares that alert \
@@ -74,29 +68,63 @@ pub(crate) async fn settings_get(
     Ok(Json(store::settings(state.db()?.pool()).await?))
 }
 
-/// Refuses values the poller cannot use.
+/// Refuses values the poller cannot use, naming each one in `error.fields`.
 pub(crate) fn check_settings(settings: &Settings) -> Result<()> {
-    if !(2..=300).contains(&settings.poll_s) {
-        return Err(invalid("invalid_settings", "poll_s is 2 to 300 seconds"));
-    }
-    let shares = [
-        settings.thresholds.cpu,
-        settings.thresholds.mem,
-        settings.thresholds.storage,
-    ];
-    if shares.iter().any(|share| !(*share > 0.0 && *share <= 1.0)) {
-        return Err(invalid(
-            "invalid_settings",
-            "the cpu, mem and storage thresholds are shares above 0 and up to 1",
-        ));
-    }
-    if settings.thresholds.sustain_s > 86_400 {
-        return Err(invalid(
-            "invalid_settings",
-            "sustain_s is at most 86400 seconds",
-        ));
-    }
-    Ok(())
+    let share = |value: f64| !(value > 0.0 && value <= 1.0);
+    let limits = &settings.thresholds;
+    let fields: BTreeMap<String, String> = [
+        (
+            "poll_s",
+            !(2..=300).contains(&settings.poll_s),
+            "Use 2 to 300 seconds",
+        ),
+        ("thresholds.cpu", share(limits.cpu), SHARE),
+        ("thresholds.mem", share(limits.mem), SHARE),
+        ("thresholds.storage", share(limits.storage), SHARE),
+        (
+            "thresholds.sustain_s",
+            limits.sustain_s > 86_400,
+            "Use at most 86400 seconds",
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, wrong, _)| *wrong)
+    .map(|(field, _, message)| (field.to_owned(), message.to_owned()))
+    .collect();
+    let Some(first) = fields.values().next() else {
+        return Ok(());
+    };
+    Err(Error::Invalid {
+        code: "invalid_settings",
+        message: first.clone(),
+        fields,
+    })
+}
+
+const SHARE: &str = "Use a share above 0 and up to 1, such as 0.9";
+
+/// The token fields `proxmox.host_add` needs before it calls the host.
+fn check_token(token: &Token) -> Result<()> {
+    let fields: BTreeMap<String, String> = [
+        (
+            "token_id",
+            &token.id,
+            "A token id, such as omz@pve!omz, is required",
+        ),
+        ("token_secret", &token.secret, "A token secret is required"),
+    ]
+    .into_iter()
+    .filter(|(_, value, _)| value.is_empty())
+    .map(|(field, _, message)| (field.to_owned(), message.to_owned()))
+    .collect();
+    let Some(first) = fields.values().next() else {
+        return Ok(());
+    };
+    Err(Error::Invalid {
+        code: "token_required",
+        message: first.clone(),
+        fields,
+    })
 }
 
 #[utoipa::path(put, path = "/api/v1/proxmox/settings", operation_id = "proxmox.settings_put", tag = "proxmox",
@@ -169,12 +197,15 @@ pub(crate) async fn host_add(
     Json(body): Json<HostAdd>,
 ) -> Result<(StatusCode, Json<Host>)> {
     actor.require(ADMIN)?;
-    let url = normalize_url(&body.url)?;
-    let fingerprint = hosts::pin_for(&url, body.fingerprint.as_deref()).await?;
+    let url = normalize_url(&body.url).map_err(|error| error.on_field("url"))?;
     let token = Token {
         id: body.token_id.trim().to_owned(),
         secret: body.token_secret.trim().to_owned(),
     };
+    check_token(&token)?;
+    let fingerprint = hosts::pin_for(&url, body.fingerprint.as_deref())
+        .await
+        .map_err(|error| error.on_field("fingerprint"))?;
     let checked = hosts::check(&[url], fingerprint.as_deref(), &token).await?;
     let pool = state.db()?.pool();
     let new = hosts::record(pool, &checked, &token, &[], actor.person()).await?;
@@ -285,7 +316,8 @@ pub(crate) async fn enroll_code(
 ) -> Result<(StatusCode, Json<EnrollCode>)> {
     actor.require(ADMIN)?;
     let host = host_header(&headers, &uri);
-    let base = enroll::base(&state, host, params.address.as_deref())?;
+    let base = enroll::base(&state, host, params.address.as_deref())
+        .map_err(|error| error.on_field("address"))?;
     let code = enroll::new_code()?;
     let expires_at = Utc::now() + Duration::minutes(CODE_MINUTES);
     let pool = state.db()?.pool();
@@ -363,12 +395,13 @@ pub(crate) async fn enroll(
     let Some(made_by) = store::live_code(pool, &hash).await? else {
         return Err(ProxmoxError::CodeExpired.into());
     };
-    let fingerprint = normalize_fingerprint(&body.fingerprint)?;
+    let fingerprint =
+        normalize_fingerprint(&body.fingerprint).map_err(|error| error.on_field("fingerprint"))?;
     let token = Token {
         id: body.token_id.clone(),
         secret: body.token_secret.clone(),
     };
-    let urls = enroll_urls(body.url.as_deref(), peer)?;
+    let urls = enroll_urls(body.url.as_deref(), peer).map_err(|error| error.on_field("url"))?;
     let checked = hosts::check(&urls, Some(&fingerprint), &token).await?;
     let new = hosts::record(pool, &checked, &token, &body.nodes, made_by).await?;
     let mut tx = pool.begin().await?;
@@ -401,8 +434,18 @@ pub(crate) async fn enroll(
 mod tests {
     use std::net::IpAddr;
 
-    use super::{check_settings, enroll_urls};
+    use omz_core::Error;
+
+    use super::{check_settings, check_token, enroll_urls};
     use crate::model::Settings;
+    use crate::pve::Token;
+
+    fn failed(result: omz_core::Result<()>) -> Vec<String> {
+        match result {
+            Err(Error::Invalid { fields, .. }) => fields.into_keys().collect(),
+            other => panic!("expected invalid fields, got {other:?}"),
+        }
+    }
 
     #[test]
     fn settings_outside_their_ranges_are_refused() {
@@ -410,21 +453,39 @@ mod tests {
         assert!(check_settings(&good).is_ok());
         let mut bad = good;
         bad.poll_s = 1;
-        assert!(check_settings(&bad).is_err());
+        assert_eq!(failed(check_settings(&bad)), ["poll_s"]);
         bad = good;
         bad.poll_s = 301;
-        assert!(check_settings(&bad).is_err());
+        assert_eq!(failed(check_settings(&bad)), ["poll_s"]);
         bad = good;
         bad.thresholds.cpu = 0.0;
-        assert!(check_settings(&bad).is_err());
+        assert_eq!(failed(check_settings(&bad)), ["thresholds.cpu"]);
         bad = good;
         bad.thresholds.storage = 1.2;
-        assert!(check_settings(&bad).is_err());
+        assert_eq!(failed(check_settings(&bad)), ["thresholds.storage"]);
         bad = good;
         bad.thresholds.mem = 1.0;
         assert!(check_settings(&bad).is_ok());
         bad.thresholds.sustain_s = 86_401;
-        assert!(check_settings(&bad).is_err());
+        bad.thresholds.mem = 1.5;
+        assert_eq!(
+            failed(check_settings(&bad)),
+            ["thresholds.mem", "thresholds.sustain_s"]
+        );
+    }
+
+    #[test]
+    fn a_host_needs_a_token_id_and_secret() {
+        let token = |id: &str, secret: &str| Token {
+            id: id.to_owned(),
+            secret: secret.to_owned(),
+        };
+        assert!(check_token(&token("omz@pve!omz", "s")).is_ok());
+        assert_eq!(failed(check_token(&token("", "s"))), ["token_id"]);
+        assert_eq!(
+            failed(check_token(&token("", ""))),
+            ["token_id", "token_secret"]
+        );
     }
 
     #[test]

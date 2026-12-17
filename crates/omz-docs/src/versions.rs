@@ -396,12 +396,11 @@ pub fn label(raw: &str) -> Result<String> {
     let label = raw.trim();
     let n = label.chars().count();
     if n == 0 || n > MAX_LABEL {
-        return Err(Error::Domain {
-            status: StatusCode::BAD_REQUEST,
-            code: "docs_version_label",
-            message: "a version label is 1-200 characters".to_owned(),
-            hint: "Name the version, for example \"Before the review\".",
-        });
+        return Err(Error::field(
+            "docs_version_label",
+            "label",
+            "Use 1 to 200 characters",
+        ));
     }
     Ok(label.to_owned())
 }

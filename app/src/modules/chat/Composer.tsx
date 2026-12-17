@@ -1,9 +1,11 @@
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { type FieldBinding, FieldError, FormStatus, formKey, useForm } from "../../ui";
 import { type Trigger, applyCompletion, findTrigger, matchUsers, mentionMarkup, uploadMarkdown, wrapSelection } from "./autocomplete";
 import { EmojiPicker } from "./EmojiPicker";
 import { type EmojiCatalog, type EmojiEntry, emojiChar, loadCatalog, searchEmoji } from "./emoji";
 import { Avatar, Icon } from "./parts";
+import { type ComposeValues, composeRules } from "./rules";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
 import type { SendTarget } from "./useChat";
 import type { User } from "./zulip";
@@ -25,20 +27,35 @@ interface Props {
   onUpload(file: File): Promise<string>;
 }
 
-const drafts = new Map<string, string>();
-
 type Option = { key: string; label: string; detail?: string; insert: string; user?: User; emoji?: EmojiEntry };
 
 export function Composer(props: Props) {
   const { draftKey, topicField } = props;
-  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
-  const [topic, setTopic] = useState(topicField?.initial ?? "");
+  const targetOf = (values: ComposeValues): SendTarget | null =>
+    topicField !== undefined ? { kind: "channel", streamId: topicField.streamId, topic: values.topic.trim() } : props.target;
+  // The unsent text is a draft per conversation, so a failed send, a reload or coming back keeps it.
+  const form = useForm({
+    formKey: formKey("chat", "compose", draftKey),
+    initial: { content: "", topic: topicField?.initial ?? "" } as ComposeValues,
+    rules: composeRules,
+    onSubmit: async (values: ComposeValues) => {
+      const to = targetOf(values);
+      if (to) await props.onSend(to, values.content.trim());
+    },
+    onSuccess: (_sent, values) => {
+      form.reset({ content: "", topic: values.topic });
+      setTrigger(null);
+      const to = targetOf(values);
+      if (to) props.onTyping(to, "stop");
+    },
+  });
+  const text = form.values.content;
+  const contentInput = form.input("content");
+  const topicInput = form.input("topic");
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [selected, setSelected] = useState(0);
   const [picker, setPicker] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState(0);
-  const [error, setError] = useState("");
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(null);
   const [dragging, setDragging] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -48,8 +65,7 @@ export function Composer(props: Props) {
     void loadCatalog().then(setCatalog);
   }, []);
 
-  const target: SendTarget | null =
-    topicField !== undefined ? { kind: "channel", streamId: topicField.streamId, topic: topic.trim() } : props.target;
+  const target = targetOf(form.values);
 
   const options = useMemo<Option[]>(() => {
     if (!trigger) return [];
@@ -73,8 +89,7 @@ export function Composer(props: Props) {
   }, [trigger, props.users, props.me, props.realmEmoji, catalog]);
 
   const update = (next: string, caret?: number) => {
-    setText(next);
-    drafts.set(draftKey, next);
+    form.set("content", next);
     const pos = caret ?? ref.current?.selectionStart ?? next.length;
     setTrigger(findTrigger(next, pos));
     setSelected(0);
@@ -122,22 +137,9 @@ export function Composer(props: Props) {
   };
 
   const send = async () => {
-    const content = text.trim();
-    if (!content || !target || busy || uploads > 0) return;
-    setBusy(true);
-    setError("");
-    try {
-      await props.onSend(target, content);
-      drafts.delete(draftKey);
-      setText("");
-      setTrigger(null);
-      props.onTyping(target, "stop");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      ref.current?.focus();
-    }
+    if (!text.trim() || !target || form.submitting || uploads > 0) return;
+    await form.submit();
+    ref.current?.focus();
   };
 
   const uploadFiles = async (files: File[]) => {
@@ -147,7 +149,7 @@ export function Composer(props: Props) {
         const url = await props.onUpload(file);
         if (url) insertAtCaret(`${uploadMarkdown(file.name || "file", url)}\n`);
       } catch (e) {
-        setError(`Upload failed: ${e instanceof Error ? e.message : String(e)}`);
+        form.fail(new Error(`Upload failed: ${e instanceof Error ? e.message : String(e)}`));
       } finally {
         setUploads((n) => n - 1);
       }
@@ -196,7 +198,7 @@ export function Composer(props: Props) {
     }
   };
 
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
     event.preventDefault();
     setDragging(false);
     const files = Array.from(event.dataTransfer.files);
@@ -206,7 +208,8 @@ export function Composer(props: Props) {
   const rows = Math.min(12, Math.max(1, text.split("\n").length));
 
   return (
-    <div
+    <form
+      {...form.formProps}
       className={`chat-composer${dragging ? " dragging" : ""}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
@@ -217,6 +220,7 @@ export function Composer(props: Props) {
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
+      <FormStatus form={form} summary="never" restoredNote={false} />
       {options.length && trigger ? (
         <ul className="chat-autocomplete" role="listbox" aria-label={trigger.kind === "mention" ? "People" : "Emoji"}>
           {options.map((o, i) => (
@@ -234,24 +238,30 @@ export function Composer(props: Props) {
       <div className="chat-composer-box">
         {topicField ? (
           <input
+            {...topicInput}
             className="chat-topic-input"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
             placeholder="Topic (optional)"
             aria-label="Topic"
-            maxLength={60}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              ref.current?.focus();
+            }}
           />
         ) : null}
         <textarea
+          {...contentInput}
           ref={ref}
-          value={text}
           rows={rows}
           placeholder={props.placeholder}
           aria-label={props.placeholder}
           onChange={(e) => update(e.target.value, e.target.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          onBlur={() => target && props.onTyping(target, "stop")}
+          onBlur={() => {
+            contentInput.onBlur();
+            if (target) props.onTyping(target, "stop");
+          }}
           onSelect={(e) => setTrigger(findTrigger(text, e.currentTarget.selectionStart))}
         />
         <div className="chat-composer-bar">
@@ -296,7 +306,7 @@ export function Composer(props: Props) {
           <button
             type="button"
             className="chat-send"
-            disabled={!text.trim() || !target || busy || uploads > 0}
+            disabled={!text.trim() || !target || form.submitting || uploads > 0}
             onClick={() => void send()}
             aria-label="Send"
             title="Send (Enter)"
@@ -317,11 +327,19 @@ export function Composer(props: Props) {
         ) : null}
       </div>
       <div className="chat-composer-foot">
-        {error ? <span className="chat-error-text">{error}</span> : <span className="chat-typing">{props.typingText}</span>}
+        {form.errors.content || form.errors.topic ? (
+          <span className="chat-error-text">
+            <FieldError field={form.field("topic") as FieldBinding} />
+            {form.errors.topic && form.errors.content ? " " : null}
+            <FieldError field={form.field("content") as FieldBinding} />
+          </span>
+        ) : (
+          <span className="chat-typing">{props.typingText}</span>
+        )}
         <span className="chat-muted chat-small chat-hint">
           <b>Enter</b> to send · <b>Shift+Enter</b> new line · Markdown supported
         </span>
       </div>
-    </div>
+    </form>
   );
 }

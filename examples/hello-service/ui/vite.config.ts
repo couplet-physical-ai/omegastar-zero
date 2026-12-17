@@ -39,7 +39,7 @@ export default defineConfig({
         react: host("^19.0.0"),
         "react/jsx-runtime": host("^19.0.0"),
         "react-dom": host("^19.0.0"),
-        "@omegastar-zero/sdk": host("^1.0.0"),
+        "@omegastar-zero/sdk": host("^1.2.0"),
       },
       dts: false,
     }),

@@ -2,7 +2,11 @@
 // then a level and Add. The key sent is exactly the one the server gave; labels are only for reading.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { PeoplePicker, type PrincipalKind as PickKind, type PrincipalRef, type PrincipalSource } from "../../../../ui";
+import { type Creator, mapCreator, PeoplePicker, type PrincipalKind as PickKind, type PrincipalRef, type PrincipalSource, type SelectOption, useForm } from "../../../../ui";
+import type { PersonRef } from "../../../../ui/peopleSearch";
+import { departmentCreator, personCreator, teamCreator } from "../../../people/creators";
+import { groupCreator, roleCreator } from "../../../access/creators";
+import type { AccessRole } from "../../../access/state";
 import { docs } from "../../data/store";
 import type { Level, Principal } from "../../data/types";
 import { LEVEL_WORDS, isGroup, peopleCount, principalLabel } from "./summary";
@@ -28,36 +32,72 @@ export function toRef(p: Principal): PrincipalRef {
   return { key: p.principal, kind: p.kind, label: principalLabel(p), detail: [p.sublabel, count].filter(Boolean).join(" · ") || null, photo_url: p.avatar_url ?? null };
 }
 
+/** A unit made from the list, keyed as the server keys it: `department:<id>`, `team:<id>` or `group:<id>`. */
+const unitRef =
+  (kind: "department" | "team" | "group") =>
+  (made: SelectOption): PrincipalRef => ({ key: `${kind}:${made.value}`, kind, label: made.label, detail: null, photo_url: null });
+
+/**
+ * "Add new …" at the end of the list, for each kind it offers that can be made here: a person, a department or a team
+ * (People), a group or a role (Access). Each hands back the principal as the server keys it; `made` hears about it.
+ */
+export function shareCreators(made: (ref: PrincipalRef) => void): Creator<PrincipalRef>[] {
+  const tell = (ref: PrincipalRef) => (made(ref), ref);
+  return [
+    mapCreator(personCreator, (p: PersonRef) => tell({ key: `person:${p.id}`, kind: "person", label: p.name, detail: p.email, photo_url: p.photo_url })),
+    mapCreator(departmentCreator, (d) => tell(unitRef("department")(d))),
+    mapCreator(teamCreator, (t) => tell(unitRef("team")(t))),
+    mapCreator(groupCreator, (g) => tell(unitRef("group")(g))),
+    mapCreator(roleCreator, (r: AccessRole) => tell({ key: `role:${r.name.toLowerCase()}`, kind: "role", label: r.name, detail: r.description || null, photo_url: null })),
+  ];
+}
+
+/** A principal made from the list, as GET /principals would have listed it. */
+const fromRef = (ref: PrincipalRef): Principal => ({
+  principal: ref.key,
+  kind: ref.kind,
+  id: ref.key.includes(":") ? ref.key.slice(ref.key.indexOf(":") + 1) : null,
+  label: ref.label,
+  sublabel: ref.detail ?? null,
+  avatar_url: ref.photo_url ?? null,
+});
+
 export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   const inputId = useId();
   const addBtn = useRef<HTMLButtonElement | null>(null);
-  const seen = useRef(new Map<string, Principal>());
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [level, setLevel] = useState<Level>("view");
+  // The rows the search returned and what was made from the list: a pick is sent as one of them.
+  const [seen] = useState(() => new Map<string, Principal>());
+  // No draft: a pick is only good with the row the search returned for it, which a reload doesn't bring back.
+  const form = useForm({
+    formKey: null,
+    initial: { who: "", level: "view" as Level },
+    rules: { who: { label: LABEL, required: true } },
+    afterSuccess: "reset",
+    onSubmit: ({ who, level }: { who: string; level: Level }) => {
+      const p = seen.get(who);
+      if (p) onAdd(p, level);
+      window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
+    },
+  });
+  const chosen = form.values.who || null;
+  const who = form.field("who");
+  const level = form.field("level");
+  // Made once: a new creator would be a new dialog component, and an open dialog would start over.
+  const [create] = useState(() => shareCreators((ref) => seen.set(ref.key, fromRef(ref))));
   const source = useCallback<PrincipalSource>(
     (q) =>
       docs()
         .principals(q, PICK_KINDS)
         .then((r) => {
-          for (const p of r.items) seen.current.set(p.principal, p);
+          for (const p of r.items) seen.set(p.principal, p);
           return r.items.map(toRef);
         }),
-    [],
+    [seen],
   );
   const choose = (keys: string[]) => {
-    const key = keys.at(-1) ?? null;
-    setChosen(key);
-    if (key) {
-      setLevel(existing.get(key) ?? "view");
-      window.setTimeout(() => addBtn.current?.focus(), 0);
-    }
-  };
-  const add = () => {
-    const p = chosen ? seen.current.get(chosen) : undefined;
-    if (!p) return;
-    onAdd(p, level);
-    setChosen(null);
-    window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
+    const key = keys.at(-1) ?? "";
+    form.patch(key ? { who: key, level: existing.get(key) ?? "view" } : { who: "" });
+    if (key) window.setTimeout(() => addBtn.current?.focus(), 0);
   };
   const has = useCallback((p: PrincipalRef) => {
     const l = existing.get(p.key);
@@ -71,17 +111,24 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   }, [autoFocus, inputId]);
   return (
     <div className="dx-share-pick">
-      <form
-        className="dx-share-pick-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add();
-        }}
-      >
+      <form {...form.formProps} className="dx-share-pick-row">
         <div className="dx-share-pick-field">
-          <PeoplePicker id={inputId} label={LABEL} placeholder={LABEL} value={chosen ? [chosen] : []} onChange={choose} multiple={false} kinds={KINDS} principalSource={source} note={has} />
+          <PeoplePicker
+            id={inputId}
+            label={LABEL}
+            placeholder={LABEL}
+            value={chosen ? [chosen] : []}
+            onChange={choose}
+            multiple={false}
+            kinds={KINDS}
+            principalSource={source}
+            note={has}
+            createPrincipals={create}
+            required={who.required}
+            invalid={Boolean(who.error)}
+          />
         </div>
-        <LevelSelect value={level} onChange={setLevel} label="Level for who you add" />
+        <LevelSelect id={level.id} value={level.value} onChange={level.onChange} label="Level for who you add" />
         <button ref={addBtn} type="submit" className="btn primary" disabled={!chosen}>
           Add
         </button>

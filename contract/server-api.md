@@ -84,7 +84,7 @@ Body `{"domain": "work.example.com", "meetings": true}` (`meetings` optional, de
 - `advice` lists what to fix in plain words, empty when there is nothing to do.
 - `hostnames` checks `<prefix>.<domain>` of each service host; they do not block `ready`.
 
-Errors: `400 invalid_domain`.
+Errors: `400 invalid_domain` with `error.fields.domain`.
 
 ### `PUT /api/v1/server/domain` (`server.domain.set`)
 
@@ -96,7 +96,7 @@ Body `{"domain": "work.example.com", "skip_checks": false, "meetings": null}`.
 
 `meetings` turns Meetings (`meet.<domain>`) on or off in the same step; absent or null means on for a new domain and unchanged for the same one. The same domain again answers `200` and changes nothing, unless the last `apply` failed (it runs again) or `meetings` is given.
 
-Errors: `400 invalid_domain`, `409 domain_not_ready`, `409 setup_incomplete`.
+Errors: `400 invalid_domain` with `error.fields.domain`, `409 domain_not_ready`, `409 setup_incomplete`.
 
 ### `DELETE /api/v1/server/domain` (`server.domain.remove`)
 
@@ -130,7 +130,7 @@ or with `OMZ_ACME_DIRECTORY`, `OMZ_ACME_CA_ROOT` and `OMZ_ACME_CONTACT`.
 
 Body `{"cert_pem": "-----BEGIN CERTIFICATE-----…", "key_pem": "-----BEGIN PRIVATE KEY-----…"}`: the chain, leaf first, and its key (PKCS#8, PKCS#1 or SEC1). The server checks that both parse, that the key matches, that the certificate has not expired and that it names at least one DNS name. It then serves the certificate at once and stores it as `<data_dir>/tls/custom-cert.pem` and `custom-key.pem`, mode `0600`. Let's Encrypt stops for the names it covers. Answers `200` with the domain view.
 
-Errors: `400 invalid_certificate`, `400 certificate_expired`.
+Errors: `400 invalid_certificate`, `400 certificate_expired`, with `error.fields` naming `cert_pem` or `key_pem`.
 
 ### `DELETE /api/v1/server/certificate` (`server.certificate.remove`)
 
@@ -152,7 +152,7 @@ Errors: `409 pinned_certificate_configured` when `tls_cert` and `tls_key` in `se
 
 Body `{"client_id": "1234-abc.apps.googleusercontent.com", "client_secret": "…"}`. Turns Google sign-in on, or changes its OAuth client. The client must allow `google.redirect_uri` from `GET /api/v1/server/domain`. Answers `200` with the domain view.
 
-Errors: `400 domain_required` without a domain, `400 invalid_google_client` when either value is empty, `503 service_starting` or `502 upstream_error` when Keycloak does not answer.
+Errors: `400 domain_required` without a domain, `400 invalid_google_client` when either value is empty (`error.fields` names `client_id` or `client_secret`), `503 service_starting` or `502 upstream_error` when Keycloak does not answer.
 
 ### `DELETE /api/v1/server/sso/google` (`server.google.remove`)
 
@@ -188,7 +188,7 @@ Body `{"prefix": "erp", "upstream": "10.0.0.5:8080", "port": null}`.
 - `upstream`: `host:port`, where host is an address, a DNS name or a K3s Service name.
 - `port`: the dedicated port, 1024 or above; absent, the lowest free port from 7446 to 7499. A service keeps its port when it is set again. 443, the main port, 7444, 7445 and 7480 are reserved.
 
-Answers `200` with the entry. Errors: `400 invalid_hostname`, `409 hostname_taken` (prefix or port in use by another service).
+Answers `200` with the entry. Errors: `400 invalid_hostname` (`error.fields` names `service`, `prefix`, `upstream` or `port`), `409 hostname_taken` (prefix or port in use by another service).
 
 Rust code in the server registers hosts with `omz_setup::hostnames::register(&state, Hostname {…})` and `unregister(&state, service)`, which do the same.
 

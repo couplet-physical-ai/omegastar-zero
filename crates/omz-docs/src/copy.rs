@@ -140,10 +140,11 @@ async fn page_copy(
         .as_deref()
         .is_some_and(|t| t.trim().chars().count() > MAX_TITLE)
     {
-        return Err(Error::BadRequest {
-            code: "docs_text_too_long",
-            message: "title is at most 500 characters".to_owned(),
-        });
+        return Err(Error::field(
+            "docs_text_too_long",
+            "title",
+            "Use at most 500 characters",
+        ));
     }
     let a = acl::page(&state, &caller, id).await?;
     let beside = b.parent_id.is_none() && b.space_key.is_none();

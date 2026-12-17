@@ -153,6 +153,9 @@ All of these are exported from `app/src/ui`.
 | `Button` | `variant` `default` (raised, hairline), `primary` (Steel, one per view), `ghost` (toolbars, rows) or `danger` (red text, never a red fill at rest); `size` `md` or `sm`; `icon`; `busy` shows a spinner and disables. |
 | `IconButton` | A square ghost button with an accessible `label`. |
 | `Field` | Label, control, hint and error stacked; pass a render function to receive the input id. |
+| `Form`, `useForm` | The one form of the app and its plugins: a draft per form key in `sessionStorage` (never secrets), rules checked on the page, errors under their fields with a list at the top of long forms, the server's `error.fields` on the fields, and a restored draft announced with Discard. |
+| `TextField`, `TextAreaField`, `SelectField`, `CheckboxField`, `DateField`, `SecretField`, `PickerField`, `FileField`, `FormField` | Labelled fields of a `Form`; `FormField` wraps any control. Every label says "Required" or "Optional" in small muted text, read from the rule that validates the field, and the control carries `required`. |
+| `FormActions`, `SubmitButton`, `FormDialog` | Cancel (which forgets the draft) and submit; a form in a dialog whose close button keeps the draft. |
 | `Input`, `Select`, `Textarea`, `SearchField` | Hairline controls with a Steel focus ring and soft halo. `mono` for ids and keys. |
 | `Checkbox`, `Switch` | Every checkbox in the app is drawn by the kit; a switch is a `role="switch"` button. |
 | `Tabs` | Pill tabs with arrow-key movement. |
@@ -182,6 +185,7 @@ The shell adds `Logo` (the app mark) and the command palette (⌘K or Ctrl K, or
 ## Rules
 
 - Show status with a dot and a colored word. Never use a colored border, a colored left rail, an outline or a tinted box. Form errors are red text under the field.
+- Build every form with `Form`. A failed save leaves the form filled and says what is wrong on the same page; never a separate error page, never a cleared field. A list of things people can create ends with "Add new …" (`create`), shown only to people who may create one.
 - Keep the accent for the primary button, focus, selection, checked controls, links, progress and unread markers. The current navigation item is a filled neutral pill.
 - Draw edges with `--hairline`, `--hairline-soft` or `--hairline-strong`, never with a solid grey or a color.
 - Take colors, sizes, radii, shadows and durations from tokens. If a value is missing, add a token.

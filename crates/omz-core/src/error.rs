@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::result;
 
 use axum::Json;
@@ -10,12 +11,20 @@ use sqlx::migrate::MigrateError;
 use tracing::error;
 
 /// A failure any handler can return.
-/// It answers with its HTTP status and the JSON body `{"error":{"code","message","hint"}}`,
-/// as described in `contract/errors.md`.
+/// It answers with its HTTP status and the JSON body `{"error":{"code","message","hint"}}`, plus `fields` for
+/// [`Error::Invalid`], as described in `contract/errors.md`.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{message}")]
     BadRequest { code: &'static str, message: String },
+    /// A body that failed validation: status 400, and `error.fields` maps each field that failed to its message,
+    /// so a form can show it on the field.
+    #[error("{message}")]
+    Invalid {
+        code: &'static str,
+        message: String,
+        fields: BTreeMap<String, String>,
+    },
     #[error("sign-in required")]
     Unauthorized,
     #[error("missing permission {permission}")]
@@ -63,6 +72,9 @@ pub struct ErrorDetail {
     pub code: String,
     pub message: String,
     pub hint: String,
+    /// Body field name to message, for a validation failure that names fields.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, String>,
 }
 
 struct Answer {
@@ -78,6 +90,16 @@ pub const HINT_STARTING: &str =
     "The service is still starting, as after a restart; retry in a few seconds.";
 
 impl Error {
+    /// A validation failure about one body field, as [`Error::Invalid`].
+    pub fn field(code: &'static str, field: &str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self::Invalid {
+            code,
+            fields: BTreeMap::from([(field.to_owned(), message.clone())]),
+            message,
+        }
+    }
+
     pub fn status(&self) -> StatusCode {
         self.answer().status
     }
@@ -89,7 +111,16 @@ impl Error {
                 code: answer.code.to_owned(),
                 message: answer.message.into_owned(),
                 hint: answer.hint.to_owned(),
+                fields: self.fields(),
             },
+        }
+    }
+
+    fn fields(&self) -> BTreeMap<String, String> {
+        if let Self::Invalid { fields, .. } = self {
+            fields.clone()
+        } else {
+            BTreeMap::new()
         }
     }
 
@@ -105,6 +136,11 @@ impl Error {
                 StatusCode::BAD_REQUEST,
                 code,
                 "Check the request against the API reference.",
+            ),
+            Self::Invalid { code, .. } => own(
+                StatusCode::BAD_REQUEST,
+                code,
+                "Fix the fields named in error.fields and send the request again.",
             ),
             Self::Unauthorized => own(
                 StatusCode::UNAUTHORIZED,
@@ -393,5 +429,16 @@ mod tests {
         })
         .await;
         assert_eq!(body["error"]["hint"], json!("do this"));
+    }
+
+    #[tokio::test]
+    async fn invalid_names_the_fields_that_failed() {
+        let (status, body) = answer(Error::field("invalid_name", "name", "A name is required")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], json!("invalid_name"));
+        assert_eq!(body["error"]["message"], json!("A name is required"));
+        assert_eq!(body["error"]["fields"], json!({"name": "A name is required"}));
+        let (_, plain) = answer(Error::NotReady).await;
+        assert!(plain["error"].get("fields").is_none());
     }
 }

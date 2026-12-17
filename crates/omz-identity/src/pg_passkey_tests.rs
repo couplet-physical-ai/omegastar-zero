@@ -583,29 +583,34 @@ async fn your_security_endpoints_need_you() {
             format!("/api/me/passkeys/{id}"),
             json!({"label": "  "}),
             "invalid_label",
+            json!({"label": "Use 1 to 100 characters"}),
         ),
         (
             Method::POST,
             "/api/me/password".to_owned(),
             json!({"new": " "}),
             "invalid_password",
+            json!({"new": "A new password is required"}),
         ),
         (
             Method::POST,
             "/api/me/passkeys/register".to_owned(),
             json!({"return": "https://evil.example.com"}),
             "invalid_return",
+            Value::Null,
         ),
         (
             Method::POST,
             format!("/api/v1/access/users/{id}/password"),
             json!({"password": ""}),
             "forbidden",
+            Value::Null,
         ),
     ];
-    for (method, uri, body, code) in invalid {
+    for (method, uri, body, code, fields) in invalid {
         let (status, _, answer) = call(&app, method, &uri, &auth, Some(body)).await;
         assert_eq!(answer["error"]["code"], json!(code), "{uri} {status}");
+        assert_eq!(answer["error"]["fields"], fields, "{uri}");
     }
     db.drop().await;
 }

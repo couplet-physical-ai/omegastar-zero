@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::{Me, catalog, me};
 use crate::bootstrap::{BUILTIN_ROLES, GOOGLE_SETTING};
-use crate::credentials::{check_new_password, only_password_change};
+use crate::credentials::{check_new_password, only_password_change, policy_refusal};
 use crate::flows::{self, Outcome, login_error_target, passkeys_unavailable, sign_in};
 use crate::kc::{CLIENT_ID, Keycloak, PasswordKind, SECRET_SETTING, base_url, realm_name, token};
 use crate::store::{
@@ -172,9 +172,10 @@ async fn change_temporary(
             hint: "Send the request again with new_password.",
         });
     };
-    check_new_password(&new_password)?;
+    check_new_password("new_password", &new_password)?;
     kc.reset_password(user, &Secret::new(new_password), PasswordKind::Permanent)
-        .await?;
+        .await
+        .map_err(|error| policy_refusal("new_password", error))?;
     let actor = Actor::User {
         id: user,
         email: email.to_owned(),
@@ -418,10 +419,11 @@ pub(crate) async fn create_key(
     let owner = actor.person().ok_or(Error::Unauthorized)?;
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME {
-        return Err(Error::BadRequest {
-            code: "invalid_name",
-            message: format!("a key name has 1 to {MAX_NAME} characters"),
-        });
+        return Err(Error::field(
+            "invalid_name",
+            "name",
+            format!("Use 1 to {MAX_NAME} characters"),
+        ));
     }
     let scopes = body.scopes.unwrap_or_else(|| held(&actor));
     check_scopes(&actor, &scopes, &catalog(&state))?;
@@ -448,17 +450,19 @@ fn held(actor: &Actor) -> Vec<String> {
 /// Scopes must be built-in roles or catalog permissions the actor holds itself.
 pub(crate) fn check_scopes(actor: &Actor, scopes: &[String], catalog: &[String]) -> Result<()> {
     if scopes.is_empty() {
-        return Err(Error::BadRequest {
-            code: "invalid_scopes",
-            message: "a key needs at least one scope".to_owned(),
-        });
+        return Err(Error::field(
+            "invalid_scopes",
+            "scopes",
+            "Choose at least one scope",
+        ));
     }
     for scope in scopes {
         if !BUILTIN_ROLES.contains(&scope.as_str()) && !catalog.contains(scope) {
-            return Err(Error::BadRequest {
-                code: "invalid_scopes",
-                message: format!("unknown scope {scope}"),
-            });
+            return Err(Error::field(
+                "invalid_scopes",
+                "scopes",
+                format!("{scope} is not a scope"),
+            ));
         }
         actor.require(scope)?;
     }
@@ -516,10 +520,11 @@ mod tests {
         for bad in [strings(&[]), strings(&["people:read", "nope:read"])] {
             assert!(matches!(
                 check_scopes(&member, &bad, &catalog),
-                Err(Error::BadRequest {
+                Err(Error::Invalid {
                     code: "invalid_scopes",
+                    fields,
                     ..
-                })
+                }) if fields.contains_key("scopes")
             ));
         }
         let admin = Actor::User {

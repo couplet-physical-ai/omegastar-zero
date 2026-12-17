@@ -57,8 +57,10 @@
 
 /* ---- ask for access ---- */
 .dx-ask { display: flex; flex-direction: column; gap: var(--s-2); width: 100%; max-width: 420px; }
-.dx-ask-row { display: flex; align-items: center; gap: var(--s-2); }
-.dx-ask-label { color: var(--ink-2); font-size: var(--fs); }
+.dx-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+/* Floated, the legend sits in the row beside the level instead of above it. */
+.dx-ask .dx-ask-row > legend { float: left; margin: 0; }
+.dx-ask-field { display: flex; flex-direction: column; gap: 4px; }
 .dx-ask-note { height: auto; min-height: 56px; padding: 6px 10px; resize: vertical; font: inherit; font-size: var(--fs); line-height: var(--lh); }
 .dx-ask-actions { display: flex; justify-content: flex-start; }
 .dx-ask-done { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--fs); }

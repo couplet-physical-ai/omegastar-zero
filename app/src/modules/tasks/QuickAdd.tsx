@@ -1,9 +1,9 @@
-import { useId, useState } from "react";
-
-import { ApiError } from "../../api/client";
-import { Icon, IconButton, Kbd, Select, Spinner, useToast } from "../../ui";
+import { FieldError, formKey, FormStatus, Icon, IconButton, Kbd, Select, Spinner, useForm } from "../../ui";
 import { tasksApi } from "./api";
+import { projectCreator } from "./creators";
 import { useTasks } from "./data";
+import { bound } from "./parts";
+import { taskTitle } from "./rules";
 import { lastProject, rememberProject } from "./state";
 import type { Status } from "./types";
 
@@ -15,6 +15,11 @@ export function focusQuickAdd(): boolean {
   if (!field) return false;
   field.focus();
   return true;
+}
+
+interface QuickValues {
+  title: string;
+  project: string;
 }
 
 /**
@@ -32,102 +37,97 @@ export function QuickAdd({
   onClearStatus?: () => void;
 }) {
   const { me, projects, publish, announce } = useTasks();
-  const toast = useToast();
-  const id = useId();
   const open = projects.filter((one) => !one.archived);
-  const [chosen, setChosen] = useState(() => {
-    const last = lastProject();
-    return open.some((one) => one.id === last) ? (last ?? "") : (open[0]?.id ?? "");
-  });
-  const target = project ?? (open.some((one) => one.id === chosen) ? chosen : (open[0]?.id ?? ""));
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
   const mine = project === undefined;
-
-  const submit = async () => {
-    const text = title.trim();
-    if (!text || !target || busy) return;
-    setBusy(true);
-    try {
+  const form = useForm({
+    formKey: formKey("tasks", "quick-add", project ?? "mine"),
+    initial: {
+      title: "",
+      project: (() => {
+        const last = lastProject();
+        return open.some((one) => one.id === last) ? (last ?? "") : (open[0]?.id ?? "");
+      })(),
+    },
+    rules: { title: taskTitle },
+    onSubmit: async (values: QuickValues) => {
       const task = await tasksApi.create(target, {
-        title: text,
+        title: values.title.trim(),
         ...(status ? { status: status.id } : {}),
         ...(mine ? { assignee_id: me } : {}),
       });
       rememberProject(target);
-      setTitle("");
+      return task;
+    },
+    onSuccess: (task, values) => {
+      form.reset({ title: "", project: values.project });
       publish({ kind: "saved", task });
       announce(`Created ${task.ref}, ${task.title}`);
-    } catch (error) {
-      toast({ tone: "error", message: "The task was not created", hint: error instanceof ApiError ? error.message : undefined });
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
+  const chosen = form.values.project;
+  const target = project ?? (open.some((one) => one.id === chosen) ? chosen : (open[0]?.id ?? ""));
+  const title = form.input("title", { hint: true });
 
   if (!target) return null;
   return (
-    <form
-      className="tasks-quick"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <span className="tasks-quick__icon">{busy ? <Spinner size={14} label="Adding" /> : <Icon name="plus" size={15} />}</span>
-      <input
-        id={id}
-        className="tasks-quick__input"
-        {...{ [QUICK_ADD]: "" }}
-        value={title}
-        placeholder={status ? `Add a task to ${status.name}` : "Add a task"}
-        aria-label={status ? `New task title, in ${status.name}` : "New task title"}
-        aria-describedby={`${id}-hint`}
-        autoComplete="off"
-        maxLength={500}
-        onChange={(event) => setTitle(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && (title || status)) {
-            event.preventDefault();
-            event.stopPropagation();
-            setTitle("");
-            onClearStatus?.();
-          } else if (event.key === "Escape") {
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      {status && onClearStatus ? (
-        <span className="tasks-quick__status">
-          {status.name}
-          <IconButton icon="close" label={`Stop adding to ${status.name}`} size="sm" onClick={onClearStatus} />
-        </span>
-      ) : null}
-      {mine ? (
-        <Select
-          className="tasks-quick__project"
-          aria-label="Project for new tasks"
-          value={target}
-          options={open.map((one) => ({ value: one.id, label: one.name }))}
-          onChange={(value) => {
-            setChosen(value);
-            rememberProject(value);
+    <form {...form.formProps} className="tasks-quick-form">
+      <FormStatus form={form} summary="never" />
+      <div className="tasks-quick">
+        <span className="tasks-quick__icon">{form.submitting ? <Spinner size={14} label="Adding" /> : <Icon name="plus" size={15} />}</span>
+        <input
+          {...title}
+          className="tasks-quick__input"
+          {...{ [QUICK_ADD]: "" }}
+          placeholder={status ? `Add a task to ${status.name}` : "Add a task"}
+          aria-label={status ? `New task title, in ${status.name}` : "New task title"}
+          autoComplete="off"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && (form.values.title || status)) {
+              event.preventDefault();
+              event.stopPropagation();
+              form.set("title", "");
+              form.setError("title", null);
+              onClearStatus?.();
+            } else if (event.key === "Escape") {
+              event.currentTarget.blur();
+            }
           }}
         />
-      ) : null}
-      <span className="tasks-quick__hint" id={`${id}-hint`}>
-        {title ? (
-          <>
-            <Kbd>Enter</Kbd> to add
-          </>
-        ) : (
-          <>
-            <span className="ui-visually-hidden">Shortcut: </span>
-            <Kbd>N</Kbd>
-          </>
-        )}
-        {mine ? <span className="ui-visually-hidden">. New tasks are assigned to you.</span> : null}
-      </span>
+        {status && onClearStatus ? (
+          <span className="tasks-quick__status">
+            {status.name}
+            <IconButton icon="close" label={`Stop adding to ${status.name}`} size="sm" onClick={onClearStatus} />
+          </span>
+        ) : null}
+        {mine ? (
+          <Select
+            className="tasks-quick__project"
+            name="project"
+            aria-label="Project for new tasks"
+            value={target}
+            options={open.map((one) => ({ value: one.id, label: one.name }))}
+            create={projectCreator}
+            onChange={(value) => {
+              form.set("project", value);
+              rememberProject(value);
+            }}
+          />
+        ) : null}
+        <span className="tasks-quick__hint" id={`${title.id}-hint`}>
+          {form.values.title ? (
+            <>
+              <Kbd>Enter</Kbd> to add
+            </>
+          ) : (
+            <>
+              <span className="ui-visually-hidden">Shortcut: </span>
+              <Kbd>N</Kbd>
+            </>
+          )}
+          {mine ? <span className="ui-visually-hidden">. New tasks are assigned to you.</span> : null}
+        </span>
+      </div>
+      <FieldError field={bound(form.field("title", { hint: true }))} />
     </form>
   );
 }

@@ -1,15 +1,18 @@
 // The comment box: the app's MentionInput (typing @ offers people: ↑ ↓, Enter or Tab picks), ⌘/Ctrl+Enter sends,
-// Escape cancels. Sending clears it at once (optimistic); a refusal puts the text back with the server's hint.
+// Escape cancels. Sending clears it at once (optimistic); a refusal puts the text back with the server's words.
+// What is typed is kept per page and thread until it is posted, so a reload or a failed post loses nothing.
 // People come from the Docs principals op, so a mention names someone the Docs server knows.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AlertCircle } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { type FieldBinding, FieldError, FormStatus, useForm } from "../../../../../ui";
 import { MentionInput } from "../../../../../ui/people";
 import { mentionMarkup, parseMentions } from "../../../../../ui/mentions";
 import type { PeopleSource, PersonRef } from "../../../../../ui/peopleSearch";
 import { keys } from "../../../host/human";
+import { withWords } from "../../../host/connect";
 import { docs } from "../../../data/store";
 import { personId } from "../../../data/people";
+import { commentBody, commentServerCodes, commentServerFields } from "../../../rules";
 import { textToBody, type MentionPick, type PMNode } from "./body";
 import { cx } from "./ctx";
 import { errorWords } from "./model";
@@ -22,6 +25,8 @@ export interface ComposerDraft {
 }
 
 export interface ComposerProps {
+  /** Where the typed text is kept until it is posted: page and thread, as `formKey("docs", "comment", page, "reply", thread)`. */
+  draftKey: string | null;
   label: string;
   placeholder: string;
   submitLabel: string;
@@ -31,11 +36,16 @@ export interface ComposerProps {
   /** One quiet line until focused (replies, the page box). */
   collapsed?: boolean;
   autoFocus?: boolean;
-  /** Edits keep the text until the server answers; new comments clear at once. */
+  /** Edits keep the text until the server answers; new comments clear at once and come back if the post fails. */
   clearOnSend?: boolean;
   onSubmit(d: ComposerDraft): Promise<unknown> | void;
   onCancel?(): void;
   className?: string;
+}
+
+interface ComposerValues {
+  /** The box's text, mentions as `@[Name](person:id)`. */
+  body: string;
 }
 
 const MAX_HITS = 8;
@@ -74,49 +84,57 @@ function autosize(el: HTMLTextAreaElement | null | undefined) {
 
 export function Composer(p: ComposerProps) {
   const { clearOnSend = true } = p;
-  const [markup, setMarkup] = useState(() => toMarkup(p.initialText ?? "", p.initialMentions ?? []));
-  const [error, setError] = useState<string | null>(p.initialError ?? null);
   const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLDivElement>(null);
-  const live = useRef(true);
-  const errId = useId();
-  const text = parseMentions(markup).text;
-  const area = () => field.current?.querySelector("textarea");
-  useEffect(() => () => void (live.current = false), []);
+  const form = useForm({
+    formKey: p.draftKey,
+    initial: { body: toMarkup(p.initialText ?? "", p.initialMentions ?? []) },
+    rules: { body: commentBody },
+    serverFields: commentServerFields,
+    serverCodes: commentServerCodes,
+    afterSuccess: "reset",
+    onSubmit: async ({ body }: ComposerValues) => {
+      setSaved(false);
+      if (clearOnSend) form.set("body", "");
+      try {
+        await p.onSubmit(draftOf(body));
+        return "posted" as const;
+      } catch (e) {
+        // Stored, only its audit entry isn't (docs_write_unaudited): nothing to send again, so the box stays empty.
+        if (isSaved(e)) return "saved" as const;
+        // The text comes back, unless a new comment was typed while this one was out.
+        if (clearOnSend) form.patch((v) => (v.body ? {} : { body }));
+        throw withWords(e, errorWords(e));
+      }
+    },
+    onSuccess: (r) => setSaved(r === "saved"),
+  });
+  const bound = form.field("body");
+  const text = parseMentions(bound.value).text;
+  const busy = form.submitting && !clearOnSend;
+  // The refusal of a post that unmounted this box (a new inline thread) shows when it comes back.
+  const refused = useRef(p.initialError ?? null);
+  useEffect(() => {
+    const words = refused.current;
+    if (!words) return;
+    refused.current = null;
+    form.fail(withWords(null, words));
+  });
   useEffect(() => {
     if (p.autoFocus) field.current?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [p.autoFocus]);
-  const open = !p.collapsed || focused || !!text || !!error;
+  const open = !p.collapsed || focused || !!text || !!form.message || !!bound.error || form.restored;
   // Every render: the box grows with its text and with the rows it opens to.
   useLayoutEffect(() => autosize(field.current?.querySelector("textarea")));
 
-  const send = async () => {
-    if (!text.trim() || busy) return;
-    const was = markup;
-    const d = draftOf(markup);
-    setError(null);
-    setSaved(false);
-    if (clearOnSend) setMarkup("");
-    else setBusy(true);
-    try {
-      await p.onSubmit(d);
-    } catch (e) {
-      if (!live.current) return;
-      // Stored, only its audit entry isn't (docs_write_unaudited): nothing to send again, so the box stays empty.
-      if (isSaved(e)) return void (setMarkup(""), setError(null), setSaved(true));
-      if (clearOnSend) setMarkup((m) => m || was);
-      setError(errorWords(e));
-    } finally {
-      if (live.current) setBusy(false);
-    }
+  const send = () => {
+    if (text.trim()) void form.submit();
   };
-
   const cancel = () => {
-    setMarkup("");
-    setError(null);
-    area()?.blur();
+    form.discard();
+    setSaved(false);
+    field.current?.querySelector("textarea")?.blur();
     p.onCancel?.();
   };
 
@@ -124,7 +142,7 @@ export function Composer(p: ComposerProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      void send();
+      send();
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -133,39 +151,43 @@ export function Composer(p: ComposerProps) {
   };
 
   return (
-    <div className={cx("cm-composer", open && "open", p.className)}>
+    <form {...form.formProps} className={cx("cm-composer", open && "open", p.className)}>
+      <FormStatus form={form} summary="never" />
       <div className="cm-field" ref={field}>
         <MentionInput
+          id={bound.id}
+          name={bound.name}
           className="field cm-input"
           rows={open ? 2 : 1}
-          value={markup}
-          onChange={setMarkup}
+          value={bound.value}
+          onChange={bound.onChange}
           source={docsPeople}
           placeholder={p.placeholder}
           aria-label={p.label}
-          aria-describedby={error ? errId : undefined}
+          aria-invalid={bound.error ? true : undefined}
+          aria-describedby={bound.describedBy}
+          aria-required={bound.required || undefined}
           readOnly={busy}
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
         />
       </div>
-      {saved && !error && <p className="cm-saved" role="status">Your comment was saved.</p>}
-      {error && (
-        <p className="cm-error" id={errId} role="alert">
-          <AlertCircle size={13} aria-hidden />
-          <span>{error}</span>
-        </p>
-      )}
+      {bound.error ? (
+        <div className="cm-error">
+          <FieldError field={bound as FieldBinding} />
+        </div>
+      ) : null}
+      {saved && !form.message && <p className="cm-saved" role="status">Your comment was saved.</p>}
       {open && (
         <div className="cm-composer-actions">
           <span className="cm-hint">{keys("mod+enter")} to send</span>
           <button type="button" className="btn ghost" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>Cancel</button>
-          <button type="button" className="btn primary" disabled={!text.trim() || busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void send()}>
+          <button type="submit" className="btn primary" disabled={!text.trim() || busy} onMouseDown={(e) => e.preventDefault()}>
             {busy ? "Saving…" : p.submitLabel}
           </button>
         </div>
       )}
-    </div>
+    </form>
   );
 }

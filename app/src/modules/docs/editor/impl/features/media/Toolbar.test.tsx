@@ -11,6 +11,7 @@ import type { DocServices } from "../../../types";
 import type { FeatureCtx } from "../types";
 import { mediaExtension } from "./extension";
 import { MediaToolbar } from "./Toolbar";
+import { unmarkedFields } from "../../../../../../ui/form/testing";
 
 const editors: Editor[] = [];
 afterEach(() => {
@@ -52,5 +53,34 @@ describe("media toolbar open", () => {
   it("opens allowed URLs", () => {
     expect(clickOpen(card, "https://example.com/b")).toHaveBeenCalledWith("https://example.com/b");
     expect(clickOpen(embed, "https://youtu.be/dQw4w9WgXcQ")).toHaveBeenCalledWith("https://youtu.be/dQw4w9WgXcQ");
+  });
+});
+
+/** Opens the toolbar on `block` and its alt text or size form with `button`; the form's field. */
+function openForm(block: JSONContent, button: string) {
+  cleanup();
+  const { editor, ctx, node } = setup(block);
+  render(<MediaToolbar editor={editor} ctx={ctx} pos={0} node={node} onView={() => {}} />);
+  fireEvent.click(document.querySelector(`button[aria-label="${button}"]`)!);
+  return document.querySelector<HTMLInputElement>(".os-media-form input")!;
+}
+const mark = (input: HTMLInputElement) => input.labels?.[0]?.querySelector(".ui-field__mark")?.textContent;
+
+describe("media toolbar forms", () => {
+  it("an embed's height says Required, and an empty one is refused on the field", () => {
+    const height = openForm(embed, "Resize");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(mark(height)).toBe("Required");
+    expect(height.getAttribute("aria-required")).toBe("true");
+    fireEvent.change(height, { target: { value: "" } });
+    fireEvent.submit(height.form!);
+    expect(height.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(`${height.id}-error`)?.textContent).toBe("Height is required.");
+  });
+
+  it("an image's alt text says Optional", () => {
+    const alt = openForm({ type: "image", attrs: { src: "https://example.com/a.png", alt: "" } }, "Add alt text");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(mark(alt)).toBe("Optional");
   });
 });

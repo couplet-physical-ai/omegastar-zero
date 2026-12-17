@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::auth::{forget_user, user_info};
 use crate::bootstrap::GOOGLE_SETTING;
-use crate::credentials::{PASSKEY, Passkey, WaysIn, check_new_password, generate_password, label};
+use crate::credentials::{
+    PASSKEY, Passkey, WaysIn, check_new_password, generate_password, label, policy_refusal,
+};
 use crate::flows::passkeys_unavailable;
 use crate::http::{Items, Oidc, PageQuery, PasswordCheck, page};
 use crate::kc::{Keycloak, PasswordKind};
@@ -224,7 +226,7 @@ pub(crate) async fn set_password(
     Json(body): Json<NewPassword>,
 ) -> Result<StatusCode> {
     let person = person(&actor)?;
-    check_new_password(&body.new)?;
+    check_new_password("new", &body.new)?;
     let kc = Keycloak::new(&state).await?;
     let (ways, _) = ways_in(&state, &kc, person).await?;
     if ways.password {
@@ -246,7 +248,8 @@ pub(crate) async fn set_password(
         });
     }
     kc.reset_password(person, &Secret::new(body.new), PasswordKind::Permanent)
-        .await?;
+        .await
+        .map_err(|error| policy_refusal("new", error))?;
     let action = if ways.password {
         "access.password.change"
     } else {
@@ -342,7 +345,7 @@ pub(crate) async fn reset_password(
     let temporary = body.temporary.unwrap_or(true);
     let (password, generated) = match body.password {
         Some(password) => {
-            check_new_password(&password)?;
+            check_new_password("password", &password)?;
             (password, false)
         }
         None => (generate_password()?, true),
@@ -355,7 +358,8 @@ pub(crate) async fn reset_password(
         PasswordKind::Permanent
     };
     kc.reset_password(id, &Secret::new(password.clone()), kind)
-        .await?;
+        .await
+        .map_err(|error| policy_refusal("password", error))?;
     forget_user(id);
     record(
         &state,

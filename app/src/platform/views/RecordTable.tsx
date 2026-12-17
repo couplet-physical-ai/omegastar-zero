@@ -232,6 +232,7 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
           <>
             <RecordForm
               key={editing === "new" ? "new" : editing.id}
+              slug={slug}
               collection={spec}
               record={editing === "new" ? null : editing}
               fields={formFields}

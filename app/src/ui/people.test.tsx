@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../api/client";
 import { webTransport } from "../api/transport";
+import { type CreateFormProps, type Creator, PermissionsProvider } from "./form/create";
 import { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, menuKey } from "./people";
 import { type PersonRef, type PrincipalRef, searchPrincipals } from "./peopleSearch";
 
@@ -211,6 +212,16 @@ function Principals({ kinds, start = [] }: { kinds: PrincipalRef["kind"][]; star
   );
 }
 
+function NewTeam({ initialText, onCreated }: CreateFormProps<PrincipalRef>) {
+  return (
+    <dialog open aria-label="New team">
+      <button type="button" onClick={() => onCreated(P("team:t-9", "team", initialText))}>
+        Create team
+      </button>
+    </dialog>
+  );
+}
+
 const ALL_KINDS: PrincipalRef["kind"][] = ["everyone", "person", "department", "team", "group", "role", "agent"];
 
 describe("PeoplePicker with principal kinds", () => {
@@ -250,6 +261,30 @@ describe("PeoplePicker with principal kinds", () => {
     expect(input.getAttribute("aria-activedescendant")).toMatch(/-1$/);
     await press(input, "Escape");
     expect(input.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("ends with Add new … per creator for people who may create, and picks what was made", async () => {
+    const teams: Creator<PrincipalRef> = { noun: "team", permission: "people:write", Form: NewTeam };
+    const roles: Creator<PrincipalRef> = { noun: "role", permission: "access:admin", Form: NewTeam };
+    function Creating() {
+      const [value, setValue] = useState<string[]>([]);
+      return (
+        <PermissionsProvider can={(permission) => permission === "people:write"}>
+          <PeoplePicker label="Who" value={value} onChange={setValue} kinds={ALL_KINDS} principalSource={principalSource} createPrincipals={[teams, roles]} />
+          <output>{value.join(",")}</output>
+        </PermissionsProvider>
+      );
+    }
+    const host = await render(<Creating />);
+    const input = host.querySelector("input") as HTMLInputElement;
+    await type(input, "Ops crew");
+    expect(options(host)).toEqual(["Add new team…"]);
+    expect(input.getAttribute("aria-activedescendant")).toBe(host.querySelector('[role="option"]')?.id);
+    await press(input, "Enter");
+    const create = [...document.body.querySelectorAll("button")].find((button) => button.textContent === "Create team");
+    await act(async () => create?.click());
+    expect(host.querySelector("output")?.textContent).toBe("team:t-9");
+    expect([...host.querySelectorAll(".ui-person-chip__name")].map((chip) => chip.textContent)).toEqual(["Ops crew"]);
   });
 
   it("offers only the kinds asked for", async () => {

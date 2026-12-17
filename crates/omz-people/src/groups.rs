@@ -131,9 +131,50 @@ pub(crate) async fn team_members(state: &AppState, team_id: Uuid) -> Result<Vec<
 pub(crate) async fn validate_team_ids(state: &AppState, ids: &[Uuid]) -> Result<()> {
     let kc = Keycloak::new(state).await?;
     for id in ids {
-        group_by_id(&kc, GroupTable::Team, *id).await?;
+        group_by_id(&kc, GroupTable::Team, *id)
+            .await
+            .map_err(|error| {
+                unknown(
+                    error,
+                    "unknown_team",
+                    "team_ids",
+                    "This team does not exist",
+                )
+            })?;
     }
     Ok(())
+}
+
+/// Checks that `id`, sent as `manager_id`, is an active person.
+pub(crate) async fn active_manager(state: &AppState, id: Uuid) -> Result<()> {
+    let manager = store::find_person(state.db()?.pool(), id)
+        .await
+        .map_err(|error| {
+            unknown(
+                error,
+                "unknown_manager",
+                "manager_id",
+                "This person does not exist",
+            )
+        })?;
+    if manager.active {
+        Ok(())
+    } else {
+        Err(Error::field(
+            "inactive_manager",
+            "manager_id",
+            "Choose an active person as manager",
+        ))
+    }
+}
+
+/// Turns a missing record named by a body field into a validation failure on that field.
+fn unknown(error: Error, code: &'static str, field: &str, message: &str) -> Error {
+    if matches!(error, Error::NotFound { .. }) {
+        Error::field(code, field, message)
+    } else {
+        error
+    }
 }
 
 pub(crate) async fn member_ids(state: &AppState, table: GroupTable, id: Uuid) -> Result<Vec<Uuid>> {
@@ -154,7 +195,13 @@ pub(crate) async fn department_id(state: &AppState, name: &str) -> Result<Uuid> 
         .await?
         .into_iter()
         .find(|group| group.name.eq_ignore_ascii_case(name) && in_category(group, "departments"))
-        .ok_or(Error::NotFound { what: "department" })?;
+        .ok_or_else(|| {
+            Error::field(
+                "unknown_department",
+                "department",
+                "This department does not exist",
+            )
+        })?;
     let mut tx = state.db()?.pool().begin().await?;
     store::ensure_group(&mut tx, GroupTable::Department, group.id, &group.name).await?;
     tx.commit().await?;
@@ -164,15 +211,16 @@ pub(crate) async fn department_id(state: &AppState, name: &str) -> Result<Uuid> 
 /// Checks that `id` is a department, for a person created with `department_id`.
 pub(crate) async fn known_department(state: &AppState, id: Uuid) -> Result<Uuid> {
     let kc = Keycloak::new(state).await?;
-    let group = match group_by_id(&kc, GroupTable::Department, id).await {
-        Err(Error::NotFound { .. }) => {
-            return Err(Error::BadRequest {
-                code: "unknown_department",
-                message: format!("department_id {id} is not a department"),
-            });
-        }
-        found => found?,
-    };
+    let group = group_by_id(&kc, GroupTable::Department, id)
+        .await
+        .map_err(|error| {
+            unknown(
+                error,
+                "unknown_department",
+                "department_id",
+                "This department does not exist",
+            )
+        })?;
     let mut tx = state.db()?.pool().begin().await?;
     store::ensure_group(&mut tx, GroupTable::Department, group.id, &group.name).await?;
     tx.commit().await?;
@@ -228,7 +276,16 @@ async fn person_ref(state: &AppState, id: Uuid) -> Result<PersonRef> {
 
 async fn validate_lead(state: &AppState, lead_id: Option<Uuid>) -> Result<()> {
     if let Some(id) = lead_id {
-        store::find_person(state.db()?.pool(), id).await?;
+        store::find_person(state.db()?.pool(), id)
+            .await
+            .map_err(|error| {
+                unknown(
+                    error,
+                    "unknown_lead",
+                    "lead_id",
+                    "This person does not exist",
+                )
+            })?;
     }
     Ok(())
 }

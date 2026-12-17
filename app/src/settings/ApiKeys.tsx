@@ -1,6 +1,8 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
-import { api, ApiError } from "../api/client";
+import "./apikeys.css";
+
+import { api } from "../api/client";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
 import {
@@ -11,14 +13,19 @@ import {
   CopyField,
   Dialog,
   EmptyState,
-  Field,
-  Input,
+  fieldAria,
+  FieldGroup,
+  FormDialog,
+  formKey,
   Spinner,
   Table,
+  TextField,
   Toolbar,
+  useForm,
   useToast,
 } from "../ui";
 import { formatDate } from "./format";
+import { keyRules, keyServerCodes, type NewKeyValues } from "./rules";
 
 export interface ApiKey {
   id: string;
@@ -100,28 +107,60 @@ function ScopeDetails({ apiKey, onClose }: { apiKey: ApiKey; onClose: () => void
   );
 }
 
+const scopeOf = (group: string, level: string): string => (group === "Roles" ? level : `${group}:${level}`);
+
+/** The scope checkboxes, grouped as the key list shows them; one field of the form, a list of scopes. */
+function ScopeField({ choices }: { choices: string[] }) {
+  const groups = groupScopes(choices);
+  const first = groups[0] ? scopeOf(groups[0][0], groups[0][1][0] ?? "") : "";
+  return (
+    <FieldGroup name="scopes" label="Scopes" className="settings__scopes">
+      {(field) => {
+        const scopes = Array.isArray(field.value) ? (field.value as string[]) : [];
+        return groups.map(([group, names]) => (
+          <div key={group} className="settings__scope-row" role="group" aria-labelledby={`${field.id}-${group}`}>
+            <span id={`${field.id}-${group}`} className="settings__scope-name">
+              {group}
+            </span>
+            {names.map((level) => {
+              const scope = scopeOf(group, level);
+              return (
+                <Checkbox
+                  key={scope}
+                  name="scopes"
+                  value={scope}
+                  label={level}
+                  aria-label={scope}
+                  checked={scopes.includes(scope)}
+                  onChange={(on) => field.onChange(on ? [...scopes, scope] : scopes.filter((item) => item !== scope))}
+                  {...(scope === first ? { id: field.id, ...fieldAria(field) } : {})}
+                />
+              );
+            })}
+          </div>
+        ));
+      }}
+    </FieldGroup>
+  );
+}
+
 function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { me } = useSession();
   const choices = scopeChoices(me.roles, me.permissions);
-  const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<string[]>(choices);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The token lives only here, never in the form's values, so no draft can hold it.
   const [token, setToken] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const created = await api.post<{ token: string }>("/api/keys", { name: name.trim(), scopes });
+  const form = useForm({
+    formKey: formKey("settings", "api-key", "new"),
+    initial: { name: "", scopes: choices },
+    rules: choices.length > 0 ? keyRules : { name: keyRules.name },
+    serverCodes: choices.length > 0 ? keyServerCodes : { invalid_name: keyServerCodes.invalid_name },
+    onSubmit: (values: NewKeyValues) =>
+      api.post<{ token: string }>("/api/keys", { name: values.name.trim(), scopes: values.scopes.filter((scope) => choices.includes(scope)) }),
+    onSuccess: (created) => {
       setToken(created.token);
       onCreated();
-    } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : String(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+  });
   if (token) {
     return (
       <Dialog open title="Key created" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
@@ -134,47 +173,10 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
     );
   }
   return (
-    <Dialog
-      open
-      title="New API key"
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="create-key" busy={busy} disabled={!name.trim()}>
-            Create key
-          </Button>
-        </>
-      }
-    >
-      <form id="create-key" className="stack" onSubmit={submit}>
-        <Field label="Name" hint="Where you will use it, such as “laptop CLI” or “build agent”." error={error || undefined}>
-          {(id) => <Input id={id} value={name} autoFocus onChange={(event) => setName(event.target.value)} />}
-        </Field>
-        {choices.length > 0 ? (
-          <fieldset className="settings__scopes">
-            <legend className="ui-field__label">Scopes</legend>
-            {groupScopes(choices).map(([group, names]) => (
-              <fieldset key={group} className="settings__scope-row">
-                <legend>{group}</legend>
-                {names.map((level) => {
-                  const scope = group === "Roles" ? level : `${group}:${level}`;
-                  return (
-                    <Checkbox
-                      key={scope}
-                      label={level}
-                      aria-label={scope}
-                      checked={scopes.includes(scope)}
-                      onChange={(on) => setScopes((all) => (on ? [...all, scope] : all.filter((item) => item !== scope)))}
-                    />
-                  );
-                })}
-              </fieldset>
-            ))}
-          </fieldset>
-        ) : null}
-      </form>
-    </Dialog>
+    <FormDialog form={form} title="New API key" submit="Create key" onClose={onClose} className="stack">
+      <TextField name="name" label="Name" hint="Where you will use it, such as “laptop CLI” or “build agent”." autoComplete="off" autoFocus />
+      {choices.length > 0 ? <ScopeField choices={choices} /> : null}
+    </FormDialog>
   );
 }
 

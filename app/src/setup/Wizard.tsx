@@ -1,11 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, setSetupToken } from "../api/client";
 import { desktop, type Profile } from "../host";
 import { Logo, MarkBackdrop } from "../shell/Logo";
-import { Button, Field, Icon, Input, StatusDot, Textarea } from "../ui";
+import { Button, fieldAria, Form, FormField, formKey, Icon, Input, StatusDot, SubmitButton, TextAreaField, useForm } from "../ui";
 import { decodePairingCode, fingerprintFrom, serverAddress, serverUrl, setupTokenFrom } from "./pairing";
 import { ProgressPanel } from "./ProgressPanel";
+import { connectRules, type ConnectValues, pairRules, type PairValues } from "./rules";
 import {
   AdminScreen,
   type AdminCreated,
@@ -40,12 +41,11 @@ interface Attempt {
   detail?: string;
 }
 
+const WRONG_CODE = "wrong_pairing_code";
+
 function PairScreen({ host, onPaired, onBack, notice }: { host: WizardHost; onPaired: (profile: Profile | null) => void; onBack?: () => void; notice: string }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(notice);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
-  const pairDesktop = async () => {
+  const pairDesktop = async (code: string) => {
     const pairing = decodePairingCode(code);
     const urls = pairing.hosts.map((address) => serverUrl(address, pairing.port));
     setAttempts(urls.map((url) => ({ url, status: "trying" })));
@@ -67,149 +67,140 @@ function PairScreen({ host, onPaired, onBack, notice }: { host: WizardHost; onPa
       cause: lastFailure,
     });
   };
-  const pairWeb = async () => {
+  const pairWeb = async (code: string) => {
     const token = setupTokenFrom(code);
     setSetupToken(token);
     try {
       await api.get("/api/setup/state");
     } catch (failure) {
       setSetupToken(null);
-      if (failure instanceof ApiError && failure.status === 401) throw new Error("That code does not belong to this server. Copy it again from the install screen.", { cause: failure });
+      if (failure instanceof ApiError && failure.status === 401) {
+        throw new ApiError(401, WRONG_CODE, "That code does not belong to this server. Copy it again from the install screen.");
+      }
       throw failure;
     }
     sessionStorage.setItem(WEB_TOKEN_KEY, token);
     return null;
   };
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      onPaired(host.kind === "desktop" ? await pairDesktop() : await pairWeb());
-    } catch (failure) {
-      setError(errorText(failure));
-      setBusy(false);
-    }
-  };
+  const form = useForm({
+    // The code carries the setup token, so it is a secret and this form keeps no draft.
+    formKey: null,
+    initial: { code: "" },
+    rules: pairRules(host.kind === "desktop"),
+    secret: ["code"],
+    serverCodes: { [WRONG_CODE]: "code" },
+    onSubmit: (values: PairValues) => (host.kind === "desktop" ? pairDesktop(values.code) : pairWeb(values.code)),
+    onSuccess: (profile) => onPaired(profile),
+  });
+  const noticed = useRef(false);
+  useEffect(() => {
+    if (!notice || noticed.current) return;
+    noticed.current = true;
+    form.setError("code", notice);
+  });
   return (
-    <form onSubmit={submit}>
+    <>
       <ScreenHead step={host.kind === "desktop" ? "Step 2" : "Setup"} title="Paste the pairing code">
         <p>
           The installer prints it when the server is up, and the server's install page shows it too. It starts with <code>OMZ1-</code>.
         </p>
       </ScreenHead>
-      <Field label="Pairing code" error={error || undefined}>
-        {(id) => (
-          <Textarea
-            id={id}
-            className="ui-input--mono"
-            rows={4}
-            autoFocus
-            spellCheck={false}
-            placeholder="OMZ1-…"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-          />
-        )}
-      </Field>
-      {attempts.length > 0 ? (
-        <ul className="attempts" aria-label="Addresses tried">
-          {attempts.map((attempt) => (
-            <li key={attempt.url}>
-              <code>{attempt.url}</code>
-              <StatusDot
-                tone={attempt.status === "ok" ? "ok" : attempt.status === "failed" ? "error" : "info"}
-                label={attempt.status === "ok" ? "Connected" : attempt.status === "failed" ? "No answer" : "Trying"}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="wizard__actions">
-        {onBack ? (
-          <Button variant="ghost" icon="arrowLeft" onClick={onBack} disabled={busy}>
-            Back
-          </Button>
+      <Form form={form} aria-label="Pairing code">
+        <TextAreaField name="code" label="Pairing code" rows={4} mono secret autoFocus placeholder="OMZ1-…" />
+        {attempts.length > 0 ? (
+          <ul className="attempts" aria-label="Addresses tried">
+            {attempts.map((attempt) => (
+              <li key={attempt.url}>
+                <code>{attempt.url}</code>
+                <StatusDot
+                  tone={attempt.status === "ok" ? "ok" : attempt.status === "failed" ? "error" : "info"}
+                  label={attempt.status === "ok" ? "Connected" : attempt.status === "failed" ? "No answer" : "Trying"}
+                />
+              </li>
+            ))}
+          </ul>
         ) : null}
-        <Button variant="primary" type="submit" busy={busy} disabled={!code.trim()}>
-          Connect
-        </Button>
-      </div>
-    </form>
+        <div className="wizard__actions">
+          {onBack ? (
+            <Button variant="ghost" icon="arrowLeft" onClick={onBack} disabled={form.submitting}>
+              Back
+            </Button>
+          ) : null}
+          <SubmitButton>Connect</SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 
 /** Signs in to a server that finished setup: its address and certificate fingerprint instead of a pairing code. */
 function ConnectScreen({ onConnected, onBack }: { onConnected: () => void; onBack: () => void }) {
-  const [address, setAddress] = useState("");
-  const [fingerprint, setFingerprint] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const url = serverAddress(address);
-      const pin = fingerprintFrom(fingerprint);
+  const form = useForm({
+    formKey: formKey("setup", "connect"),
+    initial: { address: "", fingerprint: "" },
+    rules: connectRules,
+    onSubmit: async (values: ConnectValues) => {
+      const url = serverAddress(values.address);
+      const pin = fingerprintFrom(values.fingerprint);
       const health = await desktop.probe(url, pin);
       if (health.mode === "setup") throw new Error("This server is still being set up. Pair with the code the installer printed.");
       await desktop.saveProfile({ url, fingerprint: pin || null, setup_token: null, api_key: null, session: null });
-      onConnected();
-    } catch (failure) {
-      setError(errorText(failure));
-      setBusy(false);
-    }
-  };
+    },
+    onSuccess: onConnected,
+  });
+  // `TextField` takes no `autoCorrect`, which Safari would otherwise apply to an address or a fingerprint.
+  const plain = { autoCapitalize: "off", autoCorrect: "off", spellCheck: false } as const;
   return (
-    <form onSubmit={submit}>
+    <>
       <ScreenHead title="Connect to a running server">
         <p>
           Use the address your admin gave you. A server without its own domain also needs its certificate fingerprint: ask your admin
           for it, or copy it from the profile of a computer that already connects (<code>omzero profile show</code>).
         </p>
       </ScreenHead>
-      <div className="stack">
-        <Field label="Server address">
-          {(id) => (
-            <Input
-              id={id}
-              mono
-              autoFocus
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              inputMode="url"
-              placeholder="https://203.0.113.7:7443"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-          )}
-        </Field>
-        <Field label="Certificate fingerprint" hint="Leave empty when the server has a domain with a public certificate." error={error || undefined}>
-          {(id) => (
-            <Input
-              id={id}
-              mono
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="SHA-256, 64 hex digits"
-              value={fingerprint}
-              onChange={(event) => setFingerprint(event.target.value)}
-            />
-          )}
-        </Field>
-      </div>
-      <div className="wizard__actions">
-        <Button variant="ghost" icon="arrowLeft" onClick={onBack} disabled={busy}>
-          Back
-        </Button>
-        <Button variant="primary" type="submit" busy={busy} disabled={!address.trim()}>
-          Connect
-        </Button>
-      </div>
-    </form>
+      <Form form={form} aria-label="Server">
+        <div className="stack">
+          <FormField name="address" label="Server address">
+            {(field) => (
+              <Input
+                id={field.id}
+                name={field.name}
+                mono
+                autoFocus
+                {...plain}
+                inputMode="url"
+                placeholder="https://203.0.113.7:7443"
+                value={String(field.value ?? "")}
+                onChange={(event) => field.onChange(event.target.value)}
+                onBlur={field.onBlur}
+                {...fieldAria(field)}
+              />
+            )}
+          </FormField>
+          <FormField name="fingerprint" label="Certificate fingerprint" hint="Leave empty when the server has a domain with a public certificate.">
+            {(field) => (
+              <Input
+                id={field.id}
+                name={field.name}
+                mono
+                {...plain}
+                placeholder="SHA-256, 64 hex digits"
+                value={String(field.value ?? "")}
+                onChange={(event) => field.onChange(event.target.value)}
+                onBlur={field.onBlur}
+                {...fieldAria(field)}
+              />
+            )}
+          </FormField>
+        </div>
+        <div className="wizard__actions">
+          <Button variant="ghost" icon="arrowLeft" onClick={onBack} disabled={form.submitting}>
+            Back
+          </Button>
+          <SubmitButton>Connect</SubmitButton>
+        </div>
+      </Form>
+    </>
   );
 }
 

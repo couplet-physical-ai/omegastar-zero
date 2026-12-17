@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { CheckboxField, type CreateFormProps, type Creator, type FieldBinding, fieldAria, FieldError, FieldLabel, FormDialog, FormStatus, formKey, TextField, useCreateEntry, useForm } from "../../ui";
+import type { PersonRef } from "../../ui/peopleSearch";
+import { personCreator } from "../people/creators";
 import { matchUsers } from "./autocomplete";
 import { Avatar, Icon, Modal } from "./parts";
 import type { ChatState } from "./reducer";
+import { CHAT_WRITE, type ChannelValues, channelRules, channelServerFields, type NewDmValues, newDmRules } from "./rules";
 import { avatarUrl, htmlToText, type RewriteOptions } from "./sanitize";
-import { chatErrorMessage } from "./zulip";
+import { chatErrorMessage, chatFailure, type User, zulip } from "./zulip";
 
 export function ChannelBrowser({
   state,
@@ -13,7 +17,6 @@ export function ChannelBrowser({
   onJoin,
   onLeave,
   onOpen,
-  onCreate,
 }: {
   state: ChatState;
   onClose(): void;
@@ -21,12 +24,12 @@ export function ChannelBrowser({
   onJoin(name: string): Promise<void>;
   onLeave(name: string): Promise<void>;
   onOpen(streamId: number): void;
-  onCreate(): void;
 }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const create = useCreateEntry(streamCreator, (stream) => onOpen(stream.stream_id));
   useEffect(() => {
     onLoad()
       .catch((e: unknown) => setError(chatErrorMessage(e)))
@@ -49,16 +52,7 @@ export function ChannelBrowser({
   };
 
   return (
-    <Modal
-      title="Browse channels"
-      onClose={onClose}
-      width={560}
-      footer={
-        <button type="button" className="ui-btn" onClick={onCreate}>
-          <Icon name="plus" size={14} /> Create a channel
-        </button>
-      }
-    >
+    <Modal title="Browse channels" onClose={onClose} width={560}>
       <input className="ui-input" placeholder="Search channels" value={query} autoFocus onChange={(e) => setQuery(e.target.value)} aria-label="Search channels" />
       {error ? <p className="chat-error-text">{error}</p> : null}
       <ul className="chat-browse-list">
@@ -94,77 +88,62 @@ export function ChannelBrowser({
           );
         })}
         {loaded && streams.length === 0 ? <li className="chat-muted chat-pad">No channels match.</li> : null}
+        {create.allowed ? (
+          <li>
+            <button type="button" className="chat-plain chat-browse-main" onClick={() => create.start(query.trim())}>
+              <span className="chat-browse-name">
+                <Icon name="plus" size={14} /> {create.label}
+              </span>
+            </button>
+          </li>
+        ) : null}
       </ul>
+      {create.dialog}
     </Modal>
   );
 }
 
-export function CreateChannel({
-  onClose,
-  onCreate,
-}: {
-  onClose(): void;
-  onCreate(name: string, description: string, isPrivate: boolean): Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [isPrivate, setPrivate] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async () => {
-    if (!name.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onCreate(name.trim(), description.trim(), isPrivate);
-      onClose();
-    } catch (e) {
-      setError(chatErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+export interface NewStream {
+  stream_id: number;
+  name: string;
+}
+
+/** Makes a channel and joins it, as the chat server does in one call, then asks for its id. */
+async function createStream(values: ChannelValues): Promise<NewStream> {
+  const name = values.name.trim();
+  await zulip.post("/users/me/subscriptions", { subscriptions: [{ name, description: values.description.trim() }], invite_only: values.isPrivate });
+  const found = await zulip.get<{ stream_id: number }>("/get_stream_id", { stream: name });
+  return { stream_id: found.stream_id, name };
+}
+
+export function NewChannel({ initialText, onCreated, onClose }: CreateFormProps<NewStream>) {
+  const form = useForm({
+    formKey: formKey("chat", "channel", "new"),
+    initial: { name: initialText, description: "", isPrivate: false } as ChannelValues,
+    rules: channelRules,
+    serverFields: channelServerFields,
+    onSubmit: (values: ChannelValues) => createStream(values).catch((error: unknown) => Promise.reject(chatFailure(error))),
+    onSuccess: onCreated,
+  });
   return (
-    <Modal
-      title="Create a channel"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="ui-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="ui-btn ui-btn--primary" disabled={!name.trim() || busy} onClick={() => void submit()}>
-            Create
-          </button>
-        </>
-      }
-    >
-      <form
-        className="chat-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <label className="chat-field">
-          <span>Name</span>
-          <input className="ui-input" value={name} autoFocus maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. project-apollo" />
-        </label>
-        <label className="chat-field">
-          <span>Description</span>
-          <input className="ui-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is this channel about?" />
-        </label>
-        <label className="chat-check">
-          <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} />
-          <span>
-            Private channel
-            <span className="chat-muted chat-small"> · only invited people can see it</span>
-          </span>
-        </label>
-        {error ? <p className="chat-error-text">{error}</p> : null}
-      </form>
-    </Modal>
+    <FormDialog form={form} title="Create a channel" submit="Create" onClose={onClose} className="chat-form">
+      <TextField name="name" label="Name" placeholder="e.g. project-apollo" />
+      <TextField name="description" label="Description" placeholder="What is this channel about?" />
+      <CheckboxField name="isPrivate" label="Private channel" hint="Only invited people can see it." />
+    </FormDialog>
   );
+}
+
+/** "Add new channel…" for lists of channels. */
+export const streamCreator: Creator<NewStream> = { noun: "channel", permission: CHAT_WRITE, Form: NewChannel };
+
+/** The chat account of a person just added in People, who gets one as they are made. */
+async function chatUserOf(person: PersonRef, users: User[]): Promise<number> {
+  const email = person.email.toLowerCase();
+  const known = users.find((u) => u.delivery_email?.toLowerCase() === email || u.email.toLowerCase() === email);
+  if (known) return known.user_id;
+  const found = await zulip.get<{ user: User }>(`/users/${encodeURIComponent(person.email)}`);
+  return found.user.user_id;
 }
 
 export function NewDm({
@@ -179,8 +158,22 @@ export function NewDm({
   onStart(userIds: number[]): void;
 }) {
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<number[]>([]);
+  const form = useForm({
+    formKey: formKey("chat", "new-dm"),
+    initial: { people: [] } as NewDmValues,
+    rules: newDmRules,
+    onSubmit: (values: NewDmValues) => onStart(values.people),
+  });
+  const picked = form.values.people;
+  // The shared field helpers take a binding of any value; this one holds chat user ids.
+  const field = form.field("people") as FieldBinding;
   const users = useMemo(() => Object.values(state.users), [state.users]);
+  const create = useCreateEntry(personCreator, (person) => {
+    void chatUserOf(person, users).then(
+      (id) => form.patch((values) => ({ people: [...values.people, id] })),
+      (error: unknown) => form.fail(chatFailure(error)),
+    );
+  });
   const matches = (query ? matchUsers(users, query, state.me, 20) : users.filter((u) => !u.is_bot && u.is_active !== false).slice(0, 20)).filter(
     (u) => !picked.includes(u.user_id),
   );
@@ -189,44 +182,61 @@ export function NewDm({
       title="New message"
       onClose={onClose}
       footer={
-        <button type="button" className="ui-btn ui-btn--primary" disabled={!picked.length} onClick={() => onStart(picked)}>
+        <button type="submit" form={form.id} className="ui-btn ui-btn--primary" disabled={!picked.length || form.submitting}>
           Open conversation
         </button>
       }
     >
-      <div className="chat-picked">
-        {picked.map((id) => (
-          <button type="button" key={id} className="chat-chip" onClick={() => setPicked(picked.filter((p) => p !== id))} aria-label={`Remove ${state.users[id]?.full_name}`}>
-            {state.users[id]?.full_name} <Icon name="close" size={10} />
-          </button>
-        ))}
-        <input
-          className="ui-input chat-bare"
-          placeholder={picked.length ? "Add more people" : "Type a name"}
-          value={query}
-          autoFocus
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Find people"
-        />
-      </div>
-      <ul className="chat-people-list">
-        {matches.map((u) => (
-          <li key={u.user_id}>
-            <button
-              type="button"
-              className="chat-plain"
-              onClick={() => {
-                setPicked([...picked, u.user_id]);
-                setQuery("");
-              }}
-            >
-              <Avatar name={u.full_name} url={avatarUrl(u.avatar_url, rewrite)} size={24} />
-              <span>{u.full_name}</span>
-              {u.user_id === state.me ? <span className="chat-muted chat-small">you</span> : null}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <form {...form.formProps}>
+        <FormStatus form={form} />
+        <div className="ui-field">
+          <FieldLabel field={field}>Find people</FieldLabel>
+          <div className="chat-picked">
+            {picked.map((id) => (
+              <button type="button" key={id} className="chat-chip" onClick={() => form.set("people", picked.filter((p) => p !== id))} aria-label={`Remove ${state.users[id]?.full_name}`}>
+                {state.users[id]?.full_name} <Icon name="close" size={10} />
+              </button>
+            ))}
+            <input
+              id={field.id}
+              className="ui-input chat-bare"
+              placeholder={picked.length ? "Add more people" : "Type a name"}
+              value={query}
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              {...fieldAria(field)}
+            />
+          </div>
+          <FieldError field={field} />
+        </div>
+        <ul className="chat-people-list">
+          {matches.map((u) => (
+            <li key={u.user_id}>
+              <button
+                type="button"
+                className="chat-plain"
+                onClick={() => {
+                  form.set("people", [...picked, u.user_id]);
+                  setQuery("");
+                }}
+              >
+                <Avatar name={u.full_name} url={avatarUrl(u.avatar_url, rewrite)} size={24} />
+                <span>{u.full_name}</span>
+                {u.user_id === state.me ? <span className="chat-muted chat-small">you</span> : null}
+              </button>
+            </li>
+          ))}
+          {create.allowed ? (
+            <li>
+              <button type="button" className="chat-plain" onClick={() => create.start(query.trim())}>
+                <Icon name="plus" size={14} />
+                <span>{create.label}</span>
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      </form>
+      {create.dialog}
     </Modal>
   );
 }

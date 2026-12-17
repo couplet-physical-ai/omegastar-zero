@@ -3,6 +3,7 @@
 
 import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type MouseEvent, type ReactNode } from "react";
 import { BookOpen, X } from "lucide-react";
+import { type Creator, type SelectOption, useCreateEntry } from "../../../../ui";
 import type { PageRef } from "../../host/omega";
 import { useMe, useSpaces } from "../../data/hooks";
 import { isYours, listable, useYourSpace, YOUR_SPACE } from "../../shell/personal";
@@ -94,21 +95,32 @@ export function useSpaceIndex() {
 /** The name of a page's space: from the spaces you can see, else what the row says, else its key. */
 export const spaceNameOf = (p: Pick<PageSummary, "space_key" | "space_name">, byKey: Map<string, DocSpace>) => byKey.get(p.space_key)?.name ?? p.space_name ?? p.space_key;
 
-/** A native picker of spaces, your personal space first; `any` adds a first choice for "every space". */
-export function SpaceSelect({ value, onChange, spaces, any, label = "Space", id, className, required }: {
+/** The value of the "Add new space…" entry; no space has it. */
+const CREATE_VALUE = "\u0000create";
+
+/** A native picker of spaces, your personal space first; `any` adds a first choice for "every space". With `create`,
+ * the list ends with "Add new space…" for people who may create one, and the new space is picked. */
+export function SpaceSelect({ value, onChange, spaces, any, label = "Space", id, className, required, create, name, onBlur, ...aria }: {
   value: string; onChange(v: string): void; spaces: DocSpace[]; any?: string; label?: string; id?: string; className?: string; required?: boolean;
+  create?: Creator<SelectOption>; name?: string; onBlur?(): void; "aria-invalid"?: true; "aria-describedby"?: string; "aria-required"?: true;
 }) {
+  const entry = useCreateEntry(create, (made: SelectOption) => onChange(made.value));
   const yours = spaces.find((s) => isYours(s, undefined));
   const team = spaces.filter((s) => s.kind !== "personal");
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   const opt = (s: DocSpace) => <option key={s.key} value={s.key}>{s.name}</option>;
+  const pick = (v: string) => (v === CREATE_VALUE ? entry.start() : onChange(v));
   return (
-    <select id={id} className={cx("field", className)} aria-label={id ? undefined : label} value={value} required={required} onChange={(e) => onChange(e.target.value)}>
-      {any !== undefined && <option value="">{any}</option>}
-      {!value && any === undefined && <option value="" disabled>Choose a space</option>}
-      {yours && <option value={yours.key}>{YOUR_SPACE}</option>}
-      {yours ? <optgroup label="Team spaces">{team.map(opt)}</optgroup> : team.map(opt)}
-    </select>
+    <>
+      <select id={id} name={name} className={cx("field", className)} aria-label={id ? undefined : label} value={value} required={required} onChange={(e) => pick(e.target.value)} onBlur={onBlur} {...aria}>
+        {any !== undefined && <option value="">{any}</option>}
+        {!value && any === undefined && <option value="" disabled>Choose a space</option>}
+        {yours && <option value={yours.key}>{YOUR_SPACE}</option>}
+        {yours ? <optgroup label="Team spaces">{team.map(opt)}</optgroup> : team.map(opt)}
+        {entry.allowed && <option value={CREATE_VALUE}>{entry.label}</option>}
+      </select>
+      {entry.dialog}
+    </>
   );
 }
 
@@ -144,8 +156,10 @@ function more(hits: Choice[], row: Choice, next: Choice[]): Choice[] {
  * A text field that suggests as you type (person, page): ↓ ↑ move, Enter picks, Escape closes the list (not the
  * dialog around it). `value` shows as the field's text; × clears it.
  */
-export function Typeahead({ label, placeholder, search, value, onPick, id, className }: {
+export function Typeahead({ label, placeholder, search, value, onPick, id, className, ...aria }: {
   label: string; placeholder?: string; search(q: string): Promise<Choice[]>; value: Choice | null; onPick(c: Choice | null): void; id?: string; className?: string;
+  /** A form field's state, from `fieldAria`. */
+  required?: boolean; "aria-required"?: true; "aria-invalid"?: true; "aria-describedby"?: string;
 }) {
   const auto = useId();
   const fieldId = id ?? `ta${auto}`;
@@ -208,6 +222,7 @@ export function Typeahead({ label, placeholder, search, value, onPick, id, class
         onFocus={() => text === null && !value && setText("")}
         onBlur={() => setTimeout(() => setText(null), 120)}
         onKeyDown={key}
+        {...aria}
       />
       {value && text === null && (
         <button type="button" className="dv-ta-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => pick(null)}>

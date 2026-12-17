@@ -210,10 +210,18 @@ pub fn prepare(doc: &Doc) -> Result<Prepared> {
 /// Title at most 500 and icon at most 64 characters.
 pub fn check_lengths(title: Option<&str>, icon: Option<&str>) -> Result<()> {
     if title.is_some_and(|t| t.trim().chars().count() > MAX_TITLE) {
-        return Err(bad("docs_text_too_long", "title is at most 500 characters"));
+        return Err(Error::field(
+            "docs_text_too_long",
+            "title",
+            "Use at most 500 characters",
+        ));
     }
     if icon.is_some_and(|i| i.chars().count() > 64) {
-        return Err(bad("docs_text_too_long", "icon is at most 64 characters"));
+        return Err(Error::field(
+            "docs_text_too_long",
+            "icon",
+            "Use at most 64 characters",
+        ));
     }
     Ok(())
 }
@@ -223,9 +231,10 @@ fn checked_width(width: Option<&str>) -> Result<&str> {
     if WIDTHS.contains(&width) {
         Ok(width)
     } else {
-        Err(bad(
+        Err(Error::field(
             "docs_width_invalid",
-            "width must be narrow, wide or full",
+            "width",
+            "Use narrow, wide or full",
         ))
     }
 }
@@ -599,9 +608,10 @@ fn check_patch(p: &PagePatch) -> Result<()> {
         .as_deref()
         .is_some_and(|s| s != "current" && s != "archived")
     {
-        return Err(bad(
+        return Err(Error::field(
             "docs_status_invalid",
-            "status must be current or archived",
+            "status",
+            "Use current or archived",
         ));
     }
     check_lengths(p.title.as_deref(), p.icon.as_deref())
@@ -619,9 +629,10 @@ async fn check_owner(state: &AppState, p: &PagePatch) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(bad(
+        Err(Error::field(
             "docs_owner_invalid",
-            "owner_id is not an active person",
+            "owner_id",
+            "Choose an active person",
         ))
     }
 }
@@ -711,6 +722,13 @@ mod tests {
     use crate::caller::Level;
     use crate::limits::MAX_CONTENT_BYTES;
 
+    fn failed_fields(result: omz_core::Result<()>) -> Vec<String> {
+        match result {
+            Err(omz_core::Error::Invalid { fields, .. }) => fields.into_keys().collect(),
+            other => panic!("expected an invalid field, got {other:?}"),
+        }
+    }
+
     fn doc() -> Doc {
         parse(
             Format::Json,
@@ -797,8 +815,14 @@ mod tests {
             .is_ok()
         );
         assert!(check_lengths(Some(&"t".repeat(500)), Some(&"i".repeat(64))).is_ok());
-        assert!(check_lengths(Some(&"t".repeat(501)), None).is_err());
-        assert!(check_lengths(None, Some(&"i".repeat(65))).is_err());
+        assert_eq!(
+            failed_fields(check_lengths(Some(&"t".repeat(501)), None)),
+            ["title"]
+        );
+        assert_eq!(
+            failed_fields(check_lengths(None, Some(&"i".repeat(65)))),
+            ["icon"]
+        );
         assert_eq!(checked_width(None).unwrap(), "narrow");
         assert_eq!(checked_width(Some("full")).unwrap(), "full");
         let p = PagePatch {

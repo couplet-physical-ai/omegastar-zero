@@ -4,6 +4,17 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.2.2
 
+### Forms
+
+Every form in the app, and in plugins, is built on one shared form.
+
+- Nothing typed is lost. A form keeps its values as a draft in the tab, per form and record, so a failed save, Try again, a reload, Back or a dialog that closed gives it back filled. A successful save, Cancel or Discard forgets the draft, and a restored draft says so with a Discard button. Passwords, tokens, API keys, client secrets, one-time codes, private keys and the `.p8` key are never stored; a chosen file keeps only its name.
+- Checks run on the form page before anything is sent: required fields, lengths, formats and ranges, written to match the server's own rules (each module's `rules.ts` names the Rust function it mirrors, and tests read the Rust source so they cannot drift). Errors show in red under their fields, with `aria-invalid` and `aria-describedby`; the focus moves to the first one, and long forms list them at the top.
+- Every field says Required or Optional next to its label, read from the same rule that checks it, and required controls carry `required` and `aria-required`. A field needed only for some choices (a password you type yourself, a header name for header sign-in) changes its mark with the choice.
+- A refused save shows on the same form with every value kept: the server's reason under the field it names, anything else above the form. Validation failures across People, Access, Docs, Tasks, Proxmox, ERP, setup, Settings, Connections, Notifications, Meetings and platform records now answer `400` with `error.fields` naming the body field, and the app shows them on that field. Unknown departments, teams, managers and leads, a taken Docs space key, unknown task labels and an inactive assignee moved from `404`, `409` or `403` to `400` with their field; their codes did not change.
+- Lists of things you can create end with "Add new …": departments, teams and managers in People, groups and roles in Access, Docs spaces, Tasks projects and labels, ERP suppliers, customers and items, password collections, chat channels, record references in built APIs, and people, departments, teams and roles in Docs sharing. The entry opens a small create form, picks what it created and leaves the form behind as it was. It shows only to people who may create one, and works with the keyboard and screen readers.
+- Plugins get the same form from SDK 1.2 (`useForm`, the fields, `FormDialog`, `FieldLabel`, `useCreateEntry`); their drafts are kept apart per plugin. See [the SDK guide](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/build/sdk.md#forms).
+
 ### Fixes
 
 - People: adding a person with Department set to "No department" no longer fails with "1 to 100 characters and cannot contain a slash". The form leaves out an unset department and a blank job title, and the server treats a blank `department` or `title` as none, so the API, `omzero people create` and the `people_create` MCP tool accept them too. Creating a person also takes `department_id`, as editing one does; it wins over `department`, and an id that is not a department answers `400 unknown_department`. A blank team or department name now says "A name is required", apart from the too-long and slash messages.

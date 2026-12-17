@@ -2,6 +2,10 @@
 // one quiet meta line: owner, last update, verified, who else is here, and the room's state when it isn't live.
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { type FieldBinding, FieldError, formKey, useForm } from "../../../../ui";
+import { pageTitle } from "../../rules";
+import { withWords } from "../../host/connect";
+import { sayError } from "../../data/codeWords";
 import { BadgeCheck, CloudOff, Info, Lock, SmilePlus } from "lucide-react";
 import { renamePage, updatePage } from "../../data/actions";
 import type { LiveDoc } from "../../data/liveDoc";
@@ -230,25 +234,36 @@ function SavingWord({ state }: { state: LiveState | null }) {
 }
 
 function TitleField({ page }: { page: Page }) {
-  const canEdit = atLeast(page.my_level, "edit");
-  const [draft, setDraft] = useState(page.title);
-  const [busy, setBusy] = useState(false);
+  if (!atLeast(page.my_level, "edit")) return <h1 className="dx-title">{page.title || "Untitled"}</h1>;
+  return <EditTitle page={page} />;
+}
+
+/** The title, edited in place: saved on Enter or leaving it. A refused rename keeps what was typed, with why under it. */
+function EditTitle({ page }: { page: Page }) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focused.current) setDraft(page.title);
-  }, [page.title]);
+  const form = useForm({
+    formKey: formKey("docs", "title", page.id),
+    initial: { title: page.title },
+    rules: { title: pageTitle },
+    // PATCH /pages/{id} names title in error.fields. A rename from elsewhere shows until this one is typed.
+    followInitial: true,
+    onSubmit: async ({ title }: { title: string }) => {
+      try {
+        return await renamePage(page.space_key, page.id, title.trim());
+      } catch (e) {
+        throw withWords(e, sayError(e, "The title wasn't saved. Try again."));
+      }
+    },
+    onSuccess: (saved) => form.reset({ title: saved.title }),
+  });
+  const title = form.field("title");
+  const draft = title.value;
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
   useEffect(() => fit(ref.current), [draft]);
-  useRefit(ref, canEdit);
-  if (!canEdit) return <h1 className="dx-title">{page.title || "Untitled"}</h1>;
+  useRefit(ref, true);
   const save = () => {
-    const t = draft.trim().slice(0, 255);
-    if (t === page.title || busy) return;
-    setBusy(true);
-    void renamePage(page.space_key, page.id, t)
-      .catch(() => setDraft(page.title))
-      .finally(() => setBusy(false));
+    if (draft.trim() === page.title || form.submitting) return;
+    void form.submit();
   };
   const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter") {
@@ -258,27 +273,40 @@ function TitleField({ page }: { page: Page }) {
       document.querySelector<HTMLElement>(".dx-page .os-doc-body[contenteditable='true']")?.focus();
     }
     if (e.key === "Escape") {
-      setDraft(page.title);
+      form.reset({ title: page.title });
       e.currentTarget.blur();
     }
   };
+  const error = title.error ?? form.message;
   return (
-    <textarea
-      ref={ref}
-      className="dx-title dx-title-edit"
-      value={draft}
-      rows={1}
-      placeholder="Untitled"
-      aria-label="Page title"
-      spellCheck
-      onFocus={() => (focused.current = true)}
-      onBlur={() => {
-        focused.current = false;
-        save();
-      }}
-      onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))}
-      onKeyDown={key}
-    />
+    <>
+      <textarea
+        ref={ref}
+        id={title.id}
+        name={title.name}
+        className="dx-title dx-title-edit"
+        value={draft}
+        rows={1}
+        placeholder="Untitled"
+        aria-label="Page title"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${title.id}-error` : undefined}
+        aria-required={title.required || undefined}
+        spellCheck
+        onBlur={save}
+        onChange={(e) => title.onChange(e.target.value.replace(/\n/g, " "))}
+        onKeyDown={key}
+      />
+      {title.error ? (
+        <div className="dx-title-error" role="alert">
+          <FieldError field={title as FieldBinding} />
+        </div>
+      ) : form.message ? (
+        <p className="dx-title-error" id={`${title.id}-error`} role="alert">
+          {form.message}
+        </p>
+      ) : null}
+    </>
   );
 }
 

@@ -8,8 +8,9 @@ import { useTransport } from "../../api/client";
 import { type Transport, webTransport } from "../../api/transport";
 import type { ServerModule } from "../../shell/nav";
 import { RouterProvider } from "../../shell/router";
-import { SessionProvider } from "../../shell/session";
+import { type Me, SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
+import { fieldError, storedDrafts, unmarkedFields } from "../../ui/form/testing";
 import { createFakeErp, type FakeErp } from "./fake";
 import ErpPage from "./index";
 import { actionsFor } from "./detail";
@@ -43,7 +44,7 @@ function transport(fake: FakeErp, modules: ServerModule[], override?: (method: s
   };
 }
 
-const ADMIN = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
+const ADMIN: Me = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
 const MEMBER = { ...ADMIN, roles: ["member"] };
 
 let root: Root | null = null;
@@ -108,6 +109,9 @@ async function type(field: HTMLInputElement, value: string) {
   await wait(10);
 }
 
+/** The visible text of a control's label, its Required or Optional mark included. */
+const labelText = (control: Element | null) => (control ? document.querySelector(`label[for="${CSS.escape(control.id)}"]`)?.textContent : null);
+
 const rows = () => [...document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-row-key]")];
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
 
@@ -133,6 +137,7 @@ beforeEach(() => {
     HTMLDialogElement.prototype.showModal = showModal;
     HTMLDialogElement.prototype.close = closeDialog;
   }
+  sessionStorage.clear();
   fake = createFakeErp({ today: new Date().toISOString().slice(0, 10) });
   useTransport(transport(fake, ERP_ON));
 });
@@ -275,13 +280,20 @@ describe("forms", () => {
     await until(() => document.activeElement?.tagName === "INPUT", "first field focused");
     const name = open.querySelector<HTMLInputElement>("input");
     if (!name) throw new Error("no name field");
+    expect(document.activeElement).toBe(name);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(labelText(name)).toBe("NameRequired");
+    expect(name.getAttribute("aria-required")).toBe("true");
+    expect(labelText(open.querySelector('[name="email"]'))).toBe("Billing emailOptional");
     await click(byText("button", "Add supplier") as Element);
     await until(() => name.getAttribute("aria-invalid") === "true", "client check");
-    expect(open.textContent).toContain("Enter the supplier's name.");
+    expect(fieldError(name)).toBe("Name is required.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
     expect(await violations(open)).toEqual([]);
     await type(name, "Mesa Logistics");
     await click(byText("button", "Add supplier") as Element);
-    await until(() => byText('[role="alert"]', /already exists/), "server message");
+    await until(() => fieldError(name) === "Mesa Logistics already exists.", "server error on the name");
+    expect(name.value).toBe("Mesa Logistics");
     await type(name, "Pinecrest Fasteners");
     await click(byText("button", "Add supplier") as Element);
     await until(() => window.location.pathname === "/erp/suppliers/Pinecrest%20Fasteners", "opened the new supplier");
@@ -295,14 +307,16 @@ describe("forms", () => {
     const open = await until(dialog, "dialog");
     const [code, name] = [...open.querySelectorAll<HTMLInputElement>("input")];
     if (!code || !name) throw new Error("no fields");
+    await until(() => document.activeElement === code, "focus on the code as the dialog opens");
+    expect(unmarkedFields(document.body)).toEqual([]);
     await type(code, "VLV-DN50");
     await type(name, "Another valve");
     await click(byText("button", "Add item") as Element);
     await until(() => code.getAttribute("aria-invalid") === "true", "server field error");
     expect(open.textContent).toContain("Item VLV-DN50 already exists.");
     await until(() => document.activeElement === code, "focus on the code");
-    const note = document.getElementById(code.getAttribute("aria-describedby") ?? "");
-    expect(note?.textContent).toBe("Item VLV-DN50 already exists.");
+    expect(fieldError(code)).toBe("Item VLV-DN50 already exists.");
+    expect(name.value).toBe("Another valve");
   });
 
   it("drafts a bill from a purchase order, submits it after a confirm and pays it", async () => {
@@ -312,6 +326,7 @@ describe("forms", () => {
     const open = await until(dialog, "po dialog");
     const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]');
     if (!supplier) throw new Error("no supplier lookup");
+    expect(unmarkedFields(document.body)).toEqual([]);
     await focus(supplier);
     await type(supplier, "harbor");
     await until(() => open.querySelector('[role="option"]'), "supplier option", 3000);
@@ -343,6 +358,7 @@ describe("forms", () => {
 
     await click(byText(".erp-panel__actions button", "Create bill") as Element);
     const billForm = await until(dialog, "bill dialog");
+    expect(unmarkedFields(document.body)).toEqual([]);
     expect((billForm.querySelector('[role="combobox"]') as HTMLInputElement).value).toContain("PUR-ORD-2026-00006");
     await click(byText("button", "Save as draft", billForm) as Element);
     await until(() => window.location.pathname === "/erp/bills/ACC-PINV-2026-00005", "new bill");
@@ -353,6 +369,7 @@ describe("forms", () => {
 
     await click(byText(".erp-panel__actions button", "Pay") as Element);
     const pay = await until(dialog, "pay dialog");
+    expect(unmarkedFields(document.body)).toEqual([]);
     const amount = [...pay.querySelectorAll<HTMLInputElement>("input")].find((input) => input.inputMode === "decimal");
     expect(amount?.value).toBe("851.00");
     await click(byText("button", "Pay", pay) as Element);
@@ -381,6 +398,11 @@ describe("forms", () => {
     const open = await until(dialog, "link dialog");
     const page = open.querySelector<HTMLInputElement>('[role="combobox"]');
     if (!page) throw new Error("no page lookup");
+    await until(() => document.activeElement === open.querySelector('[name="kind"]'), "focus on the first choice");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(open.querySelector("legend")?.textContent).toBe("Link aRequired");
+    expect(labelText(page)).toBe("PageRequired");
+    expect(labelText(open.querySelector('[name="title"]'))).toBe("TitleOptional");
     await focus(page);
     await type(page, "calder");
     await until(() => open.querySelector('[role="option"]'), "page option", 3000);
@@ -389,6 +411,259 @@ describe("forms", () => {
     await until(() => byText(".erp-link__title", "Calder supply agreement"), "new link");
     await click(document.querySelector('[aria-label="Unlink Calder supply agreement"]') as Element);
     await until(() => !byText(".erp-link__title", "Calder supply agreement"), "unlinked");
+  });
+
+  it("checks a pasted link on the page, and keeps it with the server's reason on the field when the link fails", async () => {
+    let refused = false;
+    useTransport(
+      transport(fake, ERP_ON, (method, path) => {
+        if (method !== "POST" || !path.endsWith("/links") || refused) return null;
+        refused = true;
+        return { status: 422, body: { error: { code: "erp_invalid", message: "target: a task id", fields: { target: "a task id" } } } };
+      }),
+    );
+    await render("/erp/bills/ACC-PINV-2026-00001");
+    await click(await until(() => byText(".erp-section button", "Link"), "link button"));
+    const open = await until(dialog, "link dialog");
+    await click(open.querySelector('input[type="radio"][name="kind"]:not(:checked)') as Element);
+    const address = await until(() => open.querySelector<HTMLInputElement>('[name="address"]'), "address field");
+    const title = open.querySelector<HTMLInputElement>('[name="title"]') as HTMLInputElement;
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(labelText(address)).toBe("Task addressRequired");
+    expect(labelText(title)).toBe("TitleRequired");
+    await type(address, "/docs/pages/1");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => address.getAttribute("aria-invalid") === "true", "client check");
+    expect(fieldError(address)).toBe("Paste the address of a task, such as /tasks/…");
+    expect(fieldError(title)).toBe("Title is required.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
+
+    await type(address, "/tasks/t-42");
+    await type(title, "Chase the invoice");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => fieldError(address) === "A task id.", "server error on the address");
+    expect(address.value).toBe("/tasks/t-42");
+    expect(title.value).toBe("Chase the invoice");
+    await click(byText("button", "Link", open) as Element);
+    await until(() => byText(".erp-link__title", "Chase the invoice"), "new link");
+  });
+});
+
+describe("bill and payment forms", () => {
+  it("asks for the order, or the supplier and lines, by what the bill is for, and the marks follow", async () => {
+    await render("/erp/bills");
+    await until(() => rows().length > 0, "rows");
+    await click(byText("button", "New bill") as Element);
+    const open = await until(dialog, "bill dialog");
+    await until(() => document.activeElement === open.querySelector('[name="source"]'), "focus on the choice");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(open.querySelector("legend")?.textContent).toBe("What is it for?Required");
+    const order = open.querySelector<HTMLInputElement>('[name="from_po"]') as HTMLInputElement;
+    expect(labelText(order)).toBe("Purchase orderRequired");
+    expect(order.getAttribute("aria-required")).toBe("true");
+    expect(open.querySelector(".erp-form-lines")).toBeNull();
+
+    await click(byText("button", "Save as draft", open) as Element);
+    await until(() => order.getAttribute("aria-invalid") === "true", "order needed");
+    expect(fieldError(order)).toBe("Purchase order is required.");
+
+    await click(open.querySelectorAll('input[name="source"]')[1] as Element);
+    expect(unmarkedFields(document.body)).toEqual([]);
+    const supplier = open.querySelector<HTMLInputElement>('[name="supplier"]') as HTMLInputElement;
+    expect(labelText(supplier)).toBe("SupplierRequired");
+    expect(open.querySelector(".erp-form-lines > legend")?.textContent).toBe("LinesRequired");
+    expect(open.textContent).not.toContain("Purchase order is required.");
+    await click(byText("button", "Save as draft", open) as Element);
+    await until(() => supplier.getAttribute("aria-invalid") === "true", "supplier needed");
+    expect(fieldError(supplier)).toBe("Supplier is required.");
+    expect(open.textContent).toContain("Add at least one item.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("asks which bill or invoice a payment is for when none was chosen", async () => {
+    await render("/erp/payments");
+    await click(await until(() => byText("button", "Record payment"), "record payment"));
+    const open = await until(dialog, "payment dialog");
+    await until(() => document.activeElement === open.querySelector('[name="kind"]'), "focus on the choice");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(open.querySelector("legend")?.textContent).toBe("PaymentRequired");
+    const bill = open.querySelector<HTMLInputElement>('[name="document"]') as HTMLInputElement;
+    expect(labelText(bill)).toBe("BillRequired");
+    expect(labelText(open.querySelector('[name="reference"]'))).toBe("ReferenceOptional");
+    await click(byText("button", "Pay", open) as Element);
+    await until(() => bill.getAttribute("aria-invalid") === "true", "bill needed");
+    expect(fieldError(bill)).toBe("Bill is required.");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("marks every field of a new invoice", async () => {
+    await render("/erp/invoices");
+    await until(() => rows().length > 0, "rows");
+    await click(byText("button", "New invoice") as Element);
+    const open = await until(dialog, "invoice dialog");
+    await until(() => document.activeElement === open.querySelector('[name="customer"]'), "focus on the customer");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(labelText(open.querySelector('[name="customer"]'))).toBe("CustomerRequired");
+    expect(labelText(open.querySelector('[name="customer_ref"]'))).toBe("Customer's referenceOptional");
+  });
+});
+
+const lineCells = (open: Element, row: number) => {
+  const group = open.querySelector(`[role="group"][aria-label="Line ${row}"]`);
+  if (!group) throw new Error(`no line ${row}`);
+  const [qty, rate] = [...group.querySelectorAll<HTMLInputElement>("input:not([role=combobox])")];
+  return { item: group.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement, qty: qty as HTMLInputElement, rate: rate as HTMLInputElement };
+};
+
+async function pickFirst(lookup: HTMLInputElement, text: string) {
+  await focus(lookup);
+  await type(lookup, text);
+  await until(() => document.querySelector(`#${CSS.escape(lookup.getAttribute("aria-controls") ?? "")} [role="option"]`), `options for ${text}`, 3000);
+  await press(lookup, "Enter");
+}
+
+async function openNew(): Promise<HTMLDialogElement> {
+  await render("/erp/purchase-orders");
+  await until(() => rows().length === 5, "rows");
+  await click(byText("button", "New purchase order") as Element);
+  return until(dialog, "po dialog");
+}
+
+describe("purchase order form", () => {
+  it("keeps the header and every line when the save fails, shows error.fields on their cells, and comes back after a close", async () => {
+    let attempts = 0;
+    useTransport(
+      transport(fake, ERP_ON, (method, path) => {
+        if (method !== "POST" || path !== "/api/v1/erp/purchase-orders") return null;
+        attempts += 1;
+        if (attempts > 1) return null;
+        return {
+          status: 422,
+          body: { error: { code: "erp_invalid", message: "lines.0.qty must be more than zero", fields: { "lines.0.qty": "must be more than zero", required_by: "must be a date such as 2026-12-16" } } },
+        };
+      }),
+    );
+    const open = await openNew();
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await pickFirst(supplier, "harbor");
+    await click(byText("button", "Add line", open) as Element);
+    const second = lineCells(open, 2);
+    await pickFirst(second.item, "valve");
+    await until(() => lineCells(open, 2).rate.value === "212.75", "rate from the item");
+    await type(lineCells(open, 2).qty, "4");
+    const item = lineCells(open, 2).item.value;
+    await click(byText("button", "Save as draft", open) as Element);
+
+    const qty = await until(() => (lineCells(open, 2).qty.getAttribute("aria-invalid") === "true" ? lineCells(open, 2).qty : null), "error on the second line's qty");
+    expect(fieldError(qty)).toBe("Must be more than zero.");
+    expect(lineCells(open, 1).qty.getAttribute("aria-invalid")).toBeNull();
+    const requiredBy = open.querySelector<HTMLInputElement>('[name="required_by"]') as HTMLInputElement;
+    expect(fieldError(requiredBy)).toBe("Must be a date such as 2026-12-16.");
+    expect(supplier.value).toBe("Harbor Valve Co");
+    expect(lineCells(open, 2).item.value).toBe(item);
+    expect(qty.value).toBe("4");
+    expect(lineCells(open, 2).rate.value).toBe("212.75");
+    expect(dialog()).toBe(open);
+    expect(storedDrafts()).toContain("Harbor Valve Co");
+
+    await click(open.querySelector('[aria-label="Close"]') as Element);
+    await until(() => !dialog(), "closed");
+    await click(byText("button", "New purchase order") as Element);
+    const again = await until(dialog, "reopened");
+    expect(again.textContent).toContain("Your unsaved entries are back.");
+    expect((again.querySelector('[role="combobox"]') as HTMLInputElement).value).toBe("Harbor Valve Co");
+    expect(lineCells(again, 2).qty.value).toBe("4");
+    expect(lineCells(again, 2).item.value).toBe(item);
+
+    await click(byText("button", "Save as draft", again) as Element);
+    await until(() => window.location.pathname === "/erp/purchase-orders/PUR-ORD-2026-00006", "saved");
+    const sent = fake.calls.filter((call) => call.method === "POST" && call.path === "/api/v1/erp/purchase-orders");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ supplier: "Harbor Valve Co", lines: [{ qty: 4, rate: "212.75" }] });
+    expect(storedDrafts()).toBe("");
+  });
+
+  it("checks the header and each line on the page before it sends anything", async () => {
+    const open = await openNew();
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect(open.querySelector(".erp-form-lines > legend")?.textContent).toBe("LinesRequired");
+    expect(labelText(lineCells(open, 1).item)).toBe("ItemRequired");
+    expect(labelText(lineCells(open, 1).qty)).toBe("QtyRequired");
+    expect(labelText(lineCells(open, 1).rate)).toBe("Rate (USD)Optional");
+    expect(lineCells(open, 1).item.getAttribute("aria-required")).toBe("true");
+    await type(lineCells(open, 1).qty, "0");
+    await type(lineCells(open, 1).rate, "12,34,5");
+    await click(byText("button", "Save as draft", open) as Element);
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await until(() => supplier.getAttribute("aria-invalid") === "true", "client check");
+    expect(fieldError(supplier)).toBe("Supplier is required.");
+    expect(fieldError(lineCells(open, 1).item)).toBe("Choose an item.");
+    expect(fieldError(lineCells(open, 1).qty)).toBe("Enter a quantity more than zero.");
+    expect(fieldError(lineCells(open, 1).rate)).toBe("Enter a price such as 1890.00.");
+    expect(document.activeElement).toBe(supplier);
+    expect(open.textContent).toContain("4 fields need a change");
+    expect(fake.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("adds a new supplier from the lookup and picks it", async () => {
+    const open = await openNew();
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    const entry = await until(() => byText('[role="option"]', "Add new supplier…", open), "add new entry", 3000);
+    expect(entry.getAttribute("aria-selected")).toBe("true");
+    await press(supplier, "Enter");
+    const create = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog");
+    expect(create.textContent).toContain("New supplier");
+    await act(async () => create.dispatchEvent(new Event("cancel", { cancelable: true })));
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "escape closes only the create dialog");
+    expect(dialog()).toBe(open);
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    await press((await until(() => (byText('[role="option"]', "Add new supplier…", open) ? supplier : null), "add new again", 3000)) as Element, "Enter");
+    const again = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog again");
+    const name = again.querySelector<HTMLInputElement>('[name="name"]') as HTMLInputElement;
+    expect(name.value).toBe("Quarry Steel");
+    await until(() => document.activeElement === name, "focus on the name");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    await click(byText("button", "Add supplier", again) as Element);
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "create dialog closed");
+    expect(supplier.value).toBe("Quarry Steel");
+    expect(fake.calls.find((call) => call.method === "POST" && call.path === "/api/v1/erp/suppliers")?.body).toMatchObject({ name: "Quarry Steel" });
+    expect(dialog()).toBe(open);
+  });
+
+  it("adds a new item from a line by click, picks it and takes its price", async () => {
+    const open = await openNew();
+    const item = lineCells(open, 1).item;
+    await focus(item);
+    await type(item, "Gasket");
+    const entry = await until(() => byText('[role="option"]', "Add new item…", open), "add new item", 3000);
+    await click(entry);
+    const create = await until(() => (document.querySelectorAll("dialog[open]").length === 2 ? [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")][1] : null), "create dialog");
+    expect((create.querySelector('[name="code"]') as HTMLInputElement).value).toBe("GASKET");
+    await until(() => document.activeElement === create.querySelector('[name="code"]'), "focus on the new item's code");
+    expect(unmarkedFields(document.body)).toEqual([]);
+    expect((create.querySelector('[name="name"]') as HTMLInputElement).value).toBe("Gasket");
+    await type(create.querySelector('[name="rate"]') as HTMLInputElement, "3.50");
+    await click(byText("button", "Add item", create) as Element);
+    await until(() => document.querySelectorAll("dialog[open]").length === 1, "create dialog closed");
+    expect(lineCells(open, 1).item.value).toBe("Gasket");
+    await until(() => lineCells(open, 1).rate.value === "3.50", "price of the new item");
+  });
+
+  it("offers Add new only to people who may create suppliers", async () => {
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await render("/erp/purchase-orders", { ...MEMBER, permissions: ["erp:read"] });
+    await until(() => rows().length === 5, "rows");
+    await click(byText("button", "New purchase order") as Element);
+    const open = await until(dialog, "po dialog");
+    const supplier = open.querySelector<HTMLInputElement>('[role="combobox"]') as HTMLInputElement;
+    await focus(supplier);
+    await type(supplier, "Quarry Steel");
+    await until(() => byText(".erp-lookup__none", "No matches", open), "no matches", 3000);
+    expect(byText('[role="option"]', "Add new supplier…", open)).toBeNull();
   });
 });
 

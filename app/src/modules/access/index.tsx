@@ -84,9 +84,9 @@ export default function AccessPage() {
             {section === "roles" ? (
               <RolesPanel roles={roles} catalog={catalog} canAdmin={canAdmin} onRolesChanged={refreshRoles} onError={reportError} />
             ) : section === "people" ? (
-              <PeoplePanel roles={roles} canAdmin={canAdmin} onError={reportError} />
+              <PeoplePanel roles={roles} canAdmin={canAdmin} onRolesChanged={refreshRoles} onError={reportError} />
             ) : (
-              <GroupsPanel roles={roles} canAdmin={canAdmin} onError={reportError} />
+              <GroupsPanel roles={roles} canAdmin={canAdmin} onRolesChanged={refreshRoles} onError={reportError} />
             )}
           </div>
         </>

@@ -147,6 +147,12 @@
 
 /* quick add */
 
+.tasks-quick-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .tasks-quick {
   display: flex;
   align-items: center;
@@ -517,17 +523,6 @@
   font-size: var(--fs-xs);
 }
 
-.tasks-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-}
-
-.tasks-form__error {
-  margin: 0;
-  color: var(--error);
-}
-
 /* board */
 
 .tasks-board {
@@ -723,6 +718,12 @@
   padding: var(--s-4) var(--s-5) var(--s-8);
 }
 
+.tasks-panel__title-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .tasks-panel__title {
   width: 100%;
   min-height: 36px;
@@ -809,17 +810,6 @@
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);
-}
-
-.tasks-label-picker__new {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tasks-label-picker__new .ui-input {
-  width: 160px;
-  height: var(--control-h-sm);
 }
 
 .tasks-panel__section {

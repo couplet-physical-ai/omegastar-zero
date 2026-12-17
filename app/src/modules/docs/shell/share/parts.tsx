@@ -1,7 +1,7 @@
 // The Share dialog's small pieces: a principal's mark (people round, groups square), a grant row, Copy link, the
 // refusal line, and a confirm-in-place whose Escape cancels the question instead of closing the dialog.
 
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react";
 import { BadgeCheck, Bot, Building2, Check, CircleAlert, Link2, Network, Users, UsersRound, X, type LucideIcon } from "lucide-react";
 import { IconButton } from "../../host/human";
 import { writeClipboard } from "../../host/shell";
@@ -24,9 +24,17 @@ export function Mark({ kind, label, email, avatar, size = 28 }: { kind: Principa
   );
 }
 
-export function LevelSelect({ value, onChange, label, levels = LEVELS, className }: { value: Level; onChange(l: Level): void; label: string; levels?: readonly Level[]; className?: string }) {
+export interface LevelSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> {
+  value: Level;
+  onChange(l: Level): void;
+  label: string;
+  levels?: readonly Level[];
+}
+
+/** A level choice; the rest of the props (a form field's id and aria wiring) go on the select. */
+export function LevelSelect({ value, onChange, label, levels = LEVELS, className, ...rest }: LevelSelectProps) {
   return (
-    <select className={`field dx-level ${className ?? ""}`} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Level)}>
+    <select {...rest} className={`field dx-level ${className ?? ""}`} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Level)}>
       {levels.map((l) => (
         <option key={l} value={l}>
           {LEVEL_WORDS[l]}

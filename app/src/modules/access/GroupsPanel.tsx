@@ -1,22 +1,24 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import {
   Badge,
   Button,
-  Checkbox,
   Dialog,
   EmptyState,
-  Field,
-  Input,
+  Form,
+  formKey,
   PersonSearch,
-  Select,
   Spinner,
   StatusDot,
+  SubmitButton,
+  useForm,
   useToast,
 } from "../../ui";
-import type { SelectOption } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
+import { NewGroupDialog } from "./creators";
+import { RolesField } from "./RolesField";
+import { rolesServerCodes, type RolesValues } from "./rules";
 import type { AccessGroup, AccessRole, AccessUser, UserRoleSummary } from "./state";
 import { searchAccessUsers } from "./users";
 
@@ -31,22 +33,19 @@ interface GroupNode extends AccessGroup {
 interface GroupsPanelProps {
   roles: AccessRole[];
   canAdmin: boolean;
+  onRolesChanged: () => Promise<void>;
   onError: (message: string) => void;
 }
 
 const EMPTY_GROUPS: AccessGroup[] = [];
 
-export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
+export function GroupsPanel({ roles, canAdmin, onRolesChanged, onError }: GroupsPanelProps) {
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [groupDialogOpen, setGroupDialogOpen] = useState(false);
-  const [groupName, setGroupName] = useState("");
-  const [groupParent, setGroupParent] = useState("");
-  const [savingGroup, setSavingGroup] = useState(false);
+  /** The parent of the group being added, "" for the top level; null while the dialog is closed. */
+  const [newParent, setNewParent] = useState<string | null>(null);
   const [deletingGroup, setDeletingGroup] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [roleDraft, setRoleDraft] = useState<{ groupId: string; roles: string[] } | null>(null);
-  const [savingRoles, setSavingRoles] = useState(false);
 
   const groupRequest = useAsync("groups", () => api.get<Items<AccessGroup>>("/api/v1/access/groups"));
   const groups = groupRequest.data?.items ?? EMPTY_GROUPS;
@@ -58,7 +57,6 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
     `/api/v1/access/groups/${selectedId ?? ""}/roles`,
   ));
   const groupRoles = groupRoleRequest.data;
-  const draftRoles = selectedId && roleDraft?.groupId === selectedId ? roleDraft.roles : groupRoles?.roles ?? [];
   const assignableRoles = useMemo(
     () => roles.filter((role) => role.kind !== "permission").toSorted((a, b) => a.name.localeCompare(b.name)),
     [roles],
@@ -67,28 +65,14 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
   const tree = useMemo(() => makeTree(groups), [groups]);
 
   function openGroupDialog(parentId = selectedId ?? "") {
-    setGroupName("");
-    setGroupParent(parentId);
-    setGroupDialogOpen(true);
+    setNewParent(parentId);
   }
 
-  async function createGroup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSavingGroup(true);
-    try {
-      const created = await api.post<AccessGroup>("/api/v1/access/groups", {
-        name: groupName.trim(),
-        parent_id: groupParent || null,
-      });
-      setSelectedId(created.id);
-      setGroupDialogOpen(false);
-      groupRequest.refresh();
-      toast({ message: "Group created", tone: "ok" });
-    } catch {
-      onError("The group could not be created.");
-    } finally {
-      setSavingGroup(false);
-    }
+  function groupCreated(id: string) {
+    setNewParent(null);
+    setSelectedId(id);
+    groupRequest.refresh();
+    toast({ message: "Group created", tone: "ok" });
   }
 
   async function deleteGroup() {
@@ -104,21 +88,6 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
       onError("The group could not be deleted.");
     } finally {
       setDeletingGroup(false);
-    }
-  }
-
-  async function saveGroupRoles() {
-    if (!selectedGroup) return;
-    setSavingRoles(true);
-    try {
-      const answer = await api.put<UserRoleSummary>(`/api/v1/access/groups/${selectedGroup.id}/roles`, { roles: draftRoles });
-      setRoleDraft({ groupId: selectedGroup.id, roles: answer.roles });
-      groupRoleRequest.refresh();
-      toast({ message: "Group roles saved", tone: "ok" });
-    } catch {
-      onError("Group roles could not be saved.");
-    } finally {
-      setSavingRoles(false);
     }
   }
 
@@ -144,10 +113,6 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
     }
   }
 
-  const parentOptions: SelectOption[] = [
-    { value: "", label: "Top level" },
-    ...groups.map((group) => ({ value: group.id, label: group.path })),
-  ];
   const memberIds = new Set(members.map((member) => member.id));
 
   return (
@@ -183,38 +148,37 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
               </div>
               {canAdmin ? <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete group</Button> : null}
             </div>
-            <section className="access-person-roles" aria-labelledby="access-group-roles-title">
-              <div className="access-subsection-head">
-                <div>
-                  <h3 id="access-group-roles-title">Roles</h3>
-                  <p>Every member holds the roles this group grants.</p>
+            {canAdmin && groupRoles && !groupRoleRequest.error ? (
+              <GroupRolesForm
+                key={selectedGroup.id}
+                group={selectedGroup}
+                current={groupRoles.roles}
+                roles={assignableRoles}
+                onSaved={() => {
+                  groupRoleRequest.refresh();
+                  toast({ message: "Group roles saved", tone: "ok" });
+                }}
+                onRoleCreated={() => void onRolesChanged().catch(() => undefined)}
+              />
+            ) : (
+              <section className="access-person-roles" aria-labelledby="access-group-roles-title">
+                <div className="access-subsection-head">
+                  <div>
+                    <h3 id="access-group-roles-title">Roles</h3>
+                    <p>Every member holds the roles this group grants.</p>
+                  </div>
                 </div>
-                {canAdmin ? <Button variant="primary" size="sm" busy={savingRoles} disabled={groupRoleRequest.loading || !groupRoles} onClick={() => void saveGroupRoles()}>Save roles</Button> : null}
-              </div>
-              {groupRoleRequest.error ? (
-                <p className="access-inline-error" role="alert">This group's roles could not be loaded. <Button size="sm" variant="ghost" onClick={groupRoleRequest.refresh}>Try again</Button></p>
-              ) : groupRoleRequest.loading && !groupRoles ? (
-                <div className="access-loading"><Spinner label="Loading roles" /></div>
-              ) : canAdmin ? (
-                <div className="access-role-options">
-                  {assignableRoles.map((role) => (
-                    <Checkbox
-                      key={role.name}
-                      label={role.name}
-                      checked={draftRoles.includes(role.name)}
-                      onChange={(checked) => {
-                        if (selectedGroup) setRoleDraft({ groupId: selectedGroup.id, roles: checked ? [...new Set([...draftRoles, role.name])] : draftRoles.filter((name) => name !== role.name) });
-                      }}
-                    />
-                  ))}
-                  {!assignableRoles.length ? <p className="access-muted">No assignable roles are available.</p> : null}
-                </div>
-              ) : groupRoles?.roles.length ? (
-                <div className="access-role-options">{groupRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
-              ) : (
-                <p className="access-muted">This group grants no roles.</p>
-              )}
-            </section>
+                {groupRoleRequest.error ? (
+                  <p className="access-inline-error" role="alert">This group's roles could not be loaded. <Button size="sm" variant="ghost" onClick={groupRoleRequest.refresh}>Try again</Button></p>
+                ) : groupRoleRequest.loading && !groupRoles ? (
+                  <div className="access-loading"><Spinner label="Loading roles" /></div>
+                ) : groupRoles?.roles.length ? (
+                  <div className="access-role-options">{groupRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
+                ) : (
+                  <p className="access-muted">This group grants no roles.</p>
+                )}
+              </section>
+            )}
             <section className="access-group-members" aria-labelledby="access-group-members-title">
               <div className="access-subsection-head">
                 <div>
@@ -251,26 +215,16 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
         )}
       </section>
 
-      <Dialog
-        open={groupDialogOpen}
-        title="Add a group"
-        onClose={() => setGroupDialogOpen(false)}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setGroupDialogOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" form="access-group-form" busy={savingGroup}>Create group</Button>
-          </>
-        }
-      >
-        <form id="access-group-form" className="access-role-form" onSubmit={(event) => void createGroup(event)}>
-          <Field label="Group name" hint="Use a short name with no / characters.">
-            {(id) => <Input id={id} name="group-name" required maxLength={100} value={groupName} onChange={(event) => setGroupName(event.target.value)} />}
-          </Field>
-          <Field label="Parent group">
-            {(id) => <Select id={id} name="group-parent" options={parentOptions} value={groupParent} onChange={setGroupParent} />}
-          </Field>
-        </form>
-      </Dialog>
+      {newParent !== null ? (
+        <NewGroupDialog
+          initialText=""
+          parentId={newParent}
+          groups={groups}
+          createParent
+          onCreated={(group) => groupCreated(group.value)}
+          onClose={() => setNewParent(null)}
+        />
+      ) : null}
 
       <Dialog
         open={deleteDialogOpen}
@@ -286,6 +240,37 @@ export function GroupsPanel({ roles, canAdmin, onError }: GroupsPanelProps) {
         <p>This also deletes subgroups under {selectedGroup?.path ?? "this group"}.</p>
       </Dialog>
     </div>
+  );
+}
+
+function GroupRolesForm({ group, current, roles, onSaved, onRoleCreated }: {
+  group: AccessGroup;
+  current: string[];
+  roles: AccessRole[];
+  onSaved: () => void;
+  onRoleCreated: () => void;
+}) {
+  const form = useForm({
+    formKey: formKey("access", "group-roles", group.id),
+    initial: { roles: current },
+    serverCodes: rolesServerCodes,
+    onSubmit: (values: RolesValues) => api.put<UserRoleSummary>(`/api/v1/access/groups/${group.id}/roles`, { roles: values.roles }),
+    onSuccess: (answer) => {
+      form.reset({ roles: answer.roles });
+      onSaved();
+    },
+  });
+  return (
+    <Form form={form} className="access-person-roles" aria-labelledby="access-group-roles-title">
+      <div className="access-subsection-head">
+        <div>
+          <h3 id="access-group-roles-title">Roles</h3>
+          <p>Every member holds the roles this group grants.</p>
+        </div>
+        <SubmitButton size="sm">Save roles</SubmitButton>
+      </div>
+      <RolesField roles={roles} label="Granted roles" onRoleCreated={onRoleCreated} />
+    </Form>
   );
 }
 

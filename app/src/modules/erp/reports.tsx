@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Input, Skeleton } from "../../ui";
+import { Button, EmptyState, Form, formKey, Skeleton, SubmitButton, TextField, useForm } from "../../ui";
 import { erpApi } from "./api";
 import { formatDate, formatDecimal, formatMoney, todayDate } from "./format";
-import { FieldBox } from "./forms";
 import { errorText, locale } from "./parts";
+import { day, notBefore } from "./rules";
 import { type ErpColumn, ErpTable } from "./table";
 import type { Report, ReportColumn, ReportResult } from "./types";
 
@@ -54,39 +54,54 @@ function ResultTable({ report, result }: { report: Report; result: ReportResult 
   return <ErpTable columns={columns} rows={rows} rowKey={(row) => row.key} label={report.name} foot={foot} />;
 }
 
+interface PeriodValues {
+  from: string;
+  to: string;
+}
+
 function ReportPane({ report }: { report: Report }) {
-  const today = todayDate();
   const hasFrom = report.filters.includes("from");
-  const [from, setFrom] = useState(startOfYear(today));
-  const [to, setTo] = useState(today);
-  const [applied, setApplied] = useState({ from: startOfYear(today), to: today, round: 0 });
+  const [initial] = useState<PeriodValues>(() => {
+    const today = todayDate();
+    return { from: startOfYear(today), to: today };
+  });
+  const [applied, setApplied] = useState({ ...initial, round: 0 });
+  const form = useForm({
+    formKey: formKey("erp", "report", report.name),
+    initial,
+    rules: hasFrom ? { from: day, to: { required: true, ...notBefore("from", "To cannot be before From.") } } : { to: { required: true, ...day } },
+    onSubmit: (values: PeriodValues) => setApplied((old) => ({ ...values, round: old.round + 1 })),
+    serverFields: { from_date: "from", to_date: "to" },
+  });
   const body = { ...(hasFrom ? { from: applied.from } : {}), to: applied.to };
   const result = useLoad(() => erpApi.runReport(report.name, body), `${report.name}|${JSON.stringify(body)}|${applied.round}`);
   const fresh = result.data && !result.loading;
+  const failed = result.error && !result.loading ? result.error : null;
+  const onFields = Boolean(failed && Object.keys(failed.fields).length);
+  const { fail } = form;
+  const failRef = useRef(fail);
+  useEffect(() => {
+    failRef.current = fail;
+  });
+  useEffect(() => {
+    if (failed && Object.keys(failed.fields).length) failRef.current(failed);
+  }, [failed]);
   return (
     <section className="erp-card" aria-labelledby="erp-report-title" aria-busy={result.loading || undefined}>
-      <form
-        className="erp-report-run"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setApplied((old) => ({ from, to, round: old.round + 1 }));
-        }}
-      >
+      <Form form={form} className="erp-report-run" aria-labelledby="erp-report-title">
         <h2 id="erp-report-title" className="erp-panel__title" style={{ flex: "1 1 100%" }}>
           {report.name}
         </h2>
-        {hasFrom ? <FieldBox label="From">{(props) => <Input {...props} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}</FieldBox> : null}
-        <FieldBox label={hasFrom ? "To" : "As of"}>{(props) => <Input {...props} type="date" value={to} onChange={(event) => setTo(event.target.value)} />}</FieldBox>
-        <Button type="submit" variant="primary" busy={result.loading && Boolean(result.data)}>
-          Run
-        </Button>
-      </form>
-      {result.error && !result.loading ? (
+        {hasFrom ? <TextField name="from" label="From" type="date" /> : null}
+        <TextField name="to" label={hasFrom ? "To" : "As of"} type="date" />
+        <SubmitButton busy={result.loading && Boolean(result.data)}>Run</SubmitButton>
+      </Form>
+      {failed && !onFields ? (
         <p className="erp-form-error" role="alert" style={{ margin: "var(--s-4)" }}>
-          {errorText(result.error)}
+          {errorText(failed)}
         </p>
       ) : result.data ? (
-        <div style={fresh ? undefined : { opacity: 0.6 }}>
+        <div style={fresh && !failed ? undefined : { opacity: 0.6 }}>
           <ResultTable report={report} result={result.data} />
         </div>
       ) : (

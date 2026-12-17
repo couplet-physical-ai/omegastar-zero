@@ -28,7 +28,6 @@ export interface ChatApi {
   setMuted(streamId: number, muted: boolean): Promise<void>;
   join(name: string): Promise<void>;
   leave(name: string): Promise<void>;
-  createChannel(name: string, description: string, isPrivate: boolean): Promise<void>;
   loadStreams(): Promise<void>;
   typing(target: SendTarget, op: "start" | "stop"): void;
   upload(file: File): Promise<string>;
@@ -203,9 +202,6 @@ export function useChatStore(): ChatApi {
       },
       async leave(name) {
         await zulip.del("/users/me/subscriptions", { subscriptions: [name] });
-      },
-      async createChannel(name, description, isPrivate) {
-        await zulip.post("/users/me/subscriptions", { subscriptions: [{ name, description }], invite_only: isPrivate });
       },
       async loadStreams() {
         const res = await zulip.get<{ streams: Stream[] }>("/streams", { include_public: true, include_subscribed: true });

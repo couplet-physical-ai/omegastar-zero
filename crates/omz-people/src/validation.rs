@@ -4,6 +4,7 @@ use crate::model::{CreatePerson, NewPerson, UpdatePerson, non_blank};
 
 const MAX_NAME: usize = 200;
 const MAX_EMAIL: usize = 320;
+const BAD_EMAIL: &str = "Enter an email address like name@example.org";
 
 pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
     let person = NewPerson {
@@ -17,7 +18,7 @@ pub(crate) fn validate_new_person(person: NewPerson) -> Result<NewPerson> {
         validate_text(title, 200, "invalid_title")?;
     }
     if let Some(department) = person.department.as_deref() {
-        validate_group_name(department)?;
+        validate_group_name("department", department)?;
     }
     Ok(NewPerson {
         name: person.name.trim().to_owned(),
@@ -59,10 +60,10 @@ pub(crate) fn validate_update(update: &UpdatePerson) -> Result<()> {
         validate_text(emoji, 32, "invalid_status_emoji")?;
     }
     if update.is_empty() {
-        return Err(invalid(
-            "empty_update",
-            "at least one profile field is required",
-        ));
+        return Err(Error::BadRequest {
+            code: "empty_update",
+            message: "at least one profile field is required".to_owned(),
+        });
     }
     Ok(())
 }
@@ -88,67 +89,66 @@ impl UpdatePerson {
     }
 }
 
-pub(crate) fn validate_group_name(name: &str) -> Result<()> {
+/// Checks a department or team name sent in the body field `field`.
+pub(crate) fn validate_group_name(field: &str, name: &str) -> Result<()> {
     let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(invalid("invalid_group_name", "A name is required"));
-    }
-    if trimmed.len() > 100 {
-        return Err(invalid(
-            "invalid_group_name",
-            "A name can be at most 100 characters",
-        ));
-    }
-    if trimmed.contains('/') {
-        return Err(invalid(
-            "invalid_group_name",
-            "A name cannot contain a slash",
-        ));
-    }
-    Ok(())
+    let message = if trimmed.is_empty() {
+        "A name is required"
+    } else if trimmed.len() > 100 {
+        "A name can be at most 100 characters"
+    } else if trimmed.contains('/') {
+        "A name cannot contain a slash"
+    } else {
+        return Ok(());
+    };
+    Err(Error::field("invalid_group_name", field, message))
 }
 
 fn validate_name(name: &str) -> Result<()> {
     validate_text(name, MAX_NAME, "invalid_name")?;
     if name.trim().is_empty() {
-        return Err(invalid("invalid_name", "name cannot be empty"));
+        return Err(invalid("invalid_name", "A name is required"));
     }
     Ok(())
 }
 
 fn validate_email(email: &str) -> Result<()> {
+    if email.is_empty() {
+        return Err(invalid("invalid_email", "An email address is required"));
+    }
     if email.len() > MAX_EMAIL
         || email.trim() != email
         || email.chars().any(char::is_whitespace)
         || email.matches('@').count() != 1
     {
-        return Err(invalid("invalid_email", "email must be a valid address"));
+        return Err(invalid("invalid_email", BAD_EMAIL));
     }
     let Some((local, domain)) = email.split_once('@') else {
-        return Err(invalid("invalid_email", "email must be a valid address"));
+        return Err(invalid("invalid_email", BAD_EMAIL));
     };
     if local.is_empty() || domain.is_empty() || !domain.contains('.') {
-        return Err(invalid("invalid_email", "email must be a valid address"));
+        return Err(invalid("invalid_email", BAD_EMAIL));
     }
     Ok(())
 }
 
 fn validate_text(value: &str, max: usize, code: &'static str) -> Result<()> {
     if value.chars().count() > max {
-        return Err(invalid(code, "field is longer than allowed"));
+        return Err(invalid(code, format!("Use at most {max} characters")));
     }
     Ok(())
 }
 
-fn invalid(code: &'static str, message: &'static str) -> Error {
-    Error::BadRequest {
-        code,
-        message: message.to_owned(),
-    }
+/// A person field's code is `invalid_` followed by its body field name.
+fn invalid(code: &'static str, message: impl Into<String>) -> Error {
+    Error::field(code, code.strip_prefix("invalid_").unwrap_or(code), message)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fmt::Debug;
+
     use omz_core::Error;
     use serde_json::json;
 
@@ -170,14 +170,21 @@ mod tests {
         }
     }
 
-    fn message(result: Result<(), Error>) -> String {
+    fn invalid<T: Debug>(result: Result<T, Error>) -> (&'static str, BTreeMap<String, String>) {
         match result {
-            Err(Error::BadRequest {
-                code: "invalid_group_name",
-                message,
-            }) => message,
-            other => panic!("expected invalid_group_name, got {other:?}"),
+            Err(Error::Invalid { code, fields, .. }) => (code, fields),
+            other => panic!("expected an invalid field, got {other:?}"),
         }
+    }
+
+    fn one(field: &str, message: &str) -> BTreeMap<String, String> {
+        BTreeMap::from([(field.to_owned(), message.to_owned())])
+    }
+
+    fn message(result: Result<(), Error>) -> String {
+        let (code, fields) = invalid(result);
+        assert_eq!(code, "invalid_group_name");
+        fields.into_values().next().unwrap()
     }
 
     #[test]
@@ -186,12 +193,24 @@ mod tests {
             .expect("valid create request");
         assert_eq!(normalized.name, "Ada Lovelace");
         assert_eq!(normalized.email, "ada@example.org");
-        for invalid in [person("  ", "a@example.org"), person("A", "bad")] {
-            assert!(matches!(
-                validate_new_person(invalid),
-                Err(Error::BadRequest { .. })
-            ));
-        }
+        assert_eq!(
+            invalid(validate_new_person(person("  ", "a@example.org"))),
+            ("invalid_name", one("name", "A name is required"))
+        );
+        assert_eq!(
+            invalid(validate_new_person(person("A", "bad"))),
+            (
+                "invalid_email",
+                one("email", "Enter an email address like name@example.org")
+            )
+        );
+        assert_eq!(
+            invalid(validate_new_person(person("A", " "))),
+            (
+                "invalid_email",
+                one("email", "An email address is required")
+            )
+        );
     }
 
     #[test]
@@ -217,6 +236,19 @@ mod tests {
         let validated = validate_new_person(direct).expect("blank fields are dropped");
         assert_eq!(validated.department, None);
         assert_eq!(validated.title, None);
+    }
+
+    #[test]
+    fn a_bad_department_name_names_the_department_field() {
+        let mut slashed = person("Ada", "ada@example.org");
+        slashed.department = Some("a/b".to_owned());
+        assert_eq!(
+            invalid(validate_new_person(slashed)),
+            (
+                "invalid_group_name",
+                one("department", "A name cannot contain a slash")
+            )
+        );
     }
 
     #[test]
@@ -250,21 +282,25 @@ mod tests {
             "a@example",
         ];
         for email in invalid_emails {
-            assert!(matches!(
-                validate_new_person(person("A", email)),
-                Err(Error::BadRequest {
-                    code: "invalid_email",
-                    ..
-                })
-            ));
+            let (code, fields) = invalid(validate_new_person(person("A", email)));
+            assert_eq!(
+                (code, fields.keys().map(String::as_str).collect::<Vec<_>>()),
+                ("invalid_email", vec!["email"])
+            );
         }
-        assert!(matches!(
-            validate_new_person(person(&"n".repeat(201), "a@example.org")),
-            Err(Error::BadRequest {
-                code: "invalid_name",
-                ..
-            })
-        ));
+        assert_eq!(
+            invalid(validate_new_person(person(
+                &"n".repeat(201),
+                "a@example.org"
+            ))),
+            ("invalid_name", one("name", "Use at most 200 characters"))
+        );
+        let mut long_title = person("A", "a@example.org");
+        long_title.title = Some("t".repeat(201));
+        assert_eq!(
+            invalid(validate_new_person(long_title)),
+            ("invalid_title", one("title", "Use at most 200 characters"))
+        );
         assert!(
             validate_update(&UpdatePerson {
                 phone: Some("p".repeat(80)),
@@ -272,16 +308,84 @@ mod tests {
             })
             .is_ok()
         );
-        assert!(matches!(
-            validate_update(&UpdatePerson {
+        assert_eq!(
+            invalid(validate_update(&UpdatePerson {
                 phone: Some("p".repeat(81)),
                 ..UpdatePerson::default()
-            }),
-            Err(Error::BadRequest {
-                code: "invalid_phone",
-                ..
-            })
-        ));
+            })),
+            ("invalid_phone", one("phone", "Use at most 80 characters"))
+        );
+    }
+
+    #[test]
+    fn every_profile_field_names_itself_when_too_long() {
+        let long = |max: usize| Some("x".repeat(max + 1));
+        let cases = [
+            (
+                "location",
+                UpdatePerson {
+                    location: long(200),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "timezone",
+                UpdatePerson {
+                    timezone: long(100),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "pronouns",
+                UpdatePerson {
+                    pronouns: long(60),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "bio",
+                UpdatePerson {
+                    bio: long(4000),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "status_text",
+                UpdatePerson {
+                    status_text: long(140),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "status_emoji",
+                UpdatePerson {
+                    status_emoji: long(32),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "title",
+                UpdatePerson {
+                    title: long(200),
+                    ..UpdatePerson::default()
+                },
+            ),
+            (
+                "name",
+                UpdatePerson {
+                    name: Some(" ".to_owned()),
+                    ..UpdatePerson::default()
+                },
+            ),
+        ];
+        for (field, update) in cases {
+            let (code, fields) = invalid(validate_update(&update));
+            assert_eq!(code, format!("invalid_{field}"));
+            assert_eq!(
+                fields.keys().map(String::as_str).collect::<Vec<_>>(),
+                vec![field]
+            );
+        }
     }
 
     #[test]
@@ -319,33 +423,30 @@ mod tests {
 
     #[test]
     fn group_names_cannot_escape_the_group_path() {
-        assert!(validate_group_name("Research").is_ok());
-        assert!(validate_group_name(&"g".repeat(100)).is_ok());
-        assert!(matches!(
-            validate_group_name(&"g".repeat(101)),
-            Err(Error::BadRequest {
-                code: "invalid_group_name",
-                ..
-            })
-        ));
-        assert_eq!(message(validate_group_name("")), "A name is required");
-        assert_eq!(message(validate_group_name("   ")), "A name is required");
+        assert!(validate_group_name("name", "Research").is_ok());
+        assert!(validate_group_name("name", &"g".repeat(100)).is_ok());
         assert_eq!(
-            message(validate_group_name(&"g".repeat(101))),
+            message(validate_group_name("name", "")),
+            "A name is required"
+        );
+        assert_eq!(
+            message(validate_group_name("name", "   ")),
+            "A name is required"
+        );
+        assert_eq!(
+            message(validate_group_name("name", &"g".repeat(101))),
             "A name can be at most 100 characters"
         );
         assert_eq!(
-            message(validate_group_name("a/b")),
+            message(validate_group_name("name", "a/b")),
             "A name cannot contain a slash"
         );
         for name in ["", " /teams/other", "a/b"] {
-            assert!(matches!(
-                validate_group_name(name),
-                Err(Error::BadRequest {
-                    code: "invalid_group_name",
-                    ..
-                })
-            ));
+            let (code, fields) = invalid(validate_group_name("name", name));
+            assert_eq!(
+                (code, fields.keys().map(String::as_str).collect::<Vec<_>>()),
+                ("invalid_group_name", vec!["name"])
+            );
         }
     }
 }

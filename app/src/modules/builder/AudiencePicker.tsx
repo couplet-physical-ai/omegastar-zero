@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { Button, Checkbox, Input, PeoplePicker } from "../../ui";
+import { Button, Checkbox, FieldGroup, fieldAria, type FormApi, Input, PeoplePicker } from "../../ui";
 import type { Audience } from "../../platform/types";
 
 const BUILT_IN_ROLES = ["admin", "member", "guest"];
@@ -56,11 +56,21 @@ function Chips({ label, values, placeholder, suggestions, onChange }: { label: s
   );
 }
 
-/** Who something reaches: everyone, or listed roles, groups and people. People are kept by email, as audiences match them. */
-export function AudiencePicker({ value, onChange }: { value: Audience; onChange: (a: Audience) => void }) {
+interface AudiencePickerProps {
+  value: Audience;
+  onChange: (a: Audience) => void;
+  /** The id and aria wiring of the first control, where the focus lands when the audience has an error. */
+  first?: { id: string } & Partial<ReturnType<typeof fieldAria>>;
+}
+
+/**
+ * Who something reaches: everyone, or listed roles, groups and people. People are kept by email, as audiences match
+ * them. It sits in a fieldset whose legend names it: `AudienceField` in a form, `SettingGroup` in the layout editor.
+ */
+export function AudiencePicker({ value, onChange, first }: AudiencePickerProps) {
   return (
     <div className="bd-audience">
-      <Checkbox label="Everyone signed in" checked={value.everyone} onChange={(everyone) => onChange({ ...value, everyone })} />
+      <Checkbox label="Everyone signed in" checked={value.everyone} onChange={(everyone) => onChange({ ...value, everyone })} {...first} />
       {value.everyone ? null : (
         <>
           <Chips label="Roles" values={value.roles} placeholder="admin, member…" suggestions={BUILT_IN_ROLES} onChange={(roles) => onChange({ ...value, roles })} />
@@ -72,5 +82,14 @@ export function AudiencePicker({ value, onChange }: { value: Audience; onChange:
         </>
       )}
     </div>
+  );
+}
+
+/** An audience as a field of the shared form: the picker under a legend that says Required or Optional, its error below. */
+export function AudienceField({ name, label, form }: { name: string; label: string; form?: FormApi<never> }) {
+  return (
+    <FieldGroup name={name} label={label} form={form}>
+      {(field) => <AudiencePicker first={{ id: field.id, ...fieldAria(field) }} value={field.value as Audience} onChange={field.onChange} />}
+    </FieldGroup>
   );
 }

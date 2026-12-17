@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
-import { Button, Drawer, IconButton, Select, useToast } from "../../ui";
+import { Button, Drawer, fieldAria, type FieldBinding, FieldError, FieldLabel, formKey, FormStatus, IconButton, Select, SubmitButton, useForm, useToast } from "../../ui";
+import { type CreateCollection, useCollectionCreator } from "./ItemEditor";
 import type { Collection, Item, Organization } from "./vault";
 import { copy, hostOf } from "./VaultView";
 
@@ -19,6 +20,68 @@ function Row({ label, children, actions }: { label: string; children: ReactNode;
   );
 }
 
+/** Moves a personal item to Shared, into the collection chosen; a refusal shows here and keeps the choice. */
+function MoveToShared({
+  item,
+  shared,
+  collections,
+  createCollection,
+  onShare,
+  onCancel,
+}: {
+  item: Item;
+  shared: Organization;
+  collections: readonly Collection[];
+  createCollection?: CreateCollection;
+  onShare: (item: Item, target: ShareTarget) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const creator = useCollectionCreator(shared.id, createCollection);
+  const form = useForm({
+    formKey: formKey("passwords", "move", item.id),
+    initial: { collectionId: collections[0]?.id ?? "" },
+    onSubmit: (values: { collectionId: string }) =>
+      onShare(item, { organizationId: shared.id, collectionIds: values.collectionId ? [values.collectionId] : [] }),
+  });
+  const field = form.field("collectionId");
+  // The shared label, error and aria helpers take an untyped binding.
+  const bound = field as unknown as FieldBinding;
+  return (
+    <form {...form.formProps} className="pw-foot-actions pw-move" aria-label="Move to Shared">
+      <FormStatus form={form} />
+      {collections.length > 1 || creator ? (
+        <>
+          <FieldLabel field={bound}>Collection</FieldLabel>
+          <Select
+            id={field.id}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            options={[...(field.value ? [] : [{ value: "", label: "No collection" }]), ...collections.map((c) => ({ value: c.id, label: c.name }))]}
+            create={creator}
+            {...fieldAria(bound)}
+          />
+          <FieldError field={bound} />
+        </>
+      ) : null}
+      <SubmitButton size="sm" form={form}>
+        Move to Shared
+      </SubmitButton>
+      <Button
+        size="sm"
+        disabled={form.submitting}
+        onClick={() => {
+          form.discard();
+          onCancel();
+        }}
+      >
+        Cancel
+      </Button>
+    </form>
+  );
+}
+
 export function ItemDetail({
   item,
   shared,
@@ -27,6 +90,7 @@ export function ItemDetail({
   onEdit,
   onDelete,
   onShare,
+  createCollection,
 }: {
   item: Item | null;
   /** The Shared organization, when this item may move there. */
@@ -35,13 +99,14 @@ export function ItemDetail({
   onClose: () => void;
   onEdit: (item: Item) => void;
   onDelete: (item: Item) => void;
-  onShare: (item: Item, target: ShareTarget) => void;
+  /** Moves the item; a thrown error shows in the move form. */
+  onShare: (item: Item, target: ShareTarget) => Promise<void>;
+  createCollection?: CreateCollection;
 }) {
   const toast = useToast();
   const [reveal, setReveal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [collection, setCollection] = useState("");
   const close = () => {
     setReveal(false);
     setConfirmDelete(false);
@@ -49,7 +114,6 @@ export function ItemDetail({
     onClose();
   };
   const sharedCollections = collections.filter((c) => c.organizationId === shared?.id);
-  const target = collection || sharedCollections[0]?.id || "";
   return (
     <Drawer
       open={item !== null}
@@ -69,22 +133,14 @@ export function ItemDetail({
                 </Button>
               </>
             ) : moving && shared ? (
-              <>
-                {sharedCollections.length > 1 ? (
-                  <Select
-                    aria-label="Collection"
-                    value={target}
-                    onChange={setCollection}
-                    options={sharedCollections.map((c) => ({ value: c.id, label: c.name }))}
-                  />
-                ) : null}
-                <Button size="sm" variant="primary" onClick={() => onShare(item, { organizationId: shared.id, collectionIds: target ? [target] : [] })}>
-                  Move to Shared
-                </Button>
-                <Button size="sm" onClick={() => setMoving(false)}>
-                  Cancel
-                </Button>
-              </>
+              <MoveToShared
+                item={item}
+                shared={shared}
+                collections={sharedCollections}
+                createCollection={createCollection}
+                onShare={onShare}
+                onCancel={() => setMoving(false)}
+              />
             ) : (
               <>
                 <Button size="sm" variant="primary" onClick={() => onEdit(item)}>

@@ -4,6 +4,7 @@ import type {
   Bill,
   BillWrite,
   Customer,
+  CustomerWrite,
   DoctypeSlug,
   ErpInfo,
   ErpLink,
@@ -72,6 +73,7 @@ export const erpApi = {
   receive: (id: string) => api.post<PurchaseOrder>(`${docPath("purchase_order", id)}/receipts`, {}),
   pay: (doctype: "bill" | "invoice", id: string, body: PaymentWrite) => api.post<Payment>(`${docPath(doctype, id)}/payments`, body),
   customers: (query: Query = {}) => api.get<Items<Customer>>(`${ERP_ROOT}/customers`, query),
+  createCustomer: (body: CustomerWrite) => api.post<Customer>(`${ERP_ROOT}/customers`, body),
   approvals: (query: Query = {}) => api.get<Items<Approval>>(`${ERP_ROOT}/approvals`, { mine: true, ...query }),
   act: (doctype: DoctypeSlug, id: string, action: string) =>
     api.post<Approval>(`${ERP_ROOT}/approvals/${enc(doctype)}/${enc(id)}`, { action }),

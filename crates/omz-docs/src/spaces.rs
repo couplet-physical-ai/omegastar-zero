@@ -2,6 +2,8 @@
 //! The list holds spaces you can see at space level or through a page.
 //! A new space gets its access list and an Overview home page.
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -274,22 +276,17 @@ pub async fn get_space(state: &AppState, c: &Caller, key: &str) -> Result<Space>
     Ok(s)
 }
 
-fn key_error(message: &str) -> Error {
-    Error::Domain {
-        status: StatusCode::BAD_REQUEST,
-        code: "docs_space_key_invalid",
-        message: message.to_owned(),
-        hint: "Team space keys are 2-16 characters: an upper-case letter, then upper-case letters or digits (ENG, HR2).",
-    }
+fn key_error() -> Error {
+    Error::field(
+        "docs_space_key_invalid",
+        "key",
+        "Use 2 to 16 characters: an upper-case letter, then upper-case letters or digits, like ENG",
+    )
 }
 
-fn key_taken(key: &str) -> Error {
-    Error::Domain {
-        status: StatusCode::CONFLICT,
-        code: "docs_space_key_taken",
-        message: format!("space key {key} is already used"),
-        hint: "Pick another key; keys of deleted spaces stay reserved until the space is purged.",
-    }
+/// Keys of deleted spaces stay reserved until the space is purged.
+fn key_taken() -> Error {
+    Error::field("docs_space_key_taken", "key", "Another space uses this key")
 }
 
 fn no_admin() -> Error {
@@ -306,7 +303,7 @@ fn no_admin() -> Error {
     description = "Create a team space with key (2-16 characters: an upper-case letter, then upper-case letters or \
 digits), name (1-200), description (up to 4000) and icon. It starts with an Overview home page and the access list \
 in grants, or by default everyone view, you admin and your department edit; grants must keep you an admin. kind \
-personal answers your personal space instead (200, made on first use). Errors: 400 docs_space_key_invalid, 409 \
+personal answers your personal space instead (200, made on first use). Errors: 400 docs_space_key_invalid or \
 docs_space_key_taken, 409 docs_id_taken, 422 docs_principal_form or docs_unknown_principals.",
     request_body = NewSpace, responses((status = 201, body = Space), (status = 200, body = Space)))]
 async fn space_create(
@@ -333,21 +330,23 @@ pub async fn insert(state: &AppState, c: &Caller, b: NewSpace) -> Result<(bool, 
         return personal::ensure(state, c).await;
     }
     if b.kind.as_deref().is_some_and(|k| k != "team") {
-        return Err(Error::BadRequest {
-            code: "docs_space_kind_invalid",
-            message: "kind must be team or personal".to_owned(),
-        });
+        return Err(Error::field(
+            "docs_space_kind_invalid",
+            "kind",
+            "Use team or personal",
+        ));
     }
     check_text(Some(&b.name), Some(&b.description), b.icon.as_deref())?;
     if b.name.trim().is_empty() {
-        return Err(Error::BadRequest {
-            code: "docs_name_required",
-            message: "name must not be empty".to_owned(),
-        });
+        return Err(Error::field(
+            "docs_name_required",
+            "name",
+            "A name is required",
+        ));
     }
     let key = b.key.as_deref().map_or("", str::trim).to_owned();
     if !key_rules::is_team_key(key.as_bytes()) {
-        return Err(key_error(&format!("`{key}` is not a team space key")));
+        return Err(key_error());
     }
     let grants = initial_grants(c, b.grants.as_deref())?;
     let id = create_space(state, c, &b, (&key, "team", None), &grants)
@@ -378,10 +377,11 @@ pub fn v7(id: Option<Uuid>) -> Result<Uuid> {
     match id {
         None => Ok(Uuid::now_v7()),
         Some(id) if id.get_version_num() == 7 => Ok(id),
-        Some(_) => Err(Error::BadRequest {
-            code: "docs_id_invalid",
-            message: "id must be a UUIDv7".to_owned(),
-        }),
+        Some(_) => Err(Error::field(
+            "docs_id_invalid",
+            "id",
+            "Use a version 7 UUID",
+        )),
     }
 }
 
@@ -415,7 +415,7 @@ pub(crate) async fn create_space(
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
-        return Err(taken(&mut tx, b.id, key).await);
+        return Err(taken(&mut tx, b.id).await);
     };
     let home = pages::insert_home(&mut tx, c, row, acl).await?;
     let mut data = Map::new();
@@ -434,9 +434,9 @@ pub(crate) async fn create_space(
     Ok(row)
 }
 
-async fn taken(tx: &mut Tx, id: Option<Uuid>, key: &str) -> Error {
+async fn taken(tx: &mut Tx, id: Option<Uuid>) -> Error {
     let Some(id) = id else {
-        return key_taken(key);
+        return key_taken();
     };
     let used = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM omz.docs_spaces WHERE id = $1)",
@@ -446,20 +446,29 @@ async fn taken(tx: &mut Tx, id: Option<Uuid>, key: &str) -> Error {
     .await;
     match used {
         Ok(true) => id_taken(),
-        Ok(false) => key_taken(key),
+        Ok(false) => key_taken(),
         Err(e) => e.into(),
     }
 }
 
 fn check_text(name: Option<&str>, description: Option<&str>, icon: Option<&str>) -> Result<()> {
-    let longer = |v: Option<&str>, max: usize| v.is_some_and(|s| s.chars().count() > max);
-    if longer(name.map(str::trim), 200) || longer(description, 4000) || longer(icon, 64) {
-        return Err(Error::BadRequest {
-            code: "docs_text_too_long",
-            message: "name is at most 200, description 4000 and icon 64 characters".to_owned(),
-        });
+    let fields: BTreeMap<String, String> = [
+        ("name", name.map(str::trim), 200),
+        ("description", description, 4000),
+        ("icon", icon, 64),
+    ]
+    .into_iter()
+    .filter(|(_, v, max)| v.is_some_and(|s| s.chars().count() > *max))
+    .map(|(field, _, max)| (field.to_owned(), format!("Use at most {max} characters")))
+    .collect();
+    if fields.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    Err(Error::Invalid {
+        code: "docs_text_too_long",
+        message: "name is at most 200, description 4000 and icon 64 characters".to_owned(),
+        fields,
+    })
 }
 
 #[utoipa::path(patch, path = "/api/v1/docs/spaces/{key}", operation_id = "docs.space_update", tag = "docs",
@@ -776,6 +785,13 @@ mod tests {
 
     use super::{Settings, SpacePatch, changed, check_text, patched, v7};
 
+    fn failed_fields(result: omz_core::Result<()>) -> Vec<String> {
+        match result {
+            Err(omz_core::Error::Invalid { fields, .. }) => fields.into_keys().collect(),
+            other => panic!("expected an invalid field, got {other:?}"),
+        }
+    }
+
     fn old() -> Settings {
         Settings {
             name: "Eng".to_owned(),
@@ -825,9 +841,26 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(check_text(Some(&"a".repeat(201)), None, None).is_err());
-        assert!(check_text(None, Some(&"d".repeat(4001)), None).is_err());
-        assert!(check_text(None, None, Some(&"i".repeat(65))).is_err());
+        assert_eq!(
+            failed_fields(check_text(Some(&"a".repeat(201)), None, None)),
+            ["name"]
+        );
+        assert_eq!(
+            failed_fields(check_text(None, Some(&"d".repeat(4001)), None)),
+            ["description"]
+        );
+        assert_eq!(
+            failed_fields(check_text(None, None, Some(&"i".repeat(65)))),
+            ["icon"]
+        );
+        assert_eq!(
+            failed_fields(check_text(
+                Some(&"a".repeat(201)),
+                None,
+                Some(&"i".repeat(65))
+            )),
+            ["icon", "name"]
+        );
         assert_eq!(v7(None).unwrap().get_version_num(), 7);
         let id = Uuid::now_v7();
         assert_eq!(v7(Some(id)).unwrap(), id);

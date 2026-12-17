@@ -213,6 +213,9 @@ async fn update_person(
     if let Some(name) = update.name.as_deref() {
         update_keycloak_name(&state, id, name).await?;
     }
+    if let Some(Some(department_id)) = update.department_id {
+        groups::known_department(&state, department_id).await?;
+    }
     if let Some(department_id) = update.department_id {
         groups::change_department(&state, id, current.department_id, department_id).await?;
     }
@@ -253,18 +256,13 @@ async fn validate_manager(
 ) -> Result<()> {
     if let Some(Some(manager_id)) = manager_id {
         if manager_id == person_id {
-            return Err(Error::BadRequest {
-                code: "self_manager",
-                message: "a person cannot manage themselves".to_owned(),
-            });
+            return Err(Error::field(
+                "self_manager",
+                "manager_id",
+                "A person cannot manage themselves",
+            ));
         }
-        let manager = store::find_person(state.db()?.pool(), manager_id).await?;
-        if !manager.active {
-            return Err(Error::BadRequest {
-                code: "inactive_manager",
-                message: "manager must be active".to_owned(),
-            });
-        }
+        groups::active_manager(state, manager_id).await?;
     }
     Ok(())
 }
@@ -528,7 +526,7 @@ async fn create_department(
     Json(request): Json<DepartmentWrite>,
 ) -> Result<(StatusCode, Json<GroupSummary>)> {
     actor.require("people:write")?;
-    validate_group_name(&request.name)?;
+    validate_group_name("name", &request.name)?;
     if let Some(description) = request.description.as_deref() {
         validate_description(description)?;
     }
@@ -645,7 +643,7 @@ async fn create_team(
     Json(request): Json<TeamWrite>,
 ) -> Result<(StatusCode, Json<GroupSummary>)> {
     actor.require("people:write")?;
-    validate_group_name(&request.name)?;
+    validate_group_name("name", &request.name)?;
     if let Some(description) = request.description.as_deref() {
         validate_description(description)?;
     }
@@ -919,10 +917,11 @@ fn update_fields(update: &UpdatePerson) -> Vec<&'static str> {
 
 fn validate_description(description: &str) -> Result<()> {
     if description.chars().count() > 2000 {
-        return Err(Error::BadRequest {
-            code: "invalid_description",
-            message: "description is longer than 2000 characters".to_owned(),
-        });
+        return Err(Error::field(
+            "invalid_description",
+            "description",
+            "Use at most 2000 characters",
+        ));
     }
     Ok(())
 }
@@ -1021,13 +1020,16 @@ mod tests {
     #[test]
     fn descriptions_accept_the_limit_and_reject_longer_text() {
         assert!(validate_description(&"d".repeat(2000)).is_ok());
-        assert!(matches!(
-            validate_description(&"d".repeat(2001)),
-            Err(omz_core::Error::BadRequest {
-                code: "invalid_description",
-                ..
-            })
-        ));
+        let Err(omz_core::Error::Invalid { code, fields, .. }) =
+            validate_description(&"d".repeat(2001))
+        else {
+            panic!("a long description is an invalid field");
+        };
+        assert_eq!(code, "invalid_description");
+        assert_eq!(
+            fields.get("description").map(String::as_str),
+            Some("Use at most 2000 characters")
+        );
     }
 
     #[tokio::test]

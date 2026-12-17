@@ -165,6 +165,20 @@ fn at_op(i: usize, error: Error) -> Error {
             message: format!("ops[{i}]: {message}"),
             hint,
         }
+    } else if let Error::Invalid {
+        code,
+        message,
+        fields,
+    } = error
+    {
+        Error::Invalid {
+            code,
+            message: format!("ops[{i}]: {message}"),
+            fields: fields
+                .into_iter()
+                .map(|(field, reason)| (format!("ops.{i}.{field}"), reason))
+                .collect(),
+        }
     } else if let Error::BadRequest { code, message } = error {
         Error::BadRequest {
             code,
@@ -183,7 +197,7 @@ mod tests {
     use omz_core::Error;
     use serde_json::json;
 
-    use super::{BatchOp, at_op, resolve};
+    use super::{BatchOp, at_op, invalid_input, resolve};
 
     #[test]
     fn refs_become_ids_anywhere_in_an_op() {
@@ -228,6 +242,14 @@ mod tests {
             },
         );
         assert_eq!(bad.body().error.message, "ops[0]: id: x");
+        let input = at_op(3, invalid_input("tags[1]", "must be a string"))
+            .body()
+            .error;
+        assert_eq!(input.message, "ops[3]: tags[1]: must be a string");
+        assert_eq!(
+            input.fields.into_iter().collect::<Vec<_>>(),
+            [("ops.3.tags.1".to_owned(), "must be a string".to_owned())]
+        );
         let other = at_op(1, Error::NotFound { what: "record" });
         assert_eq!(other.body().error.message, "record not found");
     }

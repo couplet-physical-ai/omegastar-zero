@@ -2,6 +2,7 @@
 // page and in the text, and resolved ones behind a toggle. Follows the editor's active thread both ways.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { formKey } from "../../../../../ui";
 import { routeMissing, useDocsEvents, useMe } from "../../../data/hooks";
 import { docs } from "../../../data/store";
 import { atLeast, type Page } from "../../../data/types";
@@ -142,7 +143,7 @@ function Group({ title, threads, active }: { title: string; threads: Row[]; acti
 function PageComposer() {
   const ctx = useCommentsCtx();
   const send = (d: ComposerDraft) => postComment(ctx.pageId, { kind: "page", body: d.body, text: d.text }, ctx.me);
-  return <Composer collapsed className="cm-new" label="Comment on this page" placeholder="Comment on this page…" submitLabel="Comment" onSubmit={send} />;
+  return <Composer draftKey={formKey("docs", "comment", ctx.pageId, "page")} collapsed className="cm-new" label="Comment on this page" placeholder="Comment on this page…" submitLabel="Comment" onSubmit={send} />;
 }
 
 /** The new inline thread being written: its quote and a box; it becomes a thread (same id) when sent. */
@@ -154,11 +155,13 @@ function DraftThread({ draft, activeThread, api }: { draft: InlineDraft; activeT
     box.current?.scrollIntoView?.({ block: "nearest" });
     activate(draft.id);
   }, [draft.id, activate]);
+  // The thread shows at once in its place; a refusal brings the box back with what was typed and why.
   const send = (d: ComposerDraft) => {
     setPageUi(pageId, { draft: null });
-    postComment(pageId, { id: draft.id, kind: "inline", body: d.body, text: d.text, anchor: draft.anchor }, ctx.me).catch((e) =>
-      setPageUi(pageId, { draft: { ...draft, text: d.text, mentions: d.mentions, error: errorWords(e) } }),
-    );
+    return postComment(pageId, { id: draft.id, kind: "inline", body: d.body, text: d.text, anchor: draft.anchor }, ctx.me).catch((e: unknown) => {
+      setPageUi(pageId, { draft: { ...draft, text: d.text, mentions: d.mentions, error: errorWords(e) } });
+      throw e;
+    });
   };
   // Escape or Cancel: back to the text it was about (its selection), not to the page's body.
   const cancel = () => {
@@ -170,6 +173,7 @@ function DraftThread({ draft, activeThread, api }: { draft: InlineDraft; activeT
     <div ref={box} className={cx("cm-thread", "cm-draft", "active")}>
       <p className="cm-quote static">{draft.anchor.quote}</p>
       <Composer
+        draftKey={formKey("docs", "comment", pageId, "inline", draft.id)}
         autoFocus
         label="Comment on the selected text"
         placeholder="Add a comment…"

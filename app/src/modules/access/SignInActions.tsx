@@ -1,8 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 
 import { clearUserPasskeys, resetUserPassword } from "../../api/security";
 import { errorText } from "../../setup/screens";
-import { Button, Checkbox, CopyField, Dialog, Field, Input, useToast } from "../../ui";
+import { Button, CheckboxField, CopyField, Dialog, FormDialog, formKey, TextField, useForm, useToast } from "../../ui";
+import { resetPasswordRules, resetPasswordServerCodes, type ResetPasswordValues } from "./rules";
 import type { AccessUser } from "./state";
 import "./signin.css";
 
@@ -13,70 +14,42 @@ export function resetOutcome(answer: { password?: string } | undefined, typed: s
   return { shown: null, note: "The password was reset." };
 }
 
+const RESET_START: ResetPasswordValues = { custom: false, password: "", temporary: true };
+
 function ResetPasswordDialog({ user, onClose }: { user: AccessUser; onClose: () => void }) {
-  const [custom, setCustom] = useState(false);
-  const [password, setPassword] = useState("");
-  const [temporary, setTemporary] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<{ shown: string | null; note: string } | null>(null);
-  const typed = custom ? password : "";
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const answer = await resetUserPassword(user.id, typed ? { password: typed, temporary } : { temporary });
-      setResult(resetOutcome(answer, typed));
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [result, setResult] = useState<{ shown: string | null; note: string; temporary: boolean } | null>(null);
+  const form = useForm({
+    formKey: formKey("access", "reset-password", user.id),
+    initial: RESET_START,
+    rules: resetPasswordRules,
+    secret: ["password"],
+    serverCodes: resetPasswordServerCodes,
+    onSubmit: (values: ResetPasswordValues) => {
+      const typed = values.custom ? values.password : "";
+      return resetUserPassword(user.id, typed ? { password: typed, temporary: values.temporary } : { temporary: values.temporary });
+    },
+    onSuccess: (answer, values) => setResult({ ...resetOutcome(answer, values.custom ? values.password : ""), temporary: values.temporary }),
+  });
   if (result) {
     return (
       <Dialog open title={`New password for ${user.name}`} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
         <div className="stack">
           {result.shown ? <CopyField text={result.shown} label="Temporary password" /> : null}
           <p className="access-dialog-note">{result.note}</p>
-          {temporary ? <p className="access-dialog-note">They choose their own password the next time they sign in.</p> : null}
+          {result.temporary ? <p className="access-dialog-note">They choose their own password the next time they sign in.</p> : null}
         </div>
       </Dialog>
     );
   }
   return (
-    <Dialog
-      open
-      title={`Reset ${user.name}'s password`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="reset-password" busy={busy} disabled={custom && password.length < 8}>
-            Reset password
-          </Button>
-        </>
-      }
-    >
-      <form id="reset-password" className="stack" onSubmit={submit}>
-        <p className="access-dialog-note">
-          Their current password stops working. Their passkeys keep working. The server makes a new password unless you type one.
-        </p>
-        <Checkbox label="Type the new password myself" checked={custom} onChange={setCustom} />
-        {custom ? (
-          <Field label="New password" hint="At least 8 characters.">
-            {(id) => <Input id={id} type="text" mono autoFocus autoComplete="off" spellCheck={false} value={password} onChange={(event) => setPassword(event.target.value)} />}
-          </Field>
-        ) : null}
-        <Checkbox label="Ask them to choose a new password when they sign in" checked={temporary} onChange={setTemporary} />
-        {error ? (
-          <p className="access-signin__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </form>
-    </Dialog>
+    <FormDialog form={form} title={`Reset ${user.name}'s password`} submit="Reset password" onClose={onClose} className="stack">
+      <p className="access-dialog-note">
+        Their current password stops working. Their passkeys keep working. The server makes a new password unless you type one.
+      </p>
+      <CheckboxField name="custom" label="Type the new password myself" />
+      {form.values.custom ? <TextField name="password" label="New password" hint="At least 8 characters." mono autoFocus autoComplete="off" spellCheck={false} autoCapitalize="off" /> : null}
+      <CheckboxField name="temporary" label="Ask them to choose a new password when they sign in" />
+    </FormDialog>
   );
 }
 

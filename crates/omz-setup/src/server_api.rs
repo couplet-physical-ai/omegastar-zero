@@ -367,12 +367,17 @@ async fn set_google(
     }
     let client_id = input.client_id.trim().to_owned();
     let client_secret = input.client_secret.trim().to_owned();
-    if client_id.is_empty() || client_secret.is_empty() {
-        return Err(SetupError::Invalid {
-            code: "invalid_google_client",
-            message: "client_id and client_secret are required".to_owned(),
+    for (field, value, message) in [
+        ("client_id", &client_id, "A client ID is required"),
+        (
+            "client_secret",
+            &client_secret,
+            "A client secret is required",
+        ),
+    ] {
+        if value.is_empty() {
+            return Err(Error::field("invalid_google_client", field, message));
         }
-        .into());
     }
     peers::configure_google(setup.app(), client_id.clone(), client_secret).await?;
     record(&setup, &actor, "server.google.set", &client_id, &json!({})).await?;
@@ -630,6 +635,7 @@ mod tests {
             (status, code(&body)),
             (StatusCode::BAD_REQUEST, "invalid_domain")
         );
+        assert!(body["error"]["fields"]["domain"].is_string());
         let input = json!({"domain": "w2.example.invalid"});
         let (status, body) = call(&fx.setup, Method::POST, check, admin(), input).await;
         assert_eq!(status, StatusCode::OK);
@@ -859,6 +865,10 @@ mod tests {
         assert_eq!(
             (status, code(&body)),
             (StatusCode::BAD_REQUEST, "invalid_google_client")
+        );
+        assert_eq!(
+            body["error"]["fields"],
+            json!({"client_id": "A client ID is required"})
         );
         let (status, body) = call(&fx.setup, Method::DELETE, path, admin(), json!(null)).await;
         assert_eq!(status, StatusCode::OK);

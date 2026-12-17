@@ -21,13 +21,11 @@ import {
   togglePinned,
 } from "../shell/sidebar";
 import { useLoad } from "../shell/useLoad";
-import { Button, cx, EmptyState, GroupHeader, Icon, IconButton, Spinner, useToast } from "../ui";
+import { Button, cx, EmptyState, formKey, FormStatus, GroupHeader, Icon, IconButton, Spinner, SubmitButton, useForm, useToast } from "../ui";
 import "./sidebar.css";
 
 /** `personal` edits the signed-in person's own sidebar, `default` the server's default (admins). */
 export type SidebarScope = "personal" | "default";
-
-const reason = (failure: unknown): string => (failure instanceof Error ? failure.message : "");
 
 const LIST_LABEL: Record<ListName, string> = { pinned: "Pinned", more: "Under More" };
 
@@ -192,67 +190,77 @@ function Preview({ draft, name }: { draft: Draft; name: (id: string) => string }
 /** One screen for a sidebar layout: two lists to arrange, a live preview, Save and Reset. */
 export function SidebarSettings({ scope }: { scope: SidebarScope }) {
   const { modules, isAdmin } = useSession();
-  const toast = useToast();
   const entries = useMemo(() => navEntries(registry, modules, isAdmin ? "admin" : "member"), [modules, isAdmin]);
   const loaded = useLoad<EffectiveSidebar | SavedSidebar>(
     () => (scope === "personal" ? api.get<EffectiveSidebar>(SIDEBAR_PATH) : api.get<SavedSidebar>(DEFAULT_PATH)),
     scope,
   );
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [said, setSaid] = useState("");
-  const [busy, setBusy] = useState(false);
   if (!modules || (loaded.loading && !loaded.data)) {
     return <EmptyState icon="menu" title="Loading the sidebar" body={<Spinner />} />;
   }
   if (!loaded.data) {
     return <EmptyState icon="menu" title="The sidebar did not load" body={loaded.error?.message} action={<Button onClick={loaded.reload}>Retry</Button>} />;
   }
-  const data = loaded.data;
-  const base = draftFor(entries, data);
-  const shown = draft ?? base;
-  const dirty = !sameDraft(shown, base);
+  const base = draftFor(entries, loaded.data);
+  // A saved layout that comes back from the server starts the editor again from it.
+  return <SidebarEditor key={JSON.stringify(base)} scope={scope} entries={entries} data={loaded.data} base={base} reload={loaded.reload} />;
+}
+
+interface SidebarEditorProps {
+  scope: SidebarScope;
+  entries: ReturnType<typeof navEntries>;
+  data: EffectiveSidebar | SavedSidebar;
+  base: Draft;
+  reload: () => void;
+}
+
+function SidebarEditor({ scope, entries, data, base, reload }: SidebarEditorProps) {
+  const toast = useToast();
+  const [said, setSaid] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const form = useForm({
+    formKey: formKey("settings", "sidebar", scope),
+    initial: base,
+    onSubmit: async (values: Draft) => {
+      await api.put(scope === "personal" ? PERSONAL_PATH : DEFAULT_PATH, draftFor(entries, values));
+      await reloadSidebar();
+    },
+    onSuccess: () => {
+      toast({ message: scope === "personal" ? "Your sidebar is saved" : "The default sidebar is saved", tone: "ok" });
+      reload();
+    },
+  });
+  const shown = draftFor(entries, form.values);
   const names = new Map(entries.map((entry) => [entry.id, entry.name]));
   const name = (id: string) => names.get(id) ?? id;
   const own = "source" in data && data.source === "personal";
   const builtIn = draftFor(entries, BUILT_IN_LAYOUT);
 
-  const run = async (work: () => Promise<void>, failed: string) => {
-    setBusy(true);
-    try {
-      await work();
-    } catch (failure) {
-      toast({ message: failed, hint: reason(failure), tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const save = () =>
-    run(async () => {
-      await api.put(scope === "personal" ? PERSONAL_PATH : DEFAULT_PATH, shown);
-      loaded.reload();
-      await reloadSidebar();
-      toast({ message: scope === "personal" ? "Your sidebar is saved" : "The default sidebar is saved", tone: "ok" });
-    }, "Could not save the sidebar");
-  const reset = () => {
+  const reset = async () => {
     if (scope === "default") {
-      setDraft(builtIn);
+      form.patch(builtIn);
       setSaid("Back to Tasks, Chat and Docs pinned; save to apply");
-      return Promise.resolve();
+      return;
     }
     if (!own) {
-      setDraft(null);
-      return Promise.resolve();
+      form.discard();
+      return;
     }
-    return run(async () => {
+    setResetting(true);
+    try {
       await api.del(PERSONAL_PATH);
       const fallback = await api.get<EffectiveSidebar>(SIDEBAR_PATH);
-      setDraft(draftFor(entries, fallback));
-      loaded.reload();
+      form.reset(draftFor(entries, fallback));
       await reloadSidebar();
       toast({ message: "Your sidebar follows the default again", tone: "ok" });
-    }, "Could not reset the sidebar");
+      reload();
+    } catch (failure) {
+      form.fail(failure);
+    } finally {
+      setResetting(false);
+    }
   };
-  const resetOff = scope === "default" ? sameDraft(shown, builtIn) : !own && !dirty;
+  const resetOff = scope === "default" ? sameDraft(shown, builtIn) : !own && !form.dirty;
   const note =
     scope === "personal"
       ? own
@@ -261,29 +269,30 @@ export function SidebarSettings({ scope }: { scope: SidebarScope }) {
       : `The sidebar for everyone who has not arranged their own; they can under Settings → Sidebar.${"saved" in data && !data.saved ? " Nobody has saved one yet, so Tasks, Chat and Docs are pinned." : ""}`;
   return (
     <div className="sidebar-edit">
-      <div className="sidebar-edit__main">
+      <form {...form.formProps} className="sidebar-edit__main" aria-label={scope === "personal" ? "Your sidebar" : "Default sidebar"}>
+        <FormStatus form={form} summary="never" />
         <p className="settings__note">{note} Drag a module, or use its arrows and its Pin or Move to More button.</p>
         <Lists
           draft={shown}
           name={name}
           onChange={(next, message) => {
-            setDraft(next);
+            form.patch(next);
             setSaid(message);
           }}
         />
         <div className="sidebar-edit__bar">
-          <Button variant="primary" busy={busy} disabled={!dirty} onClick={() => void save()}>
+          <SubmitButton form={form} busy={resetting} disabled={!form.dirty}>
             Save
-          </Button>
-          <Button disabled={busy || resetOff} onClick={() => void reset()}>
+          </SubmitButton>
+          <Button disabled={form.submitting || resetting || resetOff} onClick={() => void reset()}>
             {scope === "default" ? "Reset to built-in" : "Reset to default"}
           </Button>
-          {dirty ? <span className="sidebar-edit__unsaved">Unsaved changes</span> : null}
+          {form.dirty ? <span className="sidebar-edit__unsaved">Unsaved changes</span> : null}
         </div>
         <p className="ui-visually-hidden" aria-live="polite">
           {said}
         </p>
-      </div>
+      </form>
       <Preview draft={shown} name={name} />
     </div>
   );

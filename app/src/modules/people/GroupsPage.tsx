@@ -1,24 +1,23 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { Button, Field, Input, PeoplePicker, PersonSearch, Textarea } from "../../ui";
+import { Button, Field, Form, formKey, PersonSearch, PickerField, SubmitButton, TextAreaField, TextField, useForm } from "../../ui";
 import type { PersonRef } from "../../ui/peopleSearch";
 import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
 import { Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
+import { personCreator } from "./creators";
 import { peopleFromOrgChart } from "./org-chart";
-import { peopleApi, type GroupMetadataUpdate, type GroupWrite } from "./people-api";
+import { peopleApi } from "./people-api";
+import { groupRules, groupServerCodes, type GroupValues } from "./rules";
 import type { Department, Person, Team } from "./types";
 
 type Kind = "teams" | "departments";
 type Group = Team | Department;
 
-interface GroupForm {
-  name: string;
-  description: string;
-  lead_id: string;
-}
+const EMPTY_FORM: GroupValues = { name: "", description: "", lead_id: "" };
 
-const EMPTY_FORM: GroupForm = { name: "", description: "", lead_id: "" };
+const valuesOf = (group: Group | null): GroupValues =>
+  group ? { name: group.name, description: group.description ?? "", lead_id: group.lead_id ?? "" } : EMPTY_FORM;
 
 export function GroupsPage({ kind }: { kind: Kind }) {
   const { me } = useSession();
@@ -28,10 +27,8 @@ export function GroupsPage({ kind }: { kind: Kind }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [members, setMembers] = useState<Person[]>([]);
   const [selectedId, setSelectedId] = useState("");
-  const [draft, setDraft] = useState<GroupForm>(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
   const [membersLoading, setMembersLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selected = groups.find((group) => group.id === selectedId) ?? null;
   const memberIds = useMemo(() => new Set(members.map((member) => member.id)), [members]);
@@ -49,7 +46,6 @@ export function GroupsPage({ kind }: { kind: Kind }) {
         setPeople(peopleFromOrgChart(orgChart));
         const selectedGroup = groupPage[0];
         setSelectedId(selectedGroup?.id ?? "");
-        setDraft(selectedGroup ? { name: selectedGroup.name, description: selectedGroup.description ?? "", lead_id: selectedGroup.lead_id ?? "" } : EMPTY_FORM);
         setMembersLoading(Boolean(selectedGroup));
         setLoading(false);
       },
@@ -81,13 +77,8 @@ export function GroupsPage({ kind }: { kind: Kind }) {
     return () => { cancelled = true; };
   }, [kind, selectedId]);
 
-  const setField = (key: keyof GroupForm, value: string) => {
-    setDraft((current) => ({ ...current, [key]: value }));
-  };
-
   const startNew = () => {
     setSelectedId("");
-    setDraft(EMPTY_FORM);
     setMembers([]);
     setMembersLoading(false);
     setError(null);
@@ -95,35 +86,16 @@ export function GroupsPage({ kind }: { kind: Kind }) {
 
   const selectGroup = (group: Group) => {
     setSelectedId(group.id);
-    setDraft({ name: group.name, description: group.description ?? "", lead_id: group.lead_id ?? "" });
     setMembersLoading(true);
     setError(null);
   };
 
-  const saveGroup = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!draft.name.trim()) {
-      setError(`Enter a ${kind === "teams" ? "team" : "department"} name.`);
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    const input: GroupWrite = { name: draft.name.trim(), description: draft.description.trim(), lead_id: draft.lead_id || null };
-    const metadata: GroupMetadataUpdate = { description: input.description, lead_id: input.lead_id };
-    try {
-      const saved = selected
-        ? await peopleApi.updateGroup(kind, selected.id, metadata)
-        : await peopleApi.createGroup(kind, input);
-      setGroups((current) => selected
-        ? current.map((group) => group.id === saved.id ? saved : group)
-        : [...current, saved]);
-      if (!selected) setMembersLoading(true);
-      setSelectedId(saved.id);
-    } catch (reason) {
-      setError(messageFor(reason, `${title.slice(0, -1)} could not be saved.`));
-    } finally {
-      setSaving(false);
-    }
+  const saved = (group: Group) => {
+    setGroups((current) => current.some((item) => item.id === group.id)
+      ? current.map((item) => item.id === group.id ? group : item)
+      : [...current, group]);
+    if (!selected) setMembersLoading(true);
+    setSelectedId(group.id);
   };
 
   const addMember = async (person: PersonRef) => {
@@ -177,17 +149,14 @@ export function GroupsPage({ kind }: { kind: Kind }) {
         </nav>
         <div className="people-group-detail">
           {selected || canWrite ? (
-            <form className="people-group-form" onSubmit={(event) => void saveGroup(event)}>
-              <Field label={kind === "teams" ? "Team name" : "Department name"}><Input name="name" required readOnly={Boolean(selected) || !canWrite} value={draft.name} onChange={(event) => setField("name", event.target.value)} /></Field>
-              <Field label="Description"><Textarea name="description" rows={2} readOnly={!canWrite} value={draft.description} onChange={(event) => setField("description", event.target.value)} /></Field>
-              <Field label="Lead">{(id) => <PeoplePicker id={id} label="Lead" multiple={false} disabled={!canWrite} emptyLabel="No lead" value={draft.lead_id ? [draft.lead_id] : []} onChange={(next) => setField("lead_id", next[0] ?? "")} />}</Field>
-              {canWrite || (selected && canAdmin) ? (
-                <div className="people-form-actions people-group-actions">
-                  {canWrite ? <Button className="people-button people-button--primary" variant="primary" type="submit" busy={saving}>{saving ? "Saving…" : selected ? "Save changes" : "Create"}</Button> : null}
-                  {selected && canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}
-                </div>
-              ) : null}
-            </form>
+            <GroupForm
+              key={selected?.id ?? "new"}
+              kind={kind}
+              group={selected}
+              canWrite={canWrite}
+              onSaved={saved}
+              deleteAction={selected && canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}
+            />
           ) : <p className="people-muted">Choose a {kind === "teams" ? "team" : "department"} to view its details.</p>}
           {selected ? (
             <section className="people-members" aria-labelledby="members-title">
@@ -207,6 +176,37 @@ export function GroupsPage({ kind }: { kind: Kind }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function GroupForm({ kind, group, canWrite, onSaved, deleteAction }: { kind: Kind; group: Group | null; canWrite: boolean; onSaved: (group: Group) => void; deleteAction: ReactNode }) {
+  const noun = kind === "teams" ? "team" : "department";
+  const form = useForm({
+    formKey: canWrite ? formKey("people", kind, group?.id ?? "new") : null,
+    initial: valuesOf(group),
+    rules: groupRules,
+    serverCodes: groupServerCodes,
+    onSubmit: (values: GroupValues) => {
+      const description = values.description.trim();
+      const lead_id = values.lead_id || null;
+      return group
+        ? peopleApi.updateGroup(kind, group.id, { description, lead_id })
+        : peopleApi.createGroup(kind, { name: values.name.trim(), description, lead_id });
+    },
+    onSuccess: onSaved,
+  });
+  return (
+    <Form form={form} className="people-group-form" aria-label={group ? group.name : `New ${noun}`}>
+      <TextField name="name" label={kind === "teams" ? "Team name" : "Department name"} readOnly={Boolean(group) || !canWrite} autoComplete="off" />
+      <TextAreaField name="description" label="Description" rows={2} disabled={!canWrite} />
+      <PickerField name="lead_id" label="Lead" multiple={false} disabled={!canWrite} emptyLabel="No lead" create={personCreator} />
+      {canWrite || deleteAction ? (
+        <div className="people-form-actions people-group-actions">
+          {canWrite ? <SubmitButton className="people-button people-button--primary">{form.submitting ? "Saving…" : group ? "Save changes" : "Create"}</SubmitButton> : null}
+          {deleteAction}
+        </div>
+      ) : null}
+    </Form>
   );
 }
 

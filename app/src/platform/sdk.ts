@@ -1,16 +1,17 @@
 // The plugin ↔ host contract (`@omegastar-zero/sdk`, host version 1). The app publishes its host under
 // `Symbol.for("omegastar-zero.host")` on `globalThis` before any plugin loads; the plugin-facing functions below call through it, so
 // plugins never hold a token. The same module is shared with remotes as `@omegastar-zero/sdk`.
-import { type ComponentType, createContext, createElement, type ReactElement, useContext, useEffect, useMemo, useState } from "react";
+import { type ComponentType, createContext, createElement, type ReactElement, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError } from "../api/client";
+import * as uiForm from "../ui/form";
 import * as uiMentions from "../ui/mentions";
 import * as uiPeople from "../ui/people";
 import type { PersonRef as UiPersonRef } from "../ui/peopleSearch";
 import type { BatchOp, Page, QueryBody } from "./types";
 import { useAsync } from "./useAsync";
 
-export const SDK_VERSION = "1.1.0";
+export const SDK_VERSION = "1.2.0";
 export const APP_VERSION = "0.1.0";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -27,6 +28,7 @@ export interface SdkError {
   code: string;
   message: string;
   hint?: string;
+  fields?: Record<string, string>;
 }
 
 /** The signed-in person, as plugins see them. */
@@ -84,6 +86,66 @@ export type PersonRef = UiPersonRef;
 export type PeoplePickerProps = uiPeople.PeoplePickerProps;
 export type MentionInputProps = uiPeople.MentionInputProps;
 export type MentionTextProps = uiPeople.MentionTextProps;
+
+export type FormValues = uiForm.FormValues;
+export type Format = uiForm.Format;
+export type FieldRule<V extends FormValues = FormValues> = uiForm.FieldRule<V>;
+export type FormRules<V extends FormValues = FormValues> = uiForm.FormRules<V>;
+export type UseFormOptions<V extends FormValues, R = unknown> = uiForm.UseFormOptions<V, R>;
+export type FieldBinding<T = unknown> = uiForm.FieldBinding<T>;
+export type InputProps = uiForm.InputProps;
+export type FieldOptions = uiForm.FieldOptions;
+export type FieldInfo = uiForm.FieldInfo;
+export type FormFailure = uiForm.FormFailure;
+export type FormApi<V extends FormValues = FormValues> = uiForm.FormApi<V>;
+export type SelectOption = { value: string; label: string };
+export type CreateFormProps<T> = uiForm.CreateFormProps<T>;
+export type Creator<T> = uiForm.Creator<T>;
+export type CreateEntry = uiForm.CreateEntry;
+export type FormProps<V extends FormValues = FormValues> = uiForm.FormProps<V>;
+export type CheckboxFieldProps = uiForm.CheckboxFieldProps;
+export type TextFieldProps = uiForm.TextFieldProps;
+export type TextAreaFieldProps = uiForm.TextAreaFieldProps;
+export type SelectFieldProps = uiForm.SelectFieldProps;
+export type SecretFieldProps = uiForm.SecretFieldProps;
+export type PickerFieldProps = uiForm.PickerFieldProps;
+export type FileFieldProps = uiForm.FileFieldProps;
+export type FormFieldProps = uiForm.FormFieldProps;
+export type FieldGroupProps = uiForm.FieldGroupProps;
+export type CreateRow = uiForm.CreateRow;
+export type FieldAria = ReturnType<typeof uiForm.fieldAria>;
+export interface FieldLabelProps {
+  field: FieldBinding;
+  children: ReactNode;
+  className?: string;
+}
+export type FormActionsProps = uiForm.FormActionsProps;
+export type SubmitButtonProps = uiForm.SubmitButtonProps;
+export type FormDialogProps<V extends FormValues = FormValues> = uiForm.FormDialogProps<V>;
+
+/** The app's form engine and fields, shared with plugins (SDK 1.2). */
+export interface FormKit {
+  useForm<V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V>;
+  useCreateEntry<T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry;
+  useCreateEntries<T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode };
+  fieldAria(field: FieldBinding): FieldAria;
+  FieldLabel: ComponentType<FieldLabelProps>;
+  FieldError: ComponentType<{ field: FieldBinding }>;
+  Form: ComponentType<FormProps<FormValues>>;
+  FormField: ComponentType<FormFieldProps>;
+  FieldGroup: ComponentType<FieldGroupProps>;
+  TextField: ComponentType<TextFieldProps>;
+  TextAreaField: ComponentType<TextAreaFieldProps>;
+  SelectField: ComponentType<SelectFieldProps>;
+  CheckboxField: ComponentType<CheckboxFieldProps>;
+  DateField: ComponentType<Omit<TextFieldProps, "type"> & { withTime?: boolean }>;
+  SecretField: ComponentType<SecretFieldProps>;
+  PickerField: ComponentType<PickerFieldProps>;
+  FileField: ComponentType<FileFieldProps>;
+  FormActions: ComponentType<FormActionsProps>;
+  SubmitButton: ComponentType<SubmitButtonProps>;
+  FormDialog: ComponentType<FormDialogProps<FormValues>>;
+}
 
 /** One result of `mentions.search`. */
 export interface MentionHit {
@@ -144,6 +206,7 @@ export interface HostV1 {
   PeoplePicker?: ComponentType<PeoplePickerProps>;
   MentionInput?: ComponentType<MentionInputProps>;
   MentionText?: ComponentType<MentionTextProps>;
+  forms?: FormKit;
 }
 
 /** Where the host is published: a global symbol, so the app and every remote agree without a shared import. */
@@ -152,7 +215,10 @@ const slot = globalThis as unknown as Record<symbol, HostV1 | undefined>;
 
 
 export const toSdkError = (e: unknown): SdkError => {
-  if (e instanceof ApiError) return { status: e.status, code: e.code, message: e.message, hint: e.hint || undefined };
+  if (e instanceof ApiError) {
+    const fields = Object.keys(e.fields).length > 0 ? { fields: { ...e.fields } } : {};
+    return { status: e.status, code: e.code, message: e.message, hint: e.hint || undefined, ...fields };
+  }
   return { status: 0, code: "client_error", message: e instanceof Error ? e.message : String(e) };
 };
 
@@ -243,6 +309,38 @@ export function pluginStorage(id: string): PluginStorage {
   };
 }
 
+/** A plugin's drafts live under its own id, so two plugins never share a form key. */
+const pluginKey = (id: string | undefined, key: string | null): string | null => (key === null ? null : `${uiForm.formKey("plugin", id ?? "_app")}/${key}`);
+
+function usePluginForm<V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V> {
+  const id = useContext(PluginScopeContext)?.id;
+  return uiForm.useForm({ ...options, formKey: pluginKey(id, options.formKey) });
+}
+
+/** The form kit plugins get: the app's own, with draft keys kept apart per plugin. */
+export const formKit: FormKit = {
+  useForm: usePluginForm,
+  useCreateEntry: uiForm.useCreateEntry,
+  useCreateEntries: uiForm.useCreateEntries,
+  fieldAria: uiForm.fieldAria,
+  FieldLabel: uiForm.FieldLabel,
+  FieldError: uiForm.FieldError,
+  Form: uiForm.Form as ComponentType<FormProps<FormValues>>,
+  FormField: uiForm.FormField,
+  FieldGroup: uiForm.FieldGroup,
+  TextField: uiForm.TextField,
+  TextAreaField: uiForm.TextAreaField,
+  SelectField: uiForm.SelectField,
+  CheckboxField: uiForm.CheckboxField,
+  DateField: uiForm.DateField,
+  SecretField: uiForm.SecretField,
+  PickerField: uiForm.PickerField,
+  FileField: uiForm.FileField,
+  FormActions: uiForm.FormActions,
+  SubmitButton: uiForm.SubmitButton,
+  FormDialog: uiForm.FormDialog as ComponentType<FormDialogProps<FormValues>>,
+};
+
 export function createHost(deps: HostDeps): HostV1 {
   let actor: Promise<Actor | null> | null = null;
   const loadActor = () => (actor ??= deps.me().catch(() => null));
@@ -324,6 +422,7 @@ export function createHost(deps: HostDeps): HostV1 {
     PeoplePicker: uiPeople.PeoplePicker,
     MentionInput: uiPeople.MentionInput,
     MentionText: (props) => createElement(uiPeople.MentionText, { onOpen: deps.navigate, ...props }),
+    forms: formKit,
   };
 }
 
@@ -389,3 +488,37 @@ export function MentionInput(props: MentionInputProps): ReactElement {
 export function MentionText(props: MentionTextProps): ReactElement {
   return createElement(hostPart(getHost().MentionText, "MentionText"), props);
 }
+
+function forms(): FormKit {
+  const kit = getHost().forms;
+  if (!kit) throw new Error("@omegastar-zero/sdk: this app has no shared forms; it needs SDK 1.2 or later.");
+  return kit;
+}
+
+export const formKey = uiForm.formKey;
+export const useForm = <V extends FormValues, R = unknown>(options: UseFormOptions<V, R>): FormApi<V> => forms().useForm(options);
+export const useCreateEntry = <T>(creator: Creator<T> | undefined, onCreated: (created: T) => void): CreateEntry => forms().useCreateEntry(creator, onCreated);
+export const useCreateEntries = <T>(creators: readonly Creator<T>[] | undefined, onCreated: (created: T) => void): { rows: CreateRow[]; open: boolean; dialog: ReactNode } =>
+  forms().useCreateEntries(creators, onCreated);
+export const mapCreator = uiForm.mapCreator;
+export const fieldAria = (field: FieldBinding): FieldAria => forms().fieldAria(field);
+export const FieldLabel = (props: FieldLabelProps): ReactElement => createElement(forms().FieldLabel, props);
+export const FieldError = (props: { field: FieldBinding }): ReactElement => createElement(forms().FieldError, props);
+export function Form<V extends FormValues>(props: FormProps<V>): ReactElement {
+  return createElement(forms().Form, props as unknown as FormProps<FormValues>);
+}
+export function FormDialog<V extends FormValues>(props: FormDialogProps<V>): ReactElement {
+  return createElement(forms().FormDialog, props as unknown as FormDialogProps<FormValues>);
+}
+export const FormField = (props: FormFieldProps): ReactElement => createElement(forms().FormField, props);
+export const FieldGroup = (props: FieldGroupProps): ReactElement => createElement(forms().FieldGroup, props);
+export const TextField = (props: TextFieldProps): ReactElement => createElement(forms().TextField, props);
+export const TextAreaField = (props: TextAreaFieldProps): ReactElement => createElement(forms().TextAreaField, props);
+export const SelectField = (props: SelectFieldProps): ReactElement => createElement(forms().SelectField, props);
+export const CheckboxField = (props: CheckboxFieldProps): ReactElement => createElement(forms().CheckboxField, props);
+export const DateField = (props: Omit<TextFieldProps, "type"> & { withTime?: boolean }): ReactElement => createElement(forms().DateField, props);
+export const SecretField = (props: SecretFieldProps): ReactElement => createElement(forms().SecretField, props);
+export const PickerField = (props: PickerFieldProps): ReactElement => createElement(forms().PickerField, props);
+export const FileField = (props: FileFieldProps): ReactElement => createElement(forms().FileField, props);
+export const FormActions = (props: FormActionsProps): ReactElement => createElement(forms().FormActions, props);
+export const SubmitButton = (props: SubmitButtonProps): ReactElement => createElement(forms().SubmitButton, props);

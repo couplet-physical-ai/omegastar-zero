@@ -143,9 +143,10 @@ impl Registry {
     }
 }
 
-fn invalid(message: String) -> SetupError {
-    SetupError::Invalid {
+fn invalid(field: &'static str, message: String) -> SetupError {
+    SetupError::Field {
         code: "invalid_hostname",
+        field,
         message,
     }
 }
@@ -161,13 +162,17 @@ fn is_label(text: &str) -> bool {
 
 /// `host:port` with a port, nothing else: what the proxy connects to.
 fn valid_upstream(text: &str) -> Result<String, SetupError> {
-    let bad = || invalid(format!("upstream {text} is not host:port"));
+    let bad = || invalid("upstream", format!("upstream {text} is not host:port"));
     let port: u16 = text
         .rsplit_once(':')
         .and_then(|(_, port)| port.parse().ok())
         .ok_or_else(bad)?;
-    let url = Url::parse(&format!("http://{text}/"))
-        .map_err(|error| invalid(format!("upstream {text} is not host:port: {error}")))?;
+    let url = Url::parse(&format!("http://{text}/")).map_err(|error| {
+        invalid(
+            "upstream",
+            format!("upstream {text} is not host:port: {error}"),
+        )
+    })?;
     let plain = url.username().is_empty()
         && url.password().is_none()
         && url.path() == "/"
@@ -189,15 +194,17 @@ pub(crate) fn place(
 ) -> Result<Entry, SetupError> {
     let service = hostname.service.trim();
     if !is_label(service) {
-        return Err(invalid(format!(
-            "service {service} is not a lowercase id of letters, digits and dashes"
-        )));
+        return Err(invalid(
+            "service",
+            format!("service {service} is not a lowercase id of letters, digits and dashes"),
+        ));
     }
     let prefix = hostname.prefix.trim().to_ascii_lowercase();
     if !is_label(&prefix) || RESERVED_PREFIXES.contains(&prefix.as_str()) {
-        return Err(invalid(format!(
-            "prefix {prefix} is not one DNS label, or is reserved (www, api)"
-        )));
+        return Err(invalid(
+            "prefix",
+            format!("prefix {prefix} is not one DNS label, or is reserved (www, api)"),
+        ));
     }
     let upstream = valid_upstream(hostname.upstream.trim())?;
     if let Some(other) = others.iter().find(|other| other.prefix == prefix) {
@@ -213,7 +220,7 @@ pub(crate) fn place(
     };
     let port = match hostname.port.or(old.map(|old| old.port)) {
         Some(port) if port < 1024 => {
-            return Err(invalid(format!("port {port} is below 1024")));
+            return Err(invalid("port", format!("port {port} is below 1024")));
         }
         Some(port) if !free(port) => {
             return Err(taken(format!("port {port} is in use")));
@@ -610,7 +617,8 @@ mod tests {
         match Error::from(error) {
             Error::Domain { code, .. }
             | Error::Conflict { code, .. }
-            | Error::BadRequest { code, .. } => code,
+            | Error::BadRequest { code, .. }
+            | Error::Invalid { code, .. } => code,
             other @ (Error::Unauthorized
             | Error::Forbidden { .. }
             | Error::NotFound { .. }
@@ -662,19 +670,28 @@ mod tests {
     fn placing_checks_the_service_and_prefix_and_normalizes() {
         let placed = place(&hostname("erp", " ERP ", None), None, &[], [7443, 7480]).unwrap();
         assert_eq!(placed, entry("erp", "erp", 7446));
+        let failed = |error: SetupError| {
+            let body = Error::from(error).body().error;
+            (body.code, body.fields.into_keys().collect::<Vec<_>>())
+        };
+        let wanted = |field: &str| ("invalid_hostname".to_owned(), vec![field.to_owned()]);
         assert_eq!(
-            code(place(&hostname("Erp", "erp", None), None, &[], [7443, 7480]).unwrap_err()),
-            "invalid_hostname"
+            failed(place(&hostname("Erp", "erp", None), None, &[], [7443, 7480]).unwrap_err()),
+            wanted("service")
         );
         for prefix in ["www", "api", "a.b", ""] {
             let error = place(&hostname("erp", prefix, None), None, &[], [7443, 7480]).unwrap_err();
-            assert_eq!(code(error), "invalid_hostname", "{prefix}");
+            assert_eq!(failed(error), wanted("prefix"), "{prefix}");
         }
         let mut bad = hostname("erp", "erp", None);
         bad.upstream = "nope".to_owned();
         assert_eq!(
-            code(place(&bad, None, &[], [7443, 7480]).unwrap_err()),
-            "invalid_hostname"
+            failed(place(&bad, None, &[], [7443, 7480]).unwrap_err()),
+            wanted("upstream")
+        );
+        assert_eq!(
+            failed(place(&hostname("erp", "erp", Some(80)), None, &[], [7443, 7480]).unwrap_err()),
+            wanted("port")
         );
     }
 

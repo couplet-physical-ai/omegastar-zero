@@ -301,22 +301,13 @@
   gap: var(--s-3);
 }
 
-.notify-apns__key {
+.notify-apns__key textarea {
   font-family: var(--mono);
   font-size: var(--fs-sm);
 }
 
 .notify-apns__file {
-  position: relative;
   align-self: flex-start;
-  overflow: hidden;
-}
-
-.notify-apns__file input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
 }
 
 .notify-apns__actions {

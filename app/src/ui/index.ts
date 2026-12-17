@@ -1,4 +1,5 @@
 import "./ui.css";
+import "./form/form.css";
 
 export { Button, Checkbox, Field, IconButton, Input, SearchField, Select, Switch, Textarea, cx } from "./controls";
 export type { ButtonProps, FieldProps, IconButtonProps, SelectOption, SwitchProps } from "./controls";
@@ -26,3 +27,4 @@ export {
 export type { Mention, MentionKind, MentionTrigger, PlacedMention } from "./mentions";
 export { PRINCIPAL_GROUPS, lookupPerson, lookupPersonByEmail, peopleCount, personPrincipal, photoPath, rankPeople, recentPeople, rememberPerson, scorePerson, searchPeople, searchPrincipals, toPrincipalRef } from "./peopleSearch";
 export type { PeopleSource, PersonRef, PrincipalKind, PrincipalRef, PrincipalSource } from "./peopleSearch";
+export * from "./form";

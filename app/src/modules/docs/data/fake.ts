@@ -666,7 +666,7 @@ export class FakeDocsServer implements DocsTransport {
     r("GET", /^\/spaces$/, () => this.list(this.listedSpaces()));
     r("POST", /^\/spaces$/, (_m, b) => {
       if (b.kind === "personal") return this.ownSpace();
-      if (this.spaces.has(String(b.key))) throw new ConnectError({ status: 409, code: "docs_space_key_taken", message: "That key is taken", hint: "" });
+      if (this.spaces.has(String(b.key))) throw new ConnectError({ status: 400, code: "docs_space_key_taken", message: "Another space uses this key", hint: "", fields: { key: "Another space uses this key" } });
       const s = this.addSpace(String(b.key), String(b.name));
       const home = this.addPage(s.key, "Overview");
       s.home_page_id = home.id;

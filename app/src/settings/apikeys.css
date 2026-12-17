@@ -1,0 +1,7 @@
+/* New API key: each module's scopes on one row, the module's name first. */
+
+.settings__scope-row > .settings__scope-name {
+  flex: 0 0 96px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}

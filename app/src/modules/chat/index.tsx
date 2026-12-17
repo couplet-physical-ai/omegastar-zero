@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Composer } from "./Composer";
-import { ChannelBrowser, ConfirmDelete, CreateChannel, NewDm } from "./Dialogs";
+import { ChannelBrowser, ConfirmDelete, NewChannel, NewDm } from "./Dialogs";
 import { type EmojiCatalog, QUICK, loadCatalog } from "./emoji";
 import type { MessageActions } from "./MessageItem";
 import { MessageList } from "./MessageList";
@@ -15,7 +15,7 @@ import { type Route, pathToRoute, routeToPath } from "./route";
 import { avatarUrl, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
 import { Sidebar, dmLabel } from "./Sidebar";
 import { ChatContext, type ChatApi, useChatStore } from "./useChat";
-import { type Message, chatErrorMessage, zulip } from "./zulip";
+import { type Message, chatErrorMessage, chatFailure, zulip } from "./zulip";
 import "./chat.css";
 
 /** On a phone a conversation fills the screen; this goes back to the list. Hidden on wider screens. */
@@ -116,7 +116,7 @@ export default function ChatPage() {
     () => ({
       react: (m, name) => void chat.toggleReaction(m, name).catch((e: unknown) => setNotice(chatErrorMessage(e))),
       openThread: (streamId, topic) => go({ view: view?.kind === "channel" ? view : { kind: "channel", streamId }, thread: { streamId, topic } }),
-      edit: (id, content) => chat.edit(id, content).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e)))),
+      edit: (id, content) => chat.edit(id, content).catch((e: unknown) => Promise.reject(chatFailure(e))),
       rawContent: (id) => chat.rawContent(id).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e)))),
       askDelete: (m) => setDeleting(m),
       showProfile: (userId, anchor) => setPopover({ userId, anchor }),
@@ -204,7 +204,6 @@ export default function ChatPage() {
             onLoad={chat.loadStreams}
             onJoin={chat.join}
             onLeave={chat.leave}
-            onCreate={() => setDialog("create")}
             onOpen={(id) => {
               setDialog(null);
               openView({ kind: "channel", streamId: id });
@@ -212,12 +211,12 @@ export default function ChatPage() {
           />
         ) : null}
         {dialog === "create" ? (
-          <CreateChannel
+          <NewChannel
+            initialText=""
             onClose={() => setDialog(null)}
-            onCreate={async (name, description, isPrivate) => {
-              await chat.createChannel(name, description, isPrivate);
-              const res = await zulip.get<{ stream_id: number }>("/get_stream_id", { stream: name });
-              openView({ kind: "channel", streamId: res.stream_id });
+            onCreated={(stream) => {
+              setDialog(null);
+              openView({ kind: "channel", streamId: stream.stream_id });
             }}
           />
         ) : null}
@@ -418,7 +417,7 @@ function Conversation({
           realmEmoji={realmEmoji}
           rewrite={chat.rewrite}
           typingText={typingText(state, key)}
-          onSend={(t, c) => chat.send(t, c).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e))))}
+          onSend={(t, c) => chat.send(t, c).catch((e: unknown) => Promise.reject(chatFailure(e)))}
           onTyping={chat.typing}
           onUpload={(f) => chat.upload(f).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e))))}
         />
@@ -493,7 +492,7 @@ function ThreadPanel({
         realmEmoji={realmEmoji}
         rewrite={chat.rewrite}
         typingText={typingText(state, key)}
-        onSend={(t, c) => chat.send(t, c).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e))))}
+        onSend={(t, c) => chat.send(t, c).catch((e: unknown) => Promise.reject(chatFailure(e)))}
         onTyping={chat.typing}
         onUpload={(f) => chat.upload(f).catch((e: unknown) => Promise.reject(new Error(chatErrorMessage(e))))}
       />

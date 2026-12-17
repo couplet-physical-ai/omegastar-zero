@@ -37,6 +37,25 @@ export function chatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * A failed chat call as a form shows it: the chat server answers `{"result":"error","msg","code","var_name"}` through
+ * the proxy, which becomes the error's message, its code and, when it names a parameter, that field.
+ */
+export function chatFailure(error: unknown): unknown {
+  if (!(error instanceof ApiError) || isChatStarting(error)) return error;
+  let body: unknown;
+  try {
+    body = JSON.parse(error.message);
+  } catch {
+    return error;
+  }
+  if (!body || typeof body !== "object") return error;
+  const { msg, code, var_name: name } = body as { msg?: unknown; code?: unknown; var_name?: unknown };
+  if (typeof msg !== "string" || !msg) return error;
+  const fields = typeof name === "string" && name ? { [name]: msg } : {};
+  return new ApiError(error.status, typeof code === "string" ? code.toLowerCase() : error.code, msg, "", fields);
+}
+
 /** Whether a failed events poll means the queue is gone and the client must register again. */
 export function isBadQueue(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;

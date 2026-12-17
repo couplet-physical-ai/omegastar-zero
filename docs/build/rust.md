@@ -166,7 +166,7 @@ async fn create(
 The rules that keep modules consistent:
 
 - **Permissions.** `actor.require("tasks:read")` for reads, `tasks:write` for changes, `tasks:admin` for destructive or management operations. Admins pass every check. A missing permission becomes `403 forbidden`, and an anonymous caller `401`.
-- **Errors.** Return `omz_core::Error`. `Error::BadRequest { code, message }` with a specific snake_case `code` for validation, `Error::NotFound { what }`, `Error::Conflict { code, message }`, or `Error::Domain { status, code, message, hint }` for anything else. The server renders them in the [error shape](../api/index.md#errors).
+- **Errors.** Return `omz_core::Error`. For a body field that fails validation, `Error::field(code, field, message)` (or `Error::Invalid { code, message, fields }` for several), so `error.fields` names the field and the app's form shows the message under it. `Error::BadRequest { code, message }` with a specific snake_case `code` for other bad requests, `Error::NotFound { what }`, `Error::Conflict { code, message }`, or `Error::Domain { status, code, message, hint }` for anything else. The server renders them in the [error shape](../api/index.md#errors).
 - **Lists.** Take `limit` and `cursor` with `omz_core::ListQuery`, fetch `query.fetch()` rows (one more than the limit), and build the answer with `Page::from_rows(rows, &query, |row| row.id)`. Ids are version 7 UUIDs, so ordering by id orders by creation time.
 - **Queries.** Runtime-checked `sqlx::query` and `query_as` only, with bound parameters. The build has no database, so the `query!` macros are not used.
 - **Audit.** Record every change with `omz_core::audit::record` in the same transaction.
@@ -245,6 +245,8 @@ export default function TasksPage() {
   // …
 }
 ```
+
+Build every form with the shared form from `app/src/ui` (`useForm`, `Form`, `TextField`, `SelectField`, `PickerField`, `SecretField`, `FormDialog`, …), the same one plugins get from the [SDK](sdk.md#forms). It keeps a draft per `formKey("tasks", "edit", id)` so a failed save or a reload never loses what was typed (secrets never stored), checks `rules` on the page, shows `error.fields` on the fields, and ends a list with "Add new …" when given a `create` creator. Keep the rules in `app/src/modules/tasks/rules.ts` and name the Rust function they mirror in its first comment; `app/src/modules/people/` is a worked example, with a test that reads the Rust limits.
 
 The registry entry may also set `admin: true` to show the page to admins only, and `server: "<id>"` when the page belongs to a server module with another id. The sidebar hides the page while its module is off.
 

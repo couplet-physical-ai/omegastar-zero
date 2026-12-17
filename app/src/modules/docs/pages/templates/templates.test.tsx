@@ -9,12 +9,14 @@ import { setDocsTransport } from "../../data/store";
 import { addTemplate, installViewRoutes, type ViewState } from "../home/fakeViews";
 import { viewProps } from "../home/viewTesting";
 import DocsTemplatesPage, { byCategory } from "./DocsTemplatesPage";
+import { unmarkedFields } from "../../../../ui/form/testing";
 
 let s: FakeDocsServer;
 let v: ViewState;
 let specs: FakeMeta;
 
 beforeEach(() => {
+  sessionStorage.clear();
   s = new FakeDocsServer();
   v = installViewRoutes(s);
   s.addSpace("ENG", "Engineering");
@@ -54,7 +56,11 @@ describe("Docs templates", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Use template" }));
 
     const dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
-    expect((within(dialog).getByRole("combobox", { name: "Space" }) as HTMLSelectElement).value).toBe("ENG");
+    expect(unmarkedFields(dialog)).toEqual([]);
+    const space = within(dialog).getByRole("combobox", { name: "Space" }) as HTMLSelectElement;
+    expect([space.labels[0]?.textContent, space.getAttribute("aria-required")]).toEqual(["SpaceRequired", "true"]);
+    expect((within(dialog).getByRole("combobox", { name: "Inside" }) as HTMLInputElement).labels?.[0]?.textContent).toBe("InsideOptional");
+    expect(space.value).toBe("ENG");
     // Pages go where you can edit: your personal space (made by /me), then the team spaces.
     await waitFor(() => expect([...within(dialog).getAllByRole("option")].map((o) => o.textContent)).toEqual(["Your personal space", "Engineering"]));
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "Weekly sync, Nov 13" } });
@@ -77,11 +83,12 @@ describe("Docs templates", () => {
     render(<DocsTemplatesPage {...props} />);
     fireEvent.click(await screen.findByRole("button", { name: /^Meeting notes/ }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Meeting notes" })).getByRole("button", { name: "Use template" }));
-    const dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
+    let dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: "Audit-less sync" } });
     s.unauditedNext = /^POST \/templates\/.+\/use$/;
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create page" })));
-    await within(dialog).findByText("The page was made. It's in the space's page tree.");
+    await screen.findByText("The page was made. It's in the space's page tree.");
+    dialog = screen.getByRole("dialog", { name: "New page from “Meeting notes”" });
     expect(within(dialog).queryByRole("button", { name: /Create page|Try again|Retry/ })).toBeNull();
     expect(within(dialog).queryByLabelText(/^Title/)).toBeNull();
     expect(dialog.textContent).not.toMatch(/Try again/);
@@ -94,6 +101,7 @@ describe("Docs templates", () => {
     render(<DocsTemplatesPage {...viewProps("docs.templates", { ds: "ENG" })} />);
     fireEvent.click(await screen.findByRole("button", { name: /Create template/ }));
     const dialog = screen.getByRole("dialog", { name: "Create a template" });
+    expect(unmarkedFields(dialog)).toEqual([]);
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Test report" } });
     fireEvent.change(within(dialog).getByLabelText(/^Category/), { target: { value: "Testing" } });
     fireEvent.change(within(dialog).getByLabelText(/^Body/), { target: { value: "## Result\nPass or fail" } });

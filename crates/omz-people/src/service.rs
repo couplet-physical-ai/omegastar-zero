@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use omz_core::{AppState, Error, PersonRef, Result};
+use omz_core::{AppState, PersonRef, Result};
 use omz_identity::kc::{Enabled, Keycloak, NewUser, PasswordKind as KeycloakPasswordKind};
 use sqlx::Acquire;
 use tracing::warn;
@@ -39,13 +39,7 @@ async fn validate_memberships(state: &AppState, person: &NewPerson) -> Result<Op
         (None, None) => None,
     };
     if let Some(manager_id) = person.manager_id {
-        let manager = store::find_person(state.db()?.pool(), manager_id).await?;
-        if !manager.active {
-            return Err(Error::BadRequest {
-                code: "inactive_manager",
-                message: "manager must be active".to_owned(),
-            });
-        }
+        groups::active_manager(state, manager_id).await?;
     }
     groups::validate_team_ids(state, &person.team_ids).await?;
     Ok(department_id)

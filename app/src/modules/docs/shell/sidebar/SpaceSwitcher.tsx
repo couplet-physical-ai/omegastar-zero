@@ -1,13 +1,14 @@
 // The doc space the column is about, at the top of the list: its mark and name; clicking opens the switcher
-// (find, your personal space, starred, all spaces, Create a space).
+// (find, your personal space, starred, all spaces, Add new space).
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { useCreateEntry } from "../../../../ui";
 import { ChevronsUpDown } from "lucide-react";
 import type { DocSpace } from "../../data/types";
 import { docsRef } from "../nav";
 import { isYours, YOUR_SPACE } from "../personal";
 import { Skeleton } from "../ui";
-import { CreateSpaceDialog } from "./CreateSpaceDialog";
+import { spaceCreator } from "./CreateSpaceDialog";
 import type { Open } from "./here";
 import { Popover } from "./Popover";
 import { SpaceMark } from "./Rows";
@@ -27,16 +28,22 @@ export interface SpaceSwitcherProps {
 
 function useSwitcher(onOpen: Open) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [creating, setCreating] = useState(false);
   const go = (key: string) => {
     setAnchor(null);
     onOpen(docsRef.space(key));
   };
-  const create = () => {
-    setAnchor(null);
-    setCreating(true);
-  };
-  return { anchor, setAnchor, creating, setCreating, go, create };
+  // The dialog lives here, not in the popover: the popover closes as it opens.
+  const entry = useCreateEntry(spaceCreator, (made) => go(made.value));
+  const create = entry.allowed
+    ? {
+        label: entry.label,
+        start: (text: string) => {
+          setAnchor(null);
+          entry.start(text);
+        },
+      }
+    : null;
+  return { anchor, setAnchor, go, create, dialog: entry.dialog };
 }
 
 function nameFor(space: DocSpace | null, spaces: DocSpace[], mine: string | null | undefined): string {
@@ -46,7 +53,6 @@ function nameFor(space: DocSpace | null, spaces: DocSpace[], mine: string | null
 
 export function SpaceSwitcher({ space, spaces, cold, mine, onOpen }: SpaceSwitcherProps) {
   const s = useSwitcher(onOpen);
-  const taken = useMemo(() => new Set(spaces.map((x) => x.key)), [spaces]);
   const name = nameFor(space, spaces, mine);
   return (
     <>
@@ -72,19 +78,10 @@ export function SpaceSwitcher({ space, spaces, cold, mine, onOpen }: SpaceSwitch
       )}
       {s.anchor && (
         <Popover anchor={s.anchor} placement="below" label="Switch space" width={300} onClose={() => s.setAnchor(null)} className="docs-pop-picker">
-          <SpacePicker spaces={spaces} current={space?.key ?? null} mine={mine} onPick={s.go} onCreate={s.create} />
+          <SpacePicker spaces={spaces} current={space?.key ?? null} mine={mine} onPick={s.go} create={s.create} />
         </Popover>
       )}
-      {s.creating && (
-        <CreateSpaceDialog
-          taken={taken}
-          onClose={() => s.setCreating(false)}
-          onCreated={(created) => {
-            s.setCreating(false);
-            onOpen(docsRef.space(created.key));
-          }}
-        />
-      )}
+      {s.dialog}
     </>
   );
 }

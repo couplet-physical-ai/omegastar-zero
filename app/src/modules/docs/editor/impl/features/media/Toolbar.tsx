@@ -1,6 +1,7 @@
 // Floating controls above a selected image, file, embed or link card. Anchored to the node's live element; Tab
 // from the editor enters it, ← → move, Esc goes back. Alt text and size edit in place of the buttons.
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { type FieldBinding, fieldAria, FieldError, FieldMark, useForm } from "../../../../../../ui";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Captions, Check, Download, ExternalLink, ImageUp, Link, Link2, Maximize2, PanelTop, RefreshCw, Scaling, SquarePlay, Trash2 } from "lucide-react";
@@ -142,18 +143,31 @@ function done(editor: Editor, setMode: (m: Mode) => void): void {
   editor.view.focus();
 }
 
+// The alt text and size forms keep no draft: they belong to a node at a place in the document, which moves.
 function AltField({ editor, pos, node, setMode }: ModeProps) {
-  const [value, setValue] = useState(String(node.attrs.alt ?? ""));
-  const id = useId();
-  const save = () => {
-    setAttrs(editor, pos, "image", { alt: value.trim().slice(0, 1000) });
-    done(editor, setMode);
-  };
+  const form = useForm({
+    formKey: null,
+    initial: { alt: String(node.attrs.alt ?? "") },
+    rules: { alt: { label: "Alt text", maxLength: 1000 } },
+    onSubmit: ({ alt }: { alt: string }) => {
+      setAttrs(editor, pos, "image", { alt: alt.trim() });
+      done(editor, setMode);
+    },
+  });
+  const alt = form.input("alt");
   return (
-    <form className="os-media-form" onSubmit={(e) => (e.preventDefault(), save())}>
-      <label className="os-media-form-label" htmlFor={id}>Alt text</label>
-      <input id={id} className="os-field os-media-alt" value={value} maxLength={1000} autoFocus placeholder="Describe the image for people who can't see it" onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done(editor, setMode))} />
+    <form {...form.formProps} className="os-media-form">
+      <label className="os-media-form-label" htmlFor={alt.id}>
+        Alt text
+        <FieldMark required={alt.required} />
+      </label>
+      <input className="os-field os-media-alt" autoFocus placeholder="Describe the image for people who can't see it" {...alt} onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done(editor, setMode))} />
       <button type="submit" className="btn primary">Save</button>
+      {form.errors.alt ? (
+        <div className="os-media-form-error">
+          <FieldError field={form.field("alt") as FieldBinding} />
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -171,18 +185,36 @@ function SizeField({ editor, pos, node, setMode }: ModeProps) {
   const image = node.type.name === "image";
   const el = frameOf(editor, pos);
   const now = image ? (node.attrs.width ?? el?.getBoundingClientRect().width) : (node.attrs.height ?? el?.getBoundingClientRect().height);
-  const [value, setValue] = useState(now ? String(Math.round(now)) : "");
-  const id = useId();
   const apply = (v: number | null) => {
     const attr = image ? { width: v === null ? null : clamp(Math.round(v), 16, 4000) } : { height: v === null ? null : clamp(Math.round(v), 120, 2000) };
     setAttrs(editor, pos, node.type.name, attr);
     done(editor, setMode);
   };
-  const typed = Number.parseInt(value, 10);
+  const form = useForm({
+    formKey: null,
+    initial: { size: now ? String(Math.round(now)) : "" },
+    rules: { size: { label: image ? "Width" : "Height", required: true, format: "integer" } },
+    onSubmit: ({ size }: { size: string }) => apply(Number.parseInt(size, 10)),
+  });
+  const size = form.field("size");
+  const typed = Number.parseInt(size.value, 10);
   return (
-    <form className="os-media-form" onSubmit={(e) => (e.preventDefault(), Number.isFinite(typed) && apply(typed))}>
-      <label className="os-media-form-label" htmlFor={id}>{image ? "Width" : "Height"}</label>
-      <input id={id} className="os-field os-media-num" inputMode="numeric" value={value} autoFocus onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done(editor, setMode))} />
+    <form {...form.formProps} className="os-media-form">
+      <label className="os-media-form-label" htmlFor={size.id}>
+        {image ? "Width" : "Height"}
+        <FieldMark required={size.required} />
+      </label>
+      <input
+        id={size.id}
+        name={size.name}
+        className="os-field os-media-num"
+        inputMode="numeric"
+        value={size.value}
+        autoFocus
+        {...fieldAria(size as FieldBinding)}
+        onChange={(e) => size.onChange(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+        onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done(editor, setMode))}
+      />
       <span className="os-media-unit">px</span>
       {image ? (
         <>
@@ -193,6 +225,11 @@ function SizeField({ editor, pos, node, setMode }: ModeProps) {
         <button type="button" className="btn ghost" onClick={() => apply(null)}>Reset</button>
       )}
       <button type="submit" className="btn primary" disabled={!Number.isFinite(typed)}>Apply</button>
+      {size.error ? (
+        <div className="os-media-form-error">
+          <FieldError field={size as FieldBinding} />
+        </div>
+      ) : null}
     </form>
   );
 }

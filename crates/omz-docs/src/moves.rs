@@ -56,10 +56,11 @@ pub async fn placement_in(
     };
     let p = acl::page_in(tx, caller, parent).await?;
     if p.space_id != space.space_id {
-        return Err(Error::BadRequest {
-            code: "docs_parent_elsewhere",
-            message: "parent_id names a page of another space".to_owned(),
-        });
+        return Err(Error::field(
+            "docs_parent_elsewhere",
+            "parent_id",
+            "Choose a page of this space",
+        ));
     }
     p.require(Level::Edit)?;
     Ok(Placement {

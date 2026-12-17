@@ -1,6 +1,7 @@
 // The link form (Mod-K, toolbar, bubble, card Edit): Link first, then optional Text. A URL typed into Text is the
 // link; empty Text makes a smart link (page title). Words in the Link field search pages (a page link chip).
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { FieldMark, type InputProps, useForm } from "../../../../../../../ui";
 import { LoaderCircle, Unlink } from "lucide-react";
 import { MenuList, step, type MenuEntry } from "../../../../ui/MenuList";
 import type { DocServices, PageHit } from "../../../../types";
@@ -66,28 +67,18 @@ export function splitTyped(text: string, url: string): { text: string; raw: stri
 export const USERINFO_ERROR = "Links with a username or password in them can't be saved";
 const urlError = (raw: string) => (raw.trim() ? "Enter a web address, like https://example.com, or search for a page" : "Enter a link or search for a page");
 
-/** A refused value with credentials leaves no field holding them; the message never repeats the value. */
-function refusal(raw: string, fields: { setUrl(v: string): void; text: RefObject<HTMLInputElement | null> }, fallback: string): string {
-  if (!hasUserinfo(raw)) return fallback;
-  fields.setUrl("");
-  if (fields.text.current && hasUserinfo(fields.text.current.value)) fields.text.current.value = "";
-  return USERINFO_ERROR;
-}
-
 interface UrlFieldProps {
-  id: string;
   inputRef: RefObject<HTMLInputElement | null>;
-  url: string;
-  setUrl(v: string): void;
+  input: InputProps;
   hits: PageHit[];
   active: number;
   setActive(i: number): void;
-  error: string | null;
+  error: string | undefined;
   onPick(hit: PageHit): void;
 }
 
-function UrlField({ id, inputRef, url, setUrl, hits, active, setActive, error, onPick }: UrlFieldProps) {
-  const listId = `${id}-hits`;
+function UrlField({ inputRef, input, hits, active, setActive, error, onPick }: UrlFieldProps) {
+  const listId = `${input.id}-hits`;
   const onKey = (e: KeyboardEvent) => {
     if (hits.length === 0 || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     e.preventDefault();
@@ -96,14 +87,15 @@ function UrlField({ id, inputRef, url, setUrl, hits, active, setActive, error, o
   const open = hits.length > 0;
   return (
     <>
-      <label className="os-fmt-field" htmlFor={`${id}-url`}>Link</label>
+      <label className="os-fmt-field" htmlFor={input.id}>
+        Link
+        <FieldMark required={input.required} />
+      </label>
       <input
         ref={inputRef}
-        id={`${id}-url`}
         className="os-field"
         type="text"
         inputMode="url"
-        value={url}
         placeholder="Paste a link or search pages"
         autoComplete="off"
         spellCheck={false}
@@ -111,13 +103,11 @@ function UrlField({ id, inputRef, url, setUrl, hits, active, setActive, error, o
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-err` : undefined}
-        onChange={(e) => setUrl(e.target.value)}
+        {...input}
         onKeyDown={onKey}
       />
       {open ? <MenuList id={listId} className="os-fmt-hits" items={hitEntries(hits)} active={active} onActive={setActive} onPick={(_, i) => onPick(hits[i]!)} label="Pages" /> : null}
-      {error ? <p id={`${id}-err`} className="os-fmt-error" role="alert">{error}</p> : null}
+      {error ? <p id={`${input.id}-error`} className="os-fmt-error" role="alert">{error}</p> : null}
     </>
   );
 }
@@ -147,7 +137,7 @@ function FormActions({ existing, onRemove, onCancel, onApply }: { existing: bool
   );
 }
 
-function useTitleFill(p: LinkFormProps, url: string, textRef: RefObject<HTMLInputElement | null>, refuse: (raw: string, fallback: string) => void) {
+function useTitleFill(p: LinkFormProps, url: string, setText: (title: string) => void, textRef: RefObject<HTMLInputElement | null>, refuse: (raw: string, fallback: string) => void) {
   const [note, setNote] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
   const fill = () => {
@@ -158,27 +148,55 @@ function useTitleFill(p: LinkFormProps, url: string, textRef: RefObject<HTMLInpu
     void p.fetchTitle(href).then((title) => {
       setFetching(false);
       if (!title) return setNote("No page title found for this link.");
-      if (textRef.current) textRef.current.value = title;
+      setText(title);
       textRef.current?.focus();
     });
   };
   return { note, fetching, fill };
 }
 
+interface LinkValues {
+  href: string;
+  text: string;
+}
+
 export function LinkForm(p: LinkFormProps) {
-  const id = useId();
   const textRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
-  const [url, setUrl] = useState(p.value.href);
-  const [error, setError] = useState<string | null>(p.value.refused ? USERINFO_ERROR : null);
+  // No draft: the form belongs to a selection in the document, and a link may carry credentials.
+  const form = useForm({
+    formKey: null,
+    initial: { href: p.value.href, text: p.value.bare ? "" : p.value.text },
+    rules: {
+      href: {
+        label: "Link",
+        // Needed unless the URL went into Text, which then is the link.
+        required: (v) => splitTyped(v.text, v.href).raw === v.href,
+        requiredMessage: urlError(""),
+        check: (_, v) => {
+          const { raw } = splitTyped(v.text, v.href);
+          return normalizeHref(raw) ? null : urlError(raw);
+        },
+      },
+    },
+    onSubmit: (v: LinkValues) => {
+      const { text, raw } = splitTyped(v.text, v.href);
+      const href = normalizeHref(raw);
+      if (href) p.onApply({ kind: "link", text, href });
+    },
+  });
+  const { href: url, text: typedText } = form.values;
   const [active, setActive] = useState(0);
   const hits = usePageSearch(p.services, url);
+  /** A value with credentials leaves no field holding them; the message never repeats the value. */
   const refuse = (raw: string, fallback: string) => {
-    setError(refusal(raw, { setUrl, text: textRef }, fallback));
+    if (hasUserinfo(raw)) form.patch(hasUserinfo(typedText) ? { href: "", text: "" } : { href: "" });
+    form.setError("href", hasUserinfo(raw) ? USERINFO_ERROR : fallback);
     urlRef.current?.focus();
   };
-  const title = useTitleFill(p, url, textRef, refuse);
+  const title = useTitleFill(p, url, (t) => form.set("text", t), textRef, refuse);
   useEffect(() => {
+    if (p.value.refused) form.setError("href", USERINFO_ERROR);
     const first = p.value.existing && p.value.text.trim() === "" && p.value.href ? textRef : urlRef;
     return focusWhenShown(() => first.current, true);
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs once, on mount
@@ -186,12 +204,11 @@ export function LinkForm(p: LinkFormProps) {
   // oxlint-disable-next-line react/exhaustive-effect-dependencies, react/set-state-in-effect -- listed on purpose to re-run when they change; resets local state when its input changes
   useEffect(() => setActive(0), [hits]);
 
-  const pick = (hit: PageHit) => p.onApply({ kind: "page", text: textRef.current?.value ?? "", page: hit });
+  const pick = (hit: PageHit) => p.onApply({ kind: "page", text: typedText, page: hit });
   const apply = () => {
-    const { text, raw } = splitTyped(textRef.current?.value ?? "", url);
-    const href = normalizeHref(raw);
-    if (href) return p.onApply({ kind: "link", text, href });
-    refuse(raw, urlError(raw));
+    const { raw } = splitTyped(typedText, url);
+    if (hasUserinfo(raw)) return refuse(raw, urlError(raw));
+    void form.submit();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
@@ -200,22 +217,22 @@ export function LinkForm(p: LinkFormProps) {
     if (e.target === urlRef.current && hits[active]) pick(hits[active]);
     else apply();
   };
-  const changeUrl = (v: string) => {
-    setUrl(v);
-    setError(null);
-  };
+  const text = form.input("text");
 
   return (
-    <div className="os-fmt-form" role="group" aria-label={p.value.existing ? "Edit link" : "Add link"} onKeyDown={onKey}>
-      <UrlField id={id} inputRef={urlRef} url={url} setUrl={changeUrl} hits={hits} active={active} setActive={setActive} error={error} onPick={pick} />
+    <form {...form.formProps} className="os-fmt-form" role="group" aria-label={p.value.existing ? "Edit link" : "Add link"} onKeyDown={onKey}>
+      <UrlField inputRef={urlRef} input={form.input("href")} hits={hits} active={active} setActive={setActive} error={form.errors.href} onPick={pick} />
       <div className="os-fmt-labelrow">
-        <label className="os-fmt-field" htmlFor={`${id}-text`}>Text</label>
+        <label className="os-fmt-field" htmlFor={text.id}>
+          Text
+          <FieldMark required={text.required} />
+        </label>
         <TitleButton fetching={title.fetching} onClick={title.fill} />
       </div>
-      <input ref={textRef} id={`${id}-text`} className="os-field" type="text" defaultValue={p.value.bare ? "" : p.value.text} placeholder="Page title (automatic)" autoComplete="off" />
+      <input ref={textRef} className="os-field" type="text" placeholder="Page title (automatic)" autoComplete="off" {...text} />
       {title.note ? <p className="os-fmt-note" role="status">{title.note}</p> : null}
       <FormActions existing={p.value.existing} onRemove={p.onRemove} onCancel={p.onCancel} onApply={apply} />
-    </div>
+    </form>
   );
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

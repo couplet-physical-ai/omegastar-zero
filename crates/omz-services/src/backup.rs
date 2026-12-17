@@ -238,10 +238,11 @@ async fn put_back(state: &AppState, id: &str, file: &str) -> Result<Restored> {
 /// The path of the backup `file` of `id`, which must be one `services.backup` made.
 async fn existing(state: &AppState, id: &str, file: &str) -> Result<PathBuf> {
     if !is_backup_of(id, file) {
-        return Err(Error::BadRequest {
-            code: "invalid_backup",
-            message: format!("{file} is not the name of a backup of {id}"),
-        });
+        return Err(Error::field(
+            "invalid_backup",
+            "file",
+            format!("{file} is not the name of a backup of {id}"),
+        ));
     }
     let path = backup_dir(&state.config().data_dir, id).join(file);
     if !fs::try_exists(&path).await.unwrap_or(false) {
@@ -371,7 +372,22 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use url::Url;
 
-    use super::{backup_dir, file_name, for_libpq, is_backup_of, split_password};
+    use omz_core::auth::setup_authenticator;
+    use omz_core::{AppState, Config};
+
+    use super::{backup_dir, existing, file_name, for_libpq, is_backup_of, split_password};
+
+    #[tokio::test]
+    async fn a_name_that_is_no_backup_fails_on_the_file_field() {
+        let state = AppState::new(Config::default(), Vec::new(), setup_authenticator).unwrap();
+        let error = existing(&state, "tasks", "../server.toml")
+            .await
+            .unwrap_err()
+            .body()
+            .error;
+        assert_eq!(error.code, "invalid_backup");
+        assert_eq!(error.fields.into_keys().collect::<Vec<_>>(), ["file"]);
+    }
 
     #[test]
     fn backups_are_named_by_module_and_time() {

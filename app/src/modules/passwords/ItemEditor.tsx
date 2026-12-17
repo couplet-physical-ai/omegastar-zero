@@ -1,9 +1,66 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import { Button, Checkbox, Dialog, Field, IconButton, Input, Select, Textarea, useToast } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  type CreateFormProps,
+  type Creator,
+  Dialog,
+  Field,
+  fieldAria,
+  FormDialog,
+  FormField,
+  formKey,
+  IconButton,
+  Input,
+  SelectField,
+  type SelectOption,
+  TextAreaField,
+  TextField,
+  useForm,
+  useToast,
+} from "../../ui";
 import { DEFAULT_OPTIONS, type GeneratorOptions, MAX_LENGTH, MIN_LENGTH, generatePassword } from "./generator";
-import type { Collection, Item, ItemKind } from "./vault";
+import { collectionRules, ITEM_SECRETS, itemRules, type ItemValues } from "./rules";
+import type { Collection, Item } from "./vault";
 import { copy } from "./VaultView";
+
+/** Makes a collection in the item's organization; only people who manage Shared get one. */
+export type CreateCollection = (organizationId: string, name: string) => Promise<Collection>;
+
+function NewCollection({ initialText, onCreated, onClose, organizationId, create }: CreateFormProps<SelectOption> & { organizationId: string; create: CreateCollection }) {
+  const form = useForm({
+    formKey: formKey("passwords", "collection", "new"),
+    initial: { name: initialText },
+    rules: collectionRules,
+    onSubmit: (values: { name: string }) => create(organizationId, values.name.trim()),
+    onSuccess: (collection) => onCreated({ value: collection.id, label: collection.name }),
+  });
+  return (
+    <FormDialog form={form} title="New collection" submit="Create collection" onClose={onClose}>
+      <TextField name="name" label="Name" autoFocus />
+    </FormDialog>
+  );
+}
+
+/** "Add new collection…" for an organization's collection lists. */
+export function useCollectionCreator(organizationId: string | null | undefined, create: CreateCollection | undefined): Creator<SelectOption> | undefined {
+  return useMemo(() => {
+    if (!organizationId || !create) return undefined;
+    const InOrganization = (props: CreateFormProps<SelectOption>) => <NewCollection {...props} organizationId={organizationId} create={create} />;
+    return { noun: "collection", permission: "passwords:admin", Form: InOrganization };
+  }, [organizationId, create]);
+}
+
+const valuesOf = (item: Item): ItemValues => ({
+  kind: item.kind,
+  name: item.name,
+  username: item.username,
+  password: item.password,
+  websites: item.uris.join("\n"),
+  notes: item.notes,
+  collectionId: item.collectionIds[0] ?? "",
+});
 
 /** Adds or edits one item; mount it with a `key` per item so its fields start from that item. */
 export function ItemEditor({
@@ -11,110 +68,117 @@ export function ItemEditor({
   collections,
   onClose,
   onSave,
+  createCollection,
 }: {
   item: Item;
   collections: readonly Collection[];
   onClose: () => void;
+  /** Saves the item; a thrown error shows on the form and keeps what was typed. */
   onSave: (item: Item) => Promise<void>;
+  createCollection?: CreateCollection;
 }) {
-  const [draft, setDraft] = useState<Item>(item);
-  const [websites, setWebsites] = useState(() => item.uris.join("\n"));
   const [reveal, setReveal] = useState(item.id === null);
-  const [busy, setBusy] = useState(false);
-  const set = (patch: Partial<Item>) => setDraft({ ...draft, ...patch });
-  const orgCollections = collections.filter((c) => c.organizationId === draft.organizationId);
-  const save = async () => {
-    setBusy(true);
-    const uris = websites
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const history =
-      item.password && item.password !== draft.password
-        ? [{ password: item.password, lastUsedDate: new Date().toISOString() }, ...draft.history].slice(0, 5)
-        : draft.history;
-    await onSave({ ...draft, uris, history });
-    setBusy(false);
-  };
+  const [added, setAdded] = useState<Collection[]>([]);
+  const creator = useCollectionCreator(item.organizationId, createCollection);
+  const form = useForm({
+    formKey: formKey("passwords", item.organizationId ? "shared-item" : "item", item.id ?? "new"),
+    initial: valuesOf(item),
+    rules: itemRules,
+    secret: ITEM_SECRETS,
+    onSubmit: (values: ItemValues) => {
+      const uris = values.websites
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const history =
+        item.password && item.password !== values.password
+          ? [{ password: item.password, lastUsedDate: new Date().toISOString() }, ...item.history].slice(0, 5)
+          : item.history;
+      const collectionIds = values.collectionId && values.collectionId !== (item.collectionIds[0] ?? "") ? [values.collectionId] : item.collectionIds;
+      return onSave({
+        ...item,
+        kind: values.kind,
+        name: values.name,
+        username: values.username,
+        password: values.password,
+        notes: values.notes,
+        uris,
+        history,
+        collectionIds,
+      });
+    },
+  });
+  const { kind } = form.values;
+  const orgCollections = [...collections, ...added].filter((c) => c.organizationId === item.organizationId);
+  const collectionOptions = [
+    ...(form.values.collectionId ? [] : [{ value: "", label: "No collection" }]),
+    ...orgCollections.map((c) => ({ value: c.id, label: c.name })),
+  ];
   return (
-    <Dialog
-      open
+    <FormDialog
+      form={form}
+      className="pw-form"
+      title={item.id ? "Edit item" : item.organizationId ? "New shared item" : "New item"}
+      submit="Save"
       onClose={onClose}
-      title={draft.id ? "Edit item" : draft.organizationId ? "New shared item" : "New item"}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} disabled={!draft.name.trim()} onClick={() => void save()}>
-            Save
-          </Button>
-        </>
-      }
     >
-      <div className="pw-form">
-        {draft.id ? null : (
-          <Field label="Kind">
-            <Select
-              value={draft.kind}
-              onChange={(kind) => set({ kind: kind as ItemKind })}
-              options={[
-                { value: "login", label: "Login" },
-                { value: "note", label: "Secure note" },
-              ]}
-            />
-          </Field>
-        )}
-        <Field label="Name">
-          <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} autoFocus />
-        </Field>
-        {draft.kind === "login" ? (
-          <>
-            <Field label="Username">
-              <Input value={draft.username} autoComplete="off" onChange={(e) => set({ username: e.target.value })} />
-            </Field>
-            <Field label="Password">
-              {(id) => (
-                <div className="pw-pair">
-                  <Input
-                    id={id}
-                    mono
-                    type={reveal ? "text" : "password"}
-                    autoComplete="new-password"
-                    value={draft.password}
-                    onChange={(e) => set({ password: e.target.value })}
-                  />
-                  <Button variant="ghost" onClick={() => setReveal((value) => !value)}>
-                    {reveal ? "Hide" : "Show"}
-                  </Button>
-                  <IconButton
-                    icon="key"
-                    label="Generate a password"
-                    onClick={() => {
-                      set({ password: generatePassword() });
-                      setReveal(true);
-                    }}
-                  />
-                </div>
-              )}
-            </Field>
-            <Field label="Websites" hint="One per line.">
-              <Textarea rows={2} value={websites} onChange={(e) => setWebsites(e.target.value)} placeholder="https://example.com" />
-            </Field>
-          </>
-        ) : null}
-        <Field label="Notes">
-          <Textarea rows={draft.kind === "note" ? 8 : 3} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
-        </Field>
-        {draft.organizationId && orgCollections.length > 0 ? (
-          <Field label="Collection">
-            <Select
-              value={draft.collectionIds[0] ?? ""}
-              onChange={(id) => set({ collectionIds: [id] })}
-              options={orgCollections.map((c) => ({ value: c.id, label: c.name }))}
-            />
-          </Field>
-        ) : null}
-      </div>
-    </Dialog>
+      {item.id ? null : (
+        <SelectField
+          name="kind"
+          label="Kind"
+          options={[
+            { value: "login", label: "Login" },
+            { value: "note", label: "Secure note" },
+          ]}
+        />
+      )}
+      <TextField name="name" label="Name" autoFocus />
+      {kind === "login" ? (
+        <>
+          <TextField name="username" label="Username" autoComplete="off" />
+          <FormField name="password" label="Password" secret>
+            {(field) => (
+              <div className="pw-pair">
+                <Input
+                  id={field.id}
+                  name={field.name}
+                  mono
+                  type={reveal ? "text" : "password"}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  value={String(field.value ?? "")}
+                  onChange={(event) => field.onChange(event.target.value)}
+                  onBlur={field.onBlur}
+                  {...fieldAria(field)}
+                />
+                <Button variant="ghost" onClick={() => setReveal((value) => !value)}>
+                  {reveal ? "Hide" : "Show"}
+                </Button>
+                <IconButton
+                  icon="key"
+                  label="Generate a password"
+                  onClick={() => {
+                    field.onChange(generatePassword());
+                    setReveal(true);
+                  }}
+                />
+              </div>
+            )}
+          </FormField>
+          <TextAreaField name="websites" label="Websites" hint="One per line." rows={2} placeholder="https://example.com" />
+        </>
+      ) : null}
+      <TextAreaField name="notes" label="Notes" rows={kind === "note" ? 8 : 3} />
+      {item.organizationId && (orgCollections.length > 0 || creator) ? (
+        <SelectField
+          name="collectionId"
+          label="Collection"
+          options={collectionOptions}
+          create={creator}
+          onCreated={(option) => setAdded((all) => [...all, { id: option.value, name: option.label, organizationId: item.organizationId ?? "" }])}
+        />
+      ) : null}
+    </FormDialog>
   );
 }
 
