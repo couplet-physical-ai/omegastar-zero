@@ -15,6 +15,7 @@ omz-connections.workspace = true
 omz-core.workspace = true
 omz-docs.workspace = true
 omz-erp.workspace = true
+omz-sign.workspace = true
 omz-identity.workspace = true
 omz-mcp.workspace = true
 omz-meet.workspace = true

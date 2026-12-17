@@ -33,6 +33,19 @@ Every form in the app, and in plugins, is built on one shared form.
 - New operations `people.emails`, `people.email_add`, `people.email_remove` and `people.email_primary`, as `omzero people emails` and `omzero people email add|remove|primary`, and MCP tools. People answers carry `secondary_emails`, `joined_at` and `invite`. Migration 4001 adds `omz.people_emails`, `omz.people_invites` and `omz.people.joined_at`.
 - Keycloak keeps the other emails in the admin-only user attribute `secondary_emails`; sign-in falls back to the account that holds the typed email there. Passkey and Google sign-in still match the primary email. See [contract/people.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/people.md).
 
+### Sign
+
+- Sign, a new module: put PDFs out for electronic signature from the app, `omzero sign` and MCP (`sign_*` tools). The engine is Documenso Community Edition v2.23.1, run unmodified from its official image on K3s with a database of its own; an admin installs it with `omzero sign admin install`.
+- Sign: upload a PDF, add recipients who sign, approve, view or get a copy, in parallel or one after the other, and place signature, initials, name, email, date, text, number, checkbox, radio and dropdown fields in the app's own editor. Send, follow each recipient's status and the audit trail, remind by email, void, and download the original, the signed PDF and its signing certificate.
+- Sign: every person signs documents out as themselves. The server makes each one an account and token in the engine and keeps the token, so the audit trail names the real sender.
+- Sign: three kinds of link, each with a Copy button. A signing link per recipient to send anywhere without email, a template's public link that anyone can open to fill in and sign, and a share link to a completed document's signed PDF that expires and can be revoked.
+- Sign: completed documents carry a digital signature from a certificate made for the server on install. Admins can bring one from a certificate authority with `omzero sign admin certificate-set`. The server keeps a copy of each signed PDF and certificate.
+- Sign: the sender gets a notification when a recipient opens, signs or declines, and when everyone has signed. Open Sign screens update live.
+- Sign: email is optional. With an SMTP server set through `omzero sign admin reconfigure`, the engine mails recipients their links and reminders.
+- Sign: `omzero services backup --id sign` and `restore` back up and restore the engine's database.
+- Sign: recipients open their links on the Sign host, `sign.<domain>` or a port of its own without a domain. Behind a port forward or a proxy, admins give the address recipients reach with `omzero sign admin reconfigure`.
+- Sign: a voided document's signing link tells the recipient it was voided.
+
 ## v0.2.1
 
 To upgrade a v0.2.0 server, follow [Upgrade](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/upgrade.md#v020-to-v021): run the installer again, then turn on Proxmox and set the default sidebar if you want them.

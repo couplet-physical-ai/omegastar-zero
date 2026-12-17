@@ -67,6 +67,21 @@ The ERP's tools are named after its operations: `erp_info`, `erp_suppliers_creat
 
 `erp_info` first: it says whether the ERP is installed, the company and currency, and what the caller may do (`can.purchase`, `can.accounts`, `can.approve`, `can.admin`). A tool error naming `erp_not_installed` means there are no books yet. `forbidden` means the caller lacks the permission or the ERPNext role. `erp_invalid` lists the wrong fields. Submitting, cancelling and paying change the books, so confirm them with the person first. Admins' agents install and run the ERP with the `erp_admin_*` tools, and back it up with `services_backup` and `services_restore` (id `erp`). The [CLI](cli.md#erp) has the same calls as commands.
 
+## Sign
+
+Sign's tools are named after its operations: `sign_info`, `sign_documents_create`, `sign_recipients_set`, `sign_fields_set`, `sign_documents_send`, `sign_documents_links`, `sign_documents_get`, `sign_documents_file`, `sign_templates_use`, `sign_public_link_create`, `sign_shares_create` and the rest of `sign.*` in `/api/openapi.json`. Each call reaches the signing engine as the caller, so the audit trail names the person behind the agent. Upload a PDF through `files`, then work on the draft by its `id`:
+
+```json
+{"name": "sign_documents_create", "arguments": {"files": [{"field": "file", "filename": "nda.pdf", "content_base64": "JVBERi0x…"}], "title": "Mutual NDA"}}
+{"name": "sign_recipients_set", "arguments": {"id": "7", "body": {"recipients": [{"name": "Bob Ray", "email": "bob@example.net", "role": "signer", "order": 1}, {"name": "Cy Lee", "email": "cy@example.net", "role": "approver", "order": 2}]}}}
+{"name": "sign_fields_set", "arguments": {"id": "7", "body": {"fields": [{"recipient_email": "bob@example.net", "type": "signature", "page": 1, "x": 10, "y": 80, "width": 30, "height": 6}, {"recipient_email": "bob@example.net", "type": "date", "page": 1, "x": 60, "y": 80, "width": 20, "height": 4}]}}}
+{"name": "sign_documents_update", "arguments": {"id": "7", "body": {"signing_order": "sequential"}}}
+{"name": "sign_documents_send", "arguments": {"id": "7", "body": {}}}
+{"name": "sign_documents_file", "arguments": {"id": "7", "kind": "signed", "encoding": "base64"}}
+```
+
+`sign_info` first: it says whether Sign runs, where links open, whether email works and what the caller may do. `sign_documents_send` answers each recipient's `signing_url`; hand those to the person to pass on, since anyone holding one signs as that recipient. Positions are percent of the page from its top-left corner. `sign_not_installed` means an admin has not installed Sign; `sign_not_draft` that the document was sent and must be voided (`sign_documents_void`, which asks first) to change; `sign_invalid` names the wrong field. `sign_documents_file` with `encoding` `base64` answers the PDF as JSON. Admins' agents run Sign with the `sign_admin_*` tools and back it up with `services_backup` (id `sign`). The [CLI](cli.md#sign) has the same calls as commands.
+
 ## Server administration tools
 
 An admin's agent can move a server to a domain, upload a certificate and turn on Google sign-in with these tools (`contract/server-api.md`):

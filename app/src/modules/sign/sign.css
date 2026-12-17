@@ -1,0 +1,983 @@
+/* Sign: documents, templates, the field editor and the admin page. Everything wraps or stacks; nothing scrolls sideways. */
+
+.sign-page {
+  container: sign / inline-size;
+  min-width: 0;
+}
+
+.sign-body,
+.sign-main,
+.sign-admin,
+.sign-detail,
+.sign-editor,
+.sign-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.sign-detail,
+.sign-editor,
+.sign-admin {
+  gap: var(--s-4);
+}
+
+.sign-stack > p,
+.sign-setup p,
+.sign-notice p {
+  margin: 0;
+}
+
+.sign-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sign-muted {
+  color: var(--muted);
+}
+.sign-small {
+  font-size: var(--fs-sm);
+}
+.sign-strong {
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+.sign-block {
+  display: block;
+}
+.sign-wrap {
+  overflow-wrap: anywhere;
+}
+.sign-nowrap {
+  white-space: nowrap;
+}
+
+.sign-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--error);
+}
+.sign-card.sign-error,
+.sign-card > .sign-error {
+  padding: var(--s-4);
+}
+
+.sign-notice {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.sign-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+}
+
+/* toolbar: filter tabs and search wrap instead of scrolling */
+
+.sign-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.sign-toolbar > .ui-tabs {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.sign-toolbar .ui-search {
+  flex: 1 1 200px;
+  max-width: 300px;
+  margin-left: auto;
+}
+.sign-toolbar--end {
+  justify-content: flex-end;
+}
+@container sign (max-width: 560px) {
+  .sign-toolbar .ui-search {
+    max-width: none;
+    margin-left: 0;
+  }
+}
+
+.sign-tab-count {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* cards */
+
+.sign-card {
+  min-width: 0;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+.sign-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-height: 44px;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+.sign-card__title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-tight);
+}
+.sign-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.sign-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-4);
+}
+
+.sign-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-width: 720px;
+  padding: var(--s-5);
+  color: var(--text-2);
+  line-height: var(--lh-prose);
+}
+.sign-setup__title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.sign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* tables become cards in a narrow column */
+
+.sign-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+  font-size: var(--fs);
+}
+.sign-table th {
+  height: 34px;
+  padding: 0 var(--s-3);
+  border-bottom: var(--hair) solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  text-align: left;
+  white-space: nowrap;
+}
+.sign-table td {
+  padding: 8px var(--s-3);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.sign-table tbody tr:last-child td {
+  border-bottom-color: transparent;
+}
+.sign-table :where(th, td):first-child {
+  padding-left: var(--s-4);
+}
+.sign-table :where(th, td):last-child {
+  padding-right: var(--s-4);
+}
+.sign-row {
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.sign-row:hover {
+  background: var(--hover);
+}
+.sign-row__title {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+}
+.sign-row__title:hover {
+  text-decoration: underline;
+}
+.sign-row__title:focus-visible,
+.sign-back:focus-visible {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sign-row__sub {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+@container sign (max-width: 720px) {
+  .sign-table,
+  .sign-table tbody,
+  .sign-table tr,
+  .sign-table td {
+    display: block;
+    width: 100%;
+  }
+  .sign-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sign-table tr {
+    padding: var(--s-3) var(--s-4);
+    border-bottom: var(--hair) solid var(--hairline-soft);
+  }
+  .sign-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .sign-table td,
+  .sign-table :where(th, td):first-child,
+  .sign-table :where(th, td):last-child {
+    display: flex;
+    gap: var(--s-3);
+    padding: 2px 0;
+    border: 0;
+  }
+  .sign-table td.sign-cell--lead {
+    display: block;
+    padding-bottom: 4px;
+  }
+  .sign-table td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 96px;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+}
+
+.sign-people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-people__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s-2);
+}
+.sign-people__name {
+  color: var(--text-2);
+}
+.sign-people .ui-status {
+  font-size: var(--fs-sm);
+}
+
+.sign-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-3);
+  border-top: var(--hair) solid var(--hairline-soft);
+}
+
+/* key/value rows */
+
+.sign-kv {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 6px var(--s-4);
+  margin: 0;
+}
+.sign-kv__row {
+  display: contents;
+}
+.sign-kv dt {
+  color: var(--muted);
+}
+.sign-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@container sign (max-width: 420px) {
+  .sign-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .sign-kv dd {
+    margin-bottom: var(--s-2);
+  }
+}
+
+/* recipient colours: a tint and an ink that hold 4.5:1 in each theme; fields always sit on white paper */
+
+.sign-rc-0 { --rc-l-ink: #1d4f91; --rc-l-tint: #e1ecfa; --rc-d-ink: #b8d2f6; --rc-d-tint: #1e2f47; }
+.sign-rc-1 { --rc-l-ink: #1f6b40; --rc-l-tint: #ddf1e4; --rc-d-ink: #b3e2c4; --rc-d-tint: #1c3527; }
+.sign-rc-2 { --rc-l-ink: #5a3d9e; --rc-l-tint: #ebe4fb; --rc-d-ink: #d3c5f7; --rc-d-tint: #2f2648; }
+.sign-rc-3 { --rc-l-ink: #7a4b05; --rc-l-tint: #f8ebcf; --rc-d-ink: #f1d39b; --rc-d-tint: #3b2d12; }
+.sign-rc-4 { --rc-l-ink: #0e5f66; --rc-l-tint: #d9f1f3; --rc-d-ink: #a8e1e6; --rc-d-tint: #133539; }
+.sign-rc-5 { --rc-l-ink: #99294f; --rc-l-tint: #fae1ea; --rc-d-ink: #f5bcd0; --rc-d-tint: #43202d; }
+.sign-rc-6 { --rc-l-ink: #50600f; --rc-l-tint: #ecf1d3; --rc-d-ink: #d6e2a1; --rc-d-tint: #2f3414; }
+.sign-rc-7 { --rc-l-ink: #3b4859; --rc-l-tint: #e4e8ee; --rc-d-ink: #cfd8e3; --rc-d-tint: #283039; }
+
+.sign-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: var(--r-sm);
+  background: var(--rc-l-tint);
+  color: var(--rc-l-ink);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+}
+[data-theme="dark"] .sign-mark {
+  background: var(--rc-d-tint);
+  color: var(--rc-d-ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sign-mark {
+    background: var(--rc-d-tint);
+    color: var(--rc-d-ink);
+  }
+}
+
+/* detail */
+
+.sign-detail__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.sign-detail__head > p {
+  margin: 0;
+}
+.sign-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+.sign-back:hover {
+  color: var(--text);
+}
+.sign-detail__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.sign-detail__title {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-heading);
+  overflow-wrap: anywhere;
+}
+
+.sign-detail__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+@container sign (min-width: 1000px) {
+  .sign-detail__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.sign-detail__side,
+.sign-detail__cols {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.sign-detail__preview {
+  min-width: 0;
+}
+
+.sign-recipients {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-recipient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) 0;
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+.sign-recipient:last-child {
+  border-bottom: 0;
+}
+.sign-recipient__main {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.sign-recipient__name {
+  font-weight: var(--fw-medium);
+}
+.sign-recipient__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.sign-recipient__reason {
+  margin: 4px 0 0;
+  color: var(--text-2);
+}
+
+.sign-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-timeline__item {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: var(--s-3);
+  overflow-wrap: anywhere;
+}
+.sign-timeline__dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.sign-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-links__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--s-2);
+  min-width: 0;
+}
+.sign-links__who {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sign-links__url {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.sign-links__row--dead,
+.sign-links__row--dead .sign-links__url {
+  color: var(--muted);
+}
+.sign-links__row--dead .sign-links__url {
+  background: transparent;
+  text-decoration: line-through;
+}
+.sign-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+.sign-links__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.sign-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-files__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  overflow-wrap: anywhere;
+}
+
+.sign-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.sign-inline-form .ui-select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.sign-inline-form--grow {
+  align-items: flex-end;
+}
+.sign-inline-form--grow > .ui-field {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* PDF pages */
+
+.sign-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.sign-sheet {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r-xs);
+  background: #ffffff;
+  box-shadow: var(--shadow-1);
+}
+.sign-sheet__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sign-sheet--loading {
+  aspect-ratio: 612 / 792;
+}
+.sign-sheet--blank {
+  background: #ffffff;
+}
+.sign-sheet__number {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  color: #6e6a64;
+  font-size: var(--fs-sm);
+}
+
+/* editor */
+
+.sign-editor__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+@container sign (min-width: 860px) {
+  .sign-editor__grid {
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  }
+  .sign-panel {
+    position: sticky;
+    top: var(--s-4);
+    max-height: calc(100vh - 120px);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+.sign-editor__pages {
+  min-width: 0;
+}
+.sign-editor__pages:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.sign-editor__note {
+  margin: 0;
+}
+
+.sign-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.sign-panel__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-4);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+.sign-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.sign-panel__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+.sign-panel__block > p {
+  margin: 0;
+}
+
+.sign-segment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.sign-segment__option {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h-sm);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.sign-segment__option--on {
+  background: var(--raised);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+}
+.sign-segment__option:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.sign-segment__option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sign-rlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sign-rrow__set {
+  min-width: 0;
+  margin: 0;
+  padding: var(--s-3);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+}
+.sign-rrow__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0 4px;
+  font-weight: var(--fw-medium);
+}
+.sign-rrow__order {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sign-rrow__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2);
+}
+.sign-rrow__tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: var(--s-2);
+}
+
+.sign-owner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.sign-owner .ui-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sign-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.sign-palette__item {
+  min-height: var(--control-h-sm);
+  padding: 4px 8px;
+  border: var(--hair) solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: grab;
+}
+.sign-palette__item:hover {
+  background: var(--hover);
+}
+.sign-palette__item[aria-pressed="true"] {
+  border-color: var(--rc-l-ink, var(--focus));
+  background: var(--rc-l-tint, var(--accent-soft));
+  color: var(--rc-l-ink, var(--text));
+}
+[data-theme="dark"] .sign-palette__item[aria-pressed="true"] {
+  border-color: var(--rc-d-ink, var(--focus));
+  background: var(--rc-d-tint, var(--accent-soft));
+  color: var(--rc-d-ink, var(--text));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sign-palette__item[aria-pressed="true"] {
+    border-color: var(--rc-d-ink, var(--focus));
+    background: var(--rc-d-tint, var(--accent-soft));
+    color: var(--rc-d-ink, var(--text));
+  }
+}
+.sign-palette__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sign-props {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.sign-props > p {
+  margin: 0;
+}
+
+/* the page layer and its fields: on white paper in both themes */
+
+.sign-layer {
+  position: absolute;
+  inset: 0;
+}
+.sign-layer--armed {
+  cursor: crosshair;
+}
+.sign-field {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 1px 4px;
+  overflow: hidden;
+  border: 1px solid var(--rc-l-ink);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--rc-l-tint) 88%, transparent);
+  color: var(--rc-l-ink);
+  font: inherit;
+  font-size: clamp(9px, 1.4cqi, 12px);
+  line-height: 1.15;
+  text-align: left;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.sign-sheet {
+  container-type: inline-size;
+}
+.sign-field--selected {
+  z-index: 1;
+  background: var(--rc-l-tint);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--rc-l-ink);
+}
+.sign-field:focus-visible {
+  z-index: 2;
+  outline: 2px solid #2b5aa0;
+  outline-offset: 3px;
+}
+.sign-field--orphan {
+  border-style: dashed;
+}
+.sign-field__who {
+  font-size: 0.85em;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.02em;
+}
+.sign-field__type {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sign-field__handle {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px 0 2px 0;
+  background: var(--rc-l-ink);
+  cursor: nwse-resize;
+}
+
+/* dialogs */
+
+.sign-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-5) var(--s-4);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--muted);
+  text-align: center;
+}
+.sign-drop--over {
+  border-color: var(--focus);
+  background: var(--accent-soft);
+}
+.sign-drop__label {
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+.sign-drop__input {
+  max-width: 100%;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.sign-drop__input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sign-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sign-choice__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.sign-choice__option:has(input:checked) {
+  border-color: var(--hairline-strong);
+  background: var(--surface-2);
+}
+.sign-choice__option:has(input:disabled) {
+  cursor: default;
+}
+.sign-choice__option input {
+  margin-top: 3px;
+}
+
+/* admin */
+
+.sign-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--text-2);
+}
+.sign-cert-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-width: 460px;
+}
+.sign-cert-form input[type="file"] {
+  max-width: 100%;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
