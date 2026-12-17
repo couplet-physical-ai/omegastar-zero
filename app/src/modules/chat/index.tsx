@@ -162,7 +162,7 @@ export default function ChatPage() {
           onEditProfile={() => setDialog("profile")}
           onProfile={(userId, anchor) => setPopover({ userId, anchor })}
         />
-        <main className="chat-main">
+        <section className="chat-main" aria-label="Conversation">
           {view === null ? (
             <div className="chat-empty-main">
               <h2>Welcome to Chat</h2>
@@ -187,7 +187,7 @@ export default function ChatPage() {
               </button>
             </div>
           ) : null}
-        </main>
+        </section>
         {route.thread ? (
           <ThreadPanel
             key={`${route.thread.streamId}:${route.thread.topic}`}
@@ -323,6 +323,13 @@ function Conversation({
   const sub = view.kind !== "dm" ? state.subscriptions[view.streamId] : undefined;
   const stream = view.kind !== "dm" ? state.streams[view.streamId] : undefined;
   const archivable = view.kind !== "dm" && (sub || stream) ? view.streamId : null;
+  const listed = useRef<number | null>(null);
+  useEffect(() => {
+    // A link to a channel the caller has not joined: list the channels once, so its name and Archive show.
+    if (view.kind === "dm" || sub || stream || listed.current === view.streamId) return;
+    listed.current = view.streamId;
+    chat.loadStreams().catch(() => undefined);
+  }, [chat, view, sub, stream]);
   const name = view.kind === "dm" ? dmLabel(state, view.userIds) : (sub?.name ?? stream?.name ?? "channel");
   const single = view.kind === "dm" && view.userIds.length === 1 ? state.users[view.userIds[0] ?? 0] : undefined;
   const status = single ? state.statuses[single.user_id] : undefined;

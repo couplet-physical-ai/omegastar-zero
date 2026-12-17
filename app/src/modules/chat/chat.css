@@ -26,7 +26,7 @@
   justify-content: center;
 }
 
-.chat button {
+.chat button:not(.ui-btn) {
   font: inherit;
   color: inherit;
 }
@@ -745,7 +745,7 @@
 .chat-msg-hovertime {
   visibility: hidden;
   padding-top: 3px;
-  color: var(--faint);
+  color: var(--muted);
   font-family: var(--mono);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -777,7 +777,7 @@
 }
 
 .chat-msg-time {
-  color: var(--faint);
+  color: var(--muted);
   font-family: var(--mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;

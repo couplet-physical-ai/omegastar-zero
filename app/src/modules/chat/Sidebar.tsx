@@ -192,7 +192,6 @@ export function Sidebar(props: Props) {
             type="button"
             className="chat-plain chat-side-me-btn"
             onClick={(e) => props.onProfile(state.me, e.currentTarget.getBoundingClientRect())}
-            aria-label="Your profile"
           >
             <Avatar name={me.full_name} url={avatarUrl(me.avatar_url, props.rewrite)} size={30} presence="active" />
             <span className="chat-side-me-text">

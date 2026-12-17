@@ -96,7 +96,8 @@ function MessageItemImpl({ message, grouped, me, users, realmEmoji, rewrite, inT
         {grouped ? (
           <span className="chat-msg-hovertime">{formatTime(message.timestamp)}</span>
         ) : (
-          <button type="button" className="chat-plain" onClick={profile} aria-label={`Profile of ${name}`}>
+          <button type="button" className="chat-plain" onClick={profile}>
+            <span className="ui-visually-hidden">Profile of </span>
             <Avatar name={name} url={avatar} size={36} />
           </button>
         )}
