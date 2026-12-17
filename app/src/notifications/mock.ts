@@ -24,6 +24,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   passwords: true,
   access: true,
   modules: true,
+  server: true,
   quiet_hours: null,
 };
 

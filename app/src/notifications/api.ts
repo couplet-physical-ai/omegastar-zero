@@ -67,6 +67,8 @@ export interface Preferences {
   passwords: boolean;
   access: boolean;
   modules: boolean;
+  /** New server releases and how updates ended; admins only. */
+  server: boolean;
   quiet_hours?: QuietHours | null;
 }
 

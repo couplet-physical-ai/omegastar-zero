@@ -20,6 +20,7 @@ import { DomainDialog, RemoveDomainDialog } from "./DomainDialogs";
 import { DomainSwitch } from "./DomainSwitch";
 import { formatDate } from "./format";
 import { CertificateDialog, GoogleDialog, RemoveCertificateDialog, RemoveGoogleDialog } from "./ServerDialogs";
+import { ServerUpdates } from "./ServerUpdates";
 import "./server.css";
 
 interface Health {
@@ -353,6 +354,7 @@ export function Server() {
       <GoogleGroup state={state} onOpen={setOpen} />
       <MeetingsGroup state={state} onChanged={reload} />
       <HostsGroup state={state} />
+      <ServerUpdates />
       <StatusFacts />
       {open === "domain" ? <DomainDialog state={state} onClose={close} onSaved={done} /> : null}
       {open === "remove-domain" && state.domain ? <RemoveDomainDialog domain={state.domain} onClose={close} onRemoved={done} /> : null}

@@ -2,6 +2,8 @@ export interface RawResponse {
   status: number;
   contentType: string;
   body: Uint8Array;
+  /** The server's version (`x-omz-version`), when it said. */
+  version?: string;
 }
 
 /** How requests reach the server: same-origin `fetch` on the web, the pinned Rust client in Tauri. */
@@ -36,6 +38,7 @@ export const webTransport: Transport = {
       status: response.status,
       contentType: response.headers.get("content-type") ?? "",
       body: new Uint8Array(await response.arrayBuffer()),
+      version: response.headers.get("x-omz-version") ?? undefined,
     };
   },
   stream(path, headers, onText, onEnd) {

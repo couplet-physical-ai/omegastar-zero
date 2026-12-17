@@ -98,3 +98,59 @@ export async function installUpdate(emit: (event: UpdateEvent) => void): Promise
 }
 
 export const restartApp = (): Promise<void> => relaunch();
+
+/** How often the desktop app looks for a newer app: the server's default schedule. */
+export const DESKTOP_CHECK_MS = 6 * 60 * 60_000;
+
+/** One shared view of the app's updates, for Settings › About, the banner and the command palette. */
+export function createDesktopUpdates(deps: {
+  check: typeof checkForUpdate;
+  install: typeof installUpdate;
+  restart: () => Promise<void>;
+}) {
+  let state: UpdateState = { phase: "idle" };
+  let tally = NO_BYTES;
+  const listeners = new Set<() => void>();
+  const emit = (event: UpdateEvent) => {
+    if (event.kind === "download") tally = NO_BYTES;
+    if (event.kind === "progress") tally = countBytes(tally, event.download);
+    state = nextUpdate(state, event, tally);
+    for (const listener of listeners) listener();
+  };
+  // Read through a function: the updater changes `state` while these methods await it.
+  const phase = (): UpdateState["phase"] => state.phase;
+  const busy = () => phase() === "checking" || phase() === "downloading";
+  return {
+    get: (): UpdateState => state,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** Asks for a newer app, unless it is already checking, downloading or waiting to restart. */
+    async check(): Promise<void> {
+      if (busy() || phase() === "ready") return;
+      await deps.check(emit);
+    },
+    /** Update now: checks when nothing was found yet, downloads and installs, and restarts the app. */
+    async updateNow(): Promise<void> {
+      if (busy()) return;
+      if (phase() === "ready") return deps.restart();
+      if (phase() !== "available") await deps.check(emit);
+      if (phase() !== "available") return;
+      await deps.install(emit);
+      if (phase() === "ready") await deps.restart();
+    },
+  };
+}
+
+export const desktopUpdates = createDesktopUpdates({ check: checkForUpdate, install: installUpdate, restart: restartApp });
+
+let scheduled = false;
+
+/** Checks at start and every few hours; runs once per app. */
+export function scheduleDesktopUpdates(): void {
+  if (scheduled || !selfUpdates()) return;
+  scheduled = true;
+  void desktopUpdates.check();
+  setInterval(() => void desktopUpdates.check(), DESKTOP_CHECK_MS);
+}

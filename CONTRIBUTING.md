@@ -30,6 +30,14 @@ The desktop app updates itself from the latest release's `latest.json`, a signed
 
 Without those secrets the workflow still builds the dmg and skips the updater files and `latest.json`. A fork that ships its own app generates its own pair and replaces the public key and the `endpoints` URL in `tauri.conf.json`.
 
+Servers update themselves from the latest release (Settings › Server › Updates, [docs/admin/updates.md](docs/admin/updates.md)). Every release carries `update.json`, which `scripts/release.sh` writes to `deploy/update.json` and the workflow publishes:
+
+```json
+{"version": "0.2.4", "min_from": null, "manual": false, "notes_url": "https://github.com/couplet-physical-ai/omegastar-zero/releases/tag/v0.2.4"}
+```
+
+Release with `scripts/release.sh vX.Y.Z --manual` when servers must not update in place (a migration that needs a person, a new K3s requirement); admins then see why and run the installer. `--min-from A.B.C` lets only servers on A.B.C or newer update in place. A line `manual_upgrade` on its own in the release notes has the same effect as `--manual`.
+
 ## License
 
 By contributing you agree that your work is released under the [Apache-2.0 license](LICENSE).

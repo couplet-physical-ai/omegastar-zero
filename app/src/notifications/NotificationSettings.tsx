@@ -51,6 +51,7 @@ export const KINDS: ReadonlyArray<{ key: PreferenceKey; label: string }> = [
   { key: "passwords", label: "Shared passwords" },
   { key: "access", label: "Roles you were given" },
   { key: "modules", label: "Installed service modules" },
+  { key: "server", label: "Server updates (admins)" },
 ];
 
 const problem = (error: unknown): string => (error instanceof ApiError || error instanceof Error ? error.message : String(error));

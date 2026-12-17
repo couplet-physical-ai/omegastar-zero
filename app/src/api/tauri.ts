@@ -7,6 +7,7 @@ interface TauriResponse {
   status: number;
   content_type: string;
   body: string;
+  version?: string | null;
 }
 
 type StreamMessage = { kind: "text"; text: string } | { kind: "end"; error: string | null };
@@ -26,6 +27,7 @@ const request = async (
     status: response.status,
     contentType: response.content_type,
     body: fromBase64(response.body),
+    version: response.version ?? undefined,
   };
 };
 

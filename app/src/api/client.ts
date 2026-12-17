@@ -30,6 +30,22 @@ export function useTransport(next: Transport): void {
 }
 export const activeTransport = (): Transport => transport;
 
+/** What requests tell about the server: the version it answered as, and that it stopped answering. */
+export interface ServerSignals {
+  version: (version: string) => void;
+  trouble: () => void;
+}
+
+let signals: ServerSignals = { version: () => undefined, trouble: () => undefined };
+
+/** Where requests report the server's version and its restarts (../shell/serverVersion.ts listens). */
+export function listenToServer(next: ServerSignals): void {
+  signals = next;
+}
+
+/** Answers a proxy gives while the server behind it restarts. */
+const RESTARTING = new Set([502, 503, 504]);
+
 /** Sends `Authorization: Setup <token>` on setup requests while setup is incomplete. */
 export function setSetupToken(token: string | null): void {
   setupToken = token;
@@ -94,8 +110,11 @@ async function send<T>(
   try {
     response = await transport.request(method, path, headers, body);
   } catch (error) {
+    signals.trouble();
     throw new ApiError(0, "network_error", error instanceof Error ? error.message : String(error), "Check that the server is reachable.");
   }
+  if (response.version) signals.version(response.version);
+  if (RESTARTING.has(response.status)) signals.trouble();
   return parseResponse<T>(response);
 }
 
@@ -135,7 +154,9 @@ export const api = {
         }
       });
       stop = transport.stream(path, authHeaders(path), feed, () => {
-        if (!closed) timer = setTimeout(open, RETRY_MS);
+        if (closed) return;
+        signals.trouble();
+        timer = setTimeout(open, RETRY_MS);
       });
     };
     open();

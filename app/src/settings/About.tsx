@@ -1,34 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api } from "../api/client";
 import type { Health } from "../host";
 import { useLoad } from "../shell/useLoad";
 import { Button, StatusDot } from "../ui";
-import {
-  appVersion,
-  checkForUpdate,
-  countBytes,
-  installUpdate,
-  NO_BYTES,
-  nextUpdate,
-  restartApp,
-  selfUpdates,
-  type UpdateEvent,
-  type UpdateState,
-} from "./updates";
+import { appVersion, desktopUpdates, restartApp, selfUpdates } from "./updates";
 
 function UpdateRow() {
-  const [state, setState] = useState<UpdateState>({ phase: "idle" });
-  const tally = useRef(NO_BYTES);
-  const emit = useCallback((event: UpdateEvent) => {
-    if (event.kind === "download") tally.current = NO_BYTES;
-    if (event.kind === "progress") tally.current = countBytes(tally.current, event.download);
-    const counted = tally.current;
-    setState((current) => nextUpdate(current, event, counted));
-  }, []);
+  const state = useSyncExternalStore(desktopUpdates.subscribe, desktopUpdates.get, desktopUpdates.get);
   useEffect(() => {
-    void checkForUpdate(emit);
-  }, [emit]);
+    void desktopUpdates.check();
+  }, []);
   switch (state.phase) {
     case "idle":
     case "checking":
@@ -37,14 +19,14 @@ function UpdateRow() {
       return (
         <span className="settings__update">
           <StatusDot tone="ok" label="Up to date" />
-          <Button size="sm" variant="ghost" onClick={() => void checkForUpdate(emit)}>Check again</Button>
+          <Button size="sm" variant="ghost" onClick={() => void desktopUpdates.check()}>Check now</Button>
         </span>
       );
     case "available":
       return (
         <span className="settings__update">
           <span>Update available: {state.version}</span>
-          <Button size="sm" variant="primary" onClick={() => void installUpdate(emit)}>Download and install</Button>
+          <Button size="sm" variant="primary" onClick={() => void desktopUpdates.updateNow()}>Update now</Button>
         </span>
       );
     case "downloading":
@@ -61,7 +43,7 @@ function UpdateRow() {
         <span className="settings__update">
           <StatusDot tone="error" label="Could not check for updates" />
           <span className="muted settings__update-why">{state.message}</span>
-          <Button size="sm" variant="ghost" onClick={() => void checkForUpdate(emit)}>Try again</Button>
+          <Button size="sm" variant="ghost" onClick={() => void desktopUpdates.check()}>Try again</Button>
         </span>
       );
   }
