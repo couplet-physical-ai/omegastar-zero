@@ -340,7 +340,9 @@ export function AdminPage({ onChanged }: { onChanged: () => void }) {
             {current.hook_url ? (
               <div className="sign-links__row">
                 <code className="sign-links__url">{current.hook_url}</code>
-                <CopyLink text={current.hook_url} label="Copy hook address" />
+                <CopyLink text={current.hook_url} label="Copy hook address">
+                  Copy hook address
+                </CopyLink>
               </div>
             ) : null}
           </Section>

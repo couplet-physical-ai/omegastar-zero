@@ -175,7 +175,9 @@ function PublicLinkSection({ template, reload }: { template: Template; reload: (
       </p>
       <div className="sign-links__row">
         <code className="sign-links__url">{link.url}</code>
-        <CopyLink text={link.url} label="Copy public link" />
+        <CopyLink text={link.url} label="Copy public link">
+          Copy public link
+        </CopyLink>
       </div>
       {write ? (
         <div className="sign-inline-form">

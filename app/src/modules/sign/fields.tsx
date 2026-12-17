@@ -123,7 +123,6 @@ export function PageLayer({ page, fields, recipients, selected, armed, instructi
             data-field={field.key}
             className={cx("sign-field", colorClass(Math.max(0, index)), active && "sign-field--selected", index < 0 && "sign-field--orphan")}
             style={{ left: `${field.x}%`, top: `${field.y}%`, width: `${field.width}%`, height: `${field.height}%` }}
-            aria-label={fieldName(field, owner)}
             aria-describedby={instructionsId}
             aria-pressed={active}
             onFocus={() => onSelect(field.key)}
@@ -134,6 +133,7 @@ export function PageLayer({ page, fields, recipients, selected, armed, instructi
             onPointerUp={end}
             onPointerCancel={end}
           >
+            <span className="ui-visually-hidden">{fieldName(field, owner)}</span>
             <span className="sign-field__who" aria-hidden="true">
               {initials(owner?.name || "?")}
             </span>

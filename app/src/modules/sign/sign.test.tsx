@@ -374,7 +374,7 @@ async function upload(fileName = "Supply terms.pdf") {
   await click(button("Create and place fields") as HTMLElement);
 }
 
-const fieldButton = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button[data-field]")].find((element) => name.test(element.getAttribute("aria-label") ?? "")) ?? null;
+const fieldButton = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button[data-field]")].find((element) => name.test(element.querySelector(".ui-visually-hidden")?.textContent ?? "")) ?? null;
 
 function stubRect(element: Element) {
   element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
